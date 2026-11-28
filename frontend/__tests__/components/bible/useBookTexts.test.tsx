@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { useBookTexts } from '@/components/bible/useBookTexts';
+import { useBookTexts, useBookTextsState } from '@/components/bible/useBookTexts';
 import { BIBLE_ASSET_NETWORK_FAILURE_HEADER } from '@/utils/bibleAssetResponse';
 import { __resetConnectivityForTests, getConnectivityStatus, reportServerReachable, reportServerUnreachable } from '@/utils/connectivity';
 
@@ -84,6 +84,46 @@ describe('useBookTexts', () => {
 
     await waitFor(() => expect(result.current.get('Esther')?.chapters[0][0]).toBe(firstVerse(RST_ESTHER)));
     expect(fetchBook.mock.calls.map(([url]) => url)).toEqual([RST_ESTHER, RST_RUTH, RST_ESTHER]);
+  });
+
+  it('names a book whose request was refused until it comes — a screen says «did not load», not «loading» for ever', async () => {
+    reportServerUnreachable();
+    let available = false;
+    const fetchBook = jest.fn(async (url: string) => {
+      if (url === RST_ESTHER && !available) throw new TypeError('offline');
+      return answer(publicFile(url.slice(1)));
+    });
+    global.fetch = fetchBook as unknown as typeof fetch;
+    const { result } = renderHook(() => useBookTextsState(['Ruth', 'Esther'], 'rst'));
+    await waitFor(() => expect(result.current.texts.has('Ruth')).toBe(true));
+    await waitFor(() => expect([...result.current.refused]).toEqual(['Esther']));
+
+    available = true;
+    act(() => { reportServerReachable(); });
+    await waitFor(() => expect(result.current.texts.has('Esther')).toBe(true));
+    expect(result.current.refused.size).toBe(0);
+  });
+
+  it('asks nothing again for a screen already gone when its request fails late', async () => {
+    let refuse: () => void = () => undefined;
+    global.fetch = jest.fn((url: string) => {
+      calls.push(url);
+      return new Promise((_resolve, reject) => { refuse = () => reject(new TypeError('offline')); });
+    }) as unknown as typeof fetch;
+    const { result, unmount } = renderHook(() => useBookTextsState(['Ruth'], 'rst'));
+    await waitFor(() => expect(askedFor(RST_RUTH)).toBe(1));
+    const before = result.current;
+    unmount();
+    // The retry a failure arms is a 500 ms timer (`useReadAgainWhenReachable`): none may be armed for a screen gone.
+    const timers = jest.spyOn(window, 'setTimeout');
+    await act(async () => { refuse(); });
+    await settled();
+    expect(timers.mock.calls.filter(([, ms]) => ms === 500)).toHaveLength(0);
+    timers.mockRestore();
+    act(() => { reportServerReachable(); });
+    await settled();
+    expect(askedFor(RST_RUTH)).toBe(1);
+    expect(before.refused.size).toBe(0);
   });
 
   it.each(['browser', 'service worker'])('recovers on Wi-Fi from a network failure reported by the %s', async source => {

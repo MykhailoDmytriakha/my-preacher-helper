@@ -1,18 +1,19 @@
 'use client';
 
-import { Loader2, Sparkles } from 'lucide-react';
+import { Check, Loader2, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 
 import { piecesOfText } from '@/utils/bibleSearch/words';
-import { buildChipClasses } from '@/utils/chipClasses';
+import { buildChipClasses, CHIP_WRAPPED_LABEL_CLASSES } from '@/utils/chipClasses';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { MeaningState, OccasionTopic } from '@/hooks/useOccasionSearch';
 
 /**
  * The pieces the word for the occasion's search draws wherever it is used — the index page and the Bible's
- * "to the word for the occasion" window: a topic's chip, the typed line with the words that found something
- * marked, and "find by meaning" with what it answered.
+ * "to the word for the occasion" window: a topic's chip (a link in the whole index, a switch over the lines of
+ * the found topics), the typed line with the words that found something marked, and "find by meaning" with
+ * what it answered.
  */
 
 /** A topic's name with its marks: found by meaning, the pastor's own. */
@@ -21,7 +22,8 @@ export function OccasionTopicLabel({ topic, byMeaning = false }: { topic: Occasi
   return (
     <>
       {byMeaning && <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={2} aria-label={t('careWord.meaning.mark')} />}
-      <span>{topic.name}</span>
+      {/* His names go up to 120 letters, one word among them maybe: it breaks inside, never past a phone's edge. */}
+      <span className={CHIP_WRAPPED_LABEL_CLASSES}>{topic.name}</span>
       {topic.kind === 'own' && <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{t('careWord.ownMark')}</span>}
     </>
   );
@@ -29,10 +31,32 @@ export function OccasionTopicLabel({ topic, byMeaning = false }: { topic: Occasi
 
 export function OccasionTopicChip({ topic, byMeaning = false }: { topic: OccasionTopic; byMeaning?: boolean }) {
   return (
-    <Link href={`/care/word/${topic.id}`} className={buildChipClasses({ tone: 'neutral', size: 'lg', interactive: true })}>
+    <Link href={`/care/word/${topic.id}`} className={`max-w-full ${buildChipClasses({ tone: 'neutral', size: 'lg', interactive: true })}`}>
       <OccasionTopicLabel topic={topic} byMeaning={byMeaning} />
       {topic.count !== null && <span className="text-xs text-gray-500 dark:text-gray-400">{topic.count}</span>}
     </Link>
+  );
+}
+
+/**
+ * A found topic as a switch over the lines below (`OccasionLines`): pressed, only the picked topics stay as
+ * lines; pressed again, it lets go. Its own page is reached from its line («the whole topic»).
+ */
+export function OccasionTopicToggle({ topic, byMeaning = false, on, onToggle }: {
+  topic: OccasionTopic; byMeaning?: boolean; on: boolean; onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onToggle}
+      data-topic-id={topic.id}
+      className={`max-w-full ${buildChipClasses({ tone: on ? 'emerald' : 'neutral', size: 'lg', selected: on, interactive: true })}`}
+    >
+      {on && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} aria-hidden="true" />}
+      <OccasionTopicLabel topic={topic} byMeaning={byMeaning} />
+      {topic.count !== null && <span className={on ? 'text-xs text-emerald-800 dark:text-emerald-200' : 'text-xs text-gray-500 dark:text-gray-400'}>{topic.count}</span>}
+    </button>
   );
 }
 

@@ -37,7 +37,7 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('@/hooks/useAppLocale', () => ({ useAppLocale: () => ({ locale: 'en' }) }));
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'probe-owner' } }) }));
-jest.mock('@/components/bible/useBookTexts', () => ({ useBookTexts: () => new Map() }));
+jest.mock('@/components/bible/useBookTexts', () => ({ useBookTexts: () => new Map(), useBookTextsState: () => ({ texts: new Map(), refused: new Set() }) }));
 jest.mock('@/components/bible/VerseWindow', () => ({ useVerseWindow: () => ({ open: jest.fn(), sheet: null }) }));
 jest.mock('@/data-engine/DataCollectionStatus', () => ({ DataCollectionStatus: () => null }));
 jest.mock('@/data-engine/react.client', () => ({

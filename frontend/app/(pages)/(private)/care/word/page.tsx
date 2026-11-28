@@ -4,11 +4,13 @@ import { BookOpenIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { ArrowLeft, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useQueryState } from 'nuqs';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { CareSectionHeader } from '@/components/care/CareSectionHeader';
-import { OccasionMeaningRow, OccasionTopicChip, OccasionWordsLine } from '@/components/care/word/OccasionSearchParts';
+import { OccasionLines } from '@/components/care/word/OccasionLines';
+import { OccasionMeaningRow, OccasionTopicChip, OccasionTopicToggle, OccasionWordsLine } from '@/components/care/word/OccasionSearchParts';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useOccasionSearch, type TopicKind } from '@/hooks/useOccasionSearch';
 import { OWN_TOPIC_NAME_LIMIT, OwnTopicNameTooLong } from '@/hooks/useOccasionTopics';
@@ -36,8 +38,13 @@ import '@locales/i18n';
  * on his other devices. Only after it has answered does the page offer to make a topic of his own: the
  * owner's measure, 2026-11-28 — with 231 topics a missing one is rare, a weak search certain.
  *
- * The search is kept in the address (`useSearchInputQuery`), so coming back from a topic finds the
- * same letters typed.
+ * Under the found topics their places stand as lines of an index (`OccasionLines`; the owner's choice of
+ * three, 2026-11-28): a funeral's verses are read on this page, not topic by topic behind a door. The
+ * found topics' chips are switches over those lines: none picked — every found topic is a line; picked —
+ * only those. A new search lets the picks go: they belonged to the line typed before.
+ *
+ * The search and the picks are kept in the address (`useSearchInputQuery`, `t`), so coming back from a
+ * topic finds the same letters typed and the same topics picked.
  */
 export default function WordForOccasionPage() {
   const { t } = useTranslation();
@@ -45,8 +52,35 @@ export default function WordForOccasionPage() {
   const search = useSearchInputQuery('q');
   const word = useOccasionSearch(search.value);
   const [creating, setCreating] = useState(false);
+  const [pickedParam, setPickedParam] = useQueryState('t', { defaultValue: '', throttleMs: 0 });
+  const picked = pickedParam ? pickedParam.split(',') : [];
+  // Only a pick among the topics found now narrows the lines. The others stay in the address untouched: a topic
+  // of his may still be on its way when the page comes back, and unpicking another must not drop it.
+  const chosen = word.hits.filter((hit) => picked.includes(hit.id));
+  const lineTopics = (chosen.length ? chosen : word.hits).flatMap((hit) => word.byId.get(hit.id) ?? []);
+  // The last write of the picks: leaving for a topic's page waits for it and for the letters' (`search.written`),
+  // so Back finds both in the address.
+  const pickWrite = useRef<Promise<unknown>>(Promise.resolve());
+  const setPicked = (ids: readonly string[]) => {
+    if (ids.length === picked.length && ids.every((id, index) => id === picked[index])) return;
+    pickWrite.current = setPickedParam(ids.length ? ids.join(',') : null);
+  };
+  const togglePick = (id: string) => setPicked(picked.includes(id) ? picked.filter((other) => other !== id) : [...picked, id]);
+  // A new line, a new question by meaning: the picks belonged to the results before.
+  const typeSearch = (typed: string) => {
+    search.setValue(typed);
+    setPicked([]);
+  };
+  const askByMeaning = () => {
+    setPicked([]);
+    void word.ask();
+  };
 
   const removeFromSearch = (hit: OccasionHit, name: string) => {
+    // The chip goes with its ×: the focus goes back to the field, and the topic leaves the picks — a later answer
+    // that finds it again must not narrow the lines to it by itself.
+    search.inputRef.current?.focus();
+    setPicked(picked.filter((id) => id !== hit.id));
     word.remove(hit).catch(() => toast.error(t('careWord.meaning.removeFailed', { topic: name })));
   };
 
@@ -96,7 +130,7 @@ export default function WordForOccasionPage() {
           ref={search.inputRef}
           type="search"
           value={search.value}
-          onChange={(event) => search.setValue(event.target.value)}
+          onChange={(event) => typeSearch(event.target.value)}
           placeholder={t('careWord.searchPlaceholder')}
           autoComplete="off"
           className="h-11 w-full rounded-xl border border-gray-300 bg-white pl-11 pr-3.5 text-[15px] text-gray-900 placeholder:text-gray-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
@@ -129,7 +163,7 @@ export default function WordForOccasionPage() {
           </div>
           <ul className="mt-3 flex flex-wrap gap-2">
             {group.shown.map((topic) => (
-              <li key={topic.id}><OccasionTopicChip topic={topic} /></li>
+              <li key={topic.id} className="max-w-full"><OccasionTopicChip topic={topic} /></li>
             ))}
           </ul>
         </section>
@@ -144,8 +178,13 @@ export default function WordForOccasionPage() {
                 // Only what his own references alone found is his to take back; a topic the base or its name finds stays.
                 const removable = !hit.fixed && (hit.via === 'meaning' || hit.via === 'choice') && hit.references.length > 0;
                 return (
-                  <li key={hit.id} className={removable ? `relative ${hoverActions.row}` : undefined}>
-                    <OccasionTopicChip topic={topic} byMeaning={!hit.fixed && hit.via === 'meaning'} />
+                  <li key={hit.id} className={removable ? `relative max-w-full ${hoverActions.row}` : 'max-w-full'}>
+                    <OccasionTopicToggle
+                      topic={topic}
+                      byMeaning={!hit.fixed && hit.via === 'meaning'}
+                      on={chosen.includes(hit)}
+                      onToggle={() => togglePick(hit.id)}
+                    />
                     {removable && (
                       // On the chip's corner, taking no room of its own: hidden, it leaves no gap in the row.
                       <span className={`absolute -right-1.5 -top-1.5 z-10 ${hoverActions.actions}`}>
@@ -168,7 +207,7 @@ export default function WordForOccasionPage() {
             <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">{t('careWord.noMatch')}</p>
           )}
 
-          <OccasionMeaningRow asked={word.asked} onAsk={() => { void word.ask(); }} />
+          <OccasionMeaningRow asked={word.asked} onAsk={askByMeaning} />
 
           {word.offerOwn && (
             <button
@@ -180,6 +219,17 @@ export default function WordForOccasionPage() {
               <Plus className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
               {t('careWord.create.button', { name: search.value.trim() })}
             </button>
+          )}
+
+          {lineTopics.length > 0 && (
+            <OccasionLines
+              topics={lineTopics}
+              ownByTopic={word.places.byTopic}
+              ownComplete={word.places.complete}
+              filtered={chosen.length > 0}
+              onShowAll={() => setPicked([])}
+              beforeLeave={() => Promise.all([search.written(), pickWrite.current])}
+            />
           )}
         </section>
       )}

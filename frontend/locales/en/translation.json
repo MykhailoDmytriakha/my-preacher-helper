@@ -1064,7 +1064,8 @@
       "showEarlier_other": "Show {{count}} earlier verses"
     },
     "passageGripFirst": "First verse of the passage — pull it up or down",
-    "passageGripLast": "Last verse of the passage — pull it up or down"
+    "passageGripLast": "Last verse of the passage — pull it up or down",
+    "placeTextFailed": "Could not load the text. It will appear by itself once there is a connection."
   },
   "navigation": {
     "appName": "My Preacher Helper",
@@ -5022,6 +5023,20 @@
       "virtue": "Virtues",
       "teaching": "Foundations of faith",
       "own": "My topics"
+    },
+    "lines": {
+      "label": "Places of the found topics",
+      "summary": "{{topics}}, {{places}}. Press a place to open its words under the line",
+      "picked": "Picked: {{names}} · {{places}}",
+      "places_one": "{{count}} place",
+      "places_other": "{{count}} places",
+      "showAll": "Show all topics",
+      "expandAll": "Open all texts",
+      "collapseAll": "Close the texts",
+      "wholeTopic": "Whole topic",
+      "wholeTopicOf": "Whole topic «{{topic}}»",
+      "open": "Open the place",
+      "empty": "No places yet."
     },
     "own": {
       "title": "Your places",

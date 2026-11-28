@@ -7,7 +7,8 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { PlaceCard, placeWords as wordsOf } from '@/components/bible/PlaceCard';
-import { useBookTexts } from '@/components/bible/useBookTexts';
+import { readTranslation } from '@/components/bible/translation';
+import { useBookTextsState } from '@/components/bible/useBookTexts';
 import { useVerseWindow } from '@/components/bible/VerseWindow';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import hoverActions from '@/components/ui/HoverActions.module.css';
@@ -18,6 +19,7 @@ import { ownPlaceKey, useOccasionPlaces, type OwnPlace, type OwnPlaceRef } from 
 import { OWN_TOPIC_NAME_LIMIT, useOccasionTopics, type OwnTopic } from '@/hooks/useOccasionTopics';
 import { useRouteId } from '@/hooks/useRouteId';
 import { namesAPlace } from '@/utils/bibleLink';
+import { BIBLES, type BibleId } from '@/utils/bibles';
 import { canGoBackToPage } from '@/utils/modalHistory.client';
 import { placeShown } from '@/utils/placeText';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
@@ -28,7 +30,6 @@ import { occasionById, occasionNameKey, type Occasion } from '@/utils/wordForOcc
 import { useTranslation } from '@locales/useTranslation';
 
 import type { AppLocale } from '@/utils/appLocale';
-import type { BibleId } from '@/utils/bibles';
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
 import '@locales/i18n';
@@ -69,12 +70,13 @@ export default function WordForOccasionSituationPage() {
   const latestPlaces = useRef(own.places);
   latestPlaces.current = own.places;
   usePublishShellTitle('occasionTopics', ownTopic?.id, ownTopic ? { title: ownTopic.name } : null);
-  const bible = referenceBibleFor(locale);
+  // The Bible this device reads — the one the verse window opens a place in, so a card and its window agree.
+  const bible = useMemo(() => readTranslation(locale), [locale]);
   const books = useMemo(
     () => [...new Set([...(occasion?.places ?? []), ...own.places.map((place) => place.ref)].map((place) => place.book))],
     [occasion, own.places],
   );
-  const texts = useBookTexts(books, bible);
+  const { texts, refused } = useBookTextsState(books, bible);
 
   // Back keeps the index's search: the index is in history whenever a chip led here.
   const back = () => (canGoBackToPage() ? router.back() : router.push('/care/word'));
@@ -131,7 +133,8 @@ export default function WordForOccasionSituationPage() {
                     label={label}
                     note={place.sources > 1 ? t('careWord.inIndexes', { count: place.sources }) : null}
                     words={wordsOf(shown.verses, place)}
-                    loadingWords={t('careWord.textLoading')}
+                    loadingWords={t(refused.has(place.book) ? 'bible.placeTextFailed' : 'careWord.textLoading')}
+                    lang={BIBLES[bible].language}
                     openLabel={t('careWord.openPlace', { place: label })}
                     onOpen={() => verseWindow.open(place)}
                   />
@@ -156,7 +159,8 @@ export default function WordForOccasionSituationPage() {
                         label={label}
                         note={null}
                         words={wordsOf(shown.verses, place.ref)}
-                        loadingWords={t('careWord.textLoading')}
+                        loadingWords={t(refused.has(place.ref.book) ? 'bible.placeTextFailed' : 'careWord.textLoading')}
+                        lang={BIBLES[bible].language}
                         openLabel={t('careWord.openPlace', { place: label })}
                         onOpen={() => verseWindow.open(place.ref)}
                         action={(
@@ -185,7 +189,8 @@ export default function WordForOccasionSituationPage() {
             )}
             {own.canAdd && !orphaned && (
               <AddPlace
-                bible={bible}
+                // A typed place is read in the Bible he writes in — the interface's — not the one he reads (`referenceBibleFor`).
+                bible={referenceBibleFor(locale)}
                 locale={locale}
                 isKnown={(place) => known.has(ownPlaceKey(place))}
                 onAdd={(place) => awaitWriteOperation(own.add(place), () => undefined).then(() => undefined)}

@@ -30,12 +30,22 @@ jest.mock('@/utils/modalHistory.client', () => ({
   ...jest.requireActual('@/utils/modalHistory.client'),
   canGoBackToPage: () => mockCanGoBack,
 }));
-jest.mock('@/components/bible/useBookTexts', () => ({ useBookTexts: () => mockTexts }));
+// What a screen asks the texts for is kept — the books and the Bible — so a test proves the request, not only the drawing.
+let mockRefused: ReadonlySet<string> = new Set();
+const mockTextRequests: { books: readonly string[]; bible: string }[] = [];
+jest.mock('@/components/bible/useBookTexts', () => ({
+  useBookTexts: () => mockTexts,
+  useBookTextsState: (books: readonly string[], bible: string) => {
+    mockTextRequests.push({ books, bible });
+    return { texts: mockTexts, refused: mockRefused };
+  },
+}));
 jest.mock('@/components/bible/VerseWindow', () => ({ useVerseWindow: () => ({ open: mockOpen, sheet: null }) }));
 // The pastor's own places: the hook is the seam (the engine has its own tests); what the page passes it is checked here.
 const mockAdd = jest.fn((_place?: unknown) => Promise.resolve());
 const mockRemove = jest.fn((_place?: unknown) => Promise.resolve());
 let mockOwn: { ids: string[]; ref: Record<string, unknown>; createdAt: string }[] = [];
+let mockByTopic = new Map<string, { ids: string[]; ref: Record<string, unknown>; createdAt: string }[]>();
 let mockComplete = true;
 const mockToastError = jest.fn();
 jest.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => mockToastError(...args), success: jest.fn() } }));
@@ -43,7 +53,7 @@ jest.mock('@/data-engine/DataCollectionStatus', () => ({ DataCollectionStatus: (
 jest.mock('@/hooks/useOccasionPlaces', () => ({
   ...jest.requireActual('@/hooks/useOccasionPlaces'),
   useOccasionPlaces: (occasionId: string | null) => ({
-    places: occasionId ? mockOwn : [], byTopic: new Map(), state: null, complete: mockComplete, canAdd: Boolean(occasionId), loading: false,
+    places: occasionId ? mockOwn : [], byTopic: mockByTopic, state: null, complete: mockComplete, canAdd: Boolean(occasionId), loading: false,
     add: mockAdd, addTo: jest.fn(), canAddAnywhere: true, remove: mockRemove,
   }),
 }));
@@ -70,16 +80,46 @@ jest.mock('@/hooks/useOccasionWords', () => ({
 }));
 const mockFindByMeaning = jest.fn();
 jest.mock('@/services/wordForOccasionMeaning.service', () => ({ findByMeaning: (...args: unknown[]) => mockFindByMeaning(...args) }));
-// The address half of the search is Nuqs's (its own tests); here the field only has to filter.
+// The address half of the search is Nuqs's (its own tests); here the field only has to filter. `mockTyped` is
+// what the address holds when the page opens — coming back from a topic.
+let mockTyped = '';
+// A write of the letters the address has not taken yet (`written` resolves when it has).
+let mockTypedLanding: Promise<unknown> | null = null;
 jest.mock('@/hooks/useSearchInputQuery', () => {
   const { useState } = jest.requireActual<typeof import('react')>('react');
   return {
     useSearchInputQuery: () => {
-      const [value, setValue] = useState('');
-      return { value, setValue, inputRef: { current: null } };
+      const [value, setValue] = useState(mockTyped);
+      return { value, setValue, inputRef: { current: null }, written: () => mockTypedLanding ?? Promise.resolve() };
     },
   };
 });
+// The picked topics' address (`t`): a plain state stands in for Nuqs; every write is kept to be checked.
+let mockPickedParam = '';
+const mockPickedWrites: (string | null)[] = [];
+// A write the address has not taken yet: Nuqs resolves the setter's promise once the URL holds the value.
+let mockPickLanding: Promise<unknown> | null = null;
+jest.mock('nuqs', () => {
+  const { useState } = jest.requireActual<typeof import('react')>('react');
+  return {
+    useQueryState: (key: string, options?: { defaultValue?: string }) => {
+      if (key !== 't') throw new Error(`the index keeps only its picks through useQueryState, not «${key}»`);
+      const [value, setValue] = useState<string>(mockPickedParam || options?.defaultValue || '');
+      return [value, (next: string | null) => {
+        mockPickedWrites.push(next);
+        setValue(next ?? '');
+        return mockPickLanding ?? Promise.resolve(new URLSearchParams());
+      }];
+    },
+  };
+});
+
+/** The found topics' chips — switches over the lines below, each carrying its topic. */
+const foundChips = () => within(screen.getByRole('list')).getAllByRole('button').filter((button) => button.hasAttribute('aria-pressed'));
+const foundIds = () => foundChips().map((chip) => chip.dataset.topicId);
+const chipOf = (id: string) => foundChips().find((chip) => chip.dataset.topicId === id)!;
+const linesRegion = () => screen.getByRole('region', { name: 'careWord.lines.label' });
+const lineHeadings = () => within(linesRegion()).getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
 
 /** A Synodal Psalter whose every verse says where it stands. */
 const synodalPsalms = {
@@ -98,6 +138,17 @@ describe('word for the occasion — the index', () => {
     mockRemember.mockClear();
     mockRemoveTopic.mockClear();
     mockFindByMeaning.mockReset();
+    mockTyped = '';
+    mockPickedParam = '';
+    mockPickedWrites.length = 0;
+    mockTexts = new Map();
+    mockByTopic = new Map();
+    mockRefused = new Set();
+    mockTextRequests.length = 0;
+    mockPickLanding = null;
+    mockTypedLanding = null;
+    mockComplete = true;
+    window.localStorage.removeItem('bible:translation');
   });
 
   it('shows every topic of the Gideons\' indexes as a chip, in three groups, and no reserved place for particular cases', () => {
@@ -134,10 +185,9 @@ describe('word for the occasion — the index', () => {
     const search = screen.getByLabelText('careWord.searchLabel');
 
     fireEvent.change(search, { target: { value: 'topics.afraidOf' } });
-    const shown = within(screen.getByRole('list')).getAllByRole('link');
     // The mock names a topic by its key, so "topics" alone meets every name: the four the whole line answers lead.
-    expect(shown.slice(0, 4).map((chip) => chip.getAttribute('href')).sort())
-      .toEqual(['/care/word/afraidOfCircumstances', '/care/word/afraidOfPeople', '/care/word/afraidOfPersecution', '/care/word/afraidOfTheFuture']);
+    expect(foundIds().slice(0, 4).sort())
+      .toEqual(['afraidOfCircumstances', 'afraidOfPeople', 'afraidOfPersecution', 'afraidOfTheFuture']);
     // Results stand as one list, best first, not as groups.
     expect(screen.queryByRole('region', { name: 'careWord.kinds.teaching' })).toBeNull();
 
@@ -149,8 +199,7 @@ describe('word for the occasion — the index', () => {
   it('finds the topics for a funeral by the common base, the most helpful first', () => {
     render(<WordForOccasionPage />);
     fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'похороны' } });
-    const shown = within(screen.getByRole('list')).getAllByRole('link').map((chip) => chip.getAttribute('href'));
-    expect(shown.slice(0, 3)).toEqual(['/care/word/bereaved', '/care/word/copingWithDeath', '/care/word/death']);
+    expect(foundIds().slice(0, 3)).toEqual(['bereaved', 'copingWithDeath', 'death']);
     // One word: nothing to mark.
     expect(screen.queryByTestId('word-for-occasion-words')).toBeNull();
   });
@@ -160,7 +209,7 @@ describe('word for the occasion — the index', () => {
     fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'трагедия после аварии' } });
     const words = screen.getByTestId('word-for-occasion-words');
     expect(within(words).getAllByRole('mark').map((mark) => mark.textContent)).toEqual(['трагедия', 'аварии']);
-    expect(within(screen.getByRole('list')).getAllByRole('link')[0]).toHaveAttribute('href', '/care/word/trouble');
+    expect(foundIds()[0]).toBe('trouble');
   });
 
   it('finds by meaning, keeps the answer as his reference, marks those topics — and only then offers a topic of his own', async () => {
@@ -176,9 +225,8 @@ describe('word for the occasion — the index', () => {
     const [line, topics] = mockFindByMeaning.mock.calls[0];
     expect(line).toBe('паллиативная помощь');
     expect(topics).toEqual(expect.arrayContaining([{ id: 'bereaved', name: 'careWord.topics.bereaved' }]));
-    const shown = within(screen.getByRole('list')).getAllByRole('link');
-    expect(shown.map((chip) => chip.getAttribute('href'))).toEqual(['/care/word/facingDeath', '/care/word/bereaved']);
-    expect(within(shown[0]).getByLabelText('careWord.meaning.mark')).toBeInTheDocument();
+    expect(foundIds()).toEqual(['facingDeath', 'bereaved']);
+    expect(within(foundChips()[0]).getByLabelText('careWord.meaning.mark')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('careWord.meaning.answered');
     expect(screen.getByRole('button', { name: 'careWord.meaning.again' })).toBeInTheDocument();
 
@@ -191,7 +239,7 @@ describe('word for the occasion — the index', () => {
     mockReferences = [{ id: 'r1', words: ['паллиатив'], topics: ['facingDeath', 'bereaved'], source: 'meaning' }];
     render(<WordForOccasionPage />);
     fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'паллиатив' } });
-    expect(within(screen.getByRole('list')).getAllByRole('link').map((chip) => chip.getAttribute('href'))).toEqual(['/care/word/facingDeath', '/care/word/bereaved']);
+    expect(foundIds()).toEqual(['facingDeath', 'bereaved']);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'careWord.meaning.remove' })[0]);
     await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith(['r1'], 'facingDeath', expect.any(String)));
@@ -205,6 +253,282 @@ describe('word for the occasion — the index', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('careWord.meaning.failed'));
     expect(mockRemember).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /careWord\.create\.button/ })).toBeInTheDocument();
+  });
+
+  it('lists the places of the found topics as lines of an index, and opens a place\'s words under its line', () => {
+    mockTexts = new Map([['Psalms', synodalPsalms]]);
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'похороны' } });
+
+    const ids = foundIds() as string[];
+    expect(lineHeadings()).toEqual(ids.map((id) => `careWord.topics.${id}`));
+    expect(within(linesRegion()).getAllByRole('button', { expanded: false }))
+      .toHaveLength(ids.reduce((count, id) => count + occasionById(id)!.places.length, 0));
+    expect(within(linesRegion()).queryAllByRole('listitem')).toHaveLength(0);
+
+    // The Gideons' Psalm 23 reads as the Synodal Пс 22, and its opening verses open under its line.
+    const shepherd = within(linesRegion()).getAllByRole('button', { name: 'Пс.22' })[0];
+    fireEvent.click(shepherd);
+    expect(shepherd).toHaveAttribute('aria-expanded', 'true');
+    const opened = within(linesRegion()).getByRole('listitem');
+    // Opened on purpose, a whole chapter shows up to eight verses, not a card's first two: the Shepherd psalm, six
+    // verses in the Synodal, reads whole, with no «…».
+    expect(opened).toHaveTextContent('Пс 22:1 Пс 22:2 Пс 22:3 Пс 22:4 Пс 22:5 Пс 22:6');
+    expect(opened).not.toHaveTextContent('…');
+    expect(mockTextRequests[mockTextRequests.length - 1]).toEqual({ books: ['Psalms'], bible: 'rst' });
+    fireEvent.click(within(opened).getByRole('button', { name: 'careWord.lines.open Пс.22' }));
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ book: 'Psalms', chapter: 23, bible: 'kjv' }));
+
+    fireEvent.click(shepherd);
+    expect(within(linesRegion()).queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('picks topics with their chips — only those stay as lines, kept in the address — and lets them go on «show all» and on a new search', () => {
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'похороны' } });
+    const all = foundIds().length;
+    expect(screen.queryByRole('button', { name: 'careWord.lines.showAll' })).toBeNull();
+
+    fireEvent.click(chipOf('sorrowful'));
+    expect(chipOf('sorrowful')).toHaveAttribute('aria-pressed', 'true');
+    expect(lineHeadings()).toEqual(['careWord.topics.sorrowful']);
+    expect(within(linesRegion()).getByText('careWord.lines.picked')).toBeInTheDocument();
+    fireEvent.click(chipOf('deathPhysical'));
+    // Lines keep the order the topics were found in, whatever order they were picked in.
+    expect(lineHeadings()).toEqual(foundIds().filter((id) => id === 'sorrowful' || id === 'deathPhysical').map((id) => `careWord.topics.${id}`));
+    expect(mockPickedWrites).toEqual(['sorrowful', 'sorrowful,deathPhysical']);
+
+    fireEvent.click(chipOf('sorrowful'));
+    expect(lineHeadings()).toEqual(['careWord.topics.deathPhysical']);
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.lines.showAll' }));
+    expect(lineHeadings()).toHaveLength(all);
+    expect(mockPickedWrites[mockPickedWrites.length - 1]).toBeNull();
+
+    fireEvent.click(chipOf('death'));
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'похороны больница' } });
+    expect(mockPickedWrites[mockPickedWrites.length - 1]).toBeNull();
+    expect(foundChips().filter((chip) => chip.getAttribute('aria-pressed') === 'true')).toHaveLength(0);
+  });
+
+  it('opens every place of the shown topics at once, saying while the words are on their way, and closes them again', () => {
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'похороны' } });
+    fireEvent.click(chipOf('sorrowful'));
+
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.lines.expandAll' }));
+    expect(within(linesRegion()).getAllByRole('listitem')).toHaveLength(occasionById('sorrowful')!.places.length);
+    expect(within(linesRegion()).getAllByText('careWord.textLoading')).toHaveLength(occasionById('sorrowful')!.places.length);
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.lines.collapseAll' }));
+    expect(within(linesRegion()).queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('comes back with the search and the picks the address holds — a pick not found now picks nothing — and leads to the whole topic from its line', () => {
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful,notAmongThem';
+    render(<WordForOccasionPage />);
+
+    expect(chipOf('sorrowful')).toHaveAttribute('aria-pressed', 'true');
+    expect(lineHeadings()).toEqual(['careWord.topics.sorrowful']);
+    expect(within(linesRegion()).getByRole('link', { name: 'careWord.lines.wholeTopicOf' })).toHaveAttribute('href', '/care/word/sorrowful');
+    expect(mockPickedWrites).toEqual([]);
+  });
+
+  it('puts his own places of a found topic on its line, after the Gideons\'', () => {
+    mockByTopic = new Map([['sorrowful', [{ ids: ['p1'], ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-28T00:00:00Z' }]]]);
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+
+    const places = within(linesRegion()).getAllByRole('button', { expanded: false }).map((place) => place.textContent);
+    expect(places).toHaveLength(occasionById('sorrowful')!.places.length + 1);
+    expect(places[places.length - 1]).toBe('Пс.22:4');
+  });
+
+  it('names and reads the places in the Bible this device reads — the verse window\'s — not the interface\'s', () => {
+    window.localStorage.setItem('bible:translation', 'kjv');
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'Пс.23' }));
+    expect(mockTextRequests[mockTextRequests.length - 1]).toEqual({ books: ['Psalms'], bible: 'kjv' });
+    expect(within(linesRegion()).queryByRole('button', { name: 'Пс.22' })).toBeNull();
+  });
+
+  it('marks the words with the language of the Bible they come from — English under a Russian interface', () => {
+    window.localStorage.setItem('bible:translation', 'kjv');
+    mockTexts = new Map([['Psalms', synodalPsalms]]);
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'Пс.23' }));
+    expect(within(within(linesRegion()).getByRole('listitem')).getByText(/Пс 23:1/)).toHaveAttribute('lang', 'en');
+  });
+
+  it('says a text that did not come did not come, instead of «loading» for ever', () => {
+    mockRefused = new Set(['Psalms']);
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'Пс.22' }));
+    expect(within(linesRegion()).getByRole('listitem')).toHaveTextContent('bible.placeTextFailed');
+    expect(within(linesRegion()).getByRole('listitem')).not.toHaveTextContent('careWord.textLoading');
+  });
+
+  it('keeps a pick of a topic still on its way when another is let go, and lets a topic taken out with × leave the picks', async () => {
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful,own-late';
+    const { unmount } = render(<WordForOccasionPage />);
+    fireEvent.click(chipOf('sorrowful'));
+    expect(mockPickedWrites).toEqual(['own-late']);
+    unmount();
+
+    mockReferences = [{ id: 'r1', words: ['паллиатив'], topics: ['facingDeath', 'bereaved'], source: 'meaning' }];
+    mockTyped = 'паллиатив';
+    mockPickedParam = '';
+    mockPickedWrites.length = 0;
+    render(<WordForOccasionPage />);
+    fireEvent.click(chipOf('facingDeath'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'careWord.meaning.remove' })[0]);
+    expect(mockPickedWrites).toEqual(['facingDeath', null]);
+    await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith(['r1'], 'facingDeath', expect.any(String)));
+  });
+
+  it('lets a new question by meaning start the picks afresh', async () => {
+    mockFindByMeaning.mockResolvedValue({ topics: ['sorrowful'], words: ['похороны'] });
+    mockTyped = 'похороны';
+    mockPickedParam = 'death';
+    render(<WordForOccasionPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.meaning.button' }));
+    expect(mockPickedWrites).toEqual([null]);
+    await waitFor(() => expect(mockRemember).toHaveBeenCalled());
+  });
+
+  it('opens a place of his that repeats one of the Gideons\' as a label of its own', () => {
+    mockByTopic = new Map([['sorrowful', [{ ids: ['p1'], ref: { bible: 'rst', book: 'Matthew', chapter: 5, fromVerse: 4, toVerse: 4 }, createdAt: '2026-11-28T00:00:00Z' }]]]);
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+
+    const twins = within(linesRegion()).getAllByRole('button', { name: 'Мф.5:4' });
+    expect(twins).toHaveLength(2);
+    fireEvent.click(twins[1]);
+    expect(twins.map((twin) => twin.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+    expect(within(linesRegion()).getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('says «loading» for a topic of his with no place yet while his places are still arriving, «no places» once they are known', () => {
+    mockOwnTopics = [{ id: 'own-1', name: 'Похороны в общине', createdAt: '2026-11-28T00:00:00Z' }];
+    mockTyped = 'похороны';
+    mockPickedParam = 'own-1';
+    mockComplete = false;
+    const { unmount } = render(<WordForOccasionPage />);
+    expect(within(linesRegion()).getByText('careWord.own.loading')).toBeInTheDocument();
+    unmount();
+
+    mockComplete = true;
+    render(<WordForOccasionPage />);
+    expect(within(linesRegion()).getByText('careWord.lines.empty')).toBeInTheDocument();
+  });
+
+  it('waits for the picks to reach the address before leaving for a topic\'s page, so Back finds them', async () => {
+    let land: () => void = () => undefined;
+    mockPickLanding = new Promise<void>((resolve) => { land = resolve; });
+    mockTyped = 'похороны';
+    render(<WordForOccasionPage />);
+    fireEvent.click(chipOf('sorrowful'));
+
+    fireEvent.click(within(linesRegion()).getByRole('link', { name: 'careWord.lines.wholeTopicOf' }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockPush).not.toHaveBeenCalled();
+    land();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/care/word/sorrowful'));
+  });
+
+  it('waits for the letters typed to reach the address too', async () => {
+    let land: () => void = () => undefined;
+    render(<WordForOccasionPage />);
+    mockTypedLanding = new Promise<void>((resolve) => { land = resolve; });
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'похороны' } });
+
+    fireEvent.click(within(linesRegion()).getAllByRole('link', { name: 'careWord.lines.wholeTopicOf' })[0]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockPush).not.toHaveBeenCalled();
+    land();
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not leave for the topic once the person went elsewhere while it waited — Back, or the page gone', async () => {
+    let land: () => void = () => undefined;
+    mockPickLanding = new Promise<void>((resolve) => { land = resolve; });
+    mockTyped = 'похороны';
+    const { unmount } = render(<WordForOccasionPage />);
+    fireEvent.click(chipOf('sorrowful'));
+    fireEvent.click(within(linesRegion()).getByRole('link', { name: 'careWord.lines.wholeTopicOf' }));
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    land();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockPush).not.toHaveBeenCalled();
+
+    // Pressed again after Back, it goes; the page unmounted while waiting, it does not.
+    fireEvent.click(within(linesRegion()).getByRole('link', { name: 'careWord.lines.wholeTopicOf' }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+    mockPush.mockReset();
+    mockPickLanding = new Promise<void>((resolve) => { land = resolve; });
+    fireEvent.click(chipOf('death'));
+    fireEvent.click(within(linesRegion()).getAllByRole('link', { name: 'careWord.lines.wholeTopicOf' })[0]);
+    unmount();
+    land();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('puts the focus where the lines stand after «show all»: on «open all» once it appears, on the summary when there is nothing to open', () => {
+    mockOwnTopics = [{ id: 'own-1', name: 'Похороны в общине', createdAt: '2026-11-28T00:00:00Z' }];
+    mockTyped = 'похороны';
+    mockPickedParam = 'own-1';
+    const { unmount } = render(<WordForOccasionPage />);
+    expect(within(linesRegion()).queryByRole('button', { name: 'careWord.lines.expandAll' })).toBeNull();
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.lines.showAll' }));
+    expect(document.activeElement).toBe(within(linesRegion()).getByRole('button', { name: 'careWord.lines.expandAll' }));
+    unmount();
+
+    // Only his empty topic is found: nothing to open after «show all» either — the summary takes the focus, not the body.
+    mockTyped = 'общине';
+    mockPickedParam = '';
+    render(<WordForOccasionPage />);
+    expect(foundIds()).toEqual(['own-1']);
+    fireEvent.click(chipOf('own-1'));
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.lines.showAll' }));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.tagName).toBe('P');
+    expect(document.activeElement).toHaveTextContent(/^careWord\.lines\.summary$/);
+  });
+
+  it('does not leave for the topic when the person pressed something else while it waited', async () => {
+    let land: () => void = () => undefined;
+    mockPickLanding = new Promise<void>((resolve) => { land = resolve; });
+    mockTyped = 'похороны';
+    render(<WordForOccasionPage />);
+    fireEvent.click(chipOf('sorrowful'));
+    fireEvent.click(within(linesRegion()).getByRole('link', { name: 'careWord.lines.wholeTopicOf' }));
+    fireEvent.click(screen.getByRole('link', { name: /careWord\.backToCare/ }));
+    land();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('keeps the focus in the lines when «show all» goes away under it', () => {
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+    const showAll = within(linesRegion()).getByRole('button', { name: 'careWord.lines.showAll' });
+    showAll.focus();
+    fireEvent.click(showAll);
+    expect(screen.queryByRole('button', { name: 'careWord.lines.showAll' })).toBeNull();
+    expect(document.activeElement).toBe(within(linesRegion()).getByRole('button', { name: 'careWord.lines.expandAll' }));
   });
 });
 
