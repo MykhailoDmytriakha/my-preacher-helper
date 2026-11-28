@@ -11445,3 +11445,15 @@ On local Auth and Firestore, headless Chrome verified ordinary and held dispatch
 After an authorized release, expand one of two disposable templates, delete and confirm. The confirmation must close promptly and the selected card must leave on its own. Reload and verify the other card persists. Check that exactly one command targeted the deleted document if recording the test account's traffic.
 
 Local case evidence: `artifacts/expanded-template-delete-20261127/README.md`.
+
+### BUG-20261113-generation-watermarks-never-collected · Retire completed one-shot template updates
+
+Settings → Structure templates → Edit → change the name → Save. Before the fix, three accepted renames on `003cfe492` left three editor generation rows after reload. Template updates now use the existing exact action lease, with the same canonical payload and field proof. The version-guarded fallback uses the same lifetime, and point editing still belongs to the open template document editor.
+
+Both offline regression cases failed on the leftover generation and passed after the change. The final test checks the stored old name and observed revision when there is proof and its absence for the fallback. 315 related tests passed. A separate set of nine tests confirmed the offline property and server name chronology, including displaced name preservation when one accepted action wins. TypeScript, scoped ESLint and independent review passed.
+
+In headless Chrome on Auth and Firestore emulators, three normal and three delayed-scenario renames reached revisions 2, 3 and 4 with proofs for observed revisions 1, 2 and 3. The held first request and checkpoint remained until the original operation arrived. The same template kept its structure, appeared with the last name after reload and had zero finished rows. The history API correctly returned no displaced entries after these orderly renames. All temporary ports were released, with Next.js at 3.55 GiB in the highest sample.
+
+After an authorized release, rename a disposable template three times and reload. Verify the final name, original point text, and zero finished rows. A delayed dispatch keeps its own request and checkpoint until the same operation is delivered. Other one-shot sections, historical markers and browsers without Web Locks remain tracked.
+
+Local case evidence: `artifacts/plan-template-rename-retention-20261127/README.md`.

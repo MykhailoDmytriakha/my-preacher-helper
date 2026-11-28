@@ -845,7 +845,7 @@ export function useDocumentActions() {
     create: (resource: ResourceRef, value: DocumentData) => withEditor(resource, editor => editor.commit(() => value), { creating: true }),
     commit: (resource: ResourceRef, updater: (current: DocumentData | null) => DocumentData | null, action?: EditorCommitAction) =>
       withEditor(resource, editor => action ? editor.commit(updater, action) : editor.commit(updater),
-        action?.kind === 'tag-color' || (!action && resource.collection === 'tags') ? { actionOpening: 'tag-color' } : undefined),
+        { actionOpening: action?.kind === 'tag-color' || (!action && resource.collection === 'tags') ? 'tag-color' : 'update' }),
     openSourceNoteLinks: (resource: ResourceRef) => withEditor(resource, async editor =>
       editor.getSourceNoteLinkOpening?.() ?? sourceNoteLinkOpening(editor.getState().checkpoint)),
     saveSourceNoteLinks: (resource: ResourceRef, opening: SourceNoteLinkOpening, requested: string[], touched: readonly string[]) => {
@@ -875,7 +875,7 @@ export function useDocumentActions() {
       return withEditor(resource, editor => action.kind === 'delete'
         ? editor.removeWithReceipt(options)
         : editor.commitWithReceipt(action.kind === 'create' ? () => action.value : action.update, options),
-      { creating: action.kind === 'create', actionOpening: action.kind === 'delete' ? 'delete' : undefined, correctRefusal: correction });
+      { creating: action.kind === 'create', actionOpening: action.kind === 'create' ? undefined : action.kind, correctRefusal: correction });
     },
     /**
      * Settle the answer the server gave to a document no screen has open — a conflict or a

@@ -255,6 +255,46 @@ it('retires a completed plan template opening without losing its pending creatio
   } finally { tab.dispose(); }
 });
 
+it.each([true, false])('keeps a pending template rename and retires its opening (name proof=%s)', async withProof => {
+  const lock = locksByDocument();
+  const resource = { collection: 'planTemplates', id: 'renamed-outline' };
+  const createdAt = '2026-11-26T00:00:00.000Z';
+  const original = { userId: owner, name: 'An outline', structure: { introduction: [], main: [], conclusion: [] }, createdAt, updatedAt: createdAt };
+  const h = documentEngineHarness({ resource, value: original,
+    metadata: { protocol: 1, generation: 'previous-template', revision: 1, deleted: false },
+  }, { editorLeases: lock.leases });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'opening', 'update');
+  const opening = { signal: new AbortController().signal, actionOpening: 'update' as const };
+  const next = { ...original, name: 'A renamed outline', updatedAt: '2026-11-27T00:00:00.000Z' };
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.openEditor(resource, editorId, opening);
+    const action = withProof ? { kind: 'plan-template-name' as const,
+      name: { seen: { title: original.name, generation: 'previous-template', revision: 1 }, time: null } } : undefined;
+    await editor.commit(() => next, action);
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value: { name: next.name, structure: original.structure } });
+    if (withProof) expect(queued.planTemplateNameAction).toMatchObject({ before: original.name, after: next.name, observedRevision: 1, time: null });
+    else expect(queued.planTemplateNameAction).toBeUndefined();
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(() => expect(h.server).toMatchObject({ value: { name: next.name, structure: original.structure },
+      metadata: { generation: 'previous-template', revision: 2, deleted: false } }));
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'update' }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
 it('reclaims only a clean writer whose actual lease is released', async () => {
   const lock = locksByDocument();
   const commits = createIndexedDbCommitStore(undefined, lock.leases);
