@@ -4,7 +4,8 @@ import { ChevronRightIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 
 import { BasisLine } from '@/components/hardQuestions/BasisPlaces';
-import { CountChip, themePath } from '@/components/hardQuestions/parts';
+import { themePath } from '@/components/hardQuestions/parts';
+import { CountChip } from '@/components/ui/CountChip';
 import { type ThemeView } from '@/utils/hardQuestions';
 import { useTranslation } from '@locales/useTranslation';
 

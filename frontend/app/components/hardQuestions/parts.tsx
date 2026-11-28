@@ -4,6 +4,7 @@ import { ChevronRightIcon, ClockIcon, QuestionMarkCircleIcon } from '@heroicons/
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 
+import { CountChip } from '@/components/ui/CountChip';
 import Tooltip from '@/components/ui/Tooltip';
 import { isWaiting } from '@/utils/hardQuestions';
 import { CARE_CARD_TONES } from '@/utils/themeColors';
@@ -70,16 +71,6 @@ export function BackLink({ href, children }: { href: string; children: ReactNode
  * small grey labels ran together into one ribbon (the owner, 2026-11-26: «сливаются все воедино … всё
  * одинаково выглядит»), so a chapter's name is a heading in its own words, not a label.
  */
-/** How many, in a small grey circle beside a name — a list's heading, a theme in the list; nothing for none. */
-export function CountChip({ count, label, className = '' }: { count?: number; label?: string; className?: string }) {
-  if (!count) return null;
-  return (
-    <span title={label} className={`inline-flex h-5 min-w-[1.25rem] shrink-0 items-center justify-center rounded-full bg-gray-200 px-1.5 text-[11px] font-semibold leading-none tabular-nums text-gray-700 dark:bg-gray-700 dark:text-gray-200 ${className}`}>
-      {label ? <><span aria-hidden="true">{count}</span><span className="sr-only">{label}</span></> : count}
-    </span>
-  );
-}
-
 export function ListLabel({ id, title, count, countLabel, help, action, chapter = false }: {
   id?: string; title: ReactNode; count?: number; countLabel?: string; help?: ReactNode; action?: ReactNode; chapter?: boolean;
 }) {

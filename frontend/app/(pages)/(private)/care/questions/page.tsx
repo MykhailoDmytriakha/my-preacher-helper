@@ -10,11 +10,12 @@ import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
 import { CareSectionHeader } from '@/components/care/CareSectionHeader';
 import { NewQuestionDialog, NewThemeDialog } from '@/components/hardQuestions/dialogs';
 import {
-  BackLink, CountChip, FIELD, ListLabel, PANEL, PRIMARY_BUTTON, questionPath, QuestionRow, QUIET_BUTTON, QUIET_PRESSED, ROSE, ROW, SECONDARY_BUTTON, themePath,
+  BackLink, FIELD, ListLabel, PANEL, PRIMARY_BUTTON, questionPath, QuestionRow, QUIET_BUTTON, QUIET_PRESSED, ROSE, ROW, SECONDARY_BUTTON, themePath,
 } from '@/components/hardQuestions/parts';
 import { ReturnedGroupQuestion, ReturnedHardQuestionOrder } from '@/components/hardQuestions/ReturnedGroupQuestion';
 import { ThemeCard } from '@/components/hardQuestions/ThemeCard';
 import { ListReadFeedback } from '@/components/ListReadFeedback';
+import { CountChip } from '@/components/ui/CountChip';
 import { ReorderArrows } from '@/components/ui/ReorderArrows';
 import { DragHandle, SortableList } from '@/components/ui/SortableList';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
