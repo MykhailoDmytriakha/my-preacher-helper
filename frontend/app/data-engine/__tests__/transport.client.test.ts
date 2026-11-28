@@ -127,6 +127,27 @@ describe('HTTP engine transport', () => {
     expect(await createHttpEngineTransport().read('owner', command.resource)).toEqual(snapshot);
     expect(requestOwnerJson).toHaveBeenLastCalledWith('/api/data-engine/documents/studyNotes/one', expect.objectContaining({ method: 'GET', answerStatuses: [] }));
   });
+  it('keeps an ordered question command queued through an older server without retrying the ordinary POST route', async () => {
+    const protectedCommand: DataCommand = { ...command, kind: 'update', resource: { collection: 'hardQuestions', id: 'question' },
+      generation: 'birth', changes: [{ path: ['title'], before: { exists: true, value: 'First' }, after: { exists: true, value: 'Second' } }],
+      hardQuestionFieldActions: { title: { observedRevision: 1, time: null } },
+    };
+    const accepted = { kind: 'acknowledged', operationId: protectedCommand.operationId,
+      snapshot: { ...snapshot, resource: protectedCommand.resource } };
+    const endpoint = '/api/data-engine/commands/hard-question-evidence';
+    const older = Object.assign(new Error('Route unavailable on older server'), { code: 'not-found' });
+    jest.mocked(requestOwnerJson).mockClear().mockImplementationOnce(async url => {
+      if (url === endpoint) throw older;
+      return { status: 200, value: accepted as never };
+    });
+    const transport = createHttpEngineTransport();
+    await expect(transport.send(protectedCommand)).rejects.toBe(older);
+    expect(requestOwnerJson).toHaveBeenCalledTimes(1);
+    expect(requestOwnerJson).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'POST', payload: protectedCommand }));
+    jest.mocked(requestOwnerJson).mockResolvedValueOnce({ status: 200, value: accepted });
+    expect(await transport.send(protectedCommand)).toEqual(accepted);
+    expect(requestOwnerJson).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({ payload: protectedCommand }));
+  });
   it.each([
     { kind: 'refused', operationId: 'op', code: 'denied' },
     { kind: 'blocked', operationId: 'op', dependencies: ['before'] },

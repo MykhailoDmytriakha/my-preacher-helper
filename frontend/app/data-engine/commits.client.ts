@@ -11,13 +11,14 @@ import { captureLifetimeEditor, isRetirableOrdinaryEditor, readLeasedAtomicActio
 import { equalValues, readField } from './fieldValues';
 import { GROUP_MEETING_SLOT, readyMeetingAutosave } from './groupMeetingAutosave';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
+import { isolateLegacyHardQuestionRequests } from './hardQuestionRequestStorage.client';
 import { reconcileManualCaptures } from './manualScope';
 import { writeManualChoiceRecoveries, type ManualStorageRecord } from './manualScopes.client';
 import { readOrdinaryEditorLease } from './ordinaryEditorLeases.client';
 import { MAX_RELATION_RESOURCES } from './protocol';
 import { isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
 import { versionRecoveryRecord } from './recoverySource.client';
-import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
+import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, isolateHardQuestionEvidence, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
 import { projectServiceOrderInput, serviceOrderInputKey } from './serviceOrderInput';
 import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferences, type StorageRead } from './storage.client';
 
@@ -75,10 +76,11 @@ type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 
 const COMMIT_EDITOR_CLOSED = 'commit-editor-closed';
 const closedAtomicCapture = () => Object.assign(new Error('The atomic action capture has closed'), { code: COMMIT_EDITOR_CLOSED });
 
-function writeRecord(store: IDBObjectStore, read: StorageRead, frozen: CommitRequest,
+function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRequest,
   done: (record: CommitRequest) => void, admission: CaptureAdmission, actionLease?: string): void {
+  const frozen = isolateHardQuestionEvidence(request);
   if (frozen.transferredFrom && admission !== 'transfer') throw new Error('A replacement proof requires atomic source transfer');
-  read(store.get(commitRowKey(frozen)), (existing: CommitRequest | undefined) => {
+  const acceptOrCapture = (existing: CommitRequest | undefined) => {
     if (existing) { assertCommitCapture(existing, frozen); done(existing); return; }
     if (readLeasedAtomicAction(frozen.editorId) && admission !== 'leased-atomic') throw closedAtomicCapture();
     const capture = () => checkOwnershipFormat(store, read, frozen, () => {
@@ -118,6 +120,11 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, frozen: CommitReq
         capture();
       });
     } else capture();
+  };
+  read(store.get(commitRowKey(frozen)), (existing: CommitRequest | undefined) => {
+    if (existing || frozen === request) { acceptOrCapture(existing); return; }
+    // A retry may still name a generation first captured in the older plain format.
+    read(store.get(commitRowKey(request)), acceptOrCapture);
   });
 }
 
@@ -140,6 +147,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
   const leaseKey = (owner: string, editorId: string) => JSON.stringify([owner, editorId]);
   const transaction = createEngineStorageTransaction();
   const collections = createCollectionCommitReads(transaction);
+  const list = (owner: string) => transaction<CommitRequest[]>('readonly', (store, read, done) => readCommitRows(store, read, owner, done));
   const createRecord = (store: IDBObjectStore, read: StorageRead, frozen: CommitRequest,
     done: (record: CommitRequest) => void, admission: CaptureAdmission = 'ordinary') =>
     createStoredRecord(store, read, frozen, done, admission, heldLeases.get(leaseKey(frozen.owner, frozen.editorId))?.id);
@@ -211,6 +219,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             || next.editGeneration !== previous.editGeneration) throw new Error('Commit identity changed');
           assertCommitCapture(current, next);
           const saved = { ...next, revision: previous.revision + 1 };
+          if (!equalValues(commitRowKey(current), commitRowKey(saved))) throw new Error('Saved generation cannot change its ownership format');
           retainPredecessor(store, saved);
           if (saved.state === 'acknowledged' && saved.result?.kind === 'acknowledged') {
             store.put({ commitReferences: [saved.id] }, commitSnapshotKey(saved.owner, saved.id));
@@ -262,9 +271,10 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
     project: (saved: CommitRequest[]) => ChoiceCheckpoint, choiceRequestIds?: readonly string[]): Promise<CommitRequest[]> =>
     compareAndSetBatchInternal(changes, project, choiceRequestIds);
   return {
-    list: owner => transaction('readonly', (store, read, done) => {
-      readCommitRows(store, read, owner, done);
-    }),
+    async list(owner) {
+      const requests = await list(owner);
+      return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
+    },
     listForCollection: collections,
     listForAnalysisRecovery: owner => transaction('readonly', (store, read, done) => {
       read(store.getAllKeys(engineOwnerRange('analysis-reshape-request', owner)), keys => {

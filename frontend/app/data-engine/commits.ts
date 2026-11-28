@@ -101,6 +101,8 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   atomic?: AtomicCommitIdentity;
   hardQuestionGroupIntent?: HardQuestionGroupIntent;
   hardQuestionRankOpening?: HardQuestionRankOpening;
+  /** Immutable physical ownership for requests requiring the newer question proof interpreter. */
+  isolatedHardQuestionEvidence?: true;
   /** Its rejected order was already separated from this ordinary Save's retained intent. */
   settledHardQuestionRankPredecessor?: true;
   seriesMembership?: SeriesMembershipCapture;

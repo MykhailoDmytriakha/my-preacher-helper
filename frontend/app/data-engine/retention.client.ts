@@ -3,6 +3,7 @@
 import { CHECKPOINT_ROW, PROTECTED_CHECKPOINT_ROW_KINDS } from './checkpointKeys';
 import { captureLifetimeEditor, manualScopeParentPrefix, protectedSermonRecoveryKind, retirableManualParent,
   RETIRABLE_EDITOR_PREFIX, RETIRABLE_MANUAL_SCOPE_PREFIX } from './editorIdentity';
+import { hasHardQuestionEvidence } from './hardQuestionEvidence';
 import { collectReleasedAtomicGenerations } from './leasedAtomicRetention.client';
 import { awaitingManualReceipt, type ManualScopeRecord } from './manualScope';
 import { createEngineStorageTransaction, engineOwnerRange, type StorageRead } from './storage.client';
@@ -13,9 +14,9 @@ import type { ManualStorageRecord } from './manualScopes.client';
 import type { OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
 
 export const COMMIT_ROW_KINDS = ['request', 'atomic-request', 'creation-request', 'council-carry-request',
-  'analysis-reshape-request', 'hard-question-group-create-request', 'hard-question-reorder-request', 'ordered-delete-request', 'sermon-note-text-request', 'sermon-scratch-removal-request', 'sermon-scratch-text-recovery-request', 'sermon-amended-sketch-request'] as const;
+  'analysis-reshape-request', 'hard-question-group-create-request', 'hard-question-reorder-request', 'hard-question-evidence-request', 'ordered-delete-request', 'sermon-note-text-request', 'sermon-scratch-removal-request', 'sermon-scratch-text-recovery-request', 'sermon-amended-sketch-request'] as const;
 
-type CommitRow = Pick<CommitRequest, 'owner' | 'editorId' | 'editGeneration' | 'atomic' | 'deleteAfter' | 'sermonNoteText' | 'scratchRemoval' | 'scratchTextRecovery'>;
+type CommitRow = Pick<CommitRequest, 'owner' | 'editorId' | 'editGeneration' | 'atomic' | 'deleteAfter' | 'sermonNoteText' | 'scratchRemoval' | 'scratchTextRecovery' | 'isolatedHardQuestionEvidence'>;
 function commitRowKind(request: CommitRow): typeof COMMIT_ROW_KINDS[number] {
   // Older bundles must not adopt a sketch request whose receipt they cannot review.
   if (protectedSermonRecoveryKind(request.editorId) === 'sermon-amended-sketch') return 'sermon-amended-sketch-request';
@@ -29,9 +30,16 @@ function commitRowKind(request: CommitRow): typeof COMMIT_ROW_KINDS[number] {
     case 'hard-question-reorder': return 'hard-question-reorder-request';
     case 'council-carry': return 'council-carry-request';
     case 'create-member': return 'creation-request';
-    default: return request.atomic ? 'atomic-request' : 'request';
+    default:
+      if (request.atomic) return 'atomic-request';
+      return request.isolatedHardQuestionEvidence ? 'hard-question-evidence-request' : 'request';
   }
 }
+export function isolateHardQuestionEvidence(request: CommitRequest): CommitRequest {
+  if (commitRowKind(request) !== 'request' || !hasHardQuestionEvidence(request)) return request;
+  return { ...request, isolatedHardQuestionEvidence: true };
+}
+
 export const commitRowKey = (request: CommitRow, kind: string = commitRowKind(request)): IDBValidKey =>
   [kind, request.owner, request.editorId, request.editGeneration];
 export const activeOrdinaryEditorKey = (owner: string, editorId: string): IDBValidKey => ['ordinary-editor', owner, editorId];

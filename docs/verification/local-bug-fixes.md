@@ -11503,3 +11503,15 @@ Headless Chrome at 390 × 900 on Auth and Firestore emulators held the first rea
 After an authorized release, test a disposable manual plan with sample retained words. Delay the first read and inspect the neutral copy panel, then release it and verify that only truly missing points obtain the removal warning. Read the retained words and check the stored plan revision.
 
 Local case evidence: `artifacts/plan-loading-draft-label-20261127/README.md`.
+
+### BUG-20261127-hard-questions-proofs-in-plain-request-row · Keep queued Hard Questions evidence across versions
+
+Hard Questions → select a topic and expand a question → edit “In short” or use the version confirmation. On `a159ee298`, local capture wrote the newer evidence in a row understood by `a3b26636d`. That reader could discard the proof or settle a confirmation without applying it. A prepared operation also shared a journal address readable by that version.
+
+The corrected capture uses its own request kind and the existing owner indexes. A migration moves eligible unprepared legacy rows atomically, keeping the same ID and advancing their local revision. Protected command receipts use an address older readers cannot select. Delivery uses a separate route backed by the existing authenticated command handler. A server without that route leaves the exact operation pending. Operations already prepared or started under a legacy address retain their identity and contents.
+
+The captured-choice, timed edit and migration regressions reproduced on the merged baseline. The final 355 targeted tests, TypeScript, changed-code ESLint and independent review passed. Headless Chrome confirmed request and journal isolation with the actual earlier client bundle. It exercised the full app with local Auth and Firestore at 390 × 900. A simulated 404 left the canonical answer intact and the command pending. When the route returned, the same ID, action time and proof delivered, and the updated answer persisted through reload with the longer answer untouched. All temporary listeners stopped.
+
+After an authorized release, edit “In short” in a disposable question. Verify receipt for one operation and the exact saved words after reload, with the longer answer unchanged. Keep the deliberate rollback simulation on localhost.
+
+Local case evidence: `artifacts/hard-question-proof-delivery-20261127/README.md`.
