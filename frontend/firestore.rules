@@ -53,7 +53,7 @@ service cloud.firestore {
     // Deploy order: these rules FIRST, then the server's DATA_ENGINE_CLOSED_COLLECTIONS. Roll back
     // in reverse: reopen the server (mixed mode, sweeps) first, then empty this list.
     function closedToBrowserWrites(name) {
-      return name in ['councils', 'groups', 'series', 'sermons', 'tags', 'prayerRequests', 'serviceOrders', 'studyNotes', 'studyMaterials', 'planTemplates', 'bibleMarks', 'studyNoteShareLinks', 'users', 'occasionPlaces', 'hardQuestionThemes', 'hardQuestions'];
+      return name in ['councils', 'groups', 'series', 'sermons', 'tags', 'prayerRequests', 'serviceOrders', 'studyNotes', 'studyMaterials', 'planTemplates', 'bibleMarks', 'studyNoteShareLinks', 'users', 'occasionPlaces', 'occasionWords', 'occasionTopics', 'hardQuestionThemes', 'hardQuestions'];
     }
 
     // ---- Revision protocol (PREPARED, NOT ARMED — see the checklist) ----
@@ -182,6 +182,15 @@ service cloud.firestore {
     }
     // The pastor's own places in a topic of the word for the occasion — one document per place; only the engine writes them.
     match /occasionPlaces/{id} {
+      allow read: if ownsExisting('userId');
+      allow write: if false;
+    }
+    // What the pastor's search of the word for the occasion learned, and his own topics there; only the engine writes them.
+    match /occasionWords/{id} {
+      allow read: if ownsExisting('userId');
+      allow write: if false;
+    }
+    match /occasionTopics/{id} {
       allow read: if ownsExisting('userId');
       allow write: if false;
     }

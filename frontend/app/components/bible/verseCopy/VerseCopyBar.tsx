@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpOnSquareIcon, DocumentDuplicateIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowUpOnSquareIcon, BookOpenIcon, DocumentDuplicateIcon, XMarkIcon } from '@heroicons/react/24/outline';
 
 import { AnalysisIcon, CommentIcon, ParagraphIcon } from '@/components/Icons';
 import { inOneRun, pickedPassage, type PickedPassage } from '@/utils/passagePick';
@@ -59,16 +59,17 @@ function CopyActions({ copy, verses, wide }: { copy: VerseCopy; verses: NonNulla
   );
 }
 
-/** A comment, a paragraph and an analysis on the verses in a row. */
-function WriteActions({ passage, wide, onWrite, onAnalyse }: { passage: PickedPassage; wide: boolean; onWrite?: (kind: VerseWriting, passage: PickedPassage) => void; onAnalyse?: (passage: PickedPassage) => void }) {
+/** A comment, a paragraph and an analysis on the verses in a row, and the verses as a place of the word for the occasion. */
+function WriteActions({ passage, wide, onWrite, onAnalyse, onToOccasion }: { passage: PickedPassage; wide: boolean; onWrite?: (kind: VerseWriting, passage: PickedPassage) => void; onAnalyse?: (passage: PickedPassage) => void; onToOccasion?: (passage: PickedPassage) => void }) {
   const { t } = useTranslation();
-  // On a wide screen narrower than the one-row bar, the three share the second row evenly, as on a phone.
+  // On a wide screen narrower than the one-row bar, the tiles share the second row evenly, as on a phone.
   const tile = wide ? `${TILE_WIDE} flex-1 xl:flex-none` : TILE_PHONE;
   return (
     <>
       {onWrite ? <button type="button" onClick={() => onWrite('comment', passage)} className={tile}><CommentIcon className="h-5 w-5" />{t('bible.copy.writeComment')}</button> : null}
       {onWrite ? <button type="button" onClick={() => onWrite('paragraph', passage)} className={tile}><ParagraphIcon className="h-5 w-5" />{t('bible.copy.writeParagraph')}</button> : null}
       {onAnalyse ? <button type="button" onClick={() => onAnalyse(passage)} className={tile}><AnalysisIcon className="h-5 w-5" />{t('bible.copy.analyse')}</button> : null}
+      {onToOccasion ? <button type="button" onClick={() => onToOccasion(passage)} className={tile} title={t('careWord.door.title')}><BookOpenIcon className="h-5 w-5" aria-hidden="true" />{t('careWord.door.action')}</button> : null}
     </>
   );
 }
@@ -83,7 +84,7 @@ function WriteActions({ passage, wide, onWrite, onAnalyse }: { passage: PickedPa
  * second row, so the place and ✕ stay in it: on one 60rem row the place shrank to «К…» and at 820 px «Разобрать» and ✕
  * were cut off the bar (visual pass, 2026-11-07).
  */
-export function VerseCopyBar({ copy, wide, text, onWrite, onAnalyse }: {
+export function VerseCopyBar({ copy, wide, text, onWrite, onAnalyse, onToOccasion }: {
   copy: VerseCopy;
   wide: boolean;
   /** The book read: whether the verses stand in a row, and the passage they make. */
@@ -92,6 +93,8 @@ export function VerseCopyBar({ copy, wide, text, onWrite, onAnalyse }: {
   onWrite?: (kind: VerseWriting, passage: PickedPassage) => void;
   /** The verses chosen analysed (the reader's analysis screen). */
   onAnalyse?: (passage: PickedPassage) => void;
+  /** The verses chosen put into a topic of the word for the occasion (`components/care/word/AddToOccasionDialog`). */
+  onToOccasion?: (passage: PickedPassage) => void;
 }) {
   const { t } = useTranslation();
   const verses = copy.picked;
@@ -101,9 +104,9 @@ export function VerseCopyBar({ copy, wide, text, onWrite, onAnalyse }: {
   const count = verses.length === 1
     ? <span data-copy-hint="">{t(copy.byTouch ? 'bible.copy.severalHint' : 'bible.copy.severalHintMouse')}</span>
     : t('bible.verseCount', { count: verses.length });
-  const writes = Boolean(text && (onWrite || onAnalyse));
+  const writes = Boolean(text && (onWrite || onAnalyse || onToOccasion));
   const passage = writes && text && inOneRun(text, verses) ? pickedPassage(text, verses) : null;
-  const writing = passage ? <WriteActions passage={passage} wide={wide} onWrite={onWrite} onAnalyse={onAnalyse} /> : null;
+  const writing = passage ? <WriteActions passage={passage} wide={wide} onWrite={onWrite} onAnalyse={onAnalyse} onToOccasion={onToOccasion} /> : null;
   const notInRow = writes && !passage ? <span className="text-xs text-gray-500 dark:text-gray-400" data-copy-not-in-row="">{t('bible.copy.onlyInRow')}</span> : null;
   const clear = (
     <button type="button" onClick={copy.cancelSelection} aria-label={t('bible.copy.clear')} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200">

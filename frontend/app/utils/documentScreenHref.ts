@@ -26,6 +26,8 @@ export function documentScreenHref(resource: ResourceRef, value?: DocumentData |
     case 'planTemplates': return `/settings/templates?template=${id}`;
     case 'occasionPlaces':
       return value && typeof value.occasionId === 'string' && value.occasionId ? `/care/word/${encodeURIComponent(value.occasionId)}` : '/care/word';
+    case 'occasionWords': return '/care/word';
+    case 'occasionTopics': return `/care/word/${encodeURIComponent(id)}`;
     case 'hardQuestionThemes': return `/care/questions/${id}`;
     // A question lives under its theme (`none` without one); a theme that is gone sends the page on to `none` itself.
     case 'hardQuestions':

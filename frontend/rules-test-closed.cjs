@@ -19,7 +19,7 @@ async function check(name, promise) {
 (async () => {
   // Collections served and closed through the engine (activation.ts, Vercel
   // DATA_ENGINE_CLOSED_COLLECTIONS). The shipped rules are tested as they ship: the list must be exactly these.
-  const closed = ['councils', 'groups', 'series', 'sermons', 'tags', 'prayerRequests', 'serviceOrders', 'studyNotes', 'studyMaterials', 'planTemplates', 'bibleMarks', 'studyNoteShareLinks', 'users', 'occasionPlaces', 'hardQuestionThemes', 'hardQuestions'];
+  const closed = ['councils', 'groups', 'series', 'sermons', 'tags', 'prayerRequests', 'serviceOrders', 'studyNotes', 'studyMaterials', 'planTemplates', 'bibleMarks', 'studyNoteShareLinks', 'users', 'occasionPlaces', 'occasionWords', 'occasionTopics', 'hardQuestionThemes', 'hardQuestions'];
   const closedRules = fs.readFileSync('firestore.rules', 'utf8');
   const lists = [...closedRules.matchAll(/return name in \[([^\]]*)\];/g)];
   if (lists.length !== 1) throw new Error('closedToBrowserWrites list not found exactly once in firestore.rules');
@@ -63,6 +63,8 @@ async function check(name, promise) {
   await check('another user cannot read bibleMarks', assertFails(getDoc(doc(b, 'bibleMarks', 'legacy'))));
   // The pastor's own places in a topic of the word for the occasion are his alone too.
   await check('another user cannot read occasionPlaces', assertFails(getDoc(doc(b, 'occasionPlaces', 'legacy'))));
+  await check('another user cannot read occasionWords', assertFails(getDoc(doc(b, 'occasionWords', 'legacy'))));
+  await check('another user cannot read occasionTopics', assertFails(getDoc(doc(b, 'occasionTopics', 'legacy'))));
   // Hard questions are the pastor's own as well.
   await check('another user cannot read hardQuestionThemes', assertFails(getDoc(doc(b, 'hardQuestionThemes', 'legacy'))));
   await check('another user cannot read hardQuestions', assertFails(getDoc(doc(b, 'hardQuestions', 'legacy'))));

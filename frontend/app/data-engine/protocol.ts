@@ -81,6 +81,12 @@ const fields: Record<string, readonly string[]> = {
   tags: ['name', 'color', 'required'],
   // A place the pastor added to a topic of the word for the occasion (`/care/word`): one document per place, made and removed, never edited.
   occasionPlaces: ['occasionId', 'ref'],
+  // What the pastor's search learned (`hooks/useOccasionWords.ts`), as facts only ever added, never edited: an AI answer to a
+  // line, his choice of a topic for words, his "not this one". What holds is decided when read — the latest answer to a line,
+  // less the topics taken out after it — so no write can be refused and two devices never meet in one document.
+  occasionWords: ['words', 'topics', 'source', 'asked', 'askedAt', 'target'],
+  // A topic of his own in the word for the occasion, beside the Gideons' (its places are `occasionPlaces` with its id).
+  occasionTopics: ['name'],
   // Hard questions (`/care/questions`): a theme with its groups and bases, and one document per question.
   hardQuestionThemes: ['title', 'intro', 'rank', 'groups', 'bases'],
   hardQuestions: ['title', 'themeId', 'groupId', 'rank', 'alternates', 'short', 'detail', 'differ', 'scriptureRefs', 'basisIds'],

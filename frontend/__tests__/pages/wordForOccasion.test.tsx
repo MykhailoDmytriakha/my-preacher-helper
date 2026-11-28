@@ -43,9 +43,33 @@ jest.mock('@/data-engine/DataCollectionStatus', () => ({ DataCollectionStatus: (
 jest.mock('@/hooks/useOccasionPlaces', () => ({
   ...jest.requireActual('@/hooks/useOccasionPlaces'),
   useOccasionPlaces: (occasionId: string | null) => ({
-    places: occasionId ? mockOwn : [], state: null, complete: mockComplete, canAdd: Boolean(occasionId), loading: false, add: mockAdd, remove: mockRemove,
+    places: occasionId ? mockOwn : [], byTopic: new Map(), state: null, complete: mockComplete, canAdd: Boolean(occasionId), loading: false,
+    add: mockAdd, addTo: jest.fn(), canAddAnywhere: true, remove: mockRemove,
   }),
 }));
+// His own topics and what his search learned: the hooks are the seam; the engine and the search module have their own tests.
+let mockOwnTopics: { id: string; name: string; createdAt: string }[] = [];
+let mockTopicsComplete = true;
+const mockCreateTopic = jest.fn(async (_name: string) => 'new-topic');
+const mockRenameTopic = jest.fn(async (_id: string, _name: string) => undefined);
+const mockRemoveTopic2 = jest.fn(async (_id: string) => undefined);
+jest.mock('@/hooks/useOccasionTopics', () => ({
+  ...jest.requireActual('@/hooks/useOccasionTopics'),
+  useOccasionTopics: () => ({
+    topics: mockOwnTopics, state: null, complete: mockTopicsComplete, loading: false, canCreate: true,
+    byId: (id: string) => mockOwnTopics.find((topic) => topic.id === id), create: mockCreateTopic, rename: mockRenameTopic, remove: mockRemoveTopic2,
+  }),
+}));
+
+let mockReferences: { id: string; words: string[]; topics: string[]; source: 'meaning' | 'choice' }[] = [];
+const mockLearn = jest.fn((_words: string[], _topics: string[]) => ({ id: 'learned-choice', write: Promise.resolve() }));
+const mockRemember = jest.fn((_asked: string, _askedAt: string, _words: string[], _topics: string[]) => ({ id: 'learned-new', write: Promise.resolve() }));
+const mockRemoveTopic = jest.fn(async (_ids: string[], _topic: string) => undefined);
+jest.mock('@/hooks/useOccasionWords', () => ({
+  useOccasionWords: () => ({ references: mockReferences, state: null, complete: true, canLearn: true, learn: mockLearn, remember: mockRemember, removeTopic: mockRemoveTopic, holds: () => false, outSince: () => new Set() }),
+}));
+const mockFindByMeaning = jest.fn();
+jest.mock('@/services/wordForOccasionMeaning.service', () => ({ findByMeaning: (...args: unknown[]) => mockFindByMeaning(...args) }));
 // The address half of the search is Nuqs's (its own tests); here the field only has to filter.
 jest.mock('@/hooks/useSearchInputQuery', () => {
   const { useState } = jest.requireActual<typeof import('react')>('react');
@@ -66,9 +90,17 @@ const synodalPsalms = {
 describe('word for the occasion — the index', () => {
   beforeEach(() => {
     mockOpen.mockReset();
+    mockPush.mockReset();
+    mockOwnTopics = [];
+    mockReferences = [];
+    mockCreateTopic.mockClear();
+    mockLearn.mockClear();
+    mockRemember.mockClear();
+    mockRemoveTopic.mockClear();
+    mockFindByMeaning.mockReset();
   });
 
-  it('shows every topic of the Gideons\' indexes as a chip, in three groups, and the place kept for the particular cases', () => {
+  it('shows every topic of the Gideons\' indexes as a chip, in three groups, and no reserved place for particular cases', () => {
     render(<WordForOccasionPage />);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('care.sections.word.title');
@@ -82,26 +114,97 @@ describe('word for the occasion — the index', () => {
     const afraid = screen.getByRole('link', { name: /careWord\.topics\.afraid\b/ });
     expect(afraid).toHaveAttribute('href', '/care/word/afraid');
     expect(afraid).toHaveTextContent(String(occasionById('afraid')!.places.length));
-    // Reserved, not built: named, and nothing to press.
-    const cases = screen.getByRole('region', { name: 'careWord.casesTitle' });
-    expect(within(cases).queryByRole('link')).toBeNull();
-    expect(within(cases).queryByRole('button')).toBeNull();
+    // The search answers the occasions now: the dimmed "soon" block is gone.
+    expect(screen.queryByRole('region', { name: 'careWord.casesTitle' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'careWord.kinds.own' })).toBeNull();
   });
 
-  it('narrows the chips to what is typed and says so when nothing answers', () => {
+  it('puts his own topics first, as a group of their own, marked as his', () => {
+    mockOwnTopics = [{ id: 'own-1', name: 'Похороны в общине', createdAt: '2026-11-28T00:00:00Z' }];
+    render(<WordForOccasionPage />);
+    const regions = screen.getAllByRole('region');
+    expect(regions[0]).toHaveAccessibleName('careWord.kinds.own');
+    const chip = within(regions[0]).getByRole('link');
+    expect(chip).toHaveAttribute('href', '/care/word/own-1');
+    expect(chip).toHaveTextContent('careWord.ownMark');
+  });
+
+  it('narrows to what is typed and says so when nothing answers', () => {
     render(<WordForOccasionPage />);
     const search = screen.getByLabelText('careWord.searchLabel');
 
     fireEvent.change(search, { target: { value: 'topics.afraidOf' } });
     const shown = within(screen.getByRole('list')).getAllByRole('link');
-    expect(shown.map((chip) => chip.getAttribute('href'))).toEqual(expect.arrayContaining(['/care/word/afraidOfPeople', '/care/word/afraidOfTheFuture']));
-    expect(shown.every((chip) => chip.getAttribute('href')!.startsWith('/care/word/afraidOf'))).toBe(true);
-    // A group the search leaves empty steps aside instead of standing as a bare heading.
+    // The mock names a topic by its key, so "topics" alone meets every name: the four the whole line answers lead.
+    expect(shown.slice(0, 4).map((chip) => chip.getAttribute('href')).sort())
+      .toEqual(['/care/word/afraidOfCircumstances', '/care/word/afraidOfPeople', '/care/word/afraidOfPersecution', '/care/word/afraidOfTheFuture']);
+    // Results stand as one list, best first, not as groups.
     expect(screen.queryByRole('region', { name: 'careWord.kinds.teaching' })).toBeNull();
 
     fireEvent.change(search, { target: { value: 'nothing-like-this' } });
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.getByText('careWord.noMatch')).toBeInTheDocument();
+  });
+
+  it('finds the topics for a funeral by the common base, the most helpful first', () => {
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'похороны' } });
+    const shown = within(screen.getByRole('list')).getAllByRole('link').map((chip) => chip.getAttribute('href'));
+    expect(shown.slice(0, 3)).toEqual(['/care/word/bereaved', '/care/word/copingWithDeath', '/care/word/death']);
+    // One word: nothing to mark.
+    expect(screen.queryByTestId('word-for-occasion-words')).toBeNull();
+  });
+
+  it('marks under the field the words of a situation that found something', () => {
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'трагедия после аварии' } });
+    const words = screen.getByTestId('word-for-occasion-words');
+    expect(within(words).getAllByRole('mark').map((mark) => mark.textContent)).toEqual(['трагедия', 'аварии']);
+    expect(within(screen.getByRole('list')).getAllByRole('link')[0]).toHaveAttribute('href', '/care/word/trouble');
+  });
+
+  it('finds by meaning, keeps the answer as his reference, marks those topics — and only then offers a topic of his own', async () => {
+    mockFindByMeaning.mockResolvedValue({ topics: ['facingDeath', 'bereaved'], words: ['паллиатив'] });
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'паллиативная помощь' } });
+    expect(screen.getByText('careWord.noMatch')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /careWord\.create\.button/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.meaning.button' }));
+    // The answer's words and the line's own word the answer echoed: the same line finds it next time.
+    await waitFor(() => expect(mockRemember).toHaveBeenCalledWith(expect.any(String), expect.any(String), ['паллиатив', 'паллиативная'], ['facingDeath', 'bereaved']));
+    const [line, topics] = mockFindByMeaning.mock.calls[0];
+    expect(line).toBe('паллиативная помощь');
+    expect(topics).toEqual(expect.arrayContaining([{ id: 'bereaved', name: 'careWord.topics.bereaved' }]));
+    const shown = within(screen.getByRole('list')).getAllByRole('link');
+    expect(shown.map((chip) => chip.getAttribute('href'))).toEqual(['/care/word/facingDeath', '/care/word/bereaved']);
+    expect(within(shown[0]).getByLabelText('careWord.meaning.mark')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('careWord.meaning.answered');
+    expect(screen.getByRole('button', { name: 'careWord.meaning.again' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /careWord\.create\.button/ }));
+    await waitFor(() => expect(mockCreateTopic).toHaveBeenCalledWith('паллиативная помощь'));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/care/word/new-topic'));
+  });
+
+  it('takes a topic out of what his search learned when he says "not this one"', async () => {
+    mockReferences = [{ id: 'r1', words: ['паллиатив'], topics: ['facingDeath', 'bereaved'], source: 'meaning' }];
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'паллиатив' } });
+    expect(within(screen.getByRole('list')).getAllByRole('link').map((chip) => chip.getAttribute('href'))).toEqual(['/care/word/facingDeath', '/care/word/bereaved']);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'careWord.meaning.remove' })[0]);
+    await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith(['r1'], 'facingDeath', expect.any(String)));
+  });
+
+  it('says plainly when asking by meaning failed, and still lets him make his own topic', async () => {
+    mockFindByMeaning.mockRejectedValue(new Error('offline'));
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'паллиативная помощь' } });
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.meaning.button' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('careWord.meaning.failed'));
+    expect(mockRemember).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /careWord\.create\.button/ })).toBeInTheDocument();
   });
 });
 
@@ -282,5 +385,69 @@ describe('word for the occasion — the pastor\'s own places', () => {
     fireEvent.click(within(screen.getByRole('region', { name: 'careWord.own.title' })).getByRole('button', { name: 'careWord.own.remove' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'careWord.own.removeConfirm' }));
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith('careWord.own.removeFailed'));
+  });
+});
+
+describe('word for the occasion — a topic of the pastor\'s own', () => {
+  beforeEach(() => {
+    mockRouteId = 'own-1';
+    mockOwnTopics = [{ id: 'own-1', name: 'Похороны в общине', createdAt: '2026-11-28T00:00:00Z' }];
+    mockTopicsComplete = true;
+    mockOwn = [];
+    mockComplete = true;
+    mockTexts = new Map([['Psalms', synodalPsalms]]);
+    mockPush.mockReset();
+    mockRenameTopic.mockClear();
+    mockRemoveTopic2.mockClear();
+    mockRemove.mockClear();
+  });
+
+  it('opens with its own name and only his places, inviting the first one', () => {
+    render(<WordForOccasionSituationPage />);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Похороны в общине');
+    expect(screen.getByText('careWord.ownTopic.summary')).toBeInTheDocument();
+    const places = screen.getByRole('region', { name: 'careWord.ownTopic.placesTitle' });
+    expect(within(places).getByText('careWord.ownTopic.empty')).toBeInTheDocument();
+    expect(within(places).getByRole('button', { name: 'careWord.own.add' })).toBeInTheDocument();
+  });
+
+  it('says "loading", not "no such topic", until his topics are known whole', () => {
+    mockOwnTopics = [];
+    mockTopicsComplete = false;
+    render(<WordForOccasionSituationPage />);
+    expect(screen.getByText('careWord.ownTopic.loading')).toBeInTheDocument();
+    expect(screen.queryByText('careWord.notFound')).toBeNull();
+  });
+
+  it('renames in place', async () => {
+    render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.rename' }));
+    fireEvent.change(screen.getByLabelText('careWord.ownTopic.nameLabel'), { target: { value: 'Погребение' } });
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.save' }));
+    await waitFor(() => expect(mockRenameTopic).toHaveBeenCalledWith('own-1', 'Погребение'));
+  });
+
+  it('removes the topic with its places after saying how many, and goes back to the index', async () => {
+    mockOwn = [{ ids: ['p1'], ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-28T00:00:00Z' }];
+    render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.remove' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('careWord.ownTopic.removeDescription');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
+    await waitFor(() => expect(mockRemoveTopic2).toHaveBeenCalledWith('own-1'));
+    expect(mockRemove).toHaveBeenCalledWith(mockOwn[0]);
+    expect(mockRemove.mock.invocationCallOrder[0]).toBeLessThan(mockRemoveTopic2.mock.invocationCallOrder[0]);
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/care/word'));
+  });
+
+  it('keeps the topic and its places when the answer is no', async () => {
+    render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.remove' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('careWord.ownTopic.removeEmpty');
+    fireEvent.click(within(dialog).getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mockRemoveTopic2).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 });

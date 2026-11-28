@@ -48,22 +48,36 @@ export function useOccasionPlaces(occasionId: string | null) {
   const collection = useDataCollection(uid ? 'occasionPlaces' : null);
   const actions = useDocumentActions();
 
-  const places = useMemo<OwnPlace[]>(() => {
-    const byPlace = new Map<string, OwnPlace>();
+  // Every place of his, by topic — one topic's list here, the counts and "already there" elsewhere.
+  const byTopic = useMemo<Map<string, OwnPlace[]>>(() => {
+    const topics = new Map<string, Map<string, OwnPlace>>();
     for (const row of (collection.state?.documents ?? []).filter(isLiveCollectionDocument)) {
       const value = row.value as { occasionId?: unknown; ref?: unknown; createdAt?: unknown } | null;
-      if (!value || value.occasionId !== occasionId || !isOwnPlaceRef(value.ref)) continue;
+      if (!value || typeof value.occasionId !== 'string' || !isOwnPlaceRef(value.ref)) continue;
       const createdAt = typeof value.createdAt === 'string' ? value.createdAt : '';
+      const byPlace = topics.get(value.occasionId) ?? new Map<string, OwnPlace>();
       const key = ownPlaceKey(value.ref);
       const known = byPlace.get(key);
       if (!known) byPlace.set(key, { ids: [row.resource.id], ref: value.ref, createdAt });
       else byPlace.set(key, { ...known, ids: [...known.ids, row.resource.id], createdAt: known.createdAt < createdAt ? known.createdAt : createdAt });
+      topics.set(value.occasionId, byPlace);
     }
-    return [...byPlace.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  }, [collection.state?.documents, occasionId]);
+    return new Map([...topics].map(([topic, byPlace]) => [topic, [...byPlace.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt))]));
+  }, [collection.state?.documents]);
+  const places = useMemo(() => (occasionId ? byTopic.get(occasionId) ?? [] : []), [byTopic, occasionId]);
+
+  const addTo = (topicId: string, ref: OwnPlaceRef): WriteOperation => {
+    if (!uid || !topicId) return Promise.reject(new Error('No signed-in person or topic for this place'));
+    const now = new Date().toISOString();
+    // A document is plain JSON: the place's own fields, nothing undefined.
+    const kept = Object.fromEntries(Object.entries(ref).filter(([, value]) => value !== undefined)) as Record<string, string | number>;
+    return actions.create({ collection: 'occasionPlaces', id: newClientId() }, { userId: uid, occasionId: topicId, ref: kept, createdAt: now, updatedAt: now });
+  };
 
   return {
     places,
+    /** Every topic's places of his, by topic id. */
+    byTopic,
     /** The engine's view of the list, for the shared list status (`DataCollectionStatus`). */
     state: collection.state,
     /** The list is known whole: only then is an empty list "no places". */
@@ -71,13 +85,10 @@ export function useOccasionPlaces(occasionId: string | null) {
     /** Only a signed-in person on a known topic adds a place. */
     canAdd: Boolean(uid && occasionId),
     loading: Boolean(uid) && collection.loading,
-    add: (ref: OwnPlaceRef): WriteOperation => {
-      if (!uid || !occasionId) return Promise.reject(new Error('No signed-in person or topic for this place'));
-      const now = new Date().toISOString();
-      // A document is plain JSON: the place's own fields, nothing undefined.
-      const kept = Object.fromEntries(Object.entries(ref).filter(([, value]) => value !== undefined)) as Record<string, string | number>;
-      return actions.create({ collection: 'occasionPlaces', id: newClientId() }, { userId: uid, occasionId, ref: kept, createdAt: now, updatedAt: now });
-    },
+    add: (ref: OwnPlaceRef): WriteOperation => addTo(occasionId ?? '', ref),
+    /** A place into any topic — the Bible's "to the word for the occasion". */
+    addTo,
+    canAddAnywhere: Boolean(uid),
     /** Removes every document that holds the place, so a place added twice leaves at once. */
     remove: (place: OwnPlace): Promise<void> =>
       Promise.all(place.ids.map((id) => awaitWriteOperation(actions.remove({ collection: 'occasionPlaces', id }), () => undefined))).then(() => undefined),

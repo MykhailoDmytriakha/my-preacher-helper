@@ -5,6 +5,9 @@
     "app/api/studies/notes/[id]/cut/route.ts": {
       "maxDuration": 60
     },
+    "app/api/care/word/meaning/route.ts": {
+      "maxDuration": 60
+    },
     "app/api/insights/route.ts": {
       "maxDuration": 60
     },

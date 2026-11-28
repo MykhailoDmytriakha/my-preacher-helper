@@ -1,4 +1,4 @@
-import { normalizeWord } from '@/utils/bibleSearch/words';
+import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
 
 import index from './wordForOccasionIndex.json';
 
@@ -61,12 +61,29 @@ export const occasionById = (id: string): Occasion | undefined => BY_ID.get(id);
 /** The locale key of a topic's name: `careWord.topics.<id>` in all three languages. */
 export const occasionNameKey = (id: string): string => `careWord.topics.${id}`;
 
+/** How a typed line finds topics — by names, word forms and references: `utils/wordForOccasionSearch.ts`. */
+
+const verseKey = (place: { book: string; chapter: number; verse: number }) => `${place.book}:${place.chapter}:${place.verse}`;
+let byVerse: Map<string, Set<string>> | null = null;
+
 /**
- * Does a situation's name answer what a person typed: any word of the name starts with the
- * typed text, or the name contains it — letters folded as the Bible search folds them (case, ё).
+ * The Gideons' topics a place already stands in — any verse of it among a topic's places, in whatever
+ * Bible the place was written (compared in the King James numbering the indexes print). The Bible's
+ * "to the word for the occasion" says it before a place is added twice.
  */
-export function occasionNameMatches(name: string, typed: string): boolean {
-  const query = normalizeWord(typed.trim());
-  if (!query) return true;
-  return normalizeWord(name).includes(query);
+export function occasionsHolding(place: ScriptureRefShape & { bible: string }): string[] {
+  if (!byVerse) {
+    byVerse = new Map();
+    for (const occasion of OCCASIONS) {
+      for (const held of occasion.places) {
+        for (const verse of versesHeldIn(held, 'kjv')) {
+          const key = verseKey(verse);
+          byVerse.set(key, (byVerse.get(key) ?? new Set()).add(occasion.id));
+        }
+      }
+    }
+  }
+  const found = new Set<string>();
+  for (const verse of versesHeldIn(place, 'kjv')) byVerse.get(verseKey(verse))?.forEach((id) => found.add(id));
+  return OCCASIONS.filter((occasion) => found.has(occasion.id)).map((occasion) => occasion.id);
 }

@@ -396,11 +396,16 @@ export default function Breadcrumbs({ forceShow = false }: { forceShow?: boolean
   const hardQuestionTitle = useShellTitle('hardQuestions', hardQuestionIds.question);
   const hardQuestionBasisTitle = useShellTitle('hardQuestionBases', hardQuestionIds.basis);
 
-  const occasionTitle = useMemo(() => {
+  // A topic of the word for the occasion: the Gideons' by its name in the app; the pastor's own by the title its page publishes.
+  const occasionId = useMemo(() => {
     const segments = pathname.split('/').filter(Boolean);
-    const id = segments[0] === 'care' && segments[1] === 'word' ? segments[2] : undefined;
-    return id && occasionById(id) ? t(occasionNameKey(id)) : null;
-  }, [pathname, t]);
+    return segments[0] === 'care' && segments[1] === 'word' && segments[2] ? segments[2] : null;
+  }, [pathname]);
+  const ownOccasionTitle = useShellTitle('occasionTopics', occasionId && !occasionById(occasionId) ? occasionId : null);
+  const occasionTitle = useMemo(
+    () => (occasionId && occasionById(occasionId) ? t(occasionNameKey(occasionId)) : ownOccasionTitle || null),
+    [occasionId, ownOccasionTitle, t],
+  );
 
   const items = useMemo<BreadcrumbItem[]>(() => {
     if (shouldHide) {

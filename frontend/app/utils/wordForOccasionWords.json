@@ -1,0 +1,1797 @@
+{
+  "serviceWords": {
+    "ru": [
+      "после",
+      "перед",
+      "через",
+      "около",
+      "возле",
+      "между",
+      "против",
+      "ради",
+      "или",
+      "для",
+      "при",
+      "над",
+      "под",
+      "без",
+      "про",
+      "что",
+      "чтобы",
+      "чтоб",
+      "как",
+      "это",
+      "этот",
+      "эта",
+      "эти",
+      "его",
+      "ему",
+      "она",
+      "они",
+      "оно",
+      "мой",
+      "моя",
+      "мое",
+      "мои",
+      "наш",
+      "наша",
+      "наши",
+      "ваш",
+      "ваша",
+      "твой",
+      "твоя",
+      "свой",
+      "своя",
+      "свои",
+      "когда",
+      "потом",
+      "тоже",
+      "также",
+      "уже",
+      "еще",
+      "очень",
+      "был",
+      "была",
+      "были",
+      "быть",
+      "есть",
+      "нет",
+      "так",
+      "там",
+      "тут",
+      "где",
+      "кто",
+      "чем",
+      "себя",
+      "меня",
+      "мне",
+      "нас",
+      "вас",
+      "них",
+      "него",
+      "нее",
+      "всех",
+      "все",
+      "весь",
+      "вся",
+      "только",
+      "даже",
+      "если"
+    ],
+    "uk": [
+      "після",
+      "біля",
+      "між",
+      "проти",
+      "заради",
+      "або",
+      "під",
+      "що",
+      "щоб",
+      "як",
+      "це",
+      "цей",
+      "ця",
+      "ці",
+      "йому",
+      "вона",
+      "вони",
+      "воно",
+      "мій",
+      "моє",
+      "мої",
+      "наші",
+      "твій",
+      "свій",
+      "свої",
+      "коли",
+      "потім",
+      "теж",
+      "також",
+      "вже",
+      "ще",
+      "дуже",
+      "був",
+      "була",
+      "були",
+      "бути",
+      "немає",
+      "де",
+      "хто",
+      "себе",
+      "мене",
+      "мені",
+      "неї",
+      "всіх",
+      "усі",
+      "тільки",
+      "навіть",
+      "якщо"
+    ],
+    "en": [
+      "the",
+      "and",
+      "for",
+      "after",
+      "before",
+      "with",
+      "from",
+      "about",
+      "his",
+      "her",
+      "hers",
+      "our",
+      "ours",
+      "your",
+      "their",
+      "when",
+      "then",
+      "was",
+      "were",
+      "has",
+      "have",
+      "had",
+      "that",
+      "this",
+      "these",
+      "those",
+      "are",
+      "but",
+      "not",
+      "all",
+      "who",
+      "what",
+      "him",
+      "she",
+      "they",
+      "them",
+      "into",
+      "onto",
+      "over",
+      "under",
+      "again",
+      "very",
+      "just",
+      "also",
+      "its"
+    ]
+  },
+  "entries": [
+    {
+      "words": {
+        "ru": [
+          "похороны",
+          "похорон",
+          "погребение",
+          "прощание",
+          "панихида",
+          "поминки",
+          "гроб",
+          "кладбище",
+          "траур",
+          "могила"
+        ],
+        "uk": [
+          "похорон",
+          "поховання",
+          "прощання",
+          "поминки",
+          "труна",
+          "цвинтар",
+          "кладовище",
+          "жалоба",
+          "могила"
+        ],
+        "en": [
+          "funeral",
+          "burial",
+          "memorial",
+          "wake",
+          "coffin",
+          "cemetery",
+          "mourning",
+          "grave"
+        ]
+      },
+      "topics": [
+        "bereaved",
+        "copingWithDeath",
+        "death",
+        "sorrowful",
+        "needingComfort",
+        "christHisResurrection",
+        "eternalLife",
+        "heaven",
+        "deathPhysical",
+        "hope"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "умер",
+          "умерла",
+          "умерли",
+          "скончался",
+          "скончалась",
+          "кончина",
+          "погиб",
+          "погибла",
+          "погибли",
+          "гибель",
+          "утрата",
+          "потеря",
+          "вдова",
+          "вдовец",
+          "сирота"
+        ],
+        "uk": [
+          "помер",
+          "померла",
+          "померли",
+          "загинув",
+          "загинула",
+          "загибель",
+          "втрата",
+          "вдова",
+          "вдівець",
+          "сирота"
+        ],
+        "en": [
+          "died",
+          "dead",
+          "passed",
+          "loss",
+          "widow",
+          "widower",
+          "orphan",
+          "bereavement"
+        ]
+      },
+      "topics": [
+        "bereaved",
+        "copingWithDeath",
+        "sorrowful",
+        "needingComfort",
+        "brokenHearted",
+        "lonely",
+        "death",
+        "eternalLife",
+        "heaven"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "умирает",
+          "умирающий",
+          "хоспис",
+          "кома",
+          "реанимация",
+          "агония"
+        ],
+        "uk": [
+          "помирає",
+          "вмирає",
+          "хоспіс",
+          "кома",
+          "реанімація",
+          "агонія"
+        ],
+        "en": [
+          "dying",
+          "hospice",
+          "coma",
+          "terminal"
+        ]
+      },
+      "topics": [
+        "facingDeath",
+        "afraid",
+        "needingPeace",
+        "assurance",
+        "eternalLife",
+        "heaven",
+        "salvation",
+        "receivingChrist",
+        "pain"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "больница",
+          "больной",
+          "болеет",
+          "палата",
+          "госпиталь",
+          "врач",
+          "диагноз",
+          "лечение",
+          "анализы"
+        ],
+        "uk": [
+          "лікарня",
+          "хворий",
+          "хворіє",
+          "палата",
+          "шпиталь",
+          "лікар",
+          "діагноз",
+          "лікування",
+          "аналізи"
+        ],
+        "en": [
+          "hospital",
+          "patient",
+          "ward",
+          "doctor",
+          "diagnosis",
+          "treatment",
+          "ill",
+          "illness"
+        ]
+      },
+      "topics": [
+        "sick",
+        "pain",
+        "afraid",
+        "anxious",
+        "needingPeace",
+        "needingGodsProtection",
+        "sleeplessness",
+        "suffering",
+        "weary"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "операция",
+          "хирург",
+          "наркоз"
+        ],
+        "uk": [
+          "операція",
+          "хірург",
+          "наркоз"
+        ],
+        "en": [
+          "surgery",
+          "operation",
+          "surgeon",
+          "anaesthesia",
+          "anesthesia"
+        ]
+      },
+      "topics": [
+        "afraid",
+        "anxious",
+        "needingGodsProtection",
+        "needingPeace",
+        "sick",
+        "afraidOfTheFuture",
+        "facingACrisis"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "рак",
+          "онкология",
+          "опухоль",
+          "химиотерапия",
+          "неизлечимый",
+          "инсульт",
+          "инфаркт"
+        ],
+        "uk": [
+          "рак",
+          "онкологія",
+          "пухлина",
+          "хіміотерапія",
+          "невиліковний",
+          "інсульт",
+          "інфаркт"
+        ],
+        "en": [
+          "cancer",
+          "tumour",
+          "tumor",
+          "chemotherapy",
+          "incurable",
+          "stroke"
+        ]
+      },
+      "topics": [
+        "sick",
+        "facingDeath",
+        "afraid",
+        "suffering",
+        "pain",
+        "desperate",
+        "needingPeace",
+        "hope",
+        "faithFails"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "авария",
+          "дтп",
+          "разбился",
+          "разбилась",
+          "травма",
+          "перелом",
+          "ранение",
+          "ранен"
+        ],
+        "uk": [
+          "аварія",
+          "дтп",
+          "розбився",
+          "розбилася",
+          "травма",
+          "перелом",
+          "поранення",
+          "поранений"
+        ],
+        "en": [
+          "accident",
+          "crash",
+          "collision",
+          "injury",
+          "injured",
+          "fracture",
+          "wounded"
+        ]
+      },
+      "topics": [
+        "trouble",
+        "facingACrisis",
+        "pain",
+        "sick",
+        "afraid",
+        "needingGodsProtection",
+        "danger",
+        "suffering"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "трагедия",
+          "горе",
+          "катастрофа",
+          "несчастье",
+          "несчастный"
+        ],
+        "uk": [
+          "трагедія",
+          "горе",
+          "катастрофа",
+          "нещастя",
+          "нещасний"
+        ],
+        "en": [
+          "tragedy",
+          "grief",
+          "catastrophe",
+          "misfortune"
+        ]
+      },
+      "topics": [
+        "trouble",
+        "distressed",
+        "sorrowful",
+        "brokenHearted",
+        "needingComfort",
+        "facingACrisis",
+        "desperate",
+        "disasterThreatens"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "самоубийство",
+          "суицид",
+          "покончил",
+          "покончила"
+        ],
+        "uk": [
+          "самогубство",
+          "суїцид"
+        ],
+        "en": [
+          "suicide",
+          "suicidal"
+        ]
+      },
+      "topics": [
+        "suicide",
+        "desperate",
+        "hopelessness",
+        "depressed",
+        "unwanted",
+        "bereaved",
+        "guilt",
+        "blamingGod"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "выкидыш",
+          "мертворождённый",
+          "мертворождение"
+        ],
+        "uk": [
+          "викидень",
+          "мертвонароджений"
+        ],
+        "en": [
+          "miscarriage",
+          "stillborn",
+          "stillbirth"
+        ]
+      },
+      "topics": [
+        "bereaved",
+        "brokenHearted",
+        "sorrowful",
+        "blamingGod",
+        "needingComfort",
+        "copingWithDeath",
+        "heaven"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "беременность",
+          "беременна",
+          "роды",
+          "рождение",
+          "новорождённый",
+          "младенец",
+          "малыш"
+        ],
+        "uk": [
+          "вагітність",
+          "вагітна",
+          "пологи",
+          "народження",
+          "новонароджений",
+          "немовля",
+          "малюк"
+        ],
+        "en": [
+          "pregnancy",
+          "pregnant",
+          "birth",
+          "newborn",
+          "baby",
+          "infant"
+        ]
+      },
+      "topics": [
+        "pregnancy",
+        "thankful",
+        "joy",
+        "afraid",
+        "needingGodsProtection",
+        "godsPromises"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "бесплодие",
+          "бездетность",
+          "бездетные"
+        ],
+        "uk": [
+          "безпліддя",
+          "бездітність",
+          "бездітні"
+        ],
+        "en": [
+          "infertility",
+          "childless",
+          "barren"
+        ]
+      },
+      "topics": [
+        "brokenHearted",
+        "sorrowful",
+        "hope",
+        "blamingGod",
+        "contentment",
+        "trust",
+        "needingComfort"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "свадьба",
+          "венчание",
+          "жених",
+          "невеста",
+          "бракосочетание",
+          "молодожёны"
+        ],
+        "uk": [
+          "весілля",
+          "вінчання",
+          "наречений",
+          "наречена",
+          "шлюб",
+          "молодята"
+        ],
+        "en": [
+          "wedding",
+          "bride",
+          "groom",
+          "newlyweds",
+          "matrimony"
+        ]
+      },
+      "topics": [
+        "marriage",
+        "love",
+        "relationships",
+        "faithfulness",
+        "commitment",
+        "sex",
+        "thankful",
+        "joy"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "развод",
+          "разводятся",
+          "расстались",
+          "измена",
+          "неверность",
+          "изменил",
+          "изменила"
+        ],
+        "uk": [
+          "розлучення",
+          "розлучаються",
+          "розійшлися",
+          "зрада",
+          "невірність",
+          "зрадив",
+          "зрадила"
+        ],
+        "en": [
+          "divorce",
+          "separation",
+          "separated",
+          "affair",
+          "infidelity",
+          "unfaithful"
+        ]
+      },
+      "topics": [
+        "divorce",
+        "adultery",
+        "brokenHearted",
+        "beingResentful",
+        "forgiveness",
+        "bitter",
+        "anger",
+        "marriage",
+        "lonely",
+        "hurt"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "увольнение",
+          "уволили",
+          "безработица",
+          "безработный",
+          "работа",
+          "сокращение"
+        ],
+        "uk": [
+          "звільнення",
+          "звільнили",
+          "безробіття",
+          "безробітний",
+          "робота",
+          "скорочення"
+        ],
+        "en": [
+          "fired",
+          "layoff",
+          "redundancy",
+          "unemployment",
+          "job",
+          "work"
+        ]
+      },
+      "topics": [
+        "unemployed",
+        "beingMadeRedundant",
+        "lookingForAJob",
+        "afraidOfTheFuture",
+        "anxious",
+        "worried",
+        "trust",
+        "discouraged"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "долги",
+          "долг",
+          "деньги",
+          "бедность",
+          "нужда",
+          "кредит",
+          "нищета"
+        ],
+        "uk": [
+          "борги",
+          "борг",
+          "гроші",
+          "бідність",
+          "нужда",
+          "кредит",
+          "злидні"
+        ],
+        "en": [
+          "debt",
+          "debts",
+          "money",
+          "poverty",
+          "poor",
+          "finances",
+          "loan"
+        ]
+      },
+      "topics": [
+        "worried",
+        "anxious",
+        "contentment",
+        "trust",
+        "godsPromises",
+        "afraidOfTheFuture",
+        "riches",
+        "stewardship"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "переезд",
+          "эмиграция",
+          "беженцы",
+          "беженец",
+          "чужбина"
+        ],
+        "uk": [
+          "переїзд",
+          "еміграція",
+          "біженці",
+          "біженець",
+          "чужина"
+        ],
+        "en": [
+          "moving",
+          "emigration",
+          "refugee",
+          "refugees",
+          "relocation"
+        ]
+      },
+      "topics": [
+        "leavingHome",
+        "awayFromHome",
+        "traveling",
+        "afraidOfTheFuture",
+        "lonely",
+        "needingGuidance",
+        "needingGodsProtection"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "война",
+          "обстрел",
+          "бомбёжка",
+          "фронт",
+          "армия",
+          "солдат",
+          "мобилизация",
+          "оккупация"
+        ],
+        "uk": [
+          "війна",
+          "обстріл",
+          "бомбардування",
+          "фронт",
+          "армія",
+          "солдат",
+          "мобілізація",
+          "окупація"
+        ],
+        "en": [
+          "war",
+          "shelling",
+          "bombing",
+          "front",
+          "army",
+          "soldier",
+          "mobilization",
+          "occupation"
+        ]
+      },
+      "topics": [
+        "afraid",
+        "danger",
+        "needingGodsProtection",
+        "disasterThreatens",
+        "needingPeace",
+        "enemies",
+        "afraidOfPersecution",
+        "courage",
+        "anxious"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "пожар",
+          "наводнение",
+          "землетрясение",
+          "стихия",
+          "бедствие",
+          "сгорел"
+        ],
+        "uk": [
+          "пожежа",
+          "повінь",
+          "землетрус",
+          "стихія",
+          "лихо",
+          "згорів"
+        ],
+        "en": [
+          "fire",
+          "flood",
+          "earthquake",
+          "disaster",
+          "storm",
+          "hurricane"
+        ]
+      },
+      "topics": [
+        "disasterThreatens",
+        "trouble",
+        "facingACrisis",
+        "afraid",
+        "needingGodsProtection",
+        "danger",
+        "adversity"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "тюрьма",
+          "заключение",
+          "арест",
+          "арестовали",
+          "осуждён",
+          "колония"
+        ],
+        "uk": [
+          "в'язниця",
+          "ув'язнення",
+          "арешт",
+          "заарештували",
+          "засуджений",
+          "колонія"
+        ],
+        "en": [
+          "prison",
+          "jail",
+          "arrest",
+          "arrested",
+          "convicted",
+          "inmate"
+        ]
+      },
+      "topics": [
+        "crime",
+        "guilt",
+        "forgiveness",
+        "repentance",
+        "lonely",
+        "desperate",
+        "godsRemedyForYourSin",
+        "salvation",
+        "hope"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "алкоголь",
+          "алкоголизм",
+          "пьёт",
+          "запой",
+          "наркотики",
+          "наркоман",
+          "зависимость",
+          "игромания",
+          "курение"
+        ],
+        "uk": [
+          "алкоголь",
+          "алкоголізм",
+          "п'є",
+          "запій",
+          "наркотики",
+          "наркоман",
+          "залежність",
+          "ігроманія",
+          "куріння"
+        ],
+        "en": [
+          "alcohol",
+          "alcoholism",
+          "drinking",
+          "drugs",
+          "addict",
+          "addiction",
+          "gambling",
+          "smoking"
+        ]
+      },
+      "topics": [
+        "addiction",
+        "drunkenness",
+        "drugAbuse",
+        "gambling",
+        "tempted",
+        "guilt",
+        "forgiveness",
+        "overcoming",
+        "temperance"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "порнография",
+          "порно",
+          "разврат"
+        ],
+        "uk": [
+          "порнографія",
+          "порно",
+          "розпуста"
+        ],
+        "en": [
+          "pornography",
+          "porn"
+        ]
+      },
+      "topics": [
+        "lust",
+        "sexualImmorality",
+        "purity",
+        "tempted",
+        "pureThinking",
+        "guilt",
+        "forgiveness",
+        "sex"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "депрессия",
+          "уныние",
+          "апатия",
+          "тоска",
+          "выгорание"
+        ],
+        "uk": [
+          "депресія",
+          "зневіра",
+          "апатія",
+          "туга",
+          "вигорання"
+        ],
+        "en": [
+          "depression",
+          "despondency",
+          "burnout",
+          "apathy"
+        ]
+      },
+      "topics": [
+        "depressed",
+        "discouraged",
+        "hopelessness",
+        "desperate",
+        "weary",
+        "sorrowful",
+        "lonely",
+        "apathetic",
+        "needingComfort"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "паника",
+          "тревожность",
+          "беспокойство",
+          "волнение"
+        ],
+        "uk": [
+          "паніка",
+          "тривожність",
+          "неспокій",
+          "хвилювання"
+        ],
+        "en": [
+          "panic",
+          "anxiety",
+          "worry",
+          "nervous"
+        ]
+      },
+      "topics": [
+        "anxious",
+        "worried",
+        "afraid",
+        "needingPeace",
+        "stress",
+        "sleeplessness",
+        "trust"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "одинокий",
+          "одинокая",
+          "пожилой",
+          "пожилая",
+          "пенсия",
+          "пенсионер",
+          "престарелых"
+        ],
+        "uk": [
+          "самотній",
+          "самотня",
+          "літній",
+          "літня",
+          "пенсія",
+          "пенсіонер"
+        ],
+        "en": [
+          "elderly",
+          "retirement",
+          "retired",
+          "aged"
+        ]
+      },
+      "topics": [
+        "oldAge",
+        "lonely",
+        "unwanted",
+        "weary",
+        "needingComfort",
+        "faithfulness",
+        "hope"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "конфликт",
+          "ссора",
+          "поссорились",
+          "вражда",
+          "спор",
+          "ругань"
+        ],
+        "uk": [
+          "конфлікт",
+          "сварка",
+          "посварилися",
+          "ворожнеча",
+          "суперечка"
+        ],
+        "en": [
+          "conflict",
+          "quarrel",
+          "argument",
+          "feud",
+          "grudge"
+        ]
+      },
+      "topics": [
+        "beingResentful",
+        "forgiveness",
+        "anger",
+        "angryWithPeople",
+        "bitter",
+        "relationships",
+        "hurt",
+        "revenge",
+        "peacefulness",
+        "enemies"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "предательство",
+          "предал",
+          "предала",
+          "предали",
+          "обман",
+          "обманули"
+        ],
+        "uk": [
+          "зрада",
+          "зрадили",
+          "обман",
+          "ошукали",
+          "обдурили"
+        ],
+        "en": [
+          "betrayal",
+          "betrayed",
+          "deceived",
+          "cheated"
+        ]
+      },
+      "topics": [
+        "friendsFail",
+        "cheated",
+        "hurt",
+        "beingResentful",
+        "forgiveness",
+        "bitter",
+        "brokenHearted"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "насилие",
+          "избили",
+          "издевательства",
+          "буллинг",
+          "травля",
+          "домогательство"
+        ],
+        "uk": [
+          "насильство",
+          "побили",
+          "знущання",
+          "булінг",
+          "цькування",
+          "домагання"
+        ],
+        "en": [
+          "violence",
+          "abuse",
+          "abused",
+          "bullying",
+          "harassment",
+          "assault"
+        ]
+      },
+      "topics": [
+        "bullied",
+        "hurt",
+        "afraid",
+        "beingThreatened",
+        "intimidated",
+        "needingGodsProtection",
+        "anger",
+        "forgiveness",
+        "revenge",
+        "brokenHearted"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "гонения",
+          "преследование",
+          "дискриминация",
+          "насмешки"
+        ],
+        "uk": [
+          "гоніння",
+          "переслідування",
+          "дискримінація",
+          "насмішки"
+        ],
+        "en": [
+          "persecution",
+          "persecuted",
+          "discrimination",
+          "ridicule"
+        ]
+      },
+      "topics": [
+        "afraidOfPersecution",
+        "criticism",
+        "beingInsulted",
+        "enemies",
+        "endurance",
+        "courage",
+        "steadfastness"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "сомневается",
+          "неверие",
+          "атеист",
+          "агностик"
+        ],
+        "uk": [
+          "сумнівається",
+          "невіра",
+          "атеїст",
+          "агностик"
+        ],
+        "en": [
+          "doubts",
+          "unbelief",
+          "atheist",
+          "agnostic"
+        ]
+      },
+      "topics": [
+        "doubting",
+        "faithFails",
+        "beingSceptical",
+        "curiousAboutGod",
+        "faith",
+        "assurance",
+        "theBible"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "обращение",
+          "покаялся",
+          "неверующий",
+          "евангелизация",
+          "евангелие"
+        ],
+        "uk": [
+          "навернення",
+          "покаявся",
+          "невіруючий",
+          "євангелізація",
+          "євангеліє"
+        ],
+        "en": [
+          "conversion",
+          "unbeliever",
+          "gospel",
+          "evangelism",
+          "saved"
+        ]
+      },
+      "topics": [
+        "receivingChrist",
+        "salvation",
+        "repentance",
+        "godsRemedyForYourSin",
+        "godLovesYou",
+        "godsInvitationToYou",
+        "yourSin",
+        "allAreSinners",
+        "yourResponse",
+        "confession"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "крещение",
+          "крестить",
+          "креститься"
+        ],
+        "uk": [
+          "хрещення",
+          "хрестити",
+          "хреститися"
+        ],
+        "en": [
+          "baptism",
+          "baptise",
+          "baptize",
+          "baptized"
+        ]
+      },
+      "topics": [
+        "discipleship",
+        "obeyGod",
+        "confession",
+        "repentance",
+        "receivingChrist",
+        "commitment",
+        "consecration"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "вечеря",
+          "причастие",
+          "хлебопреломление"
+        ],
+        "uk": [
+          "вечеря",
+          "причастя",
+          "хлібопереломлення"
+        ],
+        "en": [
+          "communion",
+          "supper",
+          "eucharist"
+        ]
+      },
+      "topics": [
+        "christsPurpose",
+        "christ",
+        "godsRemedyForYourSin",
+        "fellowship",
+        "worship",
+        "thankful"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "рождество",
+          "рождественский"
+        ],
+        "uk": [
+          "різдво",
+          "різдвяний"
+        ],
+        "en": [
+          "christmas",
+          "nativity"
+        ]
+      },
+      "topics": [
+        "christsBirth",
+        "christ",
+        "godsSon",
+        "christsPurpose",
+        "joy",
+        "godsLove"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "пасха",
+          "пасхальный",
+          "воскресение"
+        ],
+        "uk": [
+          "пасха",
+          "великдень",
+          "воскресіння"
+        ],
+        "en": [
+          "easter",
+          "resurrection"
+        ]
+      },
+      "topics": [
+        "christHisResurrection",
+        "christ",
+        "christsPurpose",
+        "eternalLife",
+        "victory",
+        "hope"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "юбилей",
+          "годовщина",
+          "именины",
+          "праздник"
+        ],
+        "uk": [
+          "ювілей",
+          "річниця",
+          "іменини",
+          "свято"
+        ],
+        "en": [
+          "birthday",
+          "anniversary",
+          "jubilee",
+          "celebration"
+        ]
+      },
+      "topics": [
+        "thankful",
+        "gratitude",
+        "joy",
+        "future",
+        "godsPromises",
+        "faithfulness",
+        "abundantLife"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "экзамен",
+          "учёба",
+          "поступление",
+          "сессия"
+        ],
+        "uk": [
+          "іспит",
+          "екзамен",
+          "навчання",
+          "вступ"
+        ],
+        "en": [
+          "exam",
+          "examination",
+          "studies",
+          "school",
+          "college"
+        ]
+      },
+      "topics": [
+        "needingGuidance",
+        "anxious",
+        "wisdom",
+        "choosingACareer",
+        "diligence",
+        "trust",
+        "afraidOfTheFuture"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "рукоположение",
+          "посвящение",
+          "служитель",
+          "служение"
+        ],
+        "uk": [
+          "рукопокладення",
+          "посвята",
+          "служитель",
+          "служіння"
+        ],
+        "en": [
+          "ordination",
+          "ministry",
+          "minister",
+          "dedication"
+        ]
+      },
+      "topics": [
+        "consecration",
+        "commitment",
+        "faithfulness",
+        "stewardship",
+        "witnessing",
+        "discipleship",
+        "humility",
+        "zeal"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "ободрение",
+          "поддержка",
+          "утешение",
+          "утешить",
+          "ободрить"
+        ],
+        "uk": [
+          "підбадьорення",
+          "підтримка",
+          "розрада",
+          "втіха",
+          "утішити"
+        ],
+        "en": [
+          "encouragement",
+          "support",
+          "comfort",
+          "consolation"
+        ]
+      },
+      "topics": [
+        "needingComfort",
+        "discouraged",
+        "weary",
+        "godsPromises",
+        "sympathy",
+        "hope",
+        "needingPeace"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "спасибо",
+          "благодарю",
+          "хвала",
+          "прославление"
+        ],
+        "uk": [
+          "дякую",
+          "хвала",
+          "прославлення"
+        ],
+        "en": [
+          "thanks",
+          "thanksgiving",
+          "praise"
+        ]
+      },
+      "topics": [
+        "thankful",
+        "gratitude",
+        "joy",
+        "worship"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "стыд",
+          "совесть",
+          "раскаяние",
+          "сожаление"
+        ],
+        "uk": [
+          "сором",
+          "совість",
+          "каяття",
+          "жаль"
+        ],
+        "en": [
+          "shame",
+          "conscience",
+          "remorse",
+          "regret"
+        ]
+      },
+      "topics": [
+        "guilt",
+        "forgiveness",
+        "repentance",
+        "confession",
+        "godsRemedyForYourSin",
+        "sin"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "раздражение",
+          "злость",
+          "ярость",
+          "вспыльчивость"
+        ],
+        "uk": [
+          "роздратування",
+          "злість",
+          "лють",
+          "запальність"
+        ],
+        "en": [
+          "rage",
+          "irritation",
+          "temper",
+          "angry"
+        ]
+      },
+      "topics": [
+        "anger",
+        "angryWithPeople",
+        "peacefulness",
+        "patience",
+        "forgiveness"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "дети",
+          "подросток",
+          "подростки",
+          "воспитание",
+          "непослушание",
+          "родители"
+        ],
+        "uk": [
+          "діти",
+          "підліток",
+          "підлітки",
+          "виховання",
+          "неслухняність",
+          "батьки"
+        ],
+        "en": [
+          "children",
+          "teenager",
+          "teenagers",
+          "parenting",
+          "parents"
+        ]
+      },
+      "topics": [
+        "honouringParents",
+        "peerPressure",
+        "leavingHome",
+        "relationships",
+        "obedience",
+        "love",
+        "needingGuidance"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "отпал",
+          "отпала",
+          "отступил",
+          "охладел",
+          "отступник",
+          "блудный"
+        ],
+        "uk": [
+          "відпав",
+          "відпала",
+          "відступив",
+          "охолов",
+          "відступник",
+          "блудний"
+        ],
+        "en": [
+          "backslid",
+          "backslider",
+          "backsliding",
+          "prodigal"
+        ]
+      },
+      "topics": [
+        "awayFromGod",
+        "apathetic",
+        "repentance",
+        "godsInvitationToYou",
+        "godLovesYou",
+        "complacent",
+        "faithFails"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "инвалидность",
+          "инвалид",
+          "парализован",
+          "коляска",
+          "слепота",
+          "глухота"
+        ],
+        "uk": [
+          "інвалідність",
+          "інвалід",
+          "паралізований",
+          "візок",
+          "сліпота",
+          "глухота"
+        ],
+        "en": [
+          "disability",
+          "disabled",
+          "paralysed",
+          "paralyzed",
+          "blind",
+          "deaf",
+          "wheelchair"
+        ]
+      },
+      "topics": [
+        "suffering",
+        "pain",
+        "inadequate",
+        "weary",
+        "needingComfort",
+        "godsPromises",
+        "endurance",
+        "hope"
+      ]
+    },
+    {
+      "words": {
+        "ru": [
+          "стресс",
+          "перегрузка",
+          "нагрузка",
+          "дедлайн"
+        ],
+        "uk": [
+          "стрес",
+          "перевантаження",
+          "навантаження",
+          "дедлайн"
+        ],
+        "en": [
+          "stress",
+          "overload",
+          "pressure",
+          "deadline"
+        ]
+      },
+      "topics": [
+        "stress",
+        "weary",
+        "worried",
+        "needingPeace",
+        "anxious",
+        "overcome"
+      ]
+    }
+  ]
+}

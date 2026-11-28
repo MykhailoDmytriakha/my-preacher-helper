@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { AddToOccasionDialog, placeOfPassage } from '@/components/care/word/AddToOccasionDialog';
 import { AnalysisIcon } from '@/components/Icons';
 import { useResolvedUid } from '@/hooks/useResolvedUid';
 import { refusalMessage } from '@/utils/actionFailureMessage';
@@ -65,6 +66,18 @@ export function ReaderAnalysis({ copy, text, wide, bookId, bible, locale, openin
   useEffect(() => { setReshaping(null); }, [scope]);
   useEffect(() => { if (!copy.picking) setReshaping(null); }, [copy.picking]);
   const reshape = useAnalysisReshape({ text, bookId, bible, locale });
+  // The verses chosen as a place of the word for the occasion: the window that puts them into a topic.
+  const [occasionPlace, setOccasionPlace] = useState<PickedPassage | null>(null);
+  useEffect(() => { setOccasionPlace(null); }, [scope]);
+  // The verse the place begins at: the keyboard comes back to it when the window closes after the place went in
+  // (the bar that opened the window is gone by then).
+  const occasionVerse = useRef<HTMLElement | null>(null);
+  const openOccasion = (passage: PickedPassage) => {
+    const verse = `[data-verse="${passage.chapter}:${passage.fromVerse}"]`;
+    occasionVerse.current = document.querySelector<HTMLElement>(`${verse} [data-verse-menu]`)
+      ?? document.querySelector<HTMLElement>(`${verse} button`) ?? document.querySelector<HTMLElement>(verse);
+    setOccasionPlace(passage);
+  };
   // An analysis the address names — a reload while it was open — opens again, in the mode it was in.
   const fromAddress = useRef(true);
   useEffect(() => {
@@ -122,7 +135,9 @@ export function ReaderAnalysis({ copy, text, wide, bookId, bible, locale, openin
       {/* Verses chosen for a comment have the comment's own bar (`ReaderCommentDialog.tsx`). */}
       {choosing ? (
         <PassagePickBar copy={copy} wide={wide} onOpen={open} busy={busy} action={t(reshaping ? 'analysis.pick.apply' : 'analysis.pick.open')} icon={<AnalysisIcon className="h-5 w-5" />} cancelLabel={t('analysis.pick.cancel')} />
-      ) : copy.purpose === 'comment' ? null : <VerseCopyBar copy={copy} wide={wide} text={text} onWrite={onWrite} onAnalyse={(passage) => { copy.clear(); onOpening({ kind: 'new', passage }); }} />}
+      ) : copy.purpose === 'comment' ? null : <VerseCopyBar copy={copy} wide={wide} text={text} onWrite={onWrite} onAnalyse={(passage) => { copy.clear(); onOpening({ kind: 'new', passage }); }} onToOccasion={uid ? openOccasion : undefined} />}
+      {/* The verses stay chosen under the window, so closing it returns to them; put into a topic, they are let go. */}
+      {occasionPlace ? <AddToOccasionDialog place={placeOfPassage(occasionPlace, bookId, bible)} locale={locale} onClose={() => setOccasionPlace(null)} onAdded={copy.clear} returnFocusTo={occasionVerse} /> : null}
       {opening && text ? <AnalysisEditor opening={opening} text={text} bookId={bookId} bible={bible} locale={locale} marks={marks} onClose={() => onOpening(null)} onEditVerses={editVerses} door={ANALYSES_DOOR} onOpenScreen={onOpenScreen} onUseBible={onUseBible} /> : null}
     </>
   );
