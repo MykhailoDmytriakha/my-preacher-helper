@@ -441,7 +441,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
     return <RecordUnavailable presence={source.document.presence} checking={loading}
       pageLoading={loading && orphans.length === 0} loadingFallback={<SermonDetailSkeleton />}
       onBack={() => router.push('/sermons')} onRetry={source.refreshSermon}>
-      <OrphanedPlanText subject={JSON.stringify([owner, sermonId])} cells={orphans} readOnly onDiscard={() => undefined} />
+      <OrphanedPlanText subject={draftSubject} cells={orphans} readOnly structureKnown={false} onDiscard={() => undefined} />
     </RecordUnavailable>;
   }
 

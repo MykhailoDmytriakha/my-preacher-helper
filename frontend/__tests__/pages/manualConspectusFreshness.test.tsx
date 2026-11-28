@@ -263,21 +263,44 @@ it('shows loading without an unavailable verdict while the first sermon read wai
   view.unmount(); client.clear();
 });
 
-it('keeps a previous manual-plan cell readable and unchanged while the missing sermon read waits', async () => {
-  const key = draftKey('user-1', 'sermon-1', 'plan:kept-point');
-  saveDraft(key, 'A paragraph kept before leaving');
-  const stored = readDraft(key);
-  harness = documentEngineHarness({ resource: { collection: 'sermons', id: 'sermon-1' }, value: null, metadata: null });
-  jest.mocked(harness.transport.read).mockImplementation(() => new Promise(() => undefined));
+it('keeps last plan words copyable before deciding which point actually disappeared', async () => {
+  localStorage.clear();
+  const retained = draftKey('user-1', 'sermon-1', 'plan:p1');
+  const removed = draftKey('user-1', 'sermon-1', 'plan:removed-point');
+  saveDraft(retained, 'Words for the first point');
+  saveDraft(removed, 'Words for a point that was removed');
+  const stored = [readDraft(retained), readDraft(removed)];
+  const { id: _id, ...value } = sermon({});
+  harness = documentEngineHarness({ resource: { collection: 'sermons', id: 'sermon-1' }, value: JSON.parse(JSON.stringify(value)),
+    metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false },
+  }, { cached: false });
+  const firstRead = deferred<typeof harness.server>();
+  jest.mocked(harness.transport.read).mockImplementation(() => firstRead.promise);
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
   const client = queryClient();
   const view = rtlRender(page(client));
-  expect(await screen.findByText('A paragraph kept before leaving')).toBeVisible();
-  expect(within(screen.getByText('A paragraph kept before leaving').closest('li')!).getByRole('button', { name: 'plan.orphanedCopy' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: 'common.back' })).toBeEnabled();
-  expect(screen.queryByText('recordAvailability.notFound')).not.toBeInTheDocument();
-  view.unmount(); client.clear();
-  expect(readDraft(key)).toEqual(stored);
+  try {
+    await screen.findByText('Words for the first point');
+    const pending = screen.getByRole('status', { name: 'plan.draftRecoveryTitle' });
+    expect(pending).toHaveTextContent('Words for the first point');
+    expect(pending).toHaveTextContent('Words for a point that was removed');
+    expect(within(pending).getAllByRole('button', { name: 'plan.orphanedCopy' })).toHaveLength(2);
+    expect(within(pending).queryByRole('button', { name: 'plan.orphanedDiscard' })).not.toBeInTheDocument();
+    expect(screen.queryByText('plan.orphanedTitle')).not.toBeInTheDocument();
+    expect(screen.queryByText('plan.orphanedBody')).not.toBeInTheDocument();
+    expect(screen.queryByText('recordAvailability.notFound')).not.toBeInTheDocument();
+
+    await act(async () => firstRead.resolve(harness.server));
+    const orphan = await screen.findByRole('status', { name: 'plan.orphanedTitle' });
+    expect(orphan).toHaveTextContent('Words for a point that was removed');
+    expect(orphan).not.toHaveTextContent('Words for the first point');
+    expect(await screen.findByText('Words for the first point')).toBeVisible();
+    expect(harness.transport.send).not.toHaveBeenCalled();
+  } finally {
+    firstRead.resolve(harness.server);
+    view.unmount(); client.clear();
+  }
+  expect([readDraft(retained), readDraft(removed)]).toEqual(stored);
 });
 
 it.each([

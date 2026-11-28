@@ -11457,3 +11457,15 @@ In headless Chrome on Auth and Firestore emulators, three normal and three delay
 After an authorized release, rename a disposable template three times and reload. Verify the final name, original point text, and zero finished rows. A delayed dispatch keeps its own request and checkpoint until the same operation is delivered. Other one-shot sections, historical markers and browsers without Web Locks remain tracked.
 
 Local case evidence: `artifacts/plan-template-rename-retention-20261127/README.md`.
+
+### BUG-20261124-plan-labels-loading-text-as-orphaned · Keep the manual plan neutral while its structure loads
+
+Sermons → Plan → By hand. Before the first sermon read, both locally retained paragraphs were listed under “Text of points no longer in the structure,” including words belonging to an existing point. The pending panel now uses the familiar “Plan text from last time” heading and keeps Copy available. It leaves discard and any removal explanation for a known structure.
+
+The mounted regression first failed on the status name and passed after the change. It verifies the exact two backups, writing controls before the read, and the split once the structure arrives. 161 targeted tests, TypeScript, scoped ESLint and independent review passed.
+
+Headless Chrome at 390 × 900 on Auth and Firestore emulators held the first read and reproduced the false old heading. After the fix both paragraphs appeared under the neutral heading with two Copy buttons and no discard. Once the read returned, only the words for the truly absent point appeared under the removed-point warning. The existing point's draft remained in normal recovery. Both device copies and the canonical sermon at revision 1 remained exact. There were zero commands, and all temporary ports were released. Next.js reached 3.91 GiB in the recorded samples.
+
+After an authorized release, test a disposable manual plan with sample retained words. Delay the first read and inspect the neutral copy panel, then release it and verify that only truly missing points obtain the removal warning. Read the retained words and check the stored plan revision.
+
+Local case evidence: `artifacts/plan-loading-draft-label-20261127/README.md`.

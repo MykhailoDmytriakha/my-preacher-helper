@@ -43,6 +43,7 @@ export function OrphanedPlanText({
   liveIds,
   onDiscard,
   readOnly = false,
+  structureKnown = true,
   busyNodeIds,
   subject,
 }: {
@@ -53,6 +54,8 @@ export function OrphanedPlanText({
   onDiscard: (cells: PlanOrphanCell[]) => void;
   /** A copy for reading: the words stay in sight and copyable, and letting them go waits. */
   readOnly?: boolean;
+  /** A cached draft can be shown before its point can be checked. */
+  structureKnown?: boolean;
   busyNodeIds?: ReadonlySet<string>;
   subject?: unknown;
 }) {
@@ -64,11 +67,12 @@ export function OrphanedPlanText({
     .map(([id, text]): PlanOrphanCell => ({ id, text, stored: true }));
   const shown = [...cells, ...stored];
   const { askBeforeDiscard, discardDialog, withdraw } = useDiscardQuestion('text');
-  const current = useRef({ shown, readOnly, subject, busyNodeIds });
-  current.current = { shown, readOnly, subject, busyNodeIds };
+  const canDiscard = structureKnown && !readOnly;
+  const current = useRef({ shown, canDiscard, subject, busyNodeIds });
+  current.current = { shown, canDiscard, subject, busyNodeIds };
   const shownCells = JSON.stringify(shown);
   const busyCells = JSON.stringify(shown.filter(cell => busyNodeIds?.has(cell.id)).map(planOrphanIdentity));
-  useEffect(() => { withdraw(); }, [subject, readOnly, shownCells, busyCells, withdraw]);
+  useEffect(() => { withdraw(); }, [subject, canDiscard, shownCells, busyCells, withdraw]);
   const discard = (cell: PlanOrphanCell) => {
     void askBeforeDiscard(true, () => {
       if (cell.discard) return cell.discard().catch(() => { toast.error(t("common.saveError")); });
@@ -78,7 +82,7 @@ export function OrphanedPlanText({
           revisionsByNodeId: { [cell.id]: storedRevision ?? null },
         }).catch(() => toast.error(t("common.saveError")));
       } else onDiscard([cell]);
-    }, () => current.current.subject === subject && !current.current.readOnly
+    }, () => current.current.subject === subject && current.current.canDiscard
       && !current.current.busyNodeIds?.has(cell.id)
       && current.current.shown.some(candidate => planOrphanIdentity(candidate) === planOrphanIdentity(cell) && candidate.text === cell.text));
   };
@@ -95,8 +99,10 @@ export function OrphanedPlanText({
       aria-labelledby="orphaned-plan-text-title"
       className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-left text-sm dark:border-amber-500/40 dark:bg-amber-500/10"
     >
-      <h2 id="orphaned-plan-text-title" className="font-medium text-amber-900 dark:text-amber-200">{t("plan.orphanedTitle")}</h2>
-      <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">{t("plan.orphanedBody")}</p>
+      <h2 id="orphaned-plan-text-title" className="font-medium text-amber-900 dark:text-amber-200">
+        {t(structureKnown ? "plan.orphanedTitle" : "plan.draftRecoveryTitle")}
+      </h2>
+      {structureKnown && <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">{t("plan.orphanedBody")}</p>}
       <ul className="mt-3 space-y-3">
         {shown.map((cell) => (
           <li key={planOrphanIdentity(cell)} className="space-y-2">
@@ -109,7 +115,7 @@ export function OrphanedPlanText({
               >
                 {t("plan.orphanedCopy")}
               </button>
-              {!readOnly && <button
+              {canDiscard && <button
                 type="button"
                 disabled={busyNodeIds?.has(cell.id)}
                 onClick={() => discard(cell)}
