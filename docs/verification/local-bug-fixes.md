@@ -11515,3 +11515,13 @@ The captured-choice, timed edit and migration regressions reproduced on the merg
 After an authorized release, edit “In short” in a disposable question. Verify receipt for one operation and the exact saved words after reload, with the longer answer unchanged. Keep the deliberate rollback simulation on localhost.
 
 Local case evidence: `artifacts/hard-question-proof-delivery-20261127/README.md`.
+
+### BUG-20261122-new-sermon-button-green · Recheck the deployed fix on localhost
+
+Sermons → New Sermon. The shared blue action was fixed in `e47d48b1d` and is in `origin/main`. The original regression tests failed three checks on `fd3b5db2d` and passed all 20 on `e68b60cc3`.
+
+Headless Chrome with local Auth and Firestore compared the same page on both revisions at 1280 × 900. Text contrast rose from 3.30:1 to 5.17:1 in both themes, and reached 6.70:1 on hover. Tab reached the trigger with its visible ring, and Enter opened the form normally. The dashboard kept one quick action. Screenshots were visually checked. No sermon was submitted. Both stands closed all their listeners.
+
+The remaining check is on the deployed application after authorization. Open Sermons in both themes, tab to the blue New Sermon button, press Enter, and cancel the form.
+
+Local case evidence: `artifacts/sermon-trigger-palette-20261127/README.md`.
