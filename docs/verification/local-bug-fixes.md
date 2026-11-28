@@ -11407,3 +11407,17 @@ Six headless Chrome scenarios on local Auth and Firestore passed. Three direct r
 After an authorized release, use a disposable custom tag attached to one disposable thought. Delete it in Tag Management with the confirmation in view, then reload and verify that the thought's words and an unrelated label remain. Check the four local row types for that tag only. The remaining tracker includes other one-shot actions and historical markers.
 
 Local case evidence: `artifacts/tag-deletion-retention-20261127/`.
+
+### BUG-20261113-generation-watermarks-never-collected · Retire completed structure template creations
+
+Settings → Structure templates → enter a name → Create. On `2f2f4d90d`, three successful creations left one generation row each after reload. The server had all three names and their empty structures at revision 1.
+
+New template creations reuse the exact writer lease for finished one-shot actions. The allowed openings are explicit. Existing tag identities and the structure template document format stay the same. A queued creation keeps its original request and recoverable checkpoint until delivery. After the terminal result, the completed editor no longer has permission to capture a new request and its generation can retire.
+
+The regression first reproduced the leftover generation after reconnect. The same test then passed alongside 252 related tests. TypeScript and changed-code ESLint passed. Independent review checked exact lease ownership, occupied and abandoned editors, tag identity compatibility, and the fallback for browsers without Web Locks.
+
+Headless Chrome on Auth and Firestore emulators saved six templates across normal and delayed scenarios. All six appeared once at revision 1. The first delayed command had one durable request and checkpoint before dispatch. Its original operation ID created the document when released. After confirmation and reload, the generation, request, checkpoint and admission counts were zero for every new template. The listener peaked at 3.57 GiB in samples. Chrome and the services stopped and all seven temporary ports were released.
+
+After an authorized release, create disposable templates through the same screen, reload, and verify the exact names and empty structure. Inspect finished local rows for those IDs. A delayed dispatch should retain the checkpoint and request until the same operation is confirmed. Other one-shot actions, historical markers and browsers without Web Locks remain tracked.
+
+Local case evidence: `artifacts/plan-template-creation-retention-20261127/README.md`.

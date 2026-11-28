@@ -7,7 +7,7 @@ import { checkpointKey, writeCheckpointRecord, writeChoiceCheckpoints } from './
 import { createCollectionCommitReads } from './collectionCommitReads.client';
 import { assertCommitBatch, assertCommitCapture, assertCommitIdentities, orderCommitRequests, type ChoiceCheckpoint, type CommitRequest, type CommitStore } from './commits';
 import { captureDeleteOrder, replayDeleteOrder } from './deletionOrdering';
-import { captureLifetimeEditor, isRetirableOrdinaryEditor, readLeasedAtomicAction, retirableTagAction, type LeasedAtomicAction } from './editorIdentity';
+import { captureLifetimeEditor, isRetirableOrdinaryEditor, readLeasedAtomicAction, readRetirableActionEditor, type LeasedAtomicAction } from './editorIdentity';
 import { equalValues, readField } from './fieldValues';
 import { GROUP_MEETING_SLOT, readyMeetingAutosave } from './groupMeetingAutosave';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
@@ -23,6 +23,7 @@ import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferen
 
 import type { EditorRecord } from './controller';
 import type { OrdinaryEditorLease, OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
+import type { ResourceRef } from './types';
 
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -75,7 +76,7 @@ const COMMIT_EDITOR_CLOSED = 'commit-editor-closed';
 const closedAtomicCapture = () => Object.assign(new Error('The atomic action capture has closed'), { code: COMMIT_EDITOR_CLOSED });
 
 function writeRecord(store: IDBObjectStore, read: StorageRead, frozen: CommitRequest,
-  done: (record: CommitRequest) => void, admission: CaptureAdmission, tagLease?: string): void {
+  done: (record: CommitRequest) => void, admission: CaptureAdmission, actionLease?: string): void {
   if (frozen.transferredFrom && admission !== 'transfer') throw new Error('A replacement proof requires atomic source transfer');
   read(store.get(commitRowKey(frozen)), (existing: CommitRequest | undefined) => {
     if (existing) { assertCommitCapture(existing, frozen); done(existing); return; }
@@ -99,11 +100,11 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, frozen: CommitReq
         });
       });
     });
-    const tag = retirableTagAction(frozen.editorId);
-    if (tag) {
+    const action = readRetirableActionEditor(frozen.editorId);
+    if (action) {
       read(store.get(activeOrdinaryEditorKey(frozen.owner, frozen.editorId)), active => {
-        if (!tagLease || tagLease !== readOrdinaryEditorLease(active) || !equalValues(tag.resource, frozen.baseline.resource)) {
-          throw Object.assign(new Error('The tag action editor has closed'), { code: COMMIT_EDITOR_CLOSED });
+        if (!actionLease || actionLease !== readOrdinaryEditorLease(active) || !equalValues(action.resource, frozen.baseline.resource)) {
+          throw Object.assign(new Error('The action editor has closed'), { code: COMMIT_EDITOR_CLOSED });
         }
         capture();
       });
@@ -122,12 +123,12 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, frozen: CommitReq
 
 /** Derive the frontier only once, from rows read in this same native write transaction. */
 function createStoredRecord(store: IDBObjectStore, read: StorageRead, frozen: CommitRequest,
-  done: (record: CommitRequest) => void, admission: CaptureAdmission, tagLease?: string): void {
-  if (frozen.value !== null) { writeRecord(store, read, frozen, done, admission, tagLease); return; }
+  done: (record: CommitRequest) => void, admission: CaptureAdmission, actionLease?: string): void {
+  if (frozen.value !== null) { writeRecord(store, read, frozen, done, admission, actionLease); return; }
   readCommitRows(store, read, frozen.owner, records => {
     const existing = records.find(record => record.editorId === frozen.editorId && record.editGeneration === frozen.editGeneration);
     const captured = existing ? replayDeleteOrder(frozen, existing) : captureDeleteOrder(frozen, records);
-    writeRecord(store, read, captured, done, admission, tagLease);
+    writeRecord(store, read, captured, done, admission, actionLease);
   });
 }
 
@@ -143,7 +144,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
     done: (record: CommitRequest) => void, admission: CaptureAdmission = 'ordinary') =>
     createStoredRecord(store, read, frozen, done, admission, heldLeases.get(leaseKey(frozen.owner, frozen.editorId))?.id);
 
-  async function activateTagAction(owner: string, editorId: string, tag: NonNullable<ReturnType<typeof retirableTagAction>>['resource'],
+  async function activateTrackedAction(owner: string, editorId: string, resource: ResourceRef,
     lease: OrdinaryEditorLease, shown?: EditorRecord): Promise<void> {
     const key = activeOrdinaryEditorKey(owner, editorId);
     const alreadyOpen = () => new Error('This editor identity is already open');
@@ -153,10 +154,10 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
         if (abandoned ? readOrdinaryEditorLease(active) !== abandoned : active) { done(active ?? true); return; }
         if (!shown) { publish(); return; }
         read(store.get(checkpointKey(owner, editorId)), current => {
-          const currentRecord = current && validateRecoveryRecord(current, owner, editorId, tag);
+          const currentRecord = current && validateRecoveryRecord(current, owner, editorId, resource);
           if (!shown.recoveryVersion || shown.owner !== owner || shown.editorId !== editorId
             || currentRecord?.recoveryVersion !== shown.recoveryVersion || !isRecoverableCheckpoint(currentRecord)) {
-            throw Object.assign(new Error('The shown tag draft changed'), { code: 'decision-changed' });
+            throw Object.assign(new Error('The shown action draft changed'), { code: 'decision-changed' });
           }
           publish();
         });
@@ -288,10 +289,10 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
       if (!isRetirableOrdinaryEditor(editorId)) throw new Error('Expected a fresh ordinary editor');
       const lease = await leases?.acquire();
       try {
-        const tag = retirableTagAction(editorId);
-        if (tag) {
-          if (!lease) throw Object.assign(new Error('The tag action lease is unavailable'), { code: 'commit-editor-lease-unavailable' });
-          await activateTagAction(owner, editorId, tag.resource, lease, shown);
+        const action = readRetirableActionEditor(editorId);
+        if (action) {
+          if (!lease) throw Object.assign(new Error('The action editor lease is unavailable'), { code: 'commit-editor-lease-unavailable' });
+          await activateTrackedAction(owner, editorId, action.resource, lease, shown);
         } else await transaction<void>('readwrite', (store, read, done) => {
           const key = activeOrdinaryEditorKey(owner, editorId);
           read(store.get(key), active => {
@@ -318,7 +319,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
           store.delete(commitGenerationKey({ owner, editorId }));
           retireCleanManualScopes(store, read, owner, editorId, () => done(undefined));
         };
-        if (!retirableTagAction(editorId)) { retire(); return; }
+        if (!readRetirableActionEditor(editorId)) { retire(); return; }
         read(store.get(admission), active => {
           if (lease && lease.id === readOrdinaryEditorLease(active)) retire();
           else done(undefined);

@@ -1,7 +1,7 @@
 'use client';
 
 import { checkpointKey } from './checkpointStorage.client';
-import { isRetirableOrdinaryEditor, retirableTagAction, TAG_ACTION_EDITOR_PREFIX } from './editorIdentity';
+import { isRetirableOrdinaryEditor, readRetirableActionEditor, RETIRABLE_ACTION_EDITOR_PREFIXES } from './editorIdentity';
 import { readOrdinaryEditorLease, type OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
 import { activeOrdinaryEditorKey, COMMIT_ROW_KINDS, commitGenerationKey, retireCleanManualScopes } from './retention.client';
 import { createEngineStorageTransaction, engineOwnerRange } from './storage.client';
@@ -11,22 +11,25 @@ interface Candidate {
   lease: string;
 }
 
-/** Remove only clean admissions whose original writer has died. After delivery, revisit one-shot tag captures. */
+/** Remove only clean admissions whose original writer has died. After delivery, revisit one-shot captures. */
 export async function collectAbandonedOrdinaryEditors(owner: string, leases: Pick<OrdinaryEditorLeases, 'runIfFree'>,
-  scope?: 'tag-action'): Promise<void> {
+  scope?: 'one-shot'): Promise<void> {
   const transaction = createEngineStorageTransaction();
-  const prefix = TAG_ACTION_EDITOR_PREFIX;
-  const range = scope ? IDBKeyRange.bound(activeOrdinaryEditorKey(owner, prefix), activeOrdinaryEditorKey(owner, prefix + '\uffff'))
-    : engineOwnerRange('ordinary-editor', owner);
+  const ranges = scope ? RETIRABLE_ACTION_EDITOR_PREFIXES.map(prefix =>
+    IDBKeyRange.bound(activeOrdinaryEditorKey(owner, prefix), activeOrdinaryEditorKey(owner, prefix + '\uffff')))
+    : [engineOwnerRange('ordinary-editor', owner)];
   const candidates = await transaction<Candidate[]>('readonly', (store, read, done) => {
-    read(store.getAllKeys(range), keys => read(store.getAll(range), values => {
-      done(keys.flatMap((key, index) => {
+    const found: Candidate[] = [];
+    let remaining = ranges.length;
+    for (const range of ranges) read(store.getAllKeys(range), keys => read(store.getAll(range), values => {
+      keys.forEach((key, index) => {
         const editorId: unknown = Array.isArray(key) ? key[2] : undefined;
         const lease = readOrdinaryEditorLease(values[index]);
-        if (!lease || typeof editorId !== 'string') return [];
-        const tracked = scope ? retirableTagAction(editorId) : isRetirableOrdinaryEditor(editorId);
-        return tracked ? [{ editorId, lease }] : [];
-      }));
+        if (!lease || typeof editorId !== 'string') return;
+        const tracked = scope ? readRetirableActionEditor(editorId) : isRetirableOrdinaryEditor(editorId);
+        if (tracked) found.push({ editorId, lease });
+      });
+      if (!--remaining) done(found);
     }));
   });
   for (const { editorId, lease } of candidates) {

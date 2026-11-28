@@ -37,7 +37,7 @@ import { isSermonPlanMode as validSermonPlanMode } from './documentFieldAction';
 import { makeDocumentTagIntents, observeDocumentTagBasis, validDocumentTagIntents } from './documentTagCapture';
 import { readDocumentTagComparison as documentTagComparison } from './documentTagChoice';
 import { seriesTextChoiceFields as seriesChoice, readDocumentTextChoice } from './documentTextChoice';
-import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, retirableTagAction, type ExistingTagAction } from './editorIdentity';
+import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, readRetirableActionEditor, tracksActionOpening, type ExistingTagAction } from './editorIdentity';
 import { needsConnection } from './engine';
 import { exegeticalPlan, restoreExegeticalPoint as restorePointVersion } from './exegeticalPointAction';
 import { equalValues as engineValuesEqual } from './fieldValues';
@@ -770,10 +770,12 @@ export function useDocumentActions() {
         throw decisionRequired();
       }
     }
-    const tagOpening = resource.collection === 'tags' && (creating ? 'create' : actionOpening);
-    const editorId = tagOpening ? browser.editorId(resource, ACTION_SLOT, tagOpening) : browser.editorId(resource, ACTION_SLOT);
+    const opening = creating ? 'create' : actionOpening;
+    const editorId = opening && tracksActionOpening(resource.collection, opening)
+      ? browser.editorId(resource, ACTION_SLOT, opening)
+      : browser.editorId(resource, ACTION_SLOT);
     const editor = await openFor(resource, editorId, { creating, actionOpening }).catch(error => {
-      if (!retirableTagAction(editorId) || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable'
+      if (!readRetirableActionEditor(editorId) || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable'
         || actionOwner.current !== owner) throw error;
       return openFor(resource, browser.editorId(resource, ACTION_SLOT), { creating });
     });
@@ -952,7 +954,7 @@ export function useDocumentActions() {
           throw Object.assign(new Error('Only the stored version can be taken here'), { code: 'ambiguous-choice' });
         }
         for (const { record } of waiting) {
-          const editor = await openFor(resource, record.editorId, retirableTagAction(record.editorId) ? { shownRecovery: record } : undefined);
+          const editor = await openFor(resource, record.editorId, readRetirableActionEditor(record.editorId) ? { shownRecovery: record } : undefined);
           try {
             const place = commentPlaceChoiceOpening(record.checkpoint);
             const held = Object.keys(record.checkpoint.pending);

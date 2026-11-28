@@ -15,7 +15,7 @@ import { CollectionReader } from './collections';
 import { createIndexedDbCommitStore } from './commits.client';
 import { watchDraftReserves } from './draftReserveLifecycle.client';
 import { watchEditQueue } from './editDiagnostics.client';
-import { ACTION_SLOT, editorIdentity, retirableEditorIdentity, tagActionEditorIdentity, type TagActionOpening } from './editorIdentity';
+import { ACTION_SLOT, actionEditorIdentity, editorIdentity, retirableEditorIdentity, type TrackedActionOpening } from './editorIdentity';
 import { DataEngine } from './engine';
 import { createIndexedDbJournal } from './journal.client';
 import { LocalWriteback } from './localWriteback';
@@ -44,7 +44,7 @@ export interface BrowserDataEngine {
   outlineTitleDrafts?: OutlineTitleDraftStore;
   dispose(): void;
   /** Allocate once per editor opening; recovery of a previous lifetime is explicit. */
-  editorId(resource: ResourceRef, slot?: string, intent?: TagActionOpening): string;
+  editorId(resource: ResourceRef, slot?: string, intent?: TrackedActionOpening): string;
 }
 
 // Only unfinished device copies outlive a provider; no account, read cache or transport lives here.
@@ -63,7 +63,7 @@ export function createBrowserDataEngine({ onError }: { onError?: (error: unknown
   const collections = new CollectionReader({ transport, observer, snapshots, cursors: createIndexedDbCollectionCursors(), onError: report });
   const editorLeases = createOrdinaryEditorLeases(navigator.locks);
   const commitCollection = createCommitCollectionWindow(editorLeases,
-    editorLeases && (owner => collectAbandonedOrdinaryEditors(owner, editorLeases, 'tag-action')));
+    editorLeases && (owner => collectAbandonedOrdinaryEditors(owner, editorLeases, 'one-shot')));
   const engine = new DataEngine({
     runtime, observer, transport, checkpoints: createIndexedDbCheckpoints(commitCollection.collect), collections,
     snapshots, operationId: newClientId, onError: report, localWriteback: retiredWrites,
@@ -176,9 +176,7 @@ export function createBrowserDataEngine({ onError }: { onError?: (error: unknown
   return { engine, outlineTitleDrafts, dispose, editorId: (resource, slot = 'default', intent) => {
     const suffix = newClientId();
     if (slot !== ACTION_SLOT) return retirableEditorIdentity(tabId, resource, slot, suffix);
-    if (intent && resource.collection === 'tags' && editorLeases) {
-      return tagActionEditorIdentity(tabId, resource, suffix, intent);
-    }
+    if (intent && editorLeases) return actionEditorIdentity(tabId, resource, suffix, intent);
     return editorIdentity(tabId, resource, slot, suffix);
   } };
 }
