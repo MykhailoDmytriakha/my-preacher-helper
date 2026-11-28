@@ -24,7 +24,7 @@ import { creationsAwaitingRemoval } from './deletionOrdering';
 import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, requiresWholeActionResolution, savedDocumentAnswer } from './documentDelivery';
 import { capturePlanTemplateName, capturePrayerTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, hasHeldAutosaveFields, matchesPlanTemplateNameRequest, matchesPrayerStatusOpening, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, sermonPlanModeOpening, studyNoteTitleValue, studyNoteTypeValue, validatedTitleCapture } from './documentFieldAction';
 import { manualSeriesTextChoiceFields, seriesTextChoiceFields } from './documentTextChoice';
-import { ACTION_SLOT, areDifferentTabManualParents, editorIdentity, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, isResourceActionEditor, isRetirableOrdinaryEditor, isSermonChoiceRecoveryIdentity, leasedAtomicEditorId, manualScopeIdentity, protectSermonRecoveryEditor, protectedSermonRecoveryKind, readManualScopeIdentity, recoveryEditorIdentity, retirableManualParent, retirableManualScopeIdentity, type LeasedAtomicAction } from './editorIdentity';
+import { ACTION_SLOT, areDifferentTabManualParents, editorIdentity, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, isResourceActionEditor, isRetirableOrdinaryEditor, isSermonChoiceRecoveryIdentity, leasedAtomicEditorId, manualScopeIdentity, protectSermonRecoveryEditor, protectedSermonRecoveryKind, readManualScopeIdentity, recoveryEditorIdentity, retirableManualParent, retirableManualScopeIdentity, retirableTagCreation, type LeasedAtomicAction } from './editorIdentity';
 import { AddressedFailures, eachFailure, PausedReadFailure } from './failures';
 import { collectionHeadRef } from './feed';
 import { firstGroupMeetingReview } from './groupFirstMeeting';
@@ -1917,6 +1917,15 @@ export class DataEngine {
         && sameResource(entry.controller.getState().checkpoint.confirmed.resource, resource)).map(entry => entry.controller!.settled()));
       this.assertCurrent(owner, generation);
       await this.commits.finishCancellation('', ids); this.assertCurrent(owner, generation);
+      if (answered.some(request => retirableTagCreation(request.editorId))) {
+        // Project Discard onto the closed checkpoint before collecting its cancelled request.
+        await this.settling?.operation;
+        this.assertCurrent(owner, generation);
+        await this.settleClosedEditors(owner, generation);
+        const finish = this.options.deferCommitCollection?.(owner);
+        await finish?.().catch(error => { if (this.current(owner, generation)) this.reportFailure(error); });
+        this.assertCurrent(owner, generation);
+      }
       if (onStored && chosen) {
         const stored = await this.knownSnapshot(owner, generation, resource);
         if (!stored || stored.metadata?.generation === chosen.metadata?.generation) {
@@ -2739,7 +2748,7 @@ export class DataEngine {
       };
       options.signal!.addEventListener('abort', onAbort, { once: true });
     });
-    const opening = this.initializeEditor(owner, generation, frozen, editorId, creating, entry, recoverySourceIds.length > 0);
+    const opening = this.initializeEditor(owner, generation, frozen, editorId, creating, entry, recoverySourceIds.length > 0, options?.shownRecovery);
     entry.initializing = opening;
     try {
       const managed = await (cancelled ? Promise.race([opening, cancelled]) : opening);
@@ -2757,18 +2766,35 @@ export class DataEngine {
     }
   }
 
-  private async initializeEditor(owner: string, generation: number, frozen: ResourceRef, editorId: string, creating: boolean, entry: EditorEntry, recovering: boolean): Promise<ManagedEditor> {
+  private async initializeEditor(owner: string, generation: number, frozen: ResourceRef, editorId: string, creating: boolean, entry: EditorEntry, recovering: boolean, shownRecovery?: EditorRecord): Promise<ManagedEditor> {
     const assertOpening = () => {
       this.assertCurrent(owner, generation);
       if (entry.closed) throw this.abortError();
+    };
+    const tagCreation = retirableTagCreation(editorId);
+    const admit = async (shown?: EditorRecord) => {
+      const { activateOrdinaryEditor, retireOrdinaryEditor } = this.options.commits;
+      if (activateOrdinaryEditor && retireOrdinaryEditor) {
+        await activateOrdinaryEditor(owner, editorId, shown);
+        entry.retirement = { owner, generation, editorId, resource: frozen };
+        if (entry.closed) this.retireOrdinaryEditor(entry, Promise.resolve());
+        assertOpening();
+      }
     };
     try {
       // A later action on this document must see a Save captured by the screen that just closed.
       const repairing = this.localWriteback.retry(owner, address =>
         (address.kind === 'checkpoint' && address.id === editorId)
+        || (tagCreation && address.kind === 'editor-retirement' && address.id === editorId)
         || (address.kind === 'closing-save' && address.resource !== undefined && sameResource(address.resource, frozen)));
       if (repairing) await repairing;
       assertOpening();
+      if (tagCreation) {
+        if (!sameResource(tagCreation, frozen) || (!creating && !shownRecovery)) {
+          throw Object.assign(new Error('The shown tag draft changed'), { code: 'decision-changed' });
+        }
+        await admit(creating ? undefined : shownRecovery);
+      }
       const reservedNote = creating && frozen.collection === 'studyNotes'
         && (editorSlot(editorId) === 'study-note' || (recovering && isNewCommentEditor(editorId)));
       const requests = creating && !reservedNote ? [] : await this.commits.list();
@@ -3623,13 +3649,7 @@ export class DataEngine {
           if (this.editors.get(editorId) === entry) this.editors.delete(editorId);
         },
       };
-      if (isRetirableOrdinaryEditor(editorId) && this.options.commits.activateOrdinaryEditor
-        && this.options.commits.retireOrdinaryEditor) {
-        await this.options.commits.activateOrdinaryEditor(owner, editorId);
-        entry.retirement = { owner, generation, editorId, resource: frozen };
-        if (entry.closed) this.retireOrdinaryEditor(entry, Promise.resolve());
-        assertOpening();
-      }
+      if (!tagCreation && isRetirableOrdinaryEditor(editorId)) await admit();
       this.backgroundDrain();
       return managed;
     } catch (error) {
@@ -4517,16 +4537,19 @@ export class DataEngine {
     const { owner, generation, editorId, resource } = retirement;
     // A failed closing write remains retryable. Retire only after its original owner can finish it.
     const completed = writeback?.then(() => true, () => false);
-    void settled.then(() => this.retainLocal({
+    const retire = () => this.retainLocal({
       address: { owner, kind: 'editor-retirement', id: editorId, resource },
       persist: async () => {
+        await settled;
         if (completed && !await completed) {
           await this.localWriteback.retry(owner, address => address.kind === 'manual' ? retirableManualParent(address.id) === editorId
             : address.id === editorId && (address.kind === 'checkpoint' || address.kind === 'closing-save'));
         }
         await this.options.commits.retireOrdinaryEditor!(owner, editorId);
       },
-    }, generation)).catch(() => undefined);
+    }, generation);
+    if (retirableTagCreation(editorId)) void retire().catch(() => undefined);
+    else void settled.then(retire).catch(() => undefined);
   }
 
   private close(entry: EditorEntry, writeback?: Promise<unknown>): void {

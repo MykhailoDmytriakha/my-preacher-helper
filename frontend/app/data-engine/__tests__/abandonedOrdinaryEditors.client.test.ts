@@ -2,11 +2,13 @@ import { waitFor } from '@testing-library/react';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
 import { collectAbandonedOrdinaryEditors } from '../abandonedOrdinaryEditors.client';
+import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { checkpointKey } from '../checkpointStorage.client';
 import { createIndexedDbCommitStore } from '../commits.client';
-import { retirableEditorIdentity, retirableManualScopeIdentity } from '../editorIdentity';
+import { retirableEditorIdentity, retirableManualScopeIdentity, tagCreationEditorIdentity } from '../editorIdentity';
 import { createOrdinaryEditorLeases } from '../ordinaryEditorLeases.client';
-import { activeOrdinaryEditorKey, commitGenerationKey, manualStorageKey } from '../retention.client';
+import { activeOrdinaryEditorKey, commitGenerationKey, createCommitCollectionWindow, manualStorageKey } from '../retention.client';
+import { DataSession } from '../session';
 import { installStorageHarness } from './storageHarness';
 
 import type { CommitRequest } from '../commits';
@@ -46,6 +48,111 @@ function locksByDocument() {
 let storage: ReturnType<typeof installStorageHarness>;
 beforeEach(() => { jest.clearAllMocks(); storage = installStorageHarness(); });
 const leaseId = (editorId: string) => (storage.rows.get(active(editorId)) as { lease: string }).lease;
+
+it('allows exactly one owner to resume an orphaned tag creation without granting capture to the old lease', async () => {
+  const lock = locksByDocument();
+  const first = createIndexedDbCommitStore(undefined, lock.leases);
+  const second = createIndexedDbCommitStore(undefined, lock.leases);
+  const third = createIndexedDbCommitStore(undefined, lock.leases);
+  const tag = { collection: 'tags', id: 'recovered-tag' };
+  const editorId = tagCreationEditorIdentity('tab', tag, 'opening');
+  const baseline = { resource: tag, value: null, metadata: null };
+  const value = { userId: owner, name: 'Private tag name', color: '#123456', required: false, createdAt: '2026-11-27T00:00:00Z' };
+  const session = new DataSession(baseline);
+  session.edit(value);
+  const checkpoints = createIndexedDbCheckpoints();
+  await first.activateOrdinaryEditor!(owner, editorId);
+  await checkpoints.put({ owner, editorId, checkpoint: session.checkpoint(), prepared: null, unfinalized: [] });
+  const source = (await checkpoints.read(owner, editorId))!;
+  const initial = leaseId(editorId);
+  await expect(second.activateOrdinaryEditor!(owner, editorId, source)).rejects.toThrow();
+  expect(leaseId(editorId)).toBe(initial);
+  expect(await checkpoints.read(owner, editorId)).toEqual(source);
+
+  expect(lock.crash(initial)).toBe(true);
+  const activation = await Promise.allSettled([second.activateOrdinaryEditor!(owner, editorId, source), third.activateOrdinaryEditor!(owner, editorId, source)]);
+  expect(activation.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+  const winner = activation[0].status === 'fulfilled' ? second : third;
+  const current = leaseId(editorId);
+  expect(current).not.toBe(initial);
+  const captured = { ...request(editorId), baseline, working: baseline, intended: value, value };
+  await expect(first.create(captured)).rejects.toMatchObject({ code: 'commit-editor-closed' });
+  await first.retireOrdinaryEditor!(owner, editorId);
+  expect(leaseId(editorId)).toBe(current);
+  await expect(winner.create(captured)).resolves.toMatchObject({ value });
+  await winner.retireOrdinaryEditor!(owner, editorId);
+  expect(storage.rows.has(active(editorId))).toBe(false);
+  await expect(winner.create({ ...captured, id: 'late-tag', editGeneration: 2 })).rejects.toMatchObject({ code: 'commit-editor-closed' });
+});
+
+it('retires a crashed tag writer in the first delivery pass that settles its captured request', async () => {
+  const lock = locksByDocument();
+  const collection = createCommitCollectionWindow(lock.leases,
+    owner => collectAbandonedOrdinaryEditors(owner, lock.leases, 'tag-creation'));
+  const commits = createIndexedDbCommitStore(collection.collect, lock.leases);
+  const checkpoints = createIndexedDbCheckpoints(collection.collect);
+  const tag = { collection: 'tags', id: 'settled-tag' };
+  const editorId = tagCreationEditorIdentity('tab', tag, 'opening');
+  const baseline = { resource: tag, value: null, metadata: null };
+  const value = { userId: owner, name: 'Captured tag', color: '#123456', required: false };
+  const session = new DataSession(baseline);
+  session.edit(value);
+  const first = { ...request(editorId), baseline, working: baseline, intended: value, value };
+  await commits.activateOrdinaryEditor!(owner, editorId);
+  const saved = await commits.create(first);
+  session.registerCommit(saved.id, saved.editGeneration, value);
+  await checkpoints.put({ owner, editorId, checkpoint: session.checkpoint(), prepared: null, unfinalized: [] });
+  const source = (await checkpoints.read(owner, editorId))!;
+  expect(lock.crash(leaseId(editorId))).toBe(true);
+  await collectAbandonedOrdinaryEditors(owner, lock.leases);
+  expect(storage.rows.has(active(editorId))).toBe(true);
+  expect(await commits.list(owner)).toEqual([saved]);
+
+  const finish = collection.begin(owner);
+  const result = { kind: 'acknowledged' as const, operationId: saved.id, snapshot: { ...baseline, value, metadata: {
+    protocol: 1 as const, revision: 1, generation: 'created-tag', deleted: false,
+  } } };
+  await commits.compareAndSet(saved, { ...saved, state: 'acknowledged', result });
+  await commits.releaseProjection!(owner, [saved.id]);
+  session.accept(result);
+  await checkpoints.settleClosed!(owner, [{ stored: source,
+    settled: { ...source, checkpoint: session.checkpoint(), completedCommits: [saved.id] } }]);
+  await finish();
+
+  expect(await commits.list(owner)).toEqual([]);
+  expect(await checkpoints.read(owner, editorId)).toBeUndefined();
+  expect(storage.rows.has(active(editorId))).toBe(false);
+  expect(storage.rows.has(generation(editorId))).toBe(false);
+  await expect(commits.create({ ...first, id: 'late-replay', editGeneration: 2 })).rejects.toMatchObject({ code: 'commit-editor-closed' });
+});
+
+it('removes a refused tag checkpoint and request as part of the explicit Discard', async () => {
+  const lock = locksByDocument();
+  const tag = { collection: 'tags', id: 'refused-tag' };
+  const h = documentEngineHarness({ resource: tag, value: null, metadata: null }, {
+    editorLeases: lock.leases,
+    apply: command => ({ kind: 'refused', operationId: command.operationId, code: 'tag-name-exists' }),
+  });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = tagCreationEditorIdentity('tab', tag, 'opening');
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(true);
+  try {
+    const editor = await tab.engine.createEditor(tag, editorId);
+    const value = { userId: owner, name: 'Name already used', color: '#123456', required: false, createdAt: '2026-11-27T00:00:00Z' };
+    await editor.commit(() => value);
+    editor.close({ flush: false });
+    await tab.engine.retry();
+    const refused = (await h.commits.list(owner))[0];
+    expect(refused).toMatchObject({ state: 'refused', value });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+
+    await expect(tab.engine.takeStoredVersion(tag, [refused.id])).resolves.toBe(1);
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(await h.commits.list(owner)).toEqual([]);
+    expect(h.server.value).toBeNull();
+  } finally { tab.dispose(); }
+});
 
 it('reclaims only a clean writer whose actual lease is released', async () => {
   const lock = locksByDocument();

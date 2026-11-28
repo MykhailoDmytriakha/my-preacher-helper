@@ -194,7 +194,8 @@ const COLLECTION_BATCH_SIZE = 32;
 /** Release exact references immediately. Batch their collection during delivery and sweep at its end.
  * A stopped page leaves the original durable rows behind. The next delivery pass collects those too.
  */
-export function createCommitCollectionWindow(leases?: Pick<OrdinaryEditorLeases, 'runIfFree'>) {
+export function createCommitCollectionWindow(leases?: Pick<OrdinaryEditorLeases, 'runIfFree'>,
+  collectTagAdmissions?: (owner: string) => Promise<void>) {
   const transaction = createEngineStorageTransaction();
   const passes = new Map<string, { count: number; writes: number }>();
   const collect: typeof collectCommitRows = (store, read, owner, done) => {
@@ -244,6 +245,7 @@ export function createCommitCollectionWindow(leases?: Pick<OrdinaryEditorLeases,
         }
       });
       if (leases) await collectReleasedAtomicGenerations(transaction, owner, leases).catch(() => undefined);
+      await collectTagAdmissions?.(owner).catch(() => undefined);
     };
   };
   return { collect, begin };

@@ -11365,3 +11365,15 @@ Settings → Tags. On local head `1d057d087`, Chrome created three named tags th
 The same action ID can still be needed to answer a refused creation from the global banner. A later cleanup needs to show completed rows going away and prove that closing, local handoff and either recovery choice preserve that original intent. This entry records the baseline.
 
 Local case evidence: `artifacts/one-shot-tag-retention-20261127/`.
+
+### BUG-20261113-generation-watermarks-never-collected · Retire completed custom tag additions
+
+New tag creations carry the existing five-part action identity and a native writer lease. The original request and checkpoint retain their authority while delivery or a decision is pending. A matching shown recovery version can claim the same identity after a crash. A closed or superseded writer cannot create a fresh request or retire a newer lease. Once a request and its checkpoint are settled, the collection pass can remove the old admission even when the original tab died.
+
+Chrome at 390 × 900 used local Auth and Firestore for all three scenarios. Three successive creations each reached revision 1 and left zero generation, request, checkpoint and admission rows after reload. When delivery was deliberately held, the optimistic row was visible and one request and one checkpoint remained until acknowledgement. A real duplicate-name refusal retained the attempted name and color across reload. The Copy button supplied both to a page-local clipboard stub. After confirming Discard, the attempted record was absent, the existing tag stayed at revision 1, and all four local row counts were zero after a reload.
+
+Three regressions failed before their corresponding changes and passed after. The last test specifically caught a dismissed refusal whose durable checkpoint still existed. The explicit cancellation now settles that checkpoint before collection. Independent review covered the lease race, repeated collection and exact cancellation. The local production-mode build, TypeScript, scoped ESLint and 190 focused Jest tests passed. The three captured Next.js memory samples were 371 MB, 384 MB and 274 MB. Chrome and the local services closed and all seven temporary ports were free.
+
+After an authorized release, create a disposable custom tag in Settings → Tag Management, reload, and verify it appears once and its finished local rows are gone. A duplicate-name test should preserve the first tag and let the user copy or discard the attempted one. Unmarked existing rows, other one-shot actions and new actions in runtimes without Web Locks remain part of the tracker.
+
+Case evidence and after-release steps: `artifacts/one-shot-tag-retention-20261127/verification.md`.

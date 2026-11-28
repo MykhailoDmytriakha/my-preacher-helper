@@ -248,8 +248,8 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
 
 export interface CommitStore {
   list(owner: string): Promise<CommitRequest[]>;
-  /** Register an ordinary editor allocated for this opening. A retired ID is never reused. */
-  activateOrdinaryEditor?(owner: string, editorId: string): Promise<void>;
+  /** Screen editors use fresh IDs. A one-shot tag creation can resume the exact stored draft. */
+  activateOrdinaryEditor?(owner: string, editorId: string, shown?: EditorRecord): Promise<void>;
   /** Revoke future captures after the last admitted local write completes. */
   retireOrdinaryEditor?(owner: string, editorId: string): Promise<void>;
   listForCollection?(owner: string, collection: string): Promise<CommitRequest[]>;

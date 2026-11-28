@@ -1,7 +1,7 @@
 'use client';
 
 import { checkpointKey } from './checkpointStorage.client';
-import { isRetirableOrdinaryEditor } from './editorIdentity';
+import { isRetirableOrdinaryEditor, retirableTagCreation, TAG_CREATION_EDITOR_PREFIX } from './editorIdentity';
 import { readOrdinaryEditorLease, type OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
 import { activeOrdinaryEditorKey, COMMIT_ROW_KINDS, commitGenerationKey, retireCleanManualScopes } from './retention.client';
 import { createEngineStorageTransaction, engineOwnerRange } from './storage.client';
@@ -11,16 +11,21 @@ interface Candidate {
   lease: string;
 }
 
-/** On opening the app, remove only clean admissions whose original writer has died. */
-export async function collectAbandonedOrdinaryEditors(owner: string, leases: Pick<OrdinaryEditorLeases, 'runIfFree'>): Promise<void> {
+/** Remove only clean admissions whose original writer has died. After delivery, revisit one-shot tag captures. */
+export async function collectAbandonedOrdinaryEditors(owner: string, leases: Pick<OrdinaryEditorLeases, 'runIfFree'>,
+  scope?: 'tag-creation'): Promise<void> {
   const transaction = createEngineStorageTransaction();
+  const prefix = TAG_CREATION_EDITOR_PREFIX;
+  const range = scope ? IDBKeyRange.bound(activeOrdinaryEditorKey(owner, prefix), activeOrdinaryEditorKey(owner, prefix + '\uffff'))
+    : engineOwnerRange('ordinary-editor', owner);
   const candidates = await transaction<Candidate[]>('readonly', (store, read, done) => {
-    const range = engineOwnerRange('ordinary-editor', owner);
     read(store.getAllKeys(range), keys => read(store.getAll(range), values => {
       done(keys.flatMap((key, index) => {
         const editorId: unknown = Array.isArray(key) ? key[2] : undefined;
         const lease = readOrdinaryEditorLease(values[index]);
-        return lease && typeof editorId === 'string' && isRetirableOrdinaryEditor(editorId) ? [{ editorId, lease }] : [];
+        if (!lease || typeof editorId !== 'string') return [];
+        const tracked = scope ? retirableTagCreation(editorId) : isRetirableOrdinaryEditor(editorId);
+        return tracked ? [{ editorId, lease }] : [];
       }));
     }));
   });

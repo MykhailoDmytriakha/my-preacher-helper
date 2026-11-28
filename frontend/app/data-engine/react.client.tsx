@@ -37,7 +37,7 @@ import { isSermonPlanMode as validSermonPlanMode } from './documentFieldAction';
 import { makeDocumentTagIntents, observeDocumentTagBasis, validDocumentTagIntents } from './documentTagCapture';
 import { readDocumentTagComparison as documentTagComparison } from './documentTagChoice';
 import { seriesTextChoiceFields as seriesChoice, readDocumentTextChoice } from './documentTextChoice';
-import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity } from './editorIdentity';
+import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, retirableTagCreation } from './editorIdentity';
 import { needsConnection } from './engine';
 import { exegeticalPlan, restoreExegeticalPoint as restorePointVersion } from './exegeticalPointAction';
 import { equalValues as engineValuesEqual } from './fieldValues';
@@ -725,12 +725,12 @@ export function useDocumentActions() {
    * silent before the editor opens, the opening is cancelled — the action can never land later,
    * behind the person's back — and the menu hears why (BUG-20260927-engine-open-hangs-on-silent-device-storage).
    */
-  const openFor = useCallback((resource: ResourceRef, editorId: string, creating = false) => {
+  const openFor = useCallback((resource: ResourceRef, editorId: string, creating = false, shownRecovery?: EditorRecord) => {
     if (!browser) throw new Error(ENGINE_NOT_READY);
     const cancellation = new AbortController();
     const opening = creating
       ? browser.engine.createEditor(resource, editorId, { signal: cancellation.signal })
-      : browser.engine.openEditor(resource, editorId, { signal: cancellation.signal });
+      : browser.engine.openEditor(resource, editorId, { signal: cancellation.signal, ...(shownRecovery && { shownRecovery }) });
     let abandoned = false;
     void opening.then(editor => { if (abandoned) editor.close({ flush: false }); }, () => undefined);
     return untilStorageSilent(opening, () => { abandoned = true; cancellation.abort(); }, readOnlyReason(true));
@@ -764,7 +764,13 @@ export function useDocumentActions() {
         throw decisionRequired();
       }
     }
-    const editor = await openFor(resource, browser.editorId(resource, ACTION_SLOT), creating);
+    const editorId = creating && resource.collection === 'tags'
+      ? browser.editorId(resource, ACTION_SLOT, 'create') : browser.editorId(resource, ACTION_SLOT);
+    const editor = await openFor(resource, editorId, creating).catch(error => {
+      if (!retirableTagCreation(editorId) || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable'
+        || actionOwner.current !== owner) throw error;
+      return openFor(resource, browser.editorId(resource, ACTION_SLOT), creating);
+    });
     try { return await action(editor); } finally { editor.close({ flush: false }); }
   }, [browser, owner, waitingFor, openFor]);
   return useMemo(() => ({
@@ -936,7 +942,7 @@ export function useDocumentActions() {
           throw Object.assign(new Error('Only the stored version can be taken here'), { code: 'ambiguous-choice' });
         }
         for (const { record } of waiting) {
-          const editor = await openFor(resource, record.editorId);
+          const editor = await openFor(resource, record.editorId, false, retirableTagCreation(record.editorId) ? record : undefined);
           try {
             const place = commentPlaceChoiceOpening(record.checkpoint);
             const held = Object.keys(record.checkpoint.pending);
