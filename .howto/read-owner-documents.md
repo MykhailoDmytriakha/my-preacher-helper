@@ -63,7 +63,7 @@ While storage is silent `document.readOnly` is true and every write is refused. 
 
 ## Prepare an IndexedDB index for saved work
 
-Existing tabs keep engine records in the same IndexedDB database. Ordinary opens are queued behind an outstanding version change. In Chrome, closing the tab or iframe that requested a blocked upgrade does not unblock a third open while the legacy connection remains open. Do not start the migration until older tabs have the connection handler; an older compiled tab that still lacks it must finish and close its connection first.
+Existing tabs keep engine records in the same IndexedDB database. Ordinary opens are queued behind an outstanding version change. In Chrome, closing the requesting tab or iframe or terminating its dedicated worker after `blocked` still leaves a new ordinary open waiting until the legacy connection closes. In the same loopback probe, WebKit reopened after worker termination while the legacy connection was still present. Do not start the migration until older tabs have the connection handler; an older compiled tab that still lacks it must finish and close its connection first.
 
 The engine records watcher closes gracefully for the planned version 3, letting admitted transactions finish before the next connection opens. Version 2 is left to the WebKit release probe while the database is at version 1. The watcher does not request any version upgrade.
 
