@@ -11377,3 +11377,17 @@ Three regressions failed before their corresponding changes and passed after. Th
 After an authorized release, create a disposable custom tag in Settings → Tag Management, reload, and verify it appears once and its finished local rows are gone. A duplicate-name test should preserve the first tag and let the user copy or discard the attempted one. Unmarked existing rows, other one-shot actions and new actions in runtimes without Web Locks remain part of the tracker.
 
 Case evidence and after-release steps: `artifacts/one-shot-tag-retention-20261127/verification.md`.
+
+### BUG-20261113-generation-watermarks-never-collected · Retire completed tag color changes
+
+Settings → Tag Management → click a saved tag's color → Save. Before the change, three successful edits to the same tag left three generation rows in the device database after reload. Each color was saved at its own revision. The final color and original tag remained visible.
+
+One-shot color changes now use the same writer lease and terminal cleanup as new tag creation. The new opening is explicit. Reopening a previous action still requires its exact shown recovery version. The creation identity stays byte-for-byte compatible. The existing color capture still contains the seen color, generation, revision and action time for the server decision.
+
+The regression failed for all three leftover rows before the change. The same test and all 191 focused Jest tests passed afterward. TypeScript passed. Changed-code ESLint had zero errors. Independent review checked the normal capture, exact comparison, existing creation identity and browser locking fallback.
+
+Headless Chrome at 390 × 900 on local Auth and Firestore saved three colors at revisions 2, 3 and 4 under the same tag ID. After each save and a final reload, the generation, request, checkpoint and admission counts were zero. The final color on the tag card matched the saved value. Normal creation, a delayed creation response, and duplicate-name recovery with explicit Discard all passed again on the same build. The browser and emulators closed after the scenarios. The actual listening Next process used up to 3.39 GiB in the periodic samples and all seven temporary ports were free at shutdown.
+
+After an authorized deployment, change a disposable tag through three colors, checking that the most recent color and original name remain after reload. Inspect the four local row types for that tag and check that its color history shows the earlier selections. The remaining tracker entry includes other one-shot actions and older markers.
+
+Local case evidence: `artifacts/tag-color-retention-20261127/`.

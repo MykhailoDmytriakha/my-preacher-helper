@@ -24,7 +24,7 @@ import { creationsAwaitingRemoval } from './deletionOrdering';
 import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, requiresWholeActionResolution, savedDocumentAnswer } from './documentDelivery';
 import { capturePlanTemplateName, capturePrayerTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, hasHeldAutosaveFields, matchesPlanTemplateNameRequest, matchesPrayerStatusOpening, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, sermonPlanModeOpening, studyNoteTitleValue, studyNoteTypeValue, validatedTitleCapture } from './documentFieldAction';
 import { manualSeriesTextChoiceFields, seriesTextChoiceFields } from './documentTextChoice';
-import { ACTION_SLOT, areDifferentTabManualParents, editorIdentity, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, isResourceActionEditor, isRetirableOrdinaryEditor, isSermonChoiceRecoveryIdentity, leasedAtomicEditorId, manualScopeIdentity, protectSermonRecoveryEditor, protectedSermonRecoveryKind, readManualScopeIdentity, recoveryEditorIdentity, retirableManualParent, retirableManualScopeIdentity, retirableTagCreation, type LeasedAtomicAction } from './editorIdentity';
+import { ACTION_SLOT, areDifferentTabManualParents, editorIdentity, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, isResourceActionEditor, isRetirableOrdinaryEditor, isSermonChoiceRecoveryIdentity, leasedAtomicEditorId, manualScopeIdentity, protectSermonRecoveryEditor, protectedSermonRecoveryKind, readManualScopeIdentity, recoveryEditorIdentity, retirableManualParent, retirableManualScopeIdentity, retirableTagAction, type LeasedAtomicAction } from './editorIdentity';
 import { AddressedFailures, eachFailure, PausedReadFailure } from './failures';
 import { collectionHeadRef } from './feed';
 import { firstGroupMeetingReview } from './groupFirstMeeting';
@@ -246,6 +246,7 @@ export interface EditorOpenOptions {
   signal?: AbortSignal;
   autoSaveOnResume?: boolean;
   shownRecovery?: EditorRecord;
+  actionOpening?: 'tag-color';
 }
 
 interface EditorEntry {
@@ -1917,7 +1918,7 @@ export class DataEngine {
         && sameResource(entry.controller.getState().checkpoint.confirmed.resource, resource)).map(entry => entry.controller!.settled()));
       this.assertCurrent(owner, generation);
       await this.commits.finishCancellation('', ids); this.assertCurrent(owner, generation);
-      if (answered.some(request => retirableTagCreation(request.editorId))) {
+      if (answered.some(request => retirableTagAction(request.editorId))) {
         // Project Discard onto the closed checkpoint before collecting its cancelled request.
         await this.settling?.operation;
         this.assertCurrent(owner, generation);
@@ -2748,7 +2749,7 @@ export class DataEngine {
       };
       options.signal!.addEventListener('abort', onAbort, { once: true });
     });
-    const opening = this.initializeEditor(owner, generation, frozen, editorId, creating, entry, recoverySourceIds.length > 0, options?.shownRecovery);
+    const opening = this.initializeEditor(owner, generation, frozen, editorId, creating, entry, recoverySourceIds.length > 0, options);
     entry.initializing = opening;
     try {
       const managed = await (cancelled ? Promise.race([opening, cancelled]) : opening);
@@ -2766,12 +2767,12 @@ export class DataEngine {
     }
   }
 
-  private async initializeEditor(owner: string, generation: number, frozen: ResourceRef, editorId: string, creating: boolean, entry: EditorEntry, recovering: boolean, shownRecovery?: EditorRecord): Promise<ManagedEditor> {
+  private async initializeEditor(owner: string, generation: number, frozen: ResourceRef, editorId: string, creating: boolean, entry: EditorEntry, recovering: boolean, options?: EditorOpenOptions): Promise<ManagedEditor> {
     const assertOpening = () => {
       this.assertCurrent(owner, generation);
       if (entry.closed) throw this.abortError();
     };
-    const tagCreation = retirableTagCreation(editorId);
+    const tagAction = retirableTagAction(editorId);
     const admit = async (shown?: EditorRecord) => {
       const { activateOrdinaryEditor, retireOrdinaryEditor } = this.options.commits;
       if (activateOrdinaryEditor && retireOrdinaryEditor) {
@@ -2785,15 +2786,16 @@ export class DataEngine {
       // A later action on this document must see a Save captured by the screen that just closed.
       const repairing = this.localWriteback.retry(owner, address =>
         (address.kind === 'checkpoint' && address.id === editorId)
-        || (tagCreation && address.kind === 'editor-retirement' && address.id === editorId)
+        || (tagAction && address.kind === 'editor-retirement' && address.id === editorId)
         || (address.kind === 'closing-save' && address.resource !== undefined && sameResource(address.resource, frozen)));
       if (repairing) await repairing;
       assertOpening();
-      if (tagCreation) {
-        if (!sameResource(tagCreation, frozen) || (!creating && !shownRecovery)) {
+      if (tagAction) {
+        const fresh = creating ? tagAction.opening === 'create' : tagAction.opening === options?.actionOpening;
+        if (!sameResource(tagAction.resource, frozen) || (!fresh && !options?.shownRecovery)) {
           throw Object.assign(new Error('The shown tag draft changed'), { code: 'decision-changed' });
         }
-        await admit(creating ? undefined : shownRecovery);
+        await admit(fresh ? undefined : options?.shownRecovery);
       }
       const reservedNote = creating && frozen.collection === 'studyNotes'
         && (editorSlot(editorId) === 'study-note' || (recovering && isNewCommentEditor(editorId)));
@@ -3649,7 +3651,7 @@ export class DataEngine {
           if (this.editors.get(editorId) === entry) this.editors.delete(editorId);
         },
       };
-      if (!tagCreation && isRetirableOrdinaryEditor(editorId)) await admit();
+      if (!tagAction && isRetirableOrdinaryEditor(editorId)) await admit();
       this.backgroundDrain();
       return managed;
     } catch (error) {
@@ -4548,7 +4550,7 @@ export class DataEngine {
         await this.options.commits.retireOrdinaryEditor!(owner, editorId);
       },
     }, generation);
-    if (retirableTagCreation(editorId)) void retire().catch(() => undefined);
+    if (retirableTagAction(editorId)) void retire().catch(() => undefined);
     else void settled.then(retire).catch(() => undefined);
   }
 

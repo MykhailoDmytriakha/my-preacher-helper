@@ -7,7 +7,7 @@ import { checkpointKey, writeCheckpointRecord, writeChoiceCheckpoints } from './
 import { createCollectionCommitReads } from './collectionCommitReads.client';
 import { assertCommitBatch, assertCommitCapture, assertCommitIdentities, orderCommitRequests, type ChoiceCheckpoint, type CommitRequest, type CommitStore } from './commits';
 import { captureDeleteOrder, replayDeleteOrder } from './deletionOrdering';
-import { captureLifetimeEditor, isRetirableOrdinaryEditor, readLeasedAtomicAction, retirableTagCreation, type LeasedAtomicAction } from './editorIdentity';
+import { captureLifetimeEditor, isRetirableOrdinaryEditor, readLeasedAtomicAction, retirableTagAction, type LeasedAtomicAction } from './editorIdentity';
 import { equalValues, readField } from './fieldValues';
 import { GROUP_MEETING_SLOT, readyMeetingAutosave } from './groupMeetingAutosave';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
@@ -99,11 +99,11 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, frozen: CommitReq
         });
       });
     });
-    const tag = retirableTagCreation(frozen.editorId);
+    const tag = retirableTagAction(frozen.editorId);
     if (tag) {
       read(store.get(activeOrdinaryEditorKey(frozen.owner, frozen.editorId)), active => {
-        if (!tagLease || tagLease !== readOrdinaryEditorLease(active) || !equalValues(tag, frozen.baseline.resource)) {
-          throw Object.assign(new Error('The tag creation editor has closed'), { code: COMMIT_EDITOR_CLOSED });
+        if (!tagLease || tagLease !== readOrdinaryEditorLease(active) || !equalValues(tag.resource, frozen.baseline.resource)) {
+          throw Object.assign(new Error('The tag action editor has closed'), { code: COMMIT_EDITOR_CLOSED });
         }
         capture();
       });
@@ -143,7 +143,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
     done: (record: CommitRequest) => void, admission: CaptureAdmission = 'ordinary') =>
     createStoredRecord(store, read, frozen, done, admission, heldLeases.get(leaseKey(frozen.owner, frozen.editorId))?.id);
 
-  async function activateTagCreation(owner: string, editorId: string, tag: NonNullable<ReturnType<typeof retirableTagCreation>>,
+  async function activateTagAction(owner: string, editorId: string, tag: NonNullable<ReturnType<typeof retirableTagAction>>['resource'],
     lease: OrdinaryEditorLease, shown?: EditorRecord): Promise<void> {
     const key = activeOrdinaryEditorKey(owner, editorId);
     const alreadyOpen = () => new Error('This editor identity is already open');
@@ -288,10 +288,10 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
       if (!isRetirableOrdinaryEditor(editorId)) throw new Error('Expected a fresh ordinary editor');
       const lease = await leases?.acquire();
       try {
-        const tag = retirableTagCreation(editorId);
+        const tag = retirableTagAction(editorId);
         if (tag) {
-          if (!lease) throw Object.assign(new Error('The tag creation lease is unavailable'), { code: 'commit-editor-lease-unavailable' });
-          await activateTagCreation(owner, editorId, tag, lease, shown);
+          if (!lease) throw Object.assign(new Error('The tag action lease is unavailable'), { code: 'commit-editor-lease-unavailable' });
+          await activateTagAction(owner, editorId, tag.resource, lease, shown);
         } else await transaction<void>('readwrite', (store, read, done) => {
           const key = activeOrdinaryEditorKey(owner, editorId);
           read(store.get(key), active => {
@@ -318,7 +318,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
           store.delete(commitGenerationKey({ owner, editorId }));
           retireCleanManualScopes(store, read, owner, editorId, () => done(undefined));
         };
-        if (!retirableTagCreation(editorId)) { retire(); return; }
+        if (!retirableTagAction(editorId)) { retire(); return; }
         read(store.get(admission), active => {
           if (lease && lease.id === readOrdinaryEditorLease(active)) retire();
           else done(undefined);

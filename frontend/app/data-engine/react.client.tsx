@@ -37,7 +37,7 @@ import { isSermonPlanMode as validSermonPlanMode } from './documentFieldAction';
 import { makeDocumentTagIntents, observeDocumentTagBasis, validDocumentTagIntents } from './documentTagCapture';
 import { readDocumentTagComparison as documentTagComparison } from './documentTagChoice';
 import { seriesTextChoiceFields as seriesChoice, readDocumentTextChoice } from './documentTextChoice';
-import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, retirableTagCreation } from './editorIdentity';
+import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, retirableTagAction } from './editorIdentity';
 import { needsConnection } from './engine';
 import { exegeticalPlan, restoreExegeticalPoint as restorePointVersion } from './exegeticalPointAction';
 import { equalValues as engineValuesEqual } from './fieldValues';
@@ -725,12 +725,17 @@ export function useDocumentActions() {
    * silent before the editor opens, the opening is cancelled — the action can never land later,
    * behind the person's back — and the menu hears why (BUG-20260927-engine-open-hangs-on-silent-device-storage).
    */
-  const openFor = useCallback((resource: ResourceRef, editorId: string, creating = false, shownRecovery?: EditorRecord) => {
+  const openFor = useCallback((resource: ResourceRef, editorId: string, options?: {
+    creating?: boolean; actionOpening?: 'tag-color'; shownRecovery?: EditorRecord;
+  }) => {
     if (!browser) throw new Error(ENGINE_NOT_READY);
     const cancellation = new AbortController();
-    const opening = creating
-      ? browser.engine.createEditor(resource, editorId, { signal: cancellation.signal })
-      : browser.engine.openEditor(resource, editorId, { signal: cancellation.signal, ...(shownRecovery && { shownRecovery }) });
+    const openingOptions = { signal: cancellation.signal,
+      ...(options?.shownRecovery && { shownRecovery: options.shownRecovery }),
+      ...(options?.actionOpening && { actionOpening: options.actionOpening }) };
+    const opening = options?.creating
+      ? browser.engine.createEditor(resource, editorId, openingOptions)
+      : browser.engine.openEditor(resource, editorId, openingOptions);
     let abandoned = false;
     void opening.then(editor => { if (abandoned) editor.close({ flush: false }); }, () => undefined);
     return untilStorageSilent(opening, () => { abandoned = true; cancellation.abort(); }, readOnlyReason(true));
@@ -746,8 +751,9 @@ export function useDocumentActions() {
     const [records, journal] = await untilStorageSilent(Promise.all([browser.engine.listRecoverable(resource), browser.engine.listPending()]), () => undefined, readOnlyReason(true));
     return records.filter(({ record, answer }) => waitsForDecision(record, journal, answer));
   }, [browser, readOnlyReason]);
-  const withEditor = useCallback(async <T,>(resource: ResourceRef, action: (editor: ManagedEditor) => Promise<T>, creating = false,
-    correctRefusal?: (waiting: readonly EditorRecord[]) => Promise<T | null>): Promise<T> => {
+  const withEditor = useCallback(async <T,>(resource: ResourceRef, action: (editor: ManagedEditor) => Promise<T>, {
+    creating = false, actionOpening, correctRefusal,
+  }: { creating?: boolean; actionOpening?: 'tag-color'; correctRefusal?: (waiting: readonly EditorRecord[]) => Promise<T | null> } = {}): Promise<T> => {
     if (!browser || !owner) throw new Error(ENGINE_NOT_READY);
     // A document that waits for a decision takes no further one-shot change: each attempt
     // would only strand another checkpoint behind the answer (EngineConflictBanner asks first).
@@ -764,12 +770,12 @@ export function useDocumentActions() {
         throw decisionRequired();
       }
     }
-    const editorId = creating && resource.collection === 'tags'
-      ? browser.editorId(resource, ACTION_SLOT, 'create') : browser.editorId(resource, ACTION_SLOT);
-    const editor = await openFor(resource, editorId, creating).catch(error => {
-      if (!retirableTagCreation(editorId) || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable'
+    const tagOpening = resource.collection === 'tags' && (creating ? 'create' : actionOpening);
+    const editorId = tagOpening ? browser.editorId(resource, ACTION_SLOT, tagOpening) : browser.editorId(resource, ACTION_SLOT);
+    const editor = await openFor(resource, editorId, { creating, actionOpening }).catch(error => {
+      if (!retirableTagAction(editorId) || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable'
         || actionOwner.current !== owner) throw error;
-      return openFor(resource, browser.editorId(resource, ACTION_SLOT), creating);
+      return openFor(resource, browser.editorId(resource, ACTION_SLOT), { creating });
     });
     try { return await action(editor); } finally { editor.close({ flush: false }); }
   }, [browser, owner, waitingFor, openFor]);
@@ -835,9 +841,10 @@ export function useDocumentActions() {
       return browser.engine.reorderHardQuestionRows(collection, changes, witnesses, scope);
     },
     /** A new document under a stable client ID; a retry with the same ID never creates a second one. */
-    create: (resource: ResourceRef, value: DocumentData) => withEditor(resource, editor => editor.commit(() => value), true),
+    create: (resource: ResourceRef, value: DocumentData) => withEditor(resource, editor => editor.commit(() => value), { creating: true }),
     commit: (resource: ResourceRef, updater: (current: DocumentData | null) => DocumentData | null, action?: EditorCommitAction) =>
-      withEditor(resource, editor => action ? editor.commit(updater, action) : editor.commit(updater)),
+      withEditor(resource, editor => action ? editor.commit(updater, action) : editor.commit(updater),
+        action?.kind === 'tag-color' || (!action && resource.collection === 'tags') ? { actionOpening: 'tag-color' } : undefined),
     openSourceNoteLinks: (resource: ResourceRef) => withEditor(resource, async editor =>
       editor.getSourceNoteLinkOpening?.() ?? sourceNoteLinkOpening(editor.getState().checkpoint)),
     saveSourceNoteLinks: (resource: ResourceRef, opening: SourceNoteLinkOpening, requested: string[], touched: readonly string[]) => {
@@ -866,7 +873,8 @@ export function useDocumentActions() {
         } : undefined;
       return withEditor(resource, editor => action.kind === 'delete'
         ? editor.removeWithReceipt(options)
-        : editor.commitWithReceipt(action.kind === 'create' ? () => action.value : action.update, options), action.kind === 'create', correction);
+        : editor.commitWithReceipt(action.kind === 'create' ? () => action.value : action.update, options),
+      { creating: action.kind === 'create', correctRefusal: correction });
     },
     /**
      * Settle the answer the server gave to a document no screen has open — a conflict or a
@@ -942,7 +950,7 @@ export function useDocumentActions() {
           throw Object.assign(new Error('Only the stored version can be taken here'), { code: 'ambiguous-choice' });
         }
         for (const { record } of waiting) {
-          const editor = await openFor(resource, record.editorId, false, retirableTagCreation(record.editorId) ? record : undefined);
+          const editor = await openFor(resource, record.editorId, retirableTagAction(record.editorId) ? { shownRecovery: record } : undefined);
           try {
             const place = commentPlaceChoiceOpening(record.checkpoint);
             const held = Object.keys(record.checkpoint.pending);

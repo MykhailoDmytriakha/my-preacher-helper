@@ -5,7 +5,7 @@ import { collectAbandonedOrdinaryEditors } from '../abandonedOrdinaryEditors.cli
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { checkpointKey } from '../checkpointStorage.client';
 import { createIndexedDbCommitStore } from '../commits.client';
-import { retirableEditorIdentity, retirableManualScopeIdentity, tagCreationEditorIdentity } from '../editorIdentity';
+import { retirableEditorIdentity, retirableManualScopeIdentity, tagActionEditorIdentity } from '../editorIdentity';
 import { createOrdinaryEditorLeases } from '../ordinaryEditorLeases.client';
 import { activeOrdinaryEditorKey, commitGenerationKey, createCommitCollectionWindow, manualStorageKey } from '../retention.client';
 import { DataSession } from '../session';
@@ -55,7 +55,7 @@ it('allows exactly one owner to resume an orphaned tag creation without granting
   const second = createIndexedDbCommitStore(undefined, lock.leases);
   const third = createIndexedDbCommitStore(undefined, lock.leases);
   const tag = { collection: 'tags', id: 'recovered-tag' };
-  const editorId = tagCreationEditorIdentity('tab', tag, 'opening');
+  const editorId = tagActionEditorIdentity('tab', tag, 'opening', 'create');
   const baseline = { resource: tag, value: null, metadata: null };
   const value = { userId: owner, name: 'Private tag name', color: '#123456', required: false, createdAt: '2026-11-27T00:00:00Z' };
   const session = new DataSession(baseline);
@@ -88,11 +88,11 @@ it('allows exactly one owner to resume an orphaned tag creation without granting
 it('retires a crashed tag writer in the first delivery pass that settles its captured request', async () => {
   const lock = locksByDocument();
   const collection = createCommitCollectionWindow(lock.leases,
-    owner => collectAbandonedOrdinaryEditors(owner, lock.leases, 'tag-creation'));
+    owner => collectAbandonedOrdinaryEditors(owner, lock.leases, 'tag-action'));
   const commits = createIndexedDbCommitStore(collection.collect, lock.leases);
   const checkpoints = createIndexedDbCheckpoints(collection.collect);
   const tag = { collection: 'tags', id: 'settled-tag' };
-  const editorId = tagCreationEditorIdentity('tab', tag, 'opening');
+  const editorId = tagActionEditorIdentity('tab', tag, 'opening', 'create');
   const baseline = { resource: tag, value: null, metadata: null };
   const value = { userId: owner, name: 'Captured tag', color: '#123456', required: false };
   const session = new DataSession(baseline);
@@ -134,7 +134,7 @@ it('removes a refused tag checkpoint and request as part of the explicit Discard
     apply: command => ({ kind: 'refused', operationId: command.operationId, code: 'tag-name-exists' }),
   });
   const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
-  const editorId = tagCreationEditorIdentity('tab', tag, 'opening');
+  const editorId = tagActionEditorIdentity('tab', tag, 'opening', 'create');
   tab.engine.setOwner(owner);
   tab.engine.setOnline(true);
   try {
@@ -151,6 +151,37 @@ it('removes a refused tag checkpoint and request as part of the explicit Discard
     expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
     expect(await h.commits.list(owner)).toEqual([]);
     expect(h.server.value).toBeNull();
+  } finally { tab.dispose(); }
+});
+
+it('retires three tag color actions without replacing the canonical tag or leaving replay markers', async () => {
+  const lock = locksByDocument();
+  const tag = { collection: 'tags', id: 'color-tag' };
+  const h = documentEngineHarness({ resource: tag,
+    value: { userId: owner, name: 'A tag with history', color: '#123456', required: false, createdAt: '2026-11-27' },
+    metadata: { protocol: 1, generation: 'saved-tag', revision: 1, deleted: false },
+  }, { editorLeases: lock.leases });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(true);
+  const openings: string[] = [];
+  try {
+    for (const [index, color] of ['#345678', '#456789', '#56789A'].entries()) {
+      const { value: seenValue, metadata: seen } = h.server;
+      const editorId = tagActionEditorIdentity('tab', tag, 'color-' + index, 'tag-color');
+      const opening = { signal: new AbortController().signal, actionOpening: 'tag-color' as const };
+      openings.push(editorId);
+      const editor = await tab.engine.openEditor(tag, editorId, opening);
+      await editor.commit(value => ({ ...value!, color }), { kind: 'tag-color',
+        color: { seen: { generation: seen!.generation, revision: seen!.revision, color: seenValue!.color as string }, time: null } });
+      editor.close({ flush: false });
+      await tab.engine.retry();
+      await waitFor(() => expect(h.server).toMatchObject({ value: { color, name: 'A tag with history' },
+        metadata: { generation: 'saved-tag', revision: index + 2 } }));
+    }
+    expect(await h.commits.list(owner)).toEqual([]);
+    expect(openings.map(id => h.storage.rows.has(generation(id)))).toEqual([false, false, false]);
+    expect(openings.some(id => h.storage.rows.has(active(id)) || h.storage.rows.has(JSON.stringify(checkpointKey(owner, id))))).toBe(false);
   } finally { tab.dispose(); }
 });
 

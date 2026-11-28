@@ -16,16 +16,18 @@ export function editorIdentity(tabId: string, resource: ResourceRef, slot: strin
 }
 
 const RETIRABLE_TAB = 'retirable-v1:';
-const TAG_CREATION_TAB = RETIRABLE_TAB + 'tag-create-v1:';
+const TAG_ACTION_TAB = RETIRABLE_TAB + 'tag-';
+const tagActionTabs = { create: TAG_ACTION_TAB + 'create-v1:', 'tag-color': TAG_ACTION_TAB + 'color-v1:' } as const;
+export type TagActionOpening = keyof typeof tagActionTabs;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
-export const TAG_CREATION_EDITOR_PREFIX = JSON.stringify([TAG_CREATION_TAB]).slice(0, -2);
+export const TAG_ACTION_EDITOR_PREFIX = JSON.stringify([TAG_ACTION_TAB]).slice(0, -2);
 
 export function retirableEditorIdentity(tabId: string, resource: ResourceRef, slot: string, suffix: string): string {
   return editorIdentity(RETIRABLE_TAB + tabId, resource, slot, suffix);
 }
 
-export function tagCreationEditorIdentity(tabId: string, resource: ResourceRef, suffix: string): string {
-  return editorIdentity(TAG_CREATION_TAB + tabId, resource, ACTION_SLOT, suffix);
+export function tagActionEditorIdentity(tabId: string, resource: ResourceRef, suffix: string, opening: TagActionOpening): string {
+  return editorIdentity(tagActionTabs[opening] + tabId, resource, ACTION_SLOT, suffix);
 }
 
 function retirableEditorParts(editorId: string): string[] | undefined {
@@ -37,19 +39,22 @@ function retirableEditorParts(editorId: string): string[] | undefined {
   } catch { /* A foreign identity does not own a retirement record. */ }
 }
 
-export function retirableTagCreation(editorId: string): ResourceRef | undefined {
-  if (!editorId.startsWith(TAG_CREATION_EDITOR_PREFIX)) return;
+export function retirableTagAction(editorId: string): { resource: ResourceRef; opening: TagActionOpening } | undefined {
+  if (!editorId.startsWith(TAG_ACTION_EDITOR_PREFIX)) return;
   const parts = retirableEditorParts(editorId);
-  if (parts?.[1] === 'tags' && parts[3] === ACTION_SLOT && parts[0].length > TAG_CREATION_TAB.length) {
-    const resource = { collection: parts[1], id: parts[2] };
-    if (editorId === editorIdentity(parts[0], resource, ACTION_SLOT, parts[4])) return resource;
+  if (parts?.[1] !== 'tags' || parts[3] !== ACTION_SLOT) return;
+  const resource = { collection: parts[1], id: parts[2] };
+  if (editorId !== editorIdentity(parts[0], resource, ACTION_SLOT, parts[4])) return;
+  for (const opening of ['create', 'tag-color'] as const) {
+    const prefix = tagActionTabs[opening];
+    if (parts[0].startsWith(prefix) && parts[0].length > prefix.length) return { resource, opening };
   }
 }
 
 /** Keep the five-part identity readable by older bundles. Recovery forks have their own IDs. */
 export function isRetirableOrdinaryEditor(editorId: string): boolean {
   const parts = retirableEditorParts(editorId);
-  return Boolean(parts && (parts[3] !== ACTION_SLOT || retirableTagCreation(editorId)));
+  return Boolean(parts && (parts[3] !== ACTION_SLOT || retirableTagAction(editorId)));
 }
 
 const leasedAtomicPrefixes = { 'analysis-reshape': 'reshape-lease-v1:', 'council-carry': 'carry-lease-v1:',

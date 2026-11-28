@@ -1,7 +1,7 @@
 'use client';
 
 import { checkpointKey } from './checkpointStorage.client';
-import { isRetirableOrdinaryEditor, retirableTagCreation, TAG_CREATION_EDITOR_PREFIX } from './editorIdentity';
+import { isRetirableOrdinaryEditor, retirableTagAction, TAG_ACTION_EDITOR_PREFIX } from './editorIdentity';
 import { readOrdinaryEditorLease, type OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
 import { activeOrdinaryEditorKey, COMMIT_ROW_KINDS, commitGenerationKey, retireCleanManualScopes } from './retention.client';
 import { createEngineStorageTransaction, engineOwnerRange } from './storage.client';
@@ -13,9 +13,9 @@ interface Candidate {
 
 /** Remove only clean admissions whose original writer has died. After delivery, revisit one-shot tag captures. */
 export async function collectAbandonedOrdinaryEditors(owner: string, leases: Pick<OrdinaryEditorLeases, 'runIfFree'>,
-  scope?: 'tag-creation'): Promise<void> {
+  scope?: 'tag-action'): Promise<void> {
   const transaction = createEngineStorageTransaction();
-  const prefix = TAG_CREATION_EDITOR_PREFIX;
+  const prefix = TAG_ACTION_EDITOR_PREFIX;
   const range = scope ? IDBKeyRange.bound(activeOrdinaryEditorKey(owner, prefix), activeOrdinaryEditorKey(owner, prefix + '\uffff'))
     : engineOwnerRange('ordinary-editor', owner);
   const candidates = await transaction<Candidate[]>('readonly', (store, read, done) => {
@@ -24,7 +24,7 @@ export async function collectAbandonedOrdinaryEditors(owner: string, leases: Pic
         const editorId: unknown = Array.isArray(key) ? key[2] : undefined;
         const lease = readOrdinaryEditorLease(values[index]);
         if (!lease || typeof editorId !== 'string') return [];
-        const tracked = scope ? retirableTagCreation(editorId) : isRetirableOrdinaryEditor(editorId);
+        const tracked = scope ? retirableTagAction(editorId) : isRetirableOrdinaryEditor(editorId);
         return tracked ? [{ editorId, lease }] : [];
       }));
     }));
