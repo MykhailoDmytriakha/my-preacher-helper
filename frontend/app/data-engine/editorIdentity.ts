@@ -17,33 +17,32 @@ export function editorIdentity(tabId: string, resource: ResourceRef, slot: strin
 
 const RETIRABLE_TAB = 'retirable-v1:';
 const TAG_ACTION_TAB = RETIRABLE_TAB + 'tag-';
-const tagActionTabs = {
-  create: TAG_ACTION_TAB + 'create-v1:',
-  'tag-color': TAG_ACTION_TAB + 'color-v1:',
-  'tag-delete': TAG_ACTION_TAB + 'delete-v1:',
-} as const;
-const PLAN_TEMPLATE_CREATE_TAB = RETIRABLE_TAB + 'plan-template-create-v1:';
-export type TrackedActionOpening = keyof typeof tagActionTabs;
-export type ExistingTagAction = Exclude<TrackedActionOpening, 'create'>;
+const PLAN_TEMPLATE_ACTION_TAB = RETIRABLE_TAB + 'plan-template-';
+export type TrackedActionOpening = 'create' | 'tag-color' | 'delete';
+export type ExistingActionOpening = Exclude<TrackedActionOpening, 'create'>;
+const actionTabs = {
+  tags: { create: TAG_ACTION_TAB + 'create-v1:', 'tag-color': TAG_ACTION_TAB + 'color-v1:', delete: TAG_ACTION_TAB + 'delete-v1:' },
+  planTemplates: { create: PLAN_TEMPLATE_ACTION_TAB + 'create-v1:', delete: PLAN_TEMPLATE_ACTION_TAB + 'delete-v1:' },
+} satisfies Record<string, Partial<Record<TrackedActionOpening, string>>>;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
-export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_CREATE_TAB]
+export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB]
   .map(prefix => JSON.stringify([prefix]).slice(0, -2));
 
 export function retirableEditorIdentity(tabId: string, resource: ResourceRef, slot: string, suffix: string): string {
   return editorIdentity(RETIRABLE_TAB + tabId, resource, slot, suffix);
 }
 
-function trackedActionTab(collection: string, opening: TrackedActionOpening): string | undefined {
-  if (collection === 'tags') return tagActionTabs[opening];
-  if (collection === 'planTemplates' && opening === 'create') return PLAN_TEMPLATE_CREATE_TAB;
+function trackedActionTabs(collection: string): Partial<Record<TrackedActionOpening, string>> | undefined {
+  if (collection === 'tags' || collection === 'planTemplates') return actionTabs[collection];
 }
 
 export function tracksActionOpening(collection: string, opening: TrackedActionOpening): boolean {
-  return trackedActionTab(collection, opening) !== undefined;
+  return trackedActionTabs(collection)?.[opening] !== undefined;
 }
 
 export function actionEditorIdentity(tabId: string, resource: ResourceRef, suffix: string, opening: TrackedActionOpening): string {
-  return editorIdentity((trackedActionTab(resource.collection, opening) ?? '') + tabId, resource, ACTION_SLOT, suffix);
+  const prefix = trackedActionTabs(resource.collection)?.[opening] ?? '';
+  return editorIdentity(prefix + tabId, resource, ACTION_SLOT, suffix);
 }
 
 function retirableEditorParts(editorId: string): string[] | undefined {
@@ -61,8 +60,10 @@ export function readRetirableActionEditor(editorId: string): { resource: Resourc
   if (parts?.[3] !== ACTION_SLOT) return;
   const resource = { collection: parts[1], id: parts[2] };
   if (editorId !== editorIdentity(parts[0], resource, ACTION_SLOT, parts[4])) return;
-  for (const opening of Object.keys(tagActionTabs) as TrackedActionOpening[]) {
-    const prefix = trackedActionTab(resource.collection, opening);
+  const tabs = trackedActionTabs(resource.collection);
+  if (!tabs) return;
+  for (const opening of Object.keys(tabs) as TrackedActionOpening[]) {
+    const prefix = tabs[opening];
     if (prefix && parts[0].startsWith(prefix) && parts[0].length > prefix.length) return { resource, opening };
   }
 }

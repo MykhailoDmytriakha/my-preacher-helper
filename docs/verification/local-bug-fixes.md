@@ -11421,3 +11421,15 @@ Headless Chrome on Auth and Firestore emulators saved six templates across norma
 After an authorized release, create disposable templates through the same screen, reload, and verify the exact names and empty structure. Inspect finished local rows for those IDs. A delayed dispatch should retain the checkpoint and request until the same operation is confirmed. Other one-shot actions, historical markers and browsers without Web Locks remain tracked.
 
 Local case evidence: `artifacts/plan-template-creation-retention-20261127/README.md`.
+
+### BUG-20261113-generation-watermarks-never-collected · Retire template deletions from closed cards
+
+Settings → Structure templates → Delete on a closed card → confirm. On `d241ca13f`, two confirmed deletions reached revision 2 and left one generation row each. Closed template deletion now uses the existing one-shot lease shared with tag deletion. The persisted tag IDs and template creation IDs stay exactly as before. The existing receipt and deletion ordering retain the first command and the shifted collection view while dispatch is pending.
+
+The regression failed on the template generation row after reconnect and passed on the existing tag deletion. Both cases and 290 related tests passed after the change. TypeScript, changed-code ESLint and independent review passed.
+
+On local Auth and Firestore, hidden Chrome at 390 × 900 removed six disposable templates across normal and delayed runs. The held request and checkpoint remained until delivery. The same operation produced the one confirmed deletion at revision 2. All four finished local row counts were zero after reload. The unrelated template remained unchanged at revision 1. Screenshots show the confirmation and final list. All temporary listeners stopped with a peak sample of 3.41 GiB for Next.js.
+
+After an authorized release, remove a disposable template from its closed card, reload and inspect its finished rows. Check that a second template remains unchanged. Deletion from an expanded editor is recorded separately as `BUG-20261127-expanded-plan-template-delete-loses-editor`.
+
+Local case evidence: `artifacts/plan-template-deletion-retention-20261127/README.md`.

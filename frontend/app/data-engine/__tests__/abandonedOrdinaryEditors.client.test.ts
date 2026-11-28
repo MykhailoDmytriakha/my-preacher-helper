@@ -12,6 +12,7 @@ import { DataSession } from '../session';
 import { installStorageHarness } from './storageHarness';
 
 import type { CommitRequest } from '../commits';
+import type { DocumentData } from '../types';
 
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 const owner = 'owner';
@@ -185,20 +186,23 @@ it('retires three tag color actions without replacing the canonical tag or leavi
   } finally { tab.dispose(); }
 });
 
-it('keeps an offline tag deletion queued and retires its opening after acknowledgement', async () => {
+it.each(['tag', 'plan template'])('keeps an offline %s deletion queued and retires its opening after acknowledgement', async kind => {
   const lock = locksByDocument();
-  const tag = { collection: 'tags', id: 'removed-tag' };
-  const h = documentEngineHarness({ resource: tag,
-    value: { userId: owner, name: 'Remove this tag', color: '#123456', required: false, createdAt: '2026-11-27' },
-    metadata: { protocol: 1, generation: 'saved-tag', revision: 1, deleted: false },
+  const resource = { collection: kind === 'tag' ? 'tags' : 'planTemplates', id: 'saved-document' };
+  const value: DocumentData = kind === 'tag'
+    ? { userId: owner, name: 'Remove this tag', color: '#123456', required: false, createdAt: '2026-11-27' }
+    : { userId: owner, name: 'Remove this template', structure: { introduction: [], main: [], conclusion: [] },
+      createdAt: '2026-11-27T00:00:00.000Z', updatedAt: '2026-11-27T00:00:00.000Z' };
+  const h = documentEngineHarness({ resource, value,
+    metadata: { protocol: 1, generation: 'saved-generation', revision: 1, deleted: false },
   }, { editorLeases: lock.leases });
   const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
-  const editorId = actionEditorIdentity('tab', tag, 'opening', 'tag-delete');
-  const opening = { signal: new AbortController().signal, actionOpening: 'tag-delete' as const };
+  const editorId = actionEditorIdentity('tab', resource, 'opening', 'delete');
+  const opening = { signal: new AbortController().signal, actionOpening: 'delete' as const };
   tab.engine.setOwner(owner);
   tab.engine.setOnline(false);
   try {
-    const editor = await tab.engine.openEditor(tag, editorId, opening);
+    const editor = await tab.engine.openEditor(resource, editorId, opening);
     await editor.remove();
     editor.close({ flush: false });
     const [queued] = await h.commits.list(owner);
@@ -209,7 +213,7 @@ it('keeps an offline tag deletion queued and retires its opening after acknowled
     tab.engine.setOnline(true);
     await tab.engine.retry();
     await waitFor(() => expect(h.server).toMatchObject({
-      value: null, metadata: { generation: 'saved-tag', revision: 2, deleted: true },
+      value: null, metadata: { generation: 'saved-generation', revision: 2, deleted: true },
     }));
     await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
     expect(h.transport.send).toHaveBeenCalledTimes(1);

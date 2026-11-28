@@ -37,7 +37,7 @@ import { isSermonPlanMode as validSermonPlanMode } from './documentFieldAction';
 import { makeDocumentTagIntents, observeDocumentTagBasis, validDocumentTagIntents } from './documentTagCapture';
 import { readDocumentTagComparison as documentTagComparison } from './documentTagChoice';
 import { seriesTextChoiceFields as seriesChoice, readDocumentTextChoice } from './documentTextChoice';
-import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, readRetirableActionEditor, tracksActionOpening, type ExistingTagAction } from './editorIdentity';
+import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, readRetirableActionEditor, tracksActionOpening, type ExistingActionOpening } from './editorIdentity';
 import { needsConnection } from './engine';
 import { exegeticalPlan, restoreExegeticalPoint as restorePointVersion } from './exegeticalPointAction';
 import { equalValues as engineValuesEqual } from './fieldValues';
@@ -726,7 +726,7 @@ export function useDocumentActions() {
    * behind the person's back — and the menu hears why (BUG-20260927-engine-open-hangs-on-silent-device-storage).
    */
   const openFor = useCallback((resource: ResourceRef, editorId: string, options?: {
-    creating?: boolean; actionOpening?: ExistingTagAction; shownRecovery?: EditorRecord;
+    creating?: boolean; actionOpening?: ExistingActionOpening; shownRecovery?: EditorRecord;
   }) => {
     if (!browser) throw new Error(ENGINE_NOT_READY);
     const cancellation = new AbortController();
@@ -753,7 +753,7 @@ export function useDocumentActions() {
   }, [browser, readOnlyReason]);
   const withEditor = useCallback(async <T,>(resource: ResourceRef, action: (editor: ManagedEditor) => Promise<T>, {
     creating = false, actionOpening, correctRefusal,
-  }: { creating?: boolean; actionOpening?: ExistingTagAction; correctRefusal?: (waiting: readonly EditorRecord[]) => Promise<T | null> } = {}): Promise<T> => {
+  }: { creating?: boolean; actionOpening?: ExistingActionOpening; correctRefusal?: (waiting: readonly EditorRecord[]) => Promise<T | null> } = {}): Promise<T> => {
     if (!browser || !owner) throw new Error(ENGINE_NOT_READY);
     // A document that waits for a decision takes no further one-shot change: each attempt
     // would only strand another checkpoint behind the answer (EngineConflictBanner asks first).
@@ -771,10 +771,9 @@ export function useDocumentActions() {
       }
     }
     const opening = creating ? 'create' : actionOpening;
-    const editorId = opening && tracksActionOpening(resource.collection, opening)
-      ? browser.editorId(resource, ACTION_SLOT, opening)
-      : browser.editorId(resource, ACTION_SLOT);
-    const editor = await openFor(resource, editorId, { creating, actionOpening }).catch(error => {
+    const tracked = opening && tracksActionOpening(resource.collection, opening) ? opening : undefined;
+    const editorId = tracked ? browser.editorId(resource, ACTION_SLOT, tracked) : browser.editorId(resource, ACTION_SLOT);
+    const editor = await openFor(resource, editorId, { creating, actionOpening: tracked ? actionOpening : undefined }).catch(error => {
       if (!readRetirableActionEditor(editorId) || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable'
         || actionOwner.current !== owner) throw error;
       return openFor(resource, browser.editorId(resource, ACTION_SLOT), { creating });
@@ -860,8 +859,7 @@ export function useDocumentActions() {
         return sourceNoteLinkOpening(editor.getState().checkpoint);
       });
     },
-    remove: (resource: ResourceRef) => withEditor(resource, editor => editor.remove(),
-      resource.collection === 'tags' ? { actionOpening: 'tag-delete' } : undefined),
+    remove: (resource: ResourceRef) => withEditor(resource, editor => editor.remove(), { actionOpening: 'delete' }),
     /** Resolves at local capture; its persistence promise follows only this complete request. */
     submit: (resource: ResourceRef, action: DocumentAction, options?: { captureScope?: string; action?: EditorCommitAction; noteContent?: StudyNoteContentCapture | null; noteContinuation?: NoteBodyContinuation }) => {
       const scope = options?.captureScope;
@@ -874,11 +872,10 @@ export function useDocumentActions() {
           }
           return browser.engine.shortenRefusedNote(resource, editorId, scope, waiting, action.update, options?.noteContent);
         } : undefined;
-      const actionOpening = resource.collection === 'tags' && action.kind === 'delete' ? 'tag-delete' : undefined;
       return withEditor(resource, editor => action.kind === 'delete'
         ? editor.removeWithReceipt(options)
         : editor.commitWithReceipt(action.kind === 'create' ? () => action.value : action.update, options),
-      { creating: action.kind === 'create', actionOpening, correctRefusal: correction });
+      { creating: action.kind === 'create', actionOpening: action.kind === 'delete' ? 'delete' : undefined, correctRefusal: correction });
     },
     /**
      * Settle the answer the server gave to a document no screen has open — a conflict or a
