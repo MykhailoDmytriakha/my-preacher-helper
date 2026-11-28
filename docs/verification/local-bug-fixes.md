@@ -11433,3 +11433,15 @@ On local Auth and Firestore, hidden Chrome at 390 × 900 removed six disposable 
 After an authorized release, remove a disposable template from its closed card, reload and inspect its finished rows. Check that a second template remains unchanged. Deletion from an expanded editor is recorded separately as `BUG-20261127-expanded-plan-template-delete-loses-editor`.
 
 Local case evidence: `artifacts/plan-template-deletion-retention-20261127/README.md`.
+
+### BUG-20261127-expanded-plan-template-delete-loses-editor · Finish deleting a template from its expanded card
+
+Settings → Structure templates → expand a saved template → Delete → confirm. Before the fix, the collection removed the card as soon as its durable deletion was captured. React then closed the editor. The interrupted projection reported `InactiveEditorError` and the confirmation stayed open. The request and checkpoint survived on the device, while the server kept the template at revision 1. Reload delivered that exact request at revision 2.
+
+The expanded template now waits for the existing managed editor's local receipt and can use it after its own row closes. Admission and capture failures still propagate. The default navigation fence remains in place for the council, series and comment deletion callers. The regression failed on the accepted command and passed afterward. It also tests failure before capture and the default caller's closure guard. TypeScript, changed-code ESLint, independent review and 187 targeted tests passed.
+
+On local Auth and Firestore, headless Chrome verified ordinary and held dispatch at 390 × 900. The confirmation disappeared without a reload, the original command deleted the selected document at revision 2, and a separate template kept its name, structure and revision. A held command retained exactly one request and checkpoint until delivered. Each finished run had zero requests, checkpoints, generation and admission rows for the deleted template. The Next listener peaked at 3.31 GiB and all temporary ports were free afterward.
+
+After an authorized release, expand one of two disposable templates, delete and confirm. The confirmation must close promptly and the selected card must leave on its own. Reload and verify the other card persists. Check that exactly one command targeted the deleted document if recording the test account's traffic.
+
+Local case evidence: `artifacts/expanded-template-delete-20261127/README.md`.

@@ -14,6 +14,7 @@ import { UNKNOWN_RECORD_PRESENCE } from '../recordPresence';
 import { DataDocumentProvider, DataEngineProvider, DataEngineWorkspace, isCollectionOnEngine, isDataEngineEnabled, shouldPersistLegacyQuery, useDataCollection, useDataDocument, useDataEngine, useDataForm, useShareCapabilityActions } from '../react.client';
 
 import type { CollectionState } from '../collections';
+import type { DocumentWriteReceipt } from '../commitReceipt';
 import type { EditorState, RecoveryCheckpoint } from '../controller';
 import type { ManagedEditor, ManagedManualForm } from '../engine';
 import type { Observation } from '../observer';
@@ -816,6 +817,50 @@ describe('React DataEngine contract', () => {
     unmount();
     expect(s.editor.close).toHaveBeenCalledWith({ flush: autoSave });
     expect(s.editor.dispose).not.toHaveBeenCalled();
+  });
+
+  it.each(['captured', 'rejected'])('settles an unmounted document delete according to its %s local capture', async outcome => {
+    const { editor } = makeEditor();
+    const { browser } = makeBrowser(editor);
+    jest.mocked(createBrowserDataEngine).mockReturnValue(browser);
+    const capture = deferred<DocumentWriteReceipt>();
+    const delivery = deferred<ResourceSnapshot>();
+    jest.mocked(editor.removeWithReceipt).mockReturnValue(capture.promise);
+    jest.mocked(editor.remove).mockImplementation(async () => {
+      await capture.promise;
+      throw new Error('Editor is no longer active');
+    });
+    const hook = renderHook(() => useDataDocument(resource), { wrapper: Wrapper });
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+
+    const deletion = hook.result.current.remove({ allowClosedReceipt: true }).then(() => 'locally captured', (error: unknown) => error);
+    hook.unmount();
+    expect(editor.close).toHaveBeenCalled();
+
+    const failure = new Error('Could not write the removal on this device');
+    if (outcome === 'captured') {
+      capture.resolve({ kind: 'submitted', requestId: 'original-delete', persistence: delivery.promise });
+      await expect(deletion).resolves.toBe('locally captured');
+    } else {
+      capture.reject(failure);
+      await expect(deletion).resolves.toBe(failure);
+    }
+  });
+
+  it('keeps the default remove caller tied to its original editor even when the engine completes', async () => {
+    const { editor } = makeEditor();
+    const { browser } = makeBrowser(editor);
+    jest.mocked(createBrowserDataEngine).mockReturnValue(browser);
+    const capture = deferred<void>();
+    jest.mocked(editor.remove).mockReturnValue(capture.promise);
+    const hook = renderHook(() => useDataDocument(resource), { wrapper: Wrapper });
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+
+    const deletion = hook.result.current.remove().then(() => 'locally captured', (error: unknown) => error);
+    hook.unmount();
+    capture.resolve();
+    await expect(deletion).resolves.toMatchObject({ message: 'The active editor changed' });
+    expect(editor.removeWithReceipt).not.toHaveBeenCalled();
   });
 
   it('saves at once when the page is hidden instead of waiting out the autosave delay', async () => {

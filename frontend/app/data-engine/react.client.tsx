@@ -1802,7 +1802,14 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     },
     discardAction: (id: string) => run(editor => editor.discardAction(id)),
     save,
-    remove: () => { cancelScheduledSave(); return run(editor => editor.remove()); },
+    remove: (options?: { allowClosedReceipt: true }) => {
+      cancelScheduledSave();
+      // A captured deletion can remove its own editor from a list before the projection finishes.
+      if (options?.allowClosedReceipt) {
+        return run(async editor => { await editor.removeWithReceipt(); }, options);
+      }
+      return run(editor => editor.remove());
+    },
     ...(collection === 'hardQuestionThemes' && {
       applyHardQuestionThemeOrderReview: (compared: SessionCheckpoint, identity: string, choices: HardQuestionThemeOrderChoices) => {
         const time = owner ? actionClock.capture(owner) ?? null : null;

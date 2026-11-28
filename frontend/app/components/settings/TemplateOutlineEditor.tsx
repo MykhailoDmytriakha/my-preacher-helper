@@ -41,7 +41,7 @@ const TemplateOutlineEditor = forwardRef<TemplateOutlineEditorHandle, { template
       return {
         // save() captures locally. Delivery and any later refusal remain engine-owned.
         capture: async () => { const document = current(); if (document.state) await document.save(); },
-        remove: async () => { await current().remove(); },
+        remove: () => current().remove({ allowClosedReceipt: true }),
         snapshot: () => JSON.stringify([templateId, current().data?.structure]),
       };
     }, [templateId, identity]);
