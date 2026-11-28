@@ -11366,6 +11366,40 @@ The same action ID can still be needed to answer a refused creation from the glo
 
 Local case evidence: `artifacts/one-shot-tag-retention-20261127/`.
 
+### Intake F1 · Keep a script response as long as bytes continue to arrive
+
+The release review reproduced a service worker cutting off both copies of the same script despite continued delivery. The existing eight-second wait now renews after each nonempty chunk. The retry keeps a separate deadline for receiving headers, then uses the same body rule. A stalled retry aborts its request and cancels both stream branches. A caller leaving the page still cancels without a retry.
+
+The original-response and retry-body regressions both failed on `f1a588186`. They passed after the change along with both external probes, the worker/startup suites and their previous stalled-body, abort and HTTP status cases. The focused run passed 56 tests. Independent review verified the timing and cancellation paths.
+
+Headless Chrome used the actual recovery plugin in an isolated service worker and synthetic loopback scripts. The baseline rejected a continuously delivered script after two attempts and 16.021 seconds. The fixed worker returned all twelve chunks and executed the original script after 12.017 seconds using one request. For a genuinely stalled response, it closed the first connection after 8.009 seconds and executed the sole replacement. The visible outcomes in the local harness were inspected.
+
+After an authorized release, use a disposable device session to enter a sermon plan under a controlled weak connection. A script with continued bytes should finish from its original request. A script that stops delivering should retry once. Capture which worker version controls the page when running this check.
+
+Local case evidence: `artifacts/main-intake-20261127/F1/`.
+
+### Intake F2 · Keep Saves needed by protected sermon recovery copies
+
+The same Save can still be needed by a reopened copy after its first editor has received the server answer. The storage transaction now reads the protected checkpoint ranges before collecting an otherwise removable sermon request. That path preserves devices whose stored copies predate the reference row. Other resources keep the previous sweep budget. All new protected checkpoints also write their reference in the existing format understood by older collectors. Removing the last exact copy releases its reference.
+
+The new tests cover all eleven protected checkpoint forms, including a directly seeded older note-choice row. That row checks storage compatibility. The normal note-choice path starts with an empty queue and resumes in a fresh ordinary editor. The protected header, church, preparation and thought paths were also replayed using the two-fork probes. The probes now assert that an older view cannot delete a copy after it was just edited. Reopening its latest exact version permits an explicit discard. The focused run passed 487 tests, with the prior note storage budget guarded, plus seven two-fork and mixed-version probes.
+
+The layout of ordinary checkpoint records stays byte-compatible. A running old bundle recognizes the reference from a copy written by the new bundle. The new collector reads a cold unbridged copy directly. Older collectors cannot retroactively see a cold reference before the updated code writes it. Verify mixed-version installation and release separately from the local native tests.
+
+Headless Chrome exercised the actual storage modules on one IndexedDB per scenario. The pinned code lost the continuation request after reload. The changed code preserved it across two openings, after acknowledgement by the older `a3b26636d` bundle, and from a cold old note-choice checkpoint. All fixed scenarios retained the newly typed words, rejected the stale discard, and released the remaining rows after discarding the fresh version.
+
+After an authorized release, use a disposable sermon to save a protected recovery copy offline and reopen it again before reconnecting. Confirm that delivery keeps the copy editable and that the newer opened version alone can be discarded.
+
+Local case evidence: `artifacts/main-intake-20261127/F2/`.
+
+### Intake F4 · Recheck a replacement after a later listener event
+
+Settings and Bible marks can be recreated at the same address. A listener hint asks for a fresh read to verify the replacement. If that read returns the previous incarnation or fails, the next listener event for the replacement now starts a fresh check. The hint for a confirmation already queued remains active until that check runs.
+
+The four regressions failed because the listener never caused a second read. Both outcomes now pass for both supported resources. The 400 focused tests passed, including observation, list scheduling and engine recovery. The native observer ran in an isolated loopback Chrome page. Before the change all four cases stayed on the previous generation after one read. After the change a later event caused a second read and adopted replacement revision 2. The reset itself neither schedules a request nor changes the retry interval.
+
+Local case evidence: `artifacts/main-intake-20261127/F4/`.
+
 ### BUG-20261113-generation-watermarks-never-collected · Retire completed custom tag additions
 
 New tag creations carry the existing five-part action identity and a native writer lease. The original request and checkpoint retain their authority while delivery or a decision is pending. A matching shown recovery version can claim the same identity after a crash. A closed or superseded writer cannot create a fresh request or retire a newer lease. Once a request and its checkpoint are settled, the collection pass can remove the old admission even when the original tab died.
