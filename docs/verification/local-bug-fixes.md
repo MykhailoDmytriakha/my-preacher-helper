@@ -11525,3 +11525,5 @@ Headless Chrome with local Auth and Firestore compared the same page on both rev
 The remaining check is on the deployed application after authorization. Open Sermons in both themes, tab to the blue New Sermon button, press Enter, and cancel the form.
 
 Local case evidence: `artifacts/sermon-trigger-palette-20261127/README.md`.
+
+The first full Jest run on e68b60cc3 found two false results in the fake journal transaction, which raised a completion event after each read. Native Chrome rejected cancellations in four trials, at the second read and after queuing a write for both journal addresses. Every trial retained the exact old record until a successful retry. Corrected the test transaction to complete once after its queue drains and covered an abort in the second lookup. All 67 focused tests passed.

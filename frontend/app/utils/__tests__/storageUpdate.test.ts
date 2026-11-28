@@ -9,39 +9,76 @@ jest.mock('idb-keyval', () => ({ ...jest.requireActual('idb-keyval'), createStor
 jest.mock('@/services/ownerHttpTransport.client', () => ({ requestOwnerJson: jest.fn() }));
 jest.mock('@/utils/queryKeys', () => ({ resolveOwnerUid: jest.fn() }));
 const rows = new Map<string, unknown>();
-let fault: 'abort-read' | 'abort-write' | 'put-error' | 'get-error' | 'none' | 'hold' = 'none';
+let fault: 'abort-read' | 'abort-second-read' | 'abort-write' | 'put-error' | 'get-error' | 'none' | 'hold' = 'none';
 const controls: { finish?: () => void; aborted: number; puts: number } = { aborted: 0, puts: 0 };
 const address = (db: string, key: IDBValidKey) => JSON.stringify([db, key]);
 const flush = async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); };
 
-// Execute the installed update against native-shaped events; the browser proves the native order.
+// Model the transaction queue: success handlers may add requests before the one terminal event.
 const database = (name: string): UseStore => async (_mode, callback) => {
-  const pending = new Map(rows), events = new EventTarget(); let aborted = false;
+  const pending = new Map(rows), events = new EventTarget();
+  let active = true, requests = 0, reads = 0;
+  const assertActive = () => {
+    if (!active) throw new DOMException('Transaction has finished', 'InvalidStateError');
+  };
   const tx = Object.assign(events, {
     error: null as Error | null, oncomplete: null as (() => void) | null,
     onabort: null as (() => void) | null, onerror: null as (() => void) | null,
-    abort() { aborted = true; controls.aborted += 1; tx.error = new DOMException('Read aborted', 'AbortError');
-      events.dispatchEvent(new Event('abort')); tx.onabort?.(); },
+    abort() {
+      assertActive();
+      active = false;
+      controls.aborted += 1;
+      tx.error = new DOMException('Write cancelled', 'AbortError');
+      events.dispatchEvent(new Event('abort'));
+      tx.onabort?.();
+    },
   });
-  const complete = () => { if (aborted) return; rows.clear(); pending.forEach((value, key) => rows.set(key, value));
-    events.dispatchEvent(new Event('complete')); tx.oncomplete?.(); };
+  const complete = () => {
+    if (!active || requests) return;
+    active = false;
+    rows.clear();
+    pending.forEach((value, key) => rows.set(key, value));
+    events.dispatchEvent(new Event('complete'));
+    tx.oncomplete?.();
+  };
+  const enqueue = (onRequest: () => void) => {
+    assertActive();
+    requests += 1;
+    void Promise.resolve().then(() => {
+      requests -= 1;
+      if (!active) return;
+      onRequest();
+      if (!active || requests) return;
+      if (fault === 'hold') controls.finish = complete;
+      else void Promise.resolve().then(complete);
+    });
+  };
   const store = {
     transaction: tx,
     get(key: IDBValidKey) {
       if (fault === 'get-error') throw new DOMException('Store closed', 'InvalidStateError');
-      const request = { result: rows.get(address(name, key)), error: null as Error | null,
+      const number = ++reads;
+      const request = { result: undefined as unknown, error: null as Error | null,
         onsuccess: null as (() => void) | null, onerror: null as (() => void) | null };
-      void Promise.resolve().then(() => {
-        if (fault === 'abort-read') { request.error = new DOMException('Read aborted', 'AbortError'); request.onerror?.(); tx.abort(); return; }
+      enqueue(() => {
+        if ((fault === 'abort-read' && number === 1) || (fault === 'abort-second-read' && number === 2)) {
+          request.error = new DOMException('Read aborted', 'AbortError');
+          request.onerror?.();
+          if (active) tx.abort();
+          return;
+        }
+        request.result = pending.get(address(name, key));
         request.onsuccess?.call(request);
-        if (fault === 'hold') controls.finish = complete; else void Promise.resolve().then(complete);
       });
       return request;
     },
     put(value: unknown, key: IDBValidKey) {
       if (fault === 'put-error') throw new DOMException('Disk full', 'QuotaExceededError');
-      controls.puts += 1; pending.set(address(name, key), value);
-      if (fault === 'abort-write') void Promise.resolve().then(() => tx.abort());
+      controls.puts += 1;
+      enqueue(() => {
+        pending.set(address(name, key), value);
+        if (fault === 'abort-write') tx.abort();
+      });
     },
   } as unknown as IDBObjectStore;
   return callback(store);
@@ -90,6 +127,22 @@ it.each(scenarios)('rejects $name after put if the transaction then aborts, with
   expect(controls.puts).toBe(1); expect(controls.aborted).toBe(1);
   expect(failure).toMatchObject({ name: 'AbortError' }); expect(rows).toEqual(before);
 });
+it('keeps a protected journal entry intact when its second lookup aborts', async () => {
+  const protectedEntry = {
+    ...journal,
+    command: { protocol: 1 as const, operationId: 'proof', owner: 'owner', resource: { collection: 'hardQuestions', id: 'one' },
+      generation: 'question-birth', dependsOn: [], kind: 'update' as const, changes: [],
+      hardQuestionFieldActions: { title: { observedRevision: 1, time: null } } },
+  };
+  const store = createIndexedDbJournal();
+  await store.put(protectedEntry);
+  const before = new Map(rows); fault = 'abort-second-read'; controls.puts = 0;
+  await expect(store.put({ ...protectedEntry, attempts: 1 })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(controls.aborted).toBe(1);
+  expect(controls.puts).toBe(0);
+  expect(rows).toEqual(before);
+});
+
 it.each(['put-error', 'get-error'] as const)('propagates an original synchronous %s without claiming completion', async value => {
   const before = new Map(rows); fault = value;
   await expect(scenarios[0].write()).rejects.toMatchObject({ name: value === 'put-error' ? 'QuotaExceededError' : 'InvalidStateError' });
