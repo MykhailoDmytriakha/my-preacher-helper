@@ -1,4 +1,4 @@
-import { isReturnedServiceOrderInput, readServiceOrderInputComparison, readServiceOrderInputValue, useDataDocument, useRecoveryDiscovery, type ServiceOrderInput } from '@/data-engine/react.client';
+import { isReturnedServiceOrderInput, isUnfinishedServiceOrderReference, readServiceOrderInputComparison, readServiceOrderInputValue, useDataDocument, useRecoveryDiscovery, type ServiceOrderInput } from '@/data-engine/react.client';
 
 const SLOT = 'service-order-input';
 const words = (value: unknown) => Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : '';
@@ -33,19 +33,34 @@ export function useServiceOrderInputDraft(orderId: string) {
   });
   const checkpoint = document.state?.checkpoint;
   const inputs = Object.values(checkpoint?.serviceOrderInputs ?? {});
+  const referenceContinuations = new Map<string, { raw: string; value: string[]; generation?: string }>();
+  for (const input of inputs) {
+    if (input.field !== 'scriptureRefs' || input.retainedOnly || !isUnfinishedServiceOrderReference(input)) continue;
+    const generation = input.version?.generation ?? checkpoint?.confirmed.metadata?.generation;
+    if (latest?.metadata?.deleted || latest?.metadata?.generation !== generation) continue;
+    const savedList = readServiceOrderInputValue(latest?.value ?? null, input);
+    if (JSON.stringify(savedList) === JSON.stringify(input.value)) {
+      referenceContinuations.set(input.stepId, { raw: input.raw, value: input.value, generation });
+    }
+  }
   const recoveredInputs = Object.entries(checkpoint?.serviceOrderInputs ?? {}).filter(([, input]) => {
     if (document.restored || input.retainedOnly) return true;
+    if (input.field === 'scriptureRefs' && isUnfinishedServiceOrderReference(input)) return !referenceContinuations.has(input.stepId);
     if (checkpoint && document.state?.result?.kind === 'conflict' && isReturnedServiceOrderInput(checkpoint, input)) return true;
     if (input.version) return false;
     const stored = readServiceOrderInputComparison(latest, input)?.value;
     return stored !== undefined && JSON.stringify(stored) !== JSON.stringify(input.before);
   });
-  return { ready, stage, inputs, latest, flush: document.flushServiceOrderInputs, recovery, subject: document.recoveryIdentity, restored: document.restored, status: document.status,
+  return { ready, stage, inputs, referenceContinuations, latest, flush: document.flushServiceOrderInputs, recovery, subject: document.recoveryIdentity, restored: document.restored, status: document.status,
     error: document.error, errorWords: document.errorWords, refresh: document.retry, save: document.saveServiceOrderInput,
     recoveredFields: recoveredInputs.flatMap(([key, input]) => {
       const stored = readServiceOrderInputValue(latest?.value ?? null, input);
       const available = !input.retainedOnly && stored !== undefined && (!input.version || latest?.metadata?.generation === input.version.generation);
       if (available && JSON.stringify(stored) === JSON.stringify(input.value)) return [];
+      if (isUnfinishedServiceOrderReference(input)) {
+        return [{ key, input, stored: words(stored), mine: input.field === 'scriptureRefs' ? input.raw : '',
+          available, copyOnly: true, mayApply: false, mayUseLocal: false, choose: undefined }];
+      }
       const originalValue = JSON.stringify(stored) === JSON.stringify(input.before);
       const mayUseLocal = input.field !== 'orderTitle' || Boolean(input.value.trim());
       const compared = available && !input.version && !originalValue ? readServiceOrderInputComparison(latest, input) : undefined;
@@ -58,7 +73,7 @@ export function useServiceOrderInputDraft(orderId: string) {
         stored: () => document.useStoredServiceOrderInput(input, compared),
       } : undefined;
       return [{ key, input, stored: words(stored), mine: 'raw' in input ? input.raw ?? words(input.value) : words(input.value),
-        available, mayApply: available && !choose && (Boolean(input.version) || originalValue) && mayUseLocal, mayUseLocal, choose }];
+        available, copyOnly: !available, mayApply: available && !choose && (Boolean(input.version) || originalValue) && mayUseLocal, mayUseLocal, choose }];
     }),
   };
 }

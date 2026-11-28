@@ -17,6 +17,7 @@ import { DataSession } from '../session';
 import { installStorageHarness } from './storageHarness';
 
 import type { EditorRecord } from '../controller';
+import type { ServiceOrderReserveStorage } from '../serviceOrderInputReserve';
 import type { CommandResult, DataCommand, DocumentData, JournalEntry, ResourceSnapshot } from '../types';
 
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
@@ -33,7 +34,7 @@ const opening: ResourceSnapshot = {
 };
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-function boot(serverCopy: ResourceSnapshot, held: boolean | null = false) {
+function boot(serverCopy: ResourceSnapshot, held: boolean | null = false, serviceOrderReserveStorage?: ServiceOrderReserveStorage) {
   installStorageHarness();
   const checkpoints = createIndexedDbCheckpoints();
   const commits = createIndexedDbCommitStore(), forms = createIndexedDbManualScopes();
@@ -55,7 +56,7 @@ function boot(serverCopy: ResourceSnapshot, held: boolean | null = false) {
     remove: async (_uid, id) => { journal.delete(id); },
   } });
   const engine = new DataEngine({
-    transport, runtime, checkpoints, commits, manualScopes: forms,
+    transport, runtime, checkpoints, commits, manualScopes: forms, serviceOrderReserveStorage,
     observer: new ResourceObserver({ transport, source: { listen: () => () => undefined } }),
     snapshots: { read: async (_owner, ref) => saved?.resource.id === ref.id && saved.resource.collection === ref.collection ? copy(saved) : undefined, put: async (_owner, snapshot) => { saved = copy(snapshot); } },
     recoveryPresence: { held: async () => held, hold: () => () => undefined },
@@ -573,6 +574,170 @@ describe('F2 service input interrupted before its pause', () => {
       serviceOrderStepBodyActions: [{ rowId: firstStep.id, time: input.time, observedRevision: input.version.observedRevision }],
     });
     expect(await device.checkpoints.read(owner, id)).toBeUndefined();
+  });
+
+  it.each([false, true])('keeps the exact unfinished Scripture separator without sending; unrelated change = %s', async renamed => {
+    const stored = renamed ? { ...orderOpening, metadata: { ...orderOpening.metadata!, revision: 6 },
+      value: { ...orderOpening.value, title: 'Renamed on another device' } } : orderOpening;
+    device = boot(stored);
+    const editorId = retirableEditorIdentity('closed-tab', order, 'service-order-input', 'unfinished-reference');
+    const reference = { field: 'scriptureRefs' as const, stepId: firstStep.id, before: firstStep.scriptureRefs,
+      value: firstStep.scriptureRefs, raw: 'John 1:1, ', version: input.version, time: input.time };
+    const session = new DataSession(orderOpening);
+    session.edit(orderOpening.value, undefined, { field: 'service-order-input', input: reference });
+    await device.checkpoints.create({ owner, editorId, checkpoint: session.checkpoint(),
+      autoSaveOnResume: false, prepared: null, unfinalized: [] });
+    await device.start();
+    await device.engine.retry();
+
+    expect(device.transport.send).not.toHaveBeenCalled();
+    expect(device.stored()).toEqual(stored);
+    const [source] = await device.engine.listRecoveryChoices(order);
+    expect(source?.record.editorId).toBe(editorId);
+    expect(Object.values(source?.record.checkpoint.serviceOrderInputs ?? {})).toEqual([reference]);
+    expect(source?.record.checkpoint.draft?.steps).toEqual([firstStep]);
+  });
+
+  it('sends an independent service edit and keeps an unfinished reference local', async () => {
+    device = boot(orderOpening);
+    const editorId = retirableEditorIdentity('closed-tab', order, 'service-order-input', 'combined-draft');
+    const reference = { field: 'scriptureRefs' as const, stepId: firstStep.id, before: firstStep.scriptureRefs,
+      value: firstStep.scriptureRefs, raw: 'John 1:1, ', version: input.version, time: input.time };
+    const session = new DataSession(orderOpening);
+    session.edit(orderOpening.value, undefined, { field: 'service-order-input', input: reference });
+    session.edit({ ...orderOpening.value, steps: [{ ...firstStep, body: input.value }] },
+      undefined, { field: 'service-order-input', input });
+    await device.checkpoints.create({ owner, editorId, checkpoint: session.checkpoint(),
+      autoSaveOnResume: false, prepared: null, unfinalized: [] });
+    await device.start();
+    await device.engine.retry();
+
+    expect(device.stored().value?.steps).toEqual([{ ...firstStep, body: input.value }]);
+    expect(device.transport.send).toHaveBeenCalledTimes(1);
+    expect(device.transport.send.mock.calls[0][0]).toMatchObject({
+      serviceOrderStepBodyActions: [{ rowId: firstStep.id, time: input.time }],
+    });
+    const [source] = await device.engine.listRecoveryChoices(order);
+    expect(Object.values(source?.record.checkpoint.serviceOrderInputs ?? {})).toEqual([reference]);
+  });
+
+  it('recovers only the raw separator when the saved Scripture list has changed', async () => {
+    const latest = { ...orderOpening, metadata: { ...orderOpening.metadata!, revision: 6 },
+      value: { ...orderOpening.value, steps: [{ ...firstStep, scriptureRefs: ['John 3:16'] }] } };
+    device = boot(latest);
+    const editorId = retirableEditorIdentity('closed-tab', order, 'service-order-input', 'old-list');
+    const reference = { field: 'scriptureRefs' as const, stepId: firstStep.id, before: firstStep.scriptureRefs,
+      value: firstStep.scriptureRefs, raw: 'John 1:1, ', version: input.version, time: input.time };
+    const session = new DataSession(orderOpening);
+    session.edit(orderOpening.value, undefined, { field: 'service-order-input', input: reference });
+    await device.checkpoints.create({ owner, editorId, checkpoint: session.checkpoint(),
+      autoSaveOnResume: false, prepared: null, unfinalized: [] });
+    await device.start();
+    const [source] = await device.engine.listRecoveryChoices(order);
+    const reopened = await device.engine.recoverEditor(order,
+      retirableEditorIdentity('new-tab', order, 'service-order-input', 'recovered-list'), source.id);
+
+    expect(reopened.getState().checkpoint.draft).toEqual(latest.value);
+    expect(Object.values(reopened.getState().checkpoint.serviceOrderInputs ?? {})).toEqual([reference]);
+    expect(device.stored()).toEqual(latest);
+    expect(device.transport.send).not.toHaveBeenCalled();
+  });
+
+  it('does not project an interrupted local separator reserve onto a newer Scripture list', async () => {
+    const latest = { ...orderOpening, metadata: { ...orderOpening.metadata!, revision: 6 },
+      value: { ...orderOpening.value, steps: [{ ...firstStep, scriptureRefs: ['John 3:16'] }] } };
+    const reference = { field: 'scriptureRefs' as const, stepId: firstStep.id, before: firstStep.scriptureRefs,
+      value: firstStep.scriptureRefs, raw: 'John 1:1, ', version: input.version, time: input.time };
+    const reserve = {
+      editorId: retirableEditorIdentity('interrupted-tab', order, 'service-order-input', 'reserve'),
+      token: 'one-reserve',
+      payload: { input: reference, generation: input.version.generation, editGeneration: 1 },
+      retire: jest.fn(() => true),
+    };
+    device = boot(latest, false, {
+      write: jest.fn(), clearRefusal: jest.fn(),
+      list: () => reserve.retire.mock.calls.length ? [] : [reserve],
+      listServices: () => [{ id: order.id }],
+    });
+    device.cache(latest);
+
+    await device.start();
+    const [source] = await device.engine.listRecoveryChoices(order);
+
+    expect(source?.record.checkpoint.draft).toEqual(latest.value);
+    expect(source?.record.checkpoint.dirty).toBe(false);
+    expect(Object.values(source?.record.checkpoint.serviceOrderInputs ?? {})).toEqual([reference]);
+    expect(reserve.retire).toHaveBeenCalledTimes(1);
+    expect(device.transport.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps the next separator after an independent complete Scripture entry is acknowledged', async () => {
+    device = boot(orderOpening);
+    await device.start();
+    const editor = await device.engine.openEditor(order,
+      retirableEditorIdentity('tab', order, 'service-order-input', 'next-reference'));
+    const newList = ['John 1:1', 'Rom 8:28'];
+    const reference = { field: 'scriptureRefs' as const, stepId: firstStep.id, before: firstStep.scriptureRefs,
+      value: newList, raw: 'John 1:1, Rom 8:28,  ', version: input.version, time: input.time };
+    await editor.stageServiceOrderInput({ ...orderOpening.value, steps: [{ ...firstStep, scriptureRefs: newList }] },
+      undefined, reference);
+    await editor.flushServiceOrderInputs();
+    await device.engine.retry();
+
+    expect(device.stored().value?.steps).toEqual([{ ...firstStep, scriptureRefs: newList }]);
+    expect(device.transport.send).toHaveBeenCalledTimes(1);
+    expect(Object.values(editor.getState().checkpoint.serviceOrderInputs ?? {})).toEqual([
+      expect.objectContaining({ before: newList, value: newList, raw: reference.raw }),
+    ]);
+
+    const afterFirst = device.stored();
+    await editor.close();
+    const [copy] = await device.engine.listRecoveryChoices(order);
+    const continued = await device.engine.recoverEditor(order,
+      retirableEditorIdentity('new-tab', order, 'service-order-input', 'next-ref-again'), copy.id);
+    const lastList = [...newList, 'Ps 23:1'];
+    const nextInput = { ...reference, before: newList, value: lastList, raw: lastList.join(', '), time: null,
+      version: { generation: afterFirst.metadata!.generation, observedRevision: afterFirst.metadata!.revision } };
+    await continued.stageServiceOrderInput({ ...afterFirst.value, steps: [{ ...firstStep, scriptureRefs: lastList }] },
+      undefined, nextInput);
+    await continued.flushServiceOrderInputs();
+    await device.engine.retry();
+
+    expect(device.transport.send).toHaveBeenCalledTimes(2);
+    expect(device.transport.send.mock.calls[1][0]).toMatchObject({
+      serviceOrderStepScriptureActions: { scriptureRefs: { rowId: firstStep.id, observedRevision: afterFirst.metadata!.revision } },
+    });
+    expect(device.stored().value?.steps).toEqual([{ ...firstStep, scriptureRefs: lastList }]);
+  });
+
+  it('retains the typed continuation when a receipt includes a different saved list', async () => {
+    device = boot(orderOpening);
+    await device.start();
+    const editor = await device.engine.openEditor(order,
+      retirableEditorIdentity('tab', order, 'service-order-input', 'receipt-includes-saved-list'));
+    const submitted = ['John 1:1', 'Rom 8:28'];
+    const savedList = [...submitted, 'Ps 23:1'];
+    const reference = { field: 'scriptureRefs' as const, stepId: firstStep.id, before: firstStep.scriptureRefs,
+      value: submitted, raw: 'John 1:1, Rom 8:28, ', version: input.version, time: input.time };
+    const deliver = device.transport.send.getMockImplementation()!;
+    device.transport.send.mockImplementationOnce(async command => {
+      const result = await deliver(command);
+      if (result.kind !== 'acknowledged') return result;
+      const snapshot = { ...result.snapshot, value: { ...result.snapshot.value, steps: [{ ...firstStep, scriptureRefs: savedList }] } };
+      device.transport.read.mockResolvedValue(snapshot);
+      return { ...result, snapshot };
+    });
+    await editor.stageServiceOrderInput({ ...orderOpening.value, steps: [{ ...firstStep, scriptureRefs: submitted }] },
+      undefined, reference);
+    await editor.flushServiceOrderInputs();
+    await device.engine.retry();
+
+    expect(editor.getState().checkpoint.confirmed.value?.steps).toEqual([{ ...firstStep, scriptureRefs: savedList }]);
+    expect(editor.getState().checkpoint.draft?.steps).toEqual([{ ...firstStep, scriptureRefs: savedList }]);
+    expect(Object.values(editor.getState().checkpoint.serviceOrderInputs ?? {})).toEqual([
+      expect.objectContaining({ before: submitted, raw: reference.raw }),
+    ]);
+    expect(device.transport.send).toHaveBeenCalledTimes(1);
   });
 
   it('resumes a service name using its saved revision and action time', async () => {

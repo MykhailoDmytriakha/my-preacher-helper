@@ -26,6 +26,7 @@ import { validSermonChurchRecovery } from './sermonChurchRecovery';
 import { readRootPointOrder, retainedRootOrderChanged } from './sermonPointMoveRecovery';
 import { changedPreparationChecks, validPreparationCheckRetry } from './sermonPreparationCheckRecovery';
 import { changedSermonTextFields, sermonTextRetryMatches } from './sermonTextRecovery';
+import { isUnfinishedServiceOrderReference } from './serviceOrderInput';
 import { serviceOrderInputSchema } from './serviceOrderInputCodec';
 import { placementSteps, retainedStepOrderChanged } from './serviceOrderStepPlacement';
 import { DataSession, hasUnreadableDraftProof } from './session';
@@ -696,7 +697,8 @@ function decodeRecoveryRecord(value: unknown, owner: string, editorId: string, r
 }
 
 export function isRecoverableCheckpoint(record: EditorRecord): boolean {
-  return record.checkpoint.dirty || Object.values(record.checkpoint.serviceOrderInputs ?? {}).some(input => input.retainedOnly)
+  return record.checkpoint.dirty
+    || Object.values(record.checkpoint.serviceOrderInputs ?? {}).some(input => input.retainedOnly || isUnfinishedServiceOrderReference(input))
     || record.prepared !== null || Object.keys(record.checkpoint.pending).length > 0 || record.unfinalized.length > 0;
 }
 

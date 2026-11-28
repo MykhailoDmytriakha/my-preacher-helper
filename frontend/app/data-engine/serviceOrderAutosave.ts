@@ -1,5 +1,5 @@
 import { equalValues } from './fieldValues';
-import { serviceOrderInputKey, ServiceOrderInputDecisionError } from './serviceOrderInput';
+import { isUnfinishedServiceOrderReference, serviceOrderInputKey, ServiceOrderInputDecisionError } from './serviceOrderInput';
 
 import type { ServiceOrderInput } from './serviceOrderInput';
 
@@ -45,7 +45,8 @@ export class ServiceOrderAutosave {
       held.deferred?.resolve();
     }
     this.waiting.delete(key);
-    if (!input || input.retainedOnly || (input.field === 'orderTitle' && !input.value.trim())) return;
+    if (!input || input.retainedOnly || isUnfinishedServiceOrderReference(input)
+      || (input.field === 'orderTitle' && !input.value.trim())) return;
     this.waiting.set(key, { input, timer: setTimeout(() => { void this.deliver(key).catch(() => undefined); }, SERVICE_INPUT_PAUSE) });
   }
 

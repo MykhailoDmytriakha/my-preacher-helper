@@ -81,7 +81,7 @@ import { recoveredThoughtLock, reviewUnavailableThoughtLock, unresolvedThoughtLo
 import { recoveredThoughtPlacement, reviewUnavailableThoughtPlacements, unresolvedThoughtPlacement } from './sermonThoughtPlacementRecovery';
 import { pendingThoughtRemoval, recoveredThoughtRemoval, unresolvedThoughtRemoval } from './sermonThoughtRemovalRecovery';
 import { ServiceOrderAutosave, type ServiceOrderInputFilter } from './serviceOrderAutosave';
-import { projectServiceOrderInput, readServiceOrderInputValue, serviceOrderInputKey, ServiceOrderInputDecisionError, type ServiceOrderInput, type ServiceOrderInputComparison } from './serviceOrderInput';
+import { isUnfinishedServiceOrderReference, projectServiceOrderInput, readServiceOrderInputValue, serviceOrderInputKey, ServiceOrderInputDecisionError, type ServiceOrderInput, type ServiceOrderInputComparison } from './serviceOrderInput';
 import { includesServiceOrderReserve, matchesServiceOrderReserve, SERVICE_ORDER_INPUT_SLOT, ServiceOrderInputReserve, type ServiceOrderReserveStorage } from './serviceOrderInputReserve';
 import { DataSession, hasUnreadableDraftProof } from './session';
 import { canReplaceSnapshot, coversCommittedEffect, storesNewCopy } from './snapshotFreshness';
@@ -1497,7 +1497,7 @@ export class DataEngine {
           && !original.prepared && !original.unfinalized.length && !Object.keys(opening.pending).length) {
           const draft = projectServiceOrderInput(opening.draft, payload.input);
           if (draft) {
-            const checkpoint = { ...opening, draft, dirty: true, editGeneration: payload.editGeneration,
+            const checkpoint = { ...opening, draft, dirty: opening.dirty || !isUnfinishedServiceOrderReference(payload.input), editGeneration: payload.editGeneration,
               serviceOrderInputs: { ...opening.serviceOrderInputs, [address]: payload.input } };
             const replaced = await store.replaceClosedServiceInput(original, { ...original, checkpoint });
             this.assertCurrent(owner, generation);
@@ -1514,7 +1514,8 @@ export class DataEngine {
       const input = draft ? payload.input : { ...payload.input, retainedOnly: true as const };
       const backupEditorId = editorIdentity('service-order-reserve', resource, SERVICE_ORDER_INPUT_SLOT, token);
       const checkpoint: SessionCheckpoint = {
-        ...new DataSession(confirmed).checkpoint(), draft: draft ?? confirmed.value, dirty: Boolean(draft), editGeneration: payload.editGeneration,
+        ...new DataSession(confirmed).checkpoint(), draft: draft ?? confirmed.value,
+        dirty: Boolean(draft) && !isUnfinishedServiceOrderReference(input), editGeneration: payload.editGeneration,
         serviceOrderInputs: { [serviceOrderInputKey(input)]: input },
       };
       try {

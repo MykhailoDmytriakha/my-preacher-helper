@@ -85,7 +85,7 @@ import { readSermonTextDraftComparison, sermonTextDraft as textDraft } from './s
 import { recoveredThoughtLock as thoughtLockRecovery, sermonThoughtLockDraft as thoughtLockDraft } from './sermonThoughtLockRecovery';
 import { sermonThoughtPlacementDraft as thoughtPlacementDraft } from './sermonThoughtPlacementRecovery';
 import { pendingThoughtRemoval as pendingThoughtRemovalReview, recoveredThoughtRemoval as thoughtRemovalRecovery, sermonThoughtRemovalDraft as thoughtRemovalDraft } from './sermonThoughtRemovalRecovery';
-import { isReturnedServiceOrderInput as returnedServiceInput, readServiceOrderInputComparison as compareSavedServiceInput, readServiceOrderInputValue as readSavedServiceOrderInput, type ServiceOrderInput, type ServiceOrderInputComparison } from './serviceOrderInput';
+import { isReturnedServiceOrderInput as returnedServiceInput, isUnfinishedServiceOrderReference as unfinishedServiceReference, readServiceOrderInputComparison as compareSavedServiceInput, readServiceOrderInputValue as readSavedServiceOrderInput, type ServiceOrderInput, type ServiceOrderInputComparison } from './serviceOrderInput';
 import { deletedUnder, UNREADABLE_SCALAR_PROOF, type SessionCheckpoint } from './session';
 import { captureSourceNoteChoices, projectSourceNoteChoices, sourceNoteLinkOpening, type SourceNoteLinkOpening } from './sourceNoteLinkCapture';
 import { readSourceNoteLinkComparison as sourceNoteLinkComparison } from './sourceNoteLinkChoice';
@@ -259,6 +259,10 @@ export function knownCollectionRemovals(state?: CollectionState | null): Readonl
 }
 export type { RecoveryChoiceScope } from './recoveryChoice';
 export type { ServiceOrderInput } from './serviceOrderInput';
+
+export function isUnfinishedServiceOrderReference(input: ServiceOrderInput): boolean {
+  return unfinishedServiceReference(input);
+}
 
 export function readServiceOrderInputValue(value: DocumentData | null, input: ServiceOrderInput) {
   return readSavedServiceOrderInput(value, input);

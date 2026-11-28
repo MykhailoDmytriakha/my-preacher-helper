@@ -11527,3 +11527,15 @@ The remaining check is on the deployed application after authorization. Open Ser
 Local case evidence: `artifacts/sermon-trigger-palette-20261127/README.md`.
 
 The first full Jest run on e68b60cc3 found two false results in the fake journal transaction, which raised a completion event after each read. Native Chrome rejected cancellations in four trials, at the second read and after queuing a write for both journal addresses. Every trial retained the exact old record until a successful retry. Corrected the test transaction to complete once after its queue drains and covered an abort in the second lookup. All 67 focused tests passed.
+
+### BUG-20261127-service-scripture-separator-lost-on-close · Keep the start of the next service reference
+
+Heart matters → Conducting services → open a service → Edit → Scripture. On 235f48152, typing a comma and space after a saved reference left the canonical list unchanged. Closing and reopening the tab lost the separator before the person could finish the second reference. The existing comma-separated parser delivered complete references. In the semicolon control it delivered one entry containing the semicolon.
+
+The service input record now keeps the exact unfinished separator while its normalized list needs no delivery. A matching acknowledgement keeps any next separator as local input. A later reference uses the revision shown when it is entered. Recovery and its emergency reserve preserve the current canonical list. The old text can be copied when a newer list is present. A restored separator can reappear in the field once both the displayed list and its generation agree.
+
+256 focused tests, TypeScript, scoped ESLint, and independent review passed. Five hidden Chrome scenarios at 390 × 900 used isolated Auth and Firestore. Opening the same saved draft restored the exact comma and spaces, and deliberate erasure caused zero commands. Continuing a second reference caused one command and survived reload. Two sequential Chrome profiles kept the newer reference in the editor and exposed the old raw entry for copying. A complete second reference also saved while a following separator remained. All seven temporary listeners stopped.
+
+After an authorized release, confirm the exact comma and spaces through the saved change and complete the next reference in a disposable service. The saved list should update once and survive reload.
+
+Local case evidence: artifacts/service-scripture-separator-20261127/README.md.

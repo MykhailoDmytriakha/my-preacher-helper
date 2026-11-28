@@ -21,6 +21,7 @@ const mockDeleteOrder = jest.fn().mockResolvedValue(undefined);
 const mockPush = jest.fn();
 const mockStepVersion = jest.fn();
 const mockCaptureTitleTime = jest.fn();
+const mockReferenceContinuations = new Map<string, { raw: string; value: string[]; generation?: string }>();
 
 
 const state = {
@@ -49,7 +50,7 @@ jest.mock('@/hooks/useServiceOrderInputDraft', () => ({
       setInputs(previous => [...previous.filter(entry => key(entry) !== key(input)), input]);
       return mockStageInput(input);
     };
-    return { ready: true, stage, inputs, flush, error, status: null, recoveredFields: [],
+    return { ready: true, stage, inputs, flush, error, status: null, recoveredFields: [], referenceContinuations: mockReferenceContinuations,
       recovery: { choices: [], loading: false, error: null } };
   },
 }));
@@ -99,6 +100,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockStepVersion.mockReset();
     mockCaptureTitleTime.mockReset();
+    mockReferenceContinuations.clear();
     mockShownTitle.mockReset();
     mockUpdateSteps.mockReset().mockResolvedValue(undefined);
     mockRecheck.mockReset().mockResolvedValue('absent');
@@ -149,6 +151,20 @@ describe('One service', () => {
       field, stepId: 's1', before: 'Ed', value: next, version: { generation: 'g', observedRevision: 5 }, time: finalTime,
     }));
     expect(mockFlushInputs).toHaveBeenCalledWith({ field, stepId: 's1' });
+  });
+
+  it.each([
+    { shown: ['John 1:1'], generation: 'g', expected: 'John 1:1, ' },
+    { shown: ['Ps 23:1'], generation: 'g', expected: 'Ps 23:1' },
+    { shown: ['John 1:1'], generation: 'replacement', expected: 'John 1:1' },
+  ])('applies a continuation only to the visible list and generation $generation, $shown', ({ shown, generation, expected }) => {
+    state.orders = [{ ...order([{ ...step('s1', 'Opening'), scriptureRefs: shown }]), rev: { steps: 1 } }];
+    mockStepVersion.mockReturnValue({ generation, observedRevision: 10 });
+    mockReferenceContinuations.set('s1', { raw: 'John 1:1, ', value: ['John 1:1'], generation: 'g' });
+    render(<ServiceOrderPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.edit' }));
+    expect(screen.getByRole('textbox', { name: 'serviceOrders.refs' })).toHaveValue(expected);
+    expect(mockStageInput).not.toHaveBeenCalled();
   });
 
   it('reads as a page, with the steps in order and no fields in sight', () => {

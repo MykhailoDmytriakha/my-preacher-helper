@@ -14,6 +14,7 @@ import { RecordUnavailable } from '@/components/RecordUnavailable';
 import { Chip } from '@/components/ui/Chip';
 import { DocumentFieldHistory } from '@/components/ui/DocumentFieldHistory';
 import { ReorderArrows } from '@/components/ui/ReorderArrows';
+import { isUnfinishedServiceOrderReference } from '@/data-engine/react.client';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useRouteId } from '@/hooks/useRouteId';
@@ -238,7 +239,9 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
     for (const input of inputs) {
       if (input.field === 'orderTitle') continue;
       if (input.retainedOnly && !input.waitingForStep) removed.add(input.stepId);
-      else byStep.set(input.stepId, { ...byStep.get(input.stepId), [input.field]: input.value });
+      else if (!isUnfinishedServiceOrderReference(input)) {
+        byStep.set(input.stepId, { ...byStep.get(input.stepId), [input.field]: input.value });
+      }
     }
     return steps.filter(step => !removed.has(step.id)).map(step => byStep.has(step.id) ? { ...step, ...byStep.get(step.id) } : step);
   }, [steps, inputs]);
@@ -603,7 +606,7 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
    * nowhere else. Nothing said so, and leaving the page took it. So the words are shown instead,
    * plainly and selectably, with what happened said above them.
    */
-  const hasLocalChanges = structuralSteps !== null || inputs.length > 0 || unresolved.current.size > 0 || rearranging;
+  const hasLocalChanges = structuralSteps !== null || inputs.some(input => !isUnfinishedServiceOrderReference(input)) || unresolved.current.size > 0 || rearranging;
   // Reading is safe while words are kept here; leaving is offered only after this sitting has no unfinished work.
   const titleHistorySession = titleHistory?.(orderId);
   const canLeaveReading = Boolean(order) && presence?.kind !== 'absent' && presence?.kind !== 'deleting' && !hasLocalChanges;
@@ -764,6 +767,11 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
   const shownStepVersion = () => nativeOrder && nativeVersion
     ? { generation: nativeVersion.generation, observedRevision: nativeVersion.revision }
     : accepted?.stepVersion ?? fromShownOrder(order).stepVersion;
+  const continuedReference = (step: ServiceOrderStep) => {
+    const local = inputDraft.referenceContinuations.get(step.id);
+    if (local && local.generation === shownStepVersion()?.generation
+      && JSON.stringify(local.value) === JSON.stringify(step.scriptureRefs ?? [])) return local.raw;
+  };
   const setStepFlag = (step: ServiceOrderStep, flagged: boolean) => {
     const version = shownStepVersion();
     const change = version && { ...version, rowId: step.id, before: Boolean(step.flagged), after: flagged, time: captureTitleTime?.() ?? null };
@@ -1023,7 +1031,7 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
                        * it, and the next reference was written onto the end of the first. An
                        * ordinary keyboard, not an edge case. The list is still what gets saved.
                        */
-                      value={refsDraft[step.id] ?? (step.scriptureRefs ?? []).join(', ')}
+                      value={refsDraft[step.id] ?? continuedReference(step) ?? (step.scriptureRefs ?? []).join(', ')}
                       placeholder={t('serviceOrders.refsHint') as string}
                       aria-label={t('serviceOrders.refs') as string}
                       disabled={!inputDraft.ready}
@@ -1035,7 +1043,7 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
                       }}
                       onBlur={() => {
                         flushInput({ stepId: step.id, field: 'scriptureRefs' });
-                        // Leaving the field hands it back to the stored list, tidily separated.
+                        // On blur, the engine keeps any unfinished separator beside the saved list.
                         setRefsDraft((drafts) => {
                           const rest = { ...drafts };
                           delete rest[step.id];

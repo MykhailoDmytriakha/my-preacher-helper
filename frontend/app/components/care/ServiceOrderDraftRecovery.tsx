@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { DataSyncStatus, FieldComparison } from '@/data-engine/DataSyncStatus';
+import { isUnfinishedServiceOrderReference } from '@/data-engine/react.client';
 import { useClipboard } from '@/hooks/useClipboard';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -29,8 +30,8 @@ export function ServiceOrderDraftRecovery({ draft, editing }: { draft: ReturnTyp
     void action().catch(() => undefined).finally(() => setBusy(false));
   };
   const button = 'rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50';
-  const copyOnly = draft.recoveredFields.length > 0 && draft.recoveredFields.every(field => !field.available)
-    && draft.inputs.every(input => input.retainedOnly);
+  const copyOnly = draft.recoveredFields.length > 0 && draft.recoveredFields.every(field => field.copyOnly)
+    && draft.inputs.every(input => input.retainedOnly || isUnfinishedServiceOrderReference(input));
   return <>
     <DataSyncStatus subject={draft.subject} status={draft.status}
       error={copyOnly ? null : draft.error} errorWords={copyOnly ? undefined : draft.errorWords}
@@ -39,10 +40,10 @@ export function ServiceOrderDraftRecovery({ draft, editing }: { draft: ReturnTyp
       onRecover={editing ? undefined : recovery.recover} onDiscardRecovery={editing ? undefined : recovery.discard}
       onRetry={!copyOnly && (draft.error || draft.restored) ? draft.refresh : undefined} className="mt-4" />
     {draft.recoveredFields.length > 0 && <section className="mt-4 space-y-3" aria-label={t('dataSync.reviewSavedChange')}>
-      {draft.recoveredFields.map(({ key, input, stored, mine, available, mayApply, mayUseLocal, choose }) => <div key={key} className="space-y-2">
+      {draft.recoveredFields.map(({ key, input, stored, mine, available, copyOnly: copyOnlyField, mayApply, mayUseLocal, choose }) => <div key={key} className="space-y-2">
         <FieldComparison comparison={{ valueKind: 'field', title: t(`serviceOrders.${labels[input.field]}`), mine: mine || t('dataSync.emptyField'),
           stored: available ? stored || t('dataSync.emptyField') : t('serviceOrders.recoveredFieldUnavailable') }} />
-        {!available && mine && <CopyRetainedInput text={mine} className={button} />}
+        {copyOnlyField && mine && <CopyRetainedInput text={mine} className={button} />}
         {mayApply && <button type="button" className={button} disabled={busy}
           onClick={() => run(() => draft.save(input))}>{t('serviceOrders.applyRecoveredField')}</button>}
         {choose && <div className="flex flex-wrap gap-2">

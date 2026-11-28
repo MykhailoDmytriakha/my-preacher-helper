@@ -4,7 +4,7 @@ import { editorSlot, isDocumentEditorSlot, isRetirableOrdinaryEditor } from './e
 import { mergeUnsentObservation } from './editorObservation';
 import { equalValues } from './fieldValues';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
-import { readServiceOrderInputValue, type ServiceOrderInput } from './serviceOrderInput';
+import { isUnfinishedServiceOrderReference, readServiceOrderInputValue, type ServiceOrderInput } from './serviceOrderInput';
 import { SERVICE_ORDER_INPUT_SLOT } from './serviceOrderInputReserve';
 import { hasUnreadableDraftProof } from './session';
 
@@ -70,7 +70,7 @@ export function serviceOrderAutosaveSource(record: EditorRecord): boolean {
   const { confirmed, serviceOrderInputs } = record.checkpoint;
   return confirmed.resource.collection === 'serviceOrders' && safeAutosaveSource(record)
     && isDocumentEditorSlot(record.editorId, confirmed.resource, SERVICE_ORDER_INPUT_SLOT)
-    && Object.values(serviceOrderInputs ?? {}).some(input => input.version && !input.retainedOnly);
+    && Object.values(serviceOrderInputs ?? {}).some(input => input.version && !input.retainedOnly && !isUnfinishedServiceOrderReference(input));
 }
 
 export function serviceInputWithUnchangedOpening(record: EditorRecord, fresh: ResourceSnapshot): ServiceOrderInput | undefined {
@@ -78,7 +78,7 @@ export function serviceInputWithUnchangedOpening(record: EditorRecord, fresh: Re
   const { value, metadata } = fresh;
   if (!value || !metadata || metadata.deleted || metadata.generation !== confirmed.metadata?.generation) return;
   return Object.values(serviceOrderInputs ?? {}).find(input => input.version?.generation === metadata.generation
-    && input.version.observedRevision <= metadata.revision && !input.retainedOnly
+    && input.version.observedRevision <= metadata.revision && !input.retainedOnly && !isUnfinishedServiceOrderReference(input)
     && (input.field !== 'orderTitle' || input.value.trim())
     && equalValues(readServiceOrderInputValue(draft, input), input.value)
     && equalValues(readServiceOrderInputValue(value, input), input.before));

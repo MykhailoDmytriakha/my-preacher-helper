@@ -29,6 +29,20 @@ export class ServiceOrderInputDecisionError extends Error {
 
 export const serviceOrderInputKey = (input: ServiceOrderInput) => JSON.stringify(['stepId' in input ? input.stepId : null, input.field]);
 
+/** A comma may start a new reference without changing the saved list yet. */
+export function isUnfinishedServiceOrderReference(input: ServiceOrderInput): boolean {
+  return input.field === 'scriptureRefs' && hasServiceReferenceSeparator(input) && equalValues(input.before, input.value);
+}
+
+function hasServiceReferenceSeparator(input: Extract<ServiceOrderInput, { field: 'scriptureRefs' }>): boolean {
+  return input.value.length > 0 && /,\s*$/.test(input.raw);
+}
+
+function continueServiceReference(input: Extract<ServiceOrderInput, { field: 'scriptureRefs' }>): ServiceOrderInput {
+  const { followsCaptured: _captured, waitingForStep: _waiting, ...continuation } = input;
+  return { ...continuation, before: input.value };
+}
+
 export function readServiceOrderInputValue(document: DocumentData | null, input: ServiceOrderInput) {
   if (input.field === 'orderTitle') return document?.title;
   if (!Array.isArray(document?.steps)) return;
@@ -39,6 +53,7 @@ export function readServiceOrderInputValue(document: DocumentData | null, input:
 export function projectServiceOrderInput(document: DocumentData | null, input: ServiceOrderInput,
   value = input.value): DocumentData | null {
   if (!document || readServiceOrderInputValue(document, input) === undefined) return null;
+  if (isUnfinishedServiceOrderReference(input)) return document;
   if (input.field === 'orderTitle') return { ...document, title: value };
   const steps = document.steps as DocumentData[];
   return { ...document, steps: steps.map(step => object(step) && step.id === input.stepId ? { ...step, [input.field]: value } : step) };
@@ -52,7 +67,9 @@ export function stageServiceOrderInput(checkpoint: SessionCheckpoint, draft: Doc
   if (value !== undefined && !equalValues(value, input.value)) return;
   const key = serviceOrderInputKey(input);
   const prior = checkpoint.serviceOrderInputs?.[key];
-  const sameOpening = !input.followsCaptured && prior && (!prior.version || !input.version || prior.version.generation === input.version.generation)
+  // A local separator has no saved opening to lend to the next real reference.
+  const sameOpening = !input.followsCaptured && prior && (!isUnfinishedServiceOrderReference(prior) || equalValues(prior.value, input.value))
+    && (!prior.version || !input.version || prior.version.generation === input.version.generation)
     && (equalValues(readServiceOrderInputValue(checkpoint.draft, input), prior.value)
       || (input.waitingForStep && prior.waitingForStep && prior.retainedOnly))
     && (equalValues(input.before, prior.before) || equalValues(input.before, prior.value));
@@ -79,9 +96,14 @@ export function retainRemovedServiceOrderInputs(checkpoint: SessionCheckpoint, s
 
 export function retainServiceOrderInputs(checkpoint: SessionCheckpoint, draft: DocumentData | null): void {
   if (!checkpoint.serviceOrderInputs) return;
-  const retained = Object.entries(checkpoint.serviceOrderInputs).filter(([key, input]) =>
-    key === serviceOrderInputKey(input) && (input.retainedOnly || (equalValues(readServiceOrderInputValue(draft, input), input.value)
-      && (input.followsCaptured || !equalValues(readServiceOrderInputValue(checkpoint.confirmed.value, input), input.value)))));
+  const retained = Object.entries(checkpoint.serviceOrderInputs).flatMap(([key, input]): [string, ServiceOrderInput][] => {
+    if (key !== serviceOrderInputKey(input)) return [];
+    if (input.retainedOnly || isUnfinishedServiceOrderReference(input)) return [[key, input]];
+    if (!equalValues(readServiceOrderInputValue(draft, input), input.value)) return [];
+    const saved = readServiceOrderInputValue(checkpoint.confirmed.value, input);
+    if (input.followsCaptured || !equalValues(saved, input.value)) return [[key, input]];
+    return input.field === 'scriptureRefs' && hasServiceReferenceSeparator(input) ? [[key, continueServiceReference(input)]] : [];
+  });
   if (retained.length) checkpoint.serviceOrderInputs = Object.fromEntries(retained);
   else delete checkpoint.serviceOrderInputs;
 }
@@ -89,12 +111,19 @@ export function retainServiceOrderInputs(checkpoint: SessionCheckpoint, draft: D
 export function acknowledgeServiceOrderInput(checkpoint: SessionCheckpoint, request?: CommitRequest): void {
   if (!request || !checkpoint.serviceOrderInputs) return;
   for (const [key, input] of Object.entries(checkpoint.serviceOrderInputs)) {
-    if (!input.followsCaptured || input.retainedOnly) continue;
-    const action = input.field === 'orderTitle' ? request.serviceOrderTitleAction
-      : input.field === 'title' ? request.serviceOrderStepTitleActions?.title
-        : input.field === 'body' ? request.serviceOrderStepBodyActions?.body : request.serviceOrderStepScriptureActions?.scriptureRefs;
+    if (input.retainedOnly) continue;
+    const hasSeparator = input.field === 'scriptureRefs' && hasServiceReferenceSeparator(input);
+    if (!input.followsCaptured && !hasSeparator) continue;
+    const action = input.field === 'orderTitle' ? request.serviceOrderTitleAction : {
+      title: request.serviceOrderStepTitleActions?.title,
+      body: request.serviceOrderStepBodyActions?.body,
+      scriptureRefs: request.serviceOrderStepScriptureActions?.scriptureRefs,
+    }[input.field];
     if (action && (!('stepId' in input) || ('rowId' in action && action.rowId === input.stepId))
-      && equalValues(action.after, input.value) && equalValues(action.time, input.time)) delete checkpoint.serviceOrderInputs[key];
+      && equalValues(action.after, input.value) && equalValues(action.time, input.time)) {
+      if (hasSeparator) checkpoint.serviceOrderInputs[key] = continueServiceReference(input);
+      else delete checkpoint.serviceOrderInputs[key];
+    }
   }
 }
 
