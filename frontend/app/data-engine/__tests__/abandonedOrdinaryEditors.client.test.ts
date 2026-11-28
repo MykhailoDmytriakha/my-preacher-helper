@@ -185,6 +185,41 @@ it('retires three tag color actions without replacing the canonical tag or leavi
   } finally { tab.dispose(); }
 });
 
+it('keeps an offline tag deletion queued and retires its opening after acknowledgement', async () => {
+  const lock = locksByDocument();
+  const tag = { collection: 'tags', id: 'removed-tag' };
+  const h = documentEngineHarness({ resource: tag,
+    value: { userId: owner, name: 'Remove this tag', color: '#123456', required: false, createdAt: '2026-11-27' },
+    metadata: { protocol: 1, generation: 'saved-tag', revision: 1, deleted: false },
+  }, { editorLeases: lock.leases });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = tagActionEditorIdentity('tab', tag, 'opening', 'tag-delete');
+  const opening = { signal: new AbortController().signal, actionOpening: 'tag-delete' as const };
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.openEditor(tag, editorId, opening);
+    await editor.remove();
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value: null });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(() => expect(h.server).toMatchObject({
+      value: null, metadata: { generation: 'saved-tag', revision: 2, deleted: true },
+    }));
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'delete' }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
 it('reclaims only a clean writer whose actual lease is released', async () => {
   const lock = locksByDocument();
   const commits = createIndexedDbCommitStore(undefined, lock.leases);

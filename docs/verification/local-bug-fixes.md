@@ -11391,3 +11391,19 @@ Headless Chrome at 390 × 900 on local Auth and Firestore saved three colors at 
 After an authorized deployment, change a disposable tag through three colors, checking that the most recent color and original name remain after reload. Inspect the four local row types for that tag and check that its color history shows the earlier selections. The remaining tracker entry includes other one-shot actions and older markers.
 
 Local case evidence: `artifacts/tag-color-retention-20261127/`.
+
+The exact committed archive at `4cc17eb11` later passed 1,312 Jest suites and 18,377 tests with 3 suites and 31 tests skipped, plus TypeScript, full ESLint and the local production-style build.
+
+### BUG-20261113-generation-watermarks-never-collected · Retire completed tag removals
+
+Settings → Tag Management → Delete tag → Confirm. In the original build, three tag removals left three generation rows after reload. Each removal successfully detached just its own reference from a sermon thought. The same thought ID, text, and unrelated tag remained.
+
+Deletion now uses the existing exact one-shot tag lease. The deletion request and its checkpoint remain durable while offline or awaiting a server response. The established deletion and guarded sermon-label cleanup still own their request and receipt. Once the client receives a terminal answer and releases its references, the completed admission and generation can retire.
+
+The before/after regression failed on the leftover generation. It also verifies that the original offline operation is used once on reconnect and that the tag's original document receives its confirmed deletion. All 1,281 targeted tests passed across 12 suites, including server cleanup. TypeScript and changed-code ESLint passed. Independent review covered the two capture APIs, the cascade receipt, and the existing refusal choices.
+
+Six headless Chrome scenarios on local Auth and Firestore passed. Three direct removals and three with the first dispatch held each left zero local rows after acknowledgement and reload. Before releasing the held dispatch, there was one request and one checkpoint, and both the tag and its attached references remained intact on the server. After delivery the sermon thought had its original ID and text and only its unrelated tag. Creation, delayed creation, duplicate refusal, and recoloring were also repeated. The listening Next process peaked at about 3.19 GiB between scenarios and all seven ports were free at shutdown.
+
+After an authorized release, use a disposable custom tag attached to one disposable thought. Delete it in Tag Management with the confirmation in view, then reload and verify that the thought's words and an unrelated label remain. Check the four local row types for that tag only. The remaining tracker includes other one-shot actions and historical markers.
+
+Local case evidence: `artifacts/tag-deletion-retention-20261127/`.

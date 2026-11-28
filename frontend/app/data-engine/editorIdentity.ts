@@ -17,8 +17,13 @@ export function editorIdentity(tabId: string, resource: ResourceRef, slot: strin
 
 const RETIRABLE_TAB = 'retirable-v1:';
 const TAG_ACTION_TAB = RETIRABLE_TAB + 'tag-';
-const tagActionTabs = { create: TAG_ACTION_TAB + 'create-v1:', 'tag-color': TAG_ACTION_TAB + 'color-v1:' } as const;
+const tagActionTabs = {
+  create: TAG_ACTION_TAB + 'create-v1:',
+  'tag-color': TAG_ACTION_TAB + 'color-v1:',
+  'tag-delete': TAG_ACTION_TAB + 'delete-v1:',
+} as const;
 export type TagActionOpening = keyof typeof tagActionTabs;
+export type ExistingTagAction = Exclude<TagActionOpening, 'create'>;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
 export const TAG_ACTION_EDITOR_PREFIX = JSON.stringify([TAG_ACTION_TAB]).slice(0, -2);
 
@@ -45,7 +50,7 @@ export function retirableTagAction(editorId: string): { resource: ResourceRef; o
   if (parts?.[1] !== 'tags' || parts[3] !== ACTION_SLOT) return;
   const resource = { collection: parts[1], id: parts[2] };
   if (editorId !== editorIdentity(parts[0], resource, ACTION_SLOT, parts[4])) return;
-  for (const opening of ['create', 'tag-color'] as const) {
+  for (const opening of Object.keys(tagActionTabs) as TagActionOpening[]) {
     const prefix = tagActionTabs[opening];
     if (parts[0].startsWith(prefix) && parts[0].length > prefix.length) return { resource, opening };
   }
