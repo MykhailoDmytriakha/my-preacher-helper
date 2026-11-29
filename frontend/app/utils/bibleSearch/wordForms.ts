@@ -90,6 +90,14 @@ export function withoutEnding(term: string, language: SearchLanguage): string {
   return ending ? term.slice(0, -ending.length) : term;
 }
 
+/**
+ * Whether a word is a regular form built on a base: the base and one of the language's endings after it
+ * («авар» + «ия» is «авария», «мужество» is not a form of «муж»). No lexical data is needed — the rule a
+ * matcher keeps for words it does not know, and the word for the occasion's search keeps for all.
+ */
+export const isFormOnBase = (word: string, base: string, language: SearchLanguage): boolean =>
+  word.startsWith(base) && endingSets[language].has(word.slice(base.length));
+
 function basesOf(term: string, language: SearchLanguage): string[] {
   const base = withoutEnding(term, language);
   const bases = new Set([base]);
@@ -130,14 +138,13 @@ export function matcherOf(term: string, language: SearchLanguage): WordMatcher {
   if (term.length < 3) return { term, pattern: false, tooShort: false, key: `w:${term}`, test: (word) => word === term };
   const lexical = language === 'en' ? null : lexicalFormsOf(term, language);
   const bases = language === 'en' || lexical ? basesOf(term, language) : [withoutEnding(term, language)];
-  const endings = endingSets[language];
   return {
     term,
     pattern: false,
     tooShort: false,
     key: lexical ? `${lexical.key}:b:${bases.join('|')}` : `b:${language}:${bases.join('|')}`,
     test: (word) => {
-      if (!bases.some((base) => word.startsWith(base) && endings.has(word.slice(base.length)))) return false;
+      if (!bases.some((base) => isFormOnBase(word, base, language))) return false;
       if (language === 'en') return true;
       if (lexical) return lexical.words.has(word);
       return word === term || !isLexicalWord(word, language);

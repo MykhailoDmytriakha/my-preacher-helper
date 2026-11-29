@@ -4,13 +4,15 @@ import { useMemo, type ReactNode } from 'react';
 
 import { PlaceCard, placeWords } from '@/components/bible/PlaceCard';
 import { useScriptureLinks } from '@/components/bible/ScriptureLinks';
-import { useBookTexts } from '@/components/bible/useBookTexts';
+import { readTranslation } from '@/components/bible/translation';
+import { useBookTextsState } from '@/components/bible/useBookTexts';
 import { Chip } from '@/components/ui/Chip';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { referencesInText } from '@/utils/bibleLink';
+import { BIBLES } from '@/utils/bibles';
 import { readablePlaces } from '@/utils/hardQuestions';
 import { placeShown } from '@/utils/placeText';
-import { referenceBibleFor, versesHeldIn } from '@/utils/scriptureReferenceNumbering';
+import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
 import { useTranslation } from '@locales/useTranslation';
 
 import { ListLabel } from './parts';
@@ -36,7 +38,8 @@ export function ScripturePlaces({ title, refs, texts, chapter = false, empty }: 
   const { t } = useTranslation();
   const { locale } = useAppLocale();
   const links = useScriptureLinks();
-  const bible = referenceBibleFor(locale);
+  // Named and read in the Bible this device reads — the one the verse window opens a place in.
+  const bible = useMemo(() => readTranslation(locale), [locale]);
   const { places, unread } = useMemo(() => {
     const seen = new Set<string>();
     const kept: SheetReference[] = [];
@@ -57,7 +60,7 @@ export function ScripturePlaces({ title, refs, texts, chapter = false, empty }: 
     return { places: kept, unread: unreadable };
   }, [refs, texts, locale]);
   const books = useMemo(() => [...new Set(places.map((place) => place.book))], [places]);
-  const bookTexts = useBookTexts(books, bible);
+  const { texts: bookTexts, refused } = useBookTextsState(books, bible);
 
   const count = places.length + unread.length;
   const heading = chapter
@@ -73,7 +76,7 @@ export function ScripturePlaces({ title, refs, texts, chapter = false, empty }: 
         const shown = placeShown(place, bible, { text: bookTexts.get(place.book), locale });
         return (
           <PlaceCard key={placeKey(place)} tone="indigo" label={shown.name} note={null}
-            words={placeWords(shown.verses, place)} loadingWords={t('hardQuestions.question.placeLoading')}
+            words={placeWords(shown.verses, place)} loadingWords={t(refused.has(place.book) ? 'bible.placeTextFailed' : 'hardQuestions.question.placeLoading')} lang={BIBLES[bible].language}
             openLabel={t('hardQuestions.question.openPlace', { place: shown.name })}
             onOpen={() => links?.onOpen(place)} />
         );

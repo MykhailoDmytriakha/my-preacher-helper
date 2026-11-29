@@ -39,7 +39,7 @@ jest.mock('@/components/bible/VerseWindow', () => {
     useVerseWindow: () => ({ open: jest.fn(), sheet: null }),
   };
 });
-jest.mock('@/components/bible/useBookTexts', () => ({ useBookTexts: () => new Map() }));
+jest.mock('@/components/bible/useBookTexts', () => ({ useBookTexts: () => new Map(), useBookTextsState: () => ({ texts: new Map(), refused: new Set() }) }));
 jest.mock('@/components/MarkdownDisplay', () => ({ __esModule: true, default: ({ content }: { content: string }) => <div data-testid="markdown">{content}</div> }));
 jest.mock('@/data-engine/DataSyncStatus', () => {
   const actual = jest.requireActual<typeof import('@/data-engine/DataSyncStatus')>('@/data-engine/DataSyncStatus');

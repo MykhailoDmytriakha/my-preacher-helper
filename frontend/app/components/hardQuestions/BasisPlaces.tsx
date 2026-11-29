@@ -4,11 +4,11 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 
 import { useScriptureLinks } from '@/components/bible/ScriptureLinks';
+import { readTranslation } from '@/components/bible/translation';
 import { BASIS_DOT, basisPath, SCRIPTURE_TEXT } from '@/components/hardQuestions/parts';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { readablePlaces } from '@/utils/hardQuestions';
 import { placeShown } from '@/utils/placeText';
-import { referenceBibleFor } from '@/utils/scriptureReferenceNumbering';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { SheetReference } from '@/components/bible/verseSheetGeometry';
@@ -29,7 +29,8 @@ export function BasisPlaces({ refs, className = '' }: { refs: readonly string[] 
   const { t } = useTranslation();
   const { locale } = useAppLocale();
   const links = useScriptureLinks();
-  const bible = referenceBibleFor(locale);
+  // Named in the Bible this device reads — the one the verse window opens a place in.
+  const bible = useMemo(() => readTranslation(locale), [locale]);
   const [all, setAll] = useState(false);
   const { places, unread } = useMemo(() => {
     const kept: SheetReference[] = [];

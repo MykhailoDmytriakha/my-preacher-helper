@@ -29,8 +29,21 @@ const NO_TEXTS: ReadonlyMap<string, BookText> = new Map();
  * lacks, as before.
  */
 export function useBookTexts(books: readonly string[], bible: BibleId): ReadonlyMap<string, BookText> {
+  return useBookTextsState(books, bible).texts;
+}
+
+const NO_BOOKS: ReadonlySet<string> = new Set();
+
+/**
+ * The same texts, and the books whose last request was refused (`refused`) — so a screen can say «the text did
+ * not load, it comes by itself when the server is in reach» instead of «loading…» for ever (Codex review,
+ * 2026-11-28). A refused book is asked for again as above and leaves `refused` the moment it comes.
+ */
+export function useBookTextsState(books: readonly string[], bible: BibleId): { texts: ReadonlyMap<string, BookText>; refused: ReadonlySet<string> } {
   const [kept, setKept] = useState<{ bible: BibleId; texts: ReadonlyMap<string, BookText> }>({ bible, texts: NO_TEXTS });
   const texts = kept.bible === bible ? kept.texts : NO_TEXTS;
+  const [refusedKept, setRefused] = useState<{ bible: BibleId; books: ReadonlySet<string> }>({ bible, books: NO_BOOKS });
+  const refused = refusedKept.bible === bible ? refusedKept.books : NO_BOOKS;
   const requests = useRef(new Map<string, Promise<BookText>>());
   const readText = useVisibleBookText();
   const wanted = Array.from(new Set(books)).sort().join('|');
@@ -38,6 +51,12 @@ export function useBookTexts(books: readonly string[], bible: BibleId): Readonly
   /** The list on screen now: the death of a request for a book that has left it is nobody's wait any more. */
   const onScreen = useRef({ bible, wanted });
   onScreen.current = { bible, wanted };
+  const mounted = useRef(true);
+  // Set again on every mount: React's strict mode mounts twice in development.
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useEffect(() => {
     let alive = true;
     let frame = 0;
@@ -51,6 +70,12 @@ export function useBookTexts(books: readonly string[], bible: BibleId): Readonly
         const next = new Map(known.bible === bible ? known.texts : NO_TEXTS);
         batch.forEach((text, book) => next.set(book, text));
         return { bible, texts: next };
+      });
+      setRefused((known) => {
+        if (known.bible !== bible || ![...batch.keys()].some((book) => known.books.has(book))) return known;
+        const next = new Set(known.books);
+        batch.forEach((_text, book) => next.delete(book));
+        return { bible, books: next };
       });
     };
     for (const book of wanted ? wanted.split('|') : []) {
@@ -72,7 +97,10 @@ export function useBookTexts(books: readonly string[], bible: BibleId): Readonly
         // back in reach; one that came is read from `texts`.
         void request.catch((error: unknown) => {
           requests.current.delete(key);
-          if (stillWanted()) failed(mark, key, error);
+          // A screen already gone asks for nothing again and keeps no refusal (Codex, 2026-11-28).
+          if (!mounted.current || !stillWanted()) return;
+          failed(mark, key, error);
+          setRefused((known) => ({ bible, books: new Set([...(known.bible === bible ? known.books : NO_BOOKS), book]) }));
         });
       }
       request.then(
@@ -91,5 +119,5 @@ export function useBookTexts(books: readonly string[], bible: BibleId): Readonly
     // `texts` is read to skip books already here; refetching on its change would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bible, wanted, round, begin, due, asking, failed, readText]);
-  return texts;
+  return { texts, refused };
 }

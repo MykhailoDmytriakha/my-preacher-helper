@@ -1,32 +1,34 @@
 'use client';
 
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { PlaceCard, placeWords as wordsOf } from '@/components/bible/PlaceCard';
-import { useBookTexts } from '@/components/bible/useBookTexts';
+import { readTranslation } from '@/components/bible/translation';
+import { useBookTextsState } from '@/components/bible/useBookTexts';
 import { useVerseWindow } from '@/components/bible/VerseWindow';
+import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
+import { PlaceChainCopy, PlaceChainLabel, PlaceChainSteps } from '@/components/care/word/PlaceChain';
+import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useConfirm } from '@/hooks/useConfirm';
-import { ownPlaceKey, useOccasionPlaces, type OwnPlace, type OwnPlaceRef } from '@/hooks/useOccasionPlaces';
+import { chainKey, useOccasionPlaces, type OwnPlace } from '@/hooks/useOccasionPlaces';
+import { OWN_TOPIC_NAME_LIMIT, useOccasionTopics, type OwnTopic } from '@/hooks/useOccasionTopics';
 import { useRouteId } from '@/hooks/useRouteId';
-import { namesAPlace } from '@/utils/bibleLink';
+import { BIBLES, type BibleId } from '@/utils/bibles';
 import { canGoBackToPage } from '@/utils/modalHistory.client';
 import { placeShown } from '@/utils/placeText';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { referenceBibleFor } from '@/utils/scriptureReferenceNumbering';
-import { parseReferenceText } from '@/utils/scriptureReferenceParser';
 import { EMERALD_ACTION } from '@/utils/themeColors';
-import { occasionById, occasionNameKey } from '@/utils/wordForOccasion';
+import { occasionById, occasionNameKey, type Occasion } from '@/utils/wordForOccasion';
 import { useTranslation } from '@locales/useTranslation';
 
-import type { AppLocale } from '@/utils/appLocale';
-import type { BibleId } from '@/utils/bibles';
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
 import '@locales/i18n';
@@ -43,32 +45,57 @@ type Place = ScriptureRefShape & { bible: BibleId; chapter: number };
  *
  * The Gideons' places are in the King James numbering the indexes print (`utils/wordForOccasion.ts`);
  * every label and every word on this page are the reader's Bible's, through the numbering module.
+ *
+ * A topic of the pastor's own (`useOccasionTopics`) opens here too: its name, and only his places. Its
+ * name is renamed in place; removing it removes its places with it, after saying how many. Until his
+ * list of topics is known whole, an unknown address is "loading", not "no such topic".
  */
 export default function WordForOccasionSituationPage() {
   const id = useRouteId(2);
   const occasion = id ? occasionById(id) : undefined;
+  const topics = useOccasionTopics();
+  const ownTopic = !occasion && id ? topics.byId(id) : undefined;
   const { t } = useTranslation();
   const { locale } = useAppLocale();
   const router = useRouter();
   const verseWindow = useVerseWindow();
   const { confirm, confirmDialog } = useConfirm();
-  const own = useOccasionPlaces(occasion ? occasion.id : null);
-  const bible = referenceBibleFor(locale);
+  const [adding, setAdding] = useState(false);
+  // An address that is neither the Gideons' topic nor his own, once his topics are known whole, may still hold his
+  // places — a topic removed on one device while a place went into it on another: they are shown, not lost.
+  const orphanId = !occasion && !ownTopic && id && topics.complete ? id : null;
+  const own = useOccasionPlaces(occasion?.id ?? ownTopic?.id ?? orphanId);
+  const orphaned = Boolean(orphanId) && own.complete && own.places.length > 0;
+  // The places as they are at the moment of removal, not as they were when the question opened.
+  const latestPlaces = useRef(own.places);
+  latestPlaces.current = own.places;
+  usePublishShellTitle('occasionTopics', ownTopic?.id, ownTopic ? { title: ownTopic.name } : null);
+  // The Bible this device reads — the one the verse window opens a place in, so a card and its window agree.
+  const bible = useMemo(() => readTranslation(locale), [locale]);
   const books = useMemo(
-    () => [...new Set([...(occasion?.places ?? []), ...own.places.map((place) => place.ref)].map((place) => place.book))],
+    () => [...new Set([...(occasion?.places ?? []), ...own.places.flatMap((place) => place.refs)].map((place) => place.book))],
     [occasion, own.places],
   );
-  const texts = useBookTexts(books, bible);
+  const { texts, refused } = useBookTextsState(books, bible);
 
   // Back keeps the index's search: the index is in history whenever a chip led here.
   const back = () => (canGoBackToPage() ? router.back() : router.push('/care/word'));
   // Each place's name and words from the one Bible this page reads them in (`placeShown`).
   const shownOf = (place: Place) => placeShown(place, bible, { text: texts.get(place.book), locale });
-  const known = new Set([...(occasion?.places ?? []), ...own.places.map((place) => place.ref)].map(ownPlaceKey));
+  // Every place the page holds, as a whole: a typed place or chain that repeats one is said, not kept twice.
+  const known = new Set([...(occasion?.places ?? []).map((place) => chainKey([place])), ...own.places.map((place) => chainKey(place.refs))]);
+  const reading = { bible, locale, texts, refused };
   // Confirm removing a place he added by hand. The engine owns the removal through delivery.
   const removeOwn = async (place: OwnPlace, label: string) => {
-    if (!(await confirm({ title: { key: 'careWord.own.removeTitle', values: { place: label } }, description: { key: 'careWord.own.removeDescription' }, confirmText: { key: 'careWord.own.removeConfirm' } }))) return;
+    if (!(await confirm({ title: { key: 'careWord.own.removeTitle', values: { place: label } }, description: { key: view.removePlace }, confirmText: { key: 'careWord.own.removeConfirm' } }))) return;
     await own.remove(place).catch(() => { toast.error(t('careWord.own.removeFailed', { place: label })); });
+  };
+  const view = topicView(t, occasion, ownTopic, own.places.length);
+  const removeTopic = (topic: OwnTopic) => {
+    if (!own.complete) return;
+    removeOwnTopic(topic, () => latestPlaces.current, { confirm, removePlace: own.remove, removeTopic: topics.remove })
+      .then((removed) => { if (removed) router.push('/care/word'); })
+      .catch(() => toast.error(t('careWord.ownTopic.removeFailed', { topic: topic.name })));
   };
 
   return (
@@ -82,51 +109,67 @@ export default function WordForOccasionSituationPage() {
         {t('care.sections.word.title')}
       </button>
 
-      {!occasion ? (
+      {!occasion && !ownTopic && !orphaned ? (
         <section className="mt-16 flex flex-col items-center px-6 text-center">
-          <p className="text-sm text-gray-600 dark:text-gray-300">{t('careWord.notFound')}</p>
+          {/* His topics not known whole yet: an address not among the Gideons' may still be his. */}
+          <p className="text-sm text-gray-600 dark:text-gray-300">{t(missingTopicKey(id, topics.complete, orphanId, own.complete))}</p>
           <Link href="/care/word" className="mt-4 text-sm font-semibold text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-300">
             {t('care.sections.word.title')}
           </Link>
         </section>
       ) : (
         <>
-          <header className="mt-4">
-            <h1 className="text-2xl font-extrabold tracking-tight text-gray-900 dark:text-gray-100 sm:text-3xl">
-              {t(occasionNameKey(occasion.id))}
-            </h1>
-            <p className="mt-1.5 text-sm text-gray-600 dark:text-gray-400">
-              {t('careWord.places', { count: occasion.places.length })}
-            </p>
-          </header>
+          <TopicHeader
+            title={view.title}
+            summary={view.summary}
+            own={ownTopic ? { onRename: (name) => topics.rename(ownTopic.id, name), onRemove: () => removeTopic(ownTopic), canRemove: own.complete } : null}
+            onAdd={own.canAdd && !orphaned ? () => setAdding(true) : undefined}
+          />
+          {adding && own.canAdd && !orphaned && (
+            <AddPlaceForm
+              // A typed place is read in the Bible he writes in — the interface's — not the one he reads (`referenceBibleFor`).
+              bible={referenceBibleFor(locale)}
+              readingBible={bible}
+              locale={locale}
+              isKnown={(places) => known.has(chainKey(places))}
+              onAdd={(places) => awaitWriteOperation(own.add(places), () => undefined).then(() => undefined)}
+              onClose={() => setAdding(false)}
+            />
+          )}
 
-          <ul className="mt-5 flex flex-col gap-2.5">
-            {occasion.places.map((place) => {
-              const shown = shownOf(place);
-              const label = shown.name;
-              return (
-                <li key={label}>
-                  <PlaceCard
-                    label={label}
-                    note={place.sources > 1 ? t('careWord.inIndexes', { count: place.sources }) : null}
-                    words={wordsOf(shown.verses, place)}
-                    loadingWords={t('careWord.textLoading')}
-                    openLabel={t('careWord.openPlace', { place: label })}
-                    onOpen={() => verseWindow.open(place)}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-
-          <section aria-labelledby="own-places-title" className="mt-8">
+          {/* A list that cannot be read says so; an empty one says nothing — «add a place» is in the header. */}
+          <div className="mt-3"><DataCollectionStatus state={own.state} /></div>
+          {own.places.length > 0 && (
+          <section aria-labelledby="own-places-title" className="mt-5">
             <h2 id="own-places-title" className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              {t('careWord.own.title')}
+              {t(view.placesTitle)}
             </h2>
-            <div className="mt-3"><DataCollectionStatus state={own.state} /></div>
-            {own.places.length > 0 ? (
-              <ul className="flex flex-col gap-2.5">
+              <ul className="mt-3 flex flex-col gap-2.5">
                 {own.places.map((place) => {
+                  if (place.refs.length > 1) {
+                    // A chain of his: one card, its places as a path (`PlaceChain.tsx`); removed as a whole.
+                    const names = place.refs.map((link) => shownOf(link).name);
+                    const chainName = names.join('; ');
+                    return (
+                      <li key={place.ids[0]} className={hoverActions.row}>
+                        <div className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+                          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                            <span className="inline-flex min-w-0 items-start text-sm font-bold text-emerald-700 [overflow-wrap:anywhere] dark:text-emerald-300">
+                              <PlaceChainLabel names={names} full />
+                            </span>
+                            <span className="flex items-center gap-3">
+                              <span className="text-xs text-gray-500 dark:text-gray-400">{t('careWord.chain.count', { count: place.refs.length })}</span>
+                              <PlaceChainCopy places={place.refs} reading={reading} />
+                              <span className={hoverActions.actions}>
+                                <RemoveOwnPlace name={chainName} onRemove={() => { void removeOwn(place, chainName); }} />
+                              </span>
+                            </span>
+                          </div>
+                          <PlaceChainSteps places={place.refs} reading={reading} onOpen={(link) => verseWindow.open(link)} />
+                        </div>
+                      </li>
+                    );
+                  }
                   const shown = shownOf(place.ref);
                   const label = shown.name;
                   return (
@@ -135,22 +178,15 @@ export default function WordForOccasionSituationPage() {
                         label={label}
                         note={null}
                         words={wordsOf(shown.verses, place.ref)}
-                        loadingWords={t('careWord.textLoading')}
+                        loadingWords={t(refused.has(place.ref.book) ? 'bible.placeTextFailed' : 'careWord.textLoading')}
+                        lang={BIBLES[bible].language}
                         openLabel={t('careWord.openPlace', { place: label })}
                         onOpen={() => verseWindow.open(place.ref)}
                         action={(
                           // Shown on hover and on keyboard focus, and not pressable while hidden; a touch screen has no
                           // hover, so there it always stands (`HoverActions.module.css`).
                           <span className={`relative z-10 ${hoverActions.actions}`}>
-                          <button
-                            type="button"
-                            onClick={() => { void removeOwn(place, label); }}
-                            aria-label={t('careWord.own.remove', { place: label })}
-                            title={t('careWord.own.remove', { place: label })}
-                            className="-my-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-gray-400 transition hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40 dark:text-gray-500 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                          >
-                            <Trash2 className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-                          </button>
+                          <RemoveOwnPlace name={label} onRemove={() => { void removeOwn(place, label); }} />
                           </span>
                         )}
                       />
@@ -158,19 +194,31 @@ export default function WordForOccasionSituationPage() {
                   );
                 })}
               </ul>
-            ) : (
-              // "No places" only when the list is known whole: an unread list is not an empty one.
-              <p className="text-sm leading-relaxed text-gray-600 dark:text-gray-300">{t(own.complete ? 'careWord.own.empty' : 'careWord.own.loading')}</p>
-            )}
-            {own.canAdd && (
-              <AddPlace
-                bible={bible}
-                locale={locale}
-                isKnown={(place) => known.has(ownPlaceKey(place))}
-                onAdd={(place) => awaitWriteOperation(own.add(place), () => undefined).then(() => undefined)}
-              />
-            )}
           </section>
+          )}
+
+          {own.places.length > 0 && (occasion?.places.length ?? 0) > 0 && (
+            <h2 className="mt-8 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{t('careWord.gideonsTitle')}</h2>
+          )}
+          <ul className={`${own.places.length > 0 ? 'mt-3' : 'mt-5'} flex flex-col gap-2.5`}>
+            {(occasion?.places ?? []).map((place) => {
+              const shown = shownOf(place);
+              const label = shown.name;
+              return (
+                <li key={label}>
+                  <PlaceCard
+                    label={label}
+                    note={place.sources > 1 ? t('careWord.inIndexes', { count: place.sources }) : null}
+                    words={wordsOf(shown.verses, place)}
+                    loadingWords={t(refused.has(place.book) ? 'bible.placeTextFailed' : 'careWord.textLoading')}
+                    lang={BIBLES[bible].language}
+                    openLabel={t('careWord.openPlace', { place: label })}
+                    onOpen={() => verseWindow.open(place)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
         </>
       )}
       {verseWindow.sheet}
@@ -179,88 +227,168 @@ export default function WordForOccasionSituationPage() {
   );
 }
 
+/** What the page says differs for the Gideons' topic and the pastor's own: one place decides it. */
+function topicView(t: (key: string, options?: Record<string, unknown>) => string, occasion: Occasion | undefined, ownTopic: OwnTopic | undefined, ownCount: number) {
+  if (!occasion && !ownTopic) {
+    return {
+      title: t('careWord.orphans.title'), summary: t('careWord.orphans.note', { count: ownCount }),
+      placesTitle: 'careWord.ownTopic.placesTitle', removePlace: 'careWord.ownTopic.removePlaceDescription',
+    };
+  }
+  if (occasion) {
+    return {
+      title: t(occasionNameKey(occasion.id)), summary: t('careWord.places', { count: occasion.places.length }),
+      placesTitle: 'careWord.own.title', removePlace: 'careWord.own.removeDescription',
+    };
+  }
+  return {
+    title: ownTopic?.name ?? '', summary: t('careWord.ownTopic.summary', { count: ownCount }),
+    placesTitle: 'careWord.ownTopic.placesTitle', removePlace: 'careWord.ownTopic.removePlaceDescription',
+  };
+}
+
 /**
- * «Add a place»: one quiet button; pressed, a field where the pastor types the place as he writes
- * it. It is read in his interface's language and kept in his Bible's numbering; a place the page
- * already holds, or one his Bible does not have, is said plainly instead of being kept.
+ * His own topic goes with its places: the question says how many, the places leave first, then the topic.
+ * Resolves whether it went; rejects when a removal was refused.
  */
-function AddPlace({ bible, locale, isKnown, onAdd }: {
-  bible: BibleId;
-  locale: AppLocale;
-  isKnown: (place: OwnPlaceRef) => boolean;
-  onAdd: (place: OwnPlaceRef) => Promise<void>;
+async function removeOwnTopic(topic: OwnTopic, placesNow: () => readonly OwnPlace[], { confirm, removePlace, removeTopic }: {
+  confirm: ReturnType<typeof useConfirm>['confirm'];
+  removePlace: (place: OwnPlace) => Promise<void>;
+  removeTopic: (id: string) => Promise<void>;
+}): Promise<boolean> {
+  // The yes holds only for the places the question named: if they changed while it was open, it asks again.
+  const idsOf = (places: readonly OwnPlace[]) => places.flatMap((place) => place.ids).sort().join(' ');
+  let shown = placesNow();
+  for (;;) {
+    const count = shown.length;
+    const asked = await confirm({
+      title: { key: 'careWord.ownTopic.removeTitle', values: { topic: topic.name } },
+      description: count ? { key: 'careWord.ownTopic.removeDescription', values: { count: String(count) } } : { key: 'careWord.ownTopic.removeEmpty' },
+      confirmText: { key: 'careWord.ownTopic.removeConfirm' },
+    });
+    if (!asked) return false;
+    const now = placesNow();
+    if (idsOf(now) === idsOf(shown)) break;
+    shown = now;
+  }
+  for (const place of shown) await removePlace(place);
+  await removeTopic(topic.id);
+  return true;
+}
+
+/**
+ * The topic's name and what it holds; a topic of the pastor's own adds its page's own actions, in sight —
+ * they are not an item's (`HoverActions.module.css`) — and renames in place.
+ */
+/** An address with no topic: "loading" while his topics, or the places of a gone topic, are not known whole. */
+function missingTopicKey(id: string | null, topicsComplete: boolean, orphanId: string | null, placesComplete: boolean): string {
+  return id && (!topicsComplete || (orphanId && !placesComplete)) ? 'careWord.ownTopic.loading' : 'careWord.notFound';
+}
+
+/** Removing one of his places — a chain or a single one — named for the person who hears it, not only seen. */
+function RemoveOwnPlace({ name, onRemove }: { name: string; onRemove: () => void }) {
+  const { t } = useTranslation();
+  const label = t('careWord.own.remove', { place: name });
+  return (
+    <button
+      type="button"
+      onClick={onRemove}
+      aria-label={label}
+      title={label}
+      className="-my-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-gray-400 transition hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40 dark:text-gray-500 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+    >
+      <Trash2 className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+    </button>
+  );
+}
+
+function TopicHeader({ title, summary, own, onAdd }: {
+  title: string;
+  summary: string;
+  /** `canRemove` — its places are known whole: a list still loading would leave unseen places without their topic. */
+  own: { onRename: (name: string) => Promise<void>; onRemove: () => void; canRemove: boolean } | null;
+  /** «Add a place», at the right of the title (the owner, 2026-11-28: not at the bottom, under every place). */
+  onAdd?: () => void;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [typed, setTyped] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  // Each opening of the editor is a session: a save finishing late closes only the session it was made in.
+  const session = useRef(0);
+  const open = () => { session.current += 1; setRenaming(true); };
+  const save = (name: string) => {
+    const mine = session.current;
+    return own!.onRename(name).then(() => { if (session.current === mine) setRenaming(false); });
+  };
+  const action = 'inline-flex min-h-10 items-center gap-1.5 rounded-full border border-gray-300 px-3.5 text-sm font-semibold text-gray-700 transition dark:border-gray-700 dark:text-gray-200';
+  return (
+    <header className="mt-4">
+      {own && renaming ? (
+        <RenameTopic name={title} onCancel={() => { session.current += 1; setRenaming(false); }} onSave={save} />
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="min-w-0 text-2xl font-extrabold tracking-tight text-gray-900 [overflow-wrap:anywhere] dark:text-gray-100 sm:text-3xl">{title}</h1>
+          {onAdd && (
+            <button
+              type="button"
+              onClick={onAdd}
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-emerald-700 px-[18px] text-sm font-bold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+              {t('careWord.own.add')}
+            </button>
+          )}
+        </div>
+      )}
+      <p className="mt-1.5 text-sm text-gray-600 dark:text-gray-400">{summary}</p>
+      {own && !renaming && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={open} className={`${action} hover:bg-gray-50 dark:hover:bg-gray-800`}>
+            <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+            {t('careWord.ownTopic.rename')}
+          </button>
+          <button type="button" onClick={own.onRemove} disabled={!own.canRemove} className={`${action} disabled:opacity-50 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40 dark:hover:text-red-300`}>
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+            {t('careWord.ownTopic.remove')}
+          </button>
+        </div>
+      )}
+    </header>
+  );
+}
 
-  const close = () => { setOpen(false); setTyped(''); setProblem(null); };
+/** The pastor's own topic renamed in place: the title becomes a field; Enter keeps it, Escape leaves it as it was. */
+function RenameTopic({ name, onSave, onCancel }: { name: string; onSave: (name: string) => Promise<void>; onCancel: () => void }) {
+  const { t } = useTranslation();
+  const [typed, setTyped] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (saving) return;
-    const parsed = parseReferenceText(typed, { locale });
-    const place = parsed?.book && parsed.chapter ? { ...parsed, bible, chapter: parsed.chapter } as OwnPlaceRef : null;
-    // A place this Bible has, every end of it: "Ин 3:16-999" names no place (`namesAPlace`, the reader's own rule).
-    if (!place || !namesAPlace(place)) { setProblem(t('careWord.own.invalid')); return; }
-    if (isKnown(place)) { setProblem(t('careWord.own.duplicate')); return; }
-    const kept: OwnPlaceRef = {
-      bible, book: place.book, chapter: place.chapter,
-      ...(place.fromVerse !== undefined && { fromVerse: place.fromVerse }),
-      ...(place.toVerse !== undefined && { toVerse: place.toVerse }),
-      ...(place.endChapter !== undefined && { endChapter: place.endChapter }),
-      // "Мф 5-7": a run of whole chapters keeps its end (Codex review, 2026-11-10).
-      ...(place.toChapter !== undefined && place.toChapter !== place.chapter && { toChapter: place.toChapter }),
-    };
+    if (saving || !typed.trim()) return;
     setSaving(true);
-    onAdd(kept).then(close, () => setProblem(t('careWord.own.failed'))).finally(() => setSaving(false));
+    onSave(typed).catch(() => setFailed(true)).finally(() => setSaving(false));
+    // (A name over the limit is refused by the hook, the words stay in the field.)
   };
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full border border-emerald-700 px-[18px] text-sm font-bold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-500 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
-      >
-        <Plus className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-        {t('careWord.own.add')}
-      </button>
-    );
-  }
   return (
-    <form onSubmit={submit} className="mt-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="own-place" className="sr-only">{t('careWord.own.fieldLabel')}</label>
-        <input
-          id="own-place"
-          autoFocus
-          value={typed}
-          onChange={(event) => { setTyped(event.target.value); setProblem(null); }}
-          onKeyDown={(event) => { if (event.key === 'Escape') close(); }}
-          placeholder={t('careWord.own.placeholder')}
-          autoComplete="off"
-          aria-invalid={problem ? true : undefined}
-          aria-describedby={problem ? 'own-place-problem' : undefined}
-          className="h-11 min-w-0 flex-[1_1_220px] rounded-xl border border-gray-300 bg-white px-3.5 text-[15px] text-gray-900 placeholder:text-gray-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-        />
-        <button
-          type="submit"
-          disabled={saving || !typed.trim()}
-          className={`${EMERALD_ACTION} inline-flex min-h-11 items-center rounded-full px-5 text-sm font-bold transition disabled:opacity-60`}
-        >
-          {t('careWord.own.save')}
-        </button>
-        <button
-          type="button"
-          onClick={close}
-          className="min-h-11 rounded-full px-3 text-sm font-semibold text-gray-600 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
-        >
-          {t('careWord.own.cancel')}
-        </button>
-      </div>
-      {problem && <p id="own-place-problem" role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{problem}</p>}
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
+      <label htmlFor="own-topic-name" className="sr-only">{t('careWord.ownTopic.nameLabel')}</label>
+      <input
+        id="own-topic-name"
+        autoFocus
+        value={typed}
+        maxLength={OWN_TOPIC_NAME_LIMIT}
+        onChange={(event) => { setTyped(event.target.value); setFailed(false); }}
+        readOnly={saving}
+        onKeyDown={(event) => { if (event.key === 'Escape') onCancel(); }}
+        className="h-11 min-w-0 flex-[1_1_260px] rounded-xl border border-gray-300 bg-white px-3.5 text-lg font-bold text-gray-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+      />
+      <button type="submit" disabled={saving || !typed.trim()} className={`${EMERALD_ACTION} inline-flex min-h-11 items-center rounded-full px-5 text-sm font-bold transition disabled:opacity-60`}>
+        {t('careWord.ownTopic.save')}
+      </button>
+      <button type="button" onClick={onCancel} className="min-h-11 rounded-full px-3 text-sm font-semibold text-gray-600 transition hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">
+        {t('careWord.own.cancel')}
+      </button>
+      {failed && <p role="alert" className="w-full text-sm text-red-700 dark:text-red-400">{t('careWord.ownTopic.renameFailed')}</p>}
     </form>
   );
 }

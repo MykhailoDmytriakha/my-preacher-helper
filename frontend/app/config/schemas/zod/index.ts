@@ -107,3 +107,8 @@ export {
   type CutNoteSection,
   type CutNoteClaim
 } from './cutNote.zod';
+
+export {
+  OccasionMeaningResponseSchema,
+  type OccasionMeaningResponse
+} from './occasionMeaning.zod';

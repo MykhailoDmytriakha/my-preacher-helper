@@ -1,5 +1,5 @@
 import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
-import { OCCASIONS, OCCASION_KINDS, OCCASION_SOURCES, occasionById, occasionNameKey, occasionNameMatches } from '@/utils/wordForOccasion';
+import { OCCASIONS, OCCASION_KINDS, OCCASION_SOURCES, occasionById, occasionNameKey } from '@/utils/wordForOccasion';
 
 import en from '../../locales/en/translation.json';
 import ru from '../../locales/ru/translation.json';
@@ -102,11 +102,4 @@ describe('word for the occasion — the merged Gideon index', () => {
     expect(paths(uk)).toEqual(paths(en));
   });
 
-  it('finds a situation by any part of its name, ё read as е', () => {
-    expect(occasionNameMatches('Страх будущего', 'будущ')).toBe(true);
-    expect(occasionNameMatches('Безнадёжность', 'безнадеж')).toBe(true);
-    expect(occasionNameMatches('Утрата близкого', 'УТРАТА')).toBe(true);
-    expect(occasionNameMatches('Страх', 'болезнь')).toBe(false);
-    expect(occasionNameMatches('Страх', '   ')).toBe(true);
-  });
 });

@@ -14,6 +14,15 @@ export function placeWords(verses: readonly PlaceVerse[], place: Pick<ScriptureR
   return versesPreview(verses, place.fromVerse === undefined ? CHAPTER_VERSES_SHOWN : RUN_VERSES_SHOWN);
 }
 
+/**
+ * The words of a place the person opened on purpose (a line of the word for the occasion): up to eight verses
+ * whatever the place is — a whole short chapter whole, Psalm 23 with its six verses, not its first two; a longer
+ * place begins and the verse window holds the rest (Codex review, 2026-11-28).
+ */
+export function openedPlaceWords(verses: readonly PlaceVerse[]): string | null {
+  return versesPreview(verses, RUN_VERSES_SHOWN);
+}
+
 /** Each section's own colour on its place cards (moved here from the word for the occasion, 2026-11-25). */
 const TONES = {
   emerald: {
@@ -32,9 +41,11 @@ const TONES = {
  * The opening button stretches over the whole card (its `after:` layer), so a card can also carry
  * its own action (`action`, the remove of an own place) beside the arrow, never inside a button.
  */
-export function PlaceCard({ label, note, words, loadingWords, openLabel, onOpen, action, tone = 'emerald' }: {
+export function PlaceCard({ label, note, words, loadingWords, openLabel, onOpen, action, tone = 'emerald', lang }: {
   label: string; note: ReactNode; words: string | null; loadingWords: string; openLabel: string; onOpen: () => void; action?: ReactNode;
   tone?: keyof typeof TONES;
+  /** The language of the Bible the words come from, when it may differ from the interface's (KJV under Russian). */
+  lang?: string;
 }) {
   const colours = TONES[tone];
   return (
@@ -51,7 +62,7 @@ export function PlaceCard({ label, note, words, loadingWords, openLabel, onOpen,
           </button>
           {note && <span className="text-xs text-gray-500 dark:text-gray-400">{note}</span>}
         </span>
-        <span className="mt-1.5 block font-serif text-[17px] leading-relaxed text-gray-800 dark:text-gray-200">
+        <span lang={words ? lang : undefined} className="mt-1.5 block font-serif text-[17px] leading-relaxed text-gray-800 dark:text-gray-200">
           {words ?? <span className="font-sans text-sm text-gray-500 dark:text-gray-400">{loadingWords}</span>}
         </span>
       </span>

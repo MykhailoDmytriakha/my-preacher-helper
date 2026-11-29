@@ -21,7 +21,7 @@
 
 const REFLECTION_STAGE_LABEL = "Размышления";
 
-export type PromptArea = "sermon" | "dictation" | "studies";
+export type PromptArea = "sermon" | "dictation" | "studies" | "care";
 
 export interface PromptDescriptor {
   /** Область приложения. */
@@ -268,6 +268,17 @@ export const PROMPT_REGISTRY: Record<string, PromptDescriptor> = {
     hasPrompt: true,
     legacyNames: [],
   },
+  // The pastor's care section (`/care`): its first prompt of its own.
+  "care.word.meaning": {
+    area: "care",
+    areaLabel: "Дела сердечные",
+    stageLabel: "Слово на случай",
+    step: "1.1",
+    display: "Дела сердечные · Слово на случай · найти темы по смыслу",
+    where: "слово на случай → поиск → «Найти по смыслу»",
+    hasPrompt: true,
+    legacyNames: [],
+  },
 };
 
 /** Старое имя → новый ключ. Строится из реестра, руками не поддерживается. */
@@ -300,7 +311,7 @@ export function promptDisplayName(name: string): string {
 
 /** Ключи по порядку: сперва область, внутри — номер шага. */
 export function promptKeysInOrder(): string[] {
-  const areaOrder: PromptArea[] = ["sermon", "dictation", "studies"];
+  const areaOrder: PromptArea[] = ["sermon", "dictation", "studies", "care"];
   return Object.keys(PROMPT_REGISTRY).sort((a, b) => {
     const left = PROMPT_REGISTRY[a];
     const right = PROMPT_REGISTRY[b];

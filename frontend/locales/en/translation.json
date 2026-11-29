@@ -1064,7 +1064,8 @@
       "showEarlier_other": "Show {{count}} earlier verses"
     },
     "passageGripFirst": "First verse of the passage — pull it up or down",
-    "passageGripLast": "Last verse of the passage — pull it up or down"
+    "passageGripLast": "Last verse of the passage — pull it up or down",
+    "placeTextFailed": "Could not load the text. It will appear by itself once there is a connection."
   },
   "navigation": {
     "appName": "My Preacher Helper",
@@ -5004,13 +5005,11 @@
   "careWord": {
     "backToCare": "Back to heart matters",
     "subtitle": "Scripture for when a person is afraid, in pain, lonely or grieving, and by the themes of faith — from the birth of Christ to patience. Gathered from the indexes the Gideons print at the front of their Bibles.",
-    "casesTitle": "Particular cases",
-    "casesList": "Hospital · Before surgery · Serious injury · Accident",
     "searchLabel": "Search the index",
-    "searchPlaceholder": "Find: afraid, sick, humility…",
+    "searchPlaceholder": "A word or an occasion: funeral, hospital, fear…",
     "count_one": "{{count}} topic",
     "count_other": "{{count}} topics",
-    "noMatch": "No such topic in the index. Try another word.",
+    "noMatch": "No topics for these words. Try finding by meaning.",
     "sources": "Gathered from the Gideons' indexes of the USA, the UK, Ireland, Australia and Russia; repeats removed. Places are shown in your Bible; a press opens the place.",
     "places_one": "{{count}} place from the Gideons' indexes",
     "places_other": "{{count}} places from the Gideons' indexes",
@@ -5022,14 +5021,45 @@
     "kinds": {
       "situation": "Life situations",
       "virtue": "Virtues",
-      "teaching": "Foundations of faith"
+      "teaching": "Foundations of faith",
+      "own": "My topics"
+    },
+    "lines": {
+      "label": "Places of the found topics",
+      "summary": "{{topics}}, {{places}}. Press a place to open its words under the line",
+      "picked": "Picked: {{names}} · {{places}}",
+      "places_one": "{{count}} place",
+      "places_other": "{{count}} places",
+      "showAll": "Show all topics",
+      "expandAll": "Open all texts",
+      "collapseAll": "Close the texts",
+      "wholeTopic": "Whole topic",
+      "wholeTopicOf": "Whole topic «{{topic}}»",
+      "open": "Open the place",
+      "empty": "No places yet.",
+      "addTo": "Add a place to «{{topic}}»"
+    },
+    "chain": {
+      "tooLong": "A chain holds at most {{count}} places: take some out.",
+      "sign": "Chain",
+      "more": "{{shown}} … {{count}} more",
+      "count_one": "chain · {{count}} place",
+      "count_other": "chain · {{count}} places",
+      "copy": "Copy",
+      "copied": "Chain copied",
+      "copyFailed": "Could not copy",
+      "add_one": "Add chain · {{count}} place",
+      "add_other": "Add chain · {{count}} places",
+      "preview_one": "To be added: a chain · {{count}} place",
+      "preview_other": "To be added: a chain · {{count}} places",
+      "previewOne": "To be added: one place",
+      "unread": "«{{part}}» — no such place"
     },
     "own": {
       "title": "Your places",
-      "empty": "Add a place you read yourself on this topic. It will stand here, beside the Gideons' places.",
       "add": "Add a place",
       "fieldLabel": "Scripture place",
-      "placeholder": "For example, Ps 23:4",
+      "placeholder": "One place: Ps 23:4 · a chain — separated by semicolons: Heb 9:27; 1 Cor 15:53",
       "save": "Add",
       "cancel": "Cancel",
       "invalid": "Could not read that place. Write it like Ps 23:4 or Rom 8:38-39.",
@@ -5274,7 +5304,74 @@
       "yourResponse": "Your response",
       "yourSin": "Your sin",
       "zeal": "Zeal"
-    }
+    },
+    "resultsLabel": "Topics found",
+    "byWords": "By words:",
+    "ownMark": "yours",
+    "meaning": {
+      "button": "Find by meaning",
+      "again": "Ask again",
+      "asking": "Finding by meaning…",
+      "hint": "AI picks topics for your words. The answer is remembered: next time these words find the topics at once, even offline.",
+      "answered_one": "By meaning — {{count}} topic. Remembered: next time it is found at once.",
+      "answered_other": "By meaning — {{count}} topics. Remembered: next time they are found at once.",
+      "none": "No fitting topics by meaning.",
+      "failed": "Could not ask by meaning — check the connection and try again. Search by words works offline too.",
+      "mark": "found by meaning",
+      "remove": "Remove “{{topic}}” from this search",
+      "removeFailed": "Could not remove “{{topic}}”. Try again.",
+      "notKept_one": "By meaning — {{count}} topic, but the answer was not remembered. Press “Ask again”.",
+      "notKept_other": "By meaning — {{count}} topics, but the answer was not remembered. Press “Ask again”.",
+      "remembered": "The AI's answer for these words is already kept — its topics are among those found. «Ask again» picks topics anew and replaces the earlier answer.",
+      "rememberedNone": "The AI's answer for these words is already kept, with no topic left in it. «Ask again» picks topics anew and replaces the earlier answer."
+    },
+    "create": {
+      "button": "Create your own topic “{{name}}”",
+      "failed": "Could not create the topic. Try again.",
+      "tooLong": "The name is longer than {{count}} characters — shorten it; what you typed stays in the field."
+    },
+    "ownTopic": {
+      "loading": "The topic is loading…",
+      "summary_one": "Your topic · {{count}} place",
+      "summary_other": "Your topic · {{count}} places",
+      "placesTitle": "Places",
+      "rename": "Rename",
+      "remove": "Delete topic",
+      "nameLabel": "Topic name",
+      "save": "Save",
+      "renameFailed": "Could not rename. Try again.",
+      "removeTitle": "Delete the topic “{{topic}}”?",
+      "removeDescription": "Its places go with it: {{count}}.",
+      "removeEmpty": "The topic has no places yet.",
+      "removeConfirm": "Delete",
+      "removeFailed": "Could not delete the topic “{{topic}}”. Try again.",
+      "removePlaceDescription": "The place leaves the topic."
+    },
+    "door": {
+      "action": "Occasion",
+      "title": "To a word for the occasion",
+      "already": "Already in the Gideons’ topics: {{topics}}",
+      "alreadyOwn": "In your topics: {{topics}}",
+      "searchLabel": "Topic for the place",
+      "searchPlaceholder": "A topic or an occasion: funeral, hospital…",
+      "topicsLabel": "Topics found",
+      "here": "already here",
+      "browse": "No topics for these words. Choose one from the index — the words will be remembered for it.",
+      "allTopics": "All topics",
+      "added": "{{place}} — in “{{topic}}”",
+      "open": "Open",
+      "failed": "Could not add the place. Try again.",
+      "create": "Create the topic “{{name}}” and put the place there",
+      "otherTopics": "Other topics — the one you choose is remembered for these words"
+    },
+    "orphans": {
+      "group": "Places whose topic is not found",
+      "title": "Topic not found",
+      "note": "The topic itself is not on this device — deleted, or not here yet — but its places remain: {{count}}. They are here; nothing is lost.",
+      "chip": "Topic not found · places: {{count}}"
+    },
+    "gideonsTitle": "From the Gideons' indexes",
+    "clearSearch": "Clear the search"
   },
   "serviceOrders": {
     "recoveryDrafts": "Service drafts",

@@ -16,11 +16,15 @@ export function useSearchInputQuery(key: string, { emptyWhenBlank = false }: Sea
   const [query, setQuery] = useQueryState(key, { defaultValue: '', throttleMs: 0 });
   const [value, setValue] = useState(query);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The last write to the address, resolved once the URL holds it: a screen that leaves at once waits for it, so
+  // Back finds the letters typed (the word for the occasion's «whole topic», Codex 2026-11-28).
+  const lastWrite = useRef<Promise<unknown>>(Promise.resolve());
 
   const apply = useCallback((next: string) => {
     setValue(next);
-    void setQuery(emptyWhenBlank && !next.trim() ? null : next);
+    lastWrite.current = setQuery(emptyWhenBlank && !next.trim() ? null : next);
   }, [emptyWhenBlank, setQuery]);
+  const written = useCallback(() => lastWrite.current, []);
 
   useEffect(() => {
     // History is an explicit user choice, unlike a late optimistic query acknowledgement.
@@ -36,5 +40,5 @@ export function useSearchInputQuery(key: string, { emptyWhenBlank = false }: Sea
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  return { value, setValue: apply, inputRef };
+  return { value, setValue: apply, inputRef, written };
 }

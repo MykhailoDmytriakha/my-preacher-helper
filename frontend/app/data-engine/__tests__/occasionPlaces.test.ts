@@ -13,6 +13,7 @@ import { submittedWorkCheckpoint } from '../submittedWork';
 
 import type { BrowserDataEngine } from '../browser.client';
 import type { JournalEntry, ResourceSnapshot } from '../types';
+import { CHAIN_PLACES_MAX } from '@/utils/occasionChain';
 
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
@@ -82,6 +83,26 @@ describe('occasionPlaces — the pastor\'s own places', () => {
     expect(() => validateResourceDocument('occasionPlaces', place({ ref: { bible: 'ubio', book: 'John', chapter: 14, fromVerse: 1, toVerse: 3 } }), { kind: 'create' })).not.toThrow();
     // A run of whole chapters ("Мф 5-7") keeps its end.
     expect(() => validateResourceDocument('occasionPlaces', place({ ref: { bible: 'rst', book: 'Matthew', chapter: 5, toChapter: 7 } }), { kind: 'create' })).not.toThrow();
+  });
+
+  it('keeps a chain of places — every passage in `refs`, in order, and no `ref` — and refuses a chain of one, a broken link, both or neither', () => {
+    const heb = { bible: 'rst', book: 'Hebrews', chapter: 9, fromVerse: 27 };
+    const cor = { bible: 'rst', book: '1 Corinthians', chapter: 15, fromVerse: 53 };
+    // Without `ref`: the app deployed before chains reads `ref` alone and folds documents of the same verses into one
+    // place it removes together — a chain beginning with a passage it shows would go with it, unseen.
+    const { ref: _plain, ...chain } = place();
+    const chainOf = (refs: Record<string, string | number>[]) => ({ ...chain, refs });
+    expect(getResourcePolicy('occasionPlaces').writableFields).toEqual(expect.arrayContaining(['refs']));
+    expect(() => validateResourceDocument('occasionPlaces', chainOf([heb, cor]), { kind: 'create' })).not.toThrow();
+    // The longest chain the form lets through is the longest the engine keeps.
+    expect(() => validateResourceDocument('occasionPlaces', chainOf(Array.from({ length: CHAIN_PLACES_MAX }, () => cor)), { kind: 'create' })).not.toThrow();
+    expect(() => validateResourceDocument('occasionPlaces', chainOf(Array.from({ length: CHAIN_PLACES_MAX + 1 }, () => cor)), { kind: 'create' })).toThrow();
+    // A chain of one is not a chain; a broken link refuses the whole.
+    expect(() => validateResourceDocument('occasionPlaces', chainOf([heb]), { kind: 'create' })).toThrow();
+    expect(() => validateResourceDocument('occasionPlaces', chainOf([heb, { book: 'Romans', chapter: 8 }]), { kind: 'create' })).toThrow();
+    // One of the two: a passage or a chain.
+    expect(() => validateResourceDocument('occasionPlaces', place({ ref: heb, refs: [heb, cor] }), { kind: 'create' })).toThrow('A place is one passage (ref) or a chain (refs)');
+    expect(() => validateResourceDocument('occasionPlaces', chain, { kind: 'create' })).toThrow('A place is one passage (ref) or a chain (refs)');
   });
 
   it('refuses a place that does not say where it stands: no Bible, an unknown Bible, no chapter, no topic', () => {
