@@ -132,6 +132,18 @@ describe('AppUpdateButton', () => {
       'pwa.updateAvailable.action'
     );
   });
+
+  // A new version looks like one on every device, not only on the iPad: the filled pad and its blue dot.
+  it('marks a new version with the dot on a computer too', async () => {
+    serverHasNewerBuild();
+    const { fireControllerChange } = mockServiceWorker({ hasController: true });
+
+    render(<AppUpdateButton />);
+    await act(async () => { fireControllerChange(); });
+
+    expect(screen.getByTestId('app-update-button')).toHaveAttribute('data-kind', 'update');
+    expect(screen.getByTestId('app-update-badge')).toBeInTheDocument();
+  });
 });
 
 /**
@@ -215,6 +227,9 @@ describe('AppUpdateButton on iPad standalone PWA', () => {
     const button = screen.getByTestId('app-update-button');
     expect(button).toBeInTheDocument();
     expect(button).toHaveAttribute('aria-label', 'pwa.reload.action');
+    // The plain reload is the quiet icon, not the filled pad a new version wears (the owner, 2026-11-29).
+    expect(button).toHaveAttribute('data-kind', 'reload');
+    expect(button.className).not.toContain('bg-slate-900');
     expect(screen.queryByTestId('app-update-badge')).not.toBeInTheDocument();
   });
 
@@ -234,6 +249,8 @@ describe('AppUpdateButton on iPad standalone PWA', () => {
     const button = screen.getByTestId('app-update-button');
     expect(button).toBeInTheDocument();
     expect(button).toHaveAttribute('aria-label', 'pwa.updateAvailable.action');
+    expect(button).toHaveAttribute('data-kind', 'update');
+    expect(button.className).toContain('bg-slate-900');
     expect(screen.getByTestId('app-update-badge')).toBeInTheDocument();
   });
 });
