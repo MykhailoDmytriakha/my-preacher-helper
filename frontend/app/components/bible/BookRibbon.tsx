@@ -32,9 +32,9 @@ export const ARRIVAL_ATTRIBUTE = 'data-arrival';
 export const VERSE_HELD_ATTRIBUTE = 'data-verse-held';
 export const VERSE_CHOSEN_ATTRIBUTE = 'data-verse-chosen';
 /**
- * A verse the search shown in the Bible found (`search/foundInBible.ts`): "on" framed, "at" — the one the reading stands
- * at — framed thicker. A frame alone, no fill: the person's marker and pencil on these verses show as they are (the
- * owner, 30.10). Set on the row by the reader, like the arrival.
+ * A verse the search shown in the Bible found (`search/foundInBible.ts`): "on" — its number ringed, "at" — the one the
+ * reading stands at — its number filled (`FOUND_NUMBER_CLASSES`). No fill on the words: the person's marker and pencil
+ * on these verses show as they are (the owner, 30.10). Set on the row by the reader, like the arrival.
  */
 export const FOUND_ATTRIBUTE = 'data-found';
 
@@ -69,7 +69,24 @@ const ARRIVAL_CLASSES = [
  * A held or chosen verse lies on a light of its own under the arrival's, solid so that verses chosen one after
  * another read as one passage — rows overlap their lights — and quick both ways, unlike the arrival's slow fade.
  */
-const FOUND_CLASSES = 'data-[found]:rounded-lg data-[found]:outline data-[found]:outline-[1.5px] data-[found]:outline-offset-[6px] data-[found]:outline-amber-500 data-[found=at]:outline-[2.5px] data-[found=at]:outline-amber-600 dark:data-[found]:outline-amber-400';
+const FOUND_ROW_CLASS = 'group/verse';
+/**
+ * A found verse is told by its number: ringed in amber, and filled where the reading stands. The verse's own row and
+ * words stay untouched, so found verses next to each other never overlap (a frame per verse did, 6 px beyond each
+ * row — BUG-20261128-found-frames-overlap) and the person's marks on them show as they are. The owner's pick from
+ * the boards, 2026-11-29. The negative margin pays for the padding: the number keeps its place in the line.
+ */
+// "on" and "at" each name their own colours: a colour for any found verse would outrank the one for "at" by the
+// stylesheet's order and leave light digits on the amber fill. Dark digits on amber in both themes: white on amber-500
+// is 2.15:1, dark is above 9:1 (Codex review, 2026-11-29).
+const FOUND_NUMBER_CLASSES = [
+  'inline-block rounded-full',
+  'group-data-[found]/verse:-mx-1 group-data-[found]/verse:px-1 group-data-[found]/verse:font-bold group-data-[found]/verse:ring-[1.5px]',
+  'group-data-[found=on]/verse:text-amber-700 group-data-[found=on]/verse:ring-amber-500',
+  'dark:group-data-[found=on]/verse:text-amber-300 dark:group-data-[found=on]/verse:ring-amber-400',
+  'group-data-[found=at]/verse:bg-amber-500 group-data-[found=at]/verse:text-gray-950 group-data-[found=at]/verse:ring-amber-500',
+  'dark:group-data-[found=at]/verse:bg-amber-400 dark:group-data-[found=at]/verse:text-gray-950 dark:group-data-[found=at]/verse:ring-amber-400',
+].join(' ');
 
 const CHOSEN_CLASSES = [
   'after:pointer-events-none after:absolute after:-inset-1.5 after:-z-10 after:rounded-lg after:transition-[background-color] after:duration-150',
@@ -281,7 +298,7 @@ function VerseRow({ chapter, verse, raw, lang, crossRefs, signs, mine, detached 
       style={{ scrollMarginTop: READING_TOP, marginBottom: room }}
       // Every verse at the same spacing: the paragraphs are the person's own (comments on a run of verses), so the
       // translation's paragraph marks add no room of their own (the owner, 01.11: «вроде не должно»).
-      className={`mb-2.5 md:mb-0 md:flex md:flex-wrap md:gap-x-3 ${ARRIVAL_CLASSES} ${detached ? '' : `${CHOSEN_CLASSES} ${FOUND_CLASSES}`} [&:has(>[data-verse-menu]:focus-visible)]:pr-9`}
+      className={`mb-2.5 md:mb-0 md:flex md:flex-wrap md:gap-x-3 ${ARRIVAL_CLASSES} ${detached ? '' : `${CHOSEN_CLASSES} ${FOUND_ROW_CLASS}`} [&:has(>[data-verse-menu]:focus-visible)]:pr-9`}
     >
       {/* Painted first, so a mark's sign stands over it. */}
       {analysed ? <AnalysedBar at={analysed} chapter={chapter} verse={verse} /> : null}
@@ -305,10 +322,10 @@ function VerseRow({ chapter, verse, raw, lang, crossRefs, signs, mine, detached 
           aria-label={crossRefs.verseLabel(verse)}
           className={`${VERSE_NUMBER_CLASSES} self-start hover:text-indigo-600 dark:hover:text-indigo-300`}
         >
-          {verse}
+          <span className={FOUND_NUMBER_CLASSES}>{verse}</span>
         </button>
       ) : (
-        <span className={VERSE_NUMBER_CLASSES}>{verse}</span>
+        <span className={VERSE_NUMBER_CLASSES}><span className={FOUND_NUMBER_CLASSES}>{verse}</span></span>
       )}
       <p style={VERSE_TEXT_STYLE} className="inline min-w-0 font-serif md:block md:flex-1 leading-[1.65] text-gray-800 dark:text-gray-100">
         {/* The verse's own words, apart from the chip: marks count and paint them (`marks/verseWordDom.ts`).
