@@ -5053,7 +5053,19 @@
       "preview_one": "To be added: a chain · {{count}} place",
       "preview_other": "To be added: a chain · {{count}} places",
       "previewOne": "To be added: one place",
-      "unread": "«{{part}}» — no such place"
+      "unread": "«{{part}}» — no such place",
+      "edit": "Edit {{place}}",
+      "drag": "Drag {{place}}",
+      "removeStep": "Remove {{place}} from the chain",
+      "addStep": "Add a place to the chain",
+      "oneLeft": "Only {{place}} left — it becomes a plain place",
+      "duplicate": "This place is already in the chain.",
+      "saveFailed": "Couldn't save the chain. Try again.",
+      "start": "Start your own chain with {{place}}",
+      "keptApart": "This place was changed on another device meanwhile — your version was added as a place of its own.",
+      "goneWhileEditing": "This place was removed on another device. «Done» keeps your version as a new place.",
+      "finishField": "Finish the place in the field or clear it.",
+      "emptyUseBin": "An empty chain isn't kept. To remove the place, use its bin."
     },
     "own": {
       "title": "Your places",
@@ -5070,7 +5082,10 @@
       "removeDescription": "The place leaves your places in this topic. The Gideons' places stay.",
       "removeConfirm": "Remove",
       "loading": "Loading your places…",
-      "removeFailed": "Could not remove {{place}}. Try again."
+      "removeFailed": "Could not remove {{place}}. Try again.",
+      "fromBible": "Choose in the Bible",
+      "searchWords": "Search the Bible for «{{words}}»",
+      "pickPlace": "Add"
     },
     "topics": {
       "abortion": "Abortion",

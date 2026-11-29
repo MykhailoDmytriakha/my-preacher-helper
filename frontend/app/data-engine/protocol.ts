@@ -79,8 +79,10 @@ const fields: Record<string, readonly string[]> = {
   // Marks in the Bible text: one document per person, Bible and book (`utils/bibleMarks.ts`).
   bibleMarks: ['bible', 'book', 'verses'],
   tags: ['name', 'color', 'required'],
-  // A place the pastor added to a topic of the word for the occasion (`/care/word`): one document per place, made and removed, never edited.
-  // A chain of passages read in order is one place: `refs` holds them all, `ref` the first (`hooks/useOccasionPlaces.ts`).
+  // A place the pastor added to a topic of the word for the occasion (`/care/word`): one document per place, made, removed, and changed only
+  // as a whole by his hand — its passages replaced in one write (`replace`, the chain editor).
+  // A chain of passages read in order is one place: `refs` holds them all and `ref` is absent — an older app reads `ref` alone
+  // (`hooks/useOccasionPlaces.ts`).
   occasionPlaces: ['occasionId', 'ref', 'refs'],
   // What the pastor's search learned (`hooks/useOccasionWords.ts`), as facts only ever added, never edited: an AI answer to a
   // line, his choice of a topic for words, his "not this one". What holds is decided when read — the latest answer to a line,
@@ -670,8 +672,14 @@ function mergedOrder(base: Map<string, Json>, mine: Map<string, Json>, theirs: M
 
 // A reference's Bible, location and quote describe one authored meaning.
 // Separate reference IDs still merge; two edits of one must not invent a third.
-const isAtomicScriptureReference = (path: readonly string[]): boolean => path.length === 2
-  && path[0] === 'scriptureRefs' && path[1].startsWith('id:');
+/**
+ * A scripture reference is one value: its book, chapter and verses never merge piece by piece. Two devices that each made
+ * one place of the word for the occasion out of its chain — one kept John 3–4, the other John 3:16 — would otherwise
+ * merge into a place with both a chapter run and a verse that neither wrote (`occasionPlaces.ref`; Codex review,
+ * 2026-11-29). Only that collection keeps a top-level `ref`.
+ */
+const isAtomicScriptureReference = (path: readonly string[]): boolean => (path.length === 2
+  && path[0] === 'scriptureRefs' && path[1].startsWith('id:')) || (path.length === 1 && path[0] === 'ref');
 
 /** Shared three-way merge: an untouched sibling always belongs to the remote copy. */
 export function mergeFields(base: FieldValue, mine: FieldValue, theirs: FieldValue, path: string[] = []): {

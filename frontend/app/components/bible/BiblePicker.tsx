@@ -595,6 +595,8 @@ export type NavigatorProps = {
   selectionPending?: boolean;
   /** In the middle of the screen on a computer (`PickerWindowProps.centered`). */
   centered?: boolean;
+  /** Opens with these words already searched — a field that read them as no place hands them on (`AddPlaceForm`). */
+  startSearch?: { line: string; asWords: boolean } | null;
 };
 
 /**
@@ -602,7 +604,7 @@ export type NavigatorProps = {
  * chapters of a book chosen there and the verses of a chapter (`PlaceSteps`). A book held opens at its
  * start. Mounted only while open, so each opening starts where its button says.
  */
-export function BookNavigator({ start, bookId, bible, currentChapter, currentVerse, text, locale, wide, anchorRef, onClose, onOpen, choosing, layerClassName, label: booksLabel, actionLabel, autoFocusSearch = wide, selectionPending, centered }: NavigatorProps) {
+export function BookNavigator({ start, bookId, bible, currentChapter, currentVerse, text, locale, wide, anchorRef, onClose, onOpen, choosing, layerClassName, label: booksLabel, actionLabel, autoFocusSearch = wide, selectionPending, centered, startSearch = null }: NavigatorProps) {
   const { t } = useTranslation();
   const firstChapter = (book: string) => (chapterCount(bible, book) === 1 ? 1 : null);
   const [step, setStep] = useState<{ bookId: string; chapter: number | null } | null>(
@@ -630,6 +632,7 @@ export function BookNavigator({ start, bookId, bible, currentChapter, currentVer
         hereBook={bookId}
         autoFocus={autoFocusSearch}
         actionLabel={actionLabel}
+        startSearch={startSearch}
         onOpen={({ bookId: chosen, chapter, verse, toVerse }, fromSearch) => onOpen(chosen, { chapter, verse, toVerse }, fromSearch)}
       >
         <div className="mt-4">
