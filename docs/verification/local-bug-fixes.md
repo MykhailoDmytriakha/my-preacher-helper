@@ -11547,3 +11547,11 @@ Heart matters → Conducting services → open service → Edit → Add a step. 
 Each run sent three unique operations and got three acknowledgements for creation, the exact title, and the action. After reload the new step had its exact words, correct flag or position, and the same identity. The earlier steps kept their words and the first Scripture reference. I inspected the two delayed scenarios after reload. The suspected loss did not reproduce on these four local scenarios. F-10 and F-11 remain in the tracker.
 
 Local case evidence: artifacts/service-step-quick-action-20261127/README.md.
+
+### BUG-20261124-gemini-p7-hypotheses F-10 · Recheck unsubmitted outline titles after closing
+
+Sermons → open a sermon → Structure editor. The engine's durable draft change in 19d4a4de7 is in 19581ea47. Its title record is scoped to the owner, sermon, and editor opening. The draft stays visible for copying without Enter after reopening the editor.
+
+Headless Chrome used local Auth and Firestore. At 1024 px, closing the structure dialog and fully restarting Chrome both recovered the exact existing point title. The restart used a refusal for that title's localStorage reserve and recovered the IndexedDB copy. At 390 px, a new point's unconfirmed title also returned after restart. Each test found one copy, zero commands, and the same complete outline at revision 1. All seven temporary ports were released. Three related Jest suites passed 26 tests.
+
+Local case evidence: artifacts/plan-outline-recheck-f10-20261128/README.md.
