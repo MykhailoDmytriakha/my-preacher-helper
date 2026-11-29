@@ -8,10 +8,10 @@ import { useOccasionTopics } from '@/hooks/useOccasionTopics';
 import { useOccasionWords } from '@/hooks/useOccasionWords';
 import { isUsageCapReachedError } from '@/services/usageLimits';
 import { findByMeaning } from '@/services/wordForOccasionMeaning.service';
-import { lineKey, normalizeWord, wordsOfText } from '@/utils/bibleSearch/words';
+import { lineKey } from '@/utils/bibleSearch/words';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { OCCASIONS, occasionById, occasionNameKey, type OccasionKind } from '@/utils/wordForOccasion';
-import { SEED_REFERENCES, formsOf, keptWords, knownWords, learnableWords, lineIdentity, namedWords, searchOccasions, wordsEchoing, type OccasionHit } from '@/utils/wordForOccasionSearch';
+import { SEED_REFERENCES, knownWords, learnableWords, lineIdentity, searchOccasions, type OccasionHit } from '@/utils/wordForOccasionSearch';
 import { useTranslation } from '@locales/useTranslation';
 
 export type TopicKind = OccasionKind | 'own';
@@ -22,7 +22,7 @@ export type OccasionTopic = { id: string; kind: TopicKind; name: string; count: 
 /** What "find by meaning" answered for one typed line; another line starts afresh. */
 export type MeaningState =
   | { line: string; status: 'asking' }
-  | { line: string; status: 'answered'; askedAt: string; topics: string[]; reference: string | null; kept: boolean }
+  | { line: string; status: 'answered'; askedAt: string; topics: string[]; reference: string | null; kept: boolean; seenNots: string[] }
   | { line: string; status: 'failed' };
 
 /**
@@ -32,9 +32,9 @@ export type MeaningState =
  *
  * - every topic he has — the Gideons' with their names in his language and his own — with its place count;
  * - the topics for a typed line, best first, by names and by references (the common base and his learned ones);
- * - "find by meaning" for the line: asks the AI once, keeps the answer as his reference (the answer's words and
- *   the line's own words it echoed), and shows the answer at once, before the reference reaches the list;
- *   asked again, his earlier AI references that answered the line give way;
+ * - "find by meaning" for the line: asks the AI once, keeps the answer as his reference for this line (its
+ *   searching words, no name — it helps no other line), and shows the answer at once, before the reference
+ *   reaches the list; asked again, his earlier AI references that answered the line give way;
  * - "not this one": a topic taken out of the references that brought it;
  * - a topic of his own, offered only once the AI has answered or failed for the line.
  */
@@ -73,9 +73,21 @@ export function useOccasionSearch(typed: string) {
     () => searchOccasions(typed, topics, [...learned.references, ...SEED_REFERENCES]),
     [typed, topics, learned.references],
   );
-  const asked = meaning && meaning.line === identity ? meaning : null;
-  // The answer's topics as they hold now: less what was taken out of this line after it was asked.
-  const answerTopics = asked?.status === 'answered' ? asked.topics.filter((id) => !learned.outSince(identity, asked.askedAt).has(id)) : [];
+  // This visit's answer is a bridge until its fact is in the list; then the line's answer decides — one asked again on
+  // another device replaces it here too (Codex acceptance, 2026-11-28).
+  const visit = meaning && meaning.line === identity ? meaning : null;
+  const replacedElsewhere = visit?.status === 'answered' && visit.reference !== null
+    && learned.holds(visit.reference) && learned.answerOf(identity) !== visit.reference;
+  const asked = replacedElsewhere ? null : visit;
+  // The answer's topics as they hold now: once its fact is in the list, as that fact holds; until then by the same rule —
+  // less the line's «not this one» in force, those he saw at the press given way.
+  // An answer the server turned down is no kept answer: it clears nothing and is not said to be remembered.
+  const refusedVisit = asked?.status === 'answered' && asked.reference !== null && learned.refused(asked.reference);
+  const savedTopics = asked?.status === 'answered' && asked.reference !== null && learned.holds(asked.reference)
+    ? learned.references.find((reference) => reference.id === asked.reference)?.topics ?? [] : null;
+  const answerTopics = asked?.status !== 'answered' ? []
+    // An answer not kept clears nothing: the «not» he saw stay in force for it as for every screen.
+    : savedTopics ?? asked.topics.filter((id) => !learned.outOf(identity, new Set(asked.reference && !refusedVisit ? asked.seenNots : [])).has(id));
   // The answer to the line on the screen stands with its topics for as long as the line does — what the search finds
   // by words may not show them (its words need not match the line); the topics taken out since are left out.
   const hits = useMemo<OccasionHit[]>(() => {
@@ -85,42 +97,37 @@ export function useOccasionSearch(typed: string) {
       .map((id) => ({ id, words: [], via: 'meaning' as const, references: asked.reference ? [asked.reference] : [], fixed: false }));
     return [...found.hits, ...fresh];
   }, [found.hits, asked, answerTopics, byId]);
+  // An answer this very line holds from before — any visit, any device — with its topics on the screen or none left.
+  const answerId = typed.trim() ? learned.answerOf(identity) : null;
+  const rememberedAnswer: 'topics' | 'none' | null = answerId === null ? null
+    : hits.some((hit) => hit.references.includes(answerId)) ? 'topics' : 'none';
   // What the status line counts: the answer's topics still on the screen.
-  const shownAnswer = asked?.status === 'answered' ? { ...asked, topics: answerTopics.filter((id) => hits.some((hit) => hit.id === id)) } : asked;
+  const shownAnswer = asked?.status === 'answered'
+    ? { ...asked, topics: answerTopics.filter((id) => hits.some((hit) => hit.id === id)), kept: asked.kept && !refusedVisit } : asked;
 
   const ask = async () => {
     const request = ++latest.current;
     const asking = identity;
     const asked = identity;
     const askedAt = new Date().toISOString();
+    // The line's answers he can see as he presses — this visit's, kept a moment ago, included — asking again replaces
+    // them all, whatever another device's clock says; and the «not this one» in force he sees: asking again brings
+    // those topics back, what is taken out meanwhile stays out.
+    const heads = learned.answerHeads(asked);
+    if (meaning?.line === asked && meaning.status === 'answered' && meaning.reference) heads.add(meaning.reference);
+    const seenNots = learned.notsSeen(asked);
     setMeaning({ line: asking, status: 'asking' });
     try {
       const answer = await findByMeaning(typed.trim(), topics.map((topic) => ({ id: topic.id, name: topic.name })));
       // A later press owns the screen and the memory: an answer arriving late changes neither.
       if (request !== latest.current) return;
-      // A topic he took out of this line while the answer was on its way stays out — on any screen or device.
-      const out = learned.outSince(asked, askedAt);
-      const answered = answer.topics.filter((id) => !out.has(id));
-      // No name of the line is kept: not one the model repeated, not one of the line's own words.
-      const names = namedWords(typed, known);
-      const keepable = new Set(learnableWords(typed, known));
-      // A model word is dropped when it, or any part of it («avery-example»), is a name of the line in any of its forms
-      // («Ивану» → «иван», «Avery» → «averys»).
-      const nameForms = [...names].map((name) => formsOf(name));
-      const named = (word: string) => [normalizeWord(word), ...wordsOfText(word)].some((part) => nameForms.some((meets) => meets(part)));
-      let words = [...answer.words.filter((word) => !named(word)), ...wordsEchoing(typed, answer.words).filter((word) => keepable.has(word))];
-      // "Remembered" must hold: the words as they will be kept must bring the same line back to every topic;
-      // if they would not, the line's own keepable words join them.
-      // Only what the kept fact itself brings back counts: topics are searched without their names here.
-      const nameless = topics.map((topic) => ({ id: topic.id, name: '' }));
-      // The line as finished: a word still being typed meets more than it will once he stops («pal» → «palliative»).
-      const findsAll = (candidate: readonly string[]) => {
-        const found = new Set(searchOccasions(`${typed} `, nameless, [{ id: null, words: keptWords(candidate), topics: answered, source: 'meaning' }]).hits.map((hit) => hit.id));
-        return answered.every((id) => found.has(id));
-      };
-      // A word that finds its own topic by a name or the base («faith») is no key to other topics: it is not added.
-      if (!findsAll(words)) words = [...words, ...[...keepable].filter((word) => !known(word))];
-      const kept = learned.remember(asked, askedAt, words, answered);
+      // The answer is kept whole, as the model gave it; the line's «not this one» in force are left out where it is shown
+      // (`referencesOf`, `answerTopics`) — one rule before and after it is kept, whatever order the facts arrive in, and a
+      // topic a later question brings back is still there (Codex acceptance, 2026-11-28).
+      const answered = answer.topics;
+      // The answer helps this line and no other (`searchOccasions`): kept by the line's identity, no word of it — the
+      // model's words led other lines («ребёнок»), and the line's words lose the «не» that turns its meaning.
+      const kept = learned.remember(asked, askedAt, answered, [...heads], [...seenNots]);
       let reference: string | null = null;
       if (kept) {
         try {
@@ -133,9 +140,8 @@ export function useOccasionSearch(typed: string) {
       if (request !== latest.current) return;
       // An answer with no topic that could not be kept left the earlier answer standing: that is a failure, said so.
       if (!answered.length && reference === null) { setMeaning({ line: asking, status: 'failed' }); return; }
-      // "Remembered" only when a fact was kept with words of its own that bring the line back to every topic.
-      const remembered = reference !== null && (!answered.length || (keptWords(words).length > 0 && findsAll(words)));
-      setMeaning({ line: asking, status: 'answered', askedAt, topics: answered, reference, kept: remembered });
+      // "Remembered" when the fact was kept: the line, typed again on any device, finds it by its identity.
+      setMeaning({ line: asking, status: 'answered', askedAt, topics: answered, reference, kept: reference !== null, seenNots: [...seenNots] });
     } catch (error) {
       if (request !== latest.current) return;
       setMeaning({ line: asking, status: 'failed' });
@@ -144,12 +150,11 @@ export function useOccasionSearch(typed: string) {
     }
   };
 
-  /** "Not this one for these words" — also out of this line's answers, one still on its way included. Rejects when it could not be kept. */
+  /** "Not this one for these words" — for the line, whatever brought it. Rejects when it could not be kept. */
   const remove = (hit: OccasionHit): Promise<void> =>
-    // Whatever brought the topic (an answer, his choice), it is also taken out of this line's answers: an answer to it
-    // still on its way must not bring it back. Harmless where the line has none. The screen keeps no copy of its own:
-    // the topic leaves when the fact is kept, and stays when it is refused.
-    learned.removeTopic(hit.references, hit.id, identity);
+    // Everything the line learned leaves it out, an answer still on its way included, until he asks the line again having
+    // seen it. The screen keeps no copy of its own: the topic leaves when the fact is kept, and stays when it is refused.
+    learned.removeTopic(identity, hit.id);
 
   return {
     topics,
@@ -158,13 +163,19 @@ export function useOccasionSearch(typed: string) {
     found,
     hits,
     asked: shownAnswer,
+    /**
+     * The AI has answered this very line before (any visit, any device): «find by meaning» asks again and replaces it.
+     * 'topics' — its topics are among the found; 'none' — it named none, or he took each out.
+     */
+    remembered: rememberedAnswer,
     ask,
     remove,
     /** A topic of his own for this line: only after the AI answered or failed, so his does not grow beside theirs. */
-    offerOwn: Boolean(line) && own.canCreate && (asked?.status === 'answered' || asked?.status === 'failed'),
+    // A kept answer for this line, from any visit or device, counts as asked (Codex acceptance, 2026-11-28).
+    offerOwn: Boolean(line) && own.canCreate && (asked?.status === 'answered' || asked?.status === 'failed' || rememberedAnswer !== null),
     createOwn: () => own.create(typed),
-    /** Words of a typed line and the topic he chose for them from the index: only the words that are no name. */
-    learnChoice: (typedLine: string, topicId: string) => learned.learn(learnableWords(typedLine, known), [topicId]),
+    /** A typed line and the topic he chose for it from the index — by the line's identity; a line of names only keeps nothing. */
+    learnChoice: (typedLine: string, topicId: string) => (learnableWords(typedLine, known).length ? learned.learn(lineIdentity(typedLine), [topicId]) : null),
     /** His places whose topic is gone — shown, so nothing he added is lost. */
     orphans,
     places,

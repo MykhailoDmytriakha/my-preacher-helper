@@ -136,8 +136,10 @@ const shapes: Record<string, z.ZodRawShape> = {
   // A run is one string "first-last-colour": Firestore keeps no array inside an array (`encodeBookMarks`).
   bibleMarks: { ...owner, ...timestamps, bible: id, book: id, verses: z.record(text, object({ m: markRuns.optional(), p: markRuns.optional() })) },
   tags: { ...owner, name: id, color: text, required: boolean, createdAt: text.optional(), updatedAt: text.optional() },
-  occasionPlaces: { ...owner, ...timestamps, occasionId: id, ref: placeRef },
-  occasionWords: { ...owner, ...timestamps, words: z.array(id).max(24), topics: z.array(id).max(24), source: z.enum(['meaning', 'choice', 'not']), asked: id.max(40).optional(), askedAt: text.optional(), target: id.max(200).optional() },
+  // A place is one passage (`ref`) or a chain of them in their order (`refs`, without `ref`: the app deployed before
+  // chains reads `ref` alone, so it does not see a chain and cannot remove it with a passage it shows).
+  occasionPlaces: { ...owner, ...timestamps, occasionId: id, ref: placeRef.optional(), refs: z.array(placeRef).min(2).max(50).optional() },
+  occasionWords: { ...owner, ...timestamps, words: z.array(id).max(24), topics: z.array(id).max(24), source: z.enum(['meaning', 'choice', 'not']), asked: id.max(40).optional(), askedAt: text.optional(), target: id.max(200).optional(), replaces: z.array(id.max(200)).max(500).optional(), clears: z.array(id.max(200)).max(500).optional() },
   occasionTopics: { ...owner, ...timestamps, name: id.max(120) },
   hardQuestionThemes: { ...owner, ...timestamps, title: id, intro: text.optional(), rank: number, groups: children(hardQuestionGroup).optional(), bases: children(hardQuestionBasis).optional() },
   hardQuestions: { ...owner, ...timestamps, title: id, themeId: text.optional(), groupId: text.optional(), rank: number, alternates: strings.optional(), short: text.optional(), detail: text.optional(), differ: text.optional(), scriptureRefs: strings.optional(), basisIds: strings.optional() },
@@ -201,9 +203,17 @@ export function validateResourceDocument(collection: string, value: DocumentData
   if (collection === 'hardQuestionThemes' && fields.includes('bases') && !keepsBasisScripture(options.previous?.bases, value.bases)) {
     invalid('A changed basis needs at least one readable place of Scripture');
   }
+  validateOccasionPlace(collection, value, options);
   if (options.kind === 'create' && collection === 'sermons') {
     if (Array.isArray(value.sourceNoteIds) && value.sourceNoteIds.length > 20) invalid('Too many source notes at birth');
     if (Array.isArray(value.scratch) && value.scratch.length > 300) invalid('Too many scratch notes at birth');
+  }
+}
+
+/** A place of the word for the occasion is a passage (`ref`) or a chain (`refs`): one of the two, never both or neither. */
+function validateOccasionPlace(collection: string, value: DocumentData, options: ResourceValidationOptions): void {
+  if (options.kind === 'create' && collection === 'occasionPlaces' && (value.ref === undefined) === (value.refs === undefined)) {
+    invalid('A place is one passage (ref) or a chain (refs)');
   }
 }
 

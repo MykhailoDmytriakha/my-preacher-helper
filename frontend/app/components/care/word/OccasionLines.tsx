@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
@@ -9,12 +9,16 @@ import { openedPlaceWords } from '@/components/bible/PlaceCard';
 import { readTranslation } from '@/components/bible/translation';
 import { useBookTextsState } from '@/components/bible/useBookTexts';
 import { useVerseWindow } from '@/components/bible/VerseWindow';
+import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
 import { OccasionTopicLabel } from '@/components/care/word/OccasionSearchParts';
+import { PlaceChainCopy, PlaceChainLabel, PlaceChainSteps } from '@/components/care/word/PlaceChain';
 import { CountChip } from '@/components/ui/CountChip';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useAppLocale } from '@/hooks/useAppLocale';
-import { ownPlaceKey, type OwnPlace } from '@/hooks/useOccasionPlaces';
+import { chainKey, ownPlaceKey, type OwnPlace, type OwnPlaceRef } from '@/hooks/useOccasionPlaces';
 import { BIBLES, type BibleId } from '@/utils/bibles';
 import { placeShown } from '@/utils/placeText';
+import { referenceBibleFor } from '@/utils/scriptureReferenceNumbering';
 import { occasionById } from '@/utils/wordForOccasion';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -22,7 +26,8 @@ import type { OccasionTopic } from '@/hooks/useOccasionSearch';
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
 type Place = ScriptureRefShape & { bible: BibleId; chapter: number; sources?: number };
-type Line = { topic: OccasionTopic; places: { key: string; place: Place }[] };
+/** A place on a line: `place` its first passage, `chain` all of them in order (one for a plain place). */
+type Line = { topic: OccasionTopic; places: { key: string; place: Place; chain: Place[] }[] };
 
 const PLACE_BUTTON = 'inline-flex min-h-11 items-center rounded-xl border px-3 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40';
 const PLACE_CLOSED = 'border-gray-200 bg-white text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50 dark:border-gray-700 dark:bg-gray-900 dark:text-emerald-300 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/30';
@@ -51,7 +56,7 @@ const LEAVE_WAIT_MS = 2000;
  * A place is opened by its own key: the Gideons' by its verses, his by its document — a place of his that
  * repeats one of theirs is a label of its own, and a place removed and added again opens closed.
  */
-export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onShowAll, beforeLeave }: {
+export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onShowAll, beforeLeave, onAddPlaces }: {
   topics: readonly OccasionTopic[];
   ownByTopic: ReadonlyMap<string, readonly OwnPlace[]>;
   /** His places are known whole: until then a topic with none of them is «loading», not «no places». */
@@ -61,11 +66,23 @@ export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onSho
   onShowAll: () => void;
   /** Resolves when what the page last wrote to the address has landed — waited for before leaving. */
   beforeLeave?: () => Promise<unknown>;
+  /** Puts a place or chain he typed under a line into its topic; none — no «+» on the lines. */
+  onAddPlaces?: (topicId: string, places: readonly OwnPlaceRef[]) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const { locale } = useAppLocale();
   const router = useRouter();
   const bible = useMemo(() => readTranslation(locale), [locale]);
+  // A typed place is read in the Bible he writes in — the interface's (`referenceBibleFor`).
+  const writingBible = referenceBibleFor(locale);
+  const [adding, setAdding] = useState<string | null>(null);
+  // What is typed into a line's field, by topic, until it is kept or closed: a new search or an answer arriving may hide
+  // the line for a moment, and the field comes back with it as it was (Codex acceptance, 2026-11-28).
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const closeAdding = (topicId: string) => {
+    setAdding((now) => (now === topicId ? null : now));
+    setDrafts(({ [topicId]: _closed, ...rest }) => rest);
+  };
   const verseWindow = useVerseWindow();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const openAllRef = useRef<HTMLButtonElement>(null);
@@ -82,19 +99,20 @@ export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onSho
     };
   }, []);
 
-  // A topic's places as its page lists them: the Gideons' first, then his own.
+  // A topic's places as its page lists them: his own first, then the Gideons' (the owner, 2026-11-28: «как внутри темы»).
   const lines = useMemo<Line[]>(() => topics.map((topic) => ({
     topic,
     places: [
-      ...(occasionById(topic.id)?.places ?? []).map((place) => ({ key: `${topic.id}|gideons|${ownPlaceKey(place)}`, place: place as Place })),
-      ...(ownByTopic.get(topic.id) ?? []).map((own) => ({ key: `${topic.id}|own|${own.ids[0]}`, place: own.ref as Place })),
+      ...(ownByTopic.get(topic.id) ?? []).map((own) => ({ key: `${topic.id}|own|${own.ids[0]}`, place: own.ref as Place, chain: own.refs as Place[] })),
+      ...(occasionById(topic.id)?.places ?? []).map((place) => ({ key: `${topic.id}|gideons|${ownPlaceKey(place)}`, place: place as Place, chain: [place as Place] })),
     ],
   })), [topics, ownByTopic]);
 
   const keys = lines.flatMap((line) => line.places.map((entry) => entry.key));
   const allOpen = keys.length > 0 && keys.every((key) => open.has(key));
-  const opened = lines.flatMap((line) => line.places.filter((entry) => open.has(entry.key)).map((entry) => entry.place));
+  const opened = lines.flatMap((line) => line.places.filter((entry) => open.has(entry.key)).flatMap((entry) => entry.chain));
   const { texts, refused } = useBookTextsState(opened.map((place) => place.book), bible);
+  const reading = { bible, locale, texts, refused };
   const shownOf = (place: Place) => placeShown(place, bible, { text: texts.get(place.book), locale });
 
   const flip = (key: string) => setOpen((now) => {
@@ -165,7 +183,7 @@ export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onSho
           const shownPlaces = line.places.filter((entry) => open.has(entry.key));
           const href = `/care/word/${line.topic.id}`;
           return (
-            <div key={line.topic.id} className={`px-4 py-3.5 ${index ? 'border-t border-gray-200 dark:border-gray-800' : ''}`}>
+            <div key={line.topic.id} className={`${hoverActions.row} px-4 py-3.5 ${index ? 'border-t border-gray-200 dark:border-gray-800' : ''}`}>
               <div className="flex min-h-9 items-center justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-[15px] font-bold leading-snug text-gray-900 [overflow-wrap:anywhere] dark:text-gray-50">
@@ -184,9 +202,13 @@ export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onSho
                 </Link>
               </div>
 
-              {line.places.length > 0 ? (
+              {line.places.length === 0 && (
+                // A Gideons' topic always has places; one of his may have none yet — said only when his list is whole.
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t(ownComplete ? 'careWord.lines.empty' : 'careWord.own.loading')}</p>
+              )}
+              {(line.places.length > 0 || onAddPlaces) && (
                 <div className="mt-1 flex flex-wrap gap-1.5">
-                  {line.places.map(({ key, place }) => {
+                  {line.places.map(({ key, place, chain }) => {
                     const isOpen = open.has(key);
                     return (
                       <button
@@ -194,21 +216,60 @@ export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onSho
                         type="button"
                         aria-expanded={isOpen}
                         onClick={() => flip(key)}
-                        className={`${PLACE_BUTTON} ${isOpen ? PLACE_OPEN : PLACE_CLOSED}`}
+                        className={`${PLACE_BUTTON} ${chain.length > 1 ? 'max-w-full py-2 text-left' : ''} ${isOpen ? PLACE_OPEN : PLACE_CLOSED}`}
                       >
-                        {shownOf(place).name}
+                        {chain.length > 1 ? <PlaceChainLabel names={chain.map((link) => shownOf(link).name)} /> : shownOf(place).name}
                       </button>
                     );
                   })}
+                  {onAddPlaces && (
+                    // «+» after the places (the owner, 2026-11-28): a place goes into this topic from the line he looks at.
+                    // An item's action — with a pointer it waits for the line to be pointed at (`HoverActions.module.css`).
+                    <span className={adding === line.topic.id ? undefined : hoverActions.actions}>
+                      <button
+                        type="button"
+                        onClick={() => (adding === line.topic.id ? closeAdding(line.topic.id) : setAdding(line.topic.id))}
+                        aria-label={t('careWord.lines.addTo', { topic: line.topic.name })}
+                        title={t('careWord.lines.addTo', { topic: line.topic.name })}
+                        className={`${PLACE_BUTTON} w-11 justify-center px-0 ${adding === line.topic.id ? PLACE_OPEN : `border-dashed ${PLACE_CLOSED}`}`}
+                      >
+                        <Plus className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    </span>
+                  )}
                 </div>
-              ) : (
-                // A Gideons' topic always has places; one of his may have none yet — said only when his list is whole.
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t(ownComplete ? 'careWord.lines.empty' : 'careWord.own.loading')}</p>
+              )}
+              {onAddPlaces && adding === line.topic.id && (
+                <AddPlaceForm
+                  bible={writingBible}
+                  readingBible={bible}
+                  locale={locale}
+                  isKnown={(places) => line.places.some((entry) => chainKey(entry.chain) === chainKey(places))}
+                  onAdd={(places) => onAddPlaces(line.topic.id, places)}
+                  onClose={() => closeAdding(line.topic.id)}
+                  draft={drafts[line.topic.id] ?? ''}
+                  onDraft={(typed) => setDrafts((now) => ({ ...now, [line.topic.id]: typed }))}
+                />
               )}
 
               {shownPlaces.length > 0 && (
                 <ul className="mt-3 flex flex-col gap-2">
-                  {shownPlaces.map(({ key, place }) => {
+                  {shownPlaces.map(({ key, place, chain }) => {
+                    if (chain.length > 1) {
+                      // A chain opens as a path: its places one under another, each with its words (`PlaceChain.tsx`).
+                      return (
+                        <li key={key} className="rounded-xl bg-gray-50 px-4 py-3 dark:bg-gray-800/60">
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <span className="min-w-0 text-sm font-bold text-emerald-700 [overflow-wrap:anywhere] dark:text-emerald-300">{chain.map((link) => shownOf(link).name).join('; ')}</span>
+                            <span className="flex items-center gap-3">
+                              <span className="text-xs text-gray-500 dark:text-gray-400">{t('careWord.chain.count', { count: chain.length })}</span>
+                              <PlaceChainCopy places={chain} reading={reading} />
+                            </span>
+                          </div>
+                          <PlaceChainSteps places={chain} reading={reading} onOpen={(link) => verseWindow.open(link)} />
+                        </li>
+                      );
+                    }
                     const shown = shownOf(place);
                     const words = openedPlaceWords(shown.verses);
                     return (

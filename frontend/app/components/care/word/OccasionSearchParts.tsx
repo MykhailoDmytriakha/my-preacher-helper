@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, Loader2, Sparkles } from 'lucide-react';
+import { Check, Loader2, Sparkles, X } from 'lucide-react';
 import Link from 'next/link';
 
 import { piecesOfText } from '@/utils/bibleSearch/words';
@@ -76,10 +76,39 @@ export function OccasionWordsLine({ typed, words, found }: { typed: string; word
   );
 }
 
-/** "Find by meaning": one quiet action under the results, and what it answered. */
-export function OccasionMeaningRow({ asked, onAsk }: { asked: MeaningState | null; onAsk: () => void }) {
+/**
+ * The search field's own «×» (the owner, 2026-11-28: «нету кнопки отмены для поиска»): shown while something is
+ * typed, it clears the line and leaves the caret in the field — the way the sermons' search clears.
+ */
+export function OccasionSearchClear({ shown, onClear }: { shown: boolean; onClear: () => void }) {
+  const { t } = useTranslation();
+  if (!shown) return null;
+  return (
+    <button
+      type="button"
+      onClick={onClear}
+      aria-label={t('careWord.clearSearch')}
+      title={t('careWord.clearSearch')}
+      className="absolute right-0.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+    >
+      <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+    </button>
+  );
+}
+
+/** What the status line says before a question: the plain hint, or that this line's answer is kept — with its topics or none. */
+const rememberedKey = (remembered: 'topics' | 'none' | null) =>
+  remembered === 'topics' ? 'careWord.meaning.remembered' : remembered === 'none' ? 'careWord.meaning.rememberedNone' : 'careWord.meaning.hint';
+
+/**
+ * "Find by meaning": one quiet action under the results, and what it answered. A line the AI has answered
+ * before — this visit or another, on any device (`remembered`) — is asked again, not asked: the answer kept
+ * for it is among the topics found, and asking replaces it (the owner, 2026-11-28).
+ */
+export function OccasionMeaningRow({ asked, remembered = null, onAsk }: { asked: MeaningState | null; remembered?: 'topics' | 'none' | null; onAsk: () => void }) {
   const { t } = useTranslation();
   const asking = asked?.status === 'asking';
+  const again = asked?.status === 'answered' || remembered !== null;
   return (
     <div className="mt-5 rounded-2xl border border-gray-200 px-4 py-3 dark:border-gray-800">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -92,14 +121,14 @@ export function OccasionMeaningRow({ asked, onAsk }: { asked: MeaningState | nul
           {asking
             ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} aria-hidden="true" />
             : <Sparkles className="h-4 w-4" strokeWidth={2} aria-hidden="true" />}
-          {t(asking ? 'careWord.meaning.asking' : asked?.status === 'answered' ? 'careWord.meaning.again' : 'careWord.meaning.button')}
+          {t(asking ? 'careWord.meaning.asking' : again ? 'careWord.meaning.again' : 'careWord.meaning.button')}
         </button>
         <p role="status" className="min-w-0 flex-[1_1_240px] text-sm leading-snug text-gray-600 dark:text-gray-300">
           {asked?.status === 'answered'
             ? (!asked.topics.length ? t('careWord.meaning.none')
               : asked.kept ? t('careWord.meaning.answered', { count: asked.topics.length }) : t('careWord.meaning.notKept', { count: asked.topics.length }))
             : asked?.status === 'failed' ? t('careWord.meaning.failed')
-              : asking ? null : t('careWord.meaning.hint')}
+              : asking ? null : t(rememberedKey(remembered))}
         </p>
       </div>
     </div>

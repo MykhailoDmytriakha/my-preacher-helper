@@ -5036,14 +5036,30 @@
       "wholeTopic": "Whole topic",
       "wholeTopicOf": "Whole topic «{{topic}}»",
       "open": "Open the place",
-      "empty": "No places yet."
+      "empty": "No places yet.",
+      "addTo": "Add a place to «{{topic}}»"
+    },
+    "chain": {
+      "tooLong": "A chain holds at most {{count}} places: take some out.",
+      "sign": "Chain",
+      "more": "{{shown}} … {{count}} more",
+      "count_one": "chain · {{count}} place",
+      "count_other": "chain · {{count}} places",
+      "copy": "Copy",
+      "copied": "Chain copied",
+      "copyFailed": "Could not copy",
+      "add_one": "Add chain · {{count}} place",
+      "add_other": "Add chain · {{count}} places",
+      "preview_one": "To be added: a chain · {{count}} place",
+      "preview_other": "To be added: a chain · {{count}} places",
+      "previewOne": "To be added: one place",
+      "unread": "«{{part}}» — no such place"
     },
     "own": {
       "title": "Your places",
-      "empty": "Add a place you read yourself on this topic. It will stand here, beside the Gideons' places.",
       "add": "Add a place",
       "fieldLabel": "Scripture place",
-      "placeholder": "For example, Ps 23:4",
+      "placeholder": "One place: Ps 23:4 · a chain — separated by semicolons: Heb 9:27; 1 Cor 15:53",
       "save": "Add",
       "cancel": "Cancel",
       "invalid": "Could not read that place. Write it like Ps 23:4 or Rom 8:38-39.",
@@ -5305,7 +5321,9 @@
       "remove": "Remove “{{topic}}” from this search",
       "removeFailed": "Could not remove “{{topic}}”. Try again.",
       "notKept_one": "By meaning — {{count}} topic, but the answer was not remembered. Press “Ask again”.",
-      "notKept_other": "By meaning — {{count}} topics, but the answer was not remembered. Press “Ask again”."
+      "notKept_other": "By meaning — {{count}} topics, but the answer was not remembered. Press “Ask again”.",
+      "remembered": "The AI's answer for these words is already kept — its topics are among those found. «Ask again» picks topics anew and replaces the earlier answer.",
+      "rememberedNone": "The AI's answer for these words is already kept, with no topic left in it. «Ask again» picks topics anew and replaces the earlier answer."
     },
     "create": {
       "button": "Create your own topic “{{name}}”",
@@ -5317,7 +5335,6 @@
       "summary_one": "Your topic · {{count}} place",
       "summary_other": "Your topic · {{count}} places",
       "placesTitle": "Places",
-      "empty": "Add the first place of this topic — for example, Heb 9:27.",
       "rename": "Rename",
       "remove": "Delete topic",
       "nameLabel": "Topic name",
@@ -5352,7 +5369,9 @@
       "title": "Topic not found",
       "note": "The topic itself is not on this device — deleted, or not here yet — but its places remain: {{count}}. They are here; nothing is lost.",
       "chip": "Topic not found · places: {{count}}"
-    }
+    },
+    "gideonsTitle": "From the Gideons' indexes",
+    "clearSearch": "Clear the search"
   },
   "serviceOrders": {
     "recoveryDrafts": "Service drafts",

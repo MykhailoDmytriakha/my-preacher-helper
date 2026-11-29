@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
 import WordForOccasionSituationPage from '@/(pages)/(private)/care/word/[id]/page';
 import WordForOccasionPage from '@/(pages)/(private)/care/word/page';
 import { occasionById } from '@/utils/wordForOccasion';
+import { lineIdentity } from '@/utils/wordForOccasionSearch';
 import '@testing-library/jest-dom';
 
 import type { BookText } from '@/utils/bibleText';
@@ -43,18 +44,21 @@ jest.mock('@/components/bible/useBookTexts', () => ({
 jest.mock('@/components/bible/VerseWindow', () => ({ useVerseWindow: () => ({ open: mockOpen, sheet: null }) }));
 // The pastor's own places: the hook is the seam (the engine has its own tests); what the page passes it is checked here.
 const mockAdd = jest.fn((_place?: unknown) => Promise.resolve());
+const mockAddTo = jest.fn((_topic?: string, _places?: unknown) => Promise.resolve());
 const mockRemove = jest.fn((_place?: unknown) => Promise.resolve());
-let mockOwn: { ids: string[]; ref: Record<string, unknown>; createdAt: string }[] = [];
-let mockByTopic = new Map<string, { ids: string[]; ref: Record<string, unknown>; createdAt: string }[]>();
+let mockOwn: { ids: string[]; ref: Record<string, unknown>; refs?: Record<string, unknown>[]; createdAt: string }[] = [];
+let mockByTopic = new Map<string, { ids: string[]; ref: Record<string, unknown>; refs?: Record<string, unknown>[]; createdAt: string }[]>();
 let mockComplete = true;
 const mockToastError = jest.fn();
 jest.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => mockToastError(...args), success: jest.fn() } }));
 jest.mock('@/data-engine/DataCollectionStatus', () => ({ DataCollectionStatus: () => null }));
+// A place of his is a chain of passages (`refs`); a fixture written with one `ref` is a chain of one.
+const mockWithRefs = <T extends { ref: Record<string, unknown>; refs?: Record<string, unknown>[] }>(places: T[]) => places.map((place) => ({ ...place, refs: place.refs ?? [place.ref] }));
 jest.mock('@/hooks/useOccasionPlaces', () => ({
   ...jest.requireActual('@/hooks/useOccasionPlaces'),
   useOccasionPlaces: (occasionId: string | null) => ({
-    places: occasionId ? mockOwn : [], byTopic: mockByTopic, state: null, complete: mockComplete, canAdd: Boolean(occasionId), loading: false,
-    add: mockAdd, addTo: jest.fn(), canAddAnywhere: true, remove: mockRemove,
+    places: occasionId ? mockWithRefs(mockOwn) : [], byTopic: new Map([...mockByTopic].map(([topic, held]) => [topic, mockWithRefs(held)])), state: null, complete: mockComplete, canAdd: Boolean(occasionId), loading: false,
+    add: mockAdd, addTo: mockAddTo, canAddAnywhere: true, remove: mockRemove,
   }),
 }));
 // His own topics and what his search learned: the hooks are the seam; the engine and the search module have their own tests.
@@ -71,12 +75,12 @@ jest.mock('@/hooks/useOccasionTopics', () => ({
   }),
 }));
 
-let mockReferences: { id: string; words: string[]; topics: string[]; source: 'meaning' | 'choice' }[] = [];
+let mockReferences: { id: string; words: string[]; topics: string[]; source: 'meaning' | 'choice'; asked?: string }[] = [];
 const mockLearn = jest.fn((_words: string[], _topics: string[]) => ({ id: 'learned-choice', write: Promise.resolve() }));
 const mockRemember = jest.fn((_asked: string, _askedAt: string, _words: string[], _topics: string[]) => ({ id: 'learned-new', write: Promise.resolve() }));
 const mockRemoveTopic = jest.fn(async (_ids: string[], _topic: string) => undefined);
 jest.mock('@/hooks/useOccasionWords', () => ({
-  useOccasionWords: () => ({ references: mockReferences, state: null, complete: true, canLearn: true, learn: mockLearn, remember: mockRemember, removeTopic: mockRemoveTopic, holds: () => false, outSince: () => new Set() }),
+  useOccasionWords: () => ({ references: mockReferences, answerOf: (asked: string) => mockReferences.find((reference: { asked?: string }) => reference.asked === asked)?.id ?? null, state: null, complete: true, canLearn: true, learn: mockLearn, remember: mockRemember, removeTopic: mockRemoveTopic, holds: () => false, notsSeen: () => new Set(), outOf: () => new Set(), answerHeads: () => new Set(), refused: () => false }),
 }));
 const mockFindByMeaning = jest.fn();
 jest.mock('@/services/wordForOccasionMeaning.service', () => ({ findByMeaning: (...args: unknown[]) => mockFindByMeaning(...args) }));
@@ -121,6 +125,17 @@ const chipOf = (id: string) => foundChips().find((chip) => chip.dataset.topicId 
 const linesRegion = () => screen.getByRole('region', { name: 'careWord.lines.label' });
 const lineHeadings = () => within(linesRegion()).getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
 
+const mockCopy = jest.fn((_text: string) => Promise.resolve());
+jest.mock('@/utils/clipboard', () => ({ ...jest.requireActual('@/utils/clipboard'), copyPlainText: (text: string) => mockCopy(text) }));
+
+/** A Synodal Hebrews whose every verse says where it stands. */
+const synodalHebrews = {
+  id: 'Hebrews',
+  chapters: Array.from({ length: 13 }, (_, c) => Array.from({ length: 40 }, (__, v) => `Евр ${c + 1}:${v + 1}`)),
+} as unknown as BookText;
+const heb927 = { bible: 'rst', book: 'Hebrews', chapter: 9, fromVerse: 27 };
+const ps224 = { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 };
+
 /** A Synodal Psalter whose every verse says where it stands. */
 const synodalPsalms = {
   id: 'Psalms',
@@ -145,6 +160,8 @@ describe('word for the occasion — the index', () => {
     mockByTopic = new Map();
     mockRefused = new Set();
     mockTextRequests.length = 0;
+    mockCopy.mockClear();
+    mockAddTo.mockClear();
     mockPickLanding = null;
     mockTypedLanding = null;
     mockComplete = true;
@@ -220,8 +237,8 @@ describe('word for the occasion — the index', () => {
     expect(screen.queryByRole('button', { name: /careWord\.create\.button/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'careWord.meaning.button' }));
-    // The answer's words and the line's own word the answer echoed: the same line finds it next time.
-    await waitFor(() => expect(mockRemember).toHaveBeenCalledWith(expect.any(String), expect.any(String), ['паллиатив', 'паллиативная'], ['facingDeath', 'bereaved']));
+    // By the line's identity, no word of it: the answer helps this line and no other; nothing was asked before.
+    await waitFor(() => expect(mockRemember).toHaveBeenCalledWith(lineIdentity('паллиативная помощь'), expect.any(String), ['facingDeath', 'bereaved'], [], []));
     const [line, topics] = mockFindByMeaning.mock.calls[0];
     expect(line).toBe('паллиативная помощь');
     expect(topics).toEqual(expect.arrayContaining([{ id: 'bereaved', name: 'careWord.topics.bereaved' }]));
@@ -236,13 +253,39 @@ describe('word for the occasion — the index', () => {
   });
 
   it('takes a topic out of what his search learned when he says "not this one"', async () => {
-    mockReferences = [{ id: 'r1', words: ['паллиатив'], topics: ['facingDeath', 'bereaved'], source: 'meaning' }];
+    mockReferences = [{ id: 'r1', words: ['паллиатив'], topics: ['facingDeath', 'bereaved'], source: 'meaning', asked: lineIdentity('паллиатив') }];
     render(<WordForOccasionPage />);
     fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'паллиатив' } });
     expect(foundIds()).toEqual(['facingDeath', 'bereaved']);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'careWord.meaning.remove' })[0]);
-    await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith(['r1'], 'facingDeath', expect.any(String)));
+    await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith(lineIdentity('паллиатив'), 'facingDeath'));
+  });
+
+  it('clears the search with its «×» — the line, the picks with it — and shows the whole index again', () => {
+    render(<WordForOccasionPage />);
+    expect(screen.queryByRole('button', { name: 'careWord.clearSearch' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'похороны' } });
+    fireEvent.click(chipOf('sorrowful'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.clearSearch' }));
+    expect(screen.getByLabelText('careWord.searchLabel')).toHaveValue('');
+    expect(mockPickedWrites[mockPickedWrites.length - 1]).toBeNull();
+    expect(screen.getByRole('region', { name: 'careWord.kinds.situation' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'careWord.clearSearch' })).toBeNull();
+  });
+
+  it('asks again, not asks, a line the AI answered before — any visit, any device — and says the answer is kept', () => {
+    mockReferences = [{ id: 'r1', words: ['паллиатив'], topics: ['facingDeath'], source: 'meaning', asked: lineIdentity('паллиатив') }];
+    render(<WordForOccasionPage />);
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'паллиатив' } });
+    expect(screen.getByRole('button', { name: 'careWord.meaning.again' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('careWord.meaning.remembered');
+
+    // Another line, never asked: «find by meaning», with the plain hint.
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'паллиатив дома' } });
+    expect(screen.getByRole('button', { name: 'careWord.meaning.button' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('careWord.meaning.hint');
   });
 
   it('says plainly when asking by meaning failed, and still lets him make his own topic', async () => {
@@ -333,7 +376,7 @@ describe('word for the occasion — the index', () => {
     expect(mockPickedWrites).toEqual([]);
   });
 
-  it('puts his own places of a found topic on its line, after the Gideons\'', () => {
+  it('puts his own places of a found topic first on its line, before the Gideons\' — as the topic\'s page does', () => {
     mockByTopic = new Map([['sorrowful', [{ ids: ['p1'], ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-28T00:00:00Z' }]]]);
     mockTyped = 'похороны';
     mockPickedParam = 'sorrowful';
@@ -341,7 +384,125 @@ describe('word for the occasion — the index', () => {
 
     const places = within(linesRegion()).getAllByRole('button', { expanded: false }).map((place) => place.textContent);
     expect(places).toHaveLength(occasionById('sorrowful')!.places.length + 1);
-    expect(places[places.length - 1]).toBe('Пс.22:4');
+    expect(places[0]).toBe('Пс.22:4');
+  });
+
+  it('puts a chain of his on its line as one label — the chain sign and its names, the first two and «more» when long — and opens it as a path', () => {
+    const cor = { bible: 'rst', book: '1 Corinthians', chapter: 15, fromVerse: 53 };
+    const rev = { bible: 'rst', book: 'Revelation', chapter: 21, fromVerse: 4 };
+    mockByTopic = new Map([['sorrowful', [
+      { ids: ['pair'], ref: heb927, refs: [heb927, cor], createdAt: '2026-11-28T00:00:00Z' },
+      { ids: ['long'], ref: heb927, refs: [heb927, cor, ps224, rev], createdAt: '2026-11-28T00:00:01Z' },
+    ]]]);
+    mockTexts = new Map([['Psalms', synodalPsalms], ['Hebrews', synodalHebrews]]);
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+
+    const labels = within(linesRegion()).getAllByRole('button', { expanded: false }).filter((button) => button.textContent?.includes('careWord.chain.sign'));
+    expect(labels).toHaveLength(2);
+    expect(labels[0]).toHaveTextContent('Евр.9:27; 1Кор.15:53');
+    expect(labels[1]).toHaveTextContent('careWord.chain.more');
+    expect(labels[1]).not.toHaveTextContent('Откр.21:4');
+
+    fireEvent.click(labels[1]);
+    // The opened block is the first item; its places are items of its own path.
+    const opened = within(linesRegion()).getAllByRole('listitem')[0];
+    expect(opened).toHaveTextContent('Евр.9:27; 1Кор.15:53; Пс.22:4; Откр.21:4');
+    expect(within(opened).getAllByRole('listitem')).toHaveLength(4);
+    fireEvent.click(within(opened).getByRole('button', { name: 'careWord.lines.open Откр.21:4' }));
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining(rev));
+    // The chain counts as one place of the topic, its line as one label.
+    expect(within(linesRegion()).getAllByRole('button', { expanded: false }).concat(within(linesRegion()).getAllByRole('button', { expanded: true })))
+      .toHaveLength(occasionById('sorrowful')!.places.length + 2);
+  });
+
+  it('adds a place into a topic from its line: «+» opens the field under the line, and a place the line holds is said, not kept twice', async () => {
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+    expect(screen.queryByLabelText('careWord.own.fieldLabel')).toBeNull();
+
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.lines.addTo' }));
+    const field = within(linesRegion()).getByLabelText('careWord.own.fieldLabel');
+    // The Gideons give Psalm 23 for sorrow: typed as the Synodal «Пс 22», it is the line's own place.
+    fireEvent.change(field, { target: { value: 'Пс 22' } });
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.own.save' }));
+    expect(within(linesRegion()).getByText('careWord.own.duplicate')).toBeInTheDocument();
+
+    fireEvent.change(field, { target: { value: 'Евр 9:27; Пс 22:4' } });
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.chain.add' }));
+    await waitFor(() => expect(mockAddTo).toHaveBeenCalledWith('sorrowful', [heb927, ps224]));
+    await waitFor(() => expect(within(linesRegion()).queryByLabelText('careWord.own.fieldLabel')).toBeNull());
+  });
+
+  it('holds the field while a place is being kept — an edit then cannot vanish with the form — and closes after, in development\'s double mount too', async () => {
+    let finish!: () => void;
+    mockAddTo.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<React.StrictMode><WordForOccasionPage /></React.StrictMode>);
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.lines.addTo' }));
+    const field = within(linesRegion()).getByLabelText('careWord.own.fieldLabel');
+    fireEvent.change(field, { target: { value: 'Евр 9:27' } });
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.own.save' }));
+    await waitFor(() => expect(mockAddTo).toHaveBeenCalledTimes(1));
+    expect(field).toHaveAttribute('readonly');
+    fireEvent.change(field, { target: { value: 'Ин 5:24' } });
+    expect(field).toHaveValue('Евр 9:27');
+    await act(async () => { finish(); });
+    await waitFor(() => expect(within(linesRegion()).queryByLabelText('careWord.own.fieldLabel')).toBeNull());
+  });
+
+  it('keeps what is typed in a line\'s field while the line is hidden for a moment, and drops it when the field is closed', () => {
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful,bereaved';
+    render(<WordForOccasionPage />);
+    // The field's preview is a list too: the chip is found by its topic, not inside «the» list.
+    const topicSwitch = (id: string) => screen.getAllByRole('button').find((button) => button.dataset.topicId === id && button.hasAttribute('aria-pressed'))!;
+    // A line is the block around its heading: the heading, its row, the line.
+    const sorrowLine = () => within(within(linesRegion()).getByRole('heading', { name: /careWord\.topics\.sorrowful/ }).parentElement!.parentElement!.parentElement!);
+    fireEvent.click(sorrowLine().getByRole('button', { name: 'careWord.lines.addTo' }));
+    fireEvent.change(within(linesRegion()).getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Евр 9:27; 1 Кор 15:53' } });
+    // The line leaves with its chip and comes back: the field comes back as it was.
+    fireEvent.click(topicSwitch('sorrowful'));
+    expect(within(linesRegion()).queryByLabelText('careWord.own.fieldLabel')).toBeNull();
+    fireEvent.click(topicSwitch('sorrowful'));
+    expect(within(linesRegion()).getByLabelText('careWord.own.fieldLabel')).toHaveValue('Евр 9:27; 1 Кор 15:53');
+    // Closed by its own «+», it forgets what was typed.
+    fireEvent.click(sorrowLine().getByRole('button', { name: 'careWord.lines.addTo' }));
+    fireEvent.click(sorrowLine().getByRole('button', { name: 'careWord.lines.addTo' }));
+    expect(within(linesRegion()).getByLabelText('careWord.own.fieldLabel')).toHaveValue('');
+  });
+
+  it('says a chain longer than the engine keeps before saving it — 51 places — and keeps nothing', () => {
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful';
+    render(<WordForOccasionPage />);
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.lines.addTo' }));
+    const typed = ['Пс 1', ...Array.from({ length: 50 }, (_, index) => String(index + 2))].join('; ');
+    fireEvent.change(within(linesRegion()).getByLabelText('careWord.own.fieldLabel'), { target: { value: typed } });
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.chain.add' }));
+    expect(within(linesRegion()).getByText('careWord.chain.tooLong')).toBeInTheDocument();
+    expect(mockAddTo).not.toHaveBeenCalled();
+  });
+
+  it('lets a save finishing late close only its own form — a field opened on another line keeps what is typed in it (Codex acceptance)', async () => {
+    let finish!: () => void;
+    mockAddTo.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    mockTyped = 'похороны';
+    mockPickedParam = 'sorrowful,bereaved';
+    render(<WordForOccasionPage />);
+    const [first, second] = within(linesRegion()).getAllByRole('button', { name: 'careWord.lines.addTo' });
+    fireEvent.click(first);
+    fireEvent.change(within(linesRegion()).getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Евр 9:27' } });
+    fireEvent.click(within(linesRegion()).getByRole('button', { name: 'careWord.own.save' }));
+    await waitFor(() => expect(mockAddTo).toHaveBeenCalledTimes(1));
+    // While that place is still on its way, the other line's field opens and he types into it.
+    fireEvent.click(second);
+    fireEvent.change(within(linesRegion()).getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Пс 22:4' } });
+    await act(async () => { finish(); });
+    expect(within(linesRegion()).getByLabelText('careWord.own.fieldLabel')).toHaveValue('Пс 22:4');
   });
 
   it('names and reads the places in the Bible this device reads — the verse window\'s — not the interface\'s', () => {
@@ -385,7 +546,7 @@ describe('word for the occasion — the index', () => {
     expect(mockPickedWrites).toEqual(['own-late']);
     unmount();
 
-    mockReferences = [{ id: 'r1', words: ['паллиатив'], topics: ['facingDeath', 'bereaved'], source: 'meaning' }];
+    mockReferences = [{ id: 'r1', words: ['паллиатив'], topics: ['facingDeath', 'bereaved'], source: 'meaning', asked: lineIdentity('паллиатив') }];
     mockTyped = 'паллиатив';
     mockPickedParam = '';
     mockPickedWrites.length = 0;
@@ -393,7 +554,7 @@ describe('word for the occasion — the index', () => {
     fireEvent.click(chipOf('facingDeath'));
     fireEvent.click(screen.getAllByRole('button', { name: 'careWord.meaning.remove' })[0]);
     expect(mockPickedWrites).toEqual(['facingDeath', null]);
-    await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith(['r1'], 'facingDeath', expect.any(String)));
+    await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith(lineIdentity('паллиатив'), 'facingDeath'));
   });
 
   it('lets a new question by meaning start the picks afresh', async () => {
@@ -599,11 +760,18 @@ describe('word for the occasion — the pastor\'s own places', () => {
     mockToastError.mockClear();
   });
 
-  it('invites to add a place while there is none', () => {
+  it('shows nothing of his places while there is none; «add a place» stands at the top, by the title, and opens the field there', () => {
     render(<WordForOccasionSituationPage />);
-    const own = screen.getByRole('region', { name: 'careWord.own.title' });
-    expect(within(own).getByText('careWord.own.empty')).toBeInTheDocument();
-    expect(within(own).getByRole('button', { name: 'careWord.own.add' })).toBeInTheDocument();
+    // The owner, 2026-11-28: his places on top when there are some, nothing at all when there are none.
+    expect(screen.queryByRole('region', { name: 'careWord.own.title' })).toBeNull();
+    const add = within(screen.getByRole('banner')).getByRole('button', { name: 'careWord.own.add' });
+    fireEvent.click(add);
+    const field = screen.getByLabelText('careWord.own.fieldLabel');
+    const firstGideons = screen.getAllByRole('listitem')[0];
+    expect(field.compareDocumentPosition(firstGideons) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The instruction is the field's own placeholder: no line of hints under it.
+    expect(field).toHaveAttribute('placeholder', 'careWord.own.placeholder');
+    expect(screen.queryByText('careWord.chain.hint')).toBeNull();
   });
 
   it('opens the topic with its static and saved places when only the offline address identifies it', () => {
@@ -623,12 +791,12 @@ describe('word for the occasion — the pastor\'s own places', () => {
     }
   });
 
-  it('does not say "no places" while the list is not known whole — an unread list is not an empty one', () => {
-    mockComplete = false;
+  it('puts his places above the Gideons\', under their own heading, the Gideons\' then under theirs', () => {
+    mockOwn = [{ ids: ['own-1'], ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-10T00:00:00Z' }];
     render(<WordForOccasionSituationPage />);
     const own = screen.getByRole('region', { name: 'careWord.own.title' });
-    expect(within(own).queryByText('careWord.own.empty')).toBeNull();
-    expect(within(own).getByText('careWord.own.loading')).toBeInTheDocument();
+    const gideonsHeading = screen.getByRole('heading', { level: 2, name: 'careWord.gideonsTitle' });
+    expect(own.compareDocumentPosition(gideonsHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps a run of whole chapters whole — Мф 5-7 stays 5 to 7', async () => {
@@ -636,7 +804,7 @@ describe('word for the occasion — the pastor\'s own places', () => {
     fireEvent.click(screen.getByRole('button', { name: 'careWord.own.add' }));
     fireEvent.change(screen.getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Мф 5-7' } });
     fireEvent.click(screen.getByRole('button', { name: 'careWord.own.save' }));
-    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({ bible: 'rst', book: 'Matthew', chapter: 5, toChapter: 7 }));
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith([{ bible: 'rst', book: 'Matthew', chapter: 5, toChapter: 7 }]));
   });
 
   it('keeps a typed place in the reader\'s Bible, as he wrote it — Пс 22:4 stays Synodal 22:4', async () => {
@@ -645,7 +813,7 @@ describe('word for the occasion — the pastor\'s own places', () => {
     fireEvent.change(screen.getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Пс 22:4' } });
     fireEvent.click(screen.getByRole('button', { name: 'careWord.own.save' }));
 
-    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({ bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }));
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith([{ bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }]));
     await waitFor(() => expect(screen.queryByLabelText('careWord.own.fieldLabel')).toBeNull());
   });
 
@@ -668,6 +836,57 @@ describe('word for the occasion — the pastor\'s own places', () => {
     fireEvent.click(screen.getByRole('button', { name: 'careWord.own.save' }));
     expect(screen.getByText('careWord.own.duplicate')).toBeInTheDocument();
     expect(mockAdd).not.toHaveBeenCalled();
+  });
+
+  it('adds a chain typed with semicolons, showing it under the field first — Евр 9:27; 1 Кор 15:53', async () => {
+    render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.own.add' }));
+    fireEvent.change(screen.getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Евр 9:27; 1 Кор 15:53' } });
+
+    const preview = screen.getByTestId('own-place-preview');
+    expect(preview).toHaveTextContent('careWord.chain.preview');
+    expect(within(preview).getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('Евр.9:27'), expect.stringContaining('1Кор.15:53')]);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.chain.add' }));
+    await waitFor(() => expect(mockAdd).toHaveBeenCalledWith([
+      { bible: 'rst', book: 'Hebrews', chapter: 9, fromVerse: 27 },
+      { bible: 'rst', book: '1 Corinthians', chapter: 15, fromVerse: 53 },
+    ]));
+  });
+
+  it('says a part of a chain that names no place, and keeps nothing until it is fixed', () => {
+    render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.own.add' }));
+    fireEvent.change(screen.getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Евр 9:27; Рим 99:1' } });
+    expect(screen.getByTestId('own-place-preview')).toHaveTextContent('careWord.chain.unread');
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.own.save' }));
+    expect(screen.getByText('careWord.own.invalid')).toBeInTheDocument();
+    expect(mockAdd).not.toHaveBeenCalled();
+  });
+
+  it('shows a chain of his as one card — its places as a path with their words — copies it, opens each, removes it whole', async () => {
+    mockOwn = [{ ids: ['chain-1'], ref: heb927, refs: [heb927, ps224], createdAt: '2026-11-28T00:00:00Z' }];
+    mockTexts = new Map([['Psalms', synodalPsalms], ['Hebrews', synodalHebrews]]);
+    render(<WordForOccasionSituationPage />);
+    const own = screen.getByRole('region', { name: 'careWord.own.title' });
+
+    expect(own).toHaveTextContent('careWord.chain.count');
+    expect(own).toHaveTextContent('Евр.9:27; Пс.22:4');
+    // On the screen a place's words stand as they are; the copy alone marks a quote that stops mid-sentence.
+    expect(own).toHaveTextContent('"Евр 9:27"');
+    expect(own).toHaveTextContent('"Пс 22:4"');
+    fireEvent.click(within(own).getByRole('button', { name: 'careWord.lines.open Пс.22:4' }));
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining(ps224));
+
+    fireEvent.click(within(own).getByRole('button', { name: 'careWord.chain.copy' }));
+    await waitFor(() => expect(mockCopy).toHaveBeenCalledTimes(1));
+    const lines = mockCopy.mock.calls[0][0].split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^Евр 9:27.*: "Евр 9:27…"$/);
+    expect(lines[1]).toMatch(/^Пс 22:4.*: "Пс 22:4…"$/);
+
+    fireEvent.click(within(own).getByRole('button', { name: 'careWord.own.remove' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'careWord.own.removeConfirm' }));
+    await waitFor(() => expect(mockRemove).toHaveBeenCalledWith(expect.objectContaining({ ids: ['chain-1'] })));
   });
 
   it('shows an own place with its words, opens it over the page, and removes it by its own button', () => {
@@ -730,9 +949,8 @@ describe('word for the occasion — a topic of the pastor\'s own', () => {
     render(<WordForOccasionSituationPage />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Похороны в общине');
     expect(screen.getByText('careWord.ownTopic.summary')).toBeInTheDocument();
-    const places = screen.getByRole('region', { name: 'careWord.ownTopic.placesTitle' });
-    expect(within(places).getByText('careWord.ownTopic.empty')).toBeInTheDocument();
-    expect(within(places).getByRole('button', { name: 'careWord.own.add' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'careWord.ownTopic.placesTitle' })).toBeNull();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'careWord.own.add' })).toBeInTheDocument();
   });
 
   it('says "loading", not "no such topic", until his topics are known whole', () => {
@@ -759,7 +977,7 @@ describe('word for the occasion — a topic of the pastor\'s own', () => {
     expect(dialog).toHaveTextContent('careWord.ownTopic.removeDescription');
     fireEvent.click(within(dialog).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
     await waitFor(() => expect(mockRemoveTopic2).toHaveBeenCalledWith('own-1'));
-    expect(mockRemove).toHaveBeenCalledWith(mockOwn[0]);
+    expect(mockRemove).toHaveBeenCalledWith(expect.objectContaining({ ids: mockOwn[0].ids }));
     expect(mockRemove.mock.invocationCallOrder[0]).toBeLessThan(mockRemoveTopic2.mock.invocationCallOrder[0]);
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/care/word'));
   });

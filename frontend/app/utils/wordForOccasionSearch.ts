@@ -16,7 +16,8 @@ import seed from './wordForOccasionWords.json';
  * - and by REFERENCES, a word pointing to topics. They come from three places: the common base the
  *   app ships (`wordForOccasionWords.json`, the songbook everyone has), what the AI answered when the
  *   pastor pressed "find by meaning", and his own choice of a topic for words that found nothing.
- *   The last two are his (`useOccasionWords`); a reference learned once is found at once and offline.
+ *   The last two are his (`useOccasionWords`); a reference learned once is found at once and offline,
+ *   and only for the line it was made for — the base's words speak for situations, his for one line.
  *
  * A typed line is cut into words; words of two letters and service words ("после", "для", "the") do
  * not search. A word meets another in any of its forms: both are compared by the word without its
@@ -38,7 +39,10 @@ export type OccasionReference = {
   /** Most helpful first. */
   topics: readonly string[];
   source: OccasionReferenceSource;
-  /** An AI answer's: which line it answered (`lineIdentity`) — asking that line again replaces it. */
+  /**
+   * A learned fact's: the line it was made for (`lineIdentity`) — the one line it helps. An AI answer always has it
+   * (asking that line again replaces it); a choice since 2026-11-28 — an older choice, without it, helps no line.
+   */
   asked?: string;
 };
 
@@ -104,34 +108,11 @@ const prepare = (reference: OccasionReference): Prepared => {
 };
 
 /**
- * The words of a typed line that an AI answer repeated in some form — kept beside the answer's words, so
- * the same line finds what it learned. The AI gives words in their dictionary form ("паллиатив") while
- * the line has its own ("паллиативная"), and the forms rule rightly does not join an adjective to its
- * noun. Only words the answer echoed are taken: a name in the line ("бабушке Вале") the AI is told never
- * to return, so it is never kept. Two words echo when they share all but their last two letters, four
- * letters at least.
- */
-export function wordsEchoing(typed: string, answered: readonly string[]): string[] {
-  const answer = answered.flatMap((word) => wordsOfText(word));
-  const echo = (a: string, b: string) => {
-    let common = 0;
-    while (common < a.length && common < b.length && a[common] === b[common]) common += 1;
-    return common >= 4 && common >= Math.min(a.length, b.length) - 2;
-  };
-  return queryWords(typed).filter((word) => answer.some((other) => echo(word, other)));
-}
-
-/**
  * Words as a reference keeps them: as the search compares them, each once, at most 24 (the document's limit), none
  * longer than a word can be — a pasted run of letters is not a word, and would exceed what the engine accepts.
  */
 export const keptWords = (words: readonly string[]): string[] =>
   [...new Set(words.map((word) => normalizeWord(word.trim())).filter((word) => word.length > 0 && word.length <= 40))].slice(0, 24);
-
-/** A test for a word's forms — the base and a regular ending (`isFormOnBase`): «иван» is a form of «ивану». */
-export function formsOf(word: string): (target: string) => boolean {
-  return meeter(word, false);
-}
 
 /**
  * The words of a typed line that may be kept as his reference: the searching words, but not one written
@@ -250,10 +231,19 @@ export function searchOccasions(
     else if (at >= 0) gather(topic.id, [], 'name', 1, null);
   }
 
+  // What his search learned helps the line it was made for, never another (the owner, 2026-11-28: a school answer's
+  // «ребёнок» put six school topics above «Утрата близкого» for «умер ребёнок»). The common base speaks for situations,
+  // so its words meet any line; a learned fact meets only its own line, by the line's identity — every sign kept, so
+  // «ребёнок не умер» is not «ребёнок умер» and «HIV+» is not «HIV-». A choice kept before choices kept the identity
+  // holds only its line's words, the «не» lost — it is no longer applied (Codex acceptance, 2026-11-28). On its line a
+  // fact counts every word of the line, and stands even when the line has no word that searches («MS»).
+  const identity = lineIdentity(typed);
+  const helpsLine = (reference: OccasionReference): string[] | null => (reference.asked === identity ? words : null);
+
   for (const reference of references) {
     if (!reference.topics.length) continue;
-    const matched = matchedIn(prepare(reference).words);
-    if (!matched.length) continue;
+    const matched = reference.source === 'seed' ? matchedIn(prepare(reference).words) : helpsLine(reference);
+    if (!matched || (!matched.length && reference.source === 'seed')) continue;
     reference.topics.forEach((id, order) => {
       if (known.has(id)) gather(id, matched, reference.source, order, reference.id);
     });

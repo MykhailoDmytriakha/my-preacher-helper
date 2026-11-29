@@ -54,8 +54,11 @@ jest.mock('@/hooks/useOccasionTopics', () => ({
 }));
 jest.mock('@/hooks/useOccasionPlaces', () => ({
   ...jest.requireActual('@/hooks/useOccasionPlaces'),
+  // A place of his is a chain of passages (`refs`); a fixture written with one `ref` is a chain of one.
   useOccasionPlaces: () => ({
-    places: mockPlaces, byTopic: mockByTopic, complete: mockComplete, canAdd: true, addTo: mockAdd, remove: mockRemovePlace,
+    places: mockPlaces.map((place: { ref: unknown; refs?: unknown[] }) => ({ ...place, refs: place.refs ?? [place.ref] })),
+    byTopic: new Map([...mockByTopic].map(([topic, held]: [string, { ref: unknown; refs?: unknown[] }[]]) => [topic, held.map((place) => ({ ...place, refs: place.refs ?? [place.ref] }))])),
+    complete: mockComplete, canAdd: true, addTo: mockAdd, remove: mockRemovePlace,
   }),
 }));
 jest.mock('@/services/wordForOccasionMeaning.service', () => ({ findByMeaning: (...args: unknown[]) => mockAsk(...args) }));
@@ -107,7 +110,7 @@ it('shows his places under a topic that is gone, instead of losing them', () => 
   expect(screen.queryByRole('button', { name: 'careWord.ownTopic.remove' })).toBeNull();
 });
 
-const fact = (id: string, value: Record<string, unknown>) => ({ id, words: [], topics: [], askedAt: '', ...value }) as unknown as Parameters<typeof referencesOf>[0][number];
+const fact = (id: string, value: Record<string, unknown>) => ({ id, words: [], lineWords: [], topics: [], askedAt: '', ...value }) as unknown as Parameters<typeof referencesOf>[0][number];
 
 it('adds every answer as a fact of its own and never edits or removes one — nothing for the engine to refuse', async () => {
   mockWordDocuments = [reference('earlier', ['kitchen'], ['sick'], { asked: lineIdentity('kitchen accident'), askedAt: '2026-11-01T00:00:00.000Z' })];
@@ -139,19 +142,19 @@ it('reads an answer with no topic as the line now pointing nowhere', () => {
   ])).toEqual([]);
 });
 
-it('reads "not this one" against the answers asked before it — and a later press may bring the topic back', () => {
+it('reads "not this one" for the line — until a press that saw it brings the topic back', () => {
   const asked = lineIdentity('palliative');
   const answer = fact('answer', { source: 'meaning', asked, askedAt: '2026-11-28T09:00:00.000Z', words: ['palliative'], topics: ['sick', 'death'] });
   const not = fact('not', { source: 'not', asked, askedAt: '2026-11-28T09:30:00.000Z', topics: ['sick'] });
   expect(referencesOf([answer, not])[0].topics).toEqual(['death']);
-  const pressAgain = fact('again', { source: 'meaning', asked, askedAt: '2026-11-28T10:00:00.000Z', words: ['palliative'], topics: ['sick', 'pain'] });
+  // A press of an older app, which kept no `clears`, brings nothing back; a press that saw it does.
+  const olderPress = fact('older', { source: 'meaning', asked, askedAt: '2026-11-28T10:00:00.000Z', topics: ['sick', 'pain'] });
+  expect(referencesOf([answer, not, olderPress])[0].topics).toEqual(['pain']);
+  const pressAgain = fact('again', { source: 'meaning', asked, askedAt: '2026-11-28T10:00:00.000Z', topics: ['sick', 'pain'], replaces: ['answer'], clears: ['not'] });
   expect(referencesOf([answer, not, pressAgain])[0].topics).toEqual(['sick', 'pain']);
   // Two devices taking out the last two topics meet on nothing, not on a refused change.
   const both = [answer, not, fact('not-2', { source: 'not', asked, askedAt: '2026-11-28T09:40:00.000Z', topics: ['death'] })];
   expect(referencesOf(both)).toEqual([]);
-  // A choice is taken out by its own id.
-  const choice = fact('choice', { source: 'choice', askedAt: '2026-11-28T08:00:00.000Z', words: ['farewell'], topics: ['bereaved'] });
-  expect(referencesOf([choice, fact('not-choice', { source: 'not', target: 'choice', askedAt: '2026-11-28T08:10:00.000Z', topics: ['bereaved'] })])).toEqual([]);
 });
 
 it('tells apart lines that differ in a sign the model reads — «HIV+» and «HIV-», «we\'ll» and «well»', () => {
@@ -162,13 +165,21 @@ it('tells apart lines that differ in a sign the model reads — «HIV+» and «H
   expect(lineIdentity('Job')).not.toBe(lineIdentity('job'));
 });
 
-it('keeps out a topic taken out of the line while its answer was on its way — on any screen', async () => {
-  mockWordDocuments = [reference('not-sick', [], ['sick'], { source: 'not', asked: lineIdentity('palliative'), askedAt: '2999-01-01T00:00:00.000Z' })];
-  mockAsk.mockResolvedValue({ words: ['palliative'], topics: ['sick', 'death'] });
-  const { result } = renderHook(() => useOccasionSearch('palliative'));
-  await act(() => result.current.ask());
-  expect(mockCreate.mock.calls.at(-1)![1]).toEqual(expect.objectContaining({ topics: ['death'] }));
-  expect(result.current.asked).toMatchObject({ topics: ['death'] });
+it('keeps out a topic taken out of the line while its answer was on its way — on any screen — and lets a new question bring back one taken out before', async () => {
+  // Taken out before the press (of an earlier answer): a new question may bring it back.
+  mockWordDocuments = [reference('not-before', [], ['pain'], { source: 'not', asked: lineIdentity('palliative'), askedAt: '2999-01-01T00:00:00.000Z' })];
+  let arrive!: (value: { words: string[]; topics: string[] }) => void;
+  mockAsk.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+  const { result, rerender } = renderHook(() => useOccasionSearch('palliative'));
+  let pending!: Promise<void>;
+  act(() => { pending = result.current.ask(); });
+  // Taken out while the answer is on its way (another screen or device): it stays out, whatever the clocks say.
+  mockWordDocuments = [...mockWordDocuments, reference('not-while', [], ['sick'], { source: 'not', asked: lineIdentity('palliative'), askedAt: '2000-01-01T00:00:00.000Z' })];
+  rerender();
+  await act(async () => { arrive({ words: [], topics: ['sick', 'death', 'pain'] }); await pending; });
+  // Kept whole, with the «not» he saw at the press given way; shown less the one said meanwhile.
+  expect(mockCreate.mock.calls.at(-1)![1]).toEqual(expect.objectContaining({ topics: ['sick', 'death', 'pain'], clears: ['not-before'] }));
+  expect(result.current.asked).toMatchObject({ topics: ['death', 'pain'] });
 });
 
 it('takes a topic out of the line\'s answer just kept, though the list has not shown it yet', async () => {
@@ -231,21 +242,27 @@ it('keeps words that bring the same line back to its answer after reopening', as
   expect(reopened.result.current.hits.map(hit => hit.id)).toContain('probe-own');
 });
 
-it('says "not remembered" when no word it may keep would find the line again', async () => {
+it('keeps no word of a line that is only a name, and still holds the answer for that exact line by its identity', async () => {
   mockAsk.mockResolvedValue({ words: ['amyotrophic', 'neurological'], topics: ['sick'] });
   const { result } = renderHook(() => useOccasionSearch('ALS'));
   await act(() => result.current.ask());
-  expect(result.current.asked).toMatchObject({ status: 'answered', topics: ['sick'], kept: false });
+  const [resource, value] = mockCreate.mock.calls[0];
+  expect(value).toEqual(expect.objectContaining({ words: [], topics: ['sick'], asked: lineIdentity('ALS') }));
+  expect(value.lineWords).toBeUndefined();
+  expect(result.current.asked).toMatchObject({ status: 'answered', topics: ['sick'], kept: true });
+  mockWordDocuments = [{ resource, value }];
+  const reopened = renderHook(() => useOccasionSearch('ALS'));
+  expect(reopened.result.current.hits.map((hit) => hit.id)).toContain('sick');
 });
 
 it('keeps no name of the line — repeated in lower case, inside a compound word, or written in quotes', async () => {
   mockAsk.mockResolvedValue({ words: ['avery', 'avery-example', 'blair', 'grief'], topics: ['bereaved'] });
   const { result } = renderHook(() => useOccasionSearch("grief for Avery and 'Blair'"));
   await act(() => result.current.ask());
-  const words = mockCreate.mock.calls[0][1].words as string[];
-  expect(words).toContain('grief');
-  expect(words).not.toEqual(expect.arrayContaining(['avery']));
-  expect(words.some((word) => word.includes('avery') || word.includes('blair'))).toBe(false);
+  // No word of the line is kept, nor the model's: the line's identity alone.
+  const value = mockCreate.mock.calls[0][1];
+  expect(value).toEqual(expect.objectContaining({ words: [], asked: lineIdentity("grief for Avery and 'Blair'") }));
+  expect(JSON.stringify(value)).not.toMatch(/avery|blair|grief/i);
 });
 
 it('lets no title of his own vouch for a name at the start of a line', async () => {
@@ -255,7 +272,7 @@ it('lets no title of his own vouch for a name at the start of a line', async () 
   fireEvent.click(within(screen.getByRole('list', { name: 'careWord.door.allTopics' })).getByRole('button', { name: /careWord.topics.bereaved/ }));
   await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(
     expect.objectContaining({ collection: 'occasionWords' }),
-    expect.objectContaining({ words: ['farewell'], source: 'choice' }),
+    expect.objectContaining({ words: [], source: 'choice', asked: lineIdentity('Avery farewell') }),
   ));
 });
 
@@ -312,23 +329,33 @@ it('in a line of several words, ranks what his references found before a name on
     { id: 'name-only', name: 'A transition' },
     { id: 'learned', name: 'Transition checklist' },
   ];
-  const learned = [{ id: 'reference', words: ['transition'], topics: ['learned'], source: 'choice' as const }];
+  // His choice made for this very line: it helps this line — a choice made for «transition» alone would not.
+  const learned = [{ id: 'reference', words: [], topics: ['learned'], source: 'choice' as const, asked: lineIdentity('transition planning') }];
   const result = searchOccasions('transition planning', topics, learned);
   expect(result.hits.map(({ id, via }) => [id, via])).toEqual([['learned', 'choice'], ['name-only', 'name']]);
 });
 
 // ── Codex round 4 (2026-11-28) ─────────────────────────────────────────────────────────────────────────────────────
 
-it('takes a topic his choice brought out of the line\'s answers too — an answer on its way must not bring it back', async () => {
-  mockWordDocuments = [{ resource: { collection: 'occasionWords', id: 'choice-1' }, value: { words: ['palliative'], topics: ['sick'], source: 'choice' } }];
-  const { result } = renderHook(() => useOccasionSearch('palliative'));
+it('takes a topic out for the line — out of a choice made for it and of an answer on its way alike', async () => {
+  const asked = lineIdentity('palliative');
+  mockWordDocuments = [{ resource: { collection: 'occasionWords', id: 'choice-1' }, value: { words: [], topics: ['sick'], source: 'choice', asked } }];
+  let arrive!: (value: { words: string[]; topics: string[] }) => void;
+  mockAsk.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+  const { result, rerender } = renderHook(() => useOccasionSearch('palliative'));
+  let pending!: Promise<void>;
+  act(() => { pending = result.current.ask(); });
   const sick = result.current.hits.find((hit) => hit.id === 'sick')!;
   await act(() => result.current.remove(sick));
-  const nots = mockCreate.mock.calls.map(([, value]) => value).filter((value) => value.source === 'not');
-  expect(nots).toEqual(expect.arrayContaining([
-    expect.objectContaining({ target: 'choice-1', topics: ['sick'] }),
-    expect.objectContaining({ asked: lineIdentity('palliative'), topics: ['sick'] }),
-  ]));
+  const [notResource, not] = mockCreate.mock.calls.at(-1)!;
+  // One fact, for the line: no answer or choice to name — nothing for clocks to order.
+  expect(not).toEqual(expect.objectContaining({ source: 'not', asked, topics: ['sick'] }));
+  expect(not).not.toHaveProperty('target');
+  mockWordDocuments = [...mockWordDocuments, { resource: notResource, value: not }];
+  rerender();
+  await act(async () => { arrive({ words: [], topics: ['sick', 'death'] }); await pending; });
+  expect(result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+  expect(result.current.hits.map((hit) => hit.id)).toContain('death');
 });
 
 it('shows an answer\'s topics as they hold now, and counts what is on the screen', async () => {
@@ -342,7 +369,7 @@ it('shows an answer\'s topics as they hold now, and counts what is on the screen
   expect(result.current.asked).toMatchObject({ status: 'answered', topics: ['death'] });
 });
 
-it('keeps showing an answer it could not keep as a reference, and says it was not remembered', async () => {
+it('keeps an answer to a line that is only a name for that line, by its identity — shown and remembered', async () => {
   mockAsk.mockResolvedValue({ words: [], topics: ['bereaved'] });
   const { result, rerender } = renderHook(() => useOccasionSearch("'Blair'"));
   await act(() => result.current.ask());
@@ -350,7 +377,7 @@ it('keeps showing an answer it could not keep as a reference, and says it was no
   mockWordDocuments = [{ resource, value }];
   rerender();
   expect(result.current.hits.map((hit) => hit.id)).toContain('bereaved');
-  expect(result.current.asked).toMatchObject({ status: 'answered', topics: ['bereaved'], kept: false });
+  expect(result.current.asked).toMatchObject({ status: 'answered', topics: ['bereaved'], kept: true });
 });
 
 it('says a failure when an answer with no topic could not be kept — the earlier answer still stands', async () => {
@@ -366,13 +393,18 @@ it('says a failure when an answer with no topic could not be kept — the earlie
   }
 });
 
-it('ties an answer to the exact line asked — «we\'ll care» answered is not «well care»', async () => {
-  mockAsk.mockResolvedValue({ words: ['care'], topics: ['sick'] });
+it('ties an answer to the exact line asked — «we\'ll care» answered is not «well care», now and once kept', async () => {
+  mockAsk.mockResolvedValue({ words: ['care'], topics: ['probe-own'] });
   const { result, rerender } = renderHook(({ typed }) => useOccasionSearch(typed), { initialProps: { typed: "we'll care" } });
   await act(() => result.current.ask());
   expect(result.current.asked).toMatchObject({ status: 'answered' });
   rerender({ typed: 'well care' });
   expect(result.current.asked).toBeNull();
+  // Reopened with the fact as it was kept: its own line finds it, the other does not.
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  mockWordDocuments = [{ resource, value }];
+  expect(renderHook(() => useOccasionSearch("we'll care")).result.current.hits.map((hit) => hit.id)).toContain('probe-own');
+  expect(renderHook(() => useOccasionSearch('well care')).result.current.hits.map((hit) => hit.id)).not.toContain('probe-own');
 });
 
 it('keeps a topic\'s name whole: refuses one over the limit instead of cutting it, and never lets a capital grow it', async () => {
@@ -390,10 +422,10 @@ it('keeps no form of a name of the line — «Ивану» keeps out «иван�
   mockAsk.mockResolvedValue({ words: ['иван', 'averys', 'горе'], topics: ['bereaved'] });
   const { result } = renderHook(() => useOccasionSearch('горе Ивану и Avery'));
   await act(() => result.current.ask());
-  const words = mockCreate.mock.calls[0][1].words as string[];
-  expect(words).toContain('горе');
-  expect(words).not.toContain('иван');
-  expect(words).not.toContain('averys');
+  // Neither the model's words nor the line's are kept: no form of a name can be read in his data.
+  const value = mockCreate.mock.calls[0][1];
+  expect(value.words).toEqual([]);
+  expect(JSON.stringify(value)).not.toMatch(/иван|avery/i);
 });
 
 // ── Codex round 5 (2026-11-28) ─────────────────────────────────────────────────────────────────────────────────────
@@ -410,7 +442,7 @@ it('asks again when the places changed while the question was open — the yes h
   expect(mockRemoveTopic).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
   await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith('probe-own'));
-  expect(mockRemovePlace).toHaveBeenCalledWith(mockKnownPlace);
+  expect(mockRemovePlace).toHaveBeenCalledWith(expect.objectContaining({ ids: mockKnownPlace.ids }));
 });
 
 it('lets nothing be typed into a name while it is being kept', async () => {
@@ -434,12 +466,17 @@ it('keeps the line\'s answer on the screen when its words do not match the line'
   expect(result.current.asked).toMatchObject({ topics: ['bereaved'] });
 });
 
-it('says "remembered" only for what the kept fact itself brings back — a name finding the topic does not count', async () => {
+it('says "remembered" for what the kept fact itself brings back — the line by its identity, not a name finding the topic', async () => {
   mockMine = { id: 'probe-own', name: 'ALS Support', createdAt: '' };
-  mockAsk.mockResolvedValue({ words: ['neurological'], topics: ['probe-own'] });
+  mockAsk.mockResolvedValue({ words: ['neurological'], topics: ['probe-own', 'sick'] });
   const { result } = renderHook(() => useOccasionSearch('ALS'));
   await act(() => result.current.ask());
-  expect(result.current.asked).toMatchObject({ status: 'answered', kept: false });
+  expect(result.current.asked).toMatchObject({ status: 'answered', kept: true });
+  // «Болезнь» no name of «ALS» finds: the fact alone brings it back.
+  const [resource, value] = mockCreate.mock.calls[0];
+  mockWordDocuments = [{ resource, value }];
+  const reopened = renderHook(() => useOccasionSearch('ALS'));
+  expect(reopened.result.current.hits.find((hit) => hit.id === 'sick')).toEqual(expect.objectContaining({ via: 'meaning' }));
 });
 
 it('keeps apart lines that differ by «е» and «ё» — for the model they are different words', () => {
@@ -467,9 +504,9 @@ it('judges "remembered" by the line as finished — and then keeps the line\'s o
   mockAsk.mockResolvedValue({ words: ['palliative'], topics: ['sick'] });
   const { result } = renderHook(() => useOccasionSearch('pal'));
   await act(() => result.current.ask());
-  // «pal» being typed meets «palliative»; «pal » finished does not — so «pal» itself is kept beside the answer's word.
+  // Kept by the line's identity — «pal » finished is the same line — so it finds the answer again.
   const [resource, value] = mockCreate.mock.calls[0];
-  expect(value.words).toEqual(['palliative', 'pal']);
+  expect(value).toEqual(expect.objectContaining({ words: [], asked: lineIdentity('pal') }));
   expect(result.current.asked).toMatchObject({ status: 'answered', kept: true });
   mockWordDocuments = [{ resource, value }];
   const reopened = renderHook(() => useOccasionSearch('pal '));
@@ -490,11 +527,248 @@ it('closes only the rename it was saved from — a save finishing late leaves a 
   expect(screen.getByLabelText('careWord.ownTopic.nameLabel')).toHaveValue('Second title');
 });
 
-it('adds no word of the line that finds its own topic by name — «faith» does not become a key to «sick»', async () => {
+it('lets no word of the line become a key to its answer elsewhere — «faith» alone does not bring «sick»', async () => {
   mockAsk.mockResolvedValue({ words: ['palliative', 'hospice'], topics: ['sick'] });
   const { result } = renderHook(() => useOccasionSearch('Faith is in pal'));
   await act(() => result.current.ask());
-  const words = mockCreate.mock.calls[0][1].words as string[];
-  expect(words).toContain('pal');
-  expect(words).not.toContain('faith');
+  const [resource, value] = mockCreate.mock.calls[0];
+  mockWordDocuments = [{ resource, value }];
+  expect(renderHook(() => useOccasionSearch('faith ')).result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+  expect(renderHook(() => useOccasionSearch('Faith is in pal')).result.current.hits.map((hit) => hit.id)).toContain('sick');
+});
+
+// ── Codex acceptance (2026-11-28, the own-line rule) ──────────────────────────────────────────────────────────────
+
+it('lets «ask again» replace the answer he saw, though another device stamped that answer later', async () => {
+  const asked = lineIdentity('palliative');
+  // An answer from a device whose clock ran ahead: its press looks later than any press here.
+  mockWordDocuments = [reference('ahead', [], ['death'], { asked, askedAt: '2999-01-01T00:00:00.000Z' })];
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick'] });
+  const { result } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  expect(value).toEqual(expect.objectContaining({ source: 'meaning', asked, topics: ['sick'], replaces: ['ahead'] }));
+  // Reopened with both facts: the answer he asked for holds, the one he replaced gives way.
+  mockWordDocuments = [...mockWordDocuments, { resource, value }];
+  const reopened = renderHook(() => useOccasionSearch('palliative'));
+  const ids = reopened.result.current.hits.map((hit) => hit.id);
+  expect(ids).toContain('sick');
+  expect(ids).not.toContain('death');
+  expect(referencesOf([
+    fact('ahead', { source: 'meaning', asked, askedAt: '2999-01-01T00:00:00.000Z', topics: ['death'] }),
+    fact('asked-again', { source: 'meaning', asked, askedAt: '2026-11-28T10:00:00.000Z', topics: ['sick'], replaces: ['ahead'] }),
+  ]).map((one) => one.id)).toEqual(['asked-again']);
+});
+
+it('says a line was answered before though its answer named no topic, or he took each out — «ask again», not a first question', () => {
+  const asked = lineIdentity('palliative');
+  mockWordDocuments = [reference('empty', [], [], { asked, askedAt: '2026-11-28T10:00:00.000Z' })];
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.remembered).toBe('none');
+  mockWordDocuments = [
+    reference('answer', [], ['sick'], { asked, askedAt: '2026-11-28T10:00:00.000Z' }),
+    reference('not-sick', [], ['sick'], { source: 'not', asked, askedAt: '2026-11-28T10:05:00.000Z' }),
+  ];
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.remembered).toBe('none');
+  mockWordDocuments = [reference('answer', [], ['sick'], { asked, askedAt: '2026-11-28T10:00:00.000Z' })];
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.remembered).toBe('topics');
+  expect(renderHook(() => useOccasionSearch('palliative care')).result.current.remembered).toBeNull();
+});
+
+// ── Codex acceptance, round 2 (2026-11-28) ────────────────────────────────────────────────────────────────────────
+
+
+it('holds a «not this one» for the line whatever the clocks say, until a question asked having seen it brings the topic back', () => {
+  const asked = lineIdentity('palliative');
+  const ahead = fact('ahead', { source: 'meaning', asked, askedAt: '2999-01-01T00:00:00.000Z', topics: ['sick', 'death'], clears: [] });
+  const not = fact('not', { source: 'not', asked, askedAt: '2026-11-28T10:00:00.000Z', topics: ['sick'] });
+  expect(referencesOf([ahead, not])[0].topics).toEqual(['death']);
+  const again = fact('again', { source: 'meaning', asked, askedAt: '2026-11-28T09:00:00.000Z', topics: ['sick', 'death'], replaces: ['ahead'], clears: ['not'] });
+  expect(referencesOf([ahead, not, again])[0].topics).toEqual(['sick', 'death']);
+  // An answer an older app kept (no `clears`) clears nothing, whatever its clock — even one far ahead.
+  const older = fact('older', { source: 'meaning', asked, askedAt: '2999-01-01T00:00:00.000Z', topics: ['sick'] });
+  expect(referencesOf([not, older])).toEqual([]);
+});
+
+it('lets an answer asked again on another device replace this visit\'s answer here too, once that answer is in the list', async () => {
+  const asked = lineIdentity('palliative');
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick'] });
+  const { result, rerender } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  mockWordDocuments = [{ resource, value }];
+  rerender();
+  expect(result.current.hits.map((hit) => hit.id)).toContain('sick');
+  // Another device asked again, replacing the answer it saw — this one.
+  mockWordDocuments = [...mockWordDocuments, reference('elsewhere', [], ['death'], { asked, askedAt: '2026-11-28T09:00:00.000Z', replaces: [resource.id] })];
+  rerender();
+  const ids = result.current.hits.map((hit) => hit.id);
+  expect(ids).toContain('death');
+  expect(ids).not.toContain('sick');
+});
+
+// ── Codex acceptance, round 3 (2026-11-28) ────────────────────────────────────────────────────────────────────────
+
+it('lets a new question keep a topic he took out of the earlier answer — that «not this one» was said of the answer he saw', async () => {
+  const asked = lineIdentity('palliative');
+  mockWordDocuments = [
+    reference('earlier', [], ['sick'], { asked, askedAt: '2026-11-28T10:00:00.000Z' }),
+    // Said of the earlier answer on a device whose clock ran ahead.
+    reference('not-earlier', [], ['sick'], { source: 'not', asked, target: 'earlier', askedAt: '2999-01-01T00:00:00.000Z' }),
+  ];
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick'] });
+  const { result } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  expect(value).toEqual(expect.objectContaining({ topics: ['sick'], replaces: ['earlier'] }));
+  mockWordDocuments = [...mockWordDocuments, { resource, value }];
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.hits.map((hit) => hit.id)).toContain('sick');
+});
+
+it('drops from an open search a topic taken out of this very answer on another device, once the answer is in the list', async () => {
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick', 'death'] });
+  const { result, rerender } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  mockWordDocuments = [{ resource, value }];
+  rerender();
+  expect(result.current.hits.map((hit) => hit.id)).toContain('sick');
+  // Synced from another device, stamped by a clock behind: it names this answer.
+  mockWordDocuments = [...mockWordDocuments, reference('not-there', [], ['sick'], { source: 'not', asked: lineIdentity('palliative'), target: resource.id, askedAt: '2000-01-01T00:00:00.000Z' })];
+  rerender();
+  expect(result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+  expect(result.current.asked).toMatchObject({ status: 'answered', topics: ['death'] });
+});
+
+it('offers a topic of his own for a line whose answer is kept from before, though it named no topic', () => {
+  mockWordDocuments = [reference('empty', [], [], { asked: lineIdentity('palliative'), askedAt: '2026-11-28T10:00:00.000Z' })];
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.offerOwn).toBe(true);
+});
+
+it('drops from an open search a topic taken out of the line on another device, delivered late — as the list does', async () => {
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick', 'death'] });
+  const { result, rerender } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  mockWordDocuments = [{ resource, value }];
+  rerender();
+  mockWordDocuments = [...mockWordDocuments, reference('not-late', [], ['sick'], { source: 'not', asked: lineIdentity('palliative'), askedAt: '2026-11-28T09:00:00.000Z' })];
+  rerender();
+  expect(result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+  expect(result.current.asked).toMatchObject({ status: 'answered', topics: ['death'] });
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+});
+
+// ── Codex acceptance, round 4 (2026-11-28) ────────────────────────────────────────────────────────────────────────
+
+it('keeps a topic out that he took out while the new answer was being kept — it does not come back with that answer', async () => {
+  const asked = lineIdentity('palliative');
+  mockWordDocuments = [reference('old', [], ['sick', 'death'], { asked, askedAt: '2026-11-28T10:00:00.000Z' })];
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick', 'death'] });
+  let kept!: () => void;
+  mockCreate.mockImplementationOnce(() => new Promise<void>((resolve) => { kept = resolve; }));
+  const { result } = renderHook(() => useOccasionSearch('palliative'));
+  let pending!: Promise<void>;
+  act(() => { pending = result.current.ask(); });
+  await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+  // The new answer is being kept; he takes «sick» out of the old one still on the screen.
+  const sick = result.current.hits.find((hit) => hit.id === 'sick')!;
+  await act(() => result.current.remove(sick));
+  await act(async () => { kept(); await pending; });
+  mockWordDocuments = [...mockWordDocuments, ...mockCreate.mock.calls.map(([resource, value]) => ({ resource, value }))];
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+});
+
+it('keeps the answer whole as the model gave it and leaves out what the line took out meanwhile — the same before and after it is kept', async () => {
+  const asked = lineIdentity('palliative');
+  let arrive!: (value: { words: string[]; topics: string[] }) => void;
+  mockAsk.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+  const { result, rerender } = renderHook(() => useOccasionSearch('palliative'));
+  let pending!: Promise<void>;
+  act(() => { pending = result.current.ask(); });
+  mockWordDocuments = [reference('not-meanwhile', [], ['sick'], { source: 'not', asked, askedAt: '2000-01-01T00:00:00.000Z' })];
+  rerender();
+  await act(async () => { arrive({ words: [], topics: ['sick', 'death'] }); await pending; });
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  expect(value).toEqual(expect.objectContaining({ source: 'meaning', topics: ['sick', 'death'], clears: [] }));
+  expect(result.current.asked).toMatchObject({ topics: ['death'] });
+  mockWordDocuments = [...mockWordDocuments, { resource, value }];
+  rerender();
+  expect(result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+});
+
+// ── Codex acceptance, round 6 (2026-11-28) ────────────────────────────────────────────────────────────────────────
+
+it('replaces every answer of the line he could see when he asks again — a runner-up with a clock ahead does not come back', async () => {
+  const asked = lineIdentity('palliative');
+  mockWordDocuments = [
+    reference('ahead', [], ['pain'], { asked, askedAt: '2999-01-01T00:00:00.000Z' }),
+    reference('other', [], ['sick'], { asked, askedAt: '2026-11-28T10:00:00.000Z' }),
+  ];
+  mockAsk.mockResolvedValue({ words: [], topics: ['afraid'] });
+  const { result } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  expect(new Set(value.replaces)).toEqual(new Set(['ahead', 'other']));
+  mockWordDocuments = [...mockWordDocuments, { resource, value }];
+  const ids = renderHook(() => useOccasionSearch('palliative')).result.current.hits.map((hit) => hit.id);
+  expect(ids).toContain('afraid');
+  expect(ids).not.toContain('pain');
+});
+
+it('replaces this visit\'s answer on a quick second press, before its fact reaches the list', async () => {
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick'] });
+  const { result } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  const [first] = mockCreate.mock.calls.at(-1)!;
+  await act(() => result.current.ask());
+  expect(mockCreate.mock.calls.at(-1)![1].replaces).toContain(first.id);
+});
+
+it('lifts no «not this one» for an answer that was not kept, and goes by no refused write', async () => {
+  const asked = lineIdentity('palliative');
+  mockWordDocuments = [reference('not-sick', [], ['sick'], { source: 'not', asked, askedAt: '2026-11-28T10:00:00.000Z' })];
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick', 'death'] });
+  mockCreate.mockRejectedValue(new Error('Local storage refused the answer'));
+  const warning = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    const { result } = renderHook(() => useOccasionSearch('palliative'));
+    await act(() => result.current.ask());
+    expect(result.current.asked).toMatchObject({ kept: false, topics: ['death'] });
+    expect(result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+  } finally {
+    warning.mockRestore();
+  }
+  // A refused write stays as a recovery record: no answer the search goes by.
+  mockWordDocuments = [{ ...reference('refused', [], ['pain'], { asked, askedAt: '2026-11-28T10:00:00.000Z' }), needsAttention: true }];
+  expect(renderHook(() => useOccasionSearch('palliative')).result.current.hits.map((hit) => hit.id)).not.toContain('pain');
+});
+
+it('clears only the «not this one» in force he could see — one cleared before is not carried again', async () => {
+  const asked = lineIdentity('palliative');
+  mockWordDocuments = [
+    reference('not-old', [], ['pain'], { source: 'not', asked, askedAt: '2026-11-28T09:00:00.000Z' }),
+    reference('cleared-by', [], ['pain'], { asked, askedAt: '2026-11-28T09:30:00.000Z', clears: ['not-old'] }),
+    reference('not-new', [], ['sick'], { source: 'not', asked, askedAt: '2026-11-28T10:00:00.000Z' }),
+  ];
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick'] });
+  const { result } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  expect(mockCreate.mock.calls.at(-1)![1].clears).toEqual(['not-new']);
+});
+
+// ── Codex acceptance, round 7 (2026-11-28) ────────────────────────────────────────────────────────────────────────
+
+it('says an answer the server turned down was not remembered, and lifts no «not this one» for it', async () => {
+  const asked = lineIdentity('palliative');
+  mockWordDocuments = [reference('not-sick', [], ['sick'], { source: 'not', asked, askedAt: '2026-11-28T10:00:00.000Z' })];
+  mockAsk.mockResolvedValue({ words: [], topics: ['sick', 'death'] });
+  const { result, rerender } = renderHook(() => useOccasionSearch('palliative'));
+  await act(() => result.current.ask());
+  const [resource, value] = mockCreate.mock.calls.at(-1)!;
+  // Kept on the device, then turned down by the server: a recovery record.
+  mockWordDocuments = [...mockWordDocuments, { resource, value, needsAttention: true }];
+  rerender();
+  expect(result.current.hits.map((hit) => hit.id)).not.toContain('sick');
+  expect(result.current.asked).toMatchObject({ status: 'answered', kept: false, topics: ['death'] });
 });

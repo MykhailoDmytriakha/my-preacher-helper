@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import React from 'react';
 
 import { AddToOccasionDialog, placeOfPassage } from '@/components/care/word/AddToOccasionDialog';
+import { lineIdentity } from '@/utils/wordForOccasionSearch';
 import '@testing-library/jest-dom';
 
 /**
@@ -17,10 +18,10 @@ const mockToastError = jest.fn();
 jest.mock('sonner', () => ({ toast: { success: (...args: unknown[]) => mockToastSuccess(...args), error: (...args: unknown[]) => mockToastError(...args) } }));
 
 const mockAddTo = jest.fn((_topic: string, _place: unknown) => Promise.resolve());
-let mockByTopic = new Map<string, { ids: string[]; ref: Record<string, unknown>; createdAt: string }[]>();
+let mockByTopic = new Map<string, { ids: string[]; ref: Record<string, unknown>; refs?: Record<string, unknown>[]; createdAt: string }[]>();
 jest.mock('@/hooks/useOccasionPlaces', () => ({
   ...jest.requireActual('@/hooks/useOccasionPlaces'),
-  useOccasionPlaces: () => ({ places: [], byTopic: mockByTopic, state: null, complete: true, canAdd: false, canAddAnywhere: true, loading: false, add: jest.fn(), addTo: mockAddTo, remove: jest.fn() }),
+  useOccasionPlaces: () => ({ places: [], byTopic: new Map([...mockByTopic].map(([topic, held]) => [topic, held.map((place) => ({ ...place, refs: (place as { refs?: unknown[] }).refs ?? [place.ref] }))])), state: null, complete: true, canAdd: false, canAddAnywhere: true, loading: false, add: jest.fn(), addTo: mockAddTo, remove: jest.fn() }),
 }));
 let mockOwnTopics: { id: string; name: string; createdAt: string }[] = [];
 const mockCreateTopic = jest.fn(async (_name: string) => 'new-topic');
@@ -33,7 +34,7 @@ jest.mock('@/hooks/useOccasionTopics', () => ({
 }));
 const mockLearn = jest.fn((_words: string[], _topics: string[]) => ({ id: 'learned', write: Promise.resolve() }));
 jest.mock('@/hooks/useOccasionWords', () => ({
-  useOccasionWords: () => ({ references: [], state: null, complete: true, canLearn: true, learn: mockLearn, remember: jest.fn(() => ({ id: 'answer', write: Promise.resolve() })), removeTopic: jest.fn(), holds: () => false, outSince: () => new Set() }),
+  useOccasionWords: () => ({ references: [], answerOf: () => null, state: null, complete: true, canLearn: true, learn: mockLearn, remember: jest.fn(() => ({ id: 'answer', write: Promise.resolve() })), removeTopic: jest.fn(), holds: () => false, notsSeen: () => new Set(), outOf: () => new Set(), answerHeads: () => new Set(), refused: () => false }),
 }));
 const mockFindByMeaning = jest.fn();
 jest.mock('@/services/wordForOccasionMeaning.service', () => ({ findByMeaning: (...args: unknown[]) => mockFindByMeaning(...args) }));
@@ -76,6 +77,15 @@ describe('AddToOccasionDialog — the Bible\'s door into the word for the occasi
     expect(row('bereaved')).toBeEnabled();
   });
 
+  it('sees the place inside a chain of his: the topic holding the chain says so and cannot take the place twice', () => {
+    mockOwnTopics = [{ id: 'own-1', name: 'Похороны в общине', createdAt: '' }];
+    const romans = { bible: 'rst', book: 'Romans', chapter: 8, fromVerse: 16 };
+    mockByTopic = new Map([['own-1', [{ ids: ['chain'], ref: romans, refs: [romans, hebrews as unknown as Record<string, unknown>], createdAt: '' }]]]);
+    render(<AddToOccasionDialog place={hebrews} locale="ru" onClose={jest.fn()} />);
+    expect(screen.getByTestId('occasion-place-already')).toHaveTextContent('careWord.door.alreadyOwn');
+    expect(screen.getByRole('button', { name: /Похороны в общине/ })).toBeDisabled();
+  });
+
   it('finds the topic by the section\'s search and puts the place there, without teaching what the words already found', async () => {
     const onClose = jest.fn();
     render(<AddToOccasionDialog place={hebrews} locale="ru" onClose={onClose} />);
@@ -89,6 +99,14 @@ describe('AddToOccasionDialog — the Bible\'s door into the word for the occasi
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('clears its search with the field\'s own «×»', () => {
+    render(<AddToOccasionDialog place={hebrews} locale="ru" onClose={jest.fn()} />);
+    fireEvent.change(search(), { target: { value: 'похороны' } });
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.clearSearch' }));
+    expect(search()).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'careWord.clearSearch' })).toBeNull();
+  });
+
   it('keeps the whole index under the results, and remembers the topic he chose there for the words', async () => {
     render(<AddToOccasionDialog place={hebrews} locale="ru" onClose={jest.fn()} />);
     fireEvent.change(search(), { target: { value: 'проводы в последний путь' } });
@@ -96,7 +114,8 @@ describe('AddToOccasionDialog — the Bible\'s door into the word for the occasi
     expect(screen.getByText('careWord.door.otherTopics')).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole('list', { name: 'careWord.door.allTopics' })).getByRole('button', { name: /careWord\.topics\.copingWithDeath\b/ }));
     await waitFor(() => expect(mockAddTo).toHaveBeenCalledWith('copingWithDeath', hebrews));
-    expect(mockLearn).toHaveBeenCalledWith(['проводы', 'последний', 'путь'], ['copingWithDeath']);
+    // By the line's identity — that line finds it next time; no word of it is kept.
+    expect(mockLearn).toHaveBeenCalledWith(lineIdentity('проводы в последний путь'), ['copingWithDeath']);
   });
 
   it('shows the words\' hint when they found nothing at all', () => {

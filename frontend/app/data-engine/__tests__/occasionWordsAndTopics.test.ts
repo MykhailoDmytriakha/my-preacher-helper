@@ -25,6 +25,13 @@ describe('occasionWords — references the search learned', () => {
     // An AI answer carries which line it answered — as an identity, not the line.
     expect(() => validateResourceDocument('occasionWords', learned({ asked: '1x2y3z4w5v' }), { kind: 'create' })).not.toThrow();
     expect(() => validateResourceDocument('occasionWords', learned({ asked: 'x'.repeat(41) }), { kind: 'create' })).toThrow();
+    // Since 2026-11-28 a fact keeps no word of its line — only its identity — and an answer asked again names the
+    // answer it replaces, so two devices' clocks do not undo the question.
+    expect(() => validateResourceDocument('occasionWords', learned({ words: [], asked: 'x1', replaces: ['answer-1'], clears: ['not-1'] }), { kind: 'create' })).not.toThrow();
+    // A line with a long history of answers can still be asked again: every head it could see is named.
+    expect(() => validateResourceDocument('occasionWords', learned({ words: [], asked: 'x1', replaces: Array.from({ length: 60 }, (_, i) => `a-${i}`), clears: [] }), { kind: 'create' })).not.toThrow();
+    expect(() => validateResourceDocument('occasionWords', learned({ lineWords: ['похороны'] }), { kind: 'create' })).toThrow('Unknown field in new document');
+    expect(getResourcePolicy('occasionWords').writableFields).toEqual(expect.arrayContaining(['replaces']));
   });
 
   it('keeps every kind of fact — an answer, a choice, a "not this one" — and refuses an unknown origin or a field it does not have', () => {

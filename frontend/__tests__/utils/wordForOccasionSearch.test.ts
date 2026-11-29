@@ -1,5 +1,5 @@
 import { OCCASIONS, occasionById } from '@/utils/wordForOccasion';
-import { SEED_REFERENCES, queryWords, searchOccasions, wordsEchoing, type OccasionReference, type SearchableTopic } from '@/utils/wordForOccasionSearch';
+import { SEED_REFERENCES, lineIdentity, queryWords, searchOccasions, type OccasionReference, type SearchableTopic } from '@/utils/wordForOccasionSearch';
 
 import seed from '../../app/utils/wordForOccasionWords.json';
 import en from '../../locales/en/translation.json';
@@ -87,32 +87,59 @@ describe('word for the occasion — the search', () => {
   });
 
   it('puts what the pastor taught it before the common base, and remembers which of his references found it', () => {
-    const taught: OccasionReference = { id: 'learned-1', words: ['паллиатив', 'хоспис'], topics: ['bereaved', 'facingDeath'], source: 'meaning' };
+    const taught: OccasionReference = { id: 'learned-1', words: [], topics: ['bereaved', 'facingDeath'], source: 'meaning', asked: lineIdentity('паллиатив') };
     const search = searchOccasions('паллиатив', RU, [taught, ...SEED_REFERENCES]);
     expect(search.hits.map((hit) => hit.id)).toEqual(['bereaved', 'facingDeath']);
     expect(search.hits[0]).toEqual({ id: 'bereaved', words: ['паллиатив'], via: 'meaning', references: ['learned-1'], fixed: false });
     // A reference outranks the base for the same word.
-    const hospice = searchOccasions('хоспис', RU, [taught, ...SEED_REFERENCES]).hits;
+    const hospiceTaught: OccasionReference = { ...taught, id: 'learned-2', asked: lineIdentity('хоспис') };
+    const hospice = searchOccasions('хоспис', RU, [hospiceTaught, ...SEED_REFERENCES]).hits;
     expect(hospice[0].id).toBe('bereaved');
     // «Перед лицом смерти» the base finds for «хоспис» too: taking it out of his reference would leave it standing — fixed.
     expect(hospice.find((hit) => hit.id === 'facingDeath')).toEqual(expect.objectContaining({ via: 'meaning', fixed: true }));
     expect(hospice[0].fixed).toBe(false);
   });
 
-  it('keeps the line\'s own words an AI answer echoed, so the same line finds what it learned — never a name', () => {
-    expect(wordsEchoing('паллиативная помощь бабушке Вале', ['паллиатив', 'уход', 'хоспис'])).toEqual(['паллиативная']);
-    expect(wordsEchoing('Трагедия после аварии', ['трагедия', 'авария', 'горе'])).toEqual(['трагедия', 'аварии']);
-    expect(wordsEchoing('сын в армии', ['война', 'служба'])).toEqual([]);
-    // What it keeps finds the line again.
-    const learned: OccasionReference = { id: 'r', words: ['паллиатив', ...wordsEchoing('паллиативная помощь', ['паллиатив'])], topics: ['facingDeath'], source: 'meaning' };
-    expect(ids('паллиативная помощь', RU, [learned])).toEqual(['facingDeath']);
-    expect(ids('паллиативная помощь', RU, [{ ...learned, words: ['паллиатив'] }])).toEqual([]);
+  it('lets what a line learned help that line only — a school answer never leads «умер ребёнок» (BUG-20261128-word-search-kept-answer-generic-word-floods)', () => {
+    // An AI answer kept as answers were before 2026-11-28 — the model's words and the line's identity — and a choice
+    // from the Bible window, the words of the line he chose «Давление окружения» for.
+    const school: OccasionReference = {
+      id: 'school', words: ['школа', 'учеба', 'ребенок', 'воспитание', 'образование'], source: 'meaning', asked: lineIdentity('ребёнок пошёл в школу'),
+      topics: ['needingGuidance', 'honouringParents', 'priorities', 'christianConduct', 'peerPressure', 'wisdom'],
+    };
+    const choice: OccasionReference = { id: 'choice', words: ['ребенок', 'пошел', 'школу'], topics: ['peerPressure'], source: 'choice' };
+    const learned = [school, choice, ...SEED_REFERENCES];
+    const fromSchool = new Set([...school.topics, ...choice.topics]);
+    for (const line of ['умер ребёнок ', 'мертворождённый ребёнок ', 'болеет ребёнок ', 'родился ребёнок ']) {
+      expect({ line, school: ids(line, RU, learned).filter((id) => fromSchool.has(id)) }).toEqual({ line, school: [] });
+    }
+    // The line it was made for: the answer stands first.
+    expect(new Set(ids('ребёнок пошёл в школу', RU, learned).slice(0, 6))).toEqual(new Set(school.topics));
+    // The older answer holds its exact line only; the older choice, its line's «не» lost with its words, helps no line.
+    expect(ids('Ребёнок пошёл в школу.', RU, learned)).not.toContain('needingGuidance');
+    expect(ids('ребёнок пошёл в школу', RU, [choice])).toEqual([]);
+  });
+
+  it('keeps a learned fact to its exact line — a «не» or a sign that turns the meaning is another line (Codex acceptance, 2026-11-28)', () => {
+    const died: OccasionReference = { id: 'a', words: [], topics: ['bereaved'], source: 'meaning', asked: lineIdentity('ребёнок умер') };
+    expect(ids('ребёнок умер', RU, [died])).toEqual(['bereaved']);
+    expect(ids('ребёнок не умер', RU, [died])).toEqual([]);
+    const positive: OccasionReference = { id: 'h', words: [], topics: ['sick'], source: 'meaning', asked: lineIdentity('patient HIV+') };
+    expect(ids('patient HIV-', EN, [positive])).toEqual([]);
+    // A line with no word that searches still finds its answer.
+    const ms: OccasionReference = { id: 'ms', words: [], topics: ['sick'], source: 'meaning', asked: lineIdentity('MS') };
+    expect(ids('MS', EN, [ms])).toContain('sick');
+    // A choice by its line too — a word still being typed is another line; an older choice, words only, helps none.
+    const choice: OccasionReference = { id: 'c', words: [], topics: ['addiction'], source: 'choice', asked: lineIdentity('alcoholism') };
+    expect(ids('alcoholism', EN, [choice])).toEqual(['addiction']);
+    expect(ids('alcohol', EN, [choice])).not.toContain('addiction');
+    expect(ids('alcoholism ', EN, [{ id: 'older', words: ['alcoholism'], topics: ['addiction'], source: 'choice' }])).toEqual([]);
   });
 
   it('finds the pastor\'s own topic by its name and by what points to it, and skips a topic he no longer has', () => {
     const own = { id: '6f1c2b4e-own', name: 'Похороны в общине' };
     expect(ids('похороны', [own, ...RU])[0]).toBe(own.id);
-    const toOwn: OccasionReference = { id: 'r2', words: ['поминки'], topics: [own.id, 'gone-topic'], source: 'choice' };
+    const toOwn: OccasionReference = { id: 'r2', words: [], topics: [own.id, 'gone-topic'], source: 'choice', asked: lineIdentity('поминки') };
     expect(ids('поминки', [own, ...RU], [toOwn])).toEqual([own.id]);
     expect(ids('поминки', RU, [toOwn])).toEqual([]);
   });

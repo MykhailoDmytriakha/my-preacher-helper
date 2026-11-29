@@ -10,12 +10,13 @@ import { toast } from 'sonner';
 
 import { CareSectionHeader } from '@/components/care/CareSectionHeader';
 import { OccasionLines } from '@/components/care/word/OccasionLines';
-import { OccasionMeaningRow, OccasionTopicChip, OccasionTopicToggle, OccasionWordsLine } from '@/components/care/word/OccasionSearchParts';
+import { OccasionMeaningRow, OccasionSearchClear, OccasionTopicChip, OccasionTopicToggle, OccasionWordsLine } from '@/components/care/word/OccasionSearchParts';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useOccasionSearch, type TopicKind } from '@/hooks/useOccasionSearch';
 import { OWN_TOPIC_NAME_LIMIT, OwnTopicNameTooLong } from '@/hooks/useOccasionTopics';
 import { useSearchInputQuery } from '@/hooks/useSearchInputQuery';
 import { buildChipClasses } from '@/utils/chipClasses';
+import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { OCCASION_KINDS } from '@/utils/wordForOccasion';
 import { useTranslation } from '@locales/useTranslation';
@@ -131,10 +132,12 @@ export default function WordForOccasionPage() {
           type="search"
           value={search.value}
           onChange={(event) => typeSearch(event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Escape' && search.value) { event.preventDefault(); typeSearch(''); } }}
           placeholder={t('careWord.searchPlaceholder')}
           autoComplete="off"
-          className="h-11 w-full rounded-xl border border-gray-300 bg-white pl-11 pr-3.5 text-[15px] text-gray-900 placeholder:text-gray-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
+          className="h-11 w-full rounded-xl border border-gray-300 bg-white pl-11 pr-12 text-[15px] text-gray-900 placeholder:text-gray-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
         />
+        <OccasionSearchClear shown={Boolean(search.value)} onClear={() => { typeSearch(''); search.inputRef.current?.focus(); }} />
       </div>
 
       {!word.line && word.orphans.length > 0 && (
@@ -207,7 +210,7 @@ export default function WordForOccasionPage() {
             <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">{t('careWord.noMatch')}</p>
           )}
 
-          <OccasionMeaningRow asked={word.asked} onAsk={askByMeaning} />
+          <OccasionMeaningRow asked={word.asked} remembered={word.remembered} onAsk={askByMeaning} />
 
           {word.offerOwn && (
             <button
@@ -229,6 +232,9 @@ export default function WordForOccasionPage() {
               filtered={chosen.length > 0}
               onShowAll={() => setPicked([])}
               beforeLeave={() => Promise.all([search.written(), pickWrite.current])}
+              onAddPlaces={word.places.canAddAnywhere
+                ? (topicId, places) => awaitWriteOperation(word.places.addTo(topicId, places), () => undefined).then(() => undefined)
+                : undefined}
             />
           )}
         </section>

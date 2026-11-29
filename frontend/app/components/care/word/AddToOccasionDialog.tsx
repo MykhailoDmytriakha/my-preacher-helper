@@ -16,7 +16,7 @@ import { scriptureReferencesOverlap } from '@/utils/scriptureReferenceNumbering'
 import { occasionById, occasionsHolding } from '@/utils/wordForOccasion';
 import { useTranslation } from '@locales/useTranslation';
 
-import { OccasionMeaningRow, OccasionTopicLabel, OccasionWordsLine } from './OccasionSearchParts';
+import { OccasionMeaningRow, OccasionSearchClear, OccasionTopicLabel, OccasionWordsLine } from './OccasionSearchParts';
 
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleId } from '@/utils/bibles';
@@ -42,7 +42,7 @@ export function placeOfPassage(passage: PickedPassage, book: string, bible: Bibl
  *   by references, by meaning on a press. A topic that already holds exactly this place says so and
  *   cannot take it again.
  * - Under what the words found stands always the whole index; a topic chosen there for the typed words is
- *   remembered as his reference (`learnChoice`), so those words find it next time — the search learns from
+ *   remembered as his reference (`learnChoice`), so that line finds it next time — the search learns from
  *   his choice, with no AI.
  * - Once the AI has answered or failed, a topic of his own can be made and the place put into it at once.
  *
@@ -64,6 +64,7 @@ export function AddToOccasionDialog({ place, locale, onClose, onAdded, returnFoc
   const [saving, setSaving] = useState(false);
   // A press is taken once: the state flag arrives a render late, so a second click would pass it.
   const busy = useRef(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   // A topic made for this place and not yet holding it: a retry puts the place there instead of making another.
   const made = useRef<{ name: string; id: string } | null>(null);
   const word = useOccasionSearch(typed);
@@ -72,14 +73,14 @@ export function AddToOccasionDialog({ place, locale, onClose, onAdded, returnFoc
   // Where the place stands already: the Gideons' topics holding any of its verses, his own holding it.
   const key = ownPlaceKey(place);
   const gideonsHolding = useMemo(() => occasionsHolding(place), [place]);
-  // His places that share a verse with it, under any topic — his own or one of the Gideons'.
+  // His places that share a verse with it, under any topic — his own or one of the Gideons'; a chain by any of its places.
   const ownHolding = useMemo(
-    () => [...word.places.byTopic].filter(([, held]) => held.some((own) => scriptureReferencesOverlap(own.ref, place))).map(([id]) => id),
+    () => [...word.places.byTopic].filter(([, held]) => held.some((own) => own.refs.some((ref) => scriptureReferencesOverlap(ref, place)))).map(([id]) => id),
     [word.places.byTopic, place],
   );
   const holdsExactly = (topicId: string) => Boolean(
     occasionById(topicId)?.places.some((held) => ownPlaceKey(held) === key)
-    || word.places.byTopic.get(topicId)?.some((own) => ownPlaceKey(own.ref) === key),
+    || word.places.byTopic.get(topicId)?.some((own) => own.refs.some((ref) => ownPlaceKey(ref) === key)),
   );
   const namesOf = (ids: readonly string[]) => ids.map((id) => word.byId.get(id)?.name).filter(Boolean).join(', ');
   const ownNames = namesOf(ownHolding);
@@ -146,6 +147,7 @@ export function AddToOccasionDialog({ place, locale, onClose, onAdded, returnFoc
         <MagnifyingGlassIcon className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-gray-500 dark:text-gray-400" aria-hidden="true" />
         <input
           id="occasion-door-search"
+          ref={searchRef}
           autoFocus
           type="search"
           value={typed}
@@ -153,8 +155,9 @@ export function AddToOccasionDialog({ place, locale, onClose, onAdded, returnFoc
           readOnly={saving}
           placeholder={t('careWord.door.searchPlaceholder')}
           autoComplete="off"
-          className="h-11 w-full rounded-xl border border-gray-300 bg-white pl-11 pr-3.5 text-[15px] text-gray-900 placeholder:text-gray-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
+          className="h-11 w-full rounded-xl border border-gray-300 bg-white pl-11 pr-12 text-[15px] text-gray-900 placeholder:text-gray-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
         />
+        <OccasionSearchClear shown={Boolean(typed) && !saving} onClear={() => { setTyped(''); searchRef.current?.focus(); }} />
       </div>
 
       {word.line && (
@@ -163,7 +166,7 @@ export function AddToOccasionDialog({ place, locale, onClose, onAdded, returnFoc
           {word.hits.length === 0 && word.asked?.status !== 'asking' && (
             <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">{t('careWord.door.browse')}</p>
           )}
-          <OccasionMeaningRow asked={word.asked} onAsk={() => { void word.ask(); }} />
+          <OccasionMeaningRow asked={word.asked} remembered={word.remembered} onAsk={() => { void word.ask(); }} />
           {word.offerOwn && (
             <button
               type="button"
