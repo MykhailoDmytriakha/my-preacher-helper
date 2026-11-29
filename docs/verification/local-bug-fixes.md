@@ -11555,3 +11555,14 @@ Sermons → open a sermon → Structure editor. The engine's durable draft chang
 Headless Chrome used local Auth and Firestore. At 1024 px, closing the structure dialog and fully restarting Chrome both recovered the exact existing point title. The restart used a refusal for that title's localStorage reserve and recovered the IndexedDB copy. At 390 px, a new point's unconfirmed title also returned after restart. Each test found one copy, zero commands, and the same complete outline at revision 1. All seven temporary ports were released. Three related Jest suites passed 26 tests.
 
 Local case evidence: artifacts/plan-outline-recheck-f10-20261128/README.md.
+
+
+### BUG-20261124-gemini-p7-hypotheses F-11 · Recheck later edits while a comparison is open
+
+Sermons → open a sermon → Structure editor. On f638d27ac, deleting a point that existed only in the local version immediately removed it from the board. Headless Chrome with local Auth and Firestore retained the deletion after restart in the normal control. When the browser refused writes only for that comparison's localStorage keys, the point returned after restart. IndexedDB remained available. Both trials sent zero commands and preserved the exact canonical outline at revision 1. The before and after screens were visually inspected and all seven temporary listeners were released.
+
+The structure editor updates the comparison before entering the engine writer. When the write fails, the updated copy lives in memory and reopening reads the earlier durable copy. Settings plan templates and prayer requests can reach the same storage after an edit is declined before engine capture. Source review confirmed those paths. Browser reproduction so far covers the structure editor. The other paths named in F-11 hold generated proposals, view or navigation state, recording links, or unused legacy code. The authored-input paths reviewed there use the engine.
+
+The confirmed defect is tracked as BUG-20261128-local-comparison-loses-later-edits. This closes the recheck of F-11. A repair and live template and prayer scenarios are still pending.
+
+Local case evidence: artifacts/plan-f11-review-persistence-20261128/README.md.
