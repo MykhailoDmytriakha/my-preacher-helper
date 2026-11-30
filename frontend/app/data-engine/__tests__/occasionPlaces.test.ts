@@ -105,6 +105,27 @@ describe('occasionPlaces — the pastor\'s own places', () => {
     expect(() => validateResourceDocument('occasionPlaces', chain, { kind: 'create' })).toThrow('A place is one passage (ref) or a chain (refs)');
   });
 
+  it('refuses an update that introduces both passage shapes or removes the last passage', () => {
+    const value = place();
+    const current = { resource, value, metadata: { protocol: 1 as const, generation: 'g1', revision: 1, deleted: false } };
+    const command = { protocol: 1 as const, owner: 'owner', resource, operationId: 'invalid-place-update',
+      dependsOn: [], kind: 'update' as const, generation: 'g1' };
+    const refs = [value.ref, { ...value.ref, fromVerse: 17 }];
+    const absent = { exists: false };
+    const mixed = [{ path: ['refs'], before: absent, after: { exists: true, value: refs } }];
+    const clear = [{ path: ['ref'], before: { exists: true, value: value.ref }, after: absent }];
+    expect(applyCommand({ ...command, changes: mixed }, current)).toMatchObject({ kind: 'refused', code: 'invalid-document' });
+    expect(applyCommand({ ...command, changes: clear }, current)).toMatchObject({ kind: 'refused', code: 'invalid-document' });
+    expect(applyCommand({ ...command, changes: [...clear, ...mixed] }, current)).toMatchObject({
+      kind: 'acknowledged', snapshot: { value: { refs } },
+    });
+    const legacy = { ...current, value: { ...value, refs } };
+    const moved = [{ path: ['occasionId'], before: { exists: true, value: 'assurance' }, after: { exists: true, value: 'another' } }];
+    expect(applyCommand({ ...command, changes: moved }, legacy)).toMatchObject({
+      kind: 'acknowledged', snapshot: { value: { occasionId: 'another', ref: value.ref, refs } },
+    });
+  });
+
   it('refuses a place that does not say where it stands: no Bible, an unknown Bible, no chapter, no topic', () => {
     expect(() => validateResourceDocument('occasionPlaces', place({ ref: { book: 'Romans', chapter: 8 } }), { kind: 'create' })).toThrow();
     expect(() => validateResourceDocument('occasionPlaces', place({ ref: { bible: 'nrsv', book: 'Romans', chapter: 8 } }), { kind: 'create' })).toThrow();

@@ -25,6 +25,7 @@ import { isBibleId } from '@/utils/bibles';
 import { formatDateTimeForLocale } from '@/utils/dateFormatter';
 import { DOCUMENT_BOOKKEEPING_FIELDS } from '@/utils/documentBookkeeping';
 import { documentScreenHref, isOnDocumentScreen } from '@/utils/documentScreenHref';
+import { occasionPlacePassages } from '@/utils/occasionPlacePassages';
 import { outlineRecoveryValue } from '@/utils/outlineRecovery';
 import { formatScriptureReference, type ScriptureRefShape } from '@/utils/scriptureReference';
 import { fieldLabel } from '@/utils/storedFieldLabel';
@@ -237,14 +238,66 @@ const showList = (value: unknown[], base: unknown, scope: string, field: string,
     .map(item => changedItem(item, before.get(item.id), `${scope}.${field}`, display, name));
   return changed.includes(null) ? show(display(scope, field, value)) : changed.join('\n\n');
 };
+function documentFieldWords(document: DocumentData, previousValue: unknown, field: string,
+  name: (field: string) => string, scope: string, display: DisplayValue): string {
+  const value = document[field];
+  return Array.isArray(value) ? showList(value, previousValue, scope, field, display, name) : show(display(scope, field, value, document));
+}
+
 /** Every field a version changed against its base, as "field: value" — steps, tags and structure included. */
 function changedText(value: DocumentData | null | undefined, base: DocumentData | null | undefined, name: (field: string) => string, scope: string, display: DisplayValue): string {
   if (!value) return '';
   return Object.keys(value).filter(field => !DOCUMENT_BOOKKEEPING_FIELDS.has(field) && JSON.stringify(value[field]) !== JSON.stringify(base?.[field]))
     .map(field => {
-      const shown = Array.isArray(value[field]) ? showList(value[field] as unknown[], base?.[field], scope, field, display, name) : show(display(scope, field, value[field], value));
+      const shown = documentFieldWords(value, base?.[field], field, name, scope, display);
       return shown ? `${name(field)}: ${shown}` : '';
     }).filter(Boolean).join('\n\n');
+}
+
+/** The exact copies offered by the notice's existing whole-draft choice. */
+function listVersionComparison(checkpoint: SessionCheckpoint, t: (key: string) => string,
+  locale: ReturnType<typeof resolveAppLocale>, display: DisplayValue): TextComparison | undefined {
+  const mine = previewReviewedListChoice(checkpoint);
+  const stored = checkpoint.remoteCandidate?.value;
+  if (!mine || !stored) return undefined;
+  const collection = checkpoint.confirmed.resource.collection;
+  const fields = [...new Set([...Object.keys(mine), ...Object.keys(stored)])].filter(field =>
+    field !== 'id' && !DOCUMENT_BOOKKEEPING_FIELDS.has(field)
+    && !equalValues(mine[field], stored[field]));
+  if (!fields.length) return undefined;
+
+  if (collection === 'occasionPlaces' && fields.every(field => field === 'ref' || field === 'refs')) {
+    const localPlaces = occasionPlacePassages(mine);
+    const storedPlaces = occasionPlacePassages(stored);
+    if (localPlaces && storedPlaces) {
+      const includeEdition = new Set([...localPlaces, ...storedPlaces].map(place => place.bible)).size > 1;
+      const words = (places: typeof localPlaces) => places.map(place => {
+        const name = formatScriptureReference(place, { locale, style: 'long', bible: place.bible });
+        return includeEdition ? `${name} · ${t(`bible.translations.${place.bible}.short`)}` : name;
+      }).join('\n');
+      return { title: t('careWord.own.fieldLabel'), valueKind: 'field', mine: words(localPlaces), stored: words(storedPlaces) };
+    }
+  }
+
+  const name = (field: string) => fieldLabel(t, field);
+  const words = (document: DocumentData, other: DocumentData) => fields.map(field => {
+    const value = document[field];
+    const opening = checkpoint.confirmed.value?.[field];
+    const opposite = other[field];
+    // A row present on both sides compares to its counterpart. A removed row uses
+    // its opening on the side where it survives, keeping unchanged details quiet.
+    const oppositeRows = Array.isArray(opposite) ? (opposite as unknown[]).filter(isItem) : [];
+    const oppositeIds = new Set(oppositeRows.map(row => row.id));
+    const previousValue = oppositeRows.length
+      ? [...oppositeRows, ...(Array.isArray(opening) ? opening.filter(row => isItem(row) && !oppositeIds.has(row.id)) : [])]
+      : opening;
+    const text = Array.isArray(value) && !value.length ? t('legacyRecovery.empty')
+      : documentFieldWords(document, previousValue, field, name, collection, display)
+        || documentFieldWords(document, opposite, field, name, collection, display)
+        || documentFieldWords(document, undefined, field, name, collection, display);
+    return `${name(field)}: ${text || t('legacyRecovery.absent')}`;
+  }).join('\n\n');
+  return { valueKind: 'field', mine: words(mine, stored), stored: words(stored, mine) };
 }
 
 const sameResource = (a: ResourceRef, b: ResourceRef) => a.collection === b.collection && a.id === b.id;
@@ -679,10 +732,14 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
       </div>);
     }
     const comparingField = Boolean(comparison || sourceNotes || referenceReview || noteFields || textFields);
+    const listVersions = comparingField ? undefined : listVersionComparison(checkpoint, t, resolveAppLocale(interfaceLanguage), displayValue);
+    const primaryComparison = comparison ?? listVersions;
+    const showComparison = comparingField || Boolean(listVersions);
+    const versionActions = comparingField || Boolean(listVersions && entry.resource.collection === 'occasionPlaces');
     const comparingTextFields = (noteFields?.length ?? 0) > 1 || (textFields?.length ?? 0) > 1;
     return notice(
       <>
-        {comparingField && <section aria-label={t('dataSync.versionComparison')} className="mb-3">
+        {showComparison && <section aria-label={t('dataSync.versionComparison')} className="mb-3">
           {sourceNotes ? <SourceNoteConflict comparison={sourceNotes} /> : noteFields
             ? noteFields.map(({ field, mine, stored }) => <FieldComparison key={field} comparison={{
                 title: fieldLabel(t, field), valueKind: 'field',
@@ -694,7 +751,7 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
                   ? t('prayer.detail.answeredOn') : fieldLabel(t, field), valueKind: 'field',
                 mine: textValue(field, mine), stored: textValue(field, theirs),
               }} />)
-              : comparison && <FieldComparison comparison={comparison} />}
+              : primaryComparison && <FieldComparison comparison={primaryComparison} />}
           {referenceReview && <div className="space-y-2">
             {referenceReview.rows.length > 0 && <FieldComparison comparison={studyNoteReferenceComparison(referenceReview.rows, t, resolveAppLocale(interfaceLanguage))} />}
             {referenceReview.fields.map(({ path, mine, theirs }) => <FieldComparison key={path[0]} comparison={{
@@ -706,10 +763,11 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
         </section>}
         <SaveConflictBanner
           entityKey={entry.resource.collection === 'studyNotes' ? 'entityNote' : entry.resource.collection === 'sermons' ? 'entitySermon' : 'entityRecord'}
-          pendingText={comparingField ? undefined : mine || undefined}
-          description={comparingField ? t((referenceReview?.fields.length || comparingTextFields) ? 'dataSync.noteFieldsChanged' : 'dataSync.fieldVersionChanged') : undefined}
-          keepMineLabel={comparingField ? t('dataSync.useLocalVersion') : undefined}
-          takeTheirsLabel={comparingField ? t('dataSync.useStoredVersion') : undefined}
+          pendingText={showComparison ? undefined : mine || undefined}
+          description={listVersions ? t('dataSync.listVersionsChanged')
+            : comparingField ? t((referenceReview?.fields.length || comparingTextFields) ? 'dataSync.noteFieldsChanged' : 'dataSync.fieldVersionChanged') : undefined}
+          keepMineLabel={versionActions ? t('dataSync.useLocalVersion') : undefined}
+          takeTheirsLabel={versionActions ? t('dataSync.useStoredVersion') : undefined}
           keepMineDisabled={placement?.available === false}
           onKeepMine={() => { void settle('mine', browser, entry, Boolean(placement || sourceNotes || readStudyNoteReferenceComparison(checkpoint) || readCommentPlaceComparison(checkpoint) || readCommentTextComparison(checkpoint) || noteFields || textFields || exactTagColor)); }}
           onTakeTheirs={() => { void askBeforeSettling(entry, 'theirs', comparingField, Boolean((referenceReview?.fields.length && referenceReview.rows.length) || comparingTextFields)); }}

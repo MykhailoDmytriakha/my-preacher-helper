@@ -38,7 +38,8 @@ async function preview(collection: string, field: string, value: DocumentData, l
   editor?.close({ flush: false });
   await screen.findByText(screenOwned ? 'dataSync.screenDraftBody' : 'freshness.conflictTitle');
   const labels = field === 'steps' ? ['steps', 'legacyRecovery.field.steps'] : [`legacyRecovery.field.${field}`];
-  const shown = screen.getByText(content => labels.some(label => content.startsWith(`${label}: `))).textContent ?? '';
+  const shown = (screenOwned ? screen.getByText(content => labels.some(label => content.startsWith(`${label}: `)))
+    : screen.getByLabelText('dataSync.yourVersion')).textContent ?? '';
   expect(shown).toContain('Opening step');
   expect(shown).not.toMatch(/changed-step|private-template|order:|updatedAt/);
   expect(harness.server.value?.[field]).toEqual(remote);
@@ -93,9 +94,11 @@ describe('authored scalar values in saved-version choices', () => {
     await act(async () => { await actions!.commit(resource, current => ({ ...current!, steps: [{ ...item, flagged: true,
       ...(withWords && { body: 'A private local paragraph' }) }] })); await settleEngine(); });
     if (withWords) {
-      await screen.findByText('A private local paragraph', { exact: false });
+      const comparison = await screen.findByRole('region', { name: 'dataSync.versionComparison' });
+      expect(within(comparison).getByLabelText('dataSync.yourVersion')).toHaveTextContent('A private local paragraph');
+      expect(within(comparison).getByLabelText('dataSync.storedVersion')).toHaveTextContent('Keep these words.');
       expect(screen.getByRole('button', { name: 'freshness.conflictKeepMine' })).toBeVisible();
-      expect(screen.queryByRole('region', { name: 'dataSync.versionComparison' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'dataSync.useLocalVersion' })).not.toBeInTheDocument();
       return;
     }
     const panel = await screen.findByRole('region', { name: 'dataSync.versionComparison' });

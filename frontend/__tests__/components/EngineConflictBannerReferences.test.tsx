@@ -42,7 +42,8 @@ async function preview(reference: Omit<ScriptureReference, 'id'> & Record<string
   });
   editor?.close({ flush: false });
   await screen.findByText(screenOwned ? 'dataSync.screenDraftBody' : 'freshness.conflictTitle');
-  const shown = screen.getByText(/legacyRecovery\.field\.scriptureRefs:/).textContent ?? '';
+  const shown = (screenOwned ? screen.getByText(/legacyRecovery\.field\.scriptureRefs:/)
+    : screen.getByLabelText('dataSync.yourVersion')).textContent ?? '';
   expect(shown).not.toContain('untouched-reference');
   expect(shown).not.toContain('Luke');
   expect(shown).not.toMatch(/\b1:1\b/);
@@ -153,7 +154,7 @@ describe('readable complete references in a saved-version choice', () => {
     expect(await preview({ bible: 'rst', book: 'Psalms', chapter: 50, fromVerse: 12 })).toContain('Psalms 51:10');
     mockLanguage = 'ru';
     lastView.rerender(<DataEngineProvider><Actions /><EngineConflictBanner pollMs={25} /></DataEngineProvider>);
-    await waitFor(() => expect(screen.getByText(/legacyRecovery\.field\.scriptureRefs:/)).toHaveTextContent('\u041f\u0441\u0430\u043b\u0442\u0438\u0440\u044c 50:12'));
+    await waitFor(() => expect(screen.getByLabelText('dataSync.yourVersion')).toHaveTextContent('\u041f\u0441\u0430\u043b\u0442\u0438\u0440\u044c 50:12'));
     expect(screen.queryByText(/Psalms 51:10/)).not.toBeInTheDocument();
   });
 

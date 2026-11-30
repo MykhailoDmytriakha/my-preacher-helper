@@ -7,8 +7,10 @@ import { groupMeetingDay } from '@/utils/groupMeeting';
 import { SERVICE_ORDER_CATALOG } from '@/utils/serviceOrderCatalog';
 import { preservesStudyAnalysisSource } from '@/utils/studyAnalysisSource';
 
+import { equalValues } from './fieldValues';
 import { keepsBasisScripture } from './hardQuestionThemeLists';
 import { childIdentityIssue, childIdentityIssues, keepsExistingChildIdentities } from './legacyChildIdentity';
+import { hasOneOccasionPlaceShape } from './occasionPlaceChoice';
 
 import type { DocumentData } from './types';
 
@@ -203,7 +205,7 @@ export function validateResourceDocument(collection: string, value: DocumentData
   if (collection === 'hardQuestionThemes' && fields.includes('bases') && !keepsBasisScripture(options.previous?.bases, value.bases)) {
     invalid('A changed basis needs at least one readable place of Scripture');
   }
-  validateOccasionPlace(collection, value, options);
+  validateOccasionPlace(collection, value, options, fields);
   if (options.kind === 'create' && collection === 'sermons') {
     if (Array.isArray(value.sourceNoteIds) && value.sourceNoteIds.length > 20) invalid('Too many source notes at birth');
     if (Array.isArray(value.scratch) && value.scratch.length > 300) invalid('Too many scratch notes at birth');
@@ -211,8 +213,10 @@ export function validateResourceDocument(collection: string, value: DocumentData
 }
 
 /** A place of the word for the occasion is a passage (`ref`) or a chain (`refs`): one of the two, never both or neither. */
-function validateOccasionPlace(collection: string, value: DocumentData, options: ResourceValidationOptions): void {
-  if (options.kind === 'create' && collection === 'occasionPlaces' && (value.ref === undefined) === (value.refs === undefined)) {
+function validateOccasionPlace(collection: string, value: DocumentData, options: ResourceValidationOptions, fields: readonly string[]): void {
+  if (collection !== 'occasionPlaces' || hasOneOccasionPlaceShape(value)) return;
+  if (options.kind === 'create' || fields.some(field => (field === 'ref' || field === 'refs')
+    && !equalValues(options.previous?.[field], value[field]))) {
     invalid('A place is one passage (ref) or a chain (refs)');
   }
 }

@@ -5,18 +5,19 @@ import { useMemo } from 'react';
 import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
 import { isLiveCollectionDocument, useDataCollection, useDocumentActions } from '@/data-engine/react.client';
 import { useAuth } from '@/providers/AuthProvider';
-import { isBibleId, type BibleId } from '@/utils/bibles';
 import { newClientId } from '@/utils/clientId';
+import { occasionPlacePassages, type OwnPlaceRef } from '@/utils/occasionPlacePassages';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
 import { originalCoverageKey } from '@/utils/versification';
 
 import type { OccasionPlaceDeletionTarget } from '@/data-engine/types';
+import type { BibleId } from '@/utils/bibles';
 import type { WriteOperation } from '@/utils/recoverableWrite';
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
-/** A place as the pastor wrote it: in the Bible he wrote it in, chapter required. */
-export type OwnPlaceRef = ScriptureRefShape & { bible: BibleId; chapter: number };
+export type { OwnPlaceRef } from '@/utils/occasionPlacePassages';
+
 /**
  * One place on the screen. `ids` — every document that holds it: the same place added on two
  * devices before either saw the other is two documents, shown once and removed together.
@@ -29,11 +30,6 @@ export type OwnPlaceRef = ScriptureRefShape & { bible: BibleId; chapter: number 
  */
 export type OwnPlace = { ids: string[]; ref: OwnPlaceRef; refs: OwnPlaceRef[]; createdAt: string };
 
-const isOwnPlaceRef = (value: unknown): value is OwnPlaceRef => {
-  const ref = value as Partial<OwnPlaceRef> | null;
-  return Boolean(ref) && isBibleId(ref?.bible) && typeof ref?.book === 'string' && Number.isInteger(ref?.chapter);
-};
-
 /** Compare the original words, including separately numbered parts of a joined verse. */
 export function ownPlaceKey(ref: ScriptureRefShape & { bible: BibleId }): string {
   const original = originalCoverageKey(ref.bible, versesHeldIn(ref, ref.bible));
@@ -44,12 +40,6 @@ export function ownPlaceKey(ref: ScriptureRefShape & { bible: BibleId }): string
 
 /** A whole place as one key: its passages in their order — a plain place keeps its old key. */
 export const chainKey = (refs: readonly (ScriptureRefShape & { bible: BibleId })[]): string => refs.map(ownPlaceKey).join(' > ');
-
-/** A document's passages: `refs` when it is a chain (a chain written while it also kept `ref` reads the same), else its one `ref`. */
-const passagesOf = (value: { ref?: unknown; refs?: unknown }): OwnPlaceRef[] | null => {
-  if (Array.isArray(value.refs) && value.refs.length > 1 && value.refs.every(isOwnPlaceRef)) return value.refs;
-  return isOwnPlaceRef(value.ref) ? [value.ref] : null;
-};
 
 /**
  * Exact writing for editing a particular saved document. Two Bibles can cover the same original
@@ -90,7 +80,7 @@ export function useOccasionPlaces(occasionId: string | null) {
     const saved = new Map(collection.state?.snapshots?.map(snapshot => [snapshot.resource.id, snapshot]));
     for (const row of (collection.state?.documents ?? []).filter(isLiveCollectionDocument)) {
       const value = row.value as { occasionId?: unknown; ref?: unknown; refs?: unknown; createdAt?: unknown } | null;
-      const refs = value ? passagesOf(value) : null;
+      const refs = value ? occasionPlacePassages(value) : null;
       if (!value || typeof value.occasionId !== 'string' || !refs) continue;
       const createdAt = typeof value.createdAt === 'string' ? value.createdAt : '';
       const id = row.resource.id;
@@ -173,7 +163,7 @@ export function useOccasionPlaces(occasionId: string | null) {
         if (!places.some((shown) => shown.ids.includes(id))) continue;
         try {
           await awaitWriteOperation(actions.commit({ collection: 'occasionPlaces', id }, (current) => {
-            const now = current ? passagesOf(current as { ref?: unknown; refs?: unknown }) : null;
+            const now = current ? occasionPlacePassages(current) : null;
             if (!current || !now || written(now) !== written(seen) || ('ref' in current && 'refs' in current)) return current;
             changed += 1;
             const { ref: _ref, refs: _refs, ...kept } = current;

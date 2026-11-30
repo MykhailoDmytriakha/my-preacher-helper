@@ -11663,3 +11663,14 @@ The red checks covered the raw address, rapid Back and Forward, a transient hist
 After an authorized release, type a synthetic phrase, pick one found topic and open it. Back should return the text, selected topic and reading position. Check that the typed words are absent from the address. The explicit meaning request was tested with a synthetic response and real local persistence.
 
 Local case evidence: artifacts/occasion-search-navigation-20261130/README.md.
+
+
+### BUG-20261129-conflict-banner-hides-other-version · Show both versions of a conflicted list save
+
+The shared notice now compares the local draft and the saved copy from the engine's conflict. A Scripture passage and a chain use the same reader as their cards, with the recorded Bible's numbering. General list comparisons reuse the shared display of authored values. Explicitly keeping a passage or chain keeps its two storage fields together. The server refuses an edit that tries to write both forms or clear the final passage. Existing mixed copies are still readable.
+
+On the previous branch tip, two browser profiles saved different edits to a chain while offline. The command response returned a conflict and the stored John 3–4, but the notice showed only the local John 3:16. In hidden Chrome on local Auth and Firestore, the final build showed both values at 1280 and 430 px. Choosing the saved passage replaced the card with John 3–4. In the companion scenario, choosing the local chain saved John 3–4 and John 5 in that order. A direct Firestore read confirmed that the rejected single passage was absent. All 270 related tests, TypeScript, scoped ESLint with zero errors, a local production build, and independent review completed. The case where the saved copy changes while the confirmation is open has its own open entry.
+
+After an authorized release, create a disposable topic and chain. On two devices signed into the same test account, edit the chain differently offline, then reconnect one device at a time. Check both versions in the notice before choosing. In a separate test, choose a chain over a single passage and reopen the topic to verify the final passages and their order.
+
+Local case evidence: artifacts/occasion-conflict-versions-20261130/README.md.

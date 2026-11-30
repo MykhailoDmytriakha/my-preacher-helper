@@ -28,6 +28,7 @@ import { carryAnchoredDraftChronology, groupPlacementMergeFrame, mergeEditsAfter
 import { preserveHardQuestionPlacementComparison, readHardQuestionPlacementConflict } from './hardQuestionPlacement';
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { projectManualSelection } from './manualScope';
+import { keepLocalOccasionPassages } from './occasionPlaceChoice';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { alignPendingOutlinePointPlacements, sameOutlinePointGesture } from './outlinePointPlacement';
@@ -1617,7 +1618,8 @@ export class DataSession {
         localThoughtPlacementChoices(this.state.conflicts, this.state.confirmed.value, this.state.draft, candidate.value));
       const statusChoice = chooseLocalPreachDateEdits({ ...this.state.confirmed, value: note.basis }, note.draft, candidate, preachStatuses);
       const exactLists = keepReviewedAuthoredLists(candidate.resource.collection, statusChoice ?? chosen, this.state.conflicts);
-      const exactTags = keepExactLocalDocumentTags(this.state, exactLists);
+      const exactPlace = keepLocalOccasionPassages(candidate.resource.collection, exactLists, draft, this.state.conflicts);
+      const exactTags = keepExactLocalDocumentTags(this.state, exactPlace);
       const withRows = keepReselectedRowFields(this.state.confirmed.resource.collection, this.state.confirmed.value,
         this.state.draft, candidate.value, exactTags, this.state.conflicts);
       const planMode = readSermonPlanModeComparison(this.state);
