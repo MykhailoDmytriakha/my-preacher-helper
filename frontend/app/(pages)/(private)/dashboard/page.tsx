@@ -436,17 +436,17 @@ function MetricCard({ metric }: { metric: Metric }) {
   return (
     <Link
       href={metric.href}
-      className={`${tonedCardClass(metric.tone)} group flex min-h-[96px] items-center gap-4 p-4 transition hover:shadow-md hover:brightness-[0.99] dark:hover:brightness-110`}
+      className={`${tonedCardClass(metric.tone)} group flex min-h-[96px] items-center gap-4 p-4 transition hover:shadow-md hover:brightness-[0.99] dark:hover:brightness-110 xl:max-2xl:gap-2 xl:max-2xl:p-3`}
     >
-      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${tone.icon}`}>
-        <Icon className="h-6 w-6" />
+      <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full xl:max-2xl:h-9 xl:max-2xl:w-9 ${tone.icon}`}>
+        <Icon className="h-6 w-6 xl:max-2xl:h-5 xl:max-2xl:w-5" />
       </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-gray-600 dark:text-gray-400">{metric.label}</p>
+      <div className="min-w-0 flex-1 break-words xl:grid xl:grid-rows-[1fr_auto_1fr] xl:self-stretch">
+        <p className="text-sm font-medium text-gray-600 xl:self-end dark:text-gray-400">{metric.label}</p>
         <p className="text-2xl font-bold tabular-nums text-gray-950 dark:text-white">{metric.readState === 'ready' ? metric.value : '—'}</p>
-        <p className="truncate text-xs text-gray-500 dark:text-gray-400">{readMessage}</p>
+        <p className="text-xs text-gray-500 xl:self-start dark:text-gray-400">{readMessage}</p>
       </div>
-      <ChevronRight className="h-5 w-5 text-gray-400 transition group-hover:translate-x-0.5 group-hover:text-gray-700 dark:group-hover:text-gray-200" />
+      <ChevronRight className="h-5 w-5 shrink-0 text-gray-400 transition group-hover:translate-x-0.5 group-hover:text-gray-700 dark:group-hover:text-gray-200 xl:max-2xl:h-4 xl:max-2xl:w-4" />
     </Link>
   );
 }

@@ -12204,3 +12204,14 @@ The three-section regression decoded 3,006 full payloads before and 1,002 after.
 An old database still has one initial full read and subsequent key scans. After an authorized release, check the Dashboard with disposable pending study and sermon changes, and keep the large synthetic fixture and missing-completion control on local emulators.
 
 Local case evidence: artifacts/legacy-collection-cold-read-20261130/README.md.
+
+
+## BUG-20261130-dashboard-metric-labels-clipped · Keep Dashboard labels and their counts readable
+
+The Dashboard metric cards wrap both the title and explanatory text. At the narrowest six-column widths, their internal spacing gives text more room. Counts share one baseline in the desktop row, while each card keeps its color and destination.
+
+The same browser geometry check found 74 clipped text nodes across nine of 30 width-language combinations before the fix, and zero after. All six destination links kept their order and the study count remained visible. The selected screenshots were visually inspected at 390, 1280 and 1536 px. The 171 related Jest tests, scoped ESLint, TypeScript and local production build passed. The headless Chrome stand used local emulators and all seven listeners stopped.
+
+After an authorized release, check the Dashboard at 390 and 1280 px in the supported interface languages. Read every metric title and helper and follow a card to its expected section.
+
+Local case evidence: artifacts/dashboard-metric-labels-20261130/README.md.
