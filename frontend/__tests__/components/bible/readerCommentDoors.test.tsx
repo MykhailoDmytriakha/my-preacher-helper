@@ -36,7 +36,10 @@ jest.mock('@/components/ui/RichMarkdownEditor', () => ({
 const mockEngine = { uid: 'qa-owner', notes: [] as StudyNote[], commentCollectionReady: true };
 jest.mock('@/hooks/useStudyNotesEngine', () => ({ ...jest.requireActual('@/hooks/useStudyNotesEngine'), useStudyNotesEngine: () => mockEngine }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
-jest.mock('@/components/bible/useBookTexts', () => ({ useBookTexts: () => new Map() }));
+jest.mock('@/components/bible/useBookTexts', () => ({
+  useBookTexts: (books: string[], bible: BibleId) => books.includes('Romans')
+    ? new Map([['Romans', bible === 'rst' ? rstRomans : kjvRomans]]) : new Map(),
+}));
 jest.mock('@/utils/bibleText', () => ({ ...jest.requireActual('@/utils/bibleText'), fetchBookText: jest.fn(() => new Promise(() => undefined)) }));
 jest.mock('@/components/bible/search/BibleSearch', () => ({ BibleSearch: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 jest.mock('@locales/useTranslation', () => {
@@ -128,7 +131,7 @@ describe('reader comment doors preserve the selected displayed passage', () => {
     expect(harness.transport.send).not.toHaveBeenCalled();
   });
 
-  it.each([laterKjvReference, { ...laterKjvReference, bible: undefined }])('keeps the saved split reference and kind when taking stored words ($bible)', async (reference) => {
+  it.each([laterKjvReference, { ...laterKjvReference, bible: undefined }])('keeps the opened fragment when taking stored words at the same split reference ($bible)', async (reference) => {
     mockEngine.notes = [storedComment(reference)];
     const user = userEvent.setup();
     const harness = renderReader();
@@ -139,10 +142,32 @@ describe('reader comment doors preserve the selected displayed passage', () => {
     await user.click(await screen.findByRole('button', { name: 'freshness.conflictTakeTheirs' }));
     await waitFor(() => expect(screen.getByLabelText('comment-editor')).toHaveValue('Accepted words at the same place.'));
     expect(screen.getByRole('button', { name: 'comment.kind.comment' })).toHaveAttribute('aria-pressed', 'true');
+    const originalOccurrence = screen.getByRole('dialog', { name: 'Comment · Rom 16:24' });
+    expect(originalOccurrence).toHaveTextContent(verseWords(rstRomans.chapters[15][23]));
+    expect(originalOccurrence).not.toHaveTextContent(verseWords(rstRomans.chapters[13][23]));
     await user.click(screen.getByRole('button', { name: 'common.done' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(harness.transport.send).not.toHaveBeenCalled();
     expect(harness.server.value?.scriptureRefs).toEqual(JSON.parse(JSON.stringify([reference])));
+  });
+
+  it('shows the stored place and its quote when accepting a comment that actually moved', async () => {
+    const user = userEvent.setup();
+    const harness = renderReader();
+    await user.click(screen.getByRole('button', { name: 'Open verse comment' }));
+    await screen.findByRole('dialog', { name: 'Comment · Rom 16:24' });
+    await user.type(await screen.findByLabelText('comment-editor'), ' Local edit.');
+    const moved = { ...laterKjvReference, bible: 'rst', chapter: 8, fromVerse: 28, toVerse: 28 };
+    await act(async () => {
+      await harness.remote({ content: 'Stored words at the moved place.', scriptureRefs: [moved] });
+    });
+    await user.click(await screen.findByRole('button', { name: 'freshness.conflictTakeTheirs' }));
+    const movedDialog = await screen.findByRole('dialog', { name: 'Comment · Rom 8:28' });
+    expect(movedDialog).toHaveTextContent(verseWords(rstRomans.chapters[7][27]));
+    expect(movedDialog).not.toHaveTextContent(verseWords(rstRomans.chapters[15][23]));
+    expect(screen.getByLabelText('comment-editor')).toHaveValue('Stored words at the moved place.');
+    expect(harness.server.value?.scriptureRefs).toEqual([moved]);
+    expect(harness.transport.send).not.toHaveBeenCalled();
   });
 
   it('opens an existing whole-chapter comment from the chapter door with that chapter context', async () => {

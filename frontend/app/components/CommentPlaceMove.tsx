@@ -57,7 +57,7 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
   placeOf?: (reference: ScriptureReference, bible: BibleId) => string;
   /** The words of the place it stands on, as that screen gave them. */
   context?: string;
-  /** The exact occurrence opened on the screen, before any explicit move or stored-version choice. */
+  /** The exact occurrence opened on the screen, until the comment's place changes. */
   openingPlace?: string;
   /** Every study note: where other comments stand. */
   notes: readonly StudyNote[];
@@ -84,9 +84,8 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
   const [localMoved, setLocalMoved] = useState<ScriptureReference | null>(null);
   const moved = draftPlace ? draftPlace.moved : localMoved;
   const setMoved = draftPlace?.change ?? setLocalMoved;
-  // Another device's place was taken in a conflict: the window names its place itself, the screen's name being of the old one.
-  const [ownName, setOwnName] = useState(false);
-  const namesStoredPlace = ownName || draftPlace?.homeChanged;
+  // When the saved reference changes, name its new place instead of the reader's initial occurrence.
+  const namesStoredPlace = draftPlace?.homeChanged;
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLDivElement | null>(null);
   const here = moved ?? home;
@@ -175,11 +174,6 @@ export function useCommentPlace({ standing, newPlace, choosesOwn, restoreOwn, bi
     buttonRef,
     toggle: () => setOpen((now) => !now),
     putBack: () => setMoved(null),
-    /** The other device's version taken whole: its place stands, the one chosen here is let go, and the window names it. */
-    tookTheirs: () => {
-      if (!draftPlace) setMoved(null);
-      setOwnName(true);
-    },
     /** A place a draft kept, brought back with the words as it was chosen; the window choosing its own place takes it its own way. */
     bringBack: (ref: ScriptureReference, restoredHome?: ScriptureReference | null) => {
       if (choosesOwn) { restoreOwn?.(ref); return; }

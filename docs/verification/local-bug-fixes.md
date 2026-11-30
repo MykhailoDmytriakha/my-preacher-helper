@@ -12171,3 +12171,14 @@ Jest passed 204 related tests, including the live document, guarded deletion, an
 After an authorized release, open a disposable sermon, enter Preparation → Exegetical Plan, edit one point and leave immediately. Reopen and verify the title. Confirm removal of a test subpoint and verify the other points and authored intent.
 
 Local case evidence: artifacts/exegetical-document-writer-20261130/README.md.
+
+
+## BUG-20261130-comment-taking-words-changes-reader-occurrence · Keep the opened Bible fragment when accepting saved words
+
+Bible → Romans 16:24 in Synodal → Edit the comment. The comment occupies separated places in this Bible. Accepting saved words now keeps the opened fragment and its quotation. A change of the saved reference updates both. The modal uses its existing reference comparison for choosing the displayed place.
+
+Two regressions went red to green and four controls passed. The 161 related tests, ESLint with zero errors, production build, and independent review passed. Headless Chrome on local emulators verified both reference outcomes and the saved words. Screenshots show each fragment and its quotation. Accepting either version sent zero note commands. All seven stand listeners stopped.
+
+After an authorized release, compare two edits of a disposable comment opened at a separated Bible fragment. Accept the saved words and verify the fragment and quotation. Repeat with an actual reference change.
+
+Local case evidence: artifacts/comment-reader-occurrence-20261130/README.md.

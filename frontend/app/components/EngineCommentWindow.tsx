@@ -301,7 +301,7 @@ export function EngineCommentWindow({ target, place, context, bible, placeOf, on
     if (document.remote?.value && document.remote.value.type !== 'comment') {
       toast.success(t('comment.noteElsewhere'));
       onClose();
-    } else where.tookTheirs();
+    }
   });
   const requestClose = () => {
     void askBeforeDiscard(dirty, closeDiscarding);
