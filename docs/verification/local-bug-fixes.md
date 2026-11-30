@@ -12050,3 +12050,14 @@ Hidden Chrome at 390 px opened Analyse the passage for John 3:16 in KJV and adde
 After an authorized release, use a disposable account and a verse without an existing analysis. In the verse menu choose Analyse the passage and make the first line break. Reopen the saved analysis and confirm the place, text and cut. Keep controlled delays and generation-row inspection on the emulator.
 
 Local case evidence: artifacts/analysis-create-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release a finished single-analysis range update
+
+Changing the verses of a single analysis uses the shared one-shot update lease. The existing opening guard and the separate multi-document reshape remain in place. The regression went red to green. All 176 related tests, TypeScript, scoped ESLint, production builds and independent review passed.
+
+Hidden Chrome at 390 px expanded KJV John 3:16 to 3:16–17. The same analysis and reference retained the existing cut and added the second verse at its normal boundary. The baseline left one generation and both fixed runs left zero. A held update kept the exact request and checkpoint. The same passage and its cut remained visible after the analysis reopened and the browser went offline. The independent note stayed exact.
+
+After an authorized release, create a disposable one-verse analysis with a cut. Use Change the analysis’s verses to add the following verse, then reopen and confirm the place, original cut and full text. Keep controlled holds and row inspection on the emulator.
+
+Local case evidence: artifacts/analysis-update-retention-20261130/README.md.
