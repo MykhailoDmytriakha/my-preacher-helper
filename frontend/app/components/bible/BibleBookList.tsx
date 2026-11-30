@@ -16,7 +16,7 @@ import { GroupBooks } from './GroupBooks';
 import { useTrailOnList } from './PlaceTrail';
 import { usePlaceTrail } from './placeTrailStore';
 import { BibleSearch } from './search/BibleSearch';
-import { openedAlone } from './search/foundInBible';
+import { openedAlone, showFound } from './search/foundInBible';
 
 import type { LastPlace } from './lastPlace';
 import type { BibleId } from '@/utils/bibles';
@@ -72,6 +72,13 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: Bible
           // A verse of a search opens alone from here: a search kept beside the text in the reader is put away.
           openedAlone(bible, fromSearch);
           onOpen(bookSlug(bookId), place);
+        }}
+        // «Все N — в Библии» from the Bible's own line too: the reader opens at the first found verse and keeps the whole
+        // search at every width (`search/useFoundInReader.tsx`; the owner's report from the open Fold, 2026-11-30: «Не
+        // сработал поиск и жёлтая иконка» — the line on this page offered no yellow button).
+        onOpenFound={(search, { bookId, chapter, verse }) => {
+          showFound({ bible, ...search });
+          onOpen(bookSlug(bookId), { chapter, verse });
         }}
       >
         <div className="mt-6 flex flex-col gap-6">
