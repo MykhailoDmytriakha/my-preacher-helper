@@ -1,12 +1,9 @@
 import {
     createNodeId,
     createNewNode,
-    syncDraftTitles,
-    mergeDraftTitles,
     removeNode,
     addChildNode,
     addSiblingNode,
-    areTreesEqual,
     promoteNode,
     demoteNode,
     setNodeTitle
@@ -76,41 +73,6 @@ describe('treeUtils', () => {
         });
     });
 
-    describe('syncDraftTitles', () => {
-        it('creates a flat map of titles indexed by id', () => {
-            const nodes: ExegeticalPlanNode[] = [
-                {
-                    id: '1', title: 'A', children: [
-                        { id: '2', title: 'B', children: [] }
-                    ]
-                },
-                { id: '3', title: 'C', children: [] }
-            ];
-            const result = syncDraftTitles(nodes);
-            expect(result).toEqual({
-                '1': 'A',
-                '2': 'B',
-                '3': 'C'
-            });
-        });
-    });
-
-    describe('mergeDraftTitles', () => {
-        it('merges draft titles back into the tree structure', () => {
-            const nodes: ExegeticalPlanNode[] = [
-                {
-                    id: '1', title: 'A', children: [
-                        { id: '2', title: 'B', children: [] }
-                    ]
-                }
-            ];
-            const drafts = { '1': 'A updated', '2': 'B updated' };
-            const result = mergeDraftTitles(nodes, drafts);
-            expect(result[0].title).toBe('A updated');
-            expect(result[0].children![0].title).toBe('B updated');
-        });
-    });
-
     describe('removeNode', () => {
         it('removes a node and its descendants from the tree', () => {
             const nodes: ExegeticalPlanNode[] = [
@@ -151,26 +113,6 @@ describe('treeUtils', () => {
             const result = addSiblingNode(nodes, '1', newNode);
             expect(result).toHaveLength(2);
             expect(result[1].id).toBe('2');
-        });
-    });
-
-    describe('areTreesEqual', () => {
-        it('returns true for identical trees', () => {
-            const tree1 = [{ id: '1', title: 'A', children: [{ id: '2', title: 'B', children: [] }] }];
-            const tree2 = [{ id: '1', title: 'A', children: [{ id: '2', title: 'B', children: [] }] }];
-            expect(areTreesEqual(tree1, tree2)).toBe(true);
-        });
-
-        it('returns false for different lengths', () => {
-            expect(areTreesEqual([{ id: '1', title: '', children: [] }], [])).toBe(false);
-        });
-
-        it('returns false for different IDs or titles', () => {
-            const tree1 = [{ id: '1', title: 'A', children: [] }];
-            const tree2 = [{ id: '2', title: 'A', children: [] }];
-            const tree3 = [{ id: '1', title: 'B', children: [] }];
-            expect(areTreesEqual(tree1, tree2)).toBe(false);
-            expect(areTreesEqual(tree1, tree3)).toBe(false);
         });
     });
 

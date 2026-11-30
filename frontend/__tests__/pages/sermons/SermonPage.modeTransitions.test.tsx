@@ -319,8 +319,8 @@ searchParamsMock.set('mode', 'prep');
     render(<TestProviders><SermonPage /></TestProviders>);
     const exegetical = jest.mocked(ExegeticalPlanStepContent).mock.calls.at(-1)![0];
     // No save of its own: a save that ends must never bring an older plan back over newer words.
-    expect(exegetical.onSave).toBeUndefined();
-    exegetical.onEdit!(nodes => [...nodes, { id: 'n2', title: 'Added', children: [] }]);
+    expect(exegetical).not.toHaveProperty('onSave');
+    exegetical.onEdit(nodes => [...nodes, { id: 'n2', title: 'Added', children: [] }]);
 
     const [edit] = editPreparation.mock.calls[0] as unknown as [(prep: Preparation) => Preparation];
     // The edit runs on what the document holds when it applies, not on what this render saw.

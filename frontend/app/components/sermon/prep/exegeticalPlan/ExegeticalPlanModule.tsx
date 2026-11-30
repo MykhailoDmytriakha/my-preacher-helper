@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { failureCode } from '@/utils/failureCode';
@@ -12,14 +12,11 @@ import InstructionSection from './InstructionSection';
 import TreeBuilder from './TreeBuilder';
 import {
   createNewNode,
-  syncDraftTitles,
-  mergeDraftTitles,
   removeNode,
   addChildNode,
   addSiblingNode,
   promoteNode,
   demoteNode,
-  areTreesEqual,
   setNodeTitle,
   findPlace,
   findNode,
@@ -43,16 +40,12 @@ interface RemovalState {
   decisionKey?: string;
 }
 
-const NO_DRAFT_TITLES: Record<string, string> = {};
-
 const ExegeticalPlanModule: React.FC<ExegeticalPlanModuleProps> = ({
   value = [],
   subject,
   onEdit,
   onCommitRemoval,
   onRetryRemoval,
-  onSave,
-  saving,
   authorIntentField,
   pointHistory,
   sermonId,
@@ -71,30 +64,12 @@ const ExegeticalPlanModule: React.FC<ExegeticalPlanModuleProps> = ({
   const [showInstruction, setShowInstruction] = useState(false);
   // An empty plan shows one line to type into; it joins the plan once it is edited.
   const [blankPlan, setBlankPlan] = useState<ExegeticalPlanNode[]>(() => [createNewNode()]);
-  const [draftTree, setDraftTree] = useState<ExegeticalPlanNode[]>(() =>
-    (value && value.length > 0) ? value : blankPlan
-  );
-  const [draftTitles, setDraftTitles] = useState<Record<string, string>>(() =>
-    syncDraftTitles((value && value.length > 0) ? value : blankPlan)
-  );
   const [expand, setExpand] = useState<Record<string, boolean>>({});
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [autoSaveEnabled, setAutoSaveEnabled] = useState(true);
-
-  const prevSavingRef = useRef<boolean>(saving);
-  const lastSavedTreeRef = useRef<ExegeticalPlanNode[] | null>(null);
-
-  /*
-   * On the data engine (`onEdit`) the plan is the open sermon document's: every edit goes into it at
-   * once, and the engine saves it (after a short pause, when the page is hidden, when it is left),
-   * merges it with other devices and shows conflicts. This screen keeps no copy of its own, so no
-   * save can bring an older one back over newer words (BUG-20261010-exegetical-plan-save-wipes-newer-words).
-   * Without the engine the module keeps its own draft and saves it with the button or the autosave.
-   */
-  const showsBlank = !(value && value.length > 0);
-  const tree = onEdit ? (showsBlank ? blankPlan : value) : draftTree;
+  const showsBlank = value.length === 0;
+  const tree = showsBlank ? blankPlan : value;
+  // The open document owns the plan. Each edit reaches it before its save is scheduled.
   const apply = useCallback((edit: PlanEdit, titleNodeId?: string): Promise<void> | void => {
-    if (!onEdit) { setDraftTree(edit); return; }
     // The blank line joins the plan only through an action on it, i.e. while the screen shows it.
     const update: PlanEdit = nodes => edit(nodes.length === 0 && showsBlank ? blankPlan : nodes);
     const outcome = titleNodeId ? onEdit(update, titleNodeId) : onEdit(update);
@@ -105,27 +80,17 @@ const ExegeticalPlanModule: React.FC<ExegeticalPlanModuleProps> = ({
   // Once the blank line is in the plan it is a real point: an empty plan later starts from a new
   // line, so a point deleted here and changed on another device never comes back under its identity.
   useEffect(() => {
-    if (onEdit && findPlace(value, blankPlan[0].id)) setBlankPlan([createNewNode()]);
-  }, [onEdit, value, blankPlan]);
+    if (findPlace(value, blankPlan[0].id)) setBlankPlan([createNewNode()]);
+  }, [value, blankPlan]);
 
-  // 1. Memoized values
-  const hasUnsavedChanges = useMemo(() => {
-    if (onEdit) return false;
-    const currentTreeWithDrafts = mergeDraftTitles(draftTree, draftTitles);
-    return !areTreesEqual(currentTreeWithDrafts, value || []);
-  }, [onEdit, draftTree, draftTitles, value]);
-
-
-  // 2. Callbacks
   const handleTitleChange = useCallback((id: string, title: string) => {
-    if (!onEdit) { setDraftTitles(prev => ({ ...prev, [id]: title })); return; }
     // The words go to the point the person sees. If another device deleted it and this screen has
     // not redrawn yet, the point comes back with the words in its place instead of losing them.
     const place = findPlace(tree, id);
     return apply(nodes => findPlace(nodes, id) || !place
       ? setNodeTitle(nodes, id, title)
       : insertNode(nodes, place, { id, title, children: [] }), id);
-  }, [onEdit, apply, tree]);
+  }, [apply, tree]);
 
   const handleAddMainPoint = useCallback(() => {
     const newNode = createNewNode();
@@ -152,10 +117,6 @@ const ExegeticalPlanModule: React.FC<ExegeticalPlanModuleProps> = ({
     }
     const cut: PlanEdit = nodes => removeNode(nodes, node.id);
     if (!onCommitRemoval || (!removal.applied && showsBlank && node.id === blankPlan[0].id)) {
-      if (!onEdit) {
-        const remaining = syncDraftTitles(cut(tree));
-        setDraftTitles(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => Object.hasOwn(remaining, id))));
-      }
       apply(cut);
       closeRemoval();
       return;
@@ -220,46 +181,6 @@ const ExegeticalPlanModule: React.FC<ExegeticalPlanModuleProps> = ({
     setExpand(prev => ({ ...prev, [under]: true }));
   }, [tree, apply]);
 
-  const handleSave = useCallback(async () => {
-    const treeWithTitles = mergeDraftTitles(draftTree, draftTitles);
-    await onSave?.(treeWithTitles);
-  }, [draftTree, draftTitles, onSave]);
-
-
-  // 3. Effects
-  // Sync with external value after successful save (own draft only)
-  useEffect(() => {
-    const wasSaving = prevSavingRef.current;
-    prevSavingRef.current = saving;
-    if (onEdit) return;
-
-    if (wasSaving && !saving && value && value.length > 0) {
-      const currentTreeWithDrafts = mergeDraftTitles(draftTree, draftTitles);
-      if (!areTreesEqual(currentTreeWithDrafts, value)) {
-        setDraftTree(value);
-        setDraftTitles(syncDraftTitles(value));
-      }
-    }
-  }, [onEdit, saving, value, draftTree, draftTitles]);
-
-  // Auto-save logic (own draft only)
-  useEffect(() => {
-    if (onEdit || !autoSaveEnabled || !hasUnsavedChanges || saving) return;
-
-    const currentTreeWithDrafts = mergeDraftTitles(draftTree, draftTitles);
-
-    if (lastSavedTreeRef.current && areTreesEqual(currentTreeWithDrafts, lastSavedTreeRef.current)) {
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      handleSave();
-      lastSavedTreeRef.current = currentTreeWithDrafts;
-    }, 15000); // 15 seconds
-
-    return () => clearTimeout(timer);
-  }, [onEdit, autoSaveEnabled, hasUnsavedChanges, saving, draftTree, draftTitles, handleSave]);
-
   return (
     <div className="space-y-4">
       <ConfirmModal isOpen={removal !== null}
@@ -283,11 +204,8 @@ const ExegeticalPlanModule: React.FC<ExegeticalPlanModuleProps> = ({
       <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
         <TreeBuilder
           tree={tree}
-          draftTitles={onEdit ? NO_DRAFT_TITLES : draftTitles}
           focusedId={focusedId}
           expand={expand}
-          hasUnsavedChanges={hasUnsavedChanges}
-          saving={!!saving}
           onTitleChange={handleTitleChange}
           onFocus={setFocusedId}
           onBlur={setFocusedId}
@@ -297,9 +215,6 @@ const ExegeticalPlanModule: React.FC<ExegeticalPlanModuleProps> = ({
           onPromote={handlePromote}
           onDemote={handleDemote}
           onAddMainPoint={handleAddMainPoint}
-          onSave={onEdit ? undefined : handleSave}
-          autoSaveEnabled={autoSaveEnabled}
-          onToggleAutoSave={() => setAutoSaveEnabled(v => !v)}
         />
         {pointHistory}
       </div>

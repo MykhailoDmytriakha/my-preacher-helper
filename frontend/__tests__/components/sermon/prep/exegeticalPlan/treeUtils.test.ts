@@ -1,12 +1,9 @@
 import {
   createNodeId,
   createNewNode,
-  syncDraftTitles,
-  mergeDraftTitles,
   removeNode,
   addChildNode,
-  addSiblingNode,
-  areTreesEqual
+  addSiblingNode
 } from '@/components/sermon/prep/exegeticalPlan/treeUtils';
 
 import type { ExegeticalPlanNode } from '@/models/models';
@@ -31,38 +28,6 @@ describe('treeUtils', () => {
 
       const node2 = createNewNode();
       expect(node.id).not.toBe(node2.id);
-    });
-  });
-
-  describe('syncDraftTitles', () => {
-    it('syncs both flat and nested trees within one test', () => {
-      const flat = syncDraftTitles([
-        { id: '1', title: 'Node 1', children: [] },
-        { id: '2', title: 'Node 2', children: [] },
-      ]);
-      expect(flat).toEqual({ '1': 'Node 1', '2': 'Node 2' });
-
-      const nested = syncDraftTitles([{ id: '1', title: 'Parent', children: [{ id: '1a', title: 'Child', children: [] }] }]);
-      expect(nested).toEqual({ '1': 'Parent', '1a': 'Child' });
-    });
-  });
-
-  describe('mergeDraftTitles', () => {
-    it('merges drafts for flat and nested trees without mutation', () => {
-      const flatNodes: ExegeticalPlanNode[] = [{ id: '1', title: 'Old Title', children: [] }];
-      const mergedFlat = mergeDraftTitles(flatNodes, { '1': 'New Title' });
-      expect(mergedFlat[0].title).toBe('New Title');
-
-      const nestedNodes: ExegeticalPlanNode[] = [
-        { id: '1', title: 'Parent Old', children: [{ id: '1a', title: 'Child Old', children: [] }] },
-      ];
-      const mergedNested = mergeDraftTitles(nestedNodes, { '1': 'Parent New', '1a': 'Child New' });
-      expect(mergedNested[0].children![0].title).toBe('Child New');
-
-      const immutableSource: ExegeticalPlanNode[] = [{ id: '2', title: 'Original', children: [] }];
-      const copy = JSON.parse(JSON.stringify(immutableSource));
-      mergeDraftTitles(immutableSource, { '2': 'Updated' });
-      expect(immutableSource).toEqual(copy);
     });
   });
 
@@ -142,25 +107,5 @@ describe('treeUtils', () => {
     });
   });
 
-  describe('areTreesEqual', () => {
-    it('evaluates equality across multiple scenarios', () => {
-      expect(areTreesEqual([{ id: '1', title: 'Node', children: [] }], [{ id: '1', title: 'Node', children: [] }])).toBe(true);
-      expect(areTreesEqual([{ id: '1', title: 'A', children: [] }], [{ id: '1', title: 'B', children: [] }])).toBe(false);
-      expect(areTreesEqual([{ id: '1', title: 'Title', children: [] }], [{ id: '2', title: 'Title', children: [] }])).toBe(false);
-      expect(
-        areTreesEqual(
-          [{ id: '1', title: 'Node', children: [] }],
-          [
-            { id: '1', title: 'Node', children: [] },
-            { id: '2', title: 'Node 2', children: [] },
-          ],
-        ),
-      ).toBe(false);
 
-      const nested = [{ id: '1', title: 'Parent', children: [{ id: '1a', title: 'Child', children: [] }] }];
-      expect(areTreesEqual(nested, nested)).toBe(true);
-      expect(areTreesEqual(nested, [{ id: '1', title: 'Parent', children: [] }])).toBe(false);
-      expect(areTreesEqual([], [])).toBe(true);
-    });
-  });
 });

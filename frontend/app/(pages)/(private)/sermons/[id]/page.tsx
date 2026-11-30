@@ -262,7 +262,6 @@ function SermonPageContent({ id }: { id: string }) {
   const { t } = useTranslation();
   const sermonRef = useRef<Sermon | null>(sermon);
   const prepDraft = core.preparation;
-  const savingPrep = Boolean(core.status && core.status.phase !== 'saved');
   const [classicPortal, setClassicPortal] = useState<HTMLDivElement | null>(null);
   const [prepPortal, setPrepPortal] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -602,7 +601,6 @@ function SermonPageContent({ id }: { id: string }) {
           onEdit={(edit, nodeId) => core.editPreparation(prep => ({ ...prep, exegeticalPlan: edit(prep.exegeticalPlan ?? []) }), 'draft', nodeId)}
           onCommitRemoval={(edit, nodeId) => core.editPreparation(prep => ({ ...prep, exegeticalPlan: edit(prep.exegeticalPlan ?? []) }), 'commit', nodeId)}
           onRetryRemoval={core.save}
-          saving={savingPrep}
           authorIntentField={core.authorIntentField}
           pointHistory={user?.uid && id && core.confirmed?.metadata?.generation && <ExegeticalPointHistory
             key={JSON.stringify([user.uid, id, core.confirmed.metadata.generation])}

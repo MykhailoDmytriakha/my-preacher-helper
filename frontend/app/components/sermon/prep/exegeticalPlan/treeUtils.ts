@@ -15,29 +15,6 @@ export const createNewNode = (): ExegeticalPlanNode => ({
   children: []
 });
 
-export const syncDraftTitles = (nodes: ExegeticalPlanNode[]): Record<string, string> => {
-  const draftTitles: Record<string, string> = {};
-  const syncNode = (node: ExegeticalPlanNode) => {
-    draftTitles[node.id] = node.title || '';
-    if (node.children) {
-      node.children.forEach(syncNode);
-    }
-  };
-  nodes.forEach(syncNode);
-  return draftTitles;
-};
-
-export const mergeDraftTitles = (
-  nodes: ExegeticalPlanNode[],
-  draftTitles: Record<string, string>
-): ExegeticalPlanNode[] => {
-  return nodes.map(node => ({
-    ...node,
-    title: draftTitles[node.id] !== undefined ? draftTitles[node.id] : (node.title || ''),
-    children: node.children ? mergeDraftTitles(node.children, draftTitles) : []
-  }));
-};
-
 /*
  * Tree operations change only the path to the point they act on: every other point keeps exactly
  * what is stored (no `children: []` added where there were none). A plan kept in a document is
@@ -132,33 +109,6 @@ export const addSiblingNode = (
   });
 
   return result;
-};
-
-export const areTreesEqual = (
-  tree1: ExegeticalPlanNode[],
-  tree2: ExegeticalPlanNode[]
-): boolean => {
-  if (tree1.length !== tree2.length) return false;
-
-  const compareNode = (node1: ExegeticalPlanNode, node2: ExegeticalPlanNode): boolean => {
-    if (node1.id !== node2.id) return false;
-    if (node1.title !== node2.title) return false;
-    if ((node1.children?.length || 0) !== (node2.children?.length || 0)) return false;
-
-    if (node1.children && node2.children) {
-      for (let i = 0; i < node1.children.length; i++) {
-        if (!compareNode(node1.children[i], node2.children[i])) return false;
-      }
-    }
-
-    return true;
-  };
-
-  for (let i = 0; i < tree1.length; i++) {
-    if (!compareNode(tree1[i], tree2[i])) return false;
-  }
-
-  return true;
 };
 
 /**

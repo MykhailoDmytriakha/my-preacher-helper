@@ -17,8 +17,6 @@ jest.mock('react-i18next', () => ({
         'wizard.steps.exegeticalPlan.builder.tooltips.delete': 'Delete this point',
         'wizard.steps.exegeticalPlan.builder.tooltips.addChild': 'Add a subpoint',
         'wizard.steps.exegeticalPlan.builder.tooltips.addSibling': 'Add a sibling point',
-        'buttons.save': 'Save',
-        'buttons.saving': 'Saving...'
       };
       return translations[key] || key;
     }
@@ -39,15 +37,11 @@ describe('TreeBuilder', () => {
   const mockOnAddMainPoint = jest.fn();
   const mockOnPromote = jest.fn();
   const mockOnDemote = jest.fn();
-  const mockOnSave = jest.fn();
 
   const defaultProps = {
     tree: [] as ExegeticalPlanNode[],
-    draftTitles: {},
     focusedId: null,
     expand: {},
-    hasUnsavedChanges: false,
-    saving: false,
     onTitleChange: mockOnTitleChange,
     onFocus: mockOnFocus,
     onBlur: mockOnBlur,
@@ -56,10 +50,7 @@ describe('TreeBuilder', () => {
     onAddSibling: mockOnAddSibling,
     onAddMainPoint: mockOnAddMainPoint,
     onPromote: mockOnPromote,
-    onDemote: mockOnDemote,
-    onSave: mockOnSave,
-    autoSaveEnabled: true,
-    onToggleAutoSave: jest.fn()
+    onDemote: mockOnDemote
   };
 
   beforeEach(() => {
@@ -115,17 +106,16 @@ describe('TreeBuilder', () => {
                 <TreeBuilder
                   {...defaultProps}
                   tree={treeWithNodes}
-                  draftTitles={{ 'node-1': 'Point 1', 'node-2': 'Point 2' }}
                 />
               );
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(2);
             }
           },
           {
-            name: 'shows save button when nodes exist',
+            name: 'displays the document tree without a separate save button',
             run: () => {
               render(<TreeBuilder {...defaultProps} tree={treeWithNodes} />);
-              expect(screen.getByText('Save')).toBeInTheDocument();
+              expect(screen.queryByRole('button', { name: /^(Save|buttons\.save)$/i })).not.toBeInTheDocument();
             }
           },
           {
@@ -139,7 +129,6 @@ describe('TreeBuilder', () => {
                   {...defaultProps}
                   tree={nestedTree}
                   expand={{ parent: true }}
-                  draftTitles={{ parent: 'Parent', 'child-1': 'Child 1' }}
                 />
               );
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(2);
@@ -147,68 +136,6 @@ describe('TreeBuilder', () => {
           }
         ],
         { afterEachScenario: cleanup }
-      );
-    });
-  });
-
-  describe('Save Button States', () => {
-    const treeWithNodes: ExegeticalPlanNode[] = [
-      { id: 'node-1', title: 'Point 1', children: [] }
-    ];
-
-    it('summarizes save button behavior', async () => {
-      await runScenarios(
-        [
-          {
-            name: 'disabled when no changes',
-            run: () => {
-              render(<TreeBuilder {...defaultProps} tree={treeWithNodes} hasUnsavedChanges={false} />);
-              const button = screen.getByText('Save');
-              expect(button).toBeDisabled();
-              expect(button).toHaveClass('cursor-not-allowed');
-            }
-          },
-          {
-            name: 'enabled when changes exist',
-            run: () => {
-              render(<TreeBuilder {...defaultProps} tree={treeWithNodes} hasUnsavedChanges={true} />);
-              const button = screen.getByText('Save');
-              expect(button).toBeEnabled();
-              expect(button).toHaveClass('bg-blue-600');
-            }
-          },
-          {
-            name: 'shows saving indicators',
-            run: () => {
-              render(
-                <TreeBuilder
-                  {...defaultProps}
-                  tree={treeWithNodes}
-                  hasUnsavedChanges={true}
-                  saving={true}
-                />
-              );
-              const button = screen.getByText('Saving...');
-              expect(button).toBeDisabled();
-            }
-          },
-          {
-            name: 'applies disabled/enabled color tokens',
-            run: () => {
-              render(<TreeBuilder {...defaultProps} tree={treeWithNodes} hasUnsavedChanges={false} />);
-              expect(screen.getByText('Save')).toHaveClass('bg-gray-100');
-              cleanup();
-              render(<TreeBuilder {...defaultProps} tree={treeWithNodes} hasUnsavedChanges={true} />);
-              expect(screen.getByText('Save')).toHaveClass('text-white');
-            }
-          }
-        ],
-        {
-          afterEachScenario: () => {
-            cleanup();
-            jest.clearAllMocks();
-          }
-        }
       );
     });
   });
@@ -227,38 +154,18 @@ describe('TreeBuilder', () => {
             }
           },
           {
-            name: 'triggers save when enabled',
+            name: 'shows the focused document title',
             run: () => {
-              const tree: ExegeticalPlanNode[] = [{ id: 'node-1', title: 'Point 1', children: [] }];
-              render(<TreeBuilder {...defaultProps} tree={tree} hasUnsavedChanges={true} />);
-              fireEvent.click(screen.getByText('Save'));
-              expect(mockOnSave).toHaveBeenCalled();
-            }
-          },
-          {
-            name: 'prevents save when disabled',
-            run: () => {
-              const tree: ExegeticalPlanNode[] = [{ id: 'node-1', title: 'Point 1', children: [] }];
-              render(<TreeBuilder {...defaultProps} tree={tree} hasUnsavedChanges={false} />);
-              const saveButton = screen.getByText('Save');
-              expect(saveButton).toBeDisabled();
-              expect(saveButton).toHaveClass('cursor-not-allowed');
-            }
-          },
-          {
-            name: 'passes focus and draft props downstream',
-            run: () => {
-              const tree: ExegeticalPlanNode[] = [{ id: 'node-1', title: 'Point 1', children: [] }];
+              const tree: ExegeticalPlanNode[] = [{ id: 'node-1', title: 'Active title', children: [] }];
               render(
                 <TreeBuilder
                   {...defaultProps}
                   tree={tree}
-                  draftTitles={{ 'node-1': 'Draft Title' }}
                   focusedId="node-1"
                 />
               );
               const input = screen.getByPlaceholderText('Enter point title...') as HTMLInputElement;
-              expect(input.value).toBe('Draft Title');
+              expect(input.value).toBe('Active title');
             }
           }
         ],
@@ -325,8 +232,7 @@ describe('TreeBuilder', () => {
                 title: `Point ${i}`,
                 children: []
               }));
-              const draftTitles = Object.fromEntries(largeTree.map((node) => [node.id, node.title]));
-              render(<TreeBuilder {...defaultProps} tree={largeTree} draftTitles={draftTitles} />);
+              render(<TreeBuilder {...defaultProps} tree={largeTree} />);
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(20);
             }
           },
@@ -351,7 +257,6 @@ describe('TreeBuilder', () => {
                   {...defaultProps}
                   tree={deepTree}
                   expand={{ 'level-1': true, 'level-2': true }}
-                  draftTitles={{ 'level-1': 'Level 1', 'level-2': 'Level 2', 'level-3': 'Level 3' }}
                 />
               );
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(3);
@@ -375,11 +280,11 @@ describe('TreeBuilder', () => {
             }
           },
           {
-            name: 'save button uses button element',
+            name: 'delete action uses a named button',
             run: () => {
               const tree: ExegeticalPlanNode[] = [{ id: 'node-1', title: 'Point 1', children: [] }];
               render(<TreeBuilder {...defaultProps} tree={tree} />);
-              expect(screen.getByText('Save').tagName).toBe('BUTTON');
+              expect(screen.getByRole('button', { name: 'Delete this point' }).tagName).toBe('BUTTON');
             }
           },
           {

@@ -41,7 +41,6 @@ describe('TreeNode', () => {
     node: baseNode,
     depth: 0,
     index: 0,
-    draftTitles: {},
     focusedId: null,
     onTitleChange: mockOnTitleChange,
     onFocus: mockOnFocus,
@@ -67,11 +66,10 @@ describe('TreeNode', () => {
       expect(screen.getByLabelText('Add a subpoint')).toBeInTheDocument();
       expect(screen.getByLabelText('Add a sibling point')).toBeInTheDocument();
 
-      const draftTitles = { 'node-1': 'Draft Title' };
       cleanup();
-      render(<TreeNode {...defaultProps} draftTitles={draftTitles} />);
+      render(<TreeNode {...defaultProps} node={{ ...defaultProps.node, title: 'Updated title' }} />);
       input = screen.getByPlaceholderText('Enter point title...') as HTMLInputElement;
-      expect(input.value).toBe('Draft Title');
+      expect(input.value).toBe('Updated title');
 
       cleanup();
       render(<TreeNode {...defaultProps} depth={0} index={0} />);
@@ -159,17 +157,16 @@ describe('TreeNode', () => {
           { id: 'child-2', title: 'Child 2', children: [] },
         ],
       };
-      const draftTitles = { parent: 'Parent', 'child-1': 'Child 1', 'child-2': 'Child 2' };
 
-      render(<TreeNode {...defaultProps} node={nodeWithChildren} expand={{ parent: true }} draftTitles={draftTitles} />);
+      render(<TreeNode {...defaultProps} node={nodeWithChildren} expand={{ parent: true }} />);
       expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(3);
 
       cleanup();
-      render(<TreeNode {...defaultProps} node={nodeWithChildren} expand={{ parent: false }} draftTitles={draftTitles} />);
+      render(<TreeNode {...defaultProps} node={nodeWithChildren} expand={{ parent: false }} />);
       expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(1);
 
       cleanup();
-      render(<TreeNode {...defaultProps} node={nodeWithChildren} expand={{}} draftTitles={draftTitles} />);
+      render(<TreeNode {...defaultProps} node={nodeWithChildren} expand={{}} />);
       expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(3);
     });
   });
@@ -246,12 +243,7 @@ describe('TreeNode', () => {
       };
       cleanup();
       const expand = { 'deep-parent': true, 'deep-child': true };
-      const draftTitles = {
-        'deep-parent': 'Deep Parent',
-        'deep-child': 'Deep Child',
-        'deep-grandchild': 'Deep Grandchild',
-      };
-      render(<TreeNode {...defaultProps} node={deepNode} expand={expand} draftTitles={draftTitles} />);
+      render(<TreeNode {...defaultProps} node={deepNode} expand={expand} />);
       expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(3);
     });
   });

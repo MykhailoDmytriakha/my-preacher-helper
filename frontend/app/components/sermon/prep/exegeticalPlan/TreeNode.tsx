@@ -15,7 +15,6 @@ const TreeNode: React.FC<TreeNodeProps> = ({
   node,
   depth = 0,
   index = 0,
-  draftTitles,
   focusedId,
   onTitleChange,
   onFocus,
@@ -29,7 +28,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
 }) => {
   const { t } = useTranslation();
   const isOpen = expand[node.id] ?? true;
-  const currentValue = draftTitles[node.id] !== undefined ? draftTitles[node.id] : (node.title || '');
+  const currentValue = node.title || '';
   // A plan kept in a document echoes each keystroke a moment later; the field keeps the letters meanwhile.
   const title = useBufferedText(currentValue, next => onTitleChange(node.id, next));
   const inputRef = useRef<HTMLInputElement>(null);
@@ -218,7 +217,6 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                     node={child}
                     depth={depth + 1}
                     index={childIndex}
-                    draftTitles={draftTitles}
                     focusedId={focusedId}
                     onTitleChange={onTitleChange}
                     onFocus={onFocus}

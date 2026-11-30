@@ -8,7 +8,7 @@ The Exegetical Plan Module is a comprehensive tool designed to help preachers cr
 - **Block Diagram Integration**: Future feature for visual text structure representation
 - **Author Intent Tracking**: Document and save the original meaning the biblical author intended
 - **Interactive Instructions**: Collapsible guidance on creating effective exegetical plans
-- **Real-time Saving**: Automatic change detection with smart save buttons
+- **Document Saving**: Each plan edit goes to the open sermon document
 - **Modular Architecture**: Clean separation of concerns for maintainability
 
 ## Architecture
@@ -32,17 +32,17 @@ exegeticalPlan/
 ### Components
 
 #### ExegeticalPlanModule (Main Component)
-The main orchestrator component that manages state and coordinates sub-components.
+The module renders the open plan and coordinates its tree controls. The sermon document holds the draft and owns saving.
 
 **Props:**
 ```typescript
 {
+  subject?: unknown;
   value?: ExegeticalPlanNode[];
-  onChange?: (nodes: ExegeticalPlanNode[]) => void;
-  onSave?: (nodes: ExegeticalPlanNode[]) => Promise<void> | void;
-  saving?: boolean;
-  authorIntent?: string;
-  onSaveAuthorIntent?: (text: string) => Promise<void> | void;
+  onEdit: (edit: PlanEdit, titleNodeId?: string) => Promise<void> | void;
+  onCommitRemoval?: (edit: PlanEdit, nodeId: string) => Promise<void>;
+  onRetryRemoval?: () => Promise<void>;
+  authorIntentField?: PreparationTextBinding;
 }
 ```
 
@@ -61,8 +61,6 @@ Manages the tree structure display and provides controls for tree manipulation.
 
 **Features:**
 - Add main points
-- Save tree changes
-- Display unsaved changes indicator
 - Empty state handling
 
 #### AuthorIntentSection
@@ -96,12 +94,9 @@ Placeholder for future block diagram functionality.
 #### Tree Manipulation (`treeUtils.ts`)
 - `createNodeId()`: Generate unique node IDs
 - `createNewNode()`: Create new tree node with defaults
-- `syncDraftTitles()`: Extract titles from tree to draft state
-- `mergeDraftTitles()`: Merge draft titles back into tree
 - `removeNode()`: Remove node from tree by ID
 - `addChildNode()`: Add child to parent node
 - `addSiblingNode()`: Add sibling after specified node
-- `areTreesEqual()`: Deep comparison of tree structures
 
 ### Data Models
 
@@ -112,14 +107,7 @@ interface ExegeticalPlanNode {
   children?: ExegeticalPlanNode[];
 }
 
-interface ExegeticalPlanModuleProps {
-  value?: ExegeticalPlanNode[];
-  onChange?: (nodes: ExegeticalPlanNode[]) => void;
-  onSave?: (nodes: ExegeticalPlanNode[]) => Promise<void> | void;
-  saving?: boolean;
-  authorIntent?: string;
-  onSaveAuthorIntent?: (text: string) => Promise<void> | void;
-}
+type PlanEdit = (nodes: ExegeticalPlanNode[]) => ExegeticalPlanNode[];
 ```
 
 ## Usage
@@ -141,37 +129,20 @@ import ExegeticalPlanStepContent from '@/components/sermon/prep/ExegeticalPlanSt
   done={isExegeticalPlanDone}
 >
   <ExegeticalPlanStepContent
-    value={prepDraft?.exegeticalPlan || []}
-    onChange={(nodes) => {
-      setPrepDraft(prev => ({ ...(prev || {}), exegeticalPlan: nodes }));
-    }}
-    onSave={async (nodes) => {
-      await savePreparation({ exegeticalPlan: nodes });
-    }}
-    saving={savingPrep}
-    authorIntent={prepDraft?.authorIntent || ''}
-    onSaveAuthorIntent={async (text: string) => {
-      await savePreparation({ authorIntent: text });
-    }}
+    subject={JSON.stringify([sermon.userId, sermon.id])}
+    value={prepDraft?.exegeticalPlan ?? []}
+    onEdit={(edit, nodeId) => core.editPreparation(
+      prep => ({ ...prep, exegeticalPlan: edit(prep.exegeticalPlan ?? []) }), 'draft', nodeId
+    )}
+    onCommitRemoval={(edit, nodeId) => core.editPreparation(
+      prep => ({ ...prep, exegeticalPlan: edit(prep.exegeticalPlan ?? []) }), 'commit', nodeId
+    )}
+    onRetryRemoval={core.save}
+    authorIntentField={core.authorIntentField}
   />
 </PrepStepCard>
 ```
 
-### Standalone Usage
-Can also be used independently:
-
-```tsx
-import { ExegeticalPlanModule } from '@/components/sermon/prep/exegeticalPlan';
-
-<ExegeticalPlanModule
-  value={exegeticalPlan}
-  onChange={setExegeticalPlan}
-  onSave={handleSave}
-  saving={isSaving}
-  authorIntent={authorIntent}
-  onSaveAuthorIntent={handleSaveIntent}
-/>
-```
 
 ## Localization
 The module supports three languages with complete translations:

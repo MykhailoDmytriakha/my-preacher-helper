@@ -12160,3 +12160,14 @@ In Studies → a note → Edit, hidden Chrome at 390 and 1280 px confirmed savin
 After an authorized release, use a disposable note and repeat Edit → type → Done → reopen. Normal saving needs no special setup.
 
 Local case evidence: artifacts/unused-autosave-hook-20261130/README.md.
+
+
+## Maintenance · Remove the private exegetical plan save path
+
+Sermons → Preparation → Exegetical Plan. The production page already edits its open sermon document. The private 15-second timer, its copied tree and separate save controls were removed, and the module contract now requires the document updater. The existing confirmed removal and retry path remains. The authored intent uses its own existing field binding.
+
+Jest passed 204 related tests, including the live document, guarded deletion, and page wiring. TypeScript, changed-file ESLint with zero errors, the local production build and independent review passed. At 390 px a typed title survived immediate departure and reopening. At 1280 px unconfirmed deletion sent nothing, and confirmation removed only the chosen subpoint. Both checks used one command, retained the other fields and stopped all local processes.
+
+After an authorized release, open a disposable sermon, enter Preparation → Exegetical Plan, edit one point and leave immediately. Reopen and verify the title. Confirm removal of a test subpoint and verify the other points and authored intent.
+
+Local case evidence: artifacts/exegetical-document-writer-20261130/README.md.

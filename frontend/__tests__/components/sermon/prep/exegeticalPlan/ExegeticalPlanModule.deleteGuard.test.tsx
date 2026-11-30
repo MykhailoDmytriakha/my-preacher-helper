@@ -14,7 +14,7 @@ it('keeps a written plan point and its children until deletion is confirmed', as
     { id: 'neighbor', title: 'Unrelated point', children: [] },
   ];
   const edit = jest.fn();
-  render(<ExegeticalPlanModule value={tree} onEdit={edit} saving={false} />);
+  render(<ExegeticalPlanModule value={tree} onEdit={edit} />);
   fireEvent.click(screen.getAllByRole('button', { name: 'wizard.steps.exegeticalPlan.builder.tooltips.delete' })[0]);
   expect(edit).not.toHaveBeenCalled();
   expect(await screen.findByRole('dialog', { name: 'common.deleteItem.title' })).toBeInTheDocument();

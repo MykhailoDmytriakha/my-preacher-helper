@@ -36,12 +36,20 @@ jest.mock('react-i18next', () => ({
 }));
 
 import { ExegeticalPlanModule } from '@/components/sermon/prep/exegeticalPlan';
-import { PreparationBindingFixture } from '@test-utils/preparationPresentations';
+import { PreparationBindingFixture, PreparationPlanFixture } from '@test-utils/preparationPresentations';
 
 import type { ExegeticalPlanNode } from '@/models/models';
 
+function DocumentPlan({ value, onPlanChange, ...props }: Omit<React.ComponentProps<typeof ExegeticalPlanModule>, 'onEdit'> & {
+  onPlanChange?: (nodes: ExegeticalPlanNode[]) => void;
+}) {
+  return <PreparationPlanFixture value={value} onPlanChange={onPlanChange}>{binding =>
+    <ExegeticalPlanModule {...props} {...binding} />
+  }</PreparationPlanFixture>;
+}
+
 describe('ExegeticalPlanModule', () => {
-  const mockOnSave = jest.fn();
+  const planChanged = jest.fn();
   const mockOnSaveAuthorIntent = jest.fn();
 
   beforeEach(() => {
@@ -55,7 +63,7 @@ describe('ExegeticalPlanModule', () => {
           {
             name: 'shows major sections',
             run: () => {
-              render(<ExegeticalPlanModule />);
+              render(<DocumentPlan />);
               expect(screen.getByText('Block diagram')).toBeInTheDocument();
               expect(screen.getByText('Exegetical Plan')).toBeInTheDocument();
             }
@@ -63,7 +71,7 @@ describe('ExegeticalPlanModule', () => {
           {
             name: 'starts with single empty node',
             run: () => {
-              render(<ExegeticalPlanModule />);
+              render(<DocumentPlan />);
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(1);
             }
           },
@@ -74,14 +82,14 @@ describe('ExegeticalPlanModule', () => {
                 { id: '1', title: 'Point 1', children: [] },
                 { id: '2', title: 'Point 2', children: [] }
               ];
-              render(<ExegeticalPlanModule value={value} />);
+              render(<DocumentPlan value={value} />);
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(2);
             }
           },
           {
             name: 'pre-fills author intent textarea',
             run: () => {
-              render(<PreparationBindingFixture value="Initial author intent">{authorIntentField => <ExegeticalPlanModule authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
+              render(<PreparationBindingFixture value="Initial author intent">{authorIntentField => <DocumentPlan authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
               const textarea = screen.getByPlaceholderText('Describe the author\'s intent...') as HTMLTextAreaElement;
               expect(textarea.value).toBe('Initial author intent');
             }
@@ -97,21 +105,21 @@ describe('ExegeticalPlanModule', () => {
       await runScenarios(
         [
           {
-            name: 'edits node titles and enables save',
+            name: 'edits the title in the document immediately',
             run: () => {
               const value: ExegeticalPlanNode[] = [{ id: '1', title: 'Original', children: [] }];
-              render(<ExegeticalPlanModule value={value} onSave={mockOnSave} />);
+              render(<DocumentPlan value={value} onPlanChange={planChanged} />);
               const input = screen.getByPlaceholderText('Enter point title...') as HTMLInputElement;
               fireEvent.change(input, { target: { value: 'Modified' } });
               expect(input.value).toBe('Modified');
-              expect(screen.getByRole('button', { name: /Save/i })).toBeEnabled();
+              expect(planChanged).toHaveBeenLastCalledWith([{ id: '1', title: 'Modified', children: [] }]);
             }
           },
           {
             name: 'adds child nodes',
             run: () => {
               const value: ExegeticalPlanNode[] = [{ id: '1', title: 'Parent', children: [] }];
-              render(<ExegeticalPlanModule value={value} />);
+              render(<DocumentPlan value={value} />);
               fireEvent.click(screen.getByLabelText('Add a subpoint'));
               expect(screen.getAllByPlaceholderText('Enter point title...').length).toBeGreaterThan(1);
             }
@@ -120,7 +128,7 @@ describe('ExegeticalPlanModule', () => {
             name: 'adds sibling nodes',
             run: () => {
               const value: ExegeticalPlanNode[] = [{ id: '1', title: 'First', children: [] }];
-              render(<ExegeticalPlanModule value={value} />);
+              render(<DocumentPlan value={value} />);
               fireEvent.click(screen.getByLabelText('Add a sibling point'));
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(2);
             }
@@ -132,7 +140,7 @@ describe('ExegeticalPlanModule', () => {
                 { id: '1', title: 'First', children: [] },
                 { id: '2', title: 'Second', children: [] }
               ];
-              render(<ExegeticalPlanModule value={value} />);
+              render(<DocumentPlan value={value} />);
               fireEvent.click(screen.getAllByLabelText('Delete this point')[0]);
               fireEvent.click(await screen.findByRole('button', { name: 'common.delete' }));
               await waitFor(() => expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(1));
@@ -145,56 +153,13 @@ describe('ExegeticalPlanModule', () => {
     });
   });
 
-  describe('Save Functionality', () => {
-    it('handles save workflow scenarios', async () => {
-      await runScenarios(
-        [
-          {
-            name: 'calls onSave with updated tree',
-            run: async () => {
-              const value: ExegeticalPlanNode[] = [{ id: '1', title: 'Original', children: [] }];
-              render(<ExegeticalPlanModule value={value} onSave={mockOnSave} />);
-              fireEvent.change(screen.getByPlaceholderText('Enter point title...'), { target: { value: 'Modified' } });
-              fireEvent.click(screen.getByRole('button', { name: /Save/i }));
-              await waitFor(() =>
-                expect(mockOnSave).toHaveBeenCalledWith(
-                  expect.arrayContaining([expect.objectContaining({ id: '1', title: 'Modified' })])
-                )
-              );
-            }
-          },
-          {
-            name: 'disables controls while saving',
-            run: () => {
-              const value: ExegeticalPlanNode[] = [{ id: '1', title: 'Point', children: [] }];
-              render(<ExegeticalPlanModule value={value} onSave={mockOnSave} saving={true} />);
-              fireEvent.change(screen.getByPlaceholderText('Enter point title...'), { target: { value: 'Modified' } });
-              expect(screen.getByRole('button', { name: /Saving.../i })).toBeDisabled();
-            }
-          },
-          {
-            name: 'resyncs draft when new value arrives',
-            run: async () => {
-              const initialValue: ExegeticalPlanNode[] = [{ id: '1', title: 'Initial', children: [] }];
-              const { rerender } = render(
-                <ExegeticalPlanModule value={initialValue} onSave={mockOnSave} saving={false} />
-              );
-              const input = screen.getByPlaceholderText('Enter point title...') as HTMLInputElement;
-              fireEvent.change(input, { target: { value: 'Modified' } });
-              rerender(
-                <ExegeticalPlanModule
-                  value={[{ id: '1', title: 'Modified', children: [] }]}
-                  onSave={mockOnSave}
-                  saving={false}
-                />
-              );
-              await waitFor(() => expect(input.value).toBe('Modified'));
-            }
-          }
-        ],
-        { afterEachScenario: cleanup }
-      );
-    });
+  it('shows the next plan from the document without changing it', () => {
+    const edit = jest.fn();
+    const { rerender } = render(<ExegeticalPlanModule value={[{ id: '1', title: 'Opening' }]} onEdit={edit} />);
+    expect(screen.getByPlaceholderText('Enter point title...')).toHaveValue('Opening');
+    rerender(<ExegeticalPlanModule value={[{ id: '1', title: 'From another device' }]} onEdit={edit} />);
+    expect(screen.getByPlaceholderText('Enter point title...')).toHaveValue('From another device');
+    expect(edit).not.toHaveBeenCalled();
   });
 
   describe('Author Intent', () => {
@@ -204,7 +169,7 @@ describe('ExegeticalPlanModule', () => {
           {
             name: 'shows save button when draft changes',
             run: () => {
-              render(<PreparationBindingFixture value="" onSave={mockOnSaveAuthorIntent}>{authorIntentField => <ExegeticalPlanModule authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
+              render(<PreparationBindingFixture value="" onSave={mockOnSaveAuthorIntent}>{authorIntentField => <DocumentPlan authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
               fireEvent.change(screen.getByPlaceholderText('Describe the author\'s intent...'), {
                 target: { value: 'New intent' }
               });
@@ -214,7 +179,7 @@ describe('ExegeticalPlanModule', () => {
           {
             name: 'persists intent via save action',
             run: async () => {
-              render(<PreparationBindingFixture value="" onSave={mockOnSaveAuthorIntent}>{authorIntentField => <ExegeticalPlanModule authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
+              render(<PreparationBindingFixture value="" onSave={mockOnSaveAuthorIntent}>{authorIntentField => <DocumentPlan authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
               fireEvent.change(screen.getByPlaceholderText('Describe the author\'s intent...'), {
                 target: { value: 'My intent' }
               });
@@ -225,7 +190,7 @@ describe('ExegeticalPlanModule', () => {
           {
             name: 'cancels draft edits',
             run: () => {
-              render(<PreparationBindingFixture value="Original" onSave={mockOnSaveAuthorIntent}>{authorIntentField => <ExegeticalPlanModule authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
+              render(<PreparationBindingFixture value="Original" onSave={mockOnSaveAuthorIntent}>{authorIntentField => <DocumentPlan authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
               const textarea = screen.getByPlaceholderText('Describe the author\'s intent...') as HTMLTextAreaElement;
               fireEvent.change(textarea, { target: { value: 'Modified' } });
               fireEvent.click(screen.getByText('Cancel'));
@@ -237,7 +202,7 @@ describe('ExegeticalPlanModule', () => {
           {
             name: 'syncs textarea when external prop updates',
             run: () => {
-              const step = (value: string) => <PreparationBindingFixture value={value} onSave={mockOnSaveAuthorIntent}>{authorIntentField => <ExegeticalPlanModule authorIntentField={authorIntentField} />}</PreparationBindingFixture>;
+              const step = (value: string) => <PreparationBindingFixture value={value} onSave={mockOnSaveAuthorIntent}>{authorIntentField => <DocumentPlan authorIntentField={authorIntentField} />}</PreparationBindingFixture>;
               const { rerender } = render(step('Initial'));
               rerender(
                 step('Updated')
@@ -255,7 +220,7 @@ describe('ExegeticalPlanModule', () => {
 
   describe('Instruction Section', () => {
     it('toggles instruction visibility', () => {
-      render(<ExegeticalPlanModule />);
+      render(<DocumentPlan />);
 
       expect(screen.queryByText('Simple study of the text structure')).not.toBeInTheDocument();
 
@@ -279,7 +244,7 @@ describe('ExegeticalPlanModule', () => {
             name: 'child nodes receive focus',
             run: async () => {
               const value: ExegeticalPlanNode[] = [{ id: '1', title: 'Parent', children: [] }];
-              render(<ExegeticalPlanModule value={value} />);
+              render(<DocumentPlan value={value} />);
               fireEvent.click(screen.getByLabelText('Add a subpoint'));
               await waitFor(() => {
                 const inputs = screen.getAllByPlaceholderText('Enter point title...');
@@ -291,7 +256,7 @@ describe('ExegeticalPlanModule', () => {
             name: 'sibling nodes receive focus',
             run: async () => {
               const value: ExegeticalPlanNode[] = [{ id: '1', title: 'First', children: [] }];
-              render(<ExegeticalPlanModule value={value} />);
+              render(<DocumentPlan value={value} />);
               fireEvent.click(screen.getByLabelText('Add a sibling point'));
               await waitFor(() => {
                 const inputs = screen.getAllByPlaceholderText('Enter point title...');
@@ -306,44 +271,15 @@ describe('ExegeticalPlanModule', () => {
     });
   });
 
-  describe('Draft State Management', () => {
-    it('keeps draft state isolated and cleaned up', async () => {
-      await runScenarios(
-        [
-          {
-            name: 'draft edits do not trigger save immediately',
-            run: () => {
-              const value: ExegeticalPlanNode[] = [{ id: '1', title: 'Saved', children: [] }];
-              render(<ExegeticalPlanModule value={value} onSave={mockOnSave} />);
-              const input = screen.getByPlaceholderText('Enter point title...') as HTMLInputElement;
-              fireEvent.change(input, { target: { value: 'Draft' } });
-              expect(mockOnSave).not.toHaveBeenCalled();
-            }
-          },
-          {
-            name: 'removing node cleans up its draft value',
-            run: async () => {
-              const value: ExegeticalPlanNode[] = [
-                { id: '1', title: 'First', children: [] },
-                { id: '2', title: 'Second', children: [] }
-              ];
-              render(<ExegeticalPlanModule value={value} onSave={mockOnSave} />);
-              fireEvent.change(screen.getAllByPlaceholderText('Enter point title...')[0], {
-                target: { value: 'Modified First' }
-              });
-              fireEvent.click(screen.getAllByLabelText('Delete this point')[0]);
-              fireEvent.click(await screen.findByRole('button', { name: 'common.delete' }));
-              await waitFor(() => expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(1));
-              fireEvent.click(screen.getByRole('button', { name: /Save/i }));
-              expect(mockOnSave).toHaveBeenCalledWith(
-                expect.arrayContaining([expect.objectContaining({ id: '2', title: 'Second' })])
-              );
-            }
-          }
-        ],
-        { afterEachScenario: cleanup }
-      );
-    });
+  it('drops a confirmed removed point and keeps its sibling in the document', async () => {
+    const first = { id: '1', title: 'First', children: [] };
+    const second = { id: '2', title: 'Second', children: [] };
+    render(<DocumentPlan value={[first, second]} onPlanChange={planChanged} />);
+    fireEvent.change(screen.getAllByPlaceholderText('Enter point title...')[0], { target: { value: 'Edited first' } });
+    fireEvent.click(screen.getAllByLabelText('Delete this point')[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'common.delete' }));
+    await waitFor(() => expect(planChanged).toHaveBeenLastCalledWith([second]));
+    expect(screen.getByPlaceholderText('Enter point title...')).toHaveValue('Second');
   });
 
   describe('Edge Cases', () => {
@@ -353,30 +289,21 @@ describe('ExegeticalPlanModule', () => {
           {
             name: 'supports empty array values',
             run: () => {
-              render(<ExegeticalPlanModule value={[]} />);
+              render(<DocumentPlan value={[]} />);
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(1);
             }
           },
           {
             name: 'supports undefined value prop',
             run: () => {
-              render(<ExegeticalPlanModule value={undefined} />);
+              render(<DocumentPlan value={undefined} />);
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(1);
-            }
-          },
-          {
-            name: 'safely handles missing onSave',
-            run: () => {
-              const value: ExegeticalPlanNode[] = [{ id: '1', title: 'Point', children: [] }];
-              render(<ExegeticalPlanModule value={value} />);
-              fireEvent.change(screen.getByPlaceholderText('Enter point title...'), { target: { value: 'Modified' } });
-              expect(() => fireEvent.click(screen.getByRole('button', { name: /Save/i }))).not.toThrow();
             }
           },
           {
             name: 'shows Save when the presentation fixture has no external save observer',
             run: () => {
-              render(<PreparationBindingFixture value="">{authorIntentField => <ExegeticalPlanModule authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
+              render(<PreparationBindingFixture value="">{authorIntentField => <DocumentPlan authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
               fireEvent.change(screen.getByPlaceholderText('Describe the author\'s intent...'), {
                 target: { value: 'Intent' }
               });
@@ -399,7 +326,7 @@ describe('ExegeticalPlanModule', () => {
                   ]
                 }
               ];
-              render(<ExegeticalPlanModule value={complexValue} />);
+              render(<DocumentPlan value={complexValue} />);
               expect(screen.getAllByPlaceholderText('Enter point title...')).toHaveLength(3);
             }
           }
@@ -414,9 +341,9 @@ describe('ExegeticalPlanModule', () => {
       await runScenarios(
         [
           {
-            name: 'builds tree and saves structure',
+            name: 'builds nested structure in the document',
             run: async () => {
-              render(<ExegeticalPlanModule onSave={mockOnSave} />);
+              render(<DocumentPlan onPlanChange={planChanged} />);
               fireEvent.change(screen.getAllByPlaceholderText('Enter point title...')[0], {
                 target: { value: 'Main Point' }
               });
@@ -425,9 +352,8 @@ describe('ExegeticalPlanModule', () => {
               fireEvent.change(screen.getAllByPlaceholderText('Enter point title...')[1], {
                 target: { value: 'Sub Point' }
               });
-              fireEvent.click(screen.getByRole('button', { name: /Save/i }));
               await waitFor(() =>
-                expect(mockOnSave).toHaveBeenCalledWith(
+                expect(planChanged).toHaveBeenLastCalledWith(
                   expect.arrayContaining([
                     expect.objectContaining({
                       title: 'Main Point',
@@ -441,7 +367,7 @@ describe('ExegeticalPlanModule', () => {
           {
             name: 'edits author intent and saves',
             run: async () => {
-              render(<PreparationBindingFixture value="" onSave={mockOnSaveAuthorIntent}>{authorIntentField => <ExegeticalPlanModule authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
+              render(<PreparationBindingFixture value="" onSave={mockOnSaveAuthorIntent}>{authorIntentField => <DocumentPlan authorIntentField={authorIntentField} />}</PreparationBindingFixture>);
               fireEvent.change(screen.getByPlaceholderText('Describe the author\'s intent...'), {
                 target: { value: 'The author intends to...' }
               });

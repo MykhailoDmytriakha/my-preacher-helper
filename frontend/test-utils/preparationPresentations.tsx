@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import type { PreparationTextBinding } from '@/components/common/manualTextBinding';
+import type { ExegeticalPlanModuleProps } from '@/components/sermon/prep/exegeticalPlan/types';
 import type { Json } from '@/data-engine/types';
+import type { ExegeticalPlanNode } from '@/models/models';
 import { preparationWords, trimmedPreparationText } from '@/utils/preparationFieldValues';
 
 export type PreparationPresentationCodec = {
@@ -86,4 +88,21 @@ export function PreparationBindingFixture({
   };
 
   return <>{children(binding)}</>;
+}
+
+/** An open plan document for presentation tests. Each edit reads the latest draft. */
+export function PreparationPlanFixture({ value = [], onPlanChange, children }: {
+  value?: ExegeticalPlanNode[];
+  onPlanChange?: (nodes: ExegeticalPlanNode[]) => void;
+  children(binding: Pick<ExegeticalPlanModuleProps, 'value' | 'onEdit'>): React.ReactNode;
+}) {
+  const [visible, setVisible] = useState(value);
+  const draft = useRef(value);
+  const onEdit: ExegeticalPlanModuleProps['onEdit'] = change => {
+    const next = change(draft.current);
+    draft.current = next;
+    setVisible(next);
+    onPlanChange?.(next);
+  };
+  return <>{children({ value: visible, onEdit })}</>;
 }

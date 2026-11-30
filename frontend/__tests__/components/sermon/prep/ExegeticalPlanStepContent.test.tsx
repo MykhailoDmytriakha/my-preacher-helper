@@ -6,11 +6,21 @@ jest.mock('@locales/i18n', () => ({}));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 
 import ExegeticalPlanStepContent from '@/components/sermon/prep/ExegeticalPlanStepContent';
-import { PreparationBindingFixture } from '@test-utils/preparationPresentations';
+import { PreparationBindingFixture, PreparationPlanFixture } from '@test-utils/preparationPresentations';
+
+import type { ExegeticalPlanNode } from '@/models/models';
+
+function DocumentPlan({ value, onPlanChange, ...props }: Omit<React.ComponentProps<typeof ExegeticalPlanStepContent>, 'onEdit'> & {
+  onPlanChange?: (nodes: ExegeticalPlanNode[]) => void;
+}) {
+  return <PreparationPlanFixture value={value} onPlanChange={onPlanChange}>{binding =>
+    <ExegeticalPlanStepContent {...props} {...binding} />
+  }</PreparationPlanFixture>;
+}
 
 describe('ExegeticalPlanStepContent', () => {
   it('renders builder and allows editing title', () => {
-    render(<ExegeticalPlanStepContent value={[{ id: '1', title: 'A', children: [] }]} />);
+    render(<DocumentPlan value={[{ id: '1', title: 'A', children: [] }]} />);
     const input = screen.getByPlaceholderText('wizard.steps.exegeticalPlan.builder.placeholder');
     expect(input).toHaveValue('A');
 
@@ -19,7 +29,7 @@ describe('ExegeticalPlanStepContent', () => {
   });
 
   it('adds a child and sibling, then deletes a node', async () => {
-    render(<ExegeticalPlanStepContent value={[{ id: 'root', title: 'Root', children: [] }]} />);
+    render(<DocumentPlan value={[{ id: 'root', title: 'Root', children: [] }]} />);
     // Add child to root
     const addChildBtn = screen.getByTitle(/wizard.steps.exegeticalPlan.builder.tooltips.addChild/i);
     fireEvent.click(addChildBtn);
@@ -40,23 +50,19 @@ describe('ExegeticalPlanStepContent', () => {
     await waitFor(() => expect(screen.getAllByPlaceholderText('wizard.steps.exegeticalPlan.builder.placeholder')).toHaveLength(1));
   });
 
-  it('saves the tree and author intent', async () => {
-    const onSave = jest.fn();
+  it('edits the tree and saves author intent separately', async () => {
+    const onPlanChange = jest.fn();
     const onSaveAuthorIntent = jest.fn();
     render(
       <PreparationBindingFixture value="" onSave={onSaveAuthorIntent}>{authorIntentField =>
-        <ExegeticalPlanStepContent value={[{ id: '1', title: 'A', children: [] }]} onSave={onSave} authorIntentField={authorIntentField} />
+        <DocumentPlan value={[{ id: '1', title: 'A', children: [] }]} onPlanChange={onPlanChange} authorIntentField={authorIntentField} />
       }</PreparationBindingFixture>
     );
 
-    // First make a change to the tree to enable the save button
     const input = screen.getByPlaceholderText('wizard.steps.exegeticalPlan.builder.placeholder');
     fireEvent.change(input, { target: { value: 'Modified Title' } });
 
-    // Now save tree (button should be enabled)
-    const saveTreeBtn = screen.getByRole('button', { name: /buttons.save|actions.save/i });
-    fireEvent.click(saveTreeBtn);
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onPlanChange).toHaveBeenLastCalledWith([{ id: '1', title: 'Modified Title', children: [] }]);
 
     // Edit author intent
     const textarea = screen.getByPlaceholderText('wizard.steps.exegeticalPlan.authorIntent.placeholder');
@@ -67,50 +73,21 @@ describe('ExegeticalPlanStepContent', () => {
   });
 
   it('toggles instruction visibility', () => {
-    render(<ExegeticalPlanStepContent value={[{ id: '1', title: '', children: [] }]} />);
+    render(<DocumentPlan value={[{ id: '1', title: '', children: [] }]} />);
     const toggleBtn = screen.getByRole('button', { name: /wizard.steps.exegeticalPlan.instruction.show/i });
     fireEvent.click(toggleBtn);
     expect(screen.getByText('wizard.steps.exegeticalPlan.simpleStudy.title')).toBeInTheDocument();
   });
 
-  it('disables save button when there are no unsaved changes', () => {
-    render(<ExegeticalPlanStepContent value={[{ id: '1', title: 'A', children: [] }]} />);
-    
-    // Save button should be disabled initially (no changes)
-    const saveButton = screen.getByRole('button', { name: /buttons.save/i });
-    expect(saveButton).toBeDisabled();
-    expect(saveButton).toHaveClass('bg-gray-100', 'cursor-not-allowed');
-  });
-
-  it('enables save button when there are unsaved changes', () => {
-    render(<ExegeticalPlanStepContent value={[{ id: '1', title: 'A', children: [] }]} />);
-    
-    // Make a change to enable the save button
-    const input = screen.getByPlaceholderText('wizard.steps.exegeticalPlan.builder.placeholder');
-    fireEvent.change(input, { target: { value: 'Modified Title' } });
-    
-    // Save button should now be enabled
-    const saveButton = screen.getByRole('button', { name: /buttons.save/i });
-    expect(saveButton).toBeEnabled();
-    expect(saveButton).toHaveClass('bg-blue-600', 'hover:bg-blue-700');
-  });
-
-  it('enables save button when a node is deleted', async () => {
-    render(<ExegeticalPlanStepContent value={[{ id: 'root', title: 'Root', children: [{ id: 'child', title: 'Child', children: [] }] }]} />);
-    
-    // Initially save button should be disabled
-    const saveButton = screen.getByRole('button', { name: /buttons.save/i });
-    expect(saveButton).toBeDisabled();
-
-    // Delete the child node
-    const deleteBtns = screen.getAllByTitle('wizard.steps.exegeticalPlan.builder.tooltips.delete');
-    fireEvent.click(deleteBtns[1]); // Delete child (first is root)
+  it('keeps deletion in the open document', async () => {
+    const onPlanChange = jest.fn();
+    const root = { id: 'root', title: 'Root', children: [{ id: 'child', title: 'Child', children: [] }] };
+    render(<DocumentPlan value={[root]} onPlanChange={onPlanChange} />);
+    const deleteButtons = screen.getAllByTitle('wizard.steps.exegeticalPlan.builder.tooltips.delete');
+    fireEvent.click(deleteButtons[1]);
     fireEvent.click(await screen.findByRole('button', { name: 'common.delete' }));
-
-    // Save button should now be enabled once the confirmed deletion reaches the tree.
-    await waitFor(() => expect(screen.getByRole('button', { name: /buttons.save/i })).toBeEnabled());
-    expect(screen.getByRole('button', { name: /buttons.save/i })).toHaveClass('bg-blue-600', 'hover:bg-blue-700');
+    await waitFor(() => expect(onPlanChange).toHaveBeenLastCalledWith([{ ...root, children: [] }]));
+    expect(screen.getByPlaceholderText('wizard.steps.exegeticalPlan.builder.placeholder')).toHaveValue('Root');
+    expect(screen.queryByRole('button', { name: 'buttons.save' })).not.toBeInTheDocument();
   });
 });
-
-

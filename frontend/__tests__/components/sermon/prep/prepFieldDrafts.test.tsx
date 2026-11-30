@@ -81,7 +81,7 @@ const cases: Case[] = [
   {
     name: "author's intent",
     placeholder: 'wizard.steps.exegeticalPlan.authorIntent.placeholder',
-    render: value => <PreparationBindingFixture value={value}>{binding => <ExegeticalPlanModule value={[]} authorIntentField={binding} />}</PreparationBindingFixture>,
+    render: value => <PreparationBindingFixture value={value}>{binding => <ExegeticalPlanModule value={[]} onEdit={() => undefined} authorIntentField={binding} />}</PreparationBindingFixture>,
   },
 ];
 
@@ -134,7 +134,7 @@ describe('a field whose Save stores a cleaned-up value', () => {
 
 describe('Cancel', () => {
   it("brings back the stored author's intent and keeps following it", () => {
-    const planStep = (value: string) => <PreparationBindingFixture value={value}>{binding => <ExegeticalPlanModule value={[]} authorIntentField={binding} />}</PreparationBindingFixture>;
+    const planStep = (value: string) => <PreparationBindingFixture value={value}>{binding => <ExegeticalPlanModule value={[]} onEdit={() => undefined} authorIntentField={binding} />}</PreparationBindingFixture>;
     const view = render(planStep('Stored intent'));
     const field = () => screen.getByPlaceholderText('wizard.steps.exegeticalPlan.authorIntent.placeholder');
     fireEvent.change(field(), { target: { value: 'Mine' } });
