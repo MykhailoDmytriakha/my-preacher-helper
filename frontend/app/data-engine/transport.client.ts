@@ -8,7 +8,7 @@ import { resolveOwnerUid } from '@/utils/queryKeys';
 
 import { ACTION_CLOCK_HEADER, isClockTime, readsDocumentActionClock, usesActionClock } from './actionClock';
 import { actionClock } from './actionClock.client';
-import { isHardQuestionEvidenceCommand } from './hardQuestionEvidence';
+import { hardQuestionCommandCapability } from './hardQuestionEvidence';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
 import { getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES } from './protocol';
 import { coversCommittedEffect } from './snapshotFreshness';
@@ -157,9 +157,8 @@ export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin
       assertOwner(command.owner);
       const query = command.kind === 'relation' && command.relation === 'share-link-revoke' ? '?shareNoteReceipt=1' : '';
       // Older servers cannot apply these proofs. A missing route leaves the original command pending.
-      const endpoint = isHardQuestionEvidenceCommand(command)
-        ? '/api/data-engine/commands/hard-question-evidence'
-        : '/api/data-engine/commands' + query;
+      const capability = hardQuestionCommandCapability(command);
+      const endpoint = capability ? `/api/data-engine/commands/${capability}` : '/api/data-engine/commands' + query;
       const { status, value } = await requestOwnerJson<unknown>(endpoint, {
         method: 'POST', payload: command, messages, answerStatuses: [409, 413],
       });

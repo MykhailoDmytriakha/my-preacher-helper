@@ -1,14 +1,17 @@
 import { waitFor } from '@testing-library/react';
 
+import { checkpointKey } from '../checkpointKeys';
+import { collectionDocumentViews } from '../collectionView';
 import { CommitQueue, type CommitRequest } from '../commits';
 import { createIndexedDbCommitStore } from '../commits.client';
 import { prepareDomainCommand } from '../domainPolicy';
+import { actionEditorIdentity, groupTitleFallbackEditorIdentity, HARD_QUESTION_THEME_REVIEW_SLOT, recoveryEditorIdentity, retirableEditorIdentity } from '../editorIdentity';
 import { DataEngineRuntime } from '../runtime';
 import { DataSession } from '../session';
 import { createEngineStorageTransaction, engineOwnerRange } from '../storage.client';
 import { installStorageHarness } from './storageHarness';
 
-import type { ResourceSnapshot } from '../types';
+import type { DocumentData, ResourceSnapshot } from '../types';
 
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
@@ -133,4 +136,47 @@ it('keeps the prepared legacy command when the old writer wins after the current
   disk.finishCompletion();
   expect(await reading).toEqual([prepared]);
   expect(await readOrdinary()).toEqual([prepared]);
+});
+
+it('keeps a group rename outside both legacy request ranges and retains its exact identity', async () => {
+  const { disk, store, queue, readOrdinary } = setup();
+  const state = new DataSession(theme);
+  state.edit({ ...theme.value!, groups: [{ id: 'group', title: 'New name' }] });
+  const request = (await queue.save('rename', state.checkpoint(), { action: { kind: 'hard-question-group-title',
+    groupTitle: { rowId: 'group', generation: 'theme-birth', observedRevision: 3, before: 'Core', after: 'New name', time },
+  } }))!;
+  expect(await readOrdinary()).toEqual([]);
+  const legacyEvidence = await createEngineStorageTransaction()<CommitRequest[]>('readonly', (records, read, done) => {
+    read(records.getAll(engineOwnerRange('hard-question-evidence-request', owner)), done);
+  });
+  expect(legacyEvidence).toEqual([]);
+  expect(disk.rows.get(JSON.stringify(['identity', owner, request.id]))).toEqual(['hard-question-group-title-request', owner, request.editorId, request.editGeneration]);
+  expect(await store.listForCollection!(owner, 'hardQuestionThemes')).toEqual([request]);
+  expect(await store.readByIds!(owner, [request.id])).toEqual([request]);
+});
+
+it('protects tracked and lease-free rename checkpoints, including their recovery forks', () => {
+  const fallback = groupTitleFallbackEditorIdentity('tab', theme.resource, 'fallback');
+  const tracked = actionEditorIdentity('tab', theme.resource, 'tracked', 'hard-question-group-title');
+  const themeScreen = retirableEditorIdentity('tab', theme.resource, HARD_QUESTION_THEME_REVIEW_SLOT, 'screen');
+  for (const id of [fallback, tracked, themeScreen, recoveryEditorIdentity(fallback, 'resumed'), recoveryEditorIdentity(themeScreen, 'resumed')]) {
+    expect(checkpointKey(owner, id)).toEqual(['hard-question-group-title-checkpoint', owner, id]);
+  }
+});
+
+it('uses the exact queued creation that supplied a newly displayed group title', async () => {
+  const { queue } = setup();
+  const editor = new DataSession(theme);
+  const newGroup = { id: 'new-group', title: 'Just made' };
+  editor.edit({ ...theme.value!, groups: [...theme.value!.groups as DocumentData[], newGroup] });
+  const creation = (await queue.save('created-group', editor.checkpoint()))!;
+  const [projected] = collectionDocumentViews(owner, 'hardQuestionThemes', [theme], [creation]);
+  const opening = projected.groupTitleOpenings?.[newGroup.id];
+  expect(opening).toEqual({ rowId: newGroup.id, before: newGroup.title, observedRevision: 3, generation: 'theme-birth', shownOperationId: creation.id });
+  const next = new DataSession(theme);
+  next.edit({ ...theme.value!, groups: [...theme.value!.groups as DocumentData[], { ...newGroup, title: 'Renamed before delivery' }] });
+  const rename = (await queue.save('renamed-group', next.checkpoint(), { predecessorId: creation.id,
+    action: { kind: 'hard-question-group-title', groupTitle: { ...opening!, after: 'Renamed before delivery', time: null } },
+  }))!;
+  expect(rename.hardQuestionGroupTitleActions?.title).toMatchObject({ rowId: newGroup.id, before: newGroup.title, predecessorOperationId: creation.id });
 });

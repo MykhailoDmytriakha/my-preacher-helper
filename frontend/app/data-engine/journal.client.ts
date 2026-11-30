@@ -5,13 +5,15 @@ import { entries } from 'idb-keyval';
 import { watchedStore } from '@/utils/deviceStorage';
 import { createStorageTransaction } from '@/utils/storageTransaction';
 
-import { isHardQuestionEvidenceCommand } from './hardQuestionEvidence';
+import { HARD_QUESTION_GROUP_TITLE_CAPABILITY, hardQuestionCommandCapability } from './hardQuestionEvidence';
 import { commandFingerprint } from './protocol';
 
 import type { JournalEntry, JournalStore } from './types';
 
-const key = (owner: string, operationId: string) => JSON.stringify([owner, operationId]);
-const evidenceKey = (owner: string, operationId: string) => JSON.stringify([owner, operationId, 'hard-question-evidence']);
+const key = (owner: string, operationId: string, capability?: string) =>
+  JSON.stringify(capability ? [owner, operationId, capability] : [owner, operationId]);
+const keys = (owner: string, operationId: string) =>
+  [key(owner, operationId), key(owner, operationId, 'hard-question-evidence'), key(owner, operationId, HARD_QUESTION_GROUP_TITLE_CAPABILITY)];
 
 /** Resolves only after the IndexedDB transaction commits, never at request success. */
 export function createIndexedDbJournal(): JournalStore {
@@ -22,29 +24,29 @@ export function createIndexedDbJournal(): JournalStore {
     async put(entry) {
       const frozen = JSON.parse(JSON.stringify(entry)) as JournalEntry;
       const { owner, operationId } = frozen.command;
-      const ordinary = key(owner, operationId);
-      const isolated = evidenceKey(owner, operationId);
+      const addresses = keys(owner, operationId);
       await transaction<void>('readwrite', (records, read, done) => {
-        read(records.get(ordinary), (legacy: JournalEntry | undefined) => {
-          read(records.get(isolated), (protectedEntry: JournalEntry | undefined) => {
-            const current = legacy ?? protectedEntry;
-            if ((legacy && protectedEntry) || (current && commandFingerprint(current.command) !== commandFingerprint(frozen.command))) {
+        let remaining = addresses.length;
+        let stored: { entry: JournalEntry; address: string } | undefined;
+        for (const address of addresses) read(records.get(address), (entry: JournalEntry | undefined) => {
+          if (entry) {
+            if (stored || commandFingerprint(entry.command) !== commandFingerprint(frozen.command)) {
               throw new Error('Operation identity cannot be reused for another command');
             }
-            // Keep a receipt already written by another tab. A pre-existing delivery keeps its address.
-            if (!current || !['acknowledged', 'conflict', 'refused'].includes(current.state)) {
-              const address = legacy || (!protectedEntry && !isHardQuestionEvidenceCommand(frozen.command)) ? ordinary : isolated;
-              records.put(frozen, address);
-            }
-            done(undefined);
-          });
+            stored = { entry, address };
+          }
+          if (--remaining) return;
+          // Keep a receipt already written by another tab at the address of the original delivery.
+          if (!stored || !['acknowledged', 'conflict', 'refused'].includes(stored.entry.state)) {
+            records.put(frozen, stored?.address ?? key(owner, operationId, hardQuestionCommandCapability(frozen.command)));
+          }
+          done(undefined);
         });
       });
     },
     async remove(owner, operationId) {
       await transaction<void>('readwrite', (records, _read, done) => {
-        records.delete(key(owner, operationId));
-        records.delete(evidenceKey(owner, operationId));
+        for (const address of keys(owner, operationId)) records.delete(address);
         done(undefined);
       });
     },
@@ -52,7 +54,7 @@ export function createIndexedDbJournal(): JournalStore {
       const records = await entries<string, JournalEntry>(database());
       return records.filter(([storedKey, { command }]) => command.owner === owner && (
         storedKey === key(owner, command.operationId)
-        || (isHardQuestionEvidenceCommand(command) && storedKey === evidenceKey(owner, command.operationId))
+        || storedKey === key(owner, command.operationId, hardQuestionCommandCapability(command))
       )).map(([, entry]) => entry).sort((a, b) => a.createdAt - b.createdAt);
     },
   };

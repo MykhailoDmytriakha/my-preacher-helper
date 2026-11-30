@@ -3,7 +3,7 @@
 import { CHECKPOINT_ROW, PROTECTED_CHECKPOINT_ROW_KINDS } from './checkpointKeys';
 import { captureLifetimeEditor, manualScopeParentPrefix, protectedSermonRecoveryKind, retirableManualParent,
   RETIRABLE_EDITOR_PREFIX, RETIRABLE_MANUAL_SCOPE_PREFIX } from './editorIdentity';
-import { hasHardQuestionEvidence } from './hardQuestionEvidence';
+import { HARD_QUESTION_GROUP_TITLE_CAPABILITY, hasHardQuestionEvidence } from './hardQuestionEvidence';
 import { collectReleasedAtomicGenerations } from './leasedAtomicRetention.client';
 import { awaitingManualReceipt, type ManualScopeRecord } from './manualScope';
 import { usesGuardedCreationStage } from './membershipStageKey';
@@ -14,10 +14,12 @@ import type { EditorRecord } from './controller';
 import type { ManualStorageRecord } from './manualScopes.client';
 import type { OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
 
-export const COMMIT_ROW_KINDS = ['request', 'atomic-request', 'creation-request', 'council-carry-request',
-  'guarded-creation-request', 'analysis-reshape-request', 'hard-question-group-create-request', 'hard-question-reorder-request', 'hard-question-evidence-request', 'ordered-delete-request', 'sermon-note-text-request', 'sermon-scratch-removal-request', 'sermon-scratch-text-recovery-request', 'sermon-amended-sketch-request'] as const;
+const HARD_QUESTION_GROUP_TITLE_REQUEST = `${HARD_QUESTION_GROUP_TITLE_CAPABILITY}-request` as const;
 
-type CommitRow = Pick<CommitRequest, 'owner' | 'editorId' | 'editGeneration' | 'atomic' | 'deleteAfter' | 'sermonNoteText' | 'scratchRemoval' | 'scratchTextRecovery' | 'isolatedHardQuestionEvidence' | 'retentionScope'>;
+export const COMMIT_ROW_KINDS = ['request', 'atomic-request', 'creation-request', 'council-carry-request',
+  'guarded-creation-request', 'analysis-reshape-request', 'hard-question-group-create-request', 'hard-question-reorder-request', 'hard-question-evidence-request', HARD_QUESTION_GROUP_TITLE_REQUEST, 'ordered-delete-request', 'sermon-note-text-request', 'sermon-scratch-removal-request', 'sermon-scratch-text-recovery-request', 'sermon-amended-sketch-request'] as const;
+
+type CommitRow = Pick<CommitRequest, 'owner' | 'editorId' | 'editGeneration' | 'atomic' | 'deleteAfter' | 'sermonNoteText' | 'scratchRemoval' | 'scratchTextRecovery' | 'isolatedHardQuestionEvidence' | 'hardQuestionGroupTitleActions' | 'retentionScope'>;
 function commitRowKind(request: CommitRow): typeof COMMIT_ROW_KINDS[number] {
   // Older collectors must not add an obsolete generation marker for this request.
   if (usesGuardedCreationStage(request)) return 'guarded-creation-request';
@@ -27,6 +29,7 @@ function commitRowKind(request: CommitRow): typeof COMMIT_ROW_KINDS[number] {
   if (request.scratchRemoval) return 'sermon-scratch-removal-request';
   if (request.sermonNoteText) return 'sermon-note-text-request';
   if (request.deleteAfter !== undefined) return 'ordered-delete-request';
+  if (request.hardQuestionGroupTitleActions) return HARD_QUESTION_GROUP_TITLE_REQUEST;
   switch (request.atomic?.kind) {
     case 'analysis-reshape': return 'analysis-reshape-request';
     case 'hard-question-group-create': return 'hard-question-group-create-request';

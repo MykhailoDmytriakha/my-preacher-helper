@@ -107,3 +107,22 @@ it('chooses whether a disputed row stays independently of the surviving list ord
     [review.fields[0].id]: 'remote', [review.fields[1].id]: 'local',
   }).value.bases).toEqual([c, a, d]);
 });
+
+it.each(['local', 'remote'] as const)('compares one group title after the saved title returned to the opening and chooses %s', side => {
+  const row = { id: 'group', title: 'Opening name' };
+  const other = { id: 'other', title: 'Untouched group' };
+  const confirmed = { title: 'Theme', groups: [row, other] };
+  const current = { ...confirmed, intro: 'Independent words', groups: [other, row] };
+  const draft = { ...confirmed, groups: [{ ...row, title: 'Offline name' }, other] };
+  const pending: SessionCheckpoint = { ...checkpoint(), confirmed: snapshot(1, confirmed), draft, remoteCandidate: snapshot(3, current), conflicts: [{
+    path: ['groups', 'id:group', 'title'], code: 'hard-question-group-title-review',
+    base: { exists: true, value: row.title }, mine: { exists: true, value: 'Offline name' }, theirs: { exists: true, value: row.title },
+  }] };
+  const review = readHardQuestionThemeOrderReview(pending)!;
+  expect(review.fields).toHaveLength(1);
+  expect(review.fields[0]).toMatchObject({ mine: { value: 'Offline name' }, theirs: { value: 'Opening name' } });
+  const resolved = resolveHardQuestionThemeOrderReview(pending, review.identity, { [review.fields[0].id]: side });
+  const name = side === 'local' ? 'Offline name' : 'Opening name';
+  expect(resolved.value).toEqual({ ...current, groups: [other, { ...row, title: name }] });
+  expect(resolved.groupTitle).toEqual({ generation: 'g', observedRevision: 3, rowId: 'group', before: row.title, after: name, reviewed: true });
+});

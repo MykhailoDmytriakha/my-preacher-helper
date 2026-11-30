@@ -15,8 +15,9 @@ import { CollectionReader } from './collections';
 import { createIndexedDbCommitStore } from './commits.client';
 import { watchDraftReserves } from './draftReserveLifecycle.client';
 import { watchEditQueue } from './editDiagnostics.client';
-import { ACTION_SLOT, actionEditorIdentity, editorIdentity, retirableEditorIdentity, type TrackedActionOpening } from './editorIdentity';
+import { ACTION_SLOT, actionEditorIdentity, editorIdentity, groupTitleFallbackEditorIdentity, retirableEditorIdentity, type TrackedActionOpening } from './editorIdentity';
 import { DataEngine } from './engine';
+import { HARD_QUESTION_GROUP_TITLE_CAPABILITY } from './hardQuestionEvidence';
 import { createIndexedDbJournal } from './journal.client';
 import { LocalWriteback } from './localWriteback';
 import { createIndexedDbManualScopes } from './manualScopes.client';
@@ -44,7 +45,7 @@ export interface BrowserDataEngine {
   outlineTitleDrafts?: OutlineTitleDraftStore;
   dispose(): void;
   /** Allocate once per editor opening; recovery of a previous lifetime is explicit. */
-  editorId(resource: ResourceRef, slot?: string, intent?: TrackedActionOpening): string;
+  editorId(resource: ResourceRef, slot?: string, intent?: TrackedActionOpening, withoutLease?: boolean): string;
 }
 
 // Only unfinished device copies outlive a provider; no account, read cache or transport lives here.
@@ -173,10 +174,11 @@ export function createBrowserDataEngine({ onError }: { onError?: (error: unknown
   // A clean checkpoint is compacted after ACK. Reusing its editor ID would restart
   // editGeneration at zero behind the durable dedupe watermark. Every page opening
   // therefore gets a new identity; DataDocumentProvider shares it within that page.
-  return { engine, outlineTitleDrafts, dispose, editorId: (resource, slot = 'default', intent) => {
+  return { engine, outlineTitleDrafts, dispose, editorId: (resource, slot = 'default', intent, withoutLease = false) => {
     const suffix = newClientId();
     if (slot !== ACTION_SLOT) return retirableEditorIdentity(tabId, resource, slot, suffix);
-    if (intent && editorLeases) return actionEditorIdentity(tabId, resource, suffix, intent);
+    if (intent && editorLeases && !withoutLease) return actionEditorIdentity(tabId, resource, suffix, intent);
+    if (intent === HARD_QUESTION_GROUP_TITLE_CAPABILITY) return groupTitleFallbackEditorIdentity(tabId, resource, suffix);
     return editorIdentity(tabId, resource, slot, suffix);
   } };
 }

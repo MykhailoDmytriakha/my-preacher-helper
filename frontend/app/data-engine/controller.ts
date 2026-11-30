@@ -548,7 +548,10 @@ export class EditorController {
     return this.applyHardQuestionReview(compared, (source, pending) => {
       const ordered = orderedQuestionRequests(source, pending);
       const original = orderedQuestionActions(ordered);
-      const { value, reviewedText, reviewedBases } = resolveHardQuestionThemeOrderReview(source, identity, choices);
+      const { value, reviewedText, reviewedBases, groupTitle } = resolveHardQuestionThemeOrderReview(source, identity, choices);
+      if (groupTitle && !Object.keys(original).length && !reviewedText.length && !reviewedBases.length) {
+        return { value, force: true, action: { kind: 'hard-question-group-title', groupTitle: { ...groupTitle, time: choiceTime } } };
+      }
       const basisReviews = orderedHardQuestionBasisReviews(ordered, reviewedBases);
       return { value, action: Object.keys(original).length || reviewedText.length || basisReviews.length ? {
         kind: 'document-metadata', time: choiceTime, hardQuestionFieldReview: { fields: reviewedText, original },

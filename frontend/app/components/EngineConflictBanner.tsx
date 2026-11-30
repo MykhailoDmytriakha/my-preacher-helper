@@ -12,7 +12,7 @@ import { SaveConflictBanner } from '@/components/SaveConflictBanner';
 import { planModeComparison } from '@/components/sermon/planModeComparison';
 import { studyNoteReferenceComparison } from '@/components/studyNoteReferenceComparison';
 import { FieldComparison } from '@/data-engine/DataSyncStatus';
-import { readServiceOrderTitleConflict, captureRecoveryChoice, commentPlaceChoiceRecord, councilRefusalHeldOpen, equalValues, isCollectionOnEngine, isDataEngineEnabled, isOneShotRecord, hasPrivateServiceOrderPosition, hasTwoPrivateServiceOrderMoves, isRecoveryHeldOpen, previewReviewedListChoice, privateServiceOrderPosition, readAccountPreferenceComparison, readCommentKindComparison, readCommentPlaceComparison, readCommentTextComparison, readDocumentTagComparison, readDocumentTextComparison, readOutlinePointPlacementComparison, readPlanTemplateNameConflict, readServiceStepConflict, readSourceNoteLinkComparison, readStudyNoteFieldsComparison, readStudyNoteReferenceComparison, readTagColorConflict, sourceNoteChoiceRecord, useDataEngine, useDocumentActions, useOpenDocumentAnswerScopes, waitsForDecision, waitsForHardQuestionExactReview, waitsForOutlineParentReview, waitsForServiceOrderPosition, waitsForStudyNoteReferenceReview, type OpenDocumentAnswer, type RecoveryChoiceScope } from '@/data-engine/react.client';
+import { readServiceOrderTitleConflict, captureRecoveryChoice, commentPlaceChoiceRecord, councilRefusalHeldOpen, equalValues, isCollectionOnEngine, isDataEngineEnabled, isOneShotRecord, hasPrivateServiceOrderPosition, hasTwoPrivateServiceOrderMoves, isRecoveryHeldOpen, previewReviewedListChoice, privateServiceOrderPosition, readAccountPreferenceComparison, readCommentKindComparison, readCommentPlaceComparison, readCommentTextComparison, readDocumentTagComparison, readDocumentTextComparison, readOutlinePointPlacementComparison, readPlanTemplateNameConflict, readServiceStepConflict, readSourceNoteLinkComparison, readStudyNoteFieldsComparison, readStudyNoteReferenceComparison, readTagColorConflict, sourceNoteChoiceRecord, useDataEngine, useDocumentActions, useOpenDocumentAnswerScopes, waitsForDecision, waitsForHardQuestionExactReview, waitsForHardQuestionGroupTitleReview, waitsForOutlineParentReview, waitsForServiceOrderPosition, waitsForStudyNoteReferenceReview, type OpenDocumentAnswer, type RecoveryChoiceScope } from '@/data-engine/react.client';
 import { useClipboard } from '@/hooks/useClipboard';
 import { useConfirm, useDiscardQuestion } from '@/hooks/useConfirm';
 import { useSettingsEngine } from '@/hooks/userSettingsEngineContext';
@@ -856,7 +856,8 @@ function ScreenDraftNotice({ entry, mine, busy, onCopy, onTakeStored }: {
   const href = documentScreenHref(entry.resource, entry.screenValue);
   const title = entry.kind === 'refused' || entry.kind === 'refusedCreate' || entry.kind === 'refusedDelete'
     ? t(REFUSED_TITLE) : t(CONFLICT_TITLE);
-  const bodyKey = entry.questionExactReview
+  const groupTitleReview = entry.records.some(({ checkpoint }) => waitsForHardQuestionGroupTitleReview(checkpoint));
+  const bodyKey = groupTitleReview ? 'dataSync.listVersionsChanged' : entry.questionExactReview
     ? entry.resource.collection === 'hardQuestionThemes' ? 'dataSync.basisReviewBody' : 'dataSync.screenReviewBody'
     : entry.actionResolutionRequired ? 'dataSync.wholeActionDraftBody' : 'dataSync.screenDraftBody';
   return (

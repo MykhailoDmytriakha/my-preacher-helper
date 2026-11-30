@@ -12382,3 +12382,13 @@ One mounted regression went red to green. Three related suites passed 172 tests,
 After authorized deployment, delete a disposable sermon from its explicit action. On the other open copy, confirm the unavailable view returns to the sermon list. Keep the independent-word recovery control on the emulator.
 
 Local case evidence is in artifacts/deleted-empty-banner-20261130/README.md.
+
+## BUG-20261130-hard-question-group-rename-chronology · Order two renames by the Save action
+
+Heart matters → Hard questions → open a theme → rename a group. A Save keeps the displayed title, the exact group and the action time. A later action with proven order wins even when an earlier action arrives afterward. The displaced name stays in field history. When the order cannot be established, the theme compares only the group's two titles. An offline rename can follow the exact pending creation. Older builds cannot take over a protected request or its pending choice.
+
+Three initial regressions failed on the earlier code. The final run passed 1,531 tests in 21 related and architecture suites, TypeScript, scoped ESLint with zero errors and a production-mode build. Independent Codex reviewed the ordering, fallback and mixed-build paths. Three headless Chrome scenarios on isolated emulators verified delayed delivery at 390 and 1280 px, the explicit choice without a trusted clock or Web Locks, and creating then renaming a group offline. The separate group and theme introduction survived each scenario.
+
+After authorized deployment, use a disposable theme. Save a rename offline, save a different name later on the second device and reconnect the first. Check for the later name on both devices and close the test browsers. Keep clock suppression and mixed-build tests on the emulator.
+
+Local case evidence is in artifacts/hard-question-group-title-order-20261130/README.md.

@@ -1,3 +1,4 @@
+import { HARD_QUESTION_GROUP_TITLE_CAPABILITY } from './hardQuestionEvidence';
 import { HARD_QUESTION_GROUP_CREATE } from './hardQuestionGroupCreation';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 
@@ -16,6 +17,8 @@ export function editorIdentity(tabId: string, resource: ResourceRef, slot: strin
 }
 
 const RETIRABLE_TAB = 'retirable-v1:';
+export const HARD_QUESTION_THEME_REVIEW_SLOT = 'hard-question-theme-review-v1';
+const GROUP_TITLE_FALLBACK_TAB = 'hard-question-group-title-v1:';
 const TAG_ACTION_TAB = RETIRABLE_TAB + 'tag-';
 const PLAN_TEMPLATE_ACTION_TAB = RETIRABLE_TAB + 'plan-template-';
 const PRAYER_ACTION_TAB = RETIRABLE_TAB + 'prayer-';
@@ -28,7 +31,7 @@ const HARD_QUESTION_ITEM_ACTION_TAB = RETIRABLE_TAB + 'hard-question-item-';
 const COUNCIL_ACTION_TAB = RETIRABLE_TAB + 'council-';
 const SERMON_ACTION_TAB = RETIRABLE_TAB + 'sermon-';
 const STUDY_NOTE_ACTION_TAB = RETIRABLE_TAB + 'study-note-';
-export type TrackedActionOpening = 'create' | 'update' | 'delete' | 'tag-color' | 'sermon-source-note-links';
+export type TrackedActionOpening = 'create' | 'update' | 'delete' | 'tag-color' | 'sermon-source-note-links' | typeof HARD_QUESTION_GROUP_TITLE_CAPABILITY;
 export type ExistingActionOpening = Exclude<TrackedActionOpening, 'create'>;
 const CREATE_ACTION_SUFFIX = 'create-v1:';
 const UPDATE_ACTION_SUFFIX = 'update-v1:';
@@ -46,7 +49,8 @@ const actionTabs = {
   serviceOrders: { create: SERVICE_ORDER_ACTION_TAB + CREATE_ACTION_SUFFIX, update: SERVICE_ORDER_ACTION_TAB + UPDATE_ACTION_SUFFIX,
     delete: SERVICE_ORDER_ACTION_TAB + DELETE_ACTION_SUFFIX },
   hardQuestionThemes: { create: HARD_QUESTION_THEME_ACTION_TAB + CREATE_ACTION_SUFFIX, update: HARD_QUESTION_THEME_ACTION_TAB + UPDATE_ACTION_SUFFIX,
-    delete: HARD_QUESTION_THEME_ACTION_TAB + DELETE_ACTION_SUFFIX },
+    delete: HARD_QUESTION_THEME_ACTION_TAB + DELETE_ACTION_SUFFIX,
+    [HARD_QUESTION_GROUP_TITLE_CAPABILITY]: HARD_QUESTION_THEME_ACTION_TAB + 'group-title-v1:' },
   hardQuestions: { create: HARD_QUESTION_ITEM_ACTION_TAB + CREATE_ACTION_SUFFIX, update: HARD_QUESTION_ITEM_ACTION_TAB + UPDATE_ACTION_SUFFIX,
     delete: HARD_QUESTION_ITEM_ACTION_TAB + DELETE_ACTION_SUFFIX },
   councils: { update: COUNCIL_ACTION_TAB + UPDATE_ACTION_SUFFIX },
@@ -79,6 +83,21 @@ export function tracksActionOpening(collection: string, opening: TrackedActionOp
 export function actionEditorIdentity(tabId: string, resource: ResourceRef, suffix: string, opening: TrackedActionOpening): string {
   const prefix = trackedActionTabs(resource.collection)?.[opening] ?? '';
   return editorIdentity(prefix + tabId, resource, ACTION_SLOT, suffix);
+}
+
+export function groupTitleFallbackEditorIdentity(tabId: string, resource: ResourceRef, suffix: string): string {
+  return editorIdentity(GROUP_TITLE_FALLBACK_TAB + tabId, resource, ACTION_SLOT, suffix);
+}
+
+export function isHardQuestionGroupTitleEditor(editorId: string): boolean {
+  if (readRetirableActionEditor(editorId)?.opening === HARD_QUESTION_GROUP_TITLE_CAPABILITY) return true;
+  try {
+    const parts: unknown = JSON.parse(openingEditorId(editorId));
+    return Array.isArray(parts) && parts[1] === 'hardQuestionThemes' && (
+      parts[3] === HARD_QUESTION_THEME_REVIEW_SLOT || (parts[3] === ACTION_SLOT
+        && typeof parts[0] === 'string' && parts[0].startsWith(GROUP_TITLE_FALLBACK_TAB))
+    );
+  } catch { return false; }
 }
 
 function retirableEditorParts(editorId: string): string[] | undefined {

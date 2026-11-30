@@ -13,6 +13,10 @@ export function hasHardQuestionEvidence(value: Evidence): boolean {
     || value.hardQuestionBasisRowActions !== undefined || value.hardQuestionPlacement !== undefined;
 }
 
-export function isHardQuestionEvidenceCommand(command: DataCommand): boolean {
-  return command.kind === 'update' && hasHardQuestionEvidence(command);
+export const HARD_QUESTION_GROUP_TITLE_CAPABILITY = 'hard-question-group-title';
+
+export function hardQuestionCommandCapability(command: DataCommand) {
+  if (command.kind !== 'update') return;
+  if (command.hardQuestionGroupTitleActions !== undefined) return HARD_QUESTION_GROUP_TITLE_CAPABILITY;
+  if (hasHardQuestionEvidence(command)) return 'hard-question-evidence';
 }

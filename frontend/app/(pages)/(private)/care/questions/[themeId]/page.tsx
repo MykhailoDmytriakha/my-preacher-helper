@@ -25,7 +25,7 @@ import hoverActions from '@/components/ui/HoverActions.module.css';
 import { ReorderArrows } from '@/components/ui/ReorderArrows';
 import { DragHandle, SortableList } from '@/components/ui/SortableList';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
-import { DataDocumentProvider, useDataDocument } from '@/data-engine/react.client';
+import { DataDocumentProvider, hardQuestionThemeReviewOptions, readHardQuestionGroupTitleOpening, useDataDocument, type HardQuestionGroupTitleOpening } from '@/data-engine/react.client';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useHardQuestions } from '@/hooks/useHardQuestions';
 import { buildLibrary, placeOf, readTheme, type BasisUse, type QuestionBucket } from '@/utils/hardQuestions';
@@ -36,7 +36,7 @@ import '@locales/i18n';
 type Dialog =
   | { kind: 'question'; groupId?: string }
   | { kind: 'edit'; recoverId?: string }
-  | { kind: 'group'; groupId?: string; title?: string }
+  | { kind: 'group'; groupId?: string; title?: string; opening?: HardQuestionGroupTitleOpening }
   | { kind: 'basis' }
   | { kind: 'edit-basis'; basisId: string; requestId?: string }
   | { kind: 'remove' };
@@ -91,7 +91,7 @@ export default function HardQuestionThemePage() {
   return (
     <ScriptureLinksInWindow>
       {themeId ? (
-        <DataDocumentProvider resource={{ collection: 'hardQuestionThemes', id: themeId }} options={{ readOnlyCopy: true }}>
+        <DataDocumentProvider resource={{ collection: 'hardQuestionThemes', id: themeId }} options={hardQuestionThemeReviewOptions}>
           <ThemeWorkspace themeId={themeId} />
         </DataDocumentProvider>
       ) : null}
@@ -274,7 +274,13 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
                 <span className={`flex items-center ${hoverActions.actions}`}>
                   {bucket.group && (
                     <span className="flex">
-                      <button type="button" onClick={() => setDialog({ kind: 'group', groupId: bucket.group!.id, title: bucket.group!.title })} disabled={document.readOnly}
+                      <button type="button" onClick={() => {
+                        const { id, title } = bucket.group!;
+                        const opening = library.themeById.has(themeId)
+                          ? section.groupTitleOpening(themeId, id, title)
+                          : readHardQuestionGroupTitleOpening(document.confirmed, document.data, id);
+                        setDialog({ kind: 'group', groupId: id, title, opening });
+                      }} disabled={document.readOnly}
                         aria-label={t('hardQuestions.theme.renameGroup', { title: bucket.group.title })} className={`${QUIET_BUTTON} min-h-9 px-2`}>
                         <PencilSquareIcon className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -337,7 +343,7 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
         <GroupDialog initialTitle={dialog.title} groupId={dialog.groupId} groups={theme.groups ?? []} onClose={() => setDialog(null)} onSave={async (title) => {
           try {
             if (dialog.groupId) {
-              await section.renameGroup(themeId, dialog.groupId, title);
+              await section.renameGroup(themeId, dialog.groupId, title, dialog.title, dialog.opening);
               setDialog(null);
             } else {
               const id = await section.addGroup(themeId, title);

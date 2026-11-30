@@ -39,6 +39,7 @@ import { groupStepPlacementPredecessor, groupStepWitness, projectGroupStepOnDocu
 import { captureHardQuestionBasisFields, HARD_QUESTION_BASIS_POLICY } from './hardQuestionBasisFields';
 import { captureHardQuestionBasisRowActions, matchingHardQuestionBasisRowActions, pendingHardQuestionBasisRowRebases } from './hardQuestionBasisQueue';
 import { HARD_QUESTION_GROUP_CREATE, type HardQuestionGroupIntent } from './hardQuestionGroupCreation';
+import { captureHardQuestionGroupTitle, HARD_QUESTION_GROUP_TITLE_POLICY, type HardQuestionGroupTitleActions } from './hardQuestionGroupTitleAction';
 import { captureHardQuestionPlacement, matchesHardQuestionPlacement, projectHardQuestionPlace, type HardQuestionPlacement } from './hardQuestionPlacement';
 import { hardQuestionRankCollection, HARD_QUESTION_REORDER, type CapturedHardQuestionRankWitness, type HardQuestionRankOpening, type HardQuestionRankScope } from './hardQuestionRankOrder';
 import { captureHomileticMoves, captureHomileticTitles, matchingHomileticMoves, matchingHomileticPositionReviews, matchingHomileticTitles, restoreHomileticOpenings } from './homileticPlanCapture';
@@ -219,6 +220,7 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   sermonChurchFill?: SermonChurchFill;
   seriesFieldActions?: SeriesFieldObservations;
   hardQuestionFieldActions?: HardQuestionFieldObservations;
+  hardQuestionGroupTitleActions?: HardQuestionGroupTitleActions;
   hardQuestionBasisFieldActions?: HardQuestionBasisActions;
   hardQuestionBasisRowActions?: HardQuestionBasisRowActions;
   hardQuestionPlacement?: HardQuestionPlacement;
@@ -394,6 +396,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
     || !equalValues(current.prayerTextActions ?? null, incoming.prayerTextActions ?? null)
     || !equalValues(current.seriesFieldActions ?? null, incoming.seriesFieldActions ?? null)
     || !equalValues(current.hardQuestionFieldActions ?? null, incoming.hardQuestionFieldActions ?? null)
+    || !equalValues(current.hardQuestionGroupTitleActions ?? null, incoming.hardQuestionGroupTitleActions ?? null)
     || !equalValues(current.hardQuestionBasisFieldActions ?? null, incoming.hardQuestionBasisFieldActions ?? null)
     || !equalValues(current.hardQuestionBasisRowActions ?? null, incoming.hardQuestionBasisRowActions ?? null)
     || !equalValues(current.hardQuestionPlacement ?? null, incoming.hardQuestionPlacement ?? null)
@@ -526,6 +529,7 @@ function pendingRowFields(record: CommitRequest) {
     ...pendingRowDetailRebases(record, record.serviceOrderStepTitleActions, SERVICE_ORDER_STEP_TITLE_POLICY),
     ...pendingRowDetailRebases(record, record.serviceOrderStepBodyActions, SERVICE_ORDER_STEP_BODY_POLICY),
     ...pendingRowDetailRebases(record, record.serviceOrderStepScriptureActions, SERVICE_ORDER_STEP_SCRIPTURE_POLICY),
+    ...pendingRowDetailRebases(record, record.hardQuestionGroupTitleActions, HARD_QUESTION_GROUP_TITLE_POLICY),
     ...pendingRowDetailRebases(record, record.hardQuestionBasisFieldActions, HARD_QUESTION_BASIS_POLICY),
     ...pendingHardQuestionBasisRowRebases(record),
     ...pendingRowDetailRebases(record, record.councilAssemblyActions, COUNCIL_ASSEMBLY_POLICY),
@@ -922,10 +926,11 @@ export class CommitQueue {
     const commentCompanions = frozenOptions?.commentCompanions;
     const assembly = editorAction?.kind === 'council-assembly' ? editorAction.flag : undefined;
     const topicKind = editorAction?.kind === 'council-topic-kind' ? editorAction.topicKind : undefined;
+    const groupTitle = editorAction?.kind === 'hard-question-group-title' ? editorAction.groupTitle : undefined;
     const confirmQuestionList = editorAction?.kind === 'document-metadata' && editorAction.hardQuestionFieldReview?.confirmedLists;
     const confirmBasisFields = editorAction?.kind === 'document-metadata' && editorAction.hardQuestionBasisReview?.fields.length;
     const confirmQuestionPlacement = editorAction?.kind === 'document-metadata' && editorAction.hardQuestionPlacementReviewed;
-    if (!confirmQuestionPlacement && !confirmBasisFields && !confirmQuestionList && !step && !assembly && !topicKind && editorAction?.kind !== 'service-order-title' && editorAction?.kind !== 'service-order-placement' && editorAction?.kind !== 'service-order-step-placement' && editorAction?.kind !== 'outline-point-placement' && editorAction?.kind !== 'outline-subpoint-placement' && editorAction?.kind !== 'group-flow-step-placement' && editorAction?.kind !== 'council-topic-placement' && editorAction?.kind !== 'prayer-title' && editorAction?.kind !== 'prayer-text' && editorAction?.kind !== 'study-note-title' && editorAction?.kind !== 'study-note-type' && editorAction?.kind !== 'sermon-plan-mode' && editorAction?.kind !== 'comment-kind' && editorAction?.kind !== 'comment-place' && editorAction?.kind !== 'document-tags' && editorAction?.kind !== 'plan-template-name' && editorAction?.kind !== 'tag-color' && editorAction?.kind !== 'prayer-status' && editorAction?.kind !== 'sermon-source-note-links'
+    if (!groupTitle && !confirmQuestionPlacement && !confirmBasisFields && !confirmQuestionList && !step && !assembly && !topicKind && editorAction?.kind !== 'service-order-title' && editorAction?.kind !== 'service-order-placement' && editorAction?.kind !== 'service-order-step-placement' && editorAction?.kind !== 'outline-point-placement' && editorAction?.kind !== 'outline-subpoint-placement' && editorAction?.kind !== 'group-flow-step-placement' && editorAction?.kind !== 'council-topic-placement' && editorAction?.kind !== 'prayer-title' && editorAction?.kind !== 'prayer-text' && editorAction?.kind !== 'study-note-title' && editorAction?.kind !== 'study-note-type' && editorAction?.kind !== 'sermon-plan-mode' && editorAction?.kind !== 'comment-kind' && editorAction?.kind !== 'comment-place' && editorAction?.kind !== 'document-tags' && editorAction?.kind !== 'plan-template-name' && editorAction?.kind !== 'tag-color' && editorAction?.kind !== 'prayer-status' && editorAction?.kind !== 'sermon-source-note-links'
       && !commentCompanions?.commentKindAction && !commentCompanions?.commentPlaceAction
       && !frozenOptions?.transfer && !frozenOptions?.noteContent && !intent.dirty && (!predecessor || equalValues(predecessor.value, intent.draft))) return null;
     const baseline = clone(intent.confirmed);
@@ -999,6 +1004,10 @@ export class CommitQueue {
     }
     const councilAssemblyActions = captureCouncilAssembly(baseline, predecessor, intent.draft, assembly, records);
     const councilTopicKindActions = captureCouncilTopicKind(baseline, predecessor, intent.draft, topicKind, records);
+    const hardQuestionGroupTitleActions = captureHardQuestionGroupTitle(baseline, predecessor, intent.draft, groupTitle, records);
+    if (groupTitle && !hardQuestionGroupTitleActions) {
+      throw Object.assign(new Error('The shown group changed'), { code: 'decision-changed' });
+    }
     const prayerTextCapture = editorAction?.kind === 'prayer-text' ? editorAction : undefined;
     const prayerCapture = editorAction?.kind === 'prayer-title' ? editorAction.title : prayerTextCapture?.title;
     const prayerPredecessor = prayerCapture?.seen.requestId
@@ -1139,6 +1148,7 @@ export class CommitQueue {
       ...prayerStatus,
       ...(prayerTextActions && { prayerTextActions }),
       ...metadataFields,
+      ...(hardQuestionGroupTitleActions && { hardQuestionGroupTitleActions }),
       ...(hardQuestionBasisFieldActions && { hardQuestionBasisFieldActions }),
       ...(hardQuestionBasisRowActions && { hardQuestionBasisRowActions }),
       ...(hardQuestionPlacement && { hardQuestionPlacement }),
@@ -1895,6 +1905,8 @@ export class CommitQueue {
       else if (stepScripture && matchesServiceOrderStep(command.changes, SERVICE_ORDER_STEP_SCRIPTURE_LIST, stepScripture.scriptureRefs)) {
         command.serviceOrderStepScriptureActions = stepScripture;
       }
+      const questionGroup = matchingRowDetailActions(command.changes, record.hardQuestionGroupTitleActions, HARD_QUESTION_GROUP_TITLE_POLICY);
+      if (questionGroup?.title) command.hardQuestionGroupTitleActions = record.hardQuestionGroupTitleActions;
       const basisFields = matchingRowDetailActions(command.changes, record.hardQuestionBasisFieldActions, HARD_QUESTION_BASIS_POLICY);
       if (basisFields) command.hardQuestionBasisFieldActions = basisFields;
       const basisRows = matchingHardQuestionBasisRowActions(command.changes, record);

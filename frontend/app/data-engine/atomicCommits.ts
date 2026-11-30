@@ -20,6 +20,7 @@ import { groupFlowCopySources, groupFlowRetirementSources } from './groupFlowTop
 import { GROUP_MEETING_FIELDS, meetingFieldTarget, replacedMeetingField } from './groupMeetingFieldAction';
 import { mergeGroupFlowRebase, projectGroupStepOnDocument } from './groupStepPlacement';
 import { appendHardQuestionGroup, HARD_QUESTION_GROUP_CREATE } from './hardQuestionGroupCreation';
+import { HARD_QUESTION_GROUP_TITLE } from './hardQuestionGroupTitleAction';
 import { hardQuestionRankOpening, HARD_QUESTION_REORDER, type CapturedHardQuestionRankWitness, type HardQuestionRankScope, type HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
 import { projectCapturedMembership, seriesCommandParticipant } from './membershipIntent';
 import { mergeOutlineAfterAcknowledgement } from './outlinePlacementRepair';
@@ -297,6 +298,7 @@ export function initializeCommit(record: CommitRequest, records: readonly Commit
     const stepBody = record.serviceOrderStepBodyActions?.body;
     const assembly = record.councilAssemblyActions?.forAssembly;
     const topicKind = record.councilTopicKindActions?.kind;
+    const questionGroupTitle = record.hardQuestionGroupTitleActions?.title;
     const timedReference = sameGeneration && Boolean(record.studyNoteReferenceEvidence) && hasStudyNoteReferenceReview(rebased.conflicts);
     const longTextFields = documentFieldTargets(record.baseline.resource.collection).filter(isLongTextDocumentField);
     const canOrderLongText = (conflict: typeof rebased.conflicts[number]) => longTextFields.some(target => {
@@ -315,6 +317,7 @@ export function initializeCommit(record: CommitRequest, records: readonly Commit
       || (stepBody && isCapturedRowConflict(conflict, stepBody, SERVICE_ORDER_STEP_BODY_TARGET))
       || (assembly && isCapturedRowConflict(conflict, assembly, COUNCIL_ASSEMBLY))
       || (topicKind && isCapturedRowConflict(conflict, topicKind, COUNCIL_TOPIC_KIND))
+      || (questionGroupTitle && isCapturedRowConflict(conflict, questionGroupTitle, HARD_QUESTION_GROUP_TITLE))
       || isCapturedAutosaveRowFieldConflict(conflict, record)
       || GROUP_MEETING_FIELDS.some(field => {
         const meeting = record.groupMeetingFieldActions?.[field];

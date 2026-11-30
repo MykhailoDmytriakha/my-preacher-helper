@@ -94,14 +94,14 @@ export type SeenRowDetail<Value extends RowValue> = { generation: string; observ
 export function captureSeenRowDetail<Field extends string, Value extends RowValue>(baseline: ResourceSnapshot,
   predecessor: CommitRequest | undefined, draft: DocumentData | null, capture: SeenRowDetail<Value> | undefined, records: readonly CommitRequest[],
   field: Field, policy: RowDetailPolicy<Field, Value>, actionFor: (request: CommitRequest) => RowDetailObservation<Value> | undefined,
-  acceptsRowId: (value: unknown) => value is string = boundedRowId): RowDetailObservation<Value> | undefined {
+  acceptsRowId: (value: unknown) => value is string = boundedRowId, allowUnchanged = false): RowDetailObservation<Value> | undefined {
   if (!capture || baseline.resource.collection !== policy.collection || !baseline.metadata || baseline.metadata.deleted
     || capture.generation !== baseline.metadata.generation || !proofRevision(capture.observedRevision)
     || capture.observedRevision > baseline.metadata.revision || !acceptsRowId(capture.rowId)) return undefined;
   const { rowId, before, after, observedRevision } = capture;
   const target = policy.target(field);
   const time = capture.time === null ? null : boundedActionTime(capture.time);
-  if (time === undefined || !target.accepts(before) || !target.accepts(after) || equalValues(before, after)) return undefined;
+  if (time === undefined || !target.accepts(before) || !target.accepts(after) || (!allowUnchanged && equalValues(before, after))) return undefined;
   const ancestor = predecessor ? predecessor.value : baseline.value;
   const born = existingRowField(ancestor?.[target.field], rowId, policy.birth);
   if (!born || existingRowField(ancestor?.[target.field], rowId, target) === undefined

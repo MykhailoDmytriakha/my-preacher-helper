@@ -4,6 +4,7 @@ import { followsStandaloneCreation, isRemovalAfterStandaloneCreation, pendingRem
 import { submittedDocumentTitle, submittedPrayerStatus, submittedPrayerText, submittedStudyNoteType, submittedTagColor } from './documentFieldAction';
 import { submittedPrayerTagBasis } from './documentTagCapture';
 import { HARD_QUESTION_GROUP_CREATE } from './hardQuestionGroupCreation';
+import { hardQuestionGroupTitleOpenings } from './hardQuestionGroupTitleAction';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { isOccasionTopicDeletion, occasionDeletionSnapshots, occasionDeletionState } from './occasionTopicDeletion';
 import { DataSession } from './session';
@@ -13,6 +14,7 @@ import { submittedWorkCheckpoint } from './submittedWork';
 import type { CommitRequest } from './commits';
 import type { DocumentTitleSeen, StudyNoteTypeSeen, TagColorSeen } from './documentFieldAction';
 import type { DocumentTagOpening } from './documentTagCapture';
+import type { HardQuestionGroupTitleOpening } from './hardQuestionGroupTitleAction';
 import type { OccasionTopicDeletionState } from './occasionTopicDeletion';
 import type { PrayerStatusOpening } from './prayerStatusAction';
 import type { PrayerTextOpenings } from './prayerTextAction';
@@ -29,6 +31,7 @@ export interface CollectionDocumentView {
   creating?: true;
   pendingGroupCreation?: true;
   pendingRankOrder?: true;
+  groupTitleOpenings?: Record<string, HardQuestionGroupTitleOpening>;
   occasionTopicDeletion?: OccasionTopicDeletionState;
   /** A confirmed ACK that the list has not caught up with yet; never a projected draft. */
   acknowledged?: ResourceSnapshot;
@@ -84,6 +87,7 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
   const views = new Map<string, CollectionDocumentView>([...confirmed].map(([id, snapshot]) => [id, {
     resource: snapshot.resource, value: snapshot.value, pending: false, needsAttention: false, deleting: false,
     ...(acknowledged.has(id) ? { acknowledged: acknowledged.get(id)! } : {}),
+    ...(collection === 'hardQuestionThemes' && { groupTitleOpenings: hardQuestionGroupTitleOpenings(snapshot.value, snapshot) }),
   }]));
   const ids = new Set(related.filter(request => !['acknowledged', 'cancelled'].includes(request.state)).map(request => request.baseline.resource.id));
   for (const id of ids) {
@@ -99,7 +103,8 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
       }
       checkpoint = session.checkpoint();
     }
-    const unsettled = related.filter(request => request.baseline.resource.id === id && !['acknowledged', 'cancelled'].includes(request.state));
+    const documentRequests = related.filter(request => request.baseline.resource.id === id);
+    const unsettled = documentRequests.filter(request => !['acknowledged', 'cancelled'].includes(request.state));
     const needsAttention = !checkpoint || checkpoint.conflicts.length > 0 || unsettled.some(request => ['conflict', 'refused'].includes(request.state));
     const submittedTitle = submittedDocumentTitle(checkpoint, unsettled, needsAttention);
     const placement = collection === 'serviceOrders'
@@ -129,7 +134,10 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
       && (saved.metadata?.generation ?? null) !== pendingRemovalGeneration(pendingRemoval))));
     // Keep a pending deletion addressable until its acknowledgement.
     const readable = refusedComment ?? saved ?? rejectedAction?.working;
-    views.set(id, { resource, value: showSavedDocument ? readable?.value ?? null : checkpoint?.draft ?? saved?.value ?? checkpoint?.confirmed.value ?? null,
+    const value = showSavedDocument ? readable?.value ?? null : checkpoint?.draft ?? saved?.value ?? checkpoint?.confirmed.value ?? null;
+    const groupTitleOpenings = collection === 'hardQuestionThemes'
+      ? hardQuestionGroupTitleOpenings(value, saved ?? checkpoint?.confirmed, needsAttention ? undefined : checkpoint ?? undefined, documentRequests) : undefined;
+    views.set(id, { resource, value, ...(groupTitleOpenings && { groupTitleOpenings }),
       pending: true, needsAttention, deleting: Boolean(!showSavedDocument && checkpoint && checkpoint.draft === null),
       ...(groupCreation && !rejectedAction && collection === 'hardQuestions' && { pendingGroupCreation: true }),
       ...(rankOrder && !rejectedAction && { pendingRankOrder: true }),

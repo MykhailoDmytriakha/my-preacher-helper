@@ -14,8 +14,8 @@ import { rankForAppend, sortByRank } from '@/utils/listRank';
 import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
 
 import type { HardQuestionRankCollection, HardQuestionRankScope } from '@/data-engine/hardQuestionRankOrder';
-import type { HardQuestionPlacementOpening } from '@/data-engine/react.client';
-import type { DocumentData } from '@/data-engine/types';
+import type { HardQuestionGroupTitleOpening, HardQuestionPlacementOpening } from '@/data-engine/react.client';
+import type { DocumentData, EditorCommitAction } from '@/data-engine/types';
 import type { HardQuestion, HardQuestionBasis, HardQuestionGroup, HardQuestionTheme } from '@/models/models';
 
 const themeRef = (id: string) => ({ collection: HARD_QUESTION_THEMES, id });
@@ -114,11 +114,14 @@ export function useHardQuestions() {
 
   const write = useCallback((operation: WriteOperation) => awaitWriteOperation(operation, quiet).then(() => undefined), []);
 
-  const changeTheme = useCallback((themeId: string, change: ThemeStructurePatch) => queued(`theme:${themeId}`, () =>
-    write(actions.commit(themeRef(themeId), (current: DocumentData | null) => {
-      if (!current) throw new HardQuestionGoneError();
-      return { ...current, ...change(storedLists(current)), updatedAt: now() } as unknown as DocumentData;
-    }))), [actions, queued, write]);
+  const changeTheme = useCallback((themeId: string, change: ThemeStructurePatch, action?: EditorCommitAction) =>
+    queued(`theme:${themeId}`, () => {
+      const update = (current: DocumentData | null) => {
+        if (!current) throw new HardQuestionGoneError();
+        return { ...current, ...change(storedLists(current)), updatedAt: now() } as unknown as DocumentData;
+      };
+      return write(action ? actions.commit(themeRef(themeId), update, action) : actions.commit(themeRef(themeId), update));
+    }), [actions, queued, write]);
 
   /**
    * `undefined` in the patch removes that field: a question moved out of a theme loses its theme. A patch that depends
@@ -307,15 +310,26 @@ export function useHardQuestions() {
   }, [changeQuestion]);
 
   /* The rest of the groups and the bases: one command on the theme document each (a group is added above, by `addGroup`). */
-  const renameGroup = useCallback((themeId: string, groupId: string, title: string) => {
+  const groupTitleOpening = (themeId: string, groupId: string, shown: string) => {
+    const row = themesCollection.state?.documents?.find(item => item.resource.id === themeId);
+    const opening = row?.groupTitleOpenings?.[groupId];
+    return opening?.before === shown ? opening : undefined;
+  };
+  const renameGroup = useCallback((themeId: string, groupId: string, title: string, shown?: string,
+    opening?: HardQuestionGroupTitleOpening) => {
     const kept = cleanText(title);
     if (!kept) return Promise.reject(new Error('A group needs a title'));
+    if (shown === kept) return Promise.resolve();
+    const groupTitle = opening && { ...opening, after: kept, time: actions.captureActionTime() ?? null };
     return changeTheme(themeId, ({ groups }) => {
-      // A group removed meanwhile (here or on another device) is said, not silently left unrenamed.
-      if (!groups.some((group) => entryId(group) === groupId)) throw new HardQuestionGoneError();
-      return { groups: groups.map((group) => (entryId(group) === groupId ? { ...group, title: kept } : group)) };
-    });
-  }, [changeTheme]);
+      // A deleted group or an unproved opening that has changed cannot be used for a rename.
+      const group = groups.find(entry => entryId(entry) === groupId);
+      if (!group || (!opening && shown !== undefined && (typeof group.title === 'string' ? group.title : '') !== shown)) {
+        throw new HardQuestionGoneError();
+      }
+      return { groups: groups.map(group => entryId(group) === groupId ? { ...group, title: kept } : group) };
+    }, groupTitle && { kind: 'hard-question-group-title', groupTitle });
+  }, [actions, changeTheme]);
   /** Removes a group; its questions stay in the theme, without a group. */
   const removeGroup = useCallback((themeId: string, groupId: string) =>
     changeTheme(themeId, ({ groups }) => ({ groups: groups.filter((group) => entryId(group) !== groupId) })), [changeTheme]);
@@ -359,7 +373,7 @@ export function useHardQuestions() {
     ready: actions.ready,
     createTheme, removeTheme, moveTheme,
     createQuestion, removeQuestion, moveQuestion, placeQuestion,
-    addGroup, renameGroup, removeGroup, moveGroup,
+    addGroup, renameGroup, groupTitleOpening, removeGroup, moveGroup,
     saveBasis, removeBasis, moveBasis,
   };
 }

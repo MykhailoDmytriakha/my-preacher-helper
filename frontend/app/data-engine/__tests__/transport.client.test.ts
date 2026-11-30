@@ -158,27 +158,34 @@ describe('HTTP engine transport', () => {
     expect(await createHttpEngineTransport().read('owner', command.resource)).toEqual(snapshot);
     expect(requestOwnerJson).toHaveBeenLastCalledWith('/api/data-engine/documents/studyNotes/one', expect.objectContaining({ method: 'GET', answerStatuses: [] }));
   });
-  it('keeps an ordered question command queued through an older server without retrying the ordinary POST route', async () => {
-    const protectedCommand: DataCommand = { ...command, kind: 'update', resource: { collection: 'hardQuestions', id: 'question' },
-      generation: 'birth', changes: [{ path: ['title'], before: { exists: true, value: 'First' }, after: { exists: true, value: 'Second' } }],
-      hardQuestionFieldActions: { title: { observedRevision: 1, time: null } },
-    };
-    const accepted = { kind: 'acknowledged', operationId: protectedCommand.operationId,
-      snapshot: { ...snapshot, resource: protectedCommand.resource } };
-    const endpoint = '/api/data-engine/commands/hard-question-evidence';
-    const older = Object.assign(new Error('Route unavailable on older server'), { code: 'not-found' });
-    jest.mocked(requestOwnerJson).mockClear().mockImplementationOnce(async url => {
-      if (url === endpoint) throw older;
-      return { status: 200, value: accepted as never };
+  it.each(['hard-question-evidence', 'hard-question-group-title'] as const)(
+    'keeps %s queued through an older server without retrying another POST route', async capability => {
+      const change = (value: string) => ({ exists: true, value });
+      const protectedCommand: DataCommand = capability === 'hard-question-evidence'
+        ? { ...command, kind: 'update', resource: { collection: 'hardQuestions', id: 'question' },
+          generation: 'birth', changes: [{ path: ['title'], before: change('First'), after: change('Second') }],
+          hardQuestionFieldActions: { title: { observedRevision: 1, time: null } } }
+        : { ...command, kind: 'update', resource: { collection: 'hardQuestionThemes', id: 'theme' },
+          generation: 'birth', changes: [{ path: ['groups'], before: { exists: true, value: [{ id: 'group', title: 'First' }] },
+            after: { exists: true, value: [{ id: 'group', title: 'Second' }] } }],
+          hardQuestionGroupTitleActions: { title: { rowId: 'group', rowCreatedAt: 'group', observedRevision: 1,
+            before: 'First', after: 'Second', time: null } } };
+      const accepted = { kind: 'acknowledged', operationId: protectedCommand.operationId,
+        snapshot: { ...snapshot, resource: protectedCommand.resource } };
+      const endpoint = `/api/data-engine/commands/${capability}`;
+      const older = Object.assign(new Error('Route unavailable on older server'), { code: 'not-found' });
+      jest.mocked(requestOwnerJson).mockClear().mockImplementationOnce(async url => {
+        if (url === endpoint) throw older;
+        return { status: 200, value: accepted as never };
+      });
+      const transport = createHttpEngineTransport();
+      await expect(transport.send(protectedCommand)).rejects.toBe(older);
+      expect(requestOwnerJson).toHaveBeenCalledTimes(1);
+      expect(requestOwnerJson).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'POST', payload: protectedCommand }));
+      jest.mocked(requestOwnerJson).mockResolvedValueOnce({ status: 200, value: accepted });
+      expect(await transport.send(protectedCommand)).toEqual(accepted);
+      expect(requestOwnerJson).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({ payload: protectedCommand }));
     });
-    const transport = createHttpEngineTransport();
-    await expect(transport.send(protectedCommand)).rejects.toBe(older);
-    expect(requestOwnerJson).toHaveBeenCalledTimes(1);
-    expect(requestOwnerJson).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'POST', payload: protectedCommand }));
-    jest.mocked(requestOwnerJson).mockResolvedValueOnce({ status: 200, value: accepted });
-    expect(await transport.send(protectedCommand)).toEqual(accepted);
-    expect(requestOwnerJson).toHaveBeenLastCalledWith(endpoint, expect.objectContaining({ payload: protectedCommand }));
-  });
   it.each([
     { kind: 'refused', operationId: 'op', code: 'denied' },
     { kind: 'blocked', operationId: 'op', dependencies: ['before'] },

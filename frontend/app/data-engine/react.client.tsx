@@ -38,7 +38,7 @@ import { isSermonPlanMode as validSermonPlanMode } from './documentFieldAction';
 import { makeDocumentTagIntents, observeDocumentTagBasis, validDocumentTagIntents } from './documentTagCapture';
 import { readDocumentTagComparison as documentTagComparison } from './documentTagChoice';
 import { seriesTextChoiceFields as seriesChoice, readDocumentTextChoice } from './documentTextChoice';
-import { ACTION_SLOT, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, readRetirableActionEditor, tracksActionOpening, type ExistingActionOpening } from './editorIdentity';
+import { ACTION_SLOT, editorSlot, HARD_QUESTION_THEME_REVIEW_SLOT, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, readRetirableActionEditor, tracksActionOpening, type ExistingActionOpening } from './editorIdentity';
 import { needsConnection } from './engine';
 import { exegeticalPlan, restoreExegeticalPoint as restorePointVersion } from './exegeticalPointAction';
 import { equalValues as engineValuesEqual } from './fieldValues';
@@ -47,7 +47,9 @@ import { GROUP_MEETING_SLOT as groupMeetingAutosaveSlot, groupMeetingRows as mee
 import { captureGroupStepPlacement as captureGroupPlacement, projectCapturedGroupStep as projectGroupPlacement } from './groupStepPlacement';
 import { readGroupTextReview } from './groupTextReview';
 import { hardQuestionBasisConflict, hasHardQuestionBasisReview } from './hardQuestionBasisFields';
+import { HARD_QUESTION_GROUP_TITLE_CAPABILITY } from './hardQuestionEvidence';
 import { hardQuestionField, hasHardQuestionListReview } from './hardQuestionFieldAction';
+import { hardQuestionGroupTitleOpenings, hardQuestionGroupTitleRow, type HardQuestionGroupTitleOpening } from './hardQuestionGroupTitleAction';
 import { readHardQuestionPlacementConflict } from './hardQuestionPlacement';
 import { readHardQuestionPlacementReview as placementReview } from './hardQuestionPlacementChoice';
 import { hardQuestionRankOpening } from './hardQuestionRankOrder';
@@ -230,6 +232,11 @@ export type { HardQuestionPlace, HardQuestionPlacementOpening } from './hardQues
 export function readHardQuestionRankOpening(value: Parameters<typeof hardQuestionRankOpening>[0]) {
   return hardQuestionRankOpening(value);
 }
+export type { HardQuestionGroupTitleOpening };
+export const hardQuestionThemeReviewOptions = { slot: HARD_QUESTION_THEME_REVIEW_SLOT, readOnlyCopy: true };
+export function readHardQuestionGroupTitleOpening(saved: ResourceSnapshot | null, shown: DocumentData | null, id: string): HardQuestionGroupTitleOpening | undefined {
+  return hardQuestionGroupTitleOpenings(shown, saved ?? undefined)?.[id];
+}
 export function readHardQuestionPlacementReview(checkpoint: SessionCheckpoint) { return placementReview(checkpoint); }
 export function readHardQuestionThemeOrderReview(checkpoint: SessionCheckpoint) {
   return readThemeOrderReview(checkpoint);
@@ -242,9 +249,13 @@ export function readHardQuestionBasisConflict(checkpoint: SessionCheckpoint, res
     && result.conflicts.some(conflict => hardQuestionBasisConflict(conflict)?.id === id) ? result.operationId : undefined;
   return { id, requestId };
 }
+export function waitsForHardQuestionGroupTitleReview(checkpoint: SessionCheckpoint) {
+  return checkpoint.confirmed.resource.collection === 'hardQuestionThemes' && checkpoint.conflicts.some(({ path }) => hardQuestionGroupTitleRow(path));
+}
 export function waitsForHardQuestionExactReview(checkpoint: SessionCheckpoint) {
   const { collection } = checkpoint.confirmed.resource;
-  return hasHardQuestionListReview(collection, checkpoint.conflicts) || hasHardQuestionBasisReview(collection, checkpoint.conflicts)
+  return waitsForHardQuestionGroupTitleReview(checkpoint) || hasHardQuestionListReview(collection, checkpoint.conflicts)
+    || hasHardQuestionBasisReview(collection, checkpoint.conflicts)
     || (collection === 'hardQuestions' && Boolean(readHardQuestionPlacementConflict(checkpoint.conflicts)));
 }
 export function hasHardQuestionFieldConflict(checkpoint: SessionCheckpoint) {
@@ -797,7 +808,9 @@ export function useDocumentActions() {
     const editor = await openFor(resource, editorId, { creating, actionOpening: tracked ? actionOpening : undefined }).catch(error => {
       if (!readRetirableActionEditor(editorId) || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable'
         || actionOwner.current !== owner) throw error;
-      return openFor(resource, browser.editorId(resource, ACTION_SLOT), { creating });
+      const fallback = tracked === HARD_QUESTION_GROUP_TITLE_CAPABILITY
+        ? browser.editorId(resource, ACTION_SLOT, tracked, true) : browser.editorId(resource, ACTION_SLOT);
+      return openFor(resource, fallback, { creating });
     });
     try { return await action(editor); } finally { editor.close({ flush: false }); }
   }, [browser, owner, waitingFor, openFor]);
@@ -866,7 +879,8 @@ export function useDocumentActions() {
     create: (resource: ResourceRef, value: DocumentData) => withEditor(resource, editor => editor.commit(() => value), { creating: true }),
     commit: (resource: ResourceRef, updater: (current: DocumentData | null) => DocumentData | null, action?: EditorCommitAction) =>
       withEditor(resource, editor => action ? editor.commit(updater, action) : editor.commit(updater),
-        { actionOpening: action?.kind === 'tag-color' || (!action && resource.collection === 'tags') ? 'tag-color' : 'update' }),
+        { actionOpening: action?.kind === HARD_QUESTION_GROUP_TITLE_CAPABILITY ? HARD_QUESTION_GROUP_TITLE_CAPABILITY
+          : action?.kind === 'tag-color' || (!action && resource.collection === 'tags') ? 'tag-color' : 'update' }),
     openSourceNoteLinks: (resource: ResourceRef) => withEditor(resource, async editor =>
       editor.getSourceNoteLinkOpening?.() ?? sourceNoteLinkOpening(editor.getState().checkpoint)),
     saveSourceNoteLinks: (resource: ResourceRef, opening: SourceNoteLinkOpening, requested: string[], touched: readonly string[]) => {

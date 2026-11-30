@@ -2,9 +2,11 @@ import { equalValues, object, readField } from './fieldValues';
 import { hardQuestionBasisChoiceFrames } from './hardQuestionBasisChoice';
 import { BASIS_FIELD_REVIEW, hardQuestionBasisField, readBasisReferenceVersions, readHardQuestionBasisField, writeBasisReferences } from './hardQuestionBasisFields';
 import { HARD_QUESTION_FIELD_REVIEW, hardQuestionReviewFrames, hardQuestionTextField } from './hardQuestionFieldAction';
+import { HARD_QUESTION_GROUP_TITLE, HARD_QUESTION_GROUP_TITLE_REVIEW, hardQuestionGroupTitleRow } from './hardQuestionGroupTitleAction';
 import { hardQuestionThemeListPath, keepsBasisScripture } from './hardQuestionThemeLists';
 import { projectManualSelection, type ManualPath } from './manualScope';
 import { mergeDocumentFields, projectHardQuestionThemeOrders } from './protocol';
+import { existingRowField, rowConflictValue } from './rowFieldAction';
 
 import type { ThemeBasisDecision } from './hardQuestionBasisQueue';
 import type { HardQuestionTextField } from './hardQuestionFieldAction';
@@ -51,7 +53,7 @@ function themeReview(checkpoint: SessionCheckpoint) {
   if (confirmed.resource.collection !== collection || !confirmed.value || !draft || !stored?.value
     || !confirmed.metadata || stored.metadata?.generation !== confirmed.metadata.generation) return;
 
-  const listed = checkpoint.conflicts.some(({ path }) => hardQuestionThemeListPath(path));
+  const listed = checkpoint.conflicts.some(({ path }) => hardQuestionThemeListPath(path) || hardQuestionGroupTitleRow(path));
   // A fresh text conflict can refuse an entire compound replacement. Its chosen order is still
   // waiting in that document request even if there is no new disagreement about it.
   const heldList = !listed && hasHeldListChange(checkpoint);
@@ -68,8 +70,11 @@ function themeReview(checkpoint: SessionCheckpoint) {
     const { path, code } = conflict;
     if (conflicts.some(field => equalValues(field.path, path))) continue;
     const basis = code === BASIS_FIELD_REVIEW && hardQuestionBasisField(path);
-    const read = (document: DocumentData) => basis ? readHardQuestionBasisField(document, basis.id, basis.field) : readField(document, path);
-    if (!themeTextField(path) && !basis) continue;
+    const groupTitle = code === HARD_QUESTION_GROUP_TITLE_REVIEW && hardQuestionGroupTitleRow(path);
+    const read = (document: DocumentData) => basis ? readHardQuestionBasisField(document, basis.id, basis.field)
+      : groupTitle ? rowConflictValue(existingRowField(document.groups, groupTitle, HARD_QUESTION_GROUP_TITLE) ?? null)
+        : readField(document, path);
+    if (!themeTextField(path) && !basis && !groupTitle) continue;
     const local = read(mine), theirs = read(saved);
     if (!equalValues(local, theirs)) conflicts.push({ ...conflict, base: read(framed.basis.value!), mine: local, theirs });
   }
@@ -135,5 +140,11 @@ export function resolveHardQuestionThemeOrderReview(checkpoint: SessionCheckpoin
     value = projected;
   }
   if (!keepsBasisScripture(original.bases, value.bases)) throw changed();
-  return { value, reviewedText, reviewedBases };
+  const titleRow = review.fields.length === 1 && hardQuestionGroupTitleRow(review.fields[0].path);
+  const before = titleRow ? existingRowField(original.groups, titleRow, HARD_QUESTION_GROUP_TITLE) : undefined;
+  const after = titleRow ? existingRowField(value.groups, titleRow, HARD_QUESTION_GROUP_TITLE) : undefined;
+  const groupTitle = titleRow && before !== undefined && after !== undefined && stored.metadata
+    ? { generation: stored.metadata.generation, observedRevision: stored.metadata.revision, rowId: titleRow, before, after, reviewed: true as const }
+    : undefined;
+  return { value, reviewedText, reviewedBases, groupTitle };
 }

@@ -3220,7 +3220,8 @@ export class DataEngine {
           : action?.kind === 'service-order-step-title' ? action.title
             : action?.kind === 'service-order-step-body' ? action.body
             : action?.kind === 'service-order-step-scripture' ? action.scripture
-              : action?.kind === 'council-topic-kind' ? action.topicKind : undefined;
+              : action?.kind === 'council-topic-kind' ? action.topicKind
+                : action?.kind === 'hard-question-group-title' ? action.groupTitle : undefined;
         if (rowVersion && checkpoint.confirmed.metadata?.generation !== rowVersion.generation) {
           throw Object.assign(new Error('The shown record changed'), { code: 'decision-changed' });
         }

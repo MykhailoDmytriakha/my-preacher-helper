@@ -1,6 +1,8 @@
-import { protectedSermonRecoveryKind, SERMON_NOTE_CHOICE_RECOVERY_PREFIX } from './editorIdentity';
+import { isHardQuestionGroupTitleEditor, protectedSermonRecoveryKind, SERMON_NOTE_CHOICE_RECOVERY_PREFIX } from './editorIdentity';
+import { HARD_QUESTION_GROUP_TITLE_CAPABILITY } from './hardQuestionEvidence';
 
 export const CHECKPOINT_ROW = 'checkpoint';
+const HARD_QUESTION_GROUP_TITLE_ROW = `${HARD_QUESTION_GROUP_TITLE_CAPABILITY}-checkpoint`;
 const SERMON_NOTE_CHOICE_ROW = 'sermon-note-choice-checkpoint';
 const protectedSermonRows = {
   'sermon-header': 'sermon-header-choice-checkpoint',
@@ -15,9 +17,10 @@ const protectedSermonRows = {
   'sermon-scratch-text': 'sermon-scratch-text-choice-checkpoint',
 } as const;
 
-export const PROTECTED_CHECKPOINT_ROW_KINDS = [SERMON_NOTE_CHOICE_ROW, ...Object.values(protectedSermonRows)];
+export const PROTECTED_CHECKPOINT_ROW_KINDS = [SERMON_NOTE_CHOICE_ROW, HARD_QUESTION_GROUP_TITLE_ROW, ...Object.values(protectedSermonRows)];
 
 function checkpointRowKind(editorId: string): string {
+  if (isHardQuestionGroupTitleEditor(editorId)) return HARD_QUESTION_GROUP_TITLE_ROW;
   const protection = protectedSermonRecoveryKind(editorId);
   if (protection) return protectedSermonRows[protection];
   return editorId.startsWith(SERMON_NOTE_CHOICE_RECOVERY_PREFIX) ? SERMON_NOTE_CHOICE_ROW : CHECKPOINT_ROW;
