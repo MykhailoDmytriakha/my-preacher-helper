@@ -209,6 +209,8 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   sermonTextPredecessorRevision?: number;
   sermonTextContinuation?: SermonTextOpenings;
   committedSermonText?: CommittedSermonText;
+  /** Sent fields retained after delivery clears the command, distinct from a local no-op. */
+  deliveredSermonChanges?: FieldChange[];
   exegeticalQueueBasis?: ExegeticalQueueBasis;
   rebasedGroupCopySources?: DocumentData[];
   rebasedGroupRetirements?: DocumentData[];
@@ -1987,9 +1989,13 @@ export class CommitQueue {
     if (rebased.conflicts.length) return commit({ ...record, state: 'conflict', result: { kind: 'conflict', operationId: record.id, snapshot: result.snapshot, conflicts: rebased.conflicts } });
     const intended = rebased.value.exists ? rebased.value.value as DocumentData : null;
     const complete = equalValues(intended, result.snapshot.value);
-    const sermonText = committedSermonText(record.command, result);
+    const command = record.command!;
+    const sermonText = committedSermonText(command, result);
+    const deliveredSermonChanges = command.resource.collection === 'sermons' ? [
+      ...(record.deliveredSermonChanges ?? []), ...(command.kind === 'update' ? command.changes : []),
+    ] : undefined;
     // The durable request owns projection; an editor is not needed to retire ACKs.
-    return commit({ ...record, working: clone(result.snapshot), intended, committedSermonText: sermonText,
+    return commit({ ...record, working: clone(result.snapshot), intended, committedSermonText: sermonText, deliveredSermonChanges,
       command: null, submitted: null, sequence: record.sequence + 1,
       state: complete ? 'acknowledged' : 'queued', result: complete ? { ...result, operationId: record.id } : null,
       unfinalized: [...record.unfinalized, record.command!.operationId] });

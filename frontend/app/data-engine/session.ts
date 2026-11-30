@@ -48,7 +48,7 @@ import { isPlacedSketchConflict, observePlacedSketchConflicts, resolvePlacedSket
 import { acceptPlanCellComparison, adoptFirstPlanCellVersion, preservePlanCellComparisons, projectStoredPlanCellChoice, reservePrivatePlanCells, retainPlanCellDrafts, reviewObservedPlanCells, stagePlanCell } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove, readRootPointOrder, retainedRootOrderChanged, storedSermonPointOrderChoice, unreadableOutlinePointPosition } from './sermonPointMoveRecovery';
 import { capturePreparationCheckRetry, changedPreparationChecks, privatePreparationCheck, validPreparationCheckRetry, type PreparationCheckRetry } from './sermonPreparationCheckRecovery';
-import { capturedScratchRemovalPath, projectRecoveredScratchRemoval, recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
+import { capturedScratchRemovalPath, projectRecoveredScratchRemoval, recordScratchRemovalAcknowledgement, recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
 import { observedSermonText } from './sermonTextRecovery';
 import { openingKeepingReviewedThoughtLocks, recoveredThoughtLock, unresolvedThoughtLock } from './sermonThoughtLockRecovery';
 import { openingKeepingReviewedThoughtPlacements, recoveredThoughtPlacement, retainReplacedThoughtPlacementReturns, unresolvedThoughtPlacement } from './sermonThoughtPlacementRecovery';
@@ -204,7 +204,7 @@ export class DataSession {
     if (!hasUnreadableDraftProof(this.state)) return;
     const preparationCheck = privatePreparationCheck(this.state, target);
     const scratchRemoval = recoveredScratchRemoval(this.state, target);
-    if (scratchRemoval?.settled && this.finishScratchRemoval(target, 'remote')) return;
+    if (scratchRemoval?.settled && equalValues(target, authoritative) && this.finishScratchRemoval(target, 'remote')) return;
     const thoughtRemoval = recoveredThoughtRemoval(this.state, target);
     const removal = thoughtRemoval ?? scratchRemoval;
     const lock = recoveredThoughtLock(this.state, target);
@@ -285,9 +285,10 @@ export class DataSession {
         : this.state.dirty ? unreadableScalarProof?.filter(field => autosaveScalars.has(field)) : undefined;
       this.state.unreadableScalarProof = stillHeld?.length ? stillHeld : undefined;
       if (stillHeld?.length) this.state.dirty = true;
-      if (unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state) || unresolvedThoughtRemoval(this.state)) {
+      if (unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state)
+        || unresolvedThoughtRemoval(this.state) || unresolvedScratchRemoval(this.state)) {
         this.state.dirty = true;
-      } else if (!unresolvedScratchRemoval(this.state)) {
+      } else {
         const waitingForServer = this.state.unreadableRowProofs?.filter(address => address.returnedToOpening);
         this.state.unreadableRowProofs = waitingForServer?.length ? waitingForServer : undefined;
         if (waitingForServer?.length) this.state.dirty = true;
@@ -798,10 +799,14 @@ export class DataSession {
       if (submittedCoversAutosaveDraft(submitted, target, this.state[target.draft])) delete this.state[target.draft];
     }
     acknowledgeRowFields(this.state, submitted);
-    // An isolated recovered removal still needs its original opening to identify the thought.
+    // A recovered removal still needs its original opening to identify the row.
     // An earlier Save's receipt supplies comparison evidence without rebasing that opening.
-    if (recoveredThoughtRemoval(this.state, this.state.confirmed)) {
-      this.observeReceiptForRecoveredThoughtRemoval(request && !request.command ? undefined : result.snapshot);
+    const scratchRemoval = recoveredScratchRemoval(this.state, this.state.confirmed);
+    if (scratchRemoval || recoveredThoughtRemoval(this.state, this.state.confirmed)) {
+      const delivered = !request || request.command || request.deliveredSermonChanges !== undefined || result.committed;
+      const receipt = delivered ? result.snapshot : undefined;
+      if (scratchRemoval && receipt) recordScratchRemovalAcknowledgement(this.state, result.operationId, submitted, request);
+      this.observeReceiptForRecoveredSermonRemoval(receipt);
       return;
     }
     let accepted = this.isOlder(result.snapshot) ? this.state.confirmed : result.snapshot;
@@ -906,7 +911,7 @@ export class DataSession {
     return true;
   }
 
-  private observeReceiptForRecoveredThoughtRemoval(receipt?: ResourceSnapshot): void {
+  private observeReceiptForRecoveredSermonRemoval(receipt?: ResourceSnapshot): void {
     const observed = this.observedWhileAwaitingHeldFields;
     const authoritative = receipt && !this.isOlder(receipt) && canReplaceSnapshot(observed, receipt) ? receipt : observed;
     if (Object.keys(this.state.pending).length) {
@@ -1050,8 +1055,9 @@ export class DataSession {
         if (this.activateStudyNoteReturn(snapshot) && !equalValues(this.state.remoteCandidate, previousServer)) this.state.remoteCandidate = null;
       }
     }
-    const heldThought = unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state) || unresolvedThoughtRemoval(this.state);
-    const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state) || heldThought
+    const heldSermonAction = unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state)
+      || unresolvedThoughtRemoval(this.state) || unresolvedScratchRemoval(this.state);
+    const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state) || heldSermonAction
       || this.state.unreadableRowProofs?.some(address => address.returnedToOpening);
     if (source === 'server' && waitingForServer && Object.keys(this.state.pending).length
       && canReplaceSnapshot(this.observedWhileAwaitingHeldFields, snapshot)) {
@@ -1060,7 +1066,7 @@ export class DataSession {
     const authoritative = source === 'server' ? snapshot : undefined;
     const reconciledFields = authoritative && this.reconcileHeldFieldsWithServer(authoritative);
     if (equalValues(snapshot, this.state.confirmed)) {
-      if (authoritative && (heldThought || (reconciledFields && hasUnreadableDraftProof(this.state)))) {
+      if (authoritative && (heldSermonAction || (reconciledFields && hasUnreadableDraftProof(this.state)))) {
         this.refreshUnreadableComparisons(authoritative);
       }
       if (reconciledFields && !this.state.conflicts.length && !hasUnreadableDraftProof(this.state)

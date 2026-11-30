@@ -12294,3 +12294,16 @@ In headless Chrome at 390 px, Preparation reopened with a readable explanation a
 After an authorized deployment, remove a thought using its menu in a disposable sermon and reopen Structure. Check that the adjacent thought and the sermon title survive. Use local emulators to reproduce the unreadable device record and the failed read.
 
 Local case evidence is in artifacts/thought-removal-authority-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Wait for the server before closing a recovered sketch removal
+
+A restored sketch removal waits for a saved snapshot of the exact sketch. If the read fails, the ordinary Scratch workspace reopens with an explanation and leaves the recovery copy available. If the original sketch is already absent or a different sketch reused the ID, there is no second deletion.
+
+The commit queue keeps the fields of commands it actually delivered when it releases their command records. Recovery applies that evidence from each Save in local edit order. This preserves a later return to earlier words after an independent Save, including reopen from IndexedDB. An independent response for the verse does not erase the evidence for the title. Tests cover the opposite response order and the terminal record emitted by the actual commit queue.
+
+In headless Chrome, the original build did not offer the draft at 390 px. The fixed build recovered the ordinary screen after a failed read. A later read showed both versions of the sketch. Clicking Delete scratch note applied one command at revision 4, preserving the outline point, newer sermon title and adjacent sketch on reopen. The 1280 px agreement case settled at revision 3 with zero commands. Visual checks, 989 related tests, TypeScript, scoped ESLint, the production-mode build and independent review passed.
+
+After an authorized deployment, remove a sketch from a point in a disposable sermon and reopen Scratch → Structure. Verify that the adjacent sketch, point and sermon title survive. Keep old device data and read failures on local emulators.
+
+Local case evidence is in artifacts/scratch-removal-authority-20261130/README.md.

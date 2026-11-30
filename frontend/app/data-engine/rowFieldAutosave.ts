@@ -101,6 +101,7 @@ export type UnreadableRowProof = {
   generation: string;
   returnedToOpening?: true;
   verifiedRevision?: number;
+  scratchRemovalReceipts?: { operationId: string; editGeneration: number; changes: FieldChange[] }[];
 };
 
 /** A readable proof must still name this generation and match the exact words on the device. */

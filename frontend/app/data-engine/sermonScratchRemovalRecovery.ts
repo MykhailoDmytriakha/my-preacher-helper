@@ -1,11 +1,11 @@
-import { equalValues } from './fieldValues';
-import { mergeDocumentFields } from './protocol';
+import { equalValues, object, readField, writeField } from './fieldValues';
+import { diffFields, mergeDocumentFields, mergeFields } from './protocol';
 import { sketchRows, withSketchRows } from './sermonScratchFrame';
 import { UNREADABLE_ROW_PROOF } from './unreadableDraftProof';
 
 import type { CommitRequest } from './commits';
 import type { SessionCheckpoint } from './session';
-import type { ConflictDetail, DocumentData, Json, ResourceSnapshot } from './types';
+import type { ConflictDetail, DocumentData, FieldValue, Json, ResourceSnapshot } from './types';
 import type { ScratchNote } from '@/models/models';
 
 export function capturedScratchRemoval(before: DocumentData, after: DocumentData) {
@@ -51,7 +51,7 @@ function removalOpening(checkpoint: SessionCheckpoint) {
   const original = sketchRows(confirmed.value), later = sketchRows(draft);
   const note = original?.find(item => item.id === address.rowId && item.createdAt === address.birth);
   if (!original || !note || !later || later.some(item => item.id === address.rowId)) return;
-  return { note, proposed: withSketchRows(confirmed.value, original.filter(item => item.id !== address.rowId)) };
+  return { address, note, proposed: withSketchRows(confirmed.value, original.filter(item => item.id !== address.rowId)) };
 }
 
 function removalAgainstStored(checkpoint: SessionCheckpoint, removal: ReturnType<typeof capturedScratchRemoval>, target: ResourceSnapshot) {
@@ -79,9 +79,32 @@ export function projectRecoveredScratchRemoval(checkpoint: SessionCheckpoint, ta
   if (!opening || !comparison || !checkpoint.draft || (side === 'local' && comparison.settled)) return;
   // Neutralize only the displayed removal in the ancestor. The rest of the draft belongs to later actions.
   const accepted = side === 'local' && !comparison.settled ? comparison.proposed : target.value;
-  if (target.metadata?.generation !== checkpoint.confirmed.metadata?.generation && !equalValues(opening.proposed, checkpoint.draft)) return;
-  const merged = mergeDocumentFields(opening.proposed, checkpoint.draft, accepted);
+  const receipts = [...(opening.address.scratchRemovalReceipts ?? [])].sort((a, b) => a.editGeneration - b.editGeneration);
+  const basis = receipts.flatMap(receipt => receipt.changes).reduce((document, { path, before, after }) =>
+    writeField(document, path, mergeFields(before, after, readField(document, path), path).value), opening.proposed);
+  if (target.metadata?.generation !== checkpoint.confirmed.metadata?.generation && !equalValues(basis, checkpoint.draft)) return;
+  const merged = mergeDocumentFields(basis, checkpoint.draft, accepted);
   return { value: merged.value.exists ? merged.value.value as DocumentData : null, conflicts: merged.conflicts };
+}
+
+/** Retain the fields of each real Save so later sibling comparisons use the values actually sent. */
+export function recordScratchRemovalAcknowledgement(checkpoint: SessionCheckpoint, operationId: string,
+  submitted: { value: DocumentData | null; generation: number }, request?: CommitRequest): void {
+  const opening = removalOpening(checkpoint);
+  if (!opening || !submitted.value || !checkpoint.confirmed.value) return;
+  const receipts = opening.address.scratchRemovalReceipts ?? [];
+  if (receipts.some(receipt => receipt.operationId === operationId)) return;
+  const command = request?.command;
+  const sent = request?.deliveredSermonChanges ?? (command?.kind === 'update' ? command.changes
+    : diffFields(request?.baseline.value ?? checkpoint.confirmed.value, submitted.value));
+  const withoutRemoved = (field: FieldValue): FieldValue => field.exists && Array.isArray(field.value) ? {
+    exists: true, value: field.value.filter(row => !(object(row) && row.id === opening.note.id && row.createdAt === opening.note.createdAt)),
+  } : field;
+  const changes = sent.filter(({ path }) => path[0] !== 'updatedAt' && path[0] !== 'rev')
+    .map(change => equalValues(change.path, ['scratch'])
+      ? { ...change, before: withoutRemoved(change.before), after: withoutRemoved(change.after) } : change)
+    .filter(({ before, after }) => !equalValues(before, after));
+  if (changes.length) opening.address.scratchRemovalReceipts = [...receipts, { operationId, editGeneration: submitted.generation, changes }];
 }
 
 export function recoveredScratchRemoval(checkpoint: SessionCheckpoint, target: ResourceSnapshot) {

@@ -182,7 +182,9 @@ const recordSchema = z.object({
     unreadableRowProofs: z.array(z.object({ field: z.enum(['councilOutcomeDrafts', 'councilTopicTitleDrafts', 'councilTopicSummaryDrafts', 'councilTopicTextDrafts', 'groupBlockTitleDrafts',
       'groupStepTitleDrafts', 'groupBlockContentDrafts', 'groupStepNotesDrafts', 'groupBlockStatusDrafts', 'groupStepDurationDrafts', 'thoughtLockDrafts', 'thoughtPlacementDrafts', 'thoughtTextDrafts', 'outlineTitleDrafts', 'preachDateNotesDrafts',
       'preachDateAudienceDrafts', 'preachDateCityDrafts', 'preachDateChurchDrafts', 'thoughtRemoval', 'scratchRemoval']),
-      rowId: z.string().min(1), birth: z.string(), generation: id, returnedToOpening: z.literal(true).optional(), verifiedRevision: observedRevision.optional() })).optional(),
+      rowId: z.string().min(1), birth: z.string(), generation: id, returnedToOpening: z.literal(true).optional(), verifiedRevision: observedRevision.optional(),
+      scratchRemovalReceipts: z.array(z.object({ operationId: id, editGeneration: observedRevision,
+        changes: z.array(z.object({ path: z.tuple([id]), before: fieldSchema, after: fieldSchema })) })).optional() })).optional(),
     exegeticalPointDrafts: z.array(exegeticalPointDraft).max(32).optional(),
     guardedScratchText: sermonNoteOpening.optional(),
     planCellDrafts: z.record(id, z.object({ opening: z.string(), text: z.string(), unverified: z.literal(true).optional() }).and(z.union([
