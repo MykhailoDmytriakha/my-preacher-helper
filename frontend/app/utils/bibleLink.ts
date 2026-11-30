@@ -4,6 +4,7 @@ import { BIBLES } from '@/utils/bibles';
 import { bookSlug } from '@/utils/bibleText';
 import { verseEndChapter, referenceBibleFor, sameScriptureReference, withStoredBible } from '@/utils/scriptureReferenceNumbering';
 import { bookNameLanguages, exactBook, parseReferenceText } from '@/utils/scriptureReferenceParser';
+import { normalizeScriptureDashes, SCRIPTURE_RANGE_DASHES, startsWithSeparatedBookNumber } from '@/utils/scriptureReferenceSyntax';
 import { chapterCount, verseCount } from '@/utils/versification';
 
 import type { BibleId } from '@/utils/bibles';
@@ -154,12 +155,12 @@ const bookNameIn = (raw: string): string => {
 
 /** Typed text read in the Bible it was written in; a dash between verses may be typed long ("9–10"). */
 const typedReference = (raw: string, locale: AppLocale, written?: AppLocale | null) => {
-  const text = raw.replace(/[–—]/g, '-');
+  const text = normalizeScriptureDashes(raw);
   return referenceFromText(text, referenceBibleFor(writtenLanguage(bookNameIn(text), locale, written)));
 };
 
 /** Typed text as a reader of the interface takes its letters: in their own language and Bible. */
-const readersReading = (raw: string, locale: AppLocale) => referenceFromText(raw.replace(/[–—]/g, '-'), referenceBibleFor(locale));
+const readersReading = (raw: string, locale: AppLocale) => referenceFromText(normalizeScriptureDashes(raw), referenceBibleFor(locale));
 
 /**
  * The Bible a typed reference was written in, where a reader of the interface, taking its letters in
@@ -217,6 +218,7 @@ export type LeadingReference = {
  * text that does not begin with one gets nothing, and a reference inside prose is never guessed.
  */
 export function leadingReference(text: string, options: BibleLinkOptions): LeadingReference | null {
+  if (startsWithSeparatedBookNumber(text)) return null;
   let found: LeadingReference | null = null;
   // The sermon's words decide; the verse's own only where the screen gives none.
   const written = options.written ?? textLanguage(text);
@@ -225,13 +227,13 @@ export function leadingReference(text: string, options: BibleLinkOptions): Leadi
     // The punctuation that ends the reference ("Агг 1:5-14:", "Еф 1:15,") is not part of it.
     const end = (word.index ?? 0) + word[0].replace(/[.,:;]+$/, '').length;
     const candidate = text.slice(0, end);
-    const numericRange = /(\d[\d\s:.\-]*)$/.exec(candidate.replace(/[–—]/g, '-'));
+    const numericRange = /(\d[\d\s:.\-]*)$/.exec(normalizeScriptureDashes(candidate));
     if (numericRange?.[0].includes('-') && exactBook(candidate.slice(0, numericRange.index).trim(), options.locale)
       && !typedReference(candidate, options.locale, written)) return null;
     if (!isReferenceShaped(candidate, options.locale, written)) continue;
     // A chapter at least: a book named alone in prose is an ordinary word as often as a reference.
     const ref = typedReference(candidate, options.locale, written);
-    if ((!ref || !namesAPlace(ref)) && /[-–—]/.test(candidate)) return null;
+    if ((!ref || !namesAPlace(ref)) && normalizeScriptureDashes(candidate).includes('-')) return null;
     const href = ref?.chapter ? bibleHref(ref, options) : null;
     const writtenIn = ref ? writtenInFor(candidate, ref, options.locale) : undefined;
     if (ref && href) found = { end, href, reference: ref, ...(writtenIn ? { writtenIn } : {}) };
@@ -245,7 +247,7 @@ export function leadingReference(text: string, options: BibleLinkOptions): Leadi
  * right after a chapter is the older way to write its verse ("Ин 3,16") and stays the parser's.
  */
 function beforeListMark(text: string): string {
-  const mark = /[:.]\d+(?:\s*[-–—]\s*\d+(?:[:.]\d+)?)?(?=\s*,)|\d(?=\s*;)/.exec(text);
+  const mark = /[:.]\d+(?:\s*-\s*\d+(?:[:.]\d+)?)?(?=\s*,)|\d(?=\s*;)/.exec(normalizeScriptureDashes(text));
   return mark ? text.slice(0, mark.index + mark[0].length) : text;
 }
 
@@ -254,7 +256,7 @@ function withRestOfList(text: string, opening: LeadingReference | null, options:
   if (!opening) return null;
   const raw = text.slice(0, opening.end);
   const first: ReferenceInText = { start: 0, end: opening.end, raw, reference: opening.reference };
-  const rest = restOfList(text, first, bookNameIn(raw.replace(/[–—]/g, '-')), options.locale, written).flatMap(each => {
+  const rest = restOfList(text, first, bookNameIn(normalizeScriptureDashes(raw)), options.locale, written).flatMap(each => {
     const href = bibleHref(each.reference, options);
     return href ? [{ ...each, href }] : [];
   });
@@ -301,7 +303,7 @@ export function namesAPlace(ref: ScriptureRefShape & { bible: BibleId }): boolea
  * The numbers right after a book's name in prose — "13", "12:1", "12:1–2", "5-7" — and not a digit,
  * a letter or a verse more. An explicit ending chapter stays with its ending verse.
  */
-const NUMBERS_IN_PROSE = /^\s*(\d+(?:[:.]\d+)?(?:\s*[-–—]\s*\d+(?:[:.]\d+)?)?)(?![\d\p{L}_@/\\]|[:.]\d|:\S|\.\p{L})(?!\s*[-–—]\s*[-–—\d:.])/u;
+const NUMBERS_IN_PROSE = new RegExp(String.raw`^\s*(\d+(?:[:.]\d+)?(?:\s*[${SCRIPTURE_RANGE_DASHES}]\s*\d+(?:[:.]\d+)?)?)(?![\d\p{L}_@/\\]|[:.]\d|:\S|\.\p{L})(?!\s*[${SCRIPTURE_RANGE_DASHES}]\s*[${SCRIPTURE_RANGE_DASHES}\d:.])`, 'u');
 /**
  * The words a whole chapter may be followed by and stay a chapter: the word "chapter" itself, or the
  * word that joins the next reference of a list. Any other word makes it prose — "Даниил 3 года",
@@ -340,6 +342,9 @@ export function referencesInText(text: string, locale: AppLocale, written?: AppL
       for (const nameEnd of [wordEnd, ...(glued ? [wordStart + glued[0].length] : [])]) {
         const reference = referenceAt(text, start, nameEnd, locale, language);
         if (!reference) continue;
+        const earlier = words[Math.max(0, first - 2)].index ?? 0;
+        if (reference.reference.toChapter !== undefined
+          && splitsNumberedBook(text.slice(earlier, start), text.slice(start, nameEnd), locale, language)) return;
         found.push(reference, ...restOfList(text, reference, text.slice(start, nameEnd), locale, language));
         after = found[found.length - 1].end;
         return;
@@ -347,6 +352,14 @@ export function referencesInText(text: string, locale: AppLocale, written?: AppL
     }
   });
   return found;
+}
+
+/** A rejected «1 - John 4 - 5» also stays plain when the scanner reaches the word «John». */
+function splitsNumberedBook(before: string, name: string, locale: AppLocale, written: AppLocale | null): boolean {
+  const marker = /(?:^|\s)([1-4])[^\S\r\n]*\.?[^\S\r\n]*-[^\S\r\n]*$/.exec(normalizeScriptureDashes(before));
+  if (!marker) return false;
+  const numbered = `${marker[1]} ${name}`;
+  return exactBook(numbered, locale) !== null || (written !== null && exactBook(numbered, written) !== null);
 }
 
 /** The reference whose book's name runs from `start` to `nameEnd` in the text, when it is one. */
@@ -422,7 +435,7 @@ const NUMBERS_AFTER_BOOK = /(\d+(?:[:.]\d+)?(?:\s*-\s*\d+(?:[:.]\d+)?)?(?:\s*,\s
  * interface's language or the document's own («Пр. 3:5» in a Ukrainian text read under a Russian interface).
  */
 function isReferenceShaped(candidate: string, locale: AppLocale, written?: AppLocale | null): boolean {
-  const normalized = candidate.replace(/[–—]/g, '-');
+  const normalized = normalizeScriptureDashes(candidate);
   const numbers = NUMBERS_AFTER_BOOK.exec(normalized);
   if (!numbers) return false;
   const name = normalized.slice(0, numbers.index).trim();

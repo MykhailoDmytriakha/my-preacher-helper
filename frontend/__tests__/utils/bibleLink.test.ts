@@ -71,6 +71,19 @@ describe('bibleHrefForText — a reference kept as typed text', () => {
 });
 
 describe('leadingReference — the passage a sermon\'s verse names first', () => {
+  it.each(['1 - John 4 - 5', '1. - John 4 - 5'])('does not turn the leading text %s into a link', (raw) => {
+    expect(leadingReference(raw, { locale: 'en' })).toBeNull();
+  });
+
+  it.each(['1-John 4:5', '1‑John 4:5'])('keeps the established glued numbered name in %s', (raw) => {
+    expect(leadingReference(raw, { locale: 'en' })?.reference)
+      .toEqual({ bible: 'kjv', book: '1 John', chapter: 4, fromVerse: 5 });
+  });
+
+  it('keeps both chapters with the U+2010 hyphen', () => {
+    expect(leadingReference('Ин.4 ‐ 5', { locale: 'ru' })?.reference)
+      .toEqual({ bible: 'rst', book: 'John', chapter: 4, toChapter: 5 });
+  });
   const lead = (text: string, locale: 'ru' | 'uk' | 'en' = 'ru') => {
     const found = leadingReference(text, { locale, from: '/sermons/s1' });
     return found ? { text: text.slice(0, found.end), ...query(found.href) } : null;
@@ -136,6 +149,17 @@ describe('leadingReference — the passage a sermon\'s verse names first', () =>
 });
 
 describe('referencesInText — every reference a text names', () => {
+  it('links a real spaced chapter range while leaving lookalike prose and numbering alone', () => {
+    const text = 'Read 1 John 4 - 5 and pray.\nMark appointment 4-5\n1 - John 4 - 5\n1. - John 4 - 5';
+    expect(referencesInText(text, 'en').map(({ raw, reference }) => [raw, reference]))
+      .toEqual([['1 John 4 - 5', { bible: 'kjv', book: '1 John', chapter: 4, toChapter: 5 }]]);
+  });
+
+  it('links precisely the whole range with the U+2010 hyphen', () => {
+    expect(referencesInText('Прочитайте Ин 4‐5 и помолитесь.', 'ru').map(({ raw, reference }) => [raw, reference]))
+      .toEqual([['Ин 4‐5', { bible: 'rst', book: 'John', chapter: 4, toChapter: 5 }]]);
+  });
+
   const found = (text: string, locale: 'ru' | 'uk' | 'en' = 'ru') =>
     referencesInText(text, locale).map(({ start, end, raw, reference }) => {
       expect(text.slice(start, end)).toBe(raw);

@@ -1,6 +1,7 @@
 import { ScriptureReference } from '@/models/models';
 import { APOSTROPHES, BIBLE_BOOKS_DATA, getBookByName, getBookByWrittenName, getBookIds, withoutApostrophe } from '@/utils/bibleBooks';
 import { normalizeWord } from '@/utils/bibleSearch/words';
+import { normalizeScriptureDashes, startsWithSeparatedBookNumber } from '@/utils/scriptureReferenceSyntax';
 
 import type { AppLocale } from '@/utils/appLocale';
 
@@ -278,7 +279,7 @@ export const getReferenceBookAliases = (): string[] => Array.from(new Set([
 ]));
 
 const normalizeInput = (raw: string): { dashNormalized: string; normalized: string } => {
-  const dashNormalized = withoutApostrophe(raw).replace(/[–—−‒‑﹘﹣]/g, '-');
+  const dashNormalized = normalizeScriptureDashes(withoutApostrophe(raw));
   const normalized = dashNormalized.replace(/[:,.;]/g, ' ');
   return { dashNormalized, normalized };
 };
@@ -293,45 +294,6 @@ const splitTokensNaive = (normalized: string): string[] =>
         .filter(Boolean)
     )
     .filter(Boolean);
-
-const splitTokensPreservingHyphen = (normalized: string): string[] => normalized.split(/\s+/).filter(Boolean);
-
-const countNumericTokens = (tokens: string[]): number => {
-  let count = 0;
-  for (const token of tokens) {
-    if (/^\d+(-\d+)?$/.test(token)) {
-      count += 1;
-    }
-  }
-  return count;
-};
-
-const resolveParsingTokens = ({
-  normalized,
-  dashNormalized,
-  allTokensNaive,
-  tokensPreservingHyphen,
-}: {
-  normalized: string;
-  dashNormalized: string;
-  allTokensNaive: string[];
-  tokensPreservingHyphen: string[];
-}): { tokens: string[]; isChapterRangeFormat: boolean; rangeMatch: RegExpMatchArray | null } => {
-  const rangeMatch = dashNormalized.match(/(\d+)\s*-\s*(\d+)$/);
-  const hasRange = rangeMatch !== null;
-  const numericTokenCount = countNumericTokens(tokensPreservingHyphen);
-
-  if (hasRange && numericTokenCount === 1) {
-    const beforeRange = normalized.replace(/\d+\s*-\s*\d+$/, '').trim();
-    return {
-      tokens: beforeRange.split(/\s+/).filter(Boolean),
-      isChapterRangeFormat: true,
-      rangeMatch,
-    };
-  }
-
-  return { tokens: allTokensNaive, isChapterRangeFormat: false, rangeMatch };
-};
 
 const writtenBookOf = (input: string, locale?: AppLocale): string | null => {
   // The language it is written in first: "1Цар" is 1 Samuel in Russian and 1 Kings in Ukrainian.
@@ -378,7 +340,7 @@ export function writtenBook(name: string, locale?: AppLocale): string | null {
 }
 
 /** A book's name as its words, the way names are kept: dashes and dots are spaces ("Песнь-Песней", "Рим."). */
-function nameWords(name: string): string { return withoutApostrophe(name).replace(/[–—−‒‑﹘﹣]/g, '-').replace(/[:,.;]/g, ' ').split(/[\s-]+/).filter(Boolean).join(' '); }
+function nameWords(name: string): string { return normalizeScriptureDashes(withoutApostrophe(name)).replace(/[:,.;]/g, ' ').split(/[\s-]+/).filter(Boolean).join(' '); }
 
 /**
  * The languages whose own names and abbreviations write a book so: "Ps" English alone, "Иоил" Russian,
@@ -437,20 +399,21 @@ const resolveBookFromTokens = (
   return { matched, consumed };
 };
 
-const parseChapterRangeReference = (book: string, rangeMatch: RegExpMatchArray): ParsedReference | null => {
-  const fromChapter = Number(rangeMatch[1]);
-  const toChapter = Number(rangeMatch[2]);
+/**
+ * Read the whole name before the two chapter numbers. A numbered book keeps its number, and extra
+ * words between the name and range prevent an ordinary sentence from becoming a reference.
+ */
+const CHAPTER_RUN = /^(.*?\p{L}[\s.,;:]*)(\d+)\s*-\s*(\d+)\s*[.,;]?$/u;
 
-  if (isNaN(fromChapter) || isNaN(toChapter) || fromChapter <= 0 || toChapter <= 0) {
-    return null;
-  }
-
-  return {
-    book,
-    chapter: fromChapter,
-    toChapter,
-  };
-};
+function parseChapterRun([, name, first, last]: RegExpExecArray, locale?: AppLocale): ParsedReference | null {
+  // A list marker such as «1 - John» is not the numbered book «1 John».
+  if (startsWithSeparatedBookNumber(name)) return null;
+  const book = exactBook(name, locale);
+  const chapter = Number(first);
+  const toChapter = Number(last);
+  if (!book || !Number.isSafeInteger(chapter) || !Number.isSafeInteger(toChapter) || chapter < 1 || toChapter < chapter) return null;
+  return { book, chapter, toChapter };
+}
 
 const buildReferenceFromNumbers = (book: string, numbers: number[]): ParsedReference | null => {
   if (numbers.length === 0) {
@@ -503,6 +466,8 @@ const buildReferenceFromNumbers = (book: string, numbers: number[]): ParsedRefer
  */
 export function parseReferenceText(raw: string, options: { locale?: AppLocale } = {}): ParsedReference | null {
   const { dashNormalized, normalized } = normalizeInput(raw);
+  const chapters = CHAPTER_RUN.exec(dashNormalized.trim());
+  if (chapters) return parseChapterRun(chapters, options.locale);
   // A punctuated verse range is one complete expression, never a bag of numbers.
   // Find its book first: numbered books ("1 John") also contain a digit.
   for (const number of dashNormalized.matchAll(/\d+/g)) {
@@ -521,30 +486,11 @@ export function parseReferenceText(raw: string, options: { locale?: AppLocale } 
       || endChapter < chapter || (endChapter === chapter && toVerse < fromVerse)) return null;
     return { book, chapter, fromVerse, ...(endChapter !== chapter ? { endChapter } : {}), toVerse };
   }
-  const allTokensNaive = splitTokensNaive(normalized);
-
-  // Need at least 1 token for book-only references
-  if (allTokensNaive.length < 1) return null;
-
-  const tokensPreservingHyphen = splitTokensPreservingHyphen(normalized);
-  const { tokens, isChapterRangeFormat, rangeMatch } = resolveParsingTokens({
-    normalized,
-    dashNormalized,
-    allTokensNaive,
-    tokensPreservingHyphen,
-  });
-
-  // Need at least 1 token for book-only references
-  if (tokens.length < 1) return null;
-
+  const tokens = splitTokensNaive(normalized);
+  if (!tokens.length) return null;
   const matchResult = resolveBookFromTokens(tokens, options.locale);
   if (!matchResult) return null;
   const { matched, consumed } = matchResult;
-
-  // Handle chapter range pattern
-  if (isChapterRangeFormat && rangeMatch) {
-    return parseChapterRangeReference(matched.book, rangeMatch);
-  }
 
   // Get remaining numbers after book name
   const numbers = tokens.slice(consumed).map((t) => Number(t));

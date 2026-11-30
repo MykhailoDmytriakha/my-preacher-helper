@@ -78,6 +78,10 @@ describe('readLine — a place', () => {
     expect(readLine('Ин 3–4', ru)).toMatchObject({ kind: 'place', bookId: 'John', chapter: 3, verse: null, toChapter: 4, toVerse: null });
   });
 
+  it.each([['1 Ин 4-5', '1 John'], ['Ин 4 - 5', 'John']])('opens %s as whole chapters', (raw, bookId) => {
+    expect(readLine(raw, ru)).toMatchObject({ kind: 'place', bookId, chapter: 4, verse: null, toChapter: 5 });
+  });
+
   it('keeps both kinds of ending chapter when the current book is implicit', () => {
     const inJohn = { ...ru, hereBook: 'John' };
     expect(readLine('3:35–4:2', inJohn)).toMatchObject({ kind: 'place', chapter: 3, verse: 35, endChapter: 4, toVerse: 2, relative: true });

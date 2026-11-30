@@ -1,5 +1,6 @@
 import { namesAPlace } from '@/utils/bibleLink';
 import { parseReferenceText } from '@/utils/scriptureReferenceParser';
+import { normalizeScriptureDashes, SCRIPTURE_RANGE_DASHES } from '@/utils/scriptureReferenceSyntax';
 
 import type { OwnPlaceRef } from '@/hooks/useOccasionPlaces';
 import type { AppLocale } from '@/utils/appLocale';
@@ -20,44 +21,14 @@ export const CHAIN_PLACES_MAX = 50;
  */
 
 /**
- * A run of whole chapters as a place is typed alone — «Ин 4-5», «Ин 4 - 5», «1 Ин 4-5», «John 4 – 5.»: a book, a chapter,
- * a dash, a later chapter. Read here, in the field where the pastor types a place and nothing else; the shared parser
- * reads free text (a sermon plan's lines) and must not take «Mark appointment 4 - 5» for a place (Codex acceptance,
- * 2026-11-28 — it read the numbered and the spaced forms as chapter 4, verse 5).
- */
-/** Every dash a typed place may use; `-` first, so in a character class it is itself and never a range. */
-const DASHES = '-‐‑‒–—−﹘﹣';
-// The book ends with a letter, maybe its abbreviation's full stop: «Ин 4-5», «Ин. 4 - 5», «Ин.4-5», «1 Ин 4-5».
-const CHAPTER_RUN = new RegExp(`^(.*\\p{L}\\.?)\\s*(\\d+)\\s*[${DASHES}]\\s*(\\d+)\\s*\\.?$`, 'u');
-
-/**
- * A typed run of whole chapters: the place — one chapter when both ends are the same («Ин 4-4») — null when it runs
- * backwards, undefined when the text is no run of a book's chapters («Ин 3:16 - 18» is a run of verses).
- */
-function chapterRun(typed: string, locale: AppLocale): Omit<OwnPlaceRef, 'bible'> | null | undefined {
-  const run = CHAPTER_RUN.exec(typed.trim());
-  if (!run) return undefined;
-  const from = Number(run[2]);
-  const to = Number(run[3]);
-  const parsed = parseReferenceText(`${run[1]} ${from}`, { locale });
-  // The words before the numbers must be the book whole — a chapter of it and nothing more.
-  if (!parsed?.book || parsed.chapter !== from || parsed.fromVerse !== undefined || parsed.toChapter !== undefined) return undefined;
-  if (to < from) return null;
-  return to === from ? { book: parsed.book, chapter: from } : { book: parsed.book, chapter: from, toChapter: to };
-}
-
-/**
  * A typed place as the field reads it: closing signs dropped («Ин 4 - 22,» is «Ин 4 - 22») and every dash written
- * as «-» — the shared parser does not know them all («4:1‐3» with U+2010) (Codex acceptance, 2026-11-28).
+ * as «-» before the chain resolves each part and its short list syntax.
  */
-const fieldText = (typed: string): string => typed.trim().replace(/[\s.,;:!?]+$/u, '').replace(new RegExp(`[${DASHES}]`, 'gu'), '-');
+const fieldText = (typed: string): string => normalizeScriptureDashes(typed.trim().replace(/[\s.,;:!?]+$/u, ''));
 
 /** One typed place as kept: the Bible written in, the chapter required, a run of whole chapters keeping its end. */
 export function readTypedPlace(typed: string, bible: BibleId, locale: AppLocale): OwnPlaceRef | null {
   typed = fieldText(typed);
-  const run = chapterRun(typed, locale);
-  // A run of chapters is read here or not at all: a run the Bible lacks («Ин 4 - 22») is no place, never chapter 4 verse 22.
-  if (run !== undefined) return run && namesAPlace({ ...run, bible }) ? { bible, ...run } : null;
   const parsed = parseReferenceText(typed, { locale });
   if (!parsed?.book || !parsed.chapter) return null;
   const place = { ...parsed, bible, chapter: parsed.chapter } as OwnPlaceRef;
@@ -78,13 +49,13 @@ export function readTypedPlace(typed: string, bible: BibleId, locale: AppLocale)
  * dropped to find the book: «Ин 3 16» is the book «Ин», never «Ин 3» (Codex acceptance, 2026-11-28).
  */
 // The dashes first in the class: after «,» a «-» would make a range of letters.
-const NUMBERS_AT_END = new RegExp(`[${DASHES}\\s\\d:.,]+$`, 'u');
+const NUMBERS_AT_END = new RegExp(`[${SCRIPTURE_RANGE_DASHES}\\s\\d:.,]+$`, 'u');
 /**
  * A place written without its book — only numbers: a chapter and its verses («5:24»), a whole chapter («4») or a run
  * of them («4-5»); after a semicolon the numbers are a chapter of the book before, as the app reads lists elsewhere
  * (`utils/bibleLink`, Codex acceptance 2026-11-28: «Ин 3:16; 4» is John 4).
  */
-const WITHOUT_BOOK = new RegExp(`^\\d+(?:\\s*[:.,]\\s*\\d+)?(?:\\s*[${DASHES}]\\s*\\d+(?:\\s*[:.]\\s*\\d+)?)?\\.?$`, 'u');
+const WITHOUT_BOOK = new RegExp(`^\\d+(?:\\s*[:.,]\\s*\\d+)?(?:\\s*[${SCRIPTURE_RANGE_DASHES}]\\s*\\d+(?:\\s*[:.]\\s*\\d+)?)?\\.?$`, 'u');
 
 /**
  * A typed line as a chain: every place it names, in order, and the parts that name none — said to

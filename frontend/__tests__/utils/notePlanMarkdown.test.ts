@@ -83,6 +83,12 @@ describe('noteLanguage', () => {
 });
 
 describe('replaceNotePlanReferences', () => {
+  it('changes the actual chapter reference while preserving italic prose and numbered text', () => {
+    const current = 'Opening\n\n*Mark appointment 4-5*\n\n*1 - John 4 - 5*\n\n*1 John 4 - 5*';
+    const revised = replaceNotePlanReferences(current, { refs: ['John 3:16: For God so loved the world'], steps: [] });
+    expect(revised).toBe(current.replace(/\*1 John 4 - 5\*$/, '*John 3:16: For God so loved the world*'));
+  });
+
   it('takes the new verses where the old ones stood in a cell written before steps existed', () => {
     const current = '**→ Old turn**\n\n- Cue\n\n*Ин. 10:1: old*';
     expect(replaceNotePlanReferences(current, { refs: [], steps: [{ title: 'x', gist: null, refs: ['Ин. 10:28: никто не похитит'], thoughts: [] }] }))

@@ -98,6 +98,26 @@ describe('referenceParser', () => {
     });
   });
 
+  it.each([
+    ['1 Ин 4-5', 'ru', '1 John'],
+    ['1Ів.4 – 5', 'uk', '1 John'],
+    ['1 John 4 — 5', 'en', '1 John'],
+    ['Ин 4 - 5', 'ru', 'John'],
+    ['Ин.4 ‐ 5', 'ru', 'John'],
+    ['John, 4-5', 'en', 'John'],
+    ['John: 4-5', 'en', 'John'],
+    ['Ин : 4-5', 'ru', 'John'],
+    ['Ин., 4-5', 'ru', 'John'],
+    ['1-John 4-5', 'en', '1 John'],
+  ] as const)('reads %s as chapters while keeping the book number', (raw, locale, book) => {
+    expect(parseReferenceText(raw, { locale })).toEqual({ book, chapter: 4, toChapter: 5 });
+  });
+
+  it.each(['Mark appointment 4-5', '1 - John 4 - 5', 'Matt 5-4', 'Mark appointment 4 - 5'])
+  ('does not guess a chapter range from %s', (raw) => {
+    expect(parseReferenceText(raw, { locale: 'en' })).toBeNull();
+  });
+
   // The numbers stay as written: the Bible they belong to is stored beside them by the caller,
   // and the numbering module shows them in another Bible (BUG-20261012-psalm-verse-numbering-not-mapped:
   // moving the chapter here by one, the verse left as typed, put "Пс 50:12" on the wrong verse).

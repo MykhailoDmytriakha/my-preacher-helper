@@ -11613,3 +11613,13 @@ Seven baseline tests and two review regressions were red before their fixes. The
 After an authorized release, save both forms in a disposable topic, reload, open each complete range and use the pickers in a disposable sermon draft. Check the first and last words of each quote and cancel the draft.
 
 Local case evidence: artifacts/bible-picker-range-20261129/README.md.
+
+### BUG-20261128-reference-parser-chapter-run-misread · Read whole chapters after the complete book name
+
+Bible → Search and Studies → open a note → follow its Scripture reference. On `8b41675c4`, `1 John 4 - 5` and `John 4 - 5` both opened at verse 4:5. In a note, the ordinary line `1 - John 4 - 5` also became a link. A whole-chapter range now requires the complete book name. Book numbers, established glued aliases, old separators and typographic dashes keep their meaning. The topic's typed field uses the shared parser.
+
+The red tests covered the wrong verse, false readings of ordinary words, and replacement of italic prose during a plan reference revision. The exact final run passed 668 tests, TypeScript and scoped ESLint with one complexity warning. Independent review checked old accepted forms. A production-mode build and Chrome verified the main scenarios before the last compatibility changes. On the final source, hidden Chrome with Auth and Firestore emulators confirmed both correct search arrivals, the note's actual links and the verse window for chapters 4–5. Both false numbered variants stayed plain. The note stayed byte-for-byte unchanged and sent zero commands. Screens were inspected and all seven temporary listeners stopped.
+
+After an authorized release, follow both ranges from Bible search and a disposable note. Check the start and end of the range and preserve ordinary italic lines through a reference-only revision of a disposable plan.
+
+Local case evidence: artifacts/whole-chapter-parser-20261129/README.md.
