@@ -11867,3 +11867,14 @@ On local Auth and Firestore, hidden Chrome saw a topic and all places survive a 
 After an authorized release, check a disposable own topic for the changed places notice and retry, then open a tagged test note and remove and restore the tag in one edit. Keep automated delays and synthetic multi-device writes on the local stand.
 
 Local case evidence: artifacts/client-boundary-20261130/README.md.
+
+
+### BUG-20261130-sermon-picker-fixture-loses-verse · Exercise the Bible picker's actual selection shapes
+
+The mounted New Sermon fixture had sent a chapter selection while expecting one verse. The picker supplies a final verse for a verse selection, including a single verse. The test now uses the current typed shape and covers the fallback citation for both a verse and a whole chapter. Two old failures passed and the related 187 tests, TypeScript and scoped ESLint were green. The screen code was unchanged.
+
+Hidden Chrome on the unmodified local production app used the actual picker at 390 px. John 1:1 inserted the first verse only and John 1 inserted the chapter. The exact respective fields were written to two synthetic sermons and read back in the emulator. Both forms were visually inspected. The failed book-text request is covered by the mounted test.
+
+After an authorized release, use a disposable sermon and New Sermon → Choose from the Bible. Choose John 1:1, then John 1 in another form, and check their different fields before saving. The maintenance defect was confined to the test fixture.
+
+Local case evidence: artifacts/sermon-picker-fixture-20261130/README.md.

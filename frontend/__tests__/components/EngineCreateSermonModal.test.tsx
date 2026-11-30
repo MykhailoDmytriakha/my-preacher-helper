@@ -11,13 +11,16 @@ import { holdWhileOpen } from '@/utils/openInTab';
 
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
 
+import type { BibleSearchPlace } from '@/utils/bibleSearch/place';
+
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' } }) }));
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 jest.mock('@/components/church/ChurchField', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/bible/BiblePicker', () => ({
-  BookNavigator: ({ onOpen, onClose }: { onOpen: (book: string, place: { chapter: number; verse: number }) => void; onClose: () => void }) => <>
-    <button type="button" onClick={() => onOpen('John', { chapter: 1, verse: 1 })}>Pick John 1:1</button>
+  BookNavigator: ({ onOpen, onClose }: { onOpen: (book: string, place: BibleSearchPlace) => void; onClose: () => void }) => <>
+    <button type="button" onClick={() => onOpen('John', { chapter: 1, verse: 1, toVerse: 1 })}>Pick John 1:1</button>
+    <button type="button" onClick={() => onOpen('John', { chapter: 1, verse: 1 })}>Pick whole John 1</button>
     <button type="button" onClick={onClose}>Close the picker</button>
   </>,
 }));
@@ -87,13 +90,16 @@ it('keeps manual scripture when a pending Bible selection is cancelled', async (
   expect(harness.transport.send).not.toHaveBeenCalled();
 });
 
-it('inserts the reference when the verse text cannot be loaded', async () => {
+it.each([
+  ['John 1:1', 'Pick John 1:1'],
+  ['John 1', 'Pick whole John 1'],
+])('inserts the exact reference %s when the text cannot be loaded', async (expected, selection) => {
   jest.mocked(fetchBookText).mockRejectedValueOnce(new Error('Unavailable'));
   setup();
   await typeSermon();
   fireEvent.click(screen.getByRole('button', { name: 'addSermon.chooseFromBible' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Pick John 1:1' }));
-  await waitFor(() => expect(screen.getByLabelText('addSermon.verseLabel')).toHaveValue('John 1:1'));
+  fireEvent.click(screen.getByRole('button', { name: selection }));
+  await waitFor(() => expect(screen.getByLabelText('addSermon.verseLabel')).toHaveValue(expected));
 });
 
 it('stages typing and a planned date, then creates the sermon and selected series link in one command', async () => {
