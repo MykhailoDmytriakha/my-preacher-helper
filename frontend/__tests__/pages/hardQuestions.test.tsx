@@ -230,6 +230,19 @@ describe('the section\'s first page', () => {
     expect(within(loose).getByText('Можно ли ЭКО?')).toBeInTheDocument();
   });
 
+  it('hides the empty themes section while keeping the questions when the last theme disappears', () => {
+    const { rerender } = render(<HardQuestionsPage />);
+    expect(screen.getByRole('heading', { name: 'hardQuestions.themes' })).toBeInTheDocument();
+
+    mockThemes = [];
+    rerender(<HardQuestionsPage />);
+
+    expect(screen.queryByRole('heading', { name: 'hardQuestions.themes' })).not.toBeInTheDocument();
+    const loose = screen.getByRole('heading', { name: 'hardQuestions.withoutTheme' }).closest('section')!;
+    expect(within(loose).getByRole('link', { name: /Какой длины юбка/ })).toHaveAttribute('href', '/care/questions/none/length');
+    expect(screen.getByRole('button', { name: 'hardQuestions.addTheme' })).toBeInTheDocument();
+  });
+
   it('finds by other words of the question and by a place of Scripture named in the answer', () => {
     render(<HardQuestionsPage />);
     const box = screen.getByLabelText('hardQuestions.search.label');

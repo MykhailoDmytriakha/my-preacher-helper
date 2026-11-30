@@ -144,33 +144,35 @@ export default function HardQuestionsPage() {
                 </section>
               )}
 
-              <section aria-labelledby="hq-themes" className="mt-7">
-                <ListLabel id="hq-themes" title={t('hardQuestions.themes')} count={library.themes.length} countLabel={t('hardQuestions.counts.themes', { count: library.themes.length })}
-                  action={library.themes.length > 1 ? (
-                    <button type="button" onClick={() => setArranging((value) => !value)} aria-pressed={arranging}
-                      className={`${QUIET_BUTTON} min-h-9 ${arranging ? QUIET_PRESSED : ''}`}>
-                      <ArrowsUpDownIcon className="h-4 w-4" aria-hidden="true" />{arranging ? t('common.done') : t('hardQuestions.arrange')}
-                    </button>
-                  ) : undefined} />
-                {library.themes.length > 0 && (arranging ? (
-                  <SortableList items={library.themes.map((view) => ({ id: view.theme.id, view }))} className={`${PANEL} mt-2.5 divide-y divide-gray-100 dark:divide-gray-800`}
-                    onMove={(id, onto, side) => section.moveTheme(id, { onto, side }).catch(failed)}
-                    renderItem={({ view }, index, handle, overlay) => (
-                      <ThemeRow view={view} overlay={overlay}
-                        leading={<DragHandle label={`${t('hardQuestions.drag')}: ${view.theme.title}`} handle={handle} />}
-                        trailing={<ReorderArrows canMoveUp={index > 0} canMoveDown={index < library.themes.length - 1}
-                          onMoveUp={() => void section.moveTheme(view.theme.id, -1).catch(failed)} onMoveDown={() => void section.moveTheme(view.theme.id, 1).catch(failed)}
-                          upLabel={t('common.moveUp')} downLabel={t('common.moveDown')} />} />
-                    )} />
-                ) : (
-                  // Each theme with its bases and their places in sight; a place opens over the list (`ThemeCard`).
-                  <ScriptureLinksInWindow>
-                    <ul className="mt-2.5 flex flex-col gap-3">
-                      {library.themes.map((view) => <li key={view.theme.id}><ThemeCard view={view} /></li>)}
-                    </ul>
-                  </ScriptureLinksInWindow>
-                ))}
-              </section>
+              {library.themes.length > 0 && (
+                <section aria-labelledby="hq-themes" className="mt-7">
+                  <ListLabel id="hq-themes" title={t('hardQuestions.themes')} count={library.themes.length} countLabel={t('hardQuestions.counts.themes', { count: library.themes.length })}
+                    action={library.themes.length > 1 ? (
+                      <button type="button" onClick={() => setArranging((value) => !value)} aria-pressed={arranging}
+                        className={`${QUIET_BUTTON} min-h-9 ${arranging ? QUIET_PRESSED : ''}`}>
+                        <ArrowsUpDownIcon className="h-4 w-4" aria-hidden="true" />{arranging ? t('common.done') : t('hardQuestions.arrange')}
+                      </button>
+                    ) : undefined} />
+                  {arranging ? (
+                    <SortableList items={library.themes.map((view) => ({ id: view.theme.id, view }))} className={`${PANEL} mt-2.5 divide-y divide-gray-100 dark:divide-gray-800`}
+                      onMove={(id, onto, side) => section.moveTheme(id, { onto, side }).catch(failed)}
+                      renderItem={({ view }, index, handle, overlay) => (
+                        <ThemeRow view={view} overlay={overlay}
+                          leading={<DragHandle label={`${t('hardQuestions.drag')}: ${view.theme.title}`} handle={handle} />}
+                          trailing={<ReorderArrows canMoveUp={index > 0} canMoveDown={index < library.themes.length - 1}
+                            onMoveUp={() => void section.moveTheme(view.theme.id, -1).catch(failed)} onMoveDown={() => void section.moveTheme(view.theme.id, 1).catch(failed)}
+                            upLabel={t('common.moveUp')} downLabel={t('common.moveDown')} />} />
+                      )} />
+                  ) : (
+                    // Each theme with its bases and their places in sight; a place opens over the list (`ThemeCard`).
+                    <ScriptureLinksInWindow>
+                      <ul className="mt-2.5 flex flex-col gap-3">
+                        {library.themes.map((view) => <li key={view.theme.id}><ThemeCard view={view} /></li>)}
+                      </ul>
+                    </ScriptureLinksInWindow>
+                  )}
+                </section>
+              )}
 
               {library.withoutTheme.length > 0 && (
                 <section aria-labelledby="hq-loose" className="mt-7">

@@ -11940,3 +11940,14 @@ On local emulators, hidden Chrome at 390 px confirmed that cancelling sent nothi
 After an authorized release, use a disposable theme with a question and a separate existing question. Cancel and confirm theme removal. Check the linked question and its answer now shown under Without a theme, then remove it directly and verify the other question. Keep deliberate delivery holds on the emulator. The empty Themes heading seen in this run is tracked separately.
 
 Local case evidence: artifacts/hard-question-delete-retention-20261130/README.md.
+
+
+### BUG-20261130-hard-questions-empty-theme-heading · Show the Themes section only when themes exist
+
+The first page of Hard questions now uses the theme count to decide whether to show the entire section. The mounted regression went red on the orphan heading after the last theme disappeared. All 99 related tests, TypeScript, scoped ESLint with zero errors, and the production build passed.
+
+Hidden Chrome at 390 and 1280 px checked a list initially without a theme, a nonempty control, and deletion of the last theme. The empty heading disappeared and the gap below search was 28 px instead of 92 px in both layouts. Both question records and their answers stayed exact, with one write for the explicitly confirmed theme deletion. The two widths were visually inspected.
+
+After an authorized release, create a disposable question without a theme and check the compact list. Add a disposable theme with a question, confirm removal of that theme and verify both question answers under Without a theme. Leave the New theme button available throughout.
+
+Local case evidence: artifacts/empty-themes-20261130/README.md.
