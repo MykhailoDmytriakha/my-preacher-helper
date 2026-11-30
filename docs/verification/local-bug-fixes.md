@@ -11889,3 +11889,14 @@ On local Auth and Firestore, hidden Chrome at 390 px created one new service and
 After an authorized release on a disposable account, open Heart matters → Conducting services. Create one own service and add the standard set. Verify eleven distinct cards and their steps. Open the list again and take the device offline. Check the previously seen cards and confirm that accepted create openings no longer retain generation rows. Keep controlled delay and replay tests on the emulator.
 
 Local case evidence: artifacts/service-creation-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release a finished service deletion opening
+
+The service removal now shares the existing one-shot editor lease. Explicit confirmation and the existing draft flush precede the original deletion request. The completed generation can retire after acknowledgement.
+
+On hidden Chrome at 390 px with local emulators, Cancel sent no command and kept the service. Confirm sent one deletion and left the original neighboring service unchanged. The baseline kept one generation. Both fixed runs kept zero. A held delete retained the original request and checkpoint until release. The list opened again and the surviving card remained visible offline. The 240 related tests, TypeScript, scoped ESLint, production build, visual check and independent review passed.
+
+After an authorized release, use a disposable service with a neighboring test service. Open Edit → Delete this service. Cancel once, then confirm a fresh deletion. Reopen the list, take it offline and verify the surviving service and its full content. Use the emulator for a controlled held command and inspect the completed generation rows.
+
+Local case evidence: artifacts/service-delete-retention-20261130/README.md.

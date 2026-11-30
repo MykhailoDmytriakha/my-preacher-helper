@@ -438,6 +438,41 @@ it.each(['custom', 'catalog'] as const)('retires a %s service opening after its 
   } finally { tab.dispose(); }
 });
 
+it('retires a confirmed service removal opening after delivering its original pending request', async () => {
+  const lock = locksByDocument();
+  const resource = { collection: 'serviceOrders', id: 'removed-service' };
+  const when = '2026-11-30T13:00:00.000Z';
+  const value = { userId: owner, title: 'The service explicitly selected for removal', rank: 1000,
+    steps: [{ id: 'opening', title: 'Welcome', body: 'The original wording', scriptureRefs: ['John 1:1'] }],
+    createdAt: when, updatedAt: when };
+  const h = documentEngineHarness({ resource, value, metadata: { protocol: 1, generation: 'kept-service', revision: 9, deleted: false },
+  }, { editorLeases: lock.leases });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'service-removal', 'delete');
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.openEditor(resource, editorId, { signal: new AbortController().signal, actionOpening: 'delete' });
+    await editor.remove();
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value: null });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.server.value).toEqual(value);
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.server).toMatchObject({ value: null, metadata: { revision: 10, deleted: true } });
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'delete', generation: 'kept-service' }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
 it.each(['meaning', 'choice', 'not'] as const)(
   'retains an offline occasion search %s fact until delivery and retires its editor opening',
   async source => {
