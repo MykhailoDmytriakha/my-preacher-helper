@@ -11748,3 +11748,12 @@ On local build source `2c67ac59a`, hidden Chrome at 390 and 1280 px with an acti
 The original v2 trace records a trusted click for B4. All nine HTTP 200 responses for B4 are prefetches. The available trace gives no cause for that click staying on the list. The historical reproduction remains open and this recheck changed documentation only.
 
 Local case evidence: artifacts/sermon-list-navigation-recheck-20261130/README.md.
+
+
+### BUG-20261118-stand-read-routes-503-under-rapid-loads · Repeat the original series on two source revisions
+
+The same isolated localhost recipe built the historically affected `3301091cd` and current `447713d71` one at a time. Two fresh hidden Chrome profiles per build made 20 rapid note openings and three slower controls each. One profile allowed the real service worker and one blocked it. All 92 exact note headings rendered. All 409 targeted browser responses and 40 direct Node responses returned 200. The median interval in each rapid series was 302 ms. The test recorded response timing, Retry-After and browser errors, and observed zero 503s or targeted aborts. The 75 availability and routing tests passed.
+
+The historic behavior did not reproduce on its reported source. The observation remains open for its original conditions. No application code changed. Four Chrome profiles and all temporary listeners closed.
+
+Local case evidence: artifacts/rapid-note-503-recheck-20261130/README.md.
