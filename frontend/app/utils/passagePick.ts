@@ -60,15 +60,56 @@ export function stretchPassage(text: BookText, chosen: readonly VerseAt[], at: V
 
 /**
  * A passage with one end pulled to a verse (a grip on the chosen run, phase 9): the first verse to it, or the last; pulled
- * past the other end, the passage is that end's verse alone — the grips never swap.
+ * past the other end, the passage flips — it runs from the other end to the verse (the owner's choice on the canvas «Ручки
+ * на краях выбранных стихов», 30.11: «Ручки меняются местами»; until then it shrank to that end's verse alone).
  */
 export function pulledEnd(text: BookText, chosen: readonly VerseAt[], end: 'first' | 'last', at: VerseAt): VerseAt[] {
   if (!chosen.length) return [at];
   const sorted = [...chosen].sort((a, b) => bookIndex(text, a) - bookIndex(text, b));
-  const first = sorted[0];
-  const last = sorted[sorted.length - 1];
-  if (end === 'first') return bookIndex(text, at) > bookIndex(text, last) ? [last] : versesBetween(text, at, last);
-  return bookIndex(text, at) < bookIndex(text, first) ? [first] : versesBetween(text, first, at);
+  const other = end === 'first' ? sorted[sorted.length - 1] : sorted[0];
+  return bookIndex(text, at) < bookIndex(text, other) ? versesBetween(text, at, other) : versesBetween(text, other, at);
+}
+
+/**
+ * THE PIECES OF A CHOICE: the verses chosen as runs of the text, in the book's order — each run one piece, a chapter's end
+ * cutting none. Each piece has grips of its own (the owner, 30.11: «Ручки у каждого куска»).
+ */
+export function piecesOf(text: BookText, chosen: readonly VerseAt[]): VerseAt[][] {
+  const pieces: VerseAt[][] = [];
+  let last = Number.NEGATIVE_INFINITY;
+  for (const at of uniqueInOrder(text, chosen)) {
+    const place = bookIndex(text, at);
+    if (place === last + 1 && pieces.length) pieces[pieces.length - 1].push(at); else pieces.push([at]);
+    last = place;
+  }
+  return pieces;
+}
+
+/** One piece of a choice, by its first and last verse. */
+export type ChosenPiece = { first: VerseAt; last: VerseAt };
+
+/**
+ * A PIECE OF A CHOICE WITH ONE END PULLED (a grip, the owner 30.11): the piece runs by `pulledEnd` — past its other end it
+ * flips — and the other pieces stay as `chosen` holds them, so a piece pulled into its neighbour joins it, and pulled back
+ * lets it go whole. `chosen` is the choice as the pull found it. `moved` — the end of the piece that moved now: the grip's
+ * own, or the other one once the piece flipped.
+ */
+export function pulledPiece(text: BookText, chosen: readonly VerseAt[], piece: ChosenPiece, end: 'first' | 'last', at: VerseAt): { verses: VerseAt[]; moved: 'first' | 'last' } {
+  const from = bookIndex(text, piece.first);
+  const to = bookIndex(text, piece.last);
+  const others = chosen.filter((verse) => { const place = bookIndex(text, verse); return place < from || place > to; });
+  const anchor = end === 'first' ? piece.last : piece.first;
+  const target = bookIndex(text, at);
+  const anchorAt = bookIndex(text, anchor);
+  const moved = target < anchorAt ? 'first' : target > anchorAt ? 'last' : end;
+  return { verses: uniqueInOrder(text, [...others, ...pulledEnd(text, versesBetween(text, piece.first, piece.last), end, at)]), moved };
+}
+
+/** The verses in the book's order, each once. */
+function uniqueInOrder(text: BookText, verses: readonly VerseAt[]): VerseAt[] {
+  const seen = new Map<number, VerseAt>();
+  for (const at of verses) seen.set(bookIndex(text, at), at);
+  return [...seen.entries()].sort((a, b) => a[0] - b[0]).map(([, at]) => at);
 }
 
 /**

@@ -465,8 +465,9 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     expect(screen.getByTestId('paragraph-lines').querySelectorAll('[data-piece="ring"]').length).toBeGreaterThan(0);
   });
 
-  // The owner, 2026-11-06: «сначала выбирать стихи, а потом что с ними делать» — one choice of verses, no grips, and the
-  // bar's «Комментарий» or «Абзац» writes what the person chose on verses in a row.
+  // The owner, 2026-11-06: «сначала выбирать стихи, а потом что с ними делать» — one choice of verses, and the bar's
+  // «Комментарий» or «Абзац» writes what the person chose on verses in a row. The owner, 30.11 (canvas «Ручки на краях
+  // выбранных стихов»): every piece of that choice has its grips — the 06.11 choice without grips is revised.
   it('chooses the verses first — a press adds one, Shift takes a run — and the bar\'s «Абзац» writes a paragraph on them', async () => {
     mockRows = { studyNotes: [] };
     renderRuth();
@@ -474,9 +475,11 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     fireEvent.contextMenu(verseText('1:16'), { clientX: 200, clientY: 300 });
     await userEvent.click(await screen.findByRole('menuitem', { name: 'bible.copy.several' }));
     expect(await screen.findByRole('region', { name: 'Руф 1:16' })).toBeInTheDocument();
-    expect(screen.queryByTestId('passage-grips')).not.toBeInTheDocument();
-    // Not in a row: a copy may take them, a comment, a paragraph and an analysis wait.
+    const gripsOf = () => [...screen.getByTestId('passage-grips').querySelectorAll<HTMLElement>('[data-passage-grip]')].map((one) => one.dataset.gripKey);
+    expect(gripsOf()).toEqual(['first:1:16', 'last:1:16']);
+    // Not in a row: a copy may take them, a comment, a paragraph and an analysis wait; each piece has its grips.
     fireEvent.click(verseText('1:20'), { detail: 1 });
+    expect(gripsOf()).toEqual(['first:1:16', 'last:1:16', 'first:1:20', 'last:1:20']);
     const apart = screen.getByRole('region', { name: 'Руф 1:16, 20' });
     expect(within(apart).queryByRole('button', { name: 'bible.copy.writeParagraph' })).not.toBeInTheDocument();
     expect(within(apart).getByText('bible.copy.onlyInRow')).toBeInTheDocument();

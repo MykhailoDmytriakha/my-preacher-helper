@@ -1,12 +1,15 @@
 export {
   bookIndex,
   pickedPassage,
+  piecesOf,
   pulledEnd,
+  pulledPiece,
   pulledRow,
   stretchPassage,
   verseAfter,
   verseBefore,
   versesBetween,
+  type ChosenPiece,
   type PickedPassage,
   type VerseAt,
 } from '@/utils/passagePick';

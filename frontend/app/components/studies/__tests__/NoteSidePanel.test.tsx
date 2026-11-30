@@ -130,6 +130,36 @@ describe('NoteSidePanel', () => {
         expect(screen.getAllByText('sermons slot')).toHaveLength(1);
     });
 
+    // The owner, 2026-11-30, board «Проповеди из заметки — наверх», variant C: last in a long panel they were out of
+    // sight, under every passage and tag.
+    it('puts the sermons first, above the outline, the passages and the tags', () => {
+        render(<NoteSidePanel {...props} outline={makeControl()} sermons={<div>sermons slot</div>} />);
+
+        const sermons = screen.getByText('sermons slot');
+        const follows = (node: Node) => Boolean(sermons.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(follows(screen.getByText('Outline'))).toBe(true);
+        expect(follows(screen.getByText('refs slot'))).toBe(true);
+        expect(follows(screen.getByText('tags slot'))).toBe(true);
+        // Its rule is under it, between it and the outline.
+        expect(screen.getByTestId('note-panel-sermons')).toHaveClass('border-b');
+    });
+
+    it('draws no rule of its own under the sermons where no outline follows (a comment)', () => {
+        render(<NoteSidePanel {...props} outlineShown={false} outline={makeControl()} sermons={<div>sermons slot</div>} />);
+
+        // The passages' own top rule is the one line between them.
+        expect(screen.getByTestId('note-panel-sermons')).not.toHaveClass('border-b');
+    });
+
+    it('collapses to a rail that names the sermons first, as the open panel shows them', () => {
+        render(
+            <NoteSidePanel {...props} collapsed outline={makeControl()} sermons={<div>sermons slot</div>} />
+        );
+
+        const icons = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+        expect(icons.slice(0, 3)).toEqual(['Show panel', 'Sermons on this note', 'Outline']);
+    });
+
     it('collapses to a rail that still says what it holds and leads back in', () => {
         const onToggleCollapsed = jest.fn();
         render(

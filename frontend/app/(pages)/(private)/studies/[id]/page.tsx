@@ -75,7 +75,7 @@ import HighlightedText from '@components/HighlightedText';
 import { useTranslation } from '@locales/useTranslation';
 
 import AnalysisConfirmationModal, { AnalysisResultData } from '../AnalysisConfirmationModal';
-import SermonsBuiltOnNote from '../components/SermonsBuiltOnNote';
+import SermonsBuiltOnNote, { SermonsBuiltOnNoteMenu, useCreateSermonFromNote } from '../components/SermonsBuiltOnNote';
 import UnreadableNoteDrafts from '../components/UnreadableNoteDrafts';
 import { STUDIES_INPUT_SHARED_CLASSES } from '../constants';
 import ScriptureRefPicker from '../ScriptureRefPicker';
@@ -439,6 +439,12 @@ type EditorHeaderProps = {
     onOpenSheet?: () => void;
     /** Unsaved text from last time waits for an answer: the way into editing stays shut until it is given. */
     editHeld?: boolean;
+    /**
+     * The sermons built on the note as one capsule, where the page has no side panel to list them in (the owner,
+     * 2026-11-30, board «Проповеди из заметки — наверх», variant C). A phone puts it at the end of the title line —
+     * the line that stays while reading — and a tablet after the note's kind.
+     */
+    sermonsMenu?: React.ReactNode;
 };
 
 /** The phone controls row folds with `transition-all duration-200`. */
@@ -465,7 +471,7 @@ function EditorHeader({
     handleBack, t, isEditing, filteredNotes, prevNoteId, nextNoteId, router, searchParams,
     currentIndex, type, setType, isSaving, lastSaved, hasUnsavedEdits, setIsEditing, handleDelete, handleCopy, isCopied, onRead,
     title, setTitle, searchQuery, justSaved, aiMenu, headerRef, stickyTop,
-    roomy, collapsed, sectionLabel, onOpenSheet, editHeld = false
+    roomy, collapsed, sectionLabel, onOpenSheet, editHeld = false, sermonsMenu
 }: EditorHeaderProps) {
     const controlsOpen = useSettledOpenRow(collapsed);
 
@@ -564,7 +570,9 @@ function EditorHeader({
                             <ChevronDownIcon className={`h-4 w-4 shrink-0 ${sectionLabel ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'}`} />
                         </button>
                     )}
-                    <span className="w-9 shrink-0" aria-hidden />
+                    {/* The sermons' capsule stands where the spacer balanced the back button; without it the spacer
+                        keeps the title centred. */}
+                    {sermonsMenu ?? <span className="w-9 shrink-0" aria-hidden />}
                 </div>
             </header>
         );
@@ -597,6 +605,7 @@ function EditorHeader({
                         <ListBulletIcon className="h-5 w-5" />
                     </button>
                 )}
+                {sermonsMenu}
             </div>
 
             {/* Keep the title in layout flow: overlay centering collides with controls on foldables. */}
@@ -1217,6 +1226,9 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
     const toggleTag = (tag: string) => setTagMembership(tag, !tags.includes(tag));
 
     const commentView = commentPageView(type, title, scriptureRefs, bibleLocale);
+    // The new sermon's dialog is the page's: the panel's «+» and the header's capsule only open it, and a change of
+    // width that swaps one for the other does not close it.
+    const sermonDialog = useCreateSermonFromNote({ noteId: isNew ? undefined : noteId, noteTitle: commentView.title, scriptureRefs, noteContent: content });
 
     // The note's own properties. They are ONE instance, handed either to the side
     // panel or to the narrow-screen tray below the text — never both, because each
@@ -1402,16 +1414,26 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
     const sermonsBlock = (
         <>
                     {/* What was preached out of this note — derived from the sermons that name
-                        it, so there is nothing to keep in step. Renders only when there is one. */}
+                        it, so there is nothing to keep in step. The side panel's first section. */}
                     <SermonsBuiltOnNote
                         noteId={isNew ? undefined : noteId}
-                        noteTitle={commentView.title}
-                        scriptureRefs={scriptureRefs}
-                        noteContent={content}
                         noteBusy={isSaving || editorIsDirty}
+                        onCreate={sermonDialog.open}
                     />
         </>
     );
+
+    // Where the page has no side panel the same sermons are one capsule in the header, and they are only there: not in
+    // the bottom sheet, not under the text while editing.
+    const sermonsMenu = !isWideViewport && !isNew ? (
+        <SermonsBuiltOnNoteMenu
+            noteId={noteId}
+            noteBusy={isSaving || editorIsDirty}
+            onCreate={sermonDialog.open}
+            compact={!roomyHeader}
+            align={roomyHeader ? 'left' : 'right'}
+        />
+    ) : undefined;
 
     const renderRecoveryBanners = () => (
         <>
@@ -1462,6 +1484,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                 roomy={roomyHeader} collapsed={headerCollapsed} sectionLabel={sectionLabel}
                 onOpenSheet={propertiesInSheet ? openSheet : undefined}
                 editHeld={draftHeld}
+                sermonsMenu={sermonsMenu}
                 title={commentView.title} setTitle={changeTitle} searchQuery={searchQuery} justSaved={justSaved}
                 aiMenu={
                     <NoteAiMenu
@@ -1540,7 +1563,8 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                         meta={existingNote ? <NoteDates note={existingNote} t={t} /> : undefined}
                         scriptureRefs={scriptureRefsBlock}
                         tags={tagsBlock}
-                        sermons={sermonsBlock}
+                        // A note not saved yet has nothing on the server to preach from: no section, no rail icon.
+                        sermons={isNew ? undefined : sermonsBlock}
                     />
                 )}
 
@@ -1612,12 +1636,12 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                         the text, where the pickers have room; while READING they move into the
                         bottom sheet, so the text is the whole screen. Never both at once — each
                         block carries live inputs. On a wide screen the collapsed rail leads
-                        back to them in one click. */}
+                        back to them in one click. The sermons are in neither: on a narrow screen
+                        their capsule in the header is the one place for them. */}
                     {!isWideViewport && isEditing && (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-8 border-t border-gray-100 dark:border-gray-800">
                             {scriptureRefsBlock}
                             {tagsBlock}
-                            {sermonsBlock}
                         </div>
                     )}
                   </div>
@@ -1635,7 +1659,6 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                     meta={existingNote ? <NoteDates note={existingNote} t={t} /> : undefined}
                     scriptureRefs={scriptureRefsBlock}
                     tags={tagsBlock}
-                    sermons={sermonsBlock}
                 />
             )}
 
@@ -1688,6 +1711,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
             )}
             {confirmDialog}
             {discardDialog}
+            {sermonDialog.dialog}
         </div>
     );
 }
