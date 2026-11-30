@@ -556,6 +556,50 @@ it.each(['rank', 'groups'] as const)('retires the theme %s update after deliveri
   } finally { tab.dispose(); }
 });
 
+it.each(['themeId', 'rank'] as const)('retires an ordinary question %s update after delivering its original request', async field => {
+  const lock = locksByDocument();
+  const resource = { collection: 'hardQuestions', id: 'movable-question' };
+  const when = '2026-11-30T13:00:00.000Z';
+  const original: DocumentData = { userId: owner, title: 'The existing question', short: 'The short answer',
+    detail: 'The full answer stays exactly as written.', rank: 2000, createdAt: when, updatedAt: when };
+  const value: DocumentData = { ...original, ...(field === 'themeId' ? { themeId: 'chosen-theme' } : { rank: 500 }) };
+  const h = documentEngineHarness({ resource, value: original, metadata: { protocol: 1, generation: 'old-question', revision: 1, deleted: false },
+  }, { editorLeases: lock.leases });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'question-update-opening', 'update');
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.openEditor(resource, editorId, { signal: new AbortController().signal, actionOpening: 'update' });
+    await editor.commit(() => value, { kind: 'document-metadata', time: null, ...(field === 'themeId' && {
+      hardQuestionPlacementOpening: { place: { themeId: null, groupId: null, rank: 2000 }, observedRevision: 1 },
+    }) });
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.server).toMatchObject({ value, metadata: { generation: 'old-question', revision: 2, deleted: false } });
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({
+      operationId: queued.id, kind: 'update',
+      changes: expect.arrayContaining([expect.objectContaining({ path: [field] })]),
+      ...(field === 'themeId' && { hardQuestionPlacement: {
+        before: { themeId: null, groupId: null, rank: 2000 },
+        after: { themeId: 'chosen-theme', groupId: null, rank: 2000 },
+        observedRevision: 1, time: null,
+      } }),
+    }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
 it.each(['meaning', 'choice', 'not'] as const)(
   'retains an offline occasion search %s fact until delivery and retires its editor opening',
   async source => {

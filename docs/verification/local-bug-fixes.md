@@ -11962,3 +11962,14 @@ Hidden Chrome at 390 px reordered a theme and added a group. The baseline kept o
 After an authorized release, create two disposable themes with distinct introductions, reorder one and add a group to it. Reopen the list and the moved theme. Check ordering, introduction and group, then take the reopened view offline. Inspect generation retirement and hold deliveries on isolated emulators.
 
 Local case evidence: artifacts/theme-update-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release finished ordinary question updates
+
+The ordinary one-shot lease now covers moving a question to a theme or group and movement within its visible list. The captured placement and its isolated evidence request remain intact until acknowledged. Manual answer editing and atomic rank repair keep their separate admissions. The two red regressions became green. All 231 related tests, TypeScript, scoped ESLint, the production build and independent review passed.
+
+Hidden Chrome at 390 px moved a question from Without a theme into an existing theme and moved it up. The baseline left one and then two generation rows. Both fixed runs left zero. Holding the original move retained one protected request and its checkpoint. The same question reopened with both exact answers and stayed visible offline. The neighbor, destination list and question were verified visually.
+
+After an authorized release, use a disposable ungrouped question with a short and detailed answer. Choose Question actions → Move in the question, select a theme with an existing question, then move the transferred question up from the theme's rearranging controls. Reopen the question and check its placement and words. Keep controlled delivery delays and request inspection on the isolated emulator.
+
+Local case evidence: artifacts/question-update-retention-20261130/README.md.
