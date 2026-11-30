@@ -207,7 +207,7 @@ export class DataSession {
     if (scratchRemoval?.settled && this.finishScratchRemoval(target, 'remote')) return;
     const removal = recoveredThoughtRemoval(this.state, target) ?? scratchRemoval;
     const lock = recoveredThoughtLock(this.state, target);
-    if (lock?.settled) {
+    if (lock?.settled && equalValues(target, authoritative)) {
       this.finishRecoveredThoughtLocks(target, lock, 'remote', null);
       return;
     }
@@ -245,7 +245,8 @@ export class DataSession {
       return equalValues(mine, base) && equalValues(mine, theirs) ? [] : [{ path, base, mine, theirs, code: UNREADABLE_SCALAR_PROOF }];
     });
     const rows = currentRows.flatMap(({ address, choice }) => {
-      if (!choice || (address.field === 'thoughtPlacementDrafts' && thoughtPlacement?.samePlace)) return [];
+      if (!choice || (address.field === 'thoughtLockDrafts' && lock?.settled)
+        || (address.field === 'thoughtPlacementDrafts' && thoughtPlacement?.samePlace)) return [];
       const { path, base, mine, theirs, available } = choice;
       return available && equalValues(mine, base) && equalValues(mine, theirs) ? [] : [{ path, base, mine, theirs, code: UNREADABLE_ROW_PROOF }];
     });
@@ -283,8 +284,8 @@ export class DataSession {
         : this.state.dirty ? unreadableScalarProof?.filter(field => autosaveScalars.has(field)) : undefined;
       this.state.unreadableScalarProof = stillHeld?.length ? stillHeld : undefined;
       if (stillHeld?.length) this.state.dirty = true;
-      if (unresolvedThoughtPlacement(this.state)) this.state.dirty = true;
-      else if (!unresolvedThoughtRemoval(this.state) && !unresolvedThoughtLock(this.state) && !unresolvedScratchRemoval(this.state)) {
+      if (unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state)) this.state.dirty = true;
+      else if (!unresolvedThoughtRemoval(this.state) && !unresolvedScratchRemoval(this.state)) {
         const waitingForServer = this.state.unreadableRowProofs?.filter(address => address.returnedToOpening);
         this.state.unreadableRowProofs = waitingForServer?.length ? waitingForServer : undefined;
         if (waitingForServer?.length) this.state.dirty = true;
@@ -867,7 +868,7 @@ export class DataSession {
     this.state.remoteCandidate = candidate && isStableResourceReplacement(accepted, candidate) ? candidate
       : this.state.conflicts.length ? copy(accepted) : null;
     // A materialized Save can finish locally without a server receipt for the held action.
-    const requiresReceipt = hasHeldSetting(this.state) || unresolvedThoughtPlacement(this.state);
+    const requiresReceipt = hasHeldSetting(this.state) || unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state);
     const receipt = requiresReceipt && request && !request.command ? undefined : result.snapshot;
     const authoritative = this.settleHeldFieldsAfterDelivery(accepted, receipt);
     this.state.dirty = !equalValues(this.state.draft, accepted.value) || hasHeldAutosaveFields(this.state)
@@ -1027,7 +1028,8 @@ export class DataSession {
         if (this.activateStudyNoteReturn(snapshot) && !equalValues(this.state.remoteCandidate, previousServer)) this.state.remoteCandidate = null;
       }
     }
-    const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state) || unresolvedThoughtPlacement(this.state)
+    const heldThought = unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state);
+    const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state) || heldThought
       || this.state.unreadableRowProofs?.some(address => address.returnedToOpening);
     if (source === 'server' && waitingForServer && Object.keys(this.state.pending).length
       && canReplaceSnapshot(this.observedWhileAwaitingHeldFields, snapshot)) {
@@ -1036,7 +1038,7 @@ export class DataSession {
     const authoritative = source === 'server' ? snapshot : undefined;
     const reconciledFields = authoritative && this.reconcileHeldFieldsWithServer(authoritative);
     if (equalValues(snapshot, this.state.confirmed)) {
-      if (authoritative && (unresolvedThoughtPlacement(this.state) || (reconciledFields && hasUnreadableDraftProof(this.state)))) {
+      if (authoritative && (heldThought || (reconciledFields && hasUnreadableDraftProof(this.state)))) {
         this.refreshUnreadableComparisons(authoritative);
       }
       if (reconciledFields && !this.state.conflicts.length && !hasUnreadableDraftProof(this.state)

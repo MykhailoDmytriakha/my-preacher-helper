@@ -12272,3 +12272,14 @@ Chrome on local emulators reproduced an absent draft on the original build. The 
 After an authorized deployment, move a thought in a disposable sermon. Reopen Structure and verify the destination, a neighboring thought and the title. Keep the damaged device record on the emulator. The broader unreadable-proof class remains open.
 
 Local case evidence is in artifacts/thought-placement-authority-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Keep a recovered thought lock until the server answers
+
+The cached state cannot settle a recovered lock. A real matching value settles the lock. A genuine difference presents the exact thought and its two states. An existing neighbor text comparison survives until its same-birth values agree or the user resolves it. The move and lock paths reuse the exact text comparison check.
+
+Chrome with local emulators at 390 px reproduced an absent draft on the old build and showed Locked and Unlocked on the fixed one. An explicit choice took the saved revision from 3 to 4 and reopened as locked. Two transport attempts shared one immutable operation ID. At 1280 px an exact match needed no choice or command. The saved title, position and neighbor words were preserved. Visual review, 695 related tests, TypeScript, scoped ESLint, production build and independent review passed.
+
+After an authorized deployment, lock and unlock a thought on a disposable sermon, reopen Structure, and verify the adjacent text and position. Keep historical device fixtures on the emulator.
+
+Local case evidence is in artifacts/thought-lock-authority-20261130/README.md.

@@ -9,7 +9,7 @@ import { existingRowField, existingRowFields } from './rowFieldAction';
 import { sermonThoughtFrame } from './sermonThoughtRecoveryFrame';
 import { THOUGHT_LOCK_POLICY } from './thoughtLockAction';
 import { isThoughtLocation, isThoughtPlacementPart, thoughtOutlineDestinations, thoughtPlacementConflictId, THOUGHT_PLACEMENT_POLICY, type ThoughtLocation } from './thoughtPlacementAction';
-import { readThoughtBirth, readThoughtTextConflict, thoughtTextConflictId, THOUGHT_TEXT_POLICY } from './thoughtTextAction';
+import { readThoughtBirth, readThoughtTextConflict, refreshThoughtTextConflict } from './thoughtTextAction';
 import { awaitsRowReturnVersion } from './unreadableDraftProof';
 
 import type { CommitRequest } from './commits';
@@ -20,7 +20,6 @@ import type { Sermon } from '@/models/models';
 const { birth } = THOUGHT_PLACEMENT_POLICY;
 const target = THOUGHT_PLACEMENT_POLICY.target('outlineLocation');
 const lockTarget = THOUGHT_LOCK_POLICY.target('isLocked');
-const textTarget = THOUGHT_TEXT_POLICY.target('text');
 type PlacementAction = NonNullable<CommitRequest['thoughtPlacementActions']>[number];
 export type CapturedThoughtMove = { id: string; birth: string; location: ThoughtLocation; action?: PlacementAction };
 
@@ -266,16 +265,8 @@ export function recoveredThoughtPlacement(checkpoint: SessionCheckpoint, targetS
     for (const conflict of checkpoint.conflicts) {
       if (moves.some(({ id }) => affectsThoughtPlacement(conflict.path, id))
         || conflicts.some(({ path }) => equalValues(path, conflict.path))) continue;
-      const row = thoughtTextConflictId(conflict.path);
-      if (row && readThoughtBirth(row, draft) !== undefined && readThoughtBirth(row, draft) === readThoughtBirth(row, saved)) {
-        const mine = existingRowField(draft.thoughts, row, textTarget);
-        const theirs = existingRowField(saved.thoughts, row, textTarget);
-        if (mine !== undefined && theirs !== undefined) {
-          if (mine !== theirs) conflicts.push({ ...conflict, mine: { exists: true, value: mine }, theirs: { exists: true, value: theirs } });
-          continue;
-        }
-      }
-      conflicts.push(conflict);
+      const current = refreshThoughtTextConflict(conflict, draft, saved);
+      if (current) conflicts.push(current);
     }
   }
   const locations = moves.map(({ id, birth: createdAt, location: mine }) => ({

@@ -7,6 +7,7 @@ import { readThoughtPlacementComparison } from './rowConflictDetails';
 import { readSermonPreparationConfirmation } from './sermonFieldChoice';
 import { hasPlacedSketchIdCollision } from './sermonPlacedSketchRecovery';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
+import { recoveredThoughtLock, unresolvedThoughtLock } from './sermonThoughtLockRecovery';
 import { unresolvedThoughtPlacement } from './sermonThoughtPlacementRecovery';
 import { isStableResourceReplacement } from './stableResourceReplacement';
 import { shownDeliveryState } from './unanswered';
@@ -145,7 +146,9 @@ export function describeSync(state: EditorState, observation: Observation, deliv
     || (phase === 'conflict' && Boolean(readSermonPreparationConfirmation(checkpoint)));
   const placementChoiceReady = !unresolvedThoughtPlacement(checkpoint)
     || (phase === 'conflict' && Boolean(readThoughtPlacementComparison(checkpoint)));
-  const choiceReady = pendingIds.length > 0 || (preparationChoiceReady && placementChoiceReady);
+  const lockChoiceReady = !unresolvedThoughtLock(checkpoint)
+    || (phase === 'conflict' && candidate !== null && recoveredThoughtLock(checkpoint, candidate)?.settled === false);
+  const choiceReady = pendingIds.length > 0 || (preparationChoiceReady && placementChoiceReady && lockChoiceReady);
   return {
     deleting: checkpoint.draft === null && checkpoint.confirmed.value !== null,
     phase, freshness: observation.readiness, checking: observation.checking, readFailed: observation.error,

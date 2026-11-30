@@ -498,6 +498,68 @@ it.each([
     ] });
   });
 
+it.each(['restored', 'observed'] as const)('keeps a recovered thought lock when the %s cache state agrees', source => {
+  const resource = { collection: 'sermons', id: 'thought-lock-cache' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const thought = { id: 'a', date: 'born', text: 'Local thought', tags: [], isLocked: false };
+  const neighbor = { ...thought, id: 'b', text: 'A different thought' };
+  const value = { userId: 'owner', title: 'Sermon', date: '2026-11-30', verse: 'John 1:1', thoughts: [thought, neighbor] };
+  const opening = { resource, value, metadata };
+  const mine = { ...value, thoughts: [{ ...thought, isLocked: true }, neighbor] };
+  const savedNeighbor = { ...neighbor, text: 'The other device saved these words' };
+  const cached = { resource, value: mine, metadata: { ...metadata, revision: 2 } };
+  const saved = { resource, value: { ...value, thoughts: [thought, savedNeighbor] }, metadata: { ...metadata, revision: 3 } };
+  const session = DataSession.restore({
+    ...new DataSession(opening).checkpoint(), draft: mine, dirty: true, editGeneration: 1,
+    remoteCandidate: source === 'restored' ? cached : null,
+    unreadableRowProofs: [{ field: 'thoughtLockDrafts', rowId: thought.id, birth: thought.date, generation: metadata.generation }],
+  });
+  if (source === 'observed') session.observe(cached, { source: 'cache' });
+  expect(session.checkpoint()).toMatchObject({ dirty: true, unreadableRowProofs: [{ rowId: thought.id }] });
+  expect(session.prepare('matching-cache-does-not-clear-the-lock', 'owner')).toBeNull();
+  const status = (snapshot: ResourceSnapshot, source: 'cache' | 'server') => describeSync({
+    checkpoint: session.checkpoint(), durable: true, result: null, error: null,
+  }, { snapshot, source, readiness: source, checking: false, error: false }, []);
+  expect(status(cached, 'cache')).toMatchObject({ canKeepLocal: false, canAcceptRemote: false });
+
+  session.observe(saved, { source: 'server' });
+  expect(recoveredThoughtLock(session.checkpoint(), saved)).toMatchObject({
+    settled: false, choices: [{ rowId: thought.id, checked: true, stored: false }],
+  });
+  expect(status(saved, 'server')).toMatchObject({ phase: 'conflict', canKeepLocal: true, canAcceptRemote: true });
+  const agreeing = { resource, value: { ...mine, thoughts: [mine.thoughts[0], savedNeighbor] }, metadata: { ...metadata, revision: 4 } };
+  session.observe(agreeing, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: agreeing, draft: agreeing.value, dirty: false, conflicts: [] });
+  expect(session.checkpoint().unreadableRowProofs).toBeUndefined();
+  expect(session.prepare('confirmed-lock-does-not-need-a-save', 'owner')).toBeNull();
+});
+
+it.each([false, true])('rechecks competing neighboring words when a recovered thought lock settles (words agree: %s)', sameWords => {
+  const resource = { collection: 'sermons', id: 'thought-lock-with-text-choice' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 2, deleted: false };
+  const thought = { id: 'a', date: 'first', text: 'Thought to unlock', tags: [], isLocked: true };
+  const neighbor = { ...thought, id: 'b', date: 'second', text: 'Words from the earlier acknowledgement', isLocked: false };
+  const localWords = 'Independent local words';
+  const value = { userId: 'owner', title: 'Sermon', date: '2026-11-30', verse: 'John 3:16', thoughts: [thought, neighbor] };
+  const acknowledged = { resource, value, metadata };
+  const mine = { ...value, thoughts: [{ ...thought, isLocked: false }, { ...neighbor, text: localWords }] };
+  const conflict = { path: ['thoughts', 'id:b', 'text'], base: { exists: true, value: 'Opening words' },
+    mine: { exists: true, value: localWords }, theirs: { exists: true, value: neighbor.text } };
+  const session = DataSession.restore({
+    ...new DataSession(acknowledged).checkpoint(), draft: mine, dirty: true, editGeneration: 2,
+    remoteCandidate: acknowledged, conflicts: [conflict],
+    unreadableRowProofs: [{ field: 'thoughtLockDrafts', rowId: thought.id, birth: thought.date,
+      generation: metadata.generation, returnedToOpening: true, verifiedRevision: metadata.revision }],
+  });
+  const stored = { ...acknowledged, metadata: { ...metadata, revision: 3 }, value: {
+    ...value, thoughts: [mine.thoughts[0], sameWords ? mine.thoughts[1] : neighbor],
+  } };
+  session.observe(stored, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: stored, draft: mine, dirty: !sameWords, conflicts: sameWords ? [] : [conflict] });
+  expect(session.checkpoint().unreadableRowProofs).toBeUndefined();
+  expect(session.prepare('no-unreviewed-neighbor-save', 'owner')).toBeNull();
+});
+
 it.each([
   'my position', 'saved position', 'already returned', 'removed destination', 'later neighboring text',
   'keep my competing words', 'take the competing saved words', 'take saved competing words returned with acknowledgement',

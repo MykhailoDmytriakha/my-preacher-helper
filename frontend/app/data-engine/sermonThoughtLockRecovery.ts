@@ -4,6 +4,7 @@ import { mergeDocumentFields } from './protocol';
 import { existingRowField, existingRowFields, replaceExistingRowField } from './rowFieldAction';
 import { sermonThoughtFrame } from './sermonThoughtRecoveryFrame';
 import { THOUGHT_LOCK_POLICY } from './thoughtLockAction';
+import { refreshThoughtTextConflict, thoughtTextConflictId } from './thoughtTextAction';
 import { awaitsRowReturnVersion } from './unreadableDraftProof';
 
 import type { CommitRequest } from './commits';
@@ -118,7 +119,8 @@ export function recoveredThoughtLock(checkpoint: SessionCheckpoint, saved: Resou
   const rowIds = addresses.map(address => address.rowId);
   if (new Set(rowIds).size !== rowIds.length) return;
   // Older isolated copies require an exact projection. A restored return can also have later local edits.
-  if (!addresses.some(address => address.returnedToOpening) && !matchesThoughtLockDraft(confirmed.value, draft, rowIds)) return;
+  const returned = addresses.some(address => address.returnedToOpening);
+  if (!returned && !matchesThoughtLockDraft(confirmed.value, draft, rowIds)) return;
   const openingBirths = existingRowFields(confirmed.value.thoughts, birth);
   const draftBirths = existingRowFields(draft.thoughts, birth);
   const locks = existingRowFields(draft.thoughts, target);
@@ -146,7 +148,15 @@ export function recoveredThoughtLock(checkpoint: SessionCheckpoint, saved: Resou
   const merged = mergeDocumentFields(confirmed.value, neutral, saved.value);
   if (!merged.value.exists || !object(merged.value.value)) return;
   const storedDraft = merged.value.value;
-  const common = { storedDraft, paths, conflicts: merged.conflicts };
+  const conflicts = [...merged.conflicts];
+  if (returned && equalValues(checkpoint.remoteCandidate, saved)) {
+    for (const conflict of checkpoint.conflicts) {
+      if (!thoughtTextConflictId(conflict.path) || conflicts.some(({ path }) => equalValues(path, conflict.path))) continue;
+      const current = refreshThoughtTextConflict(conflict, draft, saved.value);
+      if (current) conflicts.push(current);
+    }
+  }
+  const common = { storedDraft, paths, conflicts };
   if (!choices.length) return { ...common, settled: true as const };
   const proposed = choices.reduce((value, { rowId, checked }) => projectThoughtLock(value, rowId, checked), storedDraft);
   return { ...common, choices, proposed, settled: false as const };
