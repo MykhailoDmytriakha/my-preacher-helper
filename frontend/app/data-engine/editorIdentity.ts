@@ -26,6 +26,7 @@ const SERVICE_ORDER_ACTION_TAB = RETIRABLE_TAB + 'service-order-';
 const HARD_QUESTION_THEME_ACTION_TAB = RETIRABLE_TAB + 'hard-question-theme-';
 const HARD_QUESTION_ITEM_ACTION_TAB = RETIRABLE_TAB + 'hard-question-item-';
 const COUNCIL_ACTION_TAB = RETIRABLE_TAB + 'council-';
+const SERMON_ACTION_TAB = RETIRABLE_TAB + 'sermon-';
 export type TrackedActionOpening = 'create' | 'update' | 'delete' | 'tag-color';
 export type ExistingActionOpening = Exclude<TrackedActionOpening, 'create'>;
 const CREATE_ACTION_SUFFIX = 'create-v1:';
@@ -48,11 +49,12 @@ const actionTabs = {
   hardQuestions: { create: HARD_QUESTION_ITEM_ACTION_TAB + CREATE_ACTION_SUFFIX, update: HARD_QUESTION_ITEM_ACTION_TAB + UPDATE_ACTION_SUFFIX,
     delete: HARD_QUESTION_ITEM_ACTION_TAB + DELETE_ACTION_SUFFIX },
   councils: { update: COUNCIL_ACTION_TAB + UPDATE_ACTION_SUFFIX },
+  sermons: { delete: SERMON_ACTION_TAB + DELETE_ACTION_SUFFIX },
 } satisfies Record<string, Partial<Record<TrackedActionOpening, string>>>;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
 export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB, PRAYER_ACTION_TAB,
   OCCASION_WORD_ACTION_TAB, OCCASION_TOPIC_ACTION_TAB, OCCASION_PLACE_ACTION_TAB, SERVICE_ORDER_ACTION_TAB,
-  HARD_QUESTION_THEME_ACTION_TAB, HARD_QUESTION_ITEM_ACTION_TAB, COUNCIL_ACTION_TAB]
+  HARD_QUESTION_THEME_ACTION_TAB, HARD_QUESTION_ITEM_ACTION_TAB, COUNCIL_ACTION_TAB, SERMON_ACTION_TAB]
   .map(prefix => JSON.stringify([prefix]).slice(0, -2));
 
 export function retirableEditorIdentity(tabId: string, resource: ResourceRef, slot: string, suffix: string): string {
@@ -63,7 +65,7 @@ function trackedActionTabs(collection: string): Partial<Record<TrackedActionOpen
   if (collection === 'tags' || collection === 'planTemplates' || collection === 'prayerRequests'
     || collection === 'occasionWords' || collection === 'occasionTopics' || collection === 'occasionPlaces'
     || collection === 'serviceOrders' || collection === 'hardQuestionThemes' || collection === 'hardQuestions'
-    || collection === 'councils') return actionTabs[collection];
+    || collection === 'councils' || collection === 'sermons') return actionTabs[collection];
 }
 
 export function tracksActionOpening(collection: string, opening: TrackedActionOpening): boolean {

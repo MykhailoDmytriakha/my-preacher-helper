@@ -438,17 +438,20 @@ it.each(['custom', 'catalog'] as const)('retires a %s service opening after its 
   } finally { tab.dispose(); }
 });
 
-it('retires a confirmed service removal opening after delivering its original pending request', async () => {
+it.each(['serviceOrders', 'sermons'] as const)('retires a confirmed %s removal after delivering its original pending request', async collection => {
   const lock = locksByDocument();
-  const resource = { collection: 'serviceOrders', id: 'removed-service' };
+  const resource = { collection, id: 'explicitly-removed-item' };
   const when = '2026-11-30T13:00:00.000Z';
-  const value = { userId: owner, title: 'The service explicitly selected for removal', rank: 1000,
-    steps: [{ id: 'opening', title: 'Welcome', body: 'The original wording', scriptureRefs: ['John 1:1'] }],
-    createdAt: when, updatedAt: when };
-  const h = documentEngineHarness({ resource, value, metadata: { protocol: 1, generation: 'kept-service', revision: 9, deleted: false },
+  const value: DocumentData = { userId: owner, title: 'The document explicitly selected for removal', createdAt: when, updatedAt: when,
+    ...(collection === 'serviceOrders' ? {
+      rank: 1000, steps: [{ id: 'opening', title: 'Welcome', body: 'The original wording', scriptureRefs: ['John 1:1'] }],
+    } : { date: '2026-12-01', verse: 'John 1:1', thoughts: [] }),
+  };
+  const generationId = 'existing-document-generation';
+  const h = documentEngineHarness({ resource, value, metadata: { protocol: 1, generation: generationId, revision: 9, deleted: false },
   }, { editorLeases: lock.leases });
   const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
-  const editorId = actionEditorIdentity('tab', resource, 'service-removal', 'delete');
+  const editorId = actionEditorIdentity('tab', resource, 'confirmed-removal', 'delete');
   tab.engine.setOwner(owner);
   tab.engine.setOnline(false);
   try {
@@ -466,7 +469,7 @@ it('retires a confirmed service removal opening after delivering its original pe
     await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
     expect(h.server).toMatchObject({ value: null, metadata: { revision: 10, deleted: true } });
     expect(h.transport.send).toHaveBeenCalledTimes(1);
-    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'delete', generation: 'kept-service' }));
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'delete', generation: generationId }));
     expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
     expect(h.storage.rows.has(active(editorId))).toBe(false);
     expect(h.storage.rows.has(generation(editorId))).toBe(false);

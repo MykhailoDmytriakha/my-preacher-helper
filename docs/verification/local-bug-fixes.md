@@ -11995,3 +11995,14 @@ Hidden Chrome at 390 px opened a council with one section, finished it from Cond
 After an authorized release, finish a disposable council with a planned date and written section. On the detail page click Undo, reopen the council and verify its status, planned date and full section. Keep deliberate delivery holds and storage inspection on isolated emulators.
 
 Local case evidence: artifacts/council-undo-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release a confirmed sermon deletion opening
+
+The shared card and sermon menu delete path uses the one-shot lease. Its ordering guard and the server's existing series detachment are unchanged. The new regression went from one held generation after acknowledgement to zero. The service deletion control and all 284 related tests passed, together with TypeScript, scoped ESLint, production build and independent review.
+
+Hidden Chrome at 390 px cancelled and then confirmed removal of a standalone sermon. Cancel wrote nothing. Confirm sent one exact command and left one baseline generation, or zero on both fixed runs. A held delivery retained one original request and one checkpoint. The exact neighboring sermon survived and was visible after reopen and switching offline. The confirmation and offline view were inspected.
+
+After an authorized release, open Sermons with two disposable records. Cancel deletion from the card menu once, then confirm. Reopen Sermons and verify that the chosen card is gone and the other card's words remain. Keep the deliberate delivery hold and local row inspection on the emulator.
+
+Local case evidence: artifacts/sermon-delete-retention-20261130/README.md.
