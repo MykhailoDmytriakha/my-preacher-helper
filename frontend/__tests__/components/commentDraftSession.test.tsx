@@ -690,3 +690,64 @@ describe('restoring a written comment\'s words resumes the window session they w
     expect(updates()).toBe(1);
   });
 });
+
+it('does not ask about an older copy already identical to the stored comment', async () => {
+  await start();
+  const key = draftKey('owner', 'c1', 'comment', 'prior-opening');
+  saveDraft(key, { text: opening, title: '', reference: null }, undefined, false, 10,
+    { opened: { content: opening, title: '', type: 'comment', scriptureRefs: [reference] } });
+  await openComment();
+  await act(async () => { await laptop.refresh(commentRef); });
+  await settle();
+  expect(editor()).toHaveValue(opening);
+  expect(screen.queryByRole('button', { name: 'unsavedDraft.restore' })).not.toBeInTheDocument();
+  expect(editor()).not.toHaveAttribute('readonly');
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(updates()).toBe(0);
+});
+
+it.each([
+  ['title', { title: 'My own unsaved title' }],
+  ['kind', { paragraph: true }],
+  ['place', { reference: { ...reference, fromVerse: 32 } }],
+] as const)('keeps an independent older copy that changes the %s alongside identical saved words', async (_field, extra) => {
+  await start();
+  const earlier = draftKey('owner', 'c1', 'comment', 'earlier-opening');
+  const duplicate = draftKey('owner', 'c1', 'comment', 'later-opening');
+  saveDraft(earlier, { text: opening, title: '', reference: null, ...extra }, undefined, false, 10);
+  saveDraft(duplicate, { text: opening, reference: null }, undefined, false, 20);
+  const retained = localStorage.getItem(earlier);
+  await openComment();
+  await act(async () => { await laptop.refresh(commentRef); });
+  await settle();
+  expect(localStorage.getItem(duplicate)).toBeNull();
+  expect(localStorage.getItem(earlier)).toBe(retained);
+  expect(screen.getByRole('button', { name: 'unsavedDraft.restore' })).toBeInTheDocument();
+  expect(editor()).toHaveAttribute('readonly');
+  expect(updates()).toBe(0);
+});
+
+it.each([false, true])('only retires an older copy after the server confirms those words (same on server=%s)', async serverMatches => {
+  await start();
+  await openComment();
+  view?.unmount();
+  view = null;
+  await act(async () => { laptop.goOffline(); await world.settle(); });
+  await otherDeviceSaves({ content: phoneWords });
+  const key = draftKey('owner', 'c1', 'comment', 'before-offline');
+  saveDraft(key, { text: serverMatches ? phoneWords : opening, reference: null }, undefined, false, 10);
+  const exact = localStorage.getItem(key);
+
+  await openComment();
+  expect(editor()).toHaveValue(opening);
+  expect(localStorage.getItem(key)).toBe(exact);
+  expect(screen.getByRole('button', { name: 'unsavedDraft.restore' })).toBeInTheDocument();
+
+  await act(async () => { await laptop.goOnline(); await laptop.refresh(commentRef); });
+  await settle(300);
+  expect(editor()).toHaveValue(phoneWords);
+  expect(localStorage.getItem(key)).toBe(serverMatches ? null : exact);
+  if (serverMatches) expect(screen.queryByRole('button', { name: 'unsavedDraft.restore' })).not.toBeInTheDocument();
+  else expect(screen.getByRole('button', { name: 'unsavedDraft.restore' })).toBeInTheDocument();
+  expect(updates()).toBe(0);
+});

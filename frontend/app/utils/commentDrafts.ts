@@ -1,12 +1,20 @@
-import { isValidRecoveryPatch } from '@/data-engine/react.client';
+import { equalValues, firstCommentReference, isValidRecoveryPatch } from '@/data-engine/react.client';
 import { readDraftAddress } from '@/utils/draftAddress';
 import { compareDraftCopies, draftKey, findDraftCopies, readDraft, type DurableDraftCopy } from '@/utils/durableDraft';
 
+import type { DocumentData } from '@/data-engine/types';
 import type { ScriptureReference } from '@/models/models';
 
 export type CommentDraftTarget = { kind: 'new'; reference: ScriptureReference | null } | { kind: 'edit'; id: string };
 export type CommentDraft = { text: string; reference: ScriptureReference | null; title?: string; paragraph?: boolean };
 export const COMMENT_DRAFT_AGGREGATE = 'comment';
+
+/** Compare the body and every field the older copy explicitly carries. */
+export function matchesSavedCommentDraft(copy: CommentDraft, saved: DocumentData): boolean {
+  return copy.text === saved.content && (copy.title === undefined || copy.title === (saved.title ?? ''))
+    && (copy.paragraph === undefined || copy.paragraph === saved.paragraph)
+    && (copy.reference === null || equalValues(copy.reference, firstCommentReference(saved.scriptureRefs)));
+}
 
 /** A logical door is stable across reloads; each mounted writer has its own physical address. */
 export function commentDraftDocument(target: CommentDraftTarget, choosesPlace: boolean): string {

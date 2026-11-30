@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { paragraphPlaceRefusal, storedCommentLayout } from '@/components/bible/commentParagraphPlacement';
@@ -20,12 +20,12 @@ import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
 import { DataSyncStatus, FieldComparison } from '@/data-engine/DataSyncStatus';
 import { equalValues, firstCommentReference, newCommentEditorSlot, replaceCommentReference, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useConfirm, useDiscardQuestion } from '@/hooks/useConfirm';
-import { useDurableDraft } from '@/hooks/useDurableDraft';
+import { useDurableDraft, useSettleShownDraft } from '@/hooks/useDurableDraft';
 import { engineNote, studyNoteCreationValue, useStudyNotesEngine } from '@/hooks/useStudyNotesEngine';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { resolveAppLocale } from '@/utils/appLocale';
 import { newClientId } from '@/utils/clientId';
-import { COMMENT_DRAFT_AGGREGATE, findCommentDraftCopies, type CommentDraft } from '@/utils/commentDrafts';
+import { COMMENT_DRAFT_AGGREGATE, findCommentDraftCopies, matchesSavedCommentDraft, type CommentDraft } from '@/utils/commentDrafts';
 import { measureComment } from '@/utils/commentLength';
 import { matchesDraftCapture, readDraft } from '@/utils/durableDraft';
 import { referenceBibleFor } from '@/utils/scriptureReferenceNumbering';
@@ -191,9 +191,23 @@ export function EngineCommentWindow({ target, place, context, bible, placeOf, on
     value: NO_LEGACY_DRAFT, enabled: false, confirmedValue: null,
   });
   const candidate = canDiscover ? recovery.choices[0] : undefined;
-  const legacy = canDiscover && !candidate ? backup.recovered : null;
+  const previous = canDiscover && !candidate ? backup.recovered : null;
+  const presence = document.presence;
+  // Cached words can open the editor before the server returns the saved revision.
+  // Retire only the exact selected source after both views agree on the server's row.
+  const settledLegacy = previous !== null && !creating && presence.kind === 'present' && presence.source === 'server'
+    && document.status?.freshness === 'server' && !document.status.checking
+    && current?.type === 'comment' && current.userId === uid
+    && equalValues(presence.snapshot, document.confirmed) && matchesSavedCommentDraft(previous, current)
+    ? previous : null;
+  const { settleRecovered, recoveredKey } = backup;
+  const retireSettledLegacy = useCallback(() => {
+    if (settledLegacy) settleRecovered(settledLegacy);
+  }, [settledLegacy, settleRecovered]);
+  useSettleShownDraft(Boolean(settledLegacy), retireSettledLegacy, recoveredKey);
+  const legacy = settledLegacy ? null : previous;
   const waiting = Boolean(candidate || legacy);
-  const editable = canEdit && !busy && !waiting && !recovery.loading;
+  const editable = canEdit && !busy && !waiting && !settledLegacy && !recovery.loading;
 
   const run = async (action: () => Promise<void>) => {
     if (running.current) return;
