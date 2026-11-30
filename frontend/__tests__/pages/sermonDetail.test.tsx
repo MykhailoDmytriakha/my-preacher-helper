@@ -504,7 +504,7 @@ describe('Sermon Detail Page', () => {
       });
     });
 
-    it('stops waiting and says so when the sermon is gone, with a way back to the list', async () => {
+    it('shows a settled sermon deletion without a draft notice or retry, with a way back to the list', async () => {
       harness = documentEngineHarness({ resource, value: null, metadata: { ...metadata, deleted: true } });
       jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
       renderPage();
@@ -513,6 +513,8 @@ describe('Sermon Detail Page', () => {
         expect(screen.getByText('Sermon not found or unavailable')).toBeInTheDocument();
       });
       expect(screen.queryByTestId('sermon-detail-skeleton')).not.toBeInTheDocument();
+      expect(screen.queryByText('dataSync.phase.deleted')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'dataSync.retry' })).not.toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Back to list' })).toHaveAttribute('href', '/sermons');
     });
 

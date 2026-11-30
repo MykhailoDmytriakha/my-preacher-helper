@@ -674,9 +674,10 @@ function SermonPageContent({ id }: { id: string }) {
 
   // Same rule the app nav reads to hide the sermon mode switcher — see `sermonIsMissing`.
   if (sermonIsMissing(sermon, { loading, awaitingFirstAnswer })) {
+    const settledDeletion = core.status?.phase === 'deleted' && !core.status.hasForeignChange;
     return (
       <div className="space-y-4 py-8">
-        <DataSyncStatus subject={core.syncSubject ?? core.recoveryIdentity} status={core.status} error={core.error} errorWords={core.errorWords}
+        <DataSyncStatus subject={core.syncSubject ?? core.recoveryIdentity} status={settledDeletion ? null : core.status} error={core.error} errorWords={core.errorWords}
           onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} />
         <div className="p-6 bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 text-center">
           <h2 className="text-xl font-semibold mb-2">

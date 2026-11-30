@@ -12372,3 +12372,13 @@ One test went red to green. Independent review, 714 related tests, TypeScript, s
 After an authorized deployment, delete a disposable sermon only from its explicit Delete action and verify the other open copy exits to the unavailable page. Keep the seeded recovery and intercepted deletion timing on the emulator. The different-generation behavior and the deleted status copy are separate.
 
 Local case evidence is in artifacts/thought-removal-deleted-sermon-20261130/README.md.
+
+## BUG-20261130-empty-deleted-banner-offers-retry · Give a clean deleted sermon one way back
+
+Sermons → open a deleted sermon. Once the document editor has settled deletion and there is no competing local draft, the unavailable page presents Back to list. The pending-action choice, locally held words and actual read failures retain their normal controls.
+
+One mounted regression went red to green. Three related suites passed 172 tests, including the test for keeping the record after a pending deletion was refused. In headless Chrome on the local emulators at 390 and 1280 px, a deletion arriving during recovery produced the unavailable page with a working list link and no draft or Retry message, including after reload. A 390 px control with additional words kept the draft, the words and its Retry action. The recovering browser sent no commands. TypeScript, scoped ESLint with zero errors and the production-mode build passed.
+
+After authorized deployment, delete a disposable sermon from its explicit action. On the other open copy, confirm the unavailable view returns to the sermon list. Keep the independent-word recovery control on the emulator.
+
+Local case evidence is in artifacts/deleted-empty-banner-20261130/README.md.
