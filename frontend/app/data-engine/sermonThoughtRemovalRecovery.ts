@@ -63,9 +63,13 @@ function removalOpening(checkpoint: SessionCheckpoint) {
 }
 
 function removalAgainstStored(checkpoint: SessionCheckpoint, opening: ReturnType<typeof capturedThoughtRemoval>, target: ResourceSnapshot) {
-  if (!opening || !target.metadata || target.metadata.deleted || !target.value
+  if (!opening || !target.metadata
     || target.resource.collection !== checkpoint.confirmed.resource.collection || target.resource.id !== checkpoint.confirmed.resource.id) return;
   const identity = JSON.stringify([opening.rowId, opening.birth, target.metadata.generation, target.metadata.revision, checkpoint.editGeneration]);
+  if (target.metadata.deleted && target.value === null && target.metadata.generation === checkpoint.confirmed.metadata?.generation) {
+    return { opening: opening.text, settled: true as const, stored: undefined, identity };
+  }
+  if (!target.value || target.metadata.deleted) return;
   if (target.metadata.generation !== checkpoint.confirmed.metadata?.generation) {
     return { opening: opening.text, settled: true as const, stored: undefined, identity };
   }

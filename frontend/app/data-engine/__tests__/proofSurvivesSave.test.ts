@@ -27,7 +27,7 @@ import { recoveredThoughtLock } from '../sermonThoughtLockRecovery';
 import { projectRecoveredThoughtPlacement, recoveredThoughtPlacement } from '../sermonThoughtPlacementRecovery';
 import { projectThoughtRemoval, recoveredThoughtRemoval } from '../sermonThoughtRemovalRecovery';
 import { processCommand, readDocument } from '../server';
-import { DataSession } from '../session';
+import { DataSession, type SessionCheckpoint } from '../session';
 import { describeSync } from '../status';
 import { THOUGHT_LOCK_POLICY } from '../thoughtLockAction';
 import { THOUGHT_PLACEMENT_POLICY } from '../thoughtPlacementAction';
@@ -982,6 +982,45 @@ it.each(['restored', 'observed', 'older receipt', 'local no-op'] as const)('keep
   expect(session.checkpoint()).toMatchObject({ confirmed: agreeing, draft: agreeing.value, dirty: false, conflicts: [] });
   expect(session.checkpoint().unreadableRowProofs).toBeUndefined();
   expect(session.prepare('authoritative-removal-does-not-need-a-second-save', 'owner')).toBeNull();
+});
+
+it('settles a recovered thought removal only after a fresh tombstone for its sermon', () => {
+  const resource = { collection: 'sermons', id: 'thought-removal-tombstone' };
+  const metadata = { protocol: 1 as const, generation: 'sermon-original', revision: 1, deleted: false };
+  const thought = { id: 'target', date: 'original-birth', text: 'Remove exactly this thought', tags: [] };
+  const neighbor = { ...thought, id: 'neighbor', date: 'neighbor-birth', text: 'Independent thought' };
+  const structure = { introduction: [], main: [thought.id, neighbor.id], conclusion: [], ambiguous: [] };
+  const value = { userId: 'owner', title: 'A sermon prepared earlier', thoughts: [thought, neighbor], structure, thoughtsBySection: structure };
+  const opening = { resource, value, metadata };
+  const mine = projectThoughtRemoval(value, thought.id);
+  const stored = { ...opening, value: { ...value, title: 'The newer title' }, metadata: { ...metadata, revision: 2 } };
+  const tombstone = { resource, value: null, metadata: { ...metadata, revision: 3, deleted: true } };
+  const privateCheckpoint = {
+    ...new DataSession(opening).checkpoint(), draft: mine, dirty: true, editGeneration: 1,
+    unreadableRowProofs: [{ field: 'thoughtRemoval', rowId: thought.id, birth: thought.date, generation: metadata.generation }],
+  } satisfies SessionCheckpoint;
+  const session = DataSession.restore(privateCheckpoint);
+  session.observe(stored, { source: 'server' });
+  expect(recoveredThoughtRemoval(session.checkpoint(), stored)?.settled).toBe(false);
+
+  session.observe(tombstone, { source: 'cache' });
+  session.observe({ resource, value: null, metadata: null }, { source: 'server' });
+  session.observe({ ...tombstone, metadata: { ...tombstone.metadata, generation: 'different-sermon' } }, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: opening, draft: mine, dirty: true });
+  expect(session.checkpoint().unreadableRowProofs).toHaveLength(1);
+  expect(session.prepare('do-not-send-removal-after-cache-tombstone', 'owner')).toBeNull();
+
+  session.observe(tombstone, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: tombstone, draft: null, remoteCandidate: null, conflicts: [], dirty: false });
+  expect(session.checkpoint().unreadableRowProofs).toBeUndefined();
+  expect(session.prepare('do-not-send-removal-after-server-tombstone', 'owner')).toBeNull();
+
+  const laterDraft = { ...mine, title: 'Words typed after the removal' };
+  const withLaterWords = DataSession.restore({ ...privateCheckpoint, draft: laterDraft });
+  withLaterWords.observe(tombstone, { source: 'server' });
+  expect(withLaterWords.checkpoint()).toMatchObject({ draft: laterDraft, dirty: true });
+  expect(withLaterWords.checkpoint().unreadableRowProofs).toHaveLength(1);
+  expect(withLaterWords.prepare('do-not-recreate-a-deleted-sermon-with-later-words', 'owner')).toBeNull();
 });
 
 it.each(['present', 'missing', 'replaced'] as const)('uses an authoritative earlier Save receipt when the original thought is %s', presence => {

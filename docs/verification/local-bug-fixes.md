@@ -12362,3 +12362,13 @@ Two server cases failed before the change, including one with an independent edi
 After an authorized deployment, use a disposable group. Save only its location, assign a future date, then clear it in the same tab while the last save is settling. Reopen the group and confirm that its location, meeting and starter plan survive with no date. Keep the held-response and overlapping-device exercises on the emulator.
 
 Local case evidence is in artifacts/group-date-own-save-20261130/README.md.
+
+## BUG-20261113-unreadable-proof-does-not-ask · Retire the removal of a thought after the whole sermon was deleted
+
+Sermons → Preparation → Saved draft. When a fresh response confirms the deletion of the same sermon and the recovered copy contains only the removal of one thought, the recovery settles without a command. A cached deletion, missing generation or another generation keeps the held copy. Separately added words remain in the draft.
+
+One test went red to green. Independent review, 714 related tests, TypeScript, scoped ESLint and the guarded production-mode build passed. In the old 390 px Chrome run, a real deletion arrived just as recovery opened. Two dirty device rows remained and the screen still showed the old sermon. The corrected 390 and 1280 px runs exited to the unavailable screen and had no remaining removal rows, including after reload. All browser runs sent zero commands from the recovering device. The server stayed at the deletion revision.
+
+After an authorized deployment, delete a disposable sermon only from its explicit Delete action and verify the other open copy exits to the unavailable page. Keep the seeded recovery and intercepted deletion timing on the emulator. The different-generation behavior and the deleted status copy are separate.
+
+Local case evidence is in artifacts/thought-removal-deleted-sermon-20261130/README.md.
