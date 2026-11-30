@@ -1,12 +1,15 @@
-import { act, fireEvent, render as renderComponent, renderHook, screen, within } from '@testing-library/react';
+import { act, fireEvent, render as renderComponent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
 import UnreadableConflictDrafts from '@/components/UnreadableConflictDrafts';
+import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
 import { useDataCollection, useDocumentActions } from '@/data-engine/react.client';
 import { usePrayerRequestsEngine } from '@/hooks/usePrayerRequestsEngine';
 import { PRAYER_CORE_AGGREGATE, PRAYER_STATUS_AGGREGATE } from '@/services/prayerRequests.client';
 import { draftKey } from '@/utils/durableDraft';
 import { isStaleWriteError } from '@/services/conflictSafeUpdate.client';
+
+jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
 jest.mock('@/data-engine/react.client', () => ({
   ...jest.requireActual('@/data-engine/react.client'),
@@ -55,6 +58,35 @@ describe('prayers on the engine', () => {
   });
 
   beforeEach(() => { jest.clearAllMocks(); current = stored; window.localStorage.clear(); });
+
+  it('reopens refused prayer words when the synchronous reserve is refused', async () => {
+    const keyRange = Object.getOwnPropertyDescriptor(globalThis, 'IDBKeyRange');
+    const device = installStorageHarness();
+    const setItem = Storage.prototype.setItem;
+    const refuse = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.includes('conflict%3A')) throw new DOMException('quota', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    const first = render();
+    try {
+      const words = 'Prayer words that the user must still be able to read';
+      await act(async () => {
+        const error = await first.result.current.updatePrayer('p1', { description: words }, 1, { description: 'Old text' }).catch(e => e);
+        expect(isStaleWriteError(error)).toBe(true);
+      });
+      await waitFor(() => expect(device.rows.size).toBe(1));
+      first.unmount();
+
+      const reopened = render();
+      await waitFor(() => expect(reopened.result.current.saveConflict?.payload.updates.description).toBe(words));
+      expect(current.description).toBe('Phone text');
+      reopened.unmount();
+    } finally {
+      refuse.mockRestore();
+      if (keyRange) Object.defineProperty(globalThis, 'IDBKeyRange', keyRange);
+      else Reflect.deleteProperty(globalThis, 'IDBKeyRange');
+    }
+  });
 
   it('refuses an edit of a field rewritten elsewhere, keeps the document, and keeping mine overwrites on purpose', async () => {
     const { result } = render();

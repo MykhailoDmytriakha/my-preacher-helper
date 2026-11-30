@@ -98,6 +98,23 @@ describe('the structure editor on an engine document', () => {
     } finally { view.unmount(); }
   });
 
+  it('offers a saved choice that appears late without replacing the currently displayed outline', async () => {
+    const server = { introduction: [], main: [{ id: 'p1', text: 'Displayed saved outline' }], conclusion: [] };
+    const held = { introduction: [], main: [{ id: 'p1', text: 'Previously selected outline' }], conclusion: [] };
+    documentCopy = sermonWith(server);
+    const view = openEditor(documentCopy);
+    try {
+      const key = draftKey(OWNER, 's1', 'conflict:outlineConflict', 'late');
+      saveDraft(key, { payload: { outline: held, serverOutline: server, baseOutline: server, resolution: 'local' }, actualRevision: 0 });
+      act(() => { window.dispatchEvent(new StorageEvent('storage', { key })); });
+      expect(screen.getByTestId('board-text')).toHaveTextContent('Displayed saved outline');
+      expect(fakeDocument.update).not.toHaveBeenCalled();
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'freshness.reviewAction' })); });
+      expect(screen.getByTestId('board-text')).toHaveTextContent('Previously selected outline');
+    } finally { view.unmount(); }
+  });
+
   it('loads the explicitly selected physical outline copy into the actual board', () => {
     const server = { introduction: [], main: [{ id: 'p1', text: 'Server point' }], conclusion: [] };
     const first = { introduction: [], main: [{ id: 'p1', text: 'First retained outline' }], conclusion: [] };

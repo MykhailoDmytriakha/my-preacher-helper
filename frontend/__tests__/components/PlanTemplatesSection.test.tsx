@@ -2,6 +2,7 @@ import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testi
 import React from 'react';
 
 import '@testing-library/jest-dom';
+import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { clearDraft, draftKey, saveDraft } from '@/utils/durableDraft';
@@ -306,6 +307,37 @@ describe('PlanTemplatesSection — a refused edit offers the choice', () => {
     fireEvent.change(screen.getByDisplayValue('Alpha'), { target: { value } });
     fireEvent.click(screen.getByLabelText('common.save'));
   };
+
+  it('discovers the refused name after reopening when the synchronous reserve could not be written', async () => {
+    const keyRange = Object.getOwnPropertyDescriptor(globalThis, 'IDBKeyRange');
+    const device = installStorageHarness();
+    const setItem = Storage.prototype.setItem;
+    const refuse = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.includes('conflict%3Atemplate')) throw new DOMException('quota', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    mockUpdate.mockReturnValueOnce(persistedWrite(Promise.reject(new StaleWriteError('template', 0, 5))));
+    const first = render(<PlanTemplatesSection user={user} />);
+    try {
+      await renameTo('Name only held on this device');
+      await screen.findByText('freshness.conflictTitle');
+      await waitFor(() => expect([...device.rows.values()]).toContainEqual(expect.objectContaining({
+        value: { payload: { templateId: 't1', label: 'Name only held on this device',
+          updates: { name: 'Name only held on this device' } }, actualRevision: 5 },
+      })));
+      first.unmount();
+
+      render(<PlanTemplatesSection user={user} />);
+      await screen.findByText('freshness.conflictTitle');
+      expect(screen.getByText(/Name only held on this device/)).toBeInTheDocument();
+      expect(mockUpdate).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+      refuse.mockRestore();
+      if (keyRange) Object.defineProperty(globalThis, 'IDBKeyRange', keyRange);
+      else Reflect.deleteProperty(globalThis, 'IDBKeyRange');
+    }
+  });
 
   it('holds the typed name and shows both choices', async () => {
     mockUpdate.mockReturnValueOnce(persistedWrite(Promise.reject(new StaleWriteError('template', 0, 5))));

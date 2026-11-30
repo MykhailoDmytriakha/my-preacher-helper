@@ -11566,3 +11566,16 @@ The structure editor updates the comparison before entering the engine writer. W
 The confirmed defect is tracked as BUG-20261128-local-comparison-loses-later-edits. This closes the recheck of F-11. A repair and live template and prayer scenarios are still pending.
 
 Local case evidence: artifacts/plan-f11-review-persistence-20261128/README.md.
+
+
+### BUG-20261128-local-comparison-loses-later-edits · Preserve edits while a version choice waits
+
+Sermons → Structure editor. Editing an open comparison used to replace the visible board even when its localStorage write failed. On a browser restart the earlier version returned. The engine now retains the exact comparison in IndexedDB if the synchronous reserve refuses it. Known predecessors and explicit retirements keep their own evidence, and independent copies stay readable. While neither store has confirmed the current edit, the editor shows the device storage notice and omits the autosave hint.
+
+Two new regressions failed on the base and passed with the change. The mounted checks also covered temporary read denial, completion after a reload, both store directions, explicit retirement, and a late choice. The first integrated run found an unrelated plan recovery disrupted by the empty comparison read's rerender. Suppressing that empty publication outside an active review restored all 45 plan page tests. The final targeted and architecture check passed 148 tests. TypeScript, scoped ESLint, a production-mode build and independent review passed.
+
+Six headless Chrome scenarios used local Auth and Firestore. Outline deletion survived a real restart under synchronous refusal and was present in the exact native record. Before any choice there were zero commands. Keep Mine sent one update and Take the Other Version required none. When both stores refused, the warning appeared inside the editor while the current words were still visible. Templates and prayer each restored a seeded native row on the real screen, then discarded it without changing the canonical record. Mounted tests exercised the stale rename and prayer edit paths that create those native rows. Screens were inspected and all listeners stopped.
+
+After an authorized release, use a disposable comparison, edit its local copy, reopen the screen and check both the exact edit and the unchanged saved record before choosing. Keep explicit storage faults on the emulator.
+
+Local case evidence: artifacts/comparison-copy-durability-20261129/README.md.

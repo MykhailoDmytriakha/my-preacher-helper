@@ -130,7 +130,7 @@ export function subscribeDraftStorage(listener: () => void): () => void {
  * it traded an original for a backup, silently. So a refused copy is reported instead: the
  * app-wide DraftStorageNotice tells the person before any text can be lost.
  */
-export function saveDraft<T>(key: string, value: T, creationTargetId?: string, captureIdentity: boolean | 'renew' = false, editedAt?: number, base?: unknown): boolean {
+export function saveDraft<T>(key: string, value: T, creationTargetId?: string, captureIdentity: boolean | 'renew' = false, editedAt?: number, base?: unknown, { requireBase = false } = {}): boolean {
   const renewCapture = captureIdentity === 'renew' || refusedDraftKeys.get(key)?.renewCapture === true;
   const store = storage();
   if (!store) {
@@ -167,7 +167,7 @@ export function saveDraft<T>(key: string, value: T, creationTargetId?: string, c
   // rather than not at all. Only words that do not fit even alone are refused.
   const write = (payload: string) => { try { store.setItem(key, payload); return true; } catch { return false; } };
   const withBase = keptBase(base).base !== undefined;
-  if (!write(record(base)) && !(withBase && write(record(undefined)))) {
+  if (!write(record(base)) && !(withBase && !requireBase && write(record(undefined)))) {
     console.error('durableDraft: no room to persist', key);
     recordDraftStorage(key, true, value, creationTargetId, renewCapture);
     return false;

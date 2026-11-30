@@ -72,7 +72,10 @@ const PlanTemplatesSection: React.FC<PlanTemplatesSectionProps> = ({ user, reque
     updates: { name?: string; structure?: SermonOutline };
   }>(user?.uid, conflictTemplateId, PLAN_TEMPLATE_AGGREGATE, validTemplateConflict);
   const findNextConflictDocument = conflictChoices.nextDocument;
-  useEffect(() => { setConflictTemplateId(user?.uid ? findNextConflictDocument() : null); }, [user?.uid, findNextConflictDocument]);
+  const conflictStorageRevision = conflictChoices.storageRevision;
+  useEffect(() => {
+    setConflictTemplateId(previous => user?.uid ? findNextConflictDocument(previous) : null);
+  }, [user?.uid, findNextConflictDocument, conflictStorageRevision]);
   const [resolvingConflict, setResolvingConflict] = useState(false);
 
   const [newName, setNewName] = useState('');

@@ -48,6 +48,16 @@ from numeric position values. Compatible additions, removal of an untouched sibl
 and independent word edits compose. Incompatible words, order or global ownership
 remain reported collisions. A readable local candidate is not permission to save it.
 
+Device comparison copies for structure, template and prayer use the engine's
+comparison store through the React facade. A synchronous reserve still opens in
+earlier builds. If that write is refused, the engine records the exact choice in
+IndexedDB with its replaced copies. The browser can exit after the transaction
+commits and before cleanup. Both storage directions keep enough evidence to
+retire only the selected predecessor. A failed delete can finish on a later wake
+from the saved retirement receipt. A storage timeout permits opening from the
+readable reserve. A delayed read can add a choice without taking over an open
+editor. No comparison write or retirement sends a server command.
+
 The shared engine structure writer refuses every reported outline collision,
 including automatic callers that historically pass `preferMine`. Expected outline
 questions use the public `update` option `handlesRefusal`: they make no editor change,

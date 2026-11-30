@@ -25,6 +25,7 @@ import { COMMENT_EDITOR_SLOT as existingCommentEditorSlot, newCommentEditorSlot 
 import { commentKindChoiceOpening, readCommentKindComparison as commentKindComparison } from './commentKindChoice';
 import { firstCommentReference as readCommentReference, leadingReferenceValue as readLeadingReference, matchesCommentPlaceScope as matchesPlaceScope, replaceCommentReference as replacePlaceReference } from './commentPlaceAction';
 import { commentPlaceChoiceOpening, readCommentPlaceComparison as commentPlaceComparison, readCommentTextComparison as commentTextComparison, readReturnedCommentText } from './commentPlaceChoice';
+import { createComparisonCopyStore as comparisonCopyStore } from './comparisonCopies.client';
 import { isInactiveEditorError as inactiveEditor } from './controller';
 import { readCouncilSummaryChoice as councilSummaryChoice, readPrivateCouncilComparison as privateCouncilComparison } from './councilPrivateFields';
 import { captureCouncilTopicPlacement as captureCouncilPlacement, projectCapturedCouncilTopic as projectCouncilPlacement } from './councilTopicPlacement';
@@ -431,6 +432,11 @@ function useLookWhileSilent(active: boolean, databases: readonly string[], look:
  */
 export function mergeValues(base: FieldValue, mine: FieldValue, theirs: FieldValue) {
   return mergeFields(base, mine, theirs);
+}
+
+export type { ComparisonCopy } from './comparisonCopies.client';
+export function createComparisonCopyStore<Value>(owner: string, aggregate: string, validate: (value: unknown, documentId: string) => boolean) {
+  return comparisonCopyStore<Value>(owner, aggregate, validate);
 }
 
 /** Read-only historical originals; feature callers retain ownership and exact-byte removal checks. */

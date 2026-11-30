@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
+import { DraftStorageNotice } from '@/components/DraftStorageNotice';
 import { ListReadFeedback } from '@/components/ListReadFeedback';
 import OutlineBoard from '@/components/plan-editor/OutlineBoard';
 import { useOutlineConflictForEditor } from '@/components/plan-editor/OutlineConflictScope';
@@ -226,8 +227,8 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
     choices:conflictChoices,choose:chooseConflictCopy,activation:conflictActivation} = ownConflictController;
   const collision = storedCollision && storedCollision.payload.resolution !== 'local'
     ? {serverOutline:storedCollision.payload.serverOutline} : null;
-  const unreviewedRefusal = !collision
-    ? conflictChoices.copies.find(copy => copy.value.payload.resolution !== 'local') ?? null
+  const unreviewedChoice = !collision
+    ? conflictChoices.copies.find(copy => copy.key !== conflictChoices.selectedKey) ?? null
     : null;
   const needsWholeChoice = Boolean(collision && storedCollision && (storedCollision.payload.reviewWhole
     || !Object.prototype.hasOwnProperty.call(storedCollision.payload, 'baseOutline')));
@@ -653,6 +654,7 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
         </header>
 
         <UnreadableConflictDrafts owner={sermon.userId} sources={conflictChoices.unreadableSources} failed={conflictChoices.unreadableFailed} />
+        {conflictChoices.storageUnconfirmed && <div className="mx-3 mt-3 sm:mx-4"><DraftStorageNotice /></div>}
 
         {/* A refusal preserves both copies. New records allow a scoped choice; older
             records without an ancestor require an explicit whole-structure review. */}
@@ -739,13 +741,13 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
             </div>
           </div>
         )}
-        {!collision && unreviewedRefusal && (
+        {!collision && unreviewedChoice && (
           <div role="alert" className="mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10 sm:mx-4">
             <p className="font-medium text-amber-900 dark:text-amber-200">{t('freshness.conflictTitle')}</p>
             <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">
               {t('freshness.conflictDescription', { entity: t('freshness.entitySermon') })}
             </p>
-            <button type="button" onClick={() => chooseConflictCopy(unreviewedRefusal.key)}
+            <button type="button" onClick={() => chooseConflictCopy(unreviewedChoice.key)}
               className="mt-3 rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700">
               {t('freshness.reviewAction')}
             </button>
@@ -763,12 +765,12 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
           {placementVersion.current?.generation && !isReadOnly && <OutlinePointPlacementHistory
             key={placementVersion.current.generation} owner={sermon.userId} id={sermon.id} collection="sermons"
             generation={placementVersion.current.generation} outline={outline}
-            disabled={!conflictReady || Boolean(collision || unreviewedRefusal)}
+            disabled={!conflictReady || Boolean(collision || unreviewedChoice)}
             restore={async (next, pointId, subpoint) => subpoint ? handleSubPointPlacement(next, pointId) : handleChange(next, pointId)} />}
           {placementVersion.current?.generation && !isReadOnly && <OutlineTitleHistory
             key={'titles:' + placementVersion.current.generation} owner={sermon.userId} collection="sermons" id={sermon.id}
             generation={placementVersion.current.generation} outline={outline}
-            disabled={!conflictReady || Boolean(collision || unreviewedRefusal)}
+            disabled={!conflictReady || Boolean(collision || unreviewedChoice)}
             restore={async (opening, title) => {
               const next = withOutlineTitleText(outline, opening.target, title);
               if (!next) throw new Error('The point is no longer available');
@@ -807,10 +809,10 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
         </div>
 
         <footer className="flex items-center justify-between px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-gray-700">
-          <span className="text-xs text-slate-400 dark:text-gray-500">{t('planEditor.autoSaved')}</span>
+          {!conflictChoices.storageUnconfirmed && <span className="text-xs text-slate-400 dark:text-gray-500">{t('planEditor.autoSaved')}</span>}
           <button
             onClick={onClose}
-            className="rounded-lg bg-slate-800 hover:bg-slate-900 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2"
+            className="ml-auto rounded-lg bg-slate-800 hover:bg-slate-900 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2"
           >
             {t('common.done')}
           </button>
