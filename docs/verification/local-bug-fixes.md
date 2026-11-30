@@ -11777,3 +11777,14 @@ The 81 related tests, TypeScript, scoped ESLint, local production build and inde
 After an authorized release, open Studies, then a disposable note tagged in common with a second note that starts with a long Markdown link. Open the tag, check the second note's row and accessibility description, scroll to a later row, then open the link note and verify that the filter and its original content are still there.
 
 Local case evidence: artifacts/tag-overview-preview-20261130/README.md.
+
+
+### BUG-20261130-tag-overview-edges · Keep an unavailable selected tag clearable
+
+In the Tags overview, a selection survives changes to the collection while it is open. A selected other tag remains in its row when its last note loses it. A complete list shows zero. An incomplete list leaves the count unknown. Clear is available for one or several tags. When keyboard deselection removes or hides its chip, focus returns to the tag search with the query intact. Touch reset leaves text input unfocused.
+
+The baseline and fixed production builds ran in hidden Chrome at 1440 and 390 px with isolated Auth and Firestore emulators. Removal and restoration through the command endpoint changed the real list. The baseline lost the chip and the Clear action. The fixed browser confirmed the zero state, restored matching row, search and collapsed-state keyboard focus, and desktop keyboard and simulated touch reset. Both viewport captures were inspected. All 59 related tests, TypeScript, scoped ESLint, the build and independent review passed.
+
+After an authorized release on a test account, open Studies and a note's Tags overview. Choose a tag that appears on exactly one other test note. Remove the tag from the last matching note on another device, then reopen the first device without closing the Tags window. Verify the selected chip, zero results, and Clear. Restore the tag on the other note and verify that the result returns. Test Enter on a selected tag outside the current search and Clear by touch. The remaining three cases in this tracker entry stay open.
+
+Local case evidence: artifacts/tag-overview-selection-20261130/README.md.

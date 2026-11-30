@@ -106,6 +106,73 @@ describe('NoteTagsOverview', () => {
     expect(dialog).toHaveTextContent('Заметок, где есть все выбранные теги, пока нет.');
   });
 
+  it('keeps a selected other tag and its focus while the last matching note leaves and returns', () => {
+    const { dialog, rerender, onClose, onOpenNote } = show({ initialTags: ['вера'] });
+    const before = tagChip(dialog, 'вера — в 1 заметке');
+    before.focus();
+    const refresh = (notes: StudyNote[]) => rerender(
+      <I18nextProvider i18n={i18n}>
+        <NoteTagsOverview note={OPEN} notes={notes} initialTags={['вера']} onClose={onClose} onOpenNote={onOpenNote} />
+      </I18nextProvider>,
+    );
+
+    refresh(NOTES.filter(item => item.id !== 'faith'));
+    const selected = tagChip(dialog, 'вера — в 0 заметках');
+    expect(selected).toBe(before);
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog).toHaveTextContent('Других заметок с этим тегом пока нет.');
+    expect(within(dialog).getByRole('button', { name: 'Сбросить' })).toBeVisible();
+
+    refresh(NOTES);
+    expect(tagChip(dialog, 'вера — в 1 заметке')).toBe(before);
+    expect(rows(dialog)).toEqual(['Благодать, в которой мы стоим']);
+  });
+
+  it('can clear a single unavailable selection through its chip or the reset button', () => {
+    const remaining = NOTES.filter(item => item.tags.every(tag => tag !== 'вера'));
+    const { dialog } = show({ initialTags: ['вера'], notes: remaining });
+    const selected = tagChip(dialog, 'вера — в 0 заметках');
+    selected.focus();
+    fireEvent.keyDown(selected, { key: 'Enter' });
+    expect(dialog).toHaveTextContent('Выберите тег');
+    expect(within(dialog).queryByRole('button', { name: /вера — в 0/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox')).toHaveFocus();
+
+    fireEvent.click(tagChip(dialog, 'Христос — ещё в 3 заметках'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сбросить' }));
+    expect(dialog).toHaveTextContent('Выберите тег');
+    expect(tagChip(dialog, 'Христос — ещё в 3 заметках')).toHaveAttribute('aria-pressed', 'false');
+    expect(within(dialog).getByRole('textbox')).toHaveFocus();
+  });
+
+  it('keeps keyboard focus in the dialog when a deselected other tag is hidden by search', () => {
+    const { dialog } = show({ initialTags: ['вера'] });
+    const search = within(dialog).getByRole('textbox');
+    fireEvent.change(search, { target: { value: 'слава' } });
+    const selected = tagChip(dialog, 'вера — в 1 заметке');
+    selected.focus();
+    fireEvent.keyDown(selected, { key: 'Enter' });
+
+    expect(within(dialog).queryByRole('button', { name: /вера — в 1/ })).not.toBeInTheDocument();
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue('слава');
+  });
+
+  it('retains a selected tag alone without treating an incomplete read as zero', () => {
+    const { dialog } = show({ initialTags: ['исчезнувший'], notes: [OPEN], readState: 'incomplete' });
+    expect(tagChip(dialog, 'исчезнувший')).toHaveAttribute('aria-pressed', 'true');
+    expect(within(tagChip(dialog, 'исчезнувший')).queryByText('0')).not.toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('Других заметок с этим тегом пока нет.');
+
+    const search = within(dialog).getByRole('textbox');
+    const clear = within(dialog).getByRole('button', { name: 'Сбросить' });
+    clear.focus();
+    fireEvent.click(clear, { detail: 1 });
+    expect(dialog).toHaveTextContent('Выберите тег');
+    expect(search).not.toHaveFocus();
+  });
+
   it('finds a tag by part of its name', () => {
     const { dialog } = show();
 

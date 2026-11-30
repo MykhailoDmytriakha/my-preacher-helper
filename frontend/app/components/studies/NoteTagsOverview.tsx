@@ -8,6 +8,7 @@ import { STUDIES_INPUT_SHARED_CLASSES } from '@/(pages)/(private)/studies/consta
 import { ListReadFeedback } from '@/components/ListReadFeedback';
 import { Chip } from '@/components/ui/Chip';
 import { useAppLocale } from '@/hooks/useAppLocale';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { formatDay } from '@/utils/appLocale';
 import { noteOpening, notesWithTags, otherNotesPerTag, sharedTagsBeyond, tagsMatchingQuery, tagsToOffer, type TagLens, type TagMatch } from '@/utils/noteTagUsage';
@@ -57,11 +58,19 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
   // A phone stacks the tags over the notes: every other tag open would push the notes the window is for off the screen.
   const [othersOpen, setOthersOpen] = useState(false);
   const othersShown = othersOpen || query.trim() !== '';
+  const sideBySide = useMediaQuery('(min-width: 48rem)');
 
   const counts = useMemo(() => otherNotesPerTag(notes, note.id), [notes, note.id]);
   const offer = useMemo(() => tagsToOffer(note.tags, counts, locale), [note.tags, counts, locale]);
   const own = tagsMatchingQuery(offer.own, query);
-  const others = tagsMatchingQuery(offer.others, query);
+  const otherTags = useMemo(() => {
+    const retained = chosen.filter(tag => !offer.own.includes(tag) && !counts.has(tag));
+    return retained.length ? [...offer.others, ...retained].sort((a, b) => a.localeCompare(b, locale)) : offer.others;
+  }, [offer, chosen, counts, locale]);
+  const matchingOtherTags = new Set(tagsMatchingQuery(otherTags, query));
+  const others = otherTags.filter(tag => matchingOtherTags.has(tag) || chosen.includes(tag));
+  const hasSelectedOther = others.some(tag => chosen.includes(tag));
+  const searchInput = useRef<HTMLInputElement>(null);
   const listed = useMemo(() => notesWithTags(notes, chosen, match, note.id), [notes, chosen, match, note.id]);
   // Numbers, «only here» and «none yet» are said only from a complete read; else the read says where it stands.
   const known = readState === 'ready';
@@ -141,6 +150,7 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
             <div className="relative">
               <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
               <input
+                ref={searchInput}
                 type="text"
                 value={query}
                 onChange={event => setQuery(event.target.value)}
@@ -161,11 +171,11 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
               <p className={`mt-2 text-sm ${NEUTRAL_CAPTION}`}>{t('studiesWorkspace.tagCatalog.noResults')}</p>
             )}
 
-            {offer.others.length > 0 && (
+            {otherTags.length > 0 && (
               <>
                 <div className="mt-5 flex items-center justify-between gap-2">
                   <p className={SECTION_LABEL}>{t('studiesWorkspace.tagOverview.otherTags')}</p>
-                  {query.trim() === '' && (
+                  {query.trim() === '' && offer.others.some(tag => !chosen.includes(tag)) && (
                     <button
                       type="button"
                       onClick={() => setOthersOpen(open => !open)}
@@ -177,12 +187,30 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
                   )}
                 </div>
                 {others.length ? (
-                  <div data-testid="other-tags" className={`mt-2 flex-wrap gap-2 ${othersShown ? 'flex' : 'hidden md:flex'}`}>
+                  <div data-testid="other-tags" className={`mt-2 flex-wrap gap-2 ${othersShown || hasSelectedOther ? 'flex' : 'hidden md:flex'}`}>
                     {others.map(tag => {
+                      const selected = chosen.includes(tag);
                       const count = counts.get(tag) ?? 0;
                       const said = known ? t('studiesWorkspace.tagOverview.inNotes', { tag, count }) : undefined;
                       return (
-                        <Chip key={tag} tone="neutral" wrapLabel count={known ? count : undefined} selected={chosen.includes(tag)} icon={chosen.includes(tag) ? CHECK : undefined} onClick={() => toggle(tag)} ariaLabel={said} title={said}>
+                        <Chip
+                          key={tag}
+                          tone="neutral"
+                          wrapLabel
+                          count={known ? count : undefined}
+                          selected={selected}
+                          icon={selected ? CHECK : undefined}
+                          className={othersShown || selected ? undefined : 'max-md:hidden'}
+                          onClick={event => {
+                            const remainsVisible = counts.has(tag) && matchingOtherTags.has(tag) && (othersShown || sideBySide);
+                            if (selected && !remainsVisible && (event.type === 'keydown' || event.detail === 0)) {
+                              searchInput.current?.focus();
+                            }
+                            toggle(tag);
+                          }}
+                          ariaLabel={said}
+                          title={said}
+                        >
                           {tag}
                         </Chip>
                       );
@@ -208,8 +236,8 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
                   {known && <span className={`text-xs ${NEUTRAL_CAPTION}`}>{t('studiesWorkspace.tagOverview.notesCount', { count: listed.length })}</span>}
                 </div>
 
-                {chosen.length > 1 && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {chosen.length > 1 && (
                     <div role="group" aria-label={t('studiesWorkspace.tagOverview.matchLabel')} className="inline-flex rounded-xl border border-gray-200 p-0.5 dark:border-gray-600">
                       {(['all', 'any'] as const).map(option => (
                         <button
@@ -225,16 +253,19 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
                         </button>
                       ))}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setChosen([])}
-                      className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-700"
-                    >
-                      <XMarkIcon className="h-4 w-4" />
-                      {t('common.clearFilters')}
-                    </button>
-                  </div>
-                )}
+                  )}
+                  <button
+                    type="button"
+                    onClick={event => {
+                      setChosen([]);
+                      if (event.detail === 0) searchInput.current?.focus();
+                    }}
+                    className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-700"
+                  >
+                    <XMarkIcon className="h-4 w-4" />
+                    {t('common.clearFilters')}
+                  </button>
+                </div>
 
                 {listed.length === 0 && known ? (
                   <p className={`py-6 text-sm ${NEUTRAL_CAPTION}`}>{t(`studiesWorkspace.tagOverview.${emptyKey}`)}</p>
