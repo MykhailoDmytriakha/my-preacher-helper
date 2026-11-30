@@ -11739,3 +11739,12 @@ With 256 places on local Firestore, the baseline disabled deletion. Hidden Chrom
 After an authorized release, use a disposable topic with at least 100 saved places and a complete list. Confirm while offline, edit a place from another eligible device for the same test account, then reconnect. Check that the first decision leaves every document and shows the new place. Confirm again and verify that the topic and all of its places disappear together and the index has no orphan. A replay of the accepted command should leave revisions unchanged.
 
 Local case evidence: artifacts/occasion-large-topic-delete-20261130/README.md.
+
+
+### BUG-20261020-sermon-list-late-search-navigation · Recheck the two historical card misses
+
+On local build source `2c67ac59a`, hidden Chrome at 390 and 1280 px with an active service worker opened the expected sermon in every one of 22 trusted card clicks. Back restored the typed search and its URL value. Three real HTTP 200 Flight responses were delayed by 881–883 ms. In the separate unfiltered sequence, a neighboring sermon opened about 3.15 seconds before the delivered answer to an inline Save. The edited point survived return and reload. Other fixtures were unchanged. The 26 related tests and exact production build passed. Screenshots were inspected and temporary listeners stopped.
+
+The original v2 trace records a trusted click for B4. All nine HTTP 200 responses for B4 are prefetches. The available trace gives no cause for that click staying on the list. The historical reproduction remains open and this recheck changed documentation only.
+
+Local case evidence: artifacts/sermon-list-navigation-recheck-20261130/README.md.
