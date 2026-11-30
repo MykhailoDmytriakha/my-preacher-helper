@@ -340,24 +340,37 @@ it.each(['create', 'update', 'delete'] as const)('retains an offline prayer %s u
   } finally { tab.dispose(); }
 });
 
-it.each(['create', 'update'] as const)('retires an occasion topic %s opening after delivering its original pending write', async action => {
+const occasionActionTimestamp = '2026-11-30T13:00:00.000Z';
+const occasionActionUpdate = '2026-11-30T13:01:00.000Z';
+const openingTopic = { userId: owner, name: 'An original topic', createdAt: occasionActionTimestamp, updatedAt: occasionActionTimestamp };
+const openingPassage = { bible: 'kjv', book: 'John', chapter: 3, fromVerse: 16 };
+const openingPlace = { userId: owner, occasionId: 'own-topic', createdAt: occasionActionTimestamp, updatedAt: occasionActionTimestamp };
+const standalonePlace = { ...openingPlace, ref: openingPassage };
+const expandedPlace = { ...openingPlace, updatedAt: occasionActionUpdate, refs: [openingPassage,
+  { bible: 'kjv', book: 'Romans', chapter: 8, fromVerse: 28 }] };
+
+it.each([
+  ['occasionTopics', 'create', null, openingTopic],
+  ['occasionTopics', 'update', openingTopic, { ...openingTopic, name: 'A revised topic', updatedAt: occasionActionUpdate }],
+  ['occasionPlaces', 'create', null, standalonePlace],
+  ['occasionPlaces', 'update', standalonePlace, expandedPlace],
+  ['occasionPlaces', 'delete', expandedPlace, null],
+] as const)('retires an %s %s opening after delivering its original pending write', async (collection, action, first, value) => {
   const lock = locksByDocument();
-  const resource = { collection: 'occasionTopics', id: 'own-topic' };
-  const when = '2026-11-30T13:00:00.000Z';
-  const first = { userId: owner, name: 'An original topic', createdAt: when, updatedAt: when };
+  const resource = { collection, id: 'occasion-document' };
   const creating = action === 'create';
-  const value = creating ? first : { ...first, name: 'A revised topic', updatedAt: '2026-11-30T13:01:00.000Z' };
-  const h = documentEngineHarness({ resource, value: creating ? null : first, metadata: creating ? null
-    : { protocol: 1, generation: 'original-occasion-topic', revision: 1, deleted: false },
+  const h = documentEngineHarness({ resource, value: first, metadata: creating ? null
+    : { protocol: 1, generation: 'original-occasion-generation', revision: 1, deleted: false },
   }, { editorLeases: lock.leases });
   const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
-  const editorId = actionEditorIdentity('tab', resource, 'occasion-topic-opening', action);
+  const editorId = actionEditorIdentity('tab', resource, 'occasion-opening', action);
   tab.engine.setOwner(owner);
   tab.engine.setOnline(false);
   try {
     const editor = creating ? await tab.engine.createEditor(resource, editorId)
       : await tab.engine.openEditor(resource, editorId, { signal: new AbortController().signal, actionOpening: action });
-    await editor.commit(() => value);
+    if (action === 'delete') await editor.remove();
+    else await editor.commit(() => value);
     editor.close({ flush: false });
 
     const [queued] = await h.commits.list(owner);
@@ -368,8 +381,8 @@ it.each(['create', 'update'] as const)('retires an occasion topic %s opening aft
     tab.engine.setOnline(true);
     await tab.engine.retry();
     await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
-    expect(h.server).toMatchObject({ value, metadata: { revision: creating ? 1 : 2, deleted: false } });
-    if (!creating) expect(h.server.metadata?.generation).toBe('original-occasion-topic');
+    expect(h.server).toMatchObject({ value, metadata: { revision: creating ? 1 : 2, deleted: action === 'delete' } });
+    if (action === 'update') expect(h.server.metadata?.generation).toBe('original-occasion-generation');
     expect(h.transport.send).toHaveBeenCalledTimes(1);
     expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: action }));
     expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();

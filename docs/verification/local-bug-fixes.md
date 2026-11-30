@@ -11845,3 +11845,14 @@ On the baseline, hidden Chrome with local emulators left one IndexedDB generatio
 After an authorized release, use a disposable own topic under Heart matters → A word for the case. Create it, rename it, reopen it and take the already opened page offline. Check that the title is exact and that no generation records survive the acknowledgements. With an isolated delayed rename, verify the retained request and checkpoint before release, then the same topic at its next revision. Remaining action paths and legacy marks stay in the broader tracker.
 
 Local case evidence: artifacts/occasion-topic-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release finished Scripture-place openings
+
+An ordinary add, edit or remove of a saved place uses the established one-shot editor lease. The same action routes are used for a single passage and a chain. The existing whole-topic journal remains separate.
+
+In hidden Chrome on local emulators, adding John 3:16, extending it with Romans 8:28, and confirming removal left one, two and three generation rows on the baseline. Both fixed runs left zero for all three actions. A live delayed deletion retained its request and checkpoint locally until release. The topic's sibling stayed unchanged and visible offline after reopen. All 116 related tests, TypeScript, scoped ESLint, the exact production build, visual acceptance and independent review passed.
+
+After an authorized release, open a disposable own topic with a saved sibling passage. Add another passage, extend it into a two-place chain and remove the chain. Reload and go offline. Verify the sibling passage and the absence of the removed chain. With a delayed emulator or test command, check that the original removal remains queued until acknowledgement and that the completed generation is released.
+
+Local case evidence: artifacts/occasion-place-retention-20261130/README.md.
