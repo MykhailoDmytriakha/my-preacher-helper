@@ -688,15 +688,26 @@ it.each([
   });
 
 
-it.each(['local', 'remote', 'replacement'] as const)(
-  'recovers a move with unreadable proof without consuming words already added to a neighboring thought (%s)', async side => {
+const neighboringThoughtEdits = ['words', 'lock', 'saved false', 'later unlock', 'reselected unlock',
+  'reselected unlock after remote lock', 'reselected unlock before remote lock', 'reselected unlock with unknown remote lock'] as const;
+it.each(neighboringThoughtEdits.flatMap(field =>
+  (['local', 'remote', 'replacement'] as const).filter(side => side !== 'replacement' || field === 'words' || field === 'lock')
+    .map(side => [field, side] as const)))(
+  'recovers a move with unreadable proof while retaining an independent neighboring thought edit (%s, %s)', async (field, side) => {
     const world = installWorldFirestore(() => T + 1000);
     const resource = { collection: 'sermons', id: 'mixed-private-move' };
     const oldPlace = { outlinePointId: 'main', subPointId: null };
     const nextPlace = { outlinePointId: 'end', subPointId: null };
     const movedIdea = { id: 'a', date: 'first-birth', text: 'Opening thought', tags: [], ...oldPlace };
     const neighbor = { id: 'b', date: 'other-birth', text: 'Original words next to it', tags: [], outlinePointId: 'intro', subPointId: null };
-    const edited = { ...neighbor, text: 'The words typed before closing' };
+    const lock = field !== 'words';
+    const unlock = field.startsWith('reselected unlock');
+    const lateUnlock = field === 'later unlock';
+    const remoteLock = field.endsWith('remote lock');
+    const remoteLockLater = field === 'reselected unlock before remote lock';
+    const unknownOrder = field === 'reselected unlock with unknown remote lock';
+    const retainedProof = lock ? 'thoughtLockDrafts' : 'thoughtTextDrafts';
+    const edited = lock ? { ...neighbor, isLocked: !unlock } : { ...neighbor, text: 'The words typed before closing' };
     const structure = { introduction: ['b'], main: ['a'], conclusion: [], ambiguous: [] };
     const original = { userId: 'owner', title: 'Sermon', verse: 'John 3:16', date: '2026-11-28',
       thoughts: [movedIdea, neighbor], structure, thoughtsBySection: structure,
@@ -706,27 +717,40 @@ it.each(['local', 'remote', 'replacement'] as const)(
     const opening: ResourceSnapshot = { resource, value: original, metadata };
     const editor = new DataSession(opening);
     const moved = projectRecoveredThoughtPlacement(original, movedIdea.id, movedIdea.date, nextPlace)!;
-    const wordsTime = { earliestMs: T + 200, latestMs: T + 245 };
+    const siblingTime = unknownOrder ? null : { earliestMs: T + 200, latestMs: T + 245 };
     const choiceTime = { earliestMs: T + 650, latestMs: T + 700 };
     editor.edit(moved, undefined, { field: 'thought-placement', rowId: movedIdea.id, time: null });
     const movedRows = moved.thoughts as typeof original.thoughts;
-    editor.edit({ ...moved, thoughts: movedRows.map(row => row.id === neighbor.id ? { ...row, text: edited.text } : row) },
-      undefined, { field: 'thought-text', rowId: neighbor.id, time: wordsTime });
+    editor.edit({ ...moved, thoughts: movedRows.map(row => row.id === neighbor.id ? edited : row) },
+      undefined, { field: lock ? 'thought-lock' : 'thought-text', rowId: neighbor.id, time: siblingTime });
     const checkpoint = editor.checkpoint();
     loose(checkpoint.thoughtPlacementDrafts?.a.action).observedRevision = 'unreadable';
     const recovered = await throughDeviceStorage({ owner: 'owner', editorId: 'offline-device', checkpoint, prepared: null, unfinalized: [] });
     takeDroppedProof('thoughtPlacementDrafts');
-    const currentNeighbor = side === 'replacement' ? { ...neighbor, date: 'another-thought-with-the-same-id' } : neighbor;
-    const saved = { ...opening, metadata: { ...metadata, revision: 2 },
-      value: { ...original, title: 'Renamed elsewhere', thoughts: [movedIdea, currentNeighbor] } };
-    world.documents.set('sermons/' + resource.id, { ...saved.value, _dataEngine: saved.metadata });
+    const savedLock = field === 'saved false' || lateUnlock || remoteLock ? { isLocked: remoteLock } : {};
+    const savedIdentity = side === 'replacement' ? { date: 'another-thought-with-the-same-id' } : {};
+    const currentNeighbor = { ...neighbor, ...savedLock, ...savedIdentity };
+    const nextSaved = { ...original, title: 'Renamed elsewhere', thoughts: [movedIdea, currentNeighbor] };
+    let saved: ResourceSnapshot = { ...opening, metadata: { ...metadata, revision: 2 }, value: nextSaved };
+    const remoteTime = lateUnlock || remoteLockLater ? { earliestMs: T + 400, latestMs: T + 450 } : { earliestMs: T + 100, latestMs: T + 150 };
+    if (lateUnlock || remoteLock) {
+      world.documents.set('sermons/' + resource.id, { ...original, _dataEngine: metadata });
+      const receipt = await processCommand('owner', {
+        protocol: 1, operationId: 'remote-lock-action', owner: 'owner', resource, generation: 'g', dependsOn: [], kind: 'update',
+        changes: diffFields(original, nextSaved), thoughtLockActions: [{ rowId: neighbor.id, rowCreatedAt: neighbor.date,
+          before: false, after: remoteLock, observedRevision: 1, time: remoteTime }],
+      });
+      if (receipt.kind !== 'acknowledged') throw new Error('Remote lock action did not save');
+      saved = receipt.snapshot;
+    } else world.documents.set('sermons/' + resource.id, { ...saved.value, _dataEngine: saved.metadata });
     const reopened = DataSession.restore(recovered.checkpoint);
     reopened.observe(saved, { source: 'server' });
 
     const before = reopened.checkpoint();
     expect(before.unreadableRowProofs).toEqual([expect.objectContaining({ rowId: movedIdea.id, field: 'thoughtPlacementDrafts' })]);
     expect(await save(before)).toEqual({ code: 'resolve-version-first', commands: [] });
-    expect(before.thoughtTextDrafts).toMatchObject({ b: { generation: 'g', action: { rowCreatedAt: neighbor.date, before: neighbor.text, after: edited.text, time: wordsTime } } });
+    expect(before[retainedProof]).toMatchObject({ b: { generation: 'g', action: { rowCreatedAt: neighbor.date,
+      before: lock ? false : neighbor.text, after: lock ? !unlock : edited.text, time: siblingTime } } });
     if (side === 'replacement') {
       expect(readThoughtPlacementComparison(before)).toBeUndefined();
       expect(before.draft?.thoughts).toContainEqual(edited);
@@ -739,15 +763,23 @@ it.each(['local', 'remote', 'replacement'] as const)(
     expect(readThoughtPlacementComparison(before)).toMatchObject({
       recovered: true, locations: [{ id: movedIdea.id, mine: nextPlace, stored: oldPlace }],
     });
-    expect(recoveredThoughtPlacement({ ...before, thoughtTextDrafts: undefined }, before.remoteCandidate!)).toBeUndefined();
+    expect(recoveredThoughtPlacement({ ...before, [retainedProof]: undefined }, before.remoteCandidate!)).toBeUndefined();
     const extraDraft = { ...before.draft, title: 'Unrelated private title' };
     expect(recoveredThoughtPlacement({ ...before, draft: extraDraft }, before.remoteCandidate!)).toBeUndefined();
     expect(reopened.choosePrivateFields(side, choiceTime)).toBe(true);
+    expect(reopened.checkpoint().conflicts).toEqual([]);
     const result = await save(reopened.checkpoint());
-    expect(result.kind).toBe('acknowledged');
     expect(result.commands).toHaveLength(1);
-    expect(result.commands[0]).toMatchObject({ thoughtTextActions: [
-      { rowId: neighbor.id, observedRevision: 1, time: wordsTime },
+    if (unknownOrder) {
+      expect(result.kind).toBe('conflict');
+      expect(result.commands[0]).toMatchObject({ thoughtLockActions: [{ rowId: neighbor.id, before: false, after: false, time: null }] });
+      expect((await readDocument('owner', resource)).value?.thoughts).toEqual([movedIdea, currentNeighbor]);
+      return;
+    }
+    expect(result.kind).toBe('acknowledged');
+    const retainedActions = lock ? 'thoughtLockActions' : 'thoughtTextActions';
+    expect(result.commands[0]).toMatchObject({ [retainedActions]: [
+      { rowId: neighbor.id, observedRevision: 1, time: siblingTime },
     ] });
     if (side === 'local') expect(result.commands[0]).toMatchObject({ thoughtPlacementActions: [
       { rowId: movedIdea.id, observedRevision: 2, before: oldPlace, after: nextPlace, time: choiceTime },
@@ -755,8 +787,11 @@ it.each(['local', 'remote', 'replacement'] as const)(
     else expect(result.commands[0]).not.toHaveProperty('thoughtPlacementActions');
     const actual = (await readDocument('owner', resource)).value!;
     const finalBoard = side === 'local' ? moved : original;
-    expect(actual).toMatchObject({ title: saved.value.title, thoughts: [{ ...movedIdea, ...(side === 'local' ? nextPlace : oldPlace) }, edited],
+    const expectedNeighbor = lateUnlock || unlock ? neighbor : edited;
+    expect(actual).toMatchObject({ title: nextSaved.title, thoughts: [{ ...movedIdea, ...(side === 'local' ? nextPlace : oldPlace) }, expectedNeighbor],
       structure: finalBoard.structure, thoughtsBySection: finalBoard.thoughtsBySection });
+    const finalLock = remoteLockLater || Boolean((expectedNeighbor as { isLocked?: boolean }).isLocked);
+    expect(Boolean((actual.thoughts as Array<{ isLocked?: boolean }>)[1].isLocked)).toBe(finalLock);
   });
 
 it.each([['remote', 'original'], ['local', 'original'], ['remote', 'newer'], ['local', 'newer'], ['remote', 'agreement']] as const)(

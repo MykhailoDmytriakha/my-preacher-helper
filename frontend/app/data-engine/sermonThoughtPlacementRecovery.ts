@@ -7,6 +7,7 @@ import { projectManualSelection } from './manualScope';
 import { mergeDocumentFields } from './protocol';
 import { existingRowField, existingRowFields } from './rowFieldAction';
 import { sermonThoughtFrame } from './sermonThoughtRecoveryFrame';
+import { THOUGHT_LOCK_POLICY } from './thoughtLockAction';
 import { isThoughtLocation, isThoughtPlacementPart, thoughtOutlineDestinations, thoughtPlacementConflictId, THOUGHT_PLACEMENT_POLICY, type ThoughtLocation } from './thoughtPlacementAction';
 import { readThoughtBirth, readThoughtTextConflict } from './thoughtTextAction';
 import { awaitsRowReturnVersion } from './unreadableDraftProof';
@@ -18,6 +19,7 @@ import type { Sermon } from '@/models/models';
 
 const { birth } = THOUGHT_PLACEMENT_POLICY;
 const target = THOUGHT_PLACEMENT_POLICY.target('outlineLocation');
+const lockTarget = THOUGHT_LOCK_POLICY.target('isLocked');
 type PlacementAction = NonNullable<CommitRequest['thoughtPlacementActions']>[number];
 export type CapturedThoughtMove = { id: string; birth: string; location: ThoughtLocation; action?: PlacementAction };
 
@@ -192,24 +194,47 @@ function affectsThoughtPlacement(path: readonly string[], id: string): boolean {
     || thoughtPlacementConflictId(path) === id || isThoughtPlacementPart(path, id);
 }
 
-function matchesRecoveredThoughtDraft(
+function comparableThoughtPlacementDraft(
   checkpoint: SessionCheckpoint,
   shownMoves: DocumentData | undefined,
   saved: DocumentData,
-  moves: readonly Pick<CapturedThoughtMove, 'id'>[],
-): boolean {
-  const { draft, confirmed, thoughtTextDrafts } = checkpoint;
-  if (!draft || !shownMoves) return false;
-  const siblingWords = Object.values(thoughtTextDrafts ?? {}).flatMap(proof => {
-    const { rowId, rowCreatedAt, before, after } = proof.action;
+  moves: readonly CapturedThoughtMove[],
+  returned: boolean,
+) {
+  const { draft, confirmed, thoughtTextDrafts, thoughtLockDrafts } = checkpoint;
+  if (!draft || !confirmed.value) return;
+  if (returned) {
+    // A saved choice can retain other local fields after the destination or original row disappeared.
+    const intended = shownMoves ? draft : restoreKnownThoughtPositions(draft, confirmed.value, moves);
+    return { opening: shownMoves ?? confirmed.value, intended };
+  }
+  if (!shownMoves) return;
+  const sameNeighbor = (generation: string, rowId: string, createdAt: string) =>
+    generation === confirmed.metadata?.generation && !moves.some(move => move.id === rowId)
+      && readThoughtBirth(rowId, draft) === createdAt && readThoughtBirth(rowId, saved) === createdAt;
+  const siblingWords = Object.values(thoughtTextDrafts ?? {}).flatMap(({ generation, action }) => {
+    const { rowId, rowCreatedAt, before, after } = action;
     const words = readThoughtTextConflict(rowId, draft, shownMoves);
-    if (proof.generation !== confirmed.metadata?.generation || moves.some(move => move.id === rowId)
-      || readThoughtBirth(rowId, draft) !== rowCreatedAt || readThoughtBirth(rowId, saved) !== rowCreatedAt
-      || !words || words.mine !== after || words.stored !== before) return [];
+    if (!sameNeighbor(generation, rowId, rowCreatedAt) || !words || words.mine !== after || words.stored !== before) return [];
     return [['thoughts', { id: rowId }, 'text'] as const];
   });
-  // Require the whole draft to match the moves and the independently verified words.
-  return equalValues(projectManualSelection(shownMoves, draft, siblingWords), draft);
+  const siblingLocks = Object.values(thoughtLockDrafts ?? {}).flatMap(({ generation, action }) => {
+    const { rowId, rowCreatedAt, before, after } = action;
+    if (!sameNeighbor(generation, rowId, rowCreatedAt) || readThoughtBirth(rowId, shownMoves) !== rowCreatedAt
+      || existingRowField(shownMoves.thoughts, rowId, lockTarget) !== before
+      || existingRowField(draft.thoughts, rowId, lockTarget) !== after) return [];
+    const stored = existingRowField(saved.thoughts, rowId, lockTarget);
+    if (stored === undefined) return [];
+    return [{ path: ['thoughts', { id: rowId }, 'isLocked'] as const, before, after, stored }];
+  });
+  // Require the whole draft to match the moves and verified edits of neighboring thoughts.
+  if (!equalValues(projectManualSelection(shownMoves, draft, [...siblingWords, ...siblingLocks.map(lock => lock.path)]), draft)) return;
+  // Match the saved representation of false. An explicit reselection keeps its own
+  // stamped intent for the server to order against a different saved lock.
+  const opening = projectManualSelection(shownMoves, saved, siblingLocks.flatMap(lock =>
+    lock.before === lock.stored || lock.before === lock.after ? [lock.path] : []));
+  const intended = projectManualSelection(draft, saved, siblingLocks.flatMap(lock => lock.after === lock.stored ? [lock.path] : []));
+  return { opening, intended };
 }
 
 export function recoveredThoughtPlacement(checkpoint: SessionCheckpoint, targetSnapshot: ResourceSnapshot) {
@@ -228,11 +253,9 @@ export function recoveredThoughtPlacement(checkpoint: SessionCheckpoint, targetS
   if (!moves) return;
   const shownMoves = projectThoughtMoves(confirmed.value, moves);
   const returned = addresses.some(address => address.returnedToOpening);
-  if (!returned && !matchesRecoveredThoughtDraft(checkpoint, shownMoves, saved, moves)) return;
-  // The saved choice can still retain other local fields when the destination or original row is gone.
-  const neutral = shownMoves ? draft : restoreKnownThoughtPositions(draft, confirmed.value, moves);
-  if (!neutral) return;
-  const merged = mergeDocumentFields(shownMoves ?? confirmed.value, neutral, saved);
+  const comparable = comparableThoughtPlacementDraft(checkpoint, shownMoves, saved, moves, returned);
+  if (!comparable?.intended) return;
+  const merged = mergeDocumentFields(comparable.opening, comparable.intended, saved);
   if (!merged.value.exists || !object(merged.value.value)) return;
   const storedDraft = merged.value.value;
   // An acknowledgement adopts the saved text as the opening, while already disputed

@@ -12138,3 +12138,14 @@ Two integration tests went red to green. Headless Chrome at 390 px verified both
 After an authorized release, use a disposable template already showing a name comparison after reopening. Choose the local name, reopen the list and confirm the matching outline contents. Exercise forced interruption and unavailable Web Locks on the emulator.
 
 Local case evidence: artifacts/template-mine-name-no-locks-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Recover a move while preserving a neighboring thought lock
+
+Sermon → Preparation → Saved draft. The placement comparison now permits a separately recorded thought lock when the exact neighbor and opening/final states still match. Legacy absence and explicit unlocked state compare equally. A deliberate reselected state goes through the normal server action order with its original timestamp. When order is unavailable, the server preserves the saved state and returns a conflict. A thought replaced under the same ID stays untouched.
+
+The final browser checks exercised both placement buttons, the legacy representation, both known action orders and the replaced-thought control. The exact placement, later sermon title and lock state survived reopening and were visible in Structure. The first two place tests and two groups of four additional regression tests went red to green. The 18 exact scenarios, 338 related tests, TypeScript, scoped ESLint, production build, visual acceptance and independent review passed. The emulators and Chrome stand stopped.
+
+After an authorized release, use a disposable sermon with two thoughts. In Preparation, choose a recovered placement for one, then use Structure to check the other thought's lock state and preserved text. Keep corrupted-proof fixtures and controlled action clocks on the emulator.
+
+Local case evidence: artifacts/mixed-private-thought-lock-20261130/README.md.
