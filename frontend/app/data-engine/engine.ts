@@ -1979,8 +1979,9 @@ export class DataEngine {
     return answered.length;
   }
 
-  /** Taking the saved color of a closed action never needs permission to make a new write. */
-  async takeClosedTagColorVersion(resource: ResourceRef, shown: EditorRecord): Promise<void> {
+  /** Settle the exact color of an already closed action, without starting another live editor. */
+  async chooseClosedTagColorVersion(resource: ResourceRef, shown: EditorRecord, choice: 'mine' | 'theirs',
+    time: ActionTime | null = null): Promise<void> {
     const owner = this.requireOwner(), generation = this.generation;
     this.validateResource(resource, owner);
     const action = readRetirableActionEditor(shown.editorId);
@@ -2020,11 +2021,27 @@ export class DataEngine {
     this.assertCurrent(owner, generation);
     await this.commits.cancelWithCheckpoint('', [id], retired => {
       if (retired.length !== 1) throw changed();
-      return { editorRecords: [reconcileRecoveryRecord(refreshed, retired)], manualRecoveries: [], closedAction: shown };
+      const settled = reconcileRecoveryRecord(refreshed, retired);
+      if (choice === 'theirs') return { editorRecords: [settled], manualRecoveries: [], closedAction: shown };
+      if (!current.metadata || !current.value || !equalValues(current, settled.checkpoint.confirmed)) throw changed();
+      const chosen = DataSession.restore(settled.checkpoint);
+      chosen.edit({ ...current.value, color: comparison.mine });
+      const replacement = this.commits.choiceReplacement(shown.editorId, chosen.checkpoint(), { action: {
+        kind: 'tag-color', color: { time, seen: { color: comparison.stored,
+          generation: current.metadata.generation, revision: current.metadata.revision } },
+      } });
+      if (!replacement) throw changed();
+      chosen.applyCommit(replacement);
+      return { editorRecords: [{ ...settled, checkpoint: chosen.checkpoint() }], manualRecoveries: [],
+        closedAction: shown, replacements: [replacement] };
     }, { roots: [root] });
     this.assertCurrent(owner, generation);
     await this.commits.finishCancellation('', [id]);
     this.assertCurrent(owner, generation);
+    if (choice === 'mine') {
+      this.prepareCommitsInBackground();
+      this.backgroundDrain();
+    }
   }
 
   /** A warning can only speak for the saved snapshot the person actually saw. */

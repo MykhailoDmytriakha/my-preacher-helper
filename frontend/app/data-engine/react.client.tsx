@@ -977,9 +977,9 @@ export function useDocumentActions() {
         for (const { record } of waiting) {
           const action = readRetirableActionEditor(record.editorId);
           const editor = await openFor(resource, record.editorId, action ? { shownRecovery: record } : undefined).catch(async error => {
-            const expected = choice === 'theirs' && exactField && action?.opening === 'tag-color' && shown(record);
+            const expected = exactField && action?.opening === 'tag-color' && shown(record);
             if (!expected || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable') throw error;
-            await browser.engine.takeClosedTagColorVersion(resource, expected);
+            await browser.engine.chooseClosedTagColorVersion(resource, expected, choice, placementTime);
             return null;
           });
           if (!editor) continue;

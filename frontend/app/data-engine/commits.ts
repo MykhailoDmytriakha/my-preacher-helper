@@ -179,6 +179,8 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   commentTextOpening?: FieldValue;
   planTemplateNameAction?: DocumentFieldObservation;
   tagColorAction?: DocumentFieldObservation;
+  /** Captured by the same native transaction that settled an exact closed color comparison. */
+  closedTagColorChoice?: true;
   sermonTitleAction?: DocumentFieldObservation;
   sermonVerseAction?: import('./documentFieldAction').ReviewedSermonFieldObservation;
   sermonChurchAction?: SermonChurchObservation;
@@ -247,7 +249,7 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
   editorRecords: EditorRecord[];
   manualRecoveries: ManualChoiceRecovery[];
   replacements?: readonly CommitRequest[];
-  /** A cancellation-only projection must still own the exact closed action. */
+  /** A closed action choice must still own the exact comparison it will retire. */
   closedAction?: EditorRecord;
 };
 
@@ -352,6 +354,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
     || !equalValues(current.analysisFrameActionTime ?? null, incoming.analysisFrameActionTime ?? null)
     || !equalValues(current.planTemplateNameAction ?? null, incoming.planTemplateNameAction ?? null)
     || !equalValues(current.tagColorAction ?? null, incoming.tagColorAction ?? null)
+    || current.closedTagColorChoice !== incoming.closedTagColorChoice
     || !equalValues(current.prayerStatusAction ?? null, incoming.prayerStatusAction ?? null)
     || !equalValues(current.prayerAnsweredAtAction ?? null, incoming.prayerAnsweredAtAction ?? null)
     || !equalValues(current.sermonTitleAction ?? null, incoming.sermonTitleAction ?? null)

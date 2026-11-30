@@ -16,7 +16,7 @@ import { reconcileManualCaptures } from './manualScope';
 import { writeManualChoiceRecoveries, type ManualStorageRecord } from './manualScopes.client';
 import { readOrdinaryEditorLease } from './ordinaryEditorLeases.client';
 import { MAX_RELATION_RESOURCES } from './protocol';
-import { isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
+import { isOnlySubmittedCopy, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
 import { versionRecoveryRecord } from './recoverySource.client';
 import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, isolateHardQuestionEvidence, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
 import { projectServiceOrderInput, serviceOrderInputKey } from './serviceOrderInput';
@@ -45,6 +45,22 @@ function rankOpeningReferences(request: CommitRequest): string[] {
     ...(request.atomic.hardQuestionRankWitnesses ?? []).flatMap(witness => witness.predecessor ? [witness.predecessor] : [])];
 }
 
+/** The received Save may release the exact copy that was captured with no live editor. */
+function settleAcknowledgedClosedTagColor(store: IDBObjectStore, read: StorageRead, request: CommitRequest,
+  record: unknown, done: () => void): void {
+  const { owner, editorId, id } = request;
+  read(store.get(activeOrdinaryEditorKey(owner, editorId)), active => {
+    if (active !== undefined) { done(); return; }
+    let source: EditorRecord;
+    try { source = validateRecoveryRecord(record, owner, editorId, request.baseline.resource); }
+    catch { done(); return; } // An unreadable device copy remains available for recovery.
+    if (!isOnlySubmittedCopy(source, pending => pending === id)) { done(); return; }
+    const settled = reconcileRecoveryRecord(source, [request]);
+    if (shouldRetainCheckpoint(settled)) { done(); return; }
+    writeCheckpointRecord(store, read, settled, false, done, deferCollection);
+  });
+}
+
 /** Older collectors honor reference rows even when they cannot read a new request format. */
 function retainPredecessor(store: IDBObjectStore, request: CommitRequest): void {
   const key = commitDependencyKey(request.owner, request.id);
@@ -71,7 +87,7 @@ function checkOwnershipFormat(store: IDBObjectStore, read: StorageRead, request:
   });
 }
 
-type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic';
+type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic' | 'closed-tag-color-choice';
 
 const COMMIT_EDITOR_CLOSED = 'commit-editor-closed';
 const closedAtomicCapture = () => Object.assign(new Error('The atomic action capture has closed'), { code: COMMIT_EDITOR_CLOSED });
@@ -83,6 +99,9 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRe
   const acceptOrCapture = (existing: CommitRequest | undefined) => {
     if (existing) { assertCommitCapture(existing, frozen); done(existing); return; }
     if (readLeasedAtomicAction(frozen.editorId) && admission !== 'leased-atomic') throw closedAtomicCapture();
+    if (frozen.closedTagColorChoice && admission !== 'closed-tag-color-choice') {
+      throw new Error('A closed color choice requires its atomic comparison');
+    }
     const capture = () => checkOwnershipFormat(store, read, frozen, () => {
       read(store.get(commitGenerationKey(frozen)), (completed: { through: number } | undefined) => {
         if (completed && completed.through >= frozen.editGeneration) throw Object.assign(new Error('This saved generation is already complete'), { code: 'commit-generation-complete' });
@@ -104,6 +123,12 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRe
     });
     const action = readRetirableActionEditor(frozen.editorId);
     if (action) {
+      if (admission === 'closed-tag-color-choice' && action.opening === 'tag-color'
+        && frozen.closedTagColorChoice && frozen.tagColorAction && equalValues(action.resource, frozen.baseline.resource)) {
+        // The same transaction has already checked the previous comparison and absence of an active writer.
+        capture();
+        return;
+      }
       read(store.get(activeOrdinaryEditorKey(frozen.owner, frozen.editorId)), active => {
         if (!actionLease || actionLease !== readOrdinaryEditorLease(active) || !equalValues(action.resource, frozen.baseline.resource)) {
           throw Object.assign(new Error('The action editor has closed'), { code: COMMIT_EDITOR_CLOSED });
@@ -241,22 +266,27 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
               } else finish();
             };
             const replacements = 'replacements' in projection ? projection.replacements ?? [] : [];
+            const source = 'closedAction' in projection ? projection.closedAction : undefined;
             assertCommitIdentities(replacements);
             const captureNext = (index: number) => {
               const replacement = replacements[index];
               if (!replacement) { writeRecoveries(); return; }
               if (replacement.owner !== previous.owner) throw new Error('Choice replacement owner differs from changed commits');
-              createRecord(store, read, replacement, request => {
+              const capturedRequest = source ? { ...replacement, closedTagColorChoice: true as const } : replacement;
+              createRecord(store, read, capturedRequest, request => {
                 if (request.id !== replacement.id) throw changed();
                 captured.push(request);
                 captureNext(index + 1);
-              });
+              }, source ? 'closed-tag-color-choice' : 'ordinary');
             };
-            const source = 'closedAction' in projection ? projection.closedAction : undefined;
             if (!source) { captureNext(0); return; }
+            const replacement = replacements[0];
             if (source.owner !== previous.owner || checkpoints.length !== 1 || checkpoints[0].editorId !== source.editorId
               || !source.recoveryVersion || choiceRequestIds?.length !== 1 || result.length !== 1
-              || result[0].editorId !== source.editorId || !result[0].cancelledByChoice || replacements.length) throw changed();
+              || result[0].editorId !== source.editorId || !result[0].cancelledByChoice || replacements.length > 1
+              || readRetirableActionEditor(source.editorId)?.opening !== 'tag-color'
+              || (replacement && (replacement.editorId !== source.editorId || replacement.predecessor
+                || replacement.editGeneration <= previous.editGeneration))) throw changed();
             withClosedActionComparison(store, read, source, before, () => captureNext(0));
           }
         });
@@ -512,6 +542,11 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             store.delete(commitProjectionKey(owner, request.id));
             store.delete(commitSnapshotKey(owner, request.id));
             read(store.get(checkpointKey(owner, request.editorId)), record => {
+              if (record && request.closedTagColorChoice && request.result?.kind === 'acknowledged'
+                && readRetirableActionEditor(request.editorId)?.opening === 'tag-color') {
+                settleAcknowledgedClosedTagColor(store, read, request, record, () => projectNext(index + 1));
+                return;
+              }
               if (!record || (!request.transferredFrom && !request.transferredTo && !record.recoveryOrigins?.length)) {
                 projectNext(index + 1); return;
               }

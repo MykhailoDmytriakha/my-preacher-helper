@@ -12074,3 +12074,16 @@ Hidden Chrome at 390 CSS px confirmed both sequences with local Auth and Firesto
 After an authorized release, use a disposable account with a visible tag-color comparison and confirm Use saved version. Reopen and check the swatch, tag name and a neighboring tag. Keep the missing-Web-Locks simulation and storage inspection on the emulator.
 
 Local case evidence: artifacts/stored-tag-color-no-locks-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Keep a local tag color from an already closed comparison without Web Locks
+
+The transaction checks the exact comparison and its closed admission, cancels the old request and durably captures one new color action. A write failure rolls the whole decision back. The resulting ACK releases the exact captured copy when it holds no later work. A later checkpoint remains recoverable.
+
+Two original regressions failed on the unavailable lease. The intermediate cleanup failed with actual unknown tab presence. The 479 related tests passed, including write failure, raw checkpoint retirement and delayed ACK with a newer private draft. TypeScript, ESLint with zero errors, the local production build and independent source review passed.
+
+Hidden Chrome on local Auth and Firestore confirmed Use my version and rendered the chosen swatch. In the interruption run, a new tab without Web Locks continued the same persisted request after losing the first connection. One server ACK, the neighbor's complete record unchanged, and zero related requests, checkpoints or generations once settled. All seven owned listeners stopped.
+
+After an authorized release, use a disposable tag with a visible color comparison and select Use my version. Reopen Settings → Tag Management, and check the swatch and unchanged neighbor. Keep deliberate connection interruption and missing-Web-Locks simulation on local emulators.
+
+Local case evidence: artifacts/own-tag-color-no-locks-20261130/README.md.
