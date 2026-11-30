@@ -11757,3 +11757,12 @@ The same isolated localhost recipe built the historically affected `3301091cd` a
 The historic behavior did not reproduce on its reported source. The observation remains open for its original conditions. No application code changed. Four Chrome profiles and all temporary listeners closed.
 
 Local case evidence: artifacts/rapid-note-503-recheck-20261130/README.md.
+
+
+### BUG-20261106-comment-move-dev-issue-indicator · Recheck the Next dev badge after a cross-book move
+
+Hidden Chrome at 1440 × 900 and 2560 × 1726 ran Next dev 15.5.12 against local emulators on `ec0e62ebd`. Moving from Ruth 1:1–3 across the existing paragraph in Romans showed the precise overlap refusal and preserved the stored records. Moving to Romans 1:10–12 received exactly one acknowledged command and reopened with the exact text after reload. The moved revision advanced once and the neighboring paragraph remained unchanged.
+
+The 24 related tests passed. The inspected screenshots show the refusal and reopened paragraph. Across 16 checkpoints there were zero Next issue badges, console warnings/errors, or uncaught page errors. The historic badge has no captured message or stack. The tracker entry stays open for that observation. No application code changed.
+
+Local case evidence: artifacts/comment-dev-issue-recheck-20261130/README.md.
