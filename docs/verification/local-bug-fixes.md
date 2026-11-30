@@ -11951,3 +11951,14 @@ Hidden Chrome at 390 and 1280 px checked a list initially without a theme, a non
 After an authorized release, create a disposable question without a theme and check the compact list. Add a disposable theme with a question, confirm removal of that theme and verify both question answers under Without a theme. Leave the New theme button available throughout.
 
 Local case evidence: artifacts/empty-themes-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release finished ordinary theme updates
+
+Theme reordering and changes to a theme's groups or bases share the existing one-shot update lease. Explicit theme editing and atomic rank repair keep their established admissions. Two regressions changed from a lingering generation to retirement after acknowledgement. The 187 related tests, TypeScript, scoped ESLint, production build, visual acceptance and independent review passed.
+
+Hidden Chrome at 390 px reordered a theme and added a group. The baseline kept one and then two generation rows. Both fixed runs kept zero. A held group change retained its original request and checkpoint to acknowledgement. The same theme reopened with its exact introduction and new group, the neighboring theme stayed intact, and the reopened view remained visible offline.
+
+After an authorized release, create two disposable themes with distinct introductions, reorder one and add a group to it. Reopen the list and the moved theme. Check ordering, introduction and group, then take the reopened view offline. Inspect generation retirement and hold deliveries on isolated emulators.
+
+Local case evidence: artifacts/theme-update-retention-20261130/README.md.
