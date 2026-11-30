@@ -12017,3 +12017,14 @@ Hidden Chrome at 390 px opened a note, ran the actual source outline and used a 
 After an authorized release, use a disposable note with a recognizable passage and words. Create a test sermon from the note and open Scratch. Verify the link back to the same note, its written content, the chosen Scripture and the prepared words. Inspect stored rows and delay delivery on the emulator.
 
 Local case evidence: artifacts/sermon-create-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release a finished source-note choice
+
+Saving the source picker uses an action admission specific to source-note links. The exact shown version, touched note and captured time stay in the request until acknowledgement. Opening the picker uses its existing read path. The final two regressions went from red to green. All 467 related tests, TypeScript, scoped ESLint with zero errors, production builds and independent review passed.
+
+Hidden Chrome at 390 px linked and then unlinked one disposable note. The baseline left one and then two generation rows, and both fixed runs left zero. A delayed unlink kept its original request and checkpoint. The other link and both note documents remained exact. The remaining link was visible on reopening the sermon and switching offline. The picker and reopened sermon were inspected.
+
+After an authorized release, open a disposable sermon already linked to one note. In Options → Change linked notes select and save a second note, then remove that link. Reopen and verify both note documents and the still linked original. Keep deliberate delivery delays and row inspection on the emulator.
+
+Local case evidence: artifacts/sermon-source-retention-20261130/README.md.

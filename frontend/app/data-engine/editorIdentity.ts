@@ -27,7 +27,7 @@ const HARD_QUESTION_THEME_ACTION_TAB = RETIRABLE_TAB + 'hard-question-theme-';
 const HARD_QUESTION_ITEM_ACTION_TAB = RETIRABLE_TAB + 'hard-question-item-';
 const COUNCIL_ACTION_TAB = RETIRABLE_TAB + 'council-';
 const SERMON_ACTION_TAB = RETIRABLE_TAB + 'sermon-';
-export type TrackedActionOpening = 'create' | 'update' | 'delete' | 'tag-color';
+export type TrackedActionOpening = 'create' | 'update' | 'delete' | 'tag-color' | 'sermon-source-note-links';
 export type ExistingActionOpening = Exclude<TrackedActionOpening, 'create'>;
 const CREATE_ACTION_SUFFIX = 'create-v1:';
 const UPDATE_ACTION_SUFFIX = 'update-v1:';
@@ -49,7 +49,8 @@ const actionTabs = {
   hardQuestions: { create: HARD_QUESTION_ITEM_ACTION_TAB + CREATE_ACTION_SUFFIX, update: HARD_QUESTION_ITEM_ACTION_TAB + UPDATE_ACTION_SUFFIX,
     delete: HARD_QUESTION_ITEM_ACTION_TAB + DELETE_ACTION_SUFFIX },
   councils: { update: COUNCIL_ACTION_TAB + UPDATE_ACTION_SUFFIX },
-  sermons: { create: SERMON_ACTION_TAB + CREATE_ACTION_SUFFIX, delete: SERMON_ACTION_TAB + DELETE_ACTION_SUFFIX },
+  sermons: { create: SERMON_ACTION_TAB + CREATE_ACTION_SUFFIX, delete: SERMON_ACTION_TAB + DELETE_ACTION_SUFFIX,
+    'sermon-source-note-links': SERMON_ACTION_TAB + 'source-note-links-v1:' },
 } satisfies Record<string, Partial<Record<TrackedActionOpening, string>>>;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
 export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB, PRAYER_ACTION_TAB,

@@ -878,7 +878,7 @@ export function useDocumentActions() {
           return projectSourceNoteChoices(current, selection.action.changes);
         }, { kind: 'sermon-source-note-links', selection });
         return sourceNoteLinkOpening(editor.getState().checkpoint);
-      });
+      }, { actionOpening: 'sermon-source-note-links' });
     },
     remove: (resource: ResourceRef) => withEditor(resource, editor => editor.remove(), { actionOpening: 'delete' }),
     /** Resolves at local capture; its persistence promise follows only this complete request. */
