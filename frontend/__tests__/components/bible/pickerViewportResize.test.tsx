@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode, RefObject } from 'react';
 
-import { BookNavigator, BookOnList, SearchPicker } from '@/components/bible/BiblePicker';
+import { BookNavigator, BookOnList, PickerWindow, SearchPicker } from '@/components/bible/BiblePicker';
 import { panelVerticalPlacement, type PanelSide } from '@/utils/panelPlacement';
 
 
@@ -110,6 +110,32 @@ describe('anchored Bible picker viewport', () => {
     } finally {
       unmount();
       anchor.remove();
+    }
+  });
+
+  it('follows the new search anchor when the shell changes height after widening', () => {
+    const trigger = document.createElement('button');
+    document.body.append(trigger);
+    let navHeight = 56;
+    const anchorRef = { current: trigger };
+    const measure = measured(trigger, () => domRect({ left: 180, top: navHeight + 28, width: 80, height: 40 }));
+    const picker = (wide: boolean) => <PickerWindow open onClose={jest.fn()} anchorRef={anchorRef} align="start"
+      width={780} wide={wide} anchorLayoutHeight={navHeight} label="Search">
+      <input aria-label="Search words" />
+    </PickerWindow>;
+    const view = render(picker(true));
+    try {
+      const dialog = screen.getByRole('dialog', { name: 'Search' });
+      const input = screen.getByRole('textbox', { name: 'Search words' });
+      expect(dialog.style.top).toBe('132px');
+      navHeight = 80;
+      view.rerender(picker(true));
+      expect(dialog.style.top).toBe('156px');
+      expect(screen.getByRole('textbox', { name: 'Search words' })).toBe(input);
+      expect(measure).toHaveBeenCalledTimes(2);
+    } finally {
+      view.unmount();
+      trigger.remove();
     }
   });
 

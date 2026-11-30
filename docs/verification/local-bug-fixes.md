@@ -11685,3 +11685,14 @@ Two local browser profiles saved different edits while offline. In the baseline,
 After an authorized release, compare two different edits to a disposable Scripture place in one test account. Change the saved place once more on the other device with the confirmation open. Confirm the original choice. Check that the notice preserves the local edit, shows the newly saved one, and requires a new choice. Repeat with the second device temporarily offline.
 
 Local case evidence: artifacts/list-conflict-freshness-20261130/README.md.
+
+
+### BUG-20261130-bible-search-lost-across-768 · Keep search open when the Bible reader changes layout
+
+The reader owns one search window while its magnifier moves between the narrow shell and the wide reader line. The same search input retains the query, keyboard focus, text selection, and active result. When the navigation changes height, the wide window follows its new trigger. Other pickers keep their usual viewport and anchor behavior.
+
+Hidden Chrome reproduced the empty reopening after a move from 744 to 1133 px. The final build kept the same input and Ruth 2:2 active through 744, 1133, 707, 768 and 820 px, followed by a return to 744. At 768 and 820 px the popover began 8 px below its trigger, after the shell settled. Browser Back closed just the picker. Reopening it after an explicit dismissal started an empty search, and focus returned to the active magnifier or to the surviving results button used to reopen a search. The 271 related tests, TypeScript, scoped ESLint with zero errors, local production build, and independent review completed.
+
+After an authorized release, open a Bible book and search for a phrase. Select a result before rotating an iPad mini or resizing a window across 768 px. Verify the query and selected verse in both directions, the anchor in the wide view, and focus on dismissal.
+
+Local case evidence: artifacts/bible-search-breakpoint-20261130/README.md.

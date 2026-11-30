@@ -55,6 +55,8 @@ type PickerWindowProps = {
   open: boolean;
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
+  /** A responsive shell can move the anchor after a new layout mounts. */
+  anchorLayoutHeight?: number;
   /** Which edge of the button the window lines up with on a computer. */
   align: 'start' | 'end';
   /** A fixed width on a computer; without it the window is as wide as what it holds. */
@@ -82,7 +84,7 @@ type PickerWindowProps = {
  * reader's buttons behind it are out of the keyboard's reach (Codex review, 2026-10-23 — Shift+Tab
  * from the search window opened the translation's window over it).
  */
-export function PickerWindow({ open, onClose, anchorRef, align, width, wide, tall = false, layerClassName = 'z-[100]', centered = false, returnFocusTo, label, children }: PickerWindowProps) {
+export function PickerWindow({ open, onClose, anchorRef, anchorLayoutHeight, align, width, wide, tall = false, layerClassName = 'z-[100]', centered = false, returnFocusTo, label, children }: PickerWindowProps) {
   const { t } = useTranslation();
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const [viewport, setViewport] = useState<{ width: number; height: number } | null>(null);
@@ -91,10 +93,11 @@ export function PickerWindow({ open, onClose, anchorRef, align, width, wide, tal
   // and React runs a component's layout effects in order. Holding the page makes the body a scroll
   // box of its own, and a button in a sticky line (the reader's) drops back to its place at the top
   // of the book: measured after the hold, the window went off the screen with it. For the same
-  // reason a resize changes the viewport dimensions without measuring the anchor again.
+  // reason a resize changes only the viewport dimensions. The reader's measured
+  // shell height separately signals when the new header actually moves its opener.
   useLayoutEffect(() => {
     if (open && wide) setAnchor(anchorRef.current?.getBoundingClientRect() ?? null);
-  }, [anchorRef, open, wide]);
+  }, [anchorRef, anchorLayoutHeight, open, wide]);
   useLayoutEffect(() => {
     if (!open || !wide || centered) return;
     const resized = () => {
@@ -802,6 +805,7 @@ type SearchPickerProps = {
   wide: boolean;
   /** Compact in the phone's shell header; labelled in the wide reader's own line. */
   look: 'line' | 'header';
+  anchorLayoutHeight?: number;
   onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
   /** A found verse opened with its search, for the found verses beside the text (`search/foundInBible.ts`). */
   onOpenFound?: (search: { line: string; asWords: boolean }, bookId: string, place: Place) => void;
@@ -816,11 +820,15 @@ type SearchPickerProps = {
  * and in the phone's bar under the thumb once that line has gone. It opens the one line, empty, with the
  * searches kept under it; «8:28» there opens in this book.
  */
-export function SearchPicker({ bookId, bible, locale, wide, look, onOpen, onOpenFound, request = null, onRequestTaken }: SearchPickerProps) {
+export function useSearchPicker({ bookId, bible, locale, wide, look, anchorLayoutHeight, onOpen, onOpenFound, request = null, onRequestTaken }: SearchPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [start, setStart] = useState<{ line: string; asWords: boolean } | null>(null);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // The shell publishes its phone header separately from the wide reader line.
+  // The old trigger can unmount after the new trigger mounts.
+  const headerTrigger = useRef<HTMLButtonElement | null>(null);
+  const lineTrigger = useRef<HTMLButtonElement | null>(null);
+  const triggerRef = look === 'header' ? headerTrigger : lineTrigger;
   const label = t('bible.search.openSearch');
   useEffect(() => {
     if (!request) return;
@@ -832,15 +840,15 @@ export function SearchPicker({ bookId, bible, locale, wide, look, onOpen, onOpen
   const close = () => {
     setOpen(false);
     setStart(null);
-    triggerRef.current?.focus();
+    triggerRef.current?.focus({ preventScroll: true });
   };
 
   const shape = look === 'header'
     ? 'h-9 w-7 justify-center rounded-lg border-transparent text-gray-600 dark:text-gray-300'
     : `min-h-11 rounded-xl text-gray-600 hover:bg-indigo-50 hover:text-indigo-700 dark:text-gray-300 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300 ${wide ? 'ml-1 gap-1.5 pl-2.5 pr-3 text-[15px] font-medium' : 'w-11 justify-center'} ${open ? TRIGGER_OPEN : 'border-gray-200 dark:border-gray-700'}`;
 
-  return (
-    <>
+  return {
+    trigger: (
       <button
         ref={triggerRef}
         type="button"
@@ -854,7 +862,9 @@ export function SearchPicker({ bookId, bible, locale, wide, look, onOpen, onOpen
         <MagnifyingGlassIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
         {wide && look === 'line' ? <span aria-hidden="true">{t('bible.search.searchButton')}</span> : null}
       </button>
-      <PickerWindow open={open} onClose={close} anchorRef={triggerRef} align="start" width={780} wide={wide} tall label={label}>
+    ),
+    dialog: (
+      <PickerWindow open={open} onClose={close} anchorRef={triggerRef} anchorLayoutHeight={anchorLayoutHeight} align="start" width={780} wide={wide} tall label={label}>
         <BibleSearch
           bible={bible}
           locale={locale}
@@ -868,8 +878,13 @@ export function SearchPicker({ bookId, bible, locale, wide, look, onOpen, onOpen
           startSearch={start}
         />
       </PickerWindow>
-    </>
-  );
+    ),
+  };
+}
+
+export function SearchPicker(props: SearchPickerProps) {
+  const { trigger, dialog } = useSearchPicker(props);
+  return <>{trigger}{dialog}</>;
 }
 
 /**

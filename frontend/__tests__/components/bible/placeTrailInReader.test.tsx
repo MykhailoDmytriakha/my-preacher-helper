@@ -73,13 +73,32 @@ const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => bo
 
 /** The screen's width: a `(min-width: …)` query holds from its width up; any other query does not. */
 let screenWidth = 390;
+const mediaChanges = new Map<string, Set<(event: MediaQueryListEvent) => void>>();
+const matchesScreen = (query: string) => Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? Infinity) <= screenWidth;
+
+function resizeScreen(width: number) {
+  act(() => {
+    screenWidth = width;
+    for (const [media, listeners] of mediaChanges) {
+      const event = { media, matches: matchesScreen(media) } as MediaQueryListEvent;
+      listeners.forEach(listener => listener(event));
+    }
+  });
+}
 
 beforeEach(() => {
   screenWidth = 390;
-  window.matchMedia = jest.fn((query: string) => ({
-    matches: Number(/min-width:\s*(\d+)px/.exec(query)?.[1] ?? Infinity) <= screenWidth, media: query, onchange: null,
-    addEventListener: jest.fn(), removeEventListener: jest.fn(), addListener: jest.fn(), removeListener: jest.fn(), dispatchEvent: jest.fn(),
-  })) as unknown as typeof window.matchMedia;
+  mediaChanges.clear();
+  window.matchMedia = jest.fn((query: string) => {
+    const listeners = mediaChanges.get(query) ?? new Set<(event: MediaQueryListEvent) => void>();
+    mediaChanges.set(query, listeners);
+    return {
+      matches: matchesScreen(query), media: query, onchange: null,
+      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+      addListener: jest.fn(), removeListener: jest.fn(), dispatchEvent: jest.fn(),
+    };
+  }) as unknown as typeof window.matchMedia;
   window.history.replaceState(null, '');
   window.sessionStorage.clear();
   window.localStorage.clear();
@@ -450,6 +469,51 @@ describe('the found verses on a phone and an open fold', () => {
     expect(screen.queryByRole('toolbar', { name: '«моавитянка»' })).not.toBeInTheDocument();
   }, 30000);
 });
+
+it('keeps the open search, its text and selected verse across both reader layouts', async () => {
+  screenWidth = 767;
+  const user = userEvent.setup();
+  render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={jest.fn()} />);
+  const opener = () => screen.getByRole('button', { name: 'bible.search.openSearch' });
+  await user.click(within(await screen.findByTestId('reader-shell-header')).getByRole('button', { name: 'bible.search.openSearch' }));
+  const dialog = screen.getByRole('dialog', { name: 'bible.search.openSearch' });
+  const input = within(dialog).getByRole<HTMLInputElement>('combobox');
+  await user.type(input, 'моавитянка');
+  await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(1), { timeout: 15000 });
+  await user.keyboard('{ArrowDown}');
+  const activeVerse = input.getAttribute('aria-activedescendant');
+  expect(activeVerse).toEqual(expect.any(String));
+  input.setSelectionRange(2, 5);
+
+  for (const width of [768, 744, 820]) {
+    resizeScreen(width);
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'bible.search.openSearch' })).toBe(dialog));
+    expect(within(dialog).getByRole('combobox')).toBe(input);
+    expect(input).toHaveValue('моавитянка');
+    expect(input).toHaveAttribute('aria-activedescendant', activeVerse);
+    expect(input).toHaveFocus();
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 5]);
+  }
+
+  await user.click(screen.getByRole('button', { name: 'bible.closePicker' }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  await waitFor(() => expect(opener()).toHaveFocus());
+  await user.click(opener());
+  expect(screen.getByRole('combobox')).toHaveValue('');
+}, 30000);
+
+it('returns focus to the existing results button after reopening its search', async () => {
+  screenWidth = 1133;
+  const user = userEvent.setup();
+  render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={jest.fn()} />);
+  act(() => showFound({ bible: 'rst', line: 'моавитянка', asWords: false }));
+  const panel = await screen.findByRole('navigation', { name: '«моавитянка»' });
+  const back = within(panel).getByRole('button', { name: 'bible.found.back' });
+  await user.click(back);
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('моавитянка'));
+  await user.click(screen.getByRole('button', { name: 'bible.closePicker' }));
+  await waitFor(() => expect(back).toHaveFocus());
+}, 30000);
 
 // The owner, 2026-10-26 (canvas v67, row «История слева»): on a wide screen the trail moves into the empty
 // margin left of the text, newest on top, and the verse's start comes only with the switch.

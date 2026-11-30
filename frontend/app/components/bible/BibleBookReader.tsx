@@ -27,7 +27,7 @@ import { useTranslation } from '@locales/useTranslation';
 import { type AnalysisOpening } from './analysis/AnalysisEditor';
 import { ReaderAnalysis } from './analysis/ReaderAnalysis';
 import { BibleMinimap, visibleVerseRange } from './BibleMinimap';
-import { BookPicker, ChapterPicker, ReadingPill, SearchPicker, TranslationPicker } from './BiblePicker';
+import { BookPicker, ChapterPicker, ReadingPill, TranslationPicker, useSearchPicker } from './BiblePicker';
 import { BibleSettingsLink } from './BibleSettingsLink';
 import { bookSequence, booksOf } from './bookOrder';
 import { ARRIVAL_ATTRIBUTE, BookRibbon, type RibbonCrossRefs } from './BookRibbon';
@@ -212,11 +212,10 @@ function shortWayBack(returnTo: Place | null, back: TrailBack | null, bookId: st
  * While the text loads, or did not load, the book's own picker stands for the place: another book and the search
  * stay at hand (Codex, 2026-10-26: a book that answered 503 left only «Повторить»).
  */
-function PhoneHeader({ wayBack, onWayBack, trailButton, bookId, bible, currentChapter, currentVerse, text, locale, onOpen, search }: {
+function PhoneHeader({ wayBack, onWayBack, trailButton, bookId, bible, currentChapter, currentVerse, text, locale, onOpen, searchTrigger }: {
   wayBack: string | null; onWayBack: () => void; trailButton: ReactNode;
   bookId: string; bible: BibleId; currentChapter: number; currentVerse: number; text: BookText | null; locale: AppLocale; onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
-  /** The search window's ties to the found verses kept while reading (`search/useFoundInReader.tsx`). */
-  search: Pick<ReturnType<typeof useFoundInReader>, 'onOpenFound' | 'searchRequest' | 'takeSearchRequest'>;
+  searchTrigger: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
@@ -225,7 +224,7 @@ function PhoneHeader({ wayBack, onWayBack, trailButton, bookId, bible, currentCh
         ? <ReadingPill bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} onOpen={onOpen} look="header" />
         : <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={null} locale={locale} wide={false} onOpen={onOpen} />}
       {trailButton}
-      <SearchPicker bookId={bookId} bible={bible} locale={locale} wide={false} look="header" onOpen={onOpen} onOpenFound={search.onOpenFound} request={search.searchRequest} onRequestTaken={search.takeSearchRequest} />
+      {searchTrigger}
     </div>
   );
 }
@@ -272,12 +271,11 @@ function useKeepPlaceOnPresentation(placeRef: { current: Place | null }, jumpTo:
  * name stays whole; the translation uses its short name and keeps a usable button. A phone lends its controls
  * to the app's header (`PhoneHeader`) and uses its separate tool column.
  */
-function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, translationClass, bookId, bible, currentChapter, currentVerse, text, locale, onOpen, onChangeBible, search }: {
+function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, translationClass, bookId, bible, currentChapter, currentVerse, text, locale, onOpen, onChangeBible, searchTrigger }: {
   lineRef: (element: HTMLElement | null) => void; wayBack: string | null; onWayBack: () => void; trailButton: ReactNode; tools: ReactNode; translationClass: string;
   bookId: string; bible: BibleId; currentChapter: number; currentVerse: number; text: BookText | null; locale: AppLocale;
   onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void; onChangeBible: (bible: BibleId) => void;
-  /** The search window's ties to the found verses beside the text (`search/useFoundInReader.tsx`). */
-  search: Pick<ReturnType<typeof useFoundInReader>, 'onOpenFound' | 'searchRequest' | 'takeSearchRequest'>;
+  searchTrigger: ReactNode;
 }) {
   return (
     <header ref={lineRef} className={`relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90 ${tools ? 'xl:flex-nowrap' : 'md:flex-nowrap'}`}>
@@ -285,7 +283,7 @@ function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, translation
       {trailButton}
       <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} wide onOpen={onOpen} />
       {text ? <ChapterControl bookId={bookId} bible={bible} locale={locale} current={currentChapter} verse={currentVerse} text={text} wide onOpen={(place) => onOpen(bookId, place)} /> : null}
-      <SearchPicker bookId={bookId} bible={bible} locale={locale} wide look="line" onOpen={onOpen} onOpenFound={search.onOpenFound} request={search.searchRequest} onRequestTaken={search.takeSearchRequest} />
+      {searchTrigger}
       <div className={`flex min-w-0 items-center gap-1 ${tools ? 'w-full xl:w-auto xl:flex-1' : 'ml-auto'}`}>
         {tools}
         <span className={`flex min-w-11 ${translationClass}`}>
@@ -952,6 +950,10 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const trail = useReaderTrail({ bible, locale, wide, here: { book: bookId, chapter: currentChapter, verse: currentVerse, bible }, seen, openPlace });
   // A search's verses beside the text, in the trail's place, while the person keeps them (`search/useFoundInReader.tsx`).
   const found = useFoundInReader({ bible, bookId, locale, wide, textRef, drawn: drawnSpan, ready: Boolean(text && layout), currentChapter, currentVerse, arrival, openPlace });
+  // The window and its live input stay in the reader. Only their opener moves
+  // between the shell header and the book line when the viewport changes.
+  const searchPicker = useSearchPicker({ bookId, bible, locale, wide, look: wide ? 'line' : 'header', anchorLayoutHeight: navHeight,
+    onOpen: openFromLine, onOpenFound: found.onOpenFound, request: found.searchRequest, onRequestTaken: found.takeSearchRequest });
   // «К поиску» from the bar's list: the phone's search lives in its header, which folds while reading and then holds no
   // search to open — the header opens first, and its search takes the request (Codex review, 2026-11-30).
   useEffect(() => { if (!wide && found.searchRequest) revealHeader(); }, [found.searchRequest, revealHeader, wide]);
@@ -1047,7 +1049,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       text={text}
       locale={locale}
       onOpen={openFromLine}
-      search={found}
+      searchTrigger={searchPicker.trigger}
     />
   ) : null, `${abbrev} ${currentChapter}:${currentVerse}`);
 
@@ -1076,7 +1078,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
           locale={locale}
           onOpen={openFromLine}
           onChangeBible={changeBible}
-          search={found}
+          searchTrigger={searchPicker.trigger}
         />
       ) : null}
       {trail.underLine}
@@ -1132,6 +1134,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
         ) : null}
       </div>
 
+      {searchPicker.dialog}
       {trail.drawer}
 
       <CrossReferenceSheet
