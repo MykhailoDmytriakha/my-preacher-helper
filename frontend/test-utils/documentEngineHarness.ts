@@ -16,7 +16,7 @@ import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
 import type { BrowserDataEngine } from '@/data-engine/browser.client';
 import type { OrdinaryEditorLeases } from '@/data-engine/ordinaryEditorLeases.client';
 import type { RecoveryPresencePort } from '@/data-engine/recoveryPresence';
-import type { CommandResult, DataCommand, DocumentData, EngineTransport, JournalEntry, ResourceSnapshot } from '@/data-engine/types';
+import type { CommandResult, DataCommand, DocumentData, EngineTransport, JournalEntry, ResourceRef, ResourceSnapshot } from '@/data-engine/types';
 
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 export const settleEngine = async () => { for (let i = 0; i < 150; i++) await Promise.resolve(); };
@@ -25,23 +25,31 @@ export const settleEngine = async () => { for (let i = 0; i < 150; i++) await Pr
  * Actual editor/runtime/IndexedDB contracts, with only the server and browser transport replaced.
  * `cached: false` starts with no copy of the document on this device, as a link opened for the first time.
  */
-export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDevice = true, apply = applyCommand, editorLeases }: {
+export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDevice = true, apply = applyCommand, editorLeases, readInitial }: {
   cached?: boolean;
   editorLeases?: Pick<OrdinaryEditorLeases, 'acquire'>;
+  readInitial?: (resource: ResourceRef) => ResourceSnapshot | undefined;
   apply?: (command: DataCommand, current: ResourceSnapshot) => CommandResult | Promise<CommandResult>;
 } = {}) {
   const storage = installStorageHarness();
-  let server = copy(initial), sequence = 0;
-  let cached: ResourceSnapshot | null = onDevice ? copy(initial) : null;
+  let sequence = 0;
+  // Old fixtures own one shared slot. Multi-document fixtures distinguish exact resource addresses.
+  const address = (resource: ResourceRef) => readInitial ? JSON.stringify([resource.collection, resource.id]) : '';
+  const root = address(initial.resource);
+  const savedDocuments = new Map<string, ResourceSnapshot>([[root, copy(initial)]]);
+  const cachedDocuments = new Map<string, ResourceSnapshot>(onDevice ? [[root, copy(initial)]] : []);
+  const readServer = (resource: ResourceRef) => savedDocuments.get(address(resource))
+    ?? readInitial?.(resource) ?? { resource, value: null, metadata: null };
+  const storeServer = (snapshot: ResourceSnapshot) => savedDocuments.set(address(snapshot.resource), copy(snapshot));
   const journal = new Map<string, JournalEntry>(), receipts = new Map<string, CommandResult>();
   const transport: EngineTransport = {
-    read: jest.fn(async () => copy(server)),
+    read: jest.fn(async (_owner, resource) => copy(readServer(resource))),
     send: jest.fn(async command => {
       const prior = receipts.get(command.operationId);
       if (prior) return copy(prior);
-      const result = await apply(command, server);
+      const result = await apply(command, readServer(command.resource));
       receipts.set(command.operationId, copy(result));
-      if (result.kind === 'acknowledged') server = copy(result.snapshot);
+      if (result.kind === 'acknowledged') storeServer(result.snapshot);
       return result;
     }),
   };
@@ -60,16 +68,25 @@ export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDev
     const observer = new ResourceObserver({ transport, source: { listen: () => () => undefined } });
     activeObserver = observer;
     const snapshots = {
-      read: async () => { if (options?.beforeSnapshotRead) await options.beforeSnapshotRead(); return cached ? copy(cached) : undefined; }, put: async (_owner: string, value: ResourceSnapshot) => { await options?.beforeSnapshotWrite?.(value); cached = copy(value); },
-      list: async (owner: string, collection: string) => cached && cached.resource.collection === collection && cached.value?.userId === owner ? [copy(cached)] : [],
+      read: async (_owner: string, resource: ResourceRef) => {
+        if (options?.beforeSnapshotRead) await options.beforeSnapshotRead();
+        const known = cachedDocuments.get(address(resource));
+        return known ? copy(known) : undefined;
+      },
+      put: async (_owner: string, value: ResourceSnapshot) => {
+        await options?.beforeSnapshotWrite?.(value);
+        cachedDocuments.set(address(value.resource), copy(value));
+      },
+      list: async (owner: string, collection: string) => [...cachedDocuments.values()]
+        .filter(value => value.resource.collection === collection && value.value?.userId === owner).map(copy),
     };
     let cursor: CollectionCursor | undefined;
     const collections = options?.withCollections ? new CollectionReader({ observer, snapshots, cursors: {
       read: async () => cursor,
       put: async (_owner, _collection, _expected, next) => (cursor = { ...next, revision: (cursor?.revision ?? 0) + 1 }),
     }, transport: {
-      list: async () => ({ snapshots: [copy(server)], nextCursor: null, version: 0 }),
-      changes: async () => ({ snapshots: [copy(server)], cursor: 0, version: 0, hasMore: false }),
+      list: async () => ({ snapshots: [copy(readServer(initial.resource))], nextCursor: null, version: 0 }),
+      changes: async () => ({ snapshots: [copy(readServer(initial.resource))], cursor: 0, version: 0, hasMore: false }),
     } }) : undefined;
     const instance = new DataEngine({ runtime, observer, transport, commits, checkpoints,
       manualScopes: createIndexedDbManualScopes(), snapshots, collections, onError: options?.onError,
@@ -80,19 +97,22 @@ export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDev
     return { engine: instance, outlineTitleDrafts, dispose: () => { stopEmergency(); instance.dispose(); },
       editorId: (resource, slot = 'default') => editorIdentity('test-tab', resource, slot, String(++sequence)) };
   };
-  return { createBrowser, transport, commits, checkpoints, storage, get runtime() { return activeRuntime; }, get engine() { return engine; }, get server() { return copy(server); },
+  return { createBrowser, transport, commits, checkpoints, storage, get runtime() { return activeRuntime; }, get engine() { return engine; }, get server() { return copy(readServer(initial.resource)); },
     /** Another device's deletion the engine has not heard about yet. */
     silentRemoteDelete: () => {
-      server = { ...server, metadata: { ...server.metadata!, revision: server.metadata!.revision + 1, deleted: true }, value: null };
+      const server = readServer(initial.resource);
+      storeServer({ ...server, metadata: { ...server.metadata!, revision: server.metadata!.revision + 1, deleted: true }, value: null });
     },
     /** Another device's save the engine has not heard about yet: the next command meets it as a conflict. */
     silentRemote: (patch: DocumentData) => {
-      server = { ...server, metadata: { ...server.metadata!, revision: server.metadata!.revision + 1 }, value: { ...server.value, ...patch } };
+      const server = readServer(initial.resource);
+      storeServer({ ...server, metadata: { ...server.metadata!, revision: server.metadata!.revision + 1 }, value: { ...server.value, ...patch } });
     },
     /** Refresh subscriptions while a command is held, without awaiting the delivery queue. */
     refreshObservedResource: async () => { await activeObserver.refresh(initial.resource); await settleEngine(); },
     remote: async (patch: DocumentData) => {
-      server = { ...server, metadata: { ...server.metadata!, revision: server.metadata!.revision + 1 }, value: { ...server.value, ...patch } };
+      const server = readServer(initial.resource);
+      storeServer({ ...server, metadata: { ...server.metadata!, revision: server.metadata!.revision + 1 }, value: { ...server.value, ...patch } });
       await engine.retry(initial.resource); await settleEngine();
     } };
 }

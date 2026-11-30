@@ -1,4 +1,5 @@
 import { DeviceWorld, type WorldDevice } from '@test-utils/deviceWorld';
+import { markdown, mountedEditor, redo, typeAtEnd, undo, waitForMountedEditor } from '@test-utils/richMarkdownHistory';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import React, { useState } from 'react';
 
@@ -35,12 +36,17 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock('@/components/MarkdownDisplay', () => ({ __esModule: true, default: ({ content }: { content: string }) => <div>{content}</div> }));
 jest.mock('@/components/bible/useBookTexts', () => ({ useBookTexts: () => new Map() }));
-// The notes' own editor (a Tiptap surface), stood in for by a plain field, as in the window's own tests.
+let mockRealEditor = false;
 jest.mock('@/components/ui/RichMarkdownEditor', () => ({
-  RichMarkdownEditor: ({ value, onChange, ownedBy, editable = true }: import('@/components/ui/RichMarkdownEditor').RichMarkdownEditorProps) => (
-    <textarea aria-label="editor" value={ownedBy?.live() ?? value} readOnly={!editable}
-      onChange={event => (ownedBy?.emit ?? onChange)?.(event.target.value)} />
-  ),
+  RichMarkdownEditor: (props: import('@/components/ui/RichMarkdownEditor').RichMarkdownEditorProps) => {
+    if (mockRealEditor) {
+      const { RichMarkdownEditor } = jest.requireActual('@/components/ui/RichMarkdownEditor');
+      return <RichMarkdownEditor {...props} />;
+    }
+    const { value, onChange, ownedBy, editable = true } = props;
+    return <textarea aria-label="editor" value={ownedBy?.live() ?? value} readOnly={!editable}
+      onChange={event => (ownedBy?.emit ?? onChange)?.(event.target.value)} />;
+  },
 }));
 
 let mockBrowser: { engine: WorldDevice['engine']; dispose: () => void; editorId: (resource: ResourceRef, slot?: string) => string };
@@ -73,11 +79,13 @@ function countCommands() {
 
 /** The reader's window on the written comment, as the reader opens it; `placeRefusal` — the reader's paragraph rule. */
 async function openComment(placeRefusal?: React.ComponentProps<typeof CommentDialog>['placeRefusal'],
-  onChooseVerses?: React.ComponentProps<typeof CommentDialog>['onChooseVerses']) {
+  onChooseVerses?: React.ComponentProps<typeof CommentDialog>['onChooseVerses'],
+  callbacks?: Pick<React.ComponentProps<typeof CommentDialog>, 'onClose' | 'onSaved' | 'onErased'>) {
   await act(async () => {
     view = laptop.run(() => render(
       <DataEngineProvider>
-        <CommentDialog target={{ kind: 'edit', id: 'c1' }} place="Ис 40:31" onClose={jest.fn()} paragraphChoice={{ initial: false }} placeRefusal={placeRefusal} onChooseVerses={onChooseVerses} />
+        <CommentDialog target={{ kind: 'edit', id: 'c1' }} place="Ис 40:31" onClose={jest.fn()} paragraphChoice={{ initial: false }}
+          placeRefusal={placeRefusal} onChooseVerses={onChooseVerses} {...callbacks} />
       </DataEngineProvider>,
     ));
     await world.settle();
@@ -145,6 +153,7 @@ async function restoreAndSave(nextWords?: string) {
 afterEach(() => {
   view?.unmount();
   view = null;
+  mockRealEditor = false;
   cleanup();
   jest.advanceTimersByTime(1);
   world?.dispose();
@@ -287,11 +296,12 @@ it('retains words typed after a submitted comment when taking the saved version 
 
 it('restores a new comment at the same opening and creates it once on Done', async () => {
   await start();
+  const onSaved = jest.fn();
   const openNew = async (verse: number, openingId: string) => {
     await act(async () => {
       view = laptop.run(() => render(<DataEngineProvider>
         <CommentDialog target={{ kind: 'new', reference: { ...reference, id: openingId, fromVerse: verse } }}
-          place={'Isa 40:' + verse} onClose={jest.fn()} paragraphChoice={{ initial: false }} />
+          place={'Isa 40:' + verse} onClose={jest.fn()} onSaved={onSaved} paragraphChoice={{ initial: false }} />
       </DataEngineProvider>));
       await world.settle();
     });
@@ -328,6 +338,7 @@ it('restores a new comment at the same opening and creates it once on Done', asy
   for (const ms of [0, 1000, 5000]) await settle(ms);
   expect(creations()).toHaveLength(1);
   expect(creations()[0].resource).toEqual(copy!.record.checkpoint.confirmed.resource);
+  expect(onSaved.mock.calls).toEqual([[creations()[0].resource.id]]);
   expect((await world.snapshot(creations()[0].resource)).value).toMatchObject({
     content: 'My first words on a new verse.', scriptureRefs: [{ id: 'original-door', fromVerse: 32 }], type: 'comment',
   });
@@ -379,29 +390,31 @@ it('restores the chosen place of an unfinished comment from the Studies picker',
   expect((await world.snapshot(commands[0].resource)).value).toMatchObject({ content: words, scriptureRefs: [chosen] });
 });
 
-it('imports and retires an old unsaved comment from the same reader opening', async () => {
-  await start();
-  const original = { ...reference, id: 'new-door', fromVerse: 32 };
-  const retained = { ...original, id: 'retained-door', fromVerse: 33 };
-  const key = draftKey('owner', 'new:rst:Isaiah:40:32', 'comment', 'older-build');
-  saveDraft(key, { text: 'A comment from before the update.', reference: retained, paragraph: false });
-  await act(async () => {
-    view = laptop.run(() => render(<DataEngineProvider>
-      <CommentDialog target={{ kind: 'new', reference: original }} place="Isa 40:32" onClose={jest.fn()} paragraphChoice={{ initial: true }} />
-    </DataEngineProvider>));
-    await world.settle();
-  });
-  await settle(300);
-  fireEvent.click(screen.getByRole('button', { name: 'unsavedDraft.restore' }));
-  await settle();
-  expect(editor()).toHaveValue('A comment from before the update.');
-  expect(localStorage.getItem(key)).toBeNull();
-  expect(sends.mock.calls.filter(([command]) => command.kind === 'create')).toEqual([]);
-  fireEvent.click(screen.getByRole('button', { name: 'common.done' }));
-  for (const ms of [0, 1000, 5000]) await settle(ms);
-  const commands = sends.mock.calls.flatMap(([command]) => command.kind === 'create' && command.resource.collection === 'studyNotes' ? [command] : []);
-  expect(commands).toHaveLength(1);
-  expect((await world.snapshot(commands[0].resource)).value).toMatchObject({ paragraph: false, scriptureRefs: [retained] });
+it.each(['scoped', 'unscoped', 'unscoped with no title'] as const)(
+  'imports and retires an old unsaved comment from the same reader opening (%s)', async kind => {
+    await start();
+    const original = { ...reference, id: 'new-door', fromVerse: 32 };
+    const retained = { ...original, id: 'retained-door', fromVerse: kind === 'scoped' ? 33 : 32 };
+    const key = draftKey('owner', 'new:rst:Isaiah:40:32', 'comment', kind === 'scoped' ? 'older-build' : undefined);
+    saveDraft(key, { text: 'A comment from before the update.', reference: retained, paragraph: false,
+      ...(kind !== 'unscoped with no title' && { title: '' }) });
+    await act(async () => {
+      view = laptop.run(() => render(<DataEngineProvider>
+        <CommentDialog target={{ kind: 'new', reference: original }} place="Isa 40:32" onClose={jest.fn()} paragraphChoice={{ initial: true }} />
+      </DataEngineProvider>));
+      await world.settle();
+    });
+    await settle(300);
+    fireEvent.click(screen.getByRole('button', { name: 'unsavedDraft.restore' }));
+    await settle();
+    expect(editor()).toHaveValue('A comment from before the update.');
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(sends.mock.calls.filter(([command]) => command.kind === 'create')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'common.done' }));
+    for (const ms of [0, 1000, 5000]) await settle(ms);
+    const commands = sends.mock.calls.flatMap(([command]) => command.kind === 'create' && command.resource.collection === 'studyNotes' ? [command] : []);
+    expect(commands).toHaveLength(1);
+    expect((await world.snapshot(commands[0].resource)).value).toMatchObject({ paragraph: false, scriptureRefs: [retained] });
 });
 
 it.each(['accepted', 'queued'] as const)('does not recreate a legacy comment when its exact old backup survives a %s save', async delivery => {
@@ -444,9 +457,11 @@ it.each(['accepted', 'queued'] as const)('does not recreate a legacy comment whe
   expect(creates()).toHaveLength(1);
 });
 
-it('uses the header trash action and confirms an existing comment deletion', async () => {
+it('uses the header trash action, confirms deletion and leaves the comment page through its erase callback', async () => {
   await start();
-  await openComment();
+  const onClose = jest.fn();
+  const onErased = jest.fn();
+  await openComment(undefined, undefined, { onClose, onErased });
   const erase = screen.getByRole('button', { name: 'comment.erase' });
   expect(erase).toHaveTextContent('');
   expect(erase.compareDocumentPosition(editor()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -456,6 +471,91 @@ it('uses the header trash action and confirms an existing comment deletion', asy
   for (const ms of [0, 1000, 5000]) await settle(ms);
   expect(sends.mock.calls.filter(([command]) => command.kind === 'delete')).toHaveLength(1);
   expect((await world.snapshot(commentRef)).value).toBeNull();
+  expect(onErased).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('reports the saved comment to the reader once and skips that callback for a conversion (%s)', async convert => {
+  await start();
+  const onClose = jest.fn();
+  const onSaved = jest.fn();
+  await openComment(undefined, undefined, { onClose, onSaved });
+  const content = convert ? Array(70).fill('word').join(' ') : 'A short edit.';
+  fireEvent.change(editor(), { target: { value: content } });
+  await settle();
+  if (convert) {
+    fireEvent.change(screen.getByPlaceholderText('comment.noteTitlePlaceholder'), { target: { value: 'New note title' } });
+    await settle();
+  }
+  fireEvent.click(screen.getByRole('button', { name: convert ? 'comment.toNote' : 'common.done' }));
+  for (const ms of [0, 1000, 5000]) await settle(ms);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onSaved.mock.calls).toEqual(convert ? [] : [[commentRef.id]]);
+  expect(updates()).toBe(1);
+  expect(await storedComment()).toMatchObject({ content, type: convert ? 'note' : 'comment' });
+});
+
+it('discards only the newest offered older copy and leaves the earlier copy readable', async () => {
+  await start();
+  const earlier = draftKey('owner', 'c1', 'comment', 'older');
+  const later = draftKey('owner', 'c1', 'comment', 'later');
+  saveDraft(earlier, { text: 'First independent words.', reference: null }, undefined, false, 10);
+  saveDraft(later, { text: 'Later independent words.', reference: null }, undefined, false, 20);
+  const retained = localStorage.getItem(earlier);
+  await openComment();
+  expect(screen.getByText('Later independent words.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'unsavedDraft.discard' }));
+  await settle();
+  expect(localStorage.getItem(later)).toBeNull();
+  expect(localStorage.getItem(earlier)).toBe(retained);
+  expect(screen.getByText('First independent words.')).toBeInTheDocument();
+  expect(updates()).toBe(0);
+});
+
+it('keeps a recovered comment replacement undoable in the mounted editor', async () => {
+  await start();
+  mockRealEditor = true;
+  saveDraft(draftKey('owner', 'c1', 'comment', 'prior-opening'), { text: typed, reference: null },
+    undefined, false, 10, { opened: { type: 'comment', content: opening, scriptureRefs: [reference] } });
+  await openComment();
+  const rich = await waitForMountedEditor(view!.baseElement);
+  expect(markdown(rich)).toBe(opening);
+  fireEvent.click(screen.getByRole('button', { name: 'unsavedDraft.restore' }));
+  await settle();
+  expect(markdown(rich)).toBe(typed);
+  expect(mountedEditor(view!.baseElement)).toBe(rich);
+  expect(undo(rich)).toBe(true);
+  await settle();
+  expect(markdown(rich)).toBe(opening);
+});
+
+it('keeps the stored words through subsequent editor Undo and Redo after a recovery choice', async () => {
+  await start();
+  mockRealEditor = true;
+  await otherDeviceSaves({ content: phoneWords });
+  saveDraft(draftKey('owner', 'c1', 'comment', 'prior-opening'), { text: typed, reference: null },
+    undefined, false, 10, { opened: { type: 'comment', content: opening, scriptureRefs: [reference] } });
+  await openComment();
+  const rich = await waitForMountedEditor(view!.baseElement);
+  fireEvent.click(screen.getByRole('button', { name: 'unsavedDraft.restore' }));
+  await settle();
+  expect(markdown(rich)).toBe(typed);
+  expect(questionShown()).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'freshness.conflictTakeTheirs' }));
+  await settle();
+  expect(markdown(rich)).toBe(phoneWords);
+  expect(questionShown()).toBe(false);
+  typeAtEnd(rich, ' Later typing.');
+  await settle();
+  expect(markdown(rich)).toBe(phoneWords + ' Later typing.');
+  expect(undo(rich)).toBe(true);
+  await settle();
+  expect(markdown(rich)).toBe(phoneWords);
+  expect(redo(rich)).toBe(true);
+  await settle();
+  expect(markdown(rich)).toBe(phoneWords + ' Later typing.');
+  expect(mountedEditor(view!.baseElement)).toBe(rich);
+  expect(updates()).toBe(0);
 });
 
 describe('restoring a written comment\'s words resumes the window session they were typed in', () => {

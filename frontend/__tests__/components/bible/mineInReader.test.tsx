@@ -9,18 +9,24 @@ import { resetMinePrefsForTests, saveMinePrefs } from '@/components/bible/minePr
 import { arriveOnTrail, readPlaceTrail, resetPlaceTrailForTests } from '@/components/bible/placeTrailStore';
 import { analysedVerses, badgeLabel, entriesAt, useBookUsage } from '@/components/bible/useBookUsage';
 import MineSettings from '@/components/settings/MineSettings';
+import { DataEngineProvider } from '@/data-engine/react.client';
+import { documentEngineHarness } from '@test-utils/documentEngineHarness';
+
+import type { BrowserDataEngine } from '@/data-engine/browser.client';
+import type { DocumentData } from '@/data-engine/types';
+import type { RichMarkdownEditorProps } from '@/components/ui/RichMarkdownEditor';
+import type { ReactElement } from 'react';
 
 import { verseWords, type BookText } from '@/utils/bibleText';
 import type { BookUsageEntry } from '@/utils/scriptureUsage';
 
-// Render only the real comment heading interpolation; keep the shared test translation behavior for every other key.
-// The reader integration suite supplies a mocked legacy writer. The real comment
-// session and its command boundary are exercised in commentDraftSession.test.tsx.
-jest.mock('@/components/CommentDialog', () => {
-  const original = jest.requireActual('@/components/CommentDialog');
-  return { ...original, CommentDialog: original.LegacyCommentDialog };
-});
+let mockBrowser: BrowserDataEngine;
+let readerHarness: ReturnType<typeof documentEngineHarness>;
+jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
+jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: () => mockBrowser }));
+jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' }, loading: false }) }));
 
+// Interpolate comment headings and keep the shared translation behavior for other keys.
 jest.mock('@locales/useTranslation', () => {
   const actual = jest.requireActual('@locales/useTranslation');
   const english = require('../../../locales/en/translation.json');
@@ -53,23 +59,20 @@ let mockCollectionReadOnly = false;
 const mockWatched: Array<string | null> = [];
 jest.mock('@/data-engine/react.client', () => ({
   ...jest.requireActual('@/data-engine/react.client'),
-  useDataDocument: () => ({ data: null, loading: true, commit: jest.fn(), status: null, recoveryIdentity: {} }),
   useDataCollection: (name: string | null) => (mockWatched.push(name), {
     state: name ? { documents: mockRows[name] ?? [], complete: mockComplete, freshness: 'server' } : null,
     loading: false, error: mockCollectionError, readOnly: mockCollectionReadOnly, refresh: jest.fn(),
   }),
 }));
 jest.mock('@/hooks/useResolvedUid', () => ({ useResolvedUid: () => ({ uid: 'owner', isAuthLoading: false }) }));
-// The comment's window reads and writes through the notes' engine door; here it reads the rows above, and what a save
-// sends is kept to be looked at (it is never accepted: the window stays as it was sent).
-const mockCreateNote = jest.fn((_note: unknown) => ({ acceptance: new Promise(() => undefined) }));
-const mockUpdateNote = jest.fn((_change: unknown) => ({ acceptance: new Promise(() => undefined) }));
 jest.mock('@/hooks/useStudyNotesEngine', () => ({
   ...jest.requireActual('@/hooks/useStudyNotesEngine'),
   useStudyNotesEngine: () => ({
     uid: 'owner',
     notes: (mockRows.studyNotes ?? []).map((stored) => ({ id: stored.resource.id, tags: [], scriptureRefs: [], createdAt: '', updatedAt: '', isDraft: false, ...stored.value })),
-    createNote: mockCreateNote, updateNote: mockUpdateNote, deleteNote: jest.fn(),
+    commentCollectionReady: mockComplete && !mockCollectionError && !mockCollectionReadOnly,
+    createNote: jest.fn(() => ({ acceptance: new Promise(() => undefined) })),
+    updateNote: jest.fn(() => ({ acceptance: new Promise(() => undefined) })), deleteNote: jest.fn(),
     recoverAnalysisCreation: jest.fn().mockResolvedValue(null),
     releaseAnalysisCreation: jest.fn().mockResolvedValue(undefined),
     combineAnalysisCreation: jest.fn().mockResolvedValue('existing-analysis'),
@@ -77,8 +80,9 @@ jest.mock('@/hooks/useStudyNotesEngine', () => ({
   }),
 }));
 jest.mock('@/components/ui/RichMarkdownEditor', () => ({
-  RichMarkdownEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
-    <textarea aria-label="comment-editor" value={value} onChange={(event) => onChange(event.target.value)} />
+  RichMarkdownEditor: ({ ownedBy, value, onChange, editable = true }: RichMarkdownEditorProps) => (
+    <textarea aria-label="comment-editor" value={ownedBy?.live() ?? value} readOnly={!editable}
+      onChange={event => (ownedBy?.emit ?? onChange)?.(event.target.value)} />
   ),
 }));
 const mockPush = jest.fn();
@@ -105,8 +109,6 @@ beforeEach(() => {
   mockCollectionError = null;
   mockCollectionReadOnly = false;
   mockPush.mockClear();
-  mockCreateNote.mockClear();
-  mockUpdateNote.mockClear();
   window.matchMedia = jest.fn((query: string) => ({
     matches: false, media: query, onchange: null,
     addEventListener: jest.fn(), removeEventListener: jest.fn(), addListener: jest.fn(), removeListener: jest.fn(), dispatchEvent: jest.fn(),
@@ -124,11 +126,49 @@ beforeEach(() => {
 // The list's window is named by its place alone, "Руфь 1:16" (the owner, 2026-10-21: no «Моё к»).
 const MINE_WINDOW = /^\S+ \d+(:\d+)?$/;
 
-const renderRuth = () => render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={jest.fn()} />);
+function renderBook(element: ReactElement) {
+  readerHarness = documentEngineHarness({
+    resource: { collection: 'studyNotes', id: 'fixture-root' }, value: null, metadata: null,
+  }, {
+    cached: false,
+    readInitial(resource) {
+      const stored = mockRows[resource.collection]?.find(row => row.resource.id === resource.id)?.value;
+      if (!stored) return undefined;
+      return {
+        resource, value: { createdAt: '', updatedAt: '', isDraft: false, tags: [], scriptureRefs: [], ...stored } as DocumentData,
+        metadata: { protocol: 1, generation: 'g-' + resource.id, revision: 1, deleted: false },
+      };
+    },
+  });
+  mockBrowser = readerHarness.createBrowser();
+  return render(<DataEngineProvider>{element}</DataEngineProvider>);
+}
+
+const studyWrites = () => jest.mocked(readerHarness.transport.send).mock.calls.map(([command]) => command)
+  .filter(command => command.resource.collection === 'studyNotes');
+
+async function onlyStudyWrite() {
+  await waitFor(() => expect(studyWrites()).toHaveLength(1));
+  return studyWrites()[0];
+}
+
+async function createdComment() {
+  const command = await onlyStudyWrite();
+  if (command.kind !== 'create') throw new Error('Expected a comment creation');
+  return command.value;
+}
+
+async function changedComment() {
+  const command = await onlyStudyWrite();
+  if (command.kind !== 'update') throw new Error('Expected a comment update');
+  return command;
+}
+
+const renderRuth = () => renderBook(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={jest.fn()} />);
 
 const renderRomans = () => {
   global.fetch = jest.fn(async (url: string) => (url.startsWith('/bible-text/') ? answer(romansText) : answer({ id: 'Romans', chapters: [] }))) as unknown as typeof fetch;
-  return render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Romans" initialPlace={{ chapter: 14, verse: 24 }} onOpenBook={jest.fn()} />);
+  return renderBook(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Romans" initialPlace={{ chapter: 14, verse: 24 }} onOpenBook={jest.fn()} />);
 };
 
 describe('the person\'s own material on the Bible text', () => {
@@ -490,9 +530,9 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     expect(screen.getByRole('button', { name: 'comment.kind.paragraph' })).toHaveAttribute('aria-pressed', 'true');
     await userEvent.type(await screen.findByLabelText('comment-editor'), 'Верность');
     await userEvent.click(screen.getByRole('button', { name: 'common.done' }));
-    expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({
+    expect(await createdComment()).toMatchObject({
       type: 'comment', paragraph: true, scriptureRefs: [expect.objectContaining({ bible: 'rst', book: 'Ruth', chapter: 1, fromVerse: 16, toVerse: 20 })],
-    }));
+    });
   });
 
   // The owner, 2026-11-12: «три разных действия и, соответственно, три разных механики» — the verse's menu offers a comment,
@@ -509,10 +549,11 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     expect(screen.queryByRole('region', { name: 'Руф 1:16' })).not.toBeInTheDocument();
     await userEvent.type(await screen.findByLabelText('comment-editor'), 'Куда ты пойдёшь');
     await userEvent.click(screen.getByRole('button', { name: 'common.done' }));
-    expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({
+    const created = await createdComment();
+    expect(created).toMatchObject({
       type: 'comment', paragraph: false, scriptureRefs: [expect.objectContaining({ chapter: 1, fromVerse: 16 })],
-    }));
-    const [written] = (mockCreateNote.mock.calls.at(-1)?.[0] as { scriptureRefs: Array<Record<string, unknown>> }).scriptureRefs;
+    });
+    const [written] = created.scriptureRefs as DocumentData[];
     expect(written.toVerse).toBeUndefined();
   });
 
@@ -532,9 +573,9 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     expect(await screen.findByRole('button', { name: 'comment.kind.paragraph' })).toHaveAttribute('aria-pressed', 'true');
     await userEvent.type(await screen.findByLabelText('comment-editor'), 'Верность');
     await userEvent.click(screen.getByRole('button', { name: 'common.done' }));
-    expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({
+    expect(await createdComment()).toMatchObject({
       type: 'comment', paragraph: true, scriptureRefs: [expect.objectContaining({ chapter: 1, fromVerse: 16, toVerse: 20 })],
-    }));
+    });
   });
 
   it.each([
@@ -623,7 +664,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
       disconnect() {}
     } as unknown as typeof ResizeObserver;
     try {
-      render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse }} onOpenBook={jest.fn()} />);
+      renderBook(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse }} onOpenBook={jest.fn()} />);
       await screen.findByText('Руфь остаётся с Ноеминью');
       act(() => grown.forEach((grow) => grow()));
       const landed = (Element.prototype.scrollIntoView as jest.Mock).mock.contexts;
@@ -658,7 +699,10 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     expect(await screen.findByRole('button', { name: 'comment.kind.paragraph' })).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(screen.getByRole('button', { name: 'comment.kind.comment' }));
     await userEvent.click(screen.getByRole('button', { name: 'common.done' }));
-    expect(mockUpdateNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'run', updates: { paragraph: false } }));
+    const saved = await changedComment();
+    expect(saved.resource.id).toBe('run');
+    expect(saved.changes.filter(change => ['paragraph', 'scriptureRefs', 'content', 'type', 'title'].includes(change.path[0])))
+      .toEqual([{ path: ['paragraph'], before: { exists: false }, after: { exists: true, value: false } }]);
   });
 
   it('changes a written comment\'s verses from its window: the window steps aside while they are chosen, and comes back to move it on «Готово»', async () => {
@@ -683,8 +727,10 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     expect(await screen.findByTestId('comment-moved')).toBeInTheDocument();
     expect(screen.getByLabelText('comment-editor')).toHaveValue('Куда ты пойдёшь');
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.done' }));
-    expect(mockUpdateNote).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'one', updates: expect.objectContaining({ scriptureRefs: [expect.objectContaining({ id: 'r-one', chapter: 1, fromVerse: 16, toVerse: 18 })] }),
+    const saved = await changedComment();
+    expect(saved.resource.id).toBe('one');
+    expect(saved.changes).toContainEqual(expect.objectContaining({ path: ['scriptureRefs'],
+      after: { exists: true, value: [expect.objectContaining({ id: 'r-one', chapter: 1, fromVerse: 16, toVerse: 18 })] },
     }));
   });
 
@@ -721,7 +767,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     await userEvent.click(at15);
     expect(await screen.findByTestId('comment-moved')).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.done' }));
-    expect(mockUpdateNote).not.toHaveBeenCalled();
+    expect(studyWrites()).toEqual([]);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -737,7 +783,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     await userEvent.click(await screen.findByRole('menuitem', { name: 'comment.verseMenu' }));
     await userEvent.type(await screen.findByLabelText('comment-editor'), 'Слово клятвы');
     await userEvent.click(screen.getByRole('button', { name: 'common.done' }));
-    expect(mockCreateNote).toHaveBeenCalledWith(expect.objectContaining({ paragraph: false, scriptureRefs: [expect.objectContaining({ chapter: 1, fromVerse: 17 })] }));
+    expect(await createdComment()).toMatchObject({ paragraph: false, scriptureRefs: [expect.objectContaining({ chapter: 1, fromVerse: 17 })] });
   });
 
   // Codex review r2: the list moved the comment as it was written, not with the verses just chosen.
@@ -753,8 +799,9 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     const list = await screen.findByTestId('comment-place-list');
     await userEvent.click(within(list).getAllByRole('button').find((button) => button.textContent?.startsWith('1:19'))!);
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.done' }));
-    expect(mockUpdateNote).toHaveBeenCalledWith(expect.objectContaining({
-      updates: expect.objectContaining({ scriptureRefs: [expect.objectContaining({ chapter: 1, fromVerse: 19, toVerse: 21 })] }),
+    const saved = await changedComment();
+    expect(saved.changes).toContainEqual(expect.objectContaining({ path: ['scriptureRefs'],
+      after: { exists: true, value: [expect.objectContaining({ chapter: 1, fromVerse: 19, toVerse: 21 })] },
     }));
   });
 
@@ -781,7 +828,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
   it('brings a stepped-aside window back instead of leaving for another book', async () => {
     mockRows = { studyNotes: [row('one', { type: 'comment', content: 'Original', scriptureRefs: [{ id: 'r-one', bible: 'rst', book: 'Ruth', chapter: 1, fromVerse: 16 }] })] };
     const onOpenBook = jest.fn();
-    render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={onOpenBook} />);
+    renderBook(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={onOpenBook} />);
     await userEvent.click(await screen.findByText('Original'));
     fireEvent.change(await screen.findByLabelText('comment-editor'), { target: { value: 'Unsaved words' } });
     await userEvent.click(screen.getByTestId('comment-choose-verses'));
@@ -812,7 +859,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
       onComputer();
       mockRows = { studyNotes: [original()] };
       const onChangeBible = jest.fn();
-      render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={onChangeBible} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={jest.fn()} />);
+      renderBook(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={onChangeBible} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={jest.fn()} />);
       await stepAside();
       await userEvent.click(screen.getByRole('button', { name: 'bible.changeTranslation' }));
       await userEvent.click(within(screen.getByRole('dialog', { name: 'bible.chooseTranslation' })).getByText('bible.translations.kjv.name'));
@@ -825,7 +872,7 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
       arriveOnTrail({ book: 'Genesis', chapter: 1, verse: 1, bible: 'rst' });
       mockRows = { studyNotes: [original()] };
       const onOpenBook = jest.fn();
-      render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={onOpenBook} />);
+      renderBook(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 1 }} onOpenBook={onOpenBook} />);
       await stepAside();
       const at = readPlaceTrail().at;
       await userEvent.click(screen.getByRole('button', { name: 'bible.backToLabel' }));
@@ -967,7 +1014,9 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     fireEvent.change(screen.getByLabelText('comment-editor'), { target: { value: Array(70).fill('word').join(' ') } });
     fireEvent.change(screen.getByLabelText(/comment.noteTitle/), { target: { value: 'New note' } });
     await userEvent.click(screen.getByRole('button', { name: 'comment.toNote' }));
-    expect(mockUpdateNote).toHaveBeenCalledWith(expect.objectContaining({ updates: expect.objectContaining({ type: 'note' }) }));
+    expect((await changedComment()).changes).toContainEqual({
+      path: ['type'], before: { exists: true, value: 'comment' }, after: { exists: true, value: 'note' },
+    });
   });
 });
 

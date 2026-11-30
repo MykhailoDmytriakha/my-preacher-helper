@@ -1,42 +1,15 @@
 import { leadingReferenceValue } from '@/data-engine/react.client';
 import { engineNote, storedReferences } from '@/hooks/useStudyNotesEngine';
-import { serializeContent } from '@/utils/contentFingerprint';
 
 import type { LegacyStudyCommentEdit } from '@/data-engine/studyNoteLegacyDraft';
 import type { DocumentData, FieldValue, Json } from '@/data-engine/types';
-import type { ScriptureReference, StudyNote } from '@/models/models';
+import type { StudyNote } from '@/models/models';
 import type { AppLocale } from '@/utils/appLocale';
 import type { CommentDraft } from '@/utils/commentDrafts';
 
-/*
- * A WRITTEN COMMENT'S DRAFT IS A FROZEN WINDOW SESSION: the words and what they were built from. The comment's window
- * measures what it changed from one version (`mine` — where its edits began) and guards each such field with another
- * (`opened` — the version it works from, the other device's once «keep mine» took it); `CommentDialog` `changesOf`.
- * Restoring the draft resumes that session — the words AND both versions — so the window's ordinary save sends only what
- * the session changed and the existing check (`useStudyNotesEngine.updateNote`) decides: accept, merge, or refuse, and the
- * window asks its existing question. Nothing here compares one version with another; it only keeps and restores what the
- * check needs. The note page keeps its draft the same way (`studies/[id]/noteDraftBase.ts`).
- */
-
-/** The fields of a written comment its window's save measures and guards: words, kind, name, place, revision. */
+// Older comment copies may keep both the first editing version and the later version
+// accepted as the basis for saving. The engine imports authored fields with that saved basis.
 type CommentVersion = Pick<StudyNote, 'content' | 'type' | 'title' | 'paragraph' | 'scriptureRefs' | 'rev'>;
-
-/** What a written comment's draft keeps beside its words; `mine` only where it is not the opened version. */
-export type CommentDraftBase = { opened: CommentVersion; mine?: CommentVersion };
-
-/** A version as the device keeps it: its references as STORED data, which the check compares (`storedReferences`). */
-function keptVersion(note: StudyNote): CommentVersion {
-  return { content: note.content, type: note.type, title: note.title, paragraph: note.paragraph,
-    scriptureRefs: storedReferences(note.scriptureRefs) as ScriptureReference[], rev: note.rev };
-}
-
-/** The base a written comment's draft keeps: the window's two versions as they are at this write. */
-export function commentDraftBase(opened: StudyNote | undefined, mine: StudyNote | undefined): CommentDraftBase | undefined {
-  if (!opened) return undefined;
-  const base: CommentDraftBase = { opened: keptVersion(opened) };
-  const measured = mine && keptVersion(mine);
-  return measured && serializeContent(measured) !== serializeContent(base.opened) ? { ...base, mine: measured } : base;
-}
 
 const textOrAbsent = (value: unknown) => value === undefined || value === null || typeof value === 'string';
 
@@ -58,7 +31,7 @@ function readableVersion(kept: unknown): kept is CommentVersion {
  * resumes with the reading it had: the reader's paragraph rule is asked of the same place, and the check maps the reading
  * back to the stored list it compares.
  */
-export function resumedCommentSession(kept: unknown, shown: StudyNote, locale: AppLocale): { opened: StudyNote; mine: StudyNote } | null {
+function resumedCommentSession(kept: unknown, shown: StudyNote, locale: AppLocale): { opened: StudyNote; mine: StudyNote } | null {
   if (!kept || typeof kept !== 'object') return null;
   const { opened, mine = opened } = kept as { opened?: unknown; mine?: unknown };
   if (!readableVersion(opened) || !readableVersion(mine)) return null;
@@ -68,29 +41,6 @@ export function resumedCommentSession(kept: unknown, shown: StudyNote, locale: A
     scriptureRefs: engineNote({ type: version.type ?? undefined, scriptureRefs: version.scriptureRefs } as unknown as DocumentData, shown.id, locale).scriptureRefs,
   });
   return { opened: resumed(opened), mine: resumed(mine) };
-}
-
-/**
- * Keep the opening of every edited field. Unedited words come from the comment currently shown,
- * so any typing after recovery starts from those words too.
- */
-export function projectRestoredComment(kept: unknown, copy: CommentDraft, shown: StudyNote, locale: AppLocale) {
-  const session = resumedCommentSession(kept, shown, locale);
-  if (!session) return { session, text: copy.text, title: copy.title ?? '', contentFromStored: false };
-  const contentFromStored = copy.text.trim() === (session.mine.content ?? '').trim();
-  const titleFromStored = copy.title === undefined || copy.title.trim() === (session.mine.title ?? '').trim();
-  const untouched = {
-    ...(contentFromStored && { content: shown.content }),
-    ...(titleFromStored && { title: shown.title }),
-    ...(copy.paragraph === undefined && { paragraph: shown.paragraph }),
-    ...(copy.paragraph === undefined && copy.reference === null && { scriptureRefs: shown.scriptureRefs }),
-  };
-  return {
-    session: { opened: { ...session.opened, ...untouched }, mine: { ...session.mine, ...untouched } },
-    text: contentFromStored ? shown.content ?? '' : copy.text,
-    title: titleFromStored ? shown.title ?? '' : copy.title ?? '',
-    contentFromStored,
-  };
 }
 
 const retainedField = (value: Json | undefined): FieldValue =>
@@ -122,15 +72,4 @@ export function legacyCommentEdits(kept: unknown, copy: CommentDraft, shown: Stu
       ...(opening && { opening: retainedPlace(opening), paragraphOpening: retainedField(opening.paragraph) }) });
   }
   return edits;
-}
-
-/** Compare the authored reference as stored, before its projection into another Bible. */
-export function sameStoredCommentPlace(left: StudyNote | undefined, right: StudyNote): boolean {
-  const first = (note: StudyNote | undefined) => (storedReferences(note?.scriptureRefs) as ScriptureReference[] | undefined)?.[0];
-  return serializeContent(first(left)) === serializeContent(first(right));
-}
-
-/** What a save guards with when the words' base is unknown: every field it sends, an unknown value (null). */
-export function guardedByUnknownBase(baseline: Record<string, unknown>, updates: Partial<StudyNote>): Record<string, unknown> {
-  return { ...baseline, ...Object.fromEntries(Object.keys(updates).map(field => [field, null])) };
 }
