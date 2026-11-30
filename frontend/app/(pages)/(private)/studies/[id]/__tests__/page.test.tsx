@@ -173,10 +173,20 @@ jest.mock('react-textarea-autosize', () => ({
  * QueryClient for. Stubbed like the editor above, and it ECHOES the note id it was handed, so
  * the wiring stays visible here while its own rendering is proven in its component test.
  */
+const mockSermonDialog = { open: false };
 jest.mock('../../components/SermonsBuiltOnNote', () => ({
     __esModule: true,
     default: ({ noteId }: { noteId?: string }) => (
         <div data-testid="sermons-built-on-note-stub">{noteId ?? ''}</div>
+    ),
+    // The page holds the new-sermon dialog: a test may set it open and see where the page puts it.
+    useCreateSermonFromNote: () => ({
+        open: () => undefined,
+        dialog: mockSermonDialog.open ? <div data-testid="sermon-dialog-stub" /> : null,
+    }),
+    // The narrow screens' capsule echoes its note and its form, so where it stands is visible here.
+    SermonsBuiltOnNoteMenu: ({ noteId, compact, align }: { noteId?: string; compact?: boolean; align?: string }) => (
+        <div data-testid="sermons-built-on-note-menu-stub" data-compact={String(Boolean(compact))} data-align={align}>{noteId ?? ''}</div>
     ),
 }));
 
@@ -1916,6 +1926,103 @@ describe('StudyNoteEditorPage — where the outline and properties are reachable
         render(<StudyNoteEditorPage />);
 
         expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument();
+    });
+
+    // The sermons built on the note stand at the top (the owner, 2026-11-30, board «Проповеди из заметки — наверх»,
+    // variant C): the side panel's own section on a wide screen, one capsule in the header where there is no panel —
+    // and only there, so the same sermons never sit in two places.
+    describe('the sermons built on the note', () => {
+        it('a wide screen lists them in the side panel and draws no capsule', () => {
+            mockViewport.wide = true;
+            mockViewport.roomy = true;
+
+            render(<StudyNoteEditorPage />);
+
+            expect(screen.getByTestId('sermons-built-on-note-stub')).toHaveTextContent('note-1');
+            expect(screen.queryByTestId('sermons-built-on-note-menu-stub')).not.toBeInTheDocument();
+        });
+
+        it('a phone puts the capsule at the end of the title line, compact, its list hanging to the left', () => {
+            mockViewport.wide = false;
+            mockViewport.roomy = false;
+
+            render(<StudyNoteEditorPage />);
+
+            const capsule = screen.getByTestId('sermons-built-on-note-menu-stub');
+            expect(capsule).toHaveTextContent('note-1');
+            expect(capsule).toHaveAttribute('data-compact', 'true');
+            expect(capsule).toHaveAttribute('data-align', 'right');
+            // The title line: the one with Back and the title that opens the sheet — it stays while reading.
+            const line = capsule.parentElement as HTMLElement;
+            expect(within(line).getByRole('button', { name: 'common.back' })).toBeInTheDocument();
+            expect(line.querySelector('[aria-haspopup="dialog"]')).not.toBeNull();
+            // ...and the sheet holds no second copy of them.
+            const sheet = screen.getByRole('dialog', { hidden: true });
+            expect(within(sheet).queryByTestId('sermons-built-on-note-stub')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('sermons-built-on-note-stub')).not.toBeInTheDocument();
+        });
+
+        it('a tablet without the panel puts the capsule in the header row after the note kind', () => {
+            mockViewport.wide = false;
+            mockViewport.roomy = true;
+
+            render(<StudyNoteEditorPage />);
+
+            const capsule = screen.getByTestId('sermons-built-on-note-menu-stub');
+            expect(capsule).toHaveAttribute('data-compact', 'false');
+            expect(capsule).toHaveAttribute('data-align', 'left');
+            expect(capsule.closest('header')).not.toBeNull();
+            expect(screen.queryByTestId('sermons-built-on-note-stub')).not.toBeInTheDocument();
+        });
+
+        // Codex review, 2026-11-30: a dialog inside the capsule closed when a phone was turned on its side — the header
+        // changes its form at 640 px and the capsule is mounted anew — taking the typed title and a paid cut with it.
+        it('renders the new-sermon dialog once, outside the header and the panel, at every width', () => {
+            mockSermonDialog.open = true;
+            try {
+                for (const [wide, roomy] of [[true, true], [false, true], [false, false]] as const) {
+                    mockViewport.wide = wide;
+                    mockViewport.roomy = roomy;
+                    const { unmount } = render(<StudyNoteEditorPage />);
+                    const dialogs = screen.getAllByTestId('sermon-dialog-stub');
+                    expect(dialogs).toHaveLength(1);
+                    expect(dialogs[0].closest('header')).toBeNull();
+                    expect(dialogs[0].closest('aside')).toBeNull();
+                    unmount();
+                }
+            } finally {
+                mockSermonDialog.open = false;
+            }
+        });
+
+        // Codex review, 2026-11-30: with the sermons first on the rail, a new note (nothing on the server to preach
+        // from) advertised a section the open panel does not have.
+        it('a new note names no sermons on the collapsed rail', () => {
+            mockViewport.wide = true;
+            mockViewport.roomy = true;
+            window.localStorage.setItem('studyNote.sidePanelCollapsed', '1');
+            (useParams as jest.Mock).mockReturnValue({ id: 'new' });
+            (useStudyNotes as jest.Mock).mockReturnValue({
+                uid: 'user-1', subscribeNoteVersionTaken: mockSubscribeNoteVersionTaken, notes: [], loading: false,
+                confirmedCreationIds: new Set(), createNote: jest.fn(), updateNote: jest.fn(), deleteNote: jest.fn(),
+            });
+
+            render(<StudyNoteEditorPage />);
+
+            expect(screen.getByRole('button', { name: 'notePanel.show' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: 'notePanel.sermons' })).not.toBeInTheDocument();
+        });
+
+        it('editing on a phone keeps them in the capsule, not under the text with the passages and tags', () => {
+            mockViewport.wide = false;
+            mockViewport.roomy = false;
+
+            render(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.edit'));
+
+            expect(screen.getByTestId('sermons-built-on-note-menu-stub')).toBeInTheDocument();
+            expect(screen.queryByTestId('sermons-built-on-note-stub')).not.toBeInTheDocument();
+        });
     });
 });
 

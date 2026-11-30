@@ -31,7 +31,7 @@ jest.mock('@/hooks/useTags');
 jest.mock('@/hooks/useStudyNoteShareLinks');
 jest.mock('@/hooks/useSermonNoteLinks', () => ({ useSermonsBuiltOnNote: () => ({ sermons: [] }) }));
 jest.mock('@/services/firebaseAuth.service', () => ({ auth: { currentUser: { getIdToken: jest.fn().mockResolvedValue('token') } } }));
-jest.mock('../../components/SermonsBuiltOnNote', () => ({ __esModule: true, default: () => null }));
+jest.mock('../../components/SermonsBuiltOnNote', () => ({ __esModule: true, default: () => null, SermonsBuiltOnNoteMenu: () => null, useCreateSermonFromNote: () => ({ open: () => undefined, dialog: null }) }));
 // The window itself has its own tests; here it says which passage the page asked it for.
 jest.mock('@/components/bible/ScripturePreviewSheet', () => ({
   ScripturePreviewSheet: ({ reference }: { reference: { bible?: string; book: string; chapter?: number; fromVerse?: number } }) => (

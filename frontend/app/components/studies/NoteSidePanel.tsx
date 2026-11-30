@@ -50,9 +50,9 @@ const SECTION_LABEL =
     `text-[11px] font-bold uppercase tracking-[0.06em] ${NEUTRAL_CAPTION}`;
 
 /**
- * Everything about the note that is not the note's text: its table of contents,
- * scripture references, tags and the sermons built on it. Previously these sat in a
- * tray under the text and had to be scrolled to.
+ * Everything about the note that is not the note's text: the sermons built on it, its table
+ * of contents, scripture references and tags. Previously these sat in a tray under the text
+ * and had to be scrolled to.
  *
  * It fills its workspace and scrolls on its own: the outline is a map you consult WHILE reading, so
  * it must not travel away with the text it describes.
@@ -89,7 +89,14 @@ export function NoteSidePanel({
                 </button>
                 <div className="my-2 h-px w-6 bg-gray-200 dark:bg-gray-700" />
                 {/* Says what is behind the rail, so a hidden panel still advertises what it
-                    holds — and each icon is the way back in. */}
+                    holds — and each icon is the way back in. The sermons first, as in the open panel; a guest
+                    reading a shared note has no sermons to look for: no block, no icon. */}
+                {sermons !== undefined ? (
+                    <button type="button" onClick={onToggleCollapsed} title={t('notePanel.sermons')} aria-label={t('notePanel.sermons')} className={`relative ${RAIL_BUTTON}`}>
+                        <DocumentTextIcon className="h-[17px] w-[17px]" />
+                        {hasSermons && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-blue-500" />}
+                    </button>
+                ) : null}
                 {outlineShown ? (
                     <button type="button" onClick={onToggleCollapsed} title={t(OUTLINE_LABEL_KEY)} aria-label={t(OUTLINE_LABEL_KEY)} className={RAIL_BUTTON}>
                         <ListBulletIcon className="h-[17px] w-[17px]" />
@@ -101,13 +108,6 @@ export function NoteSidePanel({
                 {tags ? (
                     <button type="button" onClick={onToggleCollapsed} title={t('studiesWorkspace.tags')} aria-label={t('studiesWorkspace.tags')} className={RAIL_BUTTON}>
                         <TagIcon className="h-[17px] w-[17px]" />
-                    </button>
-                ) : null}
-                {/* A guest reading a shared note has no sermons to look for: no block, no icon. */}
-                {sermons !== undefined ? (
-                    <button type="button" onClick={onToggleCollapsed} title={t('notePanel.sermons')} aria-label={t('notePanel.sermons')} className={`relative ${RAIL_BUTTON}`}>
-                        <DocumentTextIcon className="h-[17px] w-[17px]" />
-                        {hasSermons && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-blue-500" />}
                     </button>
                 ) : null}
             </aside>
@@ -133,6 +133,16 @@ export function NoteSidePanel({
                 </button>
             </div>
 
+            {/* The sermons first (the owner, 2026-11-30, board «Проповеди из заметки — наверх», variant C): at the
+                bottom of the panel they sat under every passage and tag, out of sight. `empty:hidden`: SermonsBuiltOnNote
+                renders nothing for a note that is not saved yet (there is nothing on the server to preach from), and a
+                divider around emptiness reads as a bug. On a saved note it always renders — the list with its heading,
+                or one quiet line with the door to a new sermon. */}
+            {/* Its rule is under it, before the outline; with no outline (a comment) the passages' own rule follows. */}
+            <div className={`flex flex-col gap-2 empty:hidden ${outlineShown ? 'border-b border-gray-200 pb-3.5 dark:border-gray-800' : ''}`} data-testid="note-panel-sermons">
+                {sermons}
+            </div>
+
             {outlineShown ? <OutlineSection outline={outline} foldable={foldable} activeSectionId={activeSectionId} /> : null}
 
             <div className="flex flex-col gap-2 border-t border-gray-200 pt-3.5 dark:border-gray-800">
@@ -141,14 +151,6 @@ export function NoteSidePanel({
 
             <div className="flex flex-col gap-2 border-t border-gray-200 pt-3.5 empty:hidden dark:border-gray-800">
                 {tags}
-            </div>
-
-            {/* `empty:hidden`: SermonsBuiltOnNote renders nothing for a note that is not saved
-                yet (there is nothing on the server to preach from), and a divider around
-                emptiness reads as a bug. On a saved note the block always renders — heading,
-                list or its empty line, and the door to a new sermon. */}
-            <div className="flex flex-col gap-2 border-t border-gray-200 pb-2 pt-3.5 empty:hidden dark:border-gray-800">
-                {sermons}
             </div>
         </aside>
     );

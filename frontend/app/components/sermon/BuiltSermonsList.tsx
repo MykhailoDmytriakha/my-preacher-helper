@@ -32,8 +32,12 @@ const sermonMetaLine = (sermon: Sermon): string =>
  * Rows carry the SERMONS accent (blue): the colour says where the click goes. The name owns the row — full width, up
  * to two lines; verse and date step down to a quieter second line. A screen that leaves its own way (the Bible reader
  * keeps the way back) passes `onOpen`; otherwise a row is a link.
+ *
+ * A study note's page puts the section first in its side panel (the owner, 2026-11-30, board «Проповеди из заметки —
+ * наверх», variant C): its door is a «+» in the heading (`headingAction`), and while no sermon is built on the note the
+ * heading is one quiet grey line with no sentence under it (`quietWhenEmpty`), so an empty section does not call out.
  */
-export function BuiltSermonsList({ title, sermons, empty, readState, openLabel, onOpen, testId, children }: {
+export function BuiltSermonsList({ title, sermons, empty, readState, openLabel, onOpen, testId, children, headingAction, quietWhenEmpty = false, className = '' }: {
   title: string;
   sermons: Sermon[];
   empty: string;
@@ -43,21 +47,30 @@ export function BuiltSermonsList({ title, sermons, empty, readState, openLabel, 
   testId: string;
   /** The door to a new sermon, under the list. */
   children?: ReactNode;
+  /** A door in the heading line itself, at its end. */
+  headingAction?: ReactNode;
+  /** An empty, fully read list is one quiet grey heading: no blue, no sentence under it. */
+  quietWhenEmpty?: boolean;
+  className?: string;
 }) {
+  const quiet = quietWhenEmpty && readState === 'ready' && sermons.length === 0;
   return (
-    <div className="flex flex-col gap-3" data-testid={testId}>
-      <div className={`flex items-center gap-2 ${SOURCE_NOTE_COLORS.reverseHeading}`}>
-        <BookOpenIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
-        <span className="text-sm font-medium">{title}</span>
-        {readState === 'ready' && sermons.length > 0 && (
-          <span
-            data-testid="built-sermons-count"
-            aria-hidden="true"
-            className={`shrink-0 rounded-full px-1.5 text-[11px] font-semibold leading-4 ${NOTE_TO_SERMON_COLORS.builtCount}`}
-          >
-            {sermons.length}
-          </span>
-        )}
+    <div className={`flex flex-col gap-3 ${className}`} data-testid={testId} data-quiet={quiet || undefined}>
+      <div className="flex items-center gap-2">
+        <div data-testid="built-sermons-heading" className={`flex min-w-0 flex-1 items-center gap-2 ${quiet ? NOTE_TO_SERMON_COLORS.quietHeading : SOURCE_NOTE_COLORS.reverseHeading}`}>
+          <BookOpenIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span className="text-sm font-medium">{title}</span>
+          {readState === 'ready' && sermons.length > 0 && (
+            <span
+              data-testid="built-sermons-count"
+              aria-hidden="true"
+              className={`shrink-0 rounded-full px-1.5 text-[11px] font-semibold leading-4 ${NOTE_TO_SERMON_COLORS.builtCount}`}
+            >
+              {sermons.length}
+            </span>
+          )}
+        </div>
+        {headingAction}
       </div>
 
       <ListReadFeedback state={readState} />
@@ -91,7 +104,7 @@ export function BuiltSermonsList({ title, sermons, empty, readState, openLabel, 
             );
           })}
         </ul>
-      ) : readState === 'ready' && (
+      ) : readState === 'ready' && !quiet && (
         <p className={`px-0.5 text-xs leading-4 ${NEUTRAL_CAPTION}`} data-testid="built-sermons-empty">
           {empty}
         </p>

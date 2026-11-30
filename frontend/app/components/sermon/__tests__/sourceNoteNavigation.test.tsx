@@ -113,7 +113,7 @@ describe('note → sermon', () => {
       loading: false,
     });
 
-    render(<SermonsBuiltOnNote noteId="n1" />);
+    render(<SermonsBuiltOnNote noteId="n1" onCreate={jest.fn()} />);
 
     const links = screen.getAllByTestId('built-sermon-link');
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['/sermons/s1', '/sermons/s2']);
@@ -123,18 +123,18 @@ describe('note → sermon', () => {
   it('keeps only the door open while no sermon points at the note', () => {
     mockUseSermonsBuiltOnNote.mockReturnValue({ sermons: [], loading: false });
 
-    render(<SermonsBuiltOnNote noteId="n1" />);
+    render(<SermonsBuiltOnNote noteId="n1" onCreate={jest.fn()} />);
 
-    // The section reads the same on every saved note: heading, empty line, and the door.
+    // One quiet heading and its «+»: the door is there on every saved note.
     expect(screen.getByText('studiesWorkspace.builtSermons.title')).toBeInTheDocument();
     expect(screen.queryAllByTestId('built-sermon-link')).toHaveLength(0);
-    expect(screen.getByTestId('create-sermon-from-note')).toHaveTextContent('studiesWorkspace.builtSermons.create');
+    expect(screen.getByTestId('create-sermon-from-note')).toHaveAccessibleName('studiesWorkspace.builtSermons.create');
   });
 
   it('draws nothing at all for a note that is not saved yet', () => {
     mockUseSermonsBuiltOnNote.mockReturnValue({ sermons: [], loading: false });
 
-    const { container } = render(<SermonsBuiltOnNote noteId={undefined} />);
+    const { container } = render(<SermonsBuiltOnNote noteId={undefined} onCreate={jest.fn()} />);
 
     expect(container).toBeEmptyDOMElement();
   });

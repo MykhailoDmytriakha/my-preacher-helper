@@ -4304,7 +4304,9 @@
       "openSermon": "Open the sermon: {{title}}",
       "create": "Create a sermon",
       "createDisabledUnsaved": "Wait for the note to save first: the thoughts are taken from the saved version.",
-      "empty": "No sermon has been created from this note yet."
+      "empty": "No sermon has been created from this note yet.",
+      "new": "Sermon",
+      "openList": "Sermons · {{count}}"
     },
     "createSermon": {
       "eyebrow": "Sermon",

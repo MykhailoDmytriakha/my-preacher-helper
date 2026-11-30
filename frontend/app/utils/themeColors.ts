@@ -356,6 +356,13 @@ export const NOTE_TO_SERMON_COLORS = {
   /** The opener on the note: a dashed pill reads as "add one here". */
   openerButton:
     'border-dashed border-blue-300 text-blue-700 hover:border-blue-400 hover:bg-blue-50 dark:border-blue-500/50 dark:text-blue-200 dark:hover:bg-blue-900/20',
+  /**
+   * The «+» in the heading of the note's sermons section, at the top of its side panel (the owner, 2026-11-30, board
+   * «Проповеди из заметки — наверх», variant C): the door to a new sermon without a full-width button under the list.
+   */
+  headingAdd: 'text-blue-600 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-900/40',
+  /** The same heading while no sermon is built on the note: one quiet grey line, so an empty section does not call out. */
+  quietHeading: SUBTLE_CAPTION,
   stepDone: TEXT_BLUE_ACCENT,
   stepRunning: 'text-blue-600 dark:text-blue-300',
   stepPending: 'text-gray-300 dark:text-gray-600',
