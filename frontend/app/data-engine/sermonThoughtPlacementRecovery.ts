@@ -8,6 +8,7 @@ import { mergeDocumentFields } from './protocol';
 import { existingRowField, existingRowFields } from './rowFieldAction';
 import { sermonThoughtFrame } from './sermonThoughtRecoveryFrame';
 import { isThoughtLocation, isThoughtPlacementPart, thoughtOutlineDestinations, thoughtPlacementConflictId, THOUGHT_PLACEMENT_POLICY, type ThoughtLocation } from './thoughtPlacementAction';
+import { readThoughtBirth, readThoughtTextConflict } from './thoughtTextAction';
 import { awaitsRowReturnVersion } from './unreadableDraftProof';
 
 import type { CommitRequest } from './commits';
@@ -191,6 +192,26 @@ function affectsThoughtPlacement(path: readonly string[], id: string): boolean {
     || thoughtPlacementConflictId(path) === id || isThoughtPlacementPart(path, id);
 }
 
+function matchesRecoveredThoughtDraft(
+  checkpoint: SessionCheckpoint,
+  shownMoves: DocumentData | undefined,
+  saved: DocumentData,
+  moves: readonly Pick<CapturedThoughtMove, 'id'>[],
+): boolean {
+  const { draft, confirmed, thoughtTextDrafts } = checkpoint;
+  if (!draft || !shownMoves) return false;
+  const siblingWords = Object.values(thoughtTextDrafts ?? {}).flatMap(proof => {
+    const { rowId, rowCreatedAt, before, after } = proof.action;
+    const words = readThoughtTextConflict(rowId, draft, shownMoves);
+    if (proof.generation !== confirmed.metadata?.generation || moves.some(move => move.id === rowId)
+      || readThoughtBirth(rowId, draft) !== rowCreatedAt || readThoughtBirth(rowId, saved) !== rowCreatedAt
+      || !words || words.mine !== after || words.stored !== before) return [];
+    return [['thoughts', { id: rowId }, 'text'] as const];
+  });
+  // Require the whole draft to match the moves and the independently verified words.
+  return equalValues(projectManualSelection(shownMoves, draft, siblingWords), draft);
+}
+
 export function recoveredThoughtPlacement(checkpoint: SessionCheckpoint, targetSnapshot: ResourceSnapshot) {
   const addresses = checkpoint.unreadableRowProofs ?? [];
   const { confirmed, draft } = checkpoint;
@@ -207,7 +228,7 @@ export function recoveredThoughtPlacement(checkpoint: SessionCheckpoint, targetS
   if (!moves) return;
   const shownMoves = projectThoughtMoves(confirmed.value, moves);
   const returned = addresses.some(address => address.returnedToOpening);
-  if (!returned && !equalValues(draft, shownMoves)) return;
+  if (!returned && !matchesRecoveredThoughtDraft(checkpoint, shownMoves, saved, moves)) return;
   // The saved choice can still retain other local fields when the destination or original row is gone.
   const neutral = shownMoves ? draft : restoreKnownThoughtPositions(draft, confirmed.value, moves);
   if (!neutral) return;

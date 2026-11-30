@@ -687,6 +687,78 @@ it.each([
     ] });
   });
 
+
+it.each(['local', 'remote', 'replacement'] as const)(
+  'recovers a move with unreadable proof without consuming words already added to a neighboring thought (%s)', async side => {
+    const world = installWorldFirestore(() => T + 1000);
+    const resource = { collection: 'sermons', id: 'mixed-private-move' };
+    const oldPlace = { outlinePointId: 'main', subPointId: null };
+    const nextPlace = { outlinePointId: 'end', subPointId: null };
+    const movedIdea = { id: 'a', date: 'first-birth', text: 'Opening thought', tags: [], ...oldPlace };
+    const neighbor = { id: 'b', date: 'other-birth', text: 'Original words next to it', tags: [], outlinePointId: 'intro', subPointId: null };
+    const edited = { ...neighbor, text: 'The words typed before closing' };
+    const structure = { introduction: ['b'], main: ['a'], conclusion: [], ambiguous: [] };
+    const original = { userId: 'owner', title: 'Sermon', verse: 'John 3:16', date: '2026-11-28',
+      thoughts: [movedIdea, neighbor], structure, thoughtsBySection: structure,
+      outline: { introduction: [{ id: 'intro', text: 'Opening', subPoints: [] }],
+        main: [{ id: 'main', text: 'Main', subPoints: [] }], conclusion: [{ id: 'end', text: 'Conclusion', subPoints: [] }] } };
+    const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+    const opening: ResourceSnapshot = { resource, value: original, metadata };
+    const editor = new DataSession(opening);
+    const moved = projectRecoveredThoughtPlacement(original, movedIdea.id, movedIdea.date, nextPlace)!;
+    const wordsTime = { earliestMs: T + 200, latestMs: T + 245 };
+    const choiceTime = { earliestMs: T + 650, latestMs: T + 700 };
+    editor.edit(moved, undefined, { field: 'thought-placement', rowId: movedIdea.id, time: null });
+    const movedRows = moved.thoughts as typeof original.thoughts;
+    editor.edit({ ...moved, thoughts: movedRows.map(row => row.id === neighbor.id ? { ...row, text: edited.text } : row) },
+      undefined, { field: 'thought-text', rowId: neighbor.id, time: wordsTime });
+    const checkpoint = editor.checkpoint();
+    loose(checkpoint.thoughtPlacementDrafts?.a.action).observedRevision = 'unreadable';
+    const recovered = await throughDeviceStorage({ owner: 'owner', editorId: 'offline-device', checkpoint, prepared: null, unfinalized: [] });
+    takeDroppedProof('thoughtPlacementDrafts');
+    const currentNeighbor = side === 'replacement' ? { ...neighbor, date: 'another-thought-with-the-same-id' } : neighbor;
+    const saved = { ...opening, metadata: { ...metadata, revision: 2 },
+      value: { ...original, title: 'Renamed elsewhere', thoughts: [movedIdea, currentNeighbor] } };
+    world.documents.set('sermons/' + resource.id, { ...saved.value, _dataEngine: saved.metadata });
+    const reopened = DataSession.restore(recovered.checkpoint);
+    reopened.observe(saved, { source: 'server' });
+
+    const before = reopened.checkpoint();
+    expect(before.unreadableRowProofs).toEqual([expect.objectContaining({ rowId: movedIdea.id, field: 'thoughtPlacementDrafts' })]);
+    expect(await save(before)).toEqual({ code: 'resolve-version-first', commands: [] });
+    expect(before.thoughtTextDrafts).toMatchObject({ b: { generation: 'g', action: { rowCreatedAt: neighbor.date, before: neighbor.text, after: edited.text, time: wordsTime } } });
+    if (side === 'replacement') {
+      expect(readThoughtPlacementComparison(before)).toBeUndefined();
+      expect(before.draft?.thoughts).toContainEqual(edited);
+      expect((await readDocument('owner', resource)).value?.thoughts).toContainEqual(currentNeighbor);
+      return;
+    }
+    expect(recoveredThoughtPlacement(before, before.remoteCandidate!)).toMatchObject({
+      locations: [{ id: movedIdea.id, mine: nextPlace, stored: oldPlace }],
+    });
+    expect(readThoughtPlacementComparison(before)).toMatchObject({
+      recovered: true, locations: [{ id: movedIdea.id, mine: nextPlace, stored: oldPlace }],
+    });
+    expect(recoveredThoughtPlacement({ ...before, thoughtTextDrafts: undefined }, before.remoteCandidate!)).toBeUndefined();
+    const extraDraft = { ...before.draft, title: 'Unrelated private title' };
+    expect(recoveredThoughtPlacement({ ...before, draft: extraDraft }, before.remoteCandidate!)).toBeUndefined();
+    expect(reopened.choosePrivateFields(side, choiceTime)).toBe(true);
+    const result = await save(reopened.checkpoint());
+    expect(result.kind).toBe('acknowledged');
+    expect(result.commands).toHaveLength(1);
+    expect(result.commands[0]).toMatchObject({ thoughtTextActions: [
+      { rowId: neighbor.id, observedRevision: 1, time: wordsTime },
+    ] });
+    if (side === 'local') expect(result.commands[0]).toMatchObject({ thoughtPlacementActions: [
+      { rowId: movedIdea.id, observedRevision: 2, before: oldPlace, after: nextPlace, time: choiceTime },
+    ] });
+    else expect(result.commands[0]).not.toHaveProperty('thoughtPlacementActions');
+    const actual = (await readDocument('owner', resource)).value!;
+    const finalBoard = side === 'local' ? moved : original;
+    expect(actual).toMatchObject({ title: saved.value.title, thoughts: [{ ...movedIdea, ...(side === 'local' ? nextPlace : oldPlace) }, edited],
+      structure: finalBoard.structure, thoughtsBySection: finalBoard.thoughtsBySection });
+  });
+
 it.each([['remote', 'original'], ['local', 'original'], ['remote', 'newer'], ['local', 'newer'], ['remote', 'agreement']] as const)(
   'keeps an independent thought draft and its time when choosing %s words (%s)', async (side, refreshed) => {
     const world = installWorldFirestore(() => T + 1000);

@@ -12098,3 +12098,14 @@ Three tests went red to green in the reader, TXT and Word. Two added controls co
 After an authorized release, use a disposable sermon. In Plan → From thoughts, add an ordinary line ending in a colon before a bulleted list, plus an explicit heading. Confirm the plan view, Word paragraph styles and TXT punctuation after reopening. Keep old-format synthetic data seeding on isolated emulators.
 
 Local case evidence: artifacts/plan-colon-text-and-export-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Recover one private move beside previously recorded words
+
+On Sermons → Preparation → Saved draft, an already persisted checkpoint could contain an unreadable thought move and a readable text observation for another thought. The previous recovery withheld the position comparison. It now reconstructs the exact places and projects only neighboring words whose identity, generation, opening and final captured value still match. Other mixed drafts remain guarded.
+
+Two position regression tests went red to green. A third caught a neighboring thought replaced under the same ID. The final check kept the old text in the draft, preserved the new server row and sent zero commands. The browser at 390 and 1280 px showed the place comparison before sending anything. Keeping the stored position sent only the neighboring words. Keeping the proposed position sent both it and the same exact words. The word edit retained its original time. The new sermon title, both board representations and the choice survived a reload. All 323 related tests, TypeScript, scoped ESLint with zero errors, the local production build and independent review passed. All seven listeners stopped.
+
+After an authorized release, use a disposable sermon. Verify that the existing position banner changes just the chosen thought, and that the adjacent saved words remain visible after reopening. Keep fixtures with unreadable device evidence on the emulator.
+
+Local case evidence: artifacts/mixed-private-thought-recovery-20261130/README.md.
