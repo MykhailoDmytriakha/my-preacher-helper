@@ -12127,3 +12127,14 @@ Two integration tests went red to green. In 390 px Chrome, one accepted the disp
 After an authorized release, open Settings → Structure templates on a disposable account. On a template already showing a name comparison after reopening, accept its saved name. Make sure the saved outline and neighboring template remain. Keep forced refusals, lock unavailability and timed updates on the emulator.
 
 Local case evidence: artifacts/template-stored-name-no-locks-20261130/README.md.
+
+
+## BUG-20261113-generation-watermarks-never-collected · Keep a closed template's own name without Web Locks
+
+Settings → Structure templates. Choosing the local name of a single closed comparison now cancels its predecessor and captures one scoped replacement in the same IndexedDB transaction. A disk write error leaves the original refusal and draft. When accepted, the replacement clears only the exact submitted checkpoint. The prior tag choice format remains valid.
+
+Two integration tests went red to green. Headless Chrome at 390 px verified both uninterrupted delivery and reopening the same profile after closing before the acknowledgement. Only the name travelled in the replacement, and its retry kept the exact same ID. Both the independently updated structure and the neighboring template remained. There was a single acknowledgement and the local request, checkpoint and generation rows cleared. Related Jest passed 145 tests. TypeScript, scoped ESLint with zero errors, the exact production build, visual acceptance and read-only review passed. Local emulators and Chrome stopped.
+
+After an authorized release, use a disposable template already showing a name comparison after reopening. Choose the local name, reopen the list and confirm the matching outline contents. Exercise forced interruption and unavailable Web Locks on the emulator.
+
+Local case evidence: artifacts/template-mine-name-no-locks-20261130/README.md.

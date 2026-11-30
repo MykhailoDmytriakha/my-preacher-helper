@@ -181,6 +181,8 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   tagColorAction?: DocumentFieldObservation;
   /** Captured by the same native transaction that settled an exact closed color comparison. */
   closedTagColorChoice?: true;
+  /** Captured by the native transaction that settled an exact closed template name comparison. */
+  closedPlanTemplateNameChoice?: true;
   sermonTitleAction?: DocumentFieldObservation;
   sermonVerseAction?: import('./documentFieldAction').ReviewedSermonFieldObservation;
   sermonChurchAction?: SermonChurchObservation;
@@ -355,6 +357,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
     || !equalValues(current.planTemplateNameAction ?? null, incoming.planTemplateNameAction ?? null)
     || !equalValues(current.tagColorAction ?? null, incoming.tagColorAction ?? null)
     || current.closedTagColorChoice !== incoming.closedTagColorChoice
+    || current.closedPlanTemplateNameChoice !== incoming.closedPlanTemplateNameChoice
     || !equalValues(current.prayerStatusAction ?? null, incoming.prayerStatusAction ?? null)
     || !equalValues(current.prayerAnsweredAtAction ?? null, incoming.prayerAnsweredAtAction ?? null)
     || !equalValues(current.sermonTitleAction ?? null, incoming.sermonTitleAction ?? null)

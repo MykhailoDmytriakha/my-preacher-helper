@@ -1985,7 +1985,7 @@ export class DataEngine {
     const owner = this.requireOwner(), generation = this.generation;
     this.validateResource(resource, owner);
     const action = readRetirableActionEditor(shown.editorId);
-    const templateName = choice === 'theirs' && resource.collection === 'planTemplates' && action?.opening === 'update';
+    const templateName = resource.collection === 'planTemplates' && action?.opening === 'update';
     const field = templateName ? 'name' : 'color';
     const comparison = templateName ? readPlanTemplateNameConflict(shown.checkpoint) : readTagColorConflict(shown.checkpoint);
     const compared = shown.checkpoint.remoteCandidate;
@@ -2028,11 +2028,12 @@ export class DataEngine {
       if (choice === 'theirs') return { editorRecords: [settled], manualRecoveries: [], closedAction: shown };
       if (!current.metadata || !current.value || !equalValues(current, settled.checkpoint.confirmed)) throw changed();
       const chosen = DataSession.restore(settled.checkpoint);
-      chosen.edit({ ...current.value, color: comparison.mine });
-      const replacement = this.commits.choiceReplacement(shown.editorId, chosen.checkpoint(), { action: {
-        kind: 'tag-color', color: { time, seen: { color: comparison.stored,
-          generation: current.metadata.generation, revision: current.metadata.revision } },
-      } });
+      chosen.edit({ ...current.value, [field]: comparison.mine });
+      const seen = { generation: current.metadata.generation, revision: current.metadata.revision };
+      const replacement = this.commits.choiceReplacement(shown.editorId, chosen.checkpoint(), { action: templateName
+        ? { kind: 'plan-template-name', name: { time, seen: { ...seen, title: comparison.stored } } }
+        : { kind: 'tag-color', color: { time, seen: { ...seen, color: comparison.stored } } },
+      });
       if (!replacement) throw changed();
       chosen.applyCommit(replacement);
       return { editorRecords: [{ ...settled, checkpoint: chosen.checkpoint() }], manualRecoveries: [],

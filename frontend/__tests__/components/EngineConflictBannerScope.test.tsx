@@ -311,48 +311,57 @@ it.each(['closed', 'reopened', 'updated checkpoint', 'later save', 'updated serv
 });
 
 
+async function renderClosedTemplateNameComparison() {
+  const template = { collection: 'planTemplates', id: 'template-with-compared-name' };
+  const original = 'First outline name';
+  const mine = 'My outline name';
+  const stored = 'Saved outline name';
+  const openingStructure = { introduction: [], main: [], conclusion: [] };
+  const changedStructure = { ...openingStructure, conclusion: [{ id: 'ending', text: 'Independent outline point', subPoints: [] }] };
+  let needsComparison = true;
+  const h = documentEngineHarness({ resource: template, value: { userId: 'owner', name: original, structure: openingStructure },
+    metadata: { protocol: 1, generation: 'template-generation', revision: 1, deleted: false } }, {
+    editorLeases: { acquire: jest.fn().mockResolvedValueOnce({ id: 'original-lock', release: async () => undefined }).mockResolvedValue(null) },
+    apply: (command, current) => {
+      if (!needsComparison) return applyCommand(command, current);
+      needsComparison = false;
+      return { kind: 'conflict', operationId: command.operationId, snapshot: current,
+        conflicts: [{ path: ['name'], base: { exists: true, value: original },
+          mine: { exists: true, value: mine }, theirs: { exists: true, value: stored } }] };
+    },
+  });
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => h.createBrowser({
+    withCollections: true, recoveryPresence: { hold: () => () => undefined, held: async () => null },
+  }));
+  const view = render(<DataEngineProvider><Probe /></DataEngineProvider>);
+  try {
+    await waitFor(() => expect(actions?.ready).toBe(true));
+    const editorId = actionEditorIdentity('tab', template, 'name', 'update');
+    const editor = await h.engine.openEditor(template, editorId, { actionOpening: 'update' });
+    await act(async () => {
+      h.silentRemote({ name: stored, structure: changedStructure });
+      await editor.commit(value => ({ ...value!, name: mine }), { kind: 'plan-template-name',
+        name: { seen: { generation: 'template-generation', revision: 1, title: original }, time: null } });
+      editor.close({ flush: false });
+      await h.engine.retry();
+      await settleEngine();
+    });
+    await waitFor(async () => expect(await h.commits.list('owner')).toMatchObject([{ state: 'conflict' }]));
+    const [originalRequest] = await h.commits.list('owner');
+    const [{ record }] = await h.engine.listRecoverable(template);
+    expect(record.checkpoint).toMatchObject({ draft: { name: mine }, remoteCandidate: { value: { name: stored } } });
+    return { h, view, template, mine, stored, changedStructure, originalRequest, record, editorId };
+  } catch (error) {
+    view.unmount();
+    throw error;
+  }
+}
+
 it.each(['original name', 'updated name'] as const)(
   'takes the reviewed template name after reopening without browser locks (%s)', async outcome => {
-    const template = { collection: 'planTemplates', id: 'template-with-compared-name' };
-    const original = 'First outline name';
-    const mine = 'My outline name';
-    const stored = 'Saved outline name';
+    const { h, view, template, mine, stored, changedStructure, originalRequest, record } = await renderClosedTemplateNameComparison();
     const newer = 'Newer saved outline name';
-    const openingStructure = { introduction: [], main: [], conclusion: [] };
-    const changedStructure = { ...openingStructure, conclusion: [{ id: 'ending', text: 'Independent outline point', subPoints: [] }] };
-    let needsComparison = true;
-    const h = documentEngineHarness({ resource: template, value: { userId: 'owner', name: original, structure: openingStructure },
-      metadata: { protocol: 1, generation: 'template-generation', revision: 1, deleted: false } }, {
-      editorLeases: { acquire: jest.fn().mockResolvedValueOnce({ id: 'original-lock', release: async () => undefined }).mockResolvedValue(null) },
-      apply: (command, current) => {
-        if (!needsComparison) return applyCommand(command, current);
-        needsComparison = false;
-        return { kind: 'conflict', operationId: command.operationId, snapshot: current,
-          conflicts: [{ path: ['name'], base: { exists: true, value: original },
-            mine: { exists: true, value: mine }, theirs: { exists: true, value: stored } }] };
-      },
-    });
-    jest.mocked(createBrowserDataEngine).mockImplementation(() => h.createBrowser({
-      withCollections: true, recoveryPresence: { hold: () => () => undefined, held: async () => null },
-    }));
-    const view = render(<DataEngineProvider><Probe /></DataEngineProvider>);
     try {
-      await waitFor(() => expect(actions?.ready).toBe(true));
-      const editorId = actionEditorIdentity('tab', template, 'name', 'update');
-      const editor = await h.engine.openEditor(template, editorId, { actionOpening: 'update' });
-      await act(async () => {
-        h.silentRemote({ name: stored, structure: changedStructure });
-        await editor.commit(value => ({ ...value!, name: mine }), { kind: 'plan-template-name',
-          name: { seen: { generation: 'template-generation', revision: 1, title: original }, time: null } });
-        editor.close({ flush: false });
-        await h.engine.retry();
-        await settleEngine();
-      });
-      await waitFor(async () => expect(await h.commits.list('owner')).toMatchObject([{ state: 'conflict' }]));
-      const [originalRequest] = await h.commits.list('owner');
-      const [{ record }] = await h.engine.listRecoverable(template);
-      expect(record.checkpoint).toMatchObject({ draft: { name: mine }, remoteCandidate: { value: { name: stored } } });
-
       if (outcome === 'updated name') h.silentRemote({ name: newer });
       await act(async () => {
         const resolution = actions!.resolve(template, 'theirs', captureRecoveryChoice([record]), true);
@@ -375,6 +384,50 @@ it.each(['original name', 'updated name'] as const)(
       expect(await h.commits.list('owner')).toEqual([]);
     } finally { view.unmount(); }
   });
+
+it.each([false, true])('keeps my template name without locks and retains the comparison on capture failure (%s)', async diskFailure => {
+  const { h, view, template, mine, stored, changedStructure, originalRequest, record, editorId } = await renderClosedTemplateNameComparison();
+  const scope = captureRecoveryChoice([record]);
+  try {
+    if (diskFailure) {
+      const storedCheckpoint = await h.checkpoints.read('owner', editorId);
+      let triedReplacement = false;
+      h.storage.writeFailureFor = (key, value) => {
+        if (!Array.isArray(key) || key[0] !== 'request' || !value || typeof value !== 'object'
+          || !('id' in value) || value.id === originalRequest.id) return false;
+        triedReplacement = true;
+        return true;
+      };
+      await act(async () => {
+        await expect(actions!.resolve(template, 'mine', scope, true)).rejects.toThrow('disk full');
+        await settleEngine();
+      });
+      expect(triedReplacement).toBe(true);
+      expect(await h.commits.list('owner')).toEqual([originalRequest]);
+      expect(await h.checkpoints.read('owner', editorId)).toEqual(storedCheckpoint);
+      expect(h.server.value).toMatchObject({ name: stored, structure: changedStructure });
+      expect(h.transport.send).toHaveBeenCalledTimes(1);
+      h.storage.writeFailureFor = undefined;
+    }
+    await act(async () => {
+      await expect(actions!.resolve(template, 'mine', scope, true)).resolves.toBe(1);
+      await h.engine.retry();
+      await settleEngine();
+    });
+    expect(h.server.value).toMatchObject({ name: mine, structure: changedStructure });
+    expect(h.transport.send).toHaveBeenCalledTimes(2);
+    expect(h.transport.send).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: 'update', changes: [{ path: ['name'], before: { exists: true, value: stored }, after: { exists: true, value: mine } }],
+      planTemplateNameAction: expect.objectContaining({ observedRevision: 2 }),
+    }));
+    expect(await h.engine.listRecoverable(template)).toEqual([]);
+    expect(await h.checkpoints.read('owner', editorId)).toBeUndefined();
+    expect(await h.commits.list('owner')).toEqual([]);
+  } finally {
+    h.storage.writeFailureFor = undefined;
+    view.unmount();
+  }
+});
 
 it.each([false, true])('keeps my compared color without locks and preserves the original if capture fails (disk failure: %s)', async diskFailure => {
   const { h, view, tag, editorId, scope, localColor, storedColor, originalRequest, storedCheckpoint } = await renderClosedTagComparison(undefined, null);

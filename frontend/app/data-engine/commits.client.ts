@@ -46,7 +46,7 @@ function rankOpeningReferences(request: CommitRequest): string[] {
 }
 
 /** The received Save may release the exact copy that was captured with no live editor. */
-function settleAcknowledgedClosedTagColor(store: IDBObjectStore, read: StorageRead, request: CommitRequest,
+function settleAcknowledgedClosedChoice(store: IDBObjectStore, read: StorageRead, request: CommitRequest,
   record: unknown, done: () => void): void {
   const { owner, editorId, id } = request;
   read(store.get(activeOrdinaryEditorKey(owner, editorId)), active => {
@@ -87,14 +87,19 @@ function checkOwnershipFormat(store: IDBObjectStore, read: StorageRead, request:
   });
 }
 
-function permitsClosedActionChoice(editorId: string, request: CommitRequest, replacement: CommitRequest | undefined): boolean {
+function closedChoiceField(editorId: string, request: CommitRequest) {
   const action = readRetirableActionEditor(editorId);
-  if (action?.opening === 'tag-color') return true;
-  return action?.opening === 'update' && action.resource.collection === 'planTemplates'
-    && !replacement && Boolean(request.planTemplateNameAction);
+  if (!action || !equalValues(action.resource, request.baseline.resource)) return;
+  if (action.opening === 'tag-color' && request.tagColorAction) return 'tag-color';
+  if (action.opening === 'update' && action.resource.collection === 'planTemplates' && request.planTemplateNameAction) return 'plan-template-name';
 }
 
-type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic' | 'closed-tag-color-choice';
+function recordedClosedChoice(request: CommitRequest) {
+  if (request.closedTagColorChoice) return 'tag-color';
+  if (request.closedPlanTemplateNameChoice) return 'plan-template-name';
+}
+
+type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic' | 'closed-field-choice';
 
 const COMMIT_EDITOR_CLOSED = 'commit-editor-closed';
 const closedAtomicCapture = () => Object.assign(new Error('The atomic action capture has closed'), { code: COMMIT_EDITOR_CLOSED });
@@ -106,8 +111,9 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRe
   const acceptOrCapture = (existing: CommitRequest | undefined) => {
     if (existing) { assertCommitCapture(existing, frozen); done(existing); return; }
     if (readLeasedAtomicAction(frozen.editorId) && admission !== 'leased-atomic') throw closedAtomicCapture();
-    if (frozen.closedTagColorChoice && admission !== 'closed-tag-color-choice') {
-      throw new Error('A closed color choice requires its atomic comparison');
+    const closedField = recordedClosedChoice(frozen);
+    if (closedField && admission !== 'closed-field-choice') {
+      throw new Error('A closed field choice requires its atomic comparison');
     }
     const capture = () => checkOwnershipFormat(store, read, frozen, () => {
       read(store.get(commitGenerationKey(frozen)), (completed: { through: number } | undefined) => {
@@ -130,8 +136,7 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRe
     });
     const action = readRetirableActionEditor(frozen.editorId);
     if (action) {
-      if (admission === 'closed-tag-color-choice' && action.opening === 'tag-color'
-        && frozen.closedTagColorChoice && frozen.tagColorAction && equalValues(action.resource, frozen.baseline.resource)) {
+      if (admission === 'closed-field-choice' && closedField && closedChoiceField(frozen.editorId, frozen) === closedField) {
         // The same transaction has already checked the previous comparison and absence of an active writer.
         capture();
         return;
@@ -274,26 +279,28 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             };
             const replacements = 'replacements' in projection ? projection.replacements ?? [] : [];
             const source = 'closedAction' in projection ? projection.closedAction : undefined;
+            const closedField = source && closedChoiceField(source.editorId, previous);
             assertCommitIdentities(replacements);
             const captureNext = (index: number) => {
               const replacement = replacements[index];
               if (!replacement) { writeRecoveries(); return; }
               if (replacement.owner !== previous.owner) throw new Error('Choice replacement owner differs from changed commits');
-              const capturedRequest = source ? { ...replacement, closedTagColorChoice: true as const } : replacement;
+              let capturedRequest = replacement;
+              if (closedField === 'tag-color') capturedRequest = { ...replacement, closedTagColorChoice: true };
+              if (closedField === 'plan-template-name') capturedRequest = { ...replacement, closedPlanTemplateNameChoice: true };
               createRecord(store, read, capturedRequest, request => {
                 if (request.id !== replacement.id) throw changed();
                 captured.push(request);
                 captureNext(index + 1);
-              }, source ? 'closed-tag-color-choice' : 'ordinary');
+              }, source ? 'closed-field-choice' : 'ordinary');
             };
             if (!source) { captureNext(0); return; }
             const replacement = replacements[0];
             if (source.owner !== previous.owner || checkpoints.length !== 1 || checkpoints[0].editorId !== source.editorId
               || !source.recoveryVersion || choiceRequestIds?.length !== 1 || result.length !== 1
               || result[0].editorId !== source.editorId || !result[0].cancelledByChoice || replacements.length > 1
-              || !permitsClosedActionChoice(source.editorId, previous, replacement)
-              || (replacement && (replacement.editorId !== source.editorId || replacement.predecessor
-                || replacement.editGeneration <= previous.editGeneration))) throw changed();
+              || !closedField || (replacement && (replacement.editorId !== source.editorId || replacement.predecessor
+                || replacement.editGeneration <= previous.editGeneration || closedChoiceField(source.editorId, replacement) !== closedField))) throw changed();
             withClosedActionComparison(store, read, source, before, () => captureNext(0));
           }
         });
@@ -549,9 +556,10 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             store.delete(commitProjectionKey(owner, request.id));
             store.delete(commitSnapshotKey(owner, request.id));
             read(store.get(checkpointKey(owner, request.editorId)), record => {
-              if (record && request.closedTagColorChoice && request.result?.kind === 'acknowledged'
-                && readRetirableActionEditor(request.editorId)?.opening === 'tag-color') {
-                settleAcknowledgedClosedTagColor(store, read, request, record, () => projectNext(index + 1));
+              const closedField = recordedClosedChoice(request);
+              if (record && closedField && request.result?.kind === 'acknowledged'
+                && closedChoiceField(request.editorId, request) === closedField) {
+                settleAcknowledgedClosedChoice(store, read, request, record, () => projectNext(index + 1));
                 return;
               }
               if (!record || (!request.transferredFrom && !request.transferredTo && !record.recoveryOrigins?.length)) {

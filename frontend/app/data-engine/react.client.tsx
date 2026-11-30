@@ -977,8 +977,8 @@ export function useDocumentActions() {
         for (const { record } of waiting) {
           const action = readRetirableActionEditor(record.editorId);
           const editor = await openFor(resource, record.editorId, action ? { shownRecovery: record } : undefined).catch(async error => {
-            const storedTemplateName = choice === 'theirs' && resource.collection === 'planTemplates' && action?.opening === 'update';
-            const expected = exactField && (action?.opening === 'tag-color' || storedTemplateName) && shown(record);
+            const templateName = resource.collection === 'planTemplates' && action?.opening === 'update';
+            const expected = exactField && (action?.opening === 'tag-color' || templateName) && shown(record);
             if (!expected || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable') throw error;
             await browser.engine.chooseClosedFieldVersion(resource, expected, choice, placementTime);
             return null;
