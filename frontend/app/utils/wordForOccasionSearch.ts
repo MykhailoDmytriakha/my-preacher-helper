@@ -22,9 +22,12 @@ import seed from './wordForOccasionWords.json';
  * A typed line is cut into words; words of two letters and service words ("после", "для", "the") do
  * not search. A word meets another in any of its forms: both are compared by the word without its
  * ending, as the Bible search builds forms (`withoutEnding`), so "аварии" meets "авария" and
- * "похоронах" meets "похороны"; a word being typed meets the words it begins.
+ * "похоронах" meets "похороны"; a word being typed meets the words it begins. The common base can
+ * also name a situation with a multiword entry. Its words count only when the whole entry appears in order.
  *
- * The order: topics that more typed words found come first; then, for one typed word, a topic found
+ * When an intact situation phrase matches, an exact learned line still leads. The phrase's topics come next,
+ * strongest phrase and its own topic order first, so a stray word cannot push a broad topic to the front.
+ * Otherwise, topics that more typed words found come first; then, for one typed word, a topic found
  * by its name, then by a reference of the pastor's own, then by the common base (for a line of several
  * words the references come before the names — `PHRASE_VIA_RANK`); then the place a reference gives
  * it — a reference lists its topics most helpful first; then the name. A known ambiguous completion has its
@@ -36,7 +39,10 @@ export type OccasionReferenceSource = 'seed' | 'meaning' | 'choice';
 export type OccasionReference = {
   /** The pastor's reference document; the common base has none. */
   id: string | null;
+  /** Common-base terms can include a phrase that must match as a whole. */
   words: readonly string[];
+  /** Phrases that rule out this common-base situation within the same sentence. */
+  excludedBy?: readonly string[];
   /** Most helpful first. */
   topics: readonly string[];
   source: OccasionReferenceSource;
@@ -99,16 +105,61 @@ function meeter(word: string, typing: boolean): (target: string) => boolean {
   return (target) => (typing && target.startsWith(word)) || forms.some(({ language, base }) => isFormOnBase(target, base, language));
 }
 
-type Prepared = { reference: OccasionReference; words: string[] };
+type Prepared = { words: string[]; phrases: string[][]; excludedBy: string[][] };
 const prepared = new WeakMap<OccasionReference, Prepared>();
 const prepare = (reference: OccasionReference): Prepared => {
   let ready = prepared.get(reference);
   if (!ready) {
-    ready = { reference, words: [...new Set(reference.words.flatMap((word) => wordsOfText(word)))] };
+    const terms = reference.words.map(wordsOfText);
+    ready = {
+      words: [...new Set(terms.filter((term) => term.length === 1).flat())],
+      phrases: terms.filter((term) => term.length > 1),
+      excludedBy: reference.excludedBy?.map(wordsOfText) ?? [],
+    };
     prepared.set(reference, ready);
   }
   return ready;
 };
+
+function containsPhrase(clause: readonly string[], phrase: readonly string[]): boolean {
+  return clause.some((word, start) => word === phrase[0] && phrase.every((part, offset) => clause[start + offset] === part));
+}
+
+function wordsInMatchingPhrases(clauses: readonly string[][], phrases: readonly string[][]): Set<string> {
+  const matched = new Set<string>();
+  for (const phrase of phrases) {
+    if (clauses.some((clause) => containsPhrase(clause, phrase))) phrase.forEach((word) => matched.add(word));
+  }
+  return matched;
+}
+
+type SearchTerms = {
+  words: readonly string[];
+  clauses: readonly string[][];
+  identity: string;
+  meetsWord: (word: string, targets: readonly string[]) => boolean;
+};
+
+function searchableWordsIn(clauses: readonly string[][], words: readonly string[]): string[] {
+  const allowed = new Set(clauses.flat());
+  return words.filter((word) => allowed.has(word));
+}
+
+function matchReference(reference: OccasionReference, input: SearchTerms) {
+  if (reference.source !== 'seed') {
+    // The learned answer must keep its whole line, including signs and words that do not participate in the search.
+    return reference.asked === input.identity ? { matched: input.words, seedWords: undefined, phraseSize: 0 } : null;
+  }
+  const seed = prepare(reference);
+  const clauses = seed.excludedBy.length
+    ? input.clauses.filter((clause) => !seed.excludedBy.some((phrase) => containsPhrase(clause, phrase)))
+    : input.clauses;
+  const allowedWords = clauses.length === input.clauses.length ? input.words : searchableWordsIn(clauses, input.words);
+  const phraseWords = wordsInMatchingPhrases(clauses, seed.phrases);
+  const phraseSize = allowedWords.filter((word) => phraseWords.has(word)).length;
+  const matched = allowedWords.filter((word) => phraseWords.has(word) || input.meetsWord(word, seed.words));
+  return matched.length ? { matched, seedWords: seed.words, phraseSize } : null;
+}
 
 /**
  * Words as a reference keeps them: as the search compares them, each once, at most 24 (the document's limit), none
@@ -169,14 +220,22 @@ export function knownWords(names: readonly string[]): (word: string) => boolean 
   return (word) => vocabulary.has(word);
 }
 
+type MultilingualTerms = { ru: readonly string[]; uk: readonly string[]; en: readonly string[] };
+const termsFrom = (terms: MultilingualTerms) => [...terms.ru, ...terms.uk, ...terms.en];
+const exclusions: Readonly<Record<string, MultilingualTerms | undefined>> = seed.matchExclusions;
+
 /** The common base the app ships: every situation's words in the three languages, pointing to the topics for it. */
-export const SEED_REFERENCES: readonly OccasionReference[] = seed.entries.map((entry) => ({
-  id: null,
-  words: [...entry.words.ru, ...entry.words.uk, ...entry.words.en],
-  topics: entry.topics,
-  source: 'seed' as const,
-  ...('preferredPrefixes' in entry && { preferredPrefixes: entry.preferredPrefixes }),
-}));
+export const SEED_REFERENCES: readonly OccasionReference[] = seed.entries.map((entry) => {
+  const excludedBy = entry.excludedBy ? exclusions[entry.excludedBy] : undefined;
+  return {
+    id: null,
+    words: termsFrom(entry.words),
+    topics: entry.topics,
+    source: 'seed',
+    ...(excludedBy && { excludedBy: termsFrom(excludedBy) }),
+    ...('preferredPrefixes' in entry && { preferredPrefixes: entry.preferredPrefixes }),
+  };
+});
 
 const VIA_RANK: Record<OccasionHit['via'], number> = { name: 0, choice: 1, meaning: 1, seed: 2 };
 /**
@@ -187,14 +246,27 @@ const VIA_RANK: Record<OccasionHit['via'], number> = { name: 0, choice: 1, meani
 const PHRASE_VIA_RANK: Record<OccasionHit['via'], number> = { choice: 0, meaning: 0, seed: 1, name: 2 };
 
 type MatchSource = { via: OccasionHit['via']; order: number };
+type PhraseEvidence = { size: number; order: number };
 
 type Gathered = MatchSource & {
   id: string;
   words: Set<string>;
   completion: number;
+  phrase: PhraseEvidence | null;
   references: Set<string>;
   fixed: boolean;
 };
+
+function comparePhraseEvidence(a: PhraseEvidence | null, b: PhraseEvidence | null): number {
+  return (b?.size ?? 0) - (a?.size ?? 0) || (a?.order ?? 0) - (b?.order ?? 0);
+}
+
+function compareSituationHits(a: Gathered, b: Gathered): number {
+  const aLearned = a.references.size > 0;
+  const bLearned = b.references.size > 0;
+  if (aLearned || bLearned) return Number(bLearned) - Number(aLearned);
+  return comparePhraseEvidence(a.phrase, b.phrase);
+}
 
 /**
  * A preference applies to a single unfinished word. Complete forms and the pastor's learned answer
@@ -230,7 +302,7 @@ export function searchOccasions(
   const typingLast = /[\p{L}\p{N}]$/u.test(typed);
   const last = wordsOfText(typed).at(-1);
   const meetsOf = new Map(words.map((word) => [word, meeter(word, typingLast && word === last)]));
-  const matchedIn = (targets: readonly string[]) => words.filter((word) => targets.some(meetsOf.get(word)!));
+  const meetsWord = (word: string, targets: readonly string[]) => targets.some(meetsOf.get(word)!);
   const known = new Map(topics.map((topic) => [topic.id, topic]));
   const gathered = new Map<string, Gathered>();
   const found = new Set<string>();
@@ -240,9 +312,11 @@ export function searchOccasions(
   // One table for both steps: which way a hit was found is chosen by the rank the final order uses.
   const rank = words.length > 1 ? PHRASE_VIA_RANK : VIA_RANK;
   const compareSource = (a: MatchSource, b: MatchSource) => (rank[a.via] - rank[b.via]) || (a.order - b.order);
-  const gather = (id: string, matched: readonly string[], via: OccasionHit['via'], order: number, reference: string | null, completion: number) => {
-    const hit = gathered.get(id) ?? { id, words: new Set<string>(), via, order, references: new Set<string>(), fixed: false, completion };
+  const gather = (id: string, matched: readonly string[], via: OccasionHit['via'], order: number, reference: string | null, completion: number, phraseSize = 0) => {
+    const hit = gathered.get(id) ?? { id, words: new Set<string>(), via, order, references: new Set<string>(), fixed: false, completion, phrase: null };
     hit.completion = Math.min(hit.completion, completion);
+    const phrase = { size: phraseSize, order };
+    if (comparePhraseEvidence(phrase, hit.phrase) < 0) hit.phrase = phrase;
     matched.forEach((word) => { hit.words.add(word); found.add(word); });
     if (via === 'name' || via === 'seed') hit.fixed = true;
     if (compareSource({ via, order }, hit) < 0) {
@@ -259,7 +333,7 @@ export function searchOccasions(
     const name = normalizeWord(topic.name);
     const at = name.indexOf(whole);
     const nameWords = wordsOfText(topic.name);
-    const matched = matchedIn(nameWords);
+    const matched = words.filter((word) => meetsWord(word, nameWords));
     const completion = completionOf(nameWords);
     // The whole line, still being typed, at the start of a word of the name ("стра", "страх пер") answers with every typed word.
     if (typingLast && (at === 0 || (at > 0 && !/[\p{L}\p{N}]/u.test(name[at - 1])))) gather(topic.id, words, 'name', 0, null, completion);
@@ -274,23 +348,23 @@ export function searchOccasions(
   // «ребёнок не умер» is not «ребёнок умер» and «HIV+» is not «HIV-». A choice kept before choices kept the identity
   // holds only its line's words, the «не» lost — it is no longer applied (Codex acceptance, 2026-11-28). On its line a
   // fact counts every word of the line, and stands even when the line has no word that searches («MS»).
-  const identity = lineIdentity(typed);
-  const helpsLine = (reference: OccasionReference): string[] | null => (reference.asked === identity ? words : null);
-
+  const input = { words, clauses: typed.split(/[.!?…;:\r\n]+/u).map(wordsOfText), identity: lineIdentity(typed), meetsWord };
   for (const reference of references) {
     if (!reference.topics.length) continue;
-    const seedWords = reference.source === 'seed' ? prepare(reference).words : undefined;
-    const matched = seedWords ? matchedIn(seedWords) : helpsLine(reference);
-    if (!matched || (seedWords && !matched.length)) continue;
-    const completion = completionOf(seedWords, reference);
+    const match = matchReference(reference, input);
+    if (!match) continue;
+    const completion = completionOf(match.seedWords, reference);
     reference.topics.forEach((id, order) => {
-      if (known.has(id)) gather(id, matched, reference.source, order, reference.id, completion);
+      if (known.has(id)) gather(id, match.matched, reference.source, order, reference.id, completion, match.phraseSize);
     });
   }
 
-  const hits = [...gathered.values()]
+  const candidates = [...gathered.values()];
+  const hasPhrase = candidates.some((hit) => hit.phrase !== null);
+  const hits = candidates
     .map((hit) => ({ hit, name: known.get(hit.id)?.name ?? hit.id }))
-    .sort((a, b) => (b.hit.words.size - a.hit.words.size)
+    .sort((a, b) => (hasPhrase ? compareSituationHits(a.hit, b.hit) : 0)
+      || (b.hit.words.size - a.hit.words.size)
       || (a.hit.completion - b.hit.completion)
       || compareSource(a.hit, b.hit)
       || a.name.localeCompare(b.name))

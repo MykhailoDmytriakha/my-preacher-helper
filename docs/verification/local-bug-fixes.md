@@ -11718,3 +11718,13 @@ In hidden Chrome on local Auth and Firestore, a trusted touch event removed Ruth
 After an authorized release, open Ruth in the Bible reader on an iPad. Choose 1:4–6, extend to 1:7, tap 1:5 while holding the grip and extend through 1:8. Check that 1:5 remains clear. Join 1:2 to 1:4–5 and verify the pair during the pull. Use Bible chapter scrolling in a long book to check that an edge returning to the chapter window leaves focus on the control already in use.
 
 Local case evidence: artifacts/grips-during-pull-20261130/README.md.
+
+### BUG-20261128-word-search-dictionary-gaps · Find common pastoral situations offline
+
+In Heart matters → A word for the case and Bible → verse actions → On occasion, the common dictionary now recognizes missing situation terms in Russian, Ukrainian and English. Contextual phrases have to match within one sentence. Complete phrases outrank incidental words. Previously learned results keep their priority and order for the exact input. A loss cue suppresses birth congratulations in that sentence. Single words keep the shared form matcher.
+
+The 60-line Russian fixture went from 8 empty searches and 12 with one or two matches to 60 searches with at least three matches and a relevant topic in the first three. Hidden Chrome confirmed the crisis phrase, forgiveness, palliative care, grief and separation in the index. It also found palliative care through the mobile Bible dialog. In the final build an explicit stillbirth found bereavement without a joy result. Both screens were offline during lookup and made zero model requests. All 304 related tests, TypeScript, scoped ESLint and independent review completed. The local production build and visual acceptance passed.
+
+After an authorized release, open the index and the Bible dialog once while connected. Disconnect the browser and search for synthetic palliative-care and separation phrases. Check the leading topics and the offline indicator. In the index, test the birth-loss example and ordinary birth in separate inputs and check that each finds the corresponding topics.
+
+Local case evidence: artifacts/occasion-search-dictionary-20261130/README.md.

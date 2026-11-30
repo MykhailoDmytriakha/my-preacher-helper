@@ -167,6 +167,163 @@ describe('word for the occasion — the search', () => {
     expect(ids('поминки', RU, [toOwn])).toEqual([]);
   });
 
+  // The 60 synthetic search lines from the coverage pass on 2026-11-28.
+  it.each([
+    ["похороны", 'bereaved'],
+    ["умер отец", 'bereaved'],
+    ["умерла мама после долгой болезни", 'bereaved'],
+    ["выкидыш", 'bereaved'],
+    ["мертворождённый ребёнок", 'bereaved'],
+    ["развод", 'divorce'],
+    ["муж изменил", 'adultery'],
+    ["рак", 'sick'],
+    ["онкология", 'sick'],
+    ["перед операцией", 'afraid'],
+    ["инсульт у бабушки", 'sick'],
+    ["деменция", 'sick'],
+    ["хоспис", 'facingDeath'],
+    ["паллиативная помощь", 'facingDeath'],
+    ["депрессия", 'depressed'],
+    ["панические атаки", 'anxious'],
+    ["тревога", 'anxious'],
+    ["бессонница", 'sleeplessness'],
+    ["алкоголизм", 'addiction'],
+    ["наркотики сын", 'addiction'],
+    ["потерял работу", 'unemployed'],
+    ["долги", 'worried'],
+    ["банкротство", 'failure'],
+    ["бесплодие", 'brokenHearted'],
+    ["родился ребёнок", 'thankful'],
+    ["свадьба", 'marriage'],
+    ["годовщина свадьбы", 'thankful'],
+    ["юбилей", 'thankful'],
+    ["переезд в другую страну", 'leavingHome'],
+    ["беженцы", 'leavingHome'],
+    ["война", 'afraid'],
+    ["сына забрали в армию", 'afraid'],
+    ["тюрьма", 'crime'],
+    ["суицид", 'suicide'],
+    ["хочет покончить с собой", 'suicide'],
+    ["одиночество", 'lonely'],
+    ["старость", 'oldAge'],
+    ["болеет ребёнок", 'sick'],
+    ["авария", 'trouble'],
+    ["пожар дом сгорел", 'disasterThreatens'],
+    ["страх", 'afraid'],
+    ["сомнения в вере", 'doubting'],
+    ["подросток бунтует", 'honouringParents'],
+    ["ссора в семье", 'beingResentful'],
+    ["не может простить", 'forgiveness'],
+    ["крещение", 'discipleship'],
+    ["покаяние", 'repentance'],
+    ["благодарность", 'thankful'],
+    ["выпускной", 'needingGuidance'],
+    ["экзамены", 'needingGuidance'],
+    ["пенсия", 'oldAge'],
+    ["насилие в семье", 'bullied'],
+    ["аборт", 'abortion'],
+    ["обида на церковь", 'beingResentful'],
+    ["выгорание служителя", 'depressed'],
+    ["зависть", 'envy'],
+    ["гнев", 'anger'],
+    ["гордость", 'pride'],
+    ["искушение", 'tempted'],
+    ["день рождения", 'thankful'],
+  ])('shows a relevant topic in the first three for %s', (line, expected) => {
+    expect(ids(line).slice(0, 3)).toContain(expected);
+  });
+
+  it.each([
+    ['тревога', 'needingPeace'],
+    ['бессонница', 'weary'],
+    ['одиночество', 'needingComfort'],
+    ['старость', 'weary'],
+    ['покаяние', 'forgiveness'],
+    ['благодарность', 'joy'],
+    ['аборт', 'needingComfort'],
+    ['обида на церковь', 'forgiveness'],
+    ['зависть', 'contentment'],
+    ['гнев', 'patience'],
+    ['гордость', 'humility'],
+    ['искушение', 'obedience'],
+  ])('offers a related topic alongside the name for %s', (line, related) => {
+    expect(ids(line)).toContain(related);
+  });
+
+  it.each([
+    ['молодая семья потеряла ребёнка на позднем сроке и жена винит себя', 'bereaved'],
+    ['муж ушёл к другой жена осталась с тремя детьми и без денег', 'divorce'],
+    ['семья переезжает в другую страну и все боятся неизвестности', 'leavingHome'],
+    ['служитель выгорел устал от людей и думает оставить служение', 'weary'],
+    ['ребёнок родился', 'thankful'],
+    ['она покончила с собой', 'suicide'],
+  ])('leads with the situation in %s', (line, expected) => {
+    expect(ids(line)[0]).toBe(expected);
+  });
+
+  it.each([
+    ['покончить с долгами', 'suicide'],
+    ['она покончила с этой привычкой', 'suicide'],
+    ['покончить с работой и подумать о себе', 'suicide'],
+    ['муж ушёл за покупками', 'divorce'],
+    ['потеряла ключи рядом с коляской', 'bereaved'],
+    ['жена купила игрушку на даче для ребёнка', 'bereaved'],
+    ['дедушка не любит говорить о себе', 'suicide'],
+    ['врач сказал что мама может уйти из жизни от рака', 'suicide'],
+    ['молодая мама потеряла ребёнка в магазине', 'bereaved'],
+    ['помощь в саду', 'facingDeath'],
+    ['ребёнок не родился', 'joy'],
+    ['помощь паллиативной службе', 'facingDeath'],
+    ['он решил с долгами пора покончить. С собой взял документы', 'suicide'],
+  ])('does not treat separate words as the situation in %s', (line, unrelated) => {
+    expect(ids(line)).not.toContain(unrelated);
+  });
+
+  it('keeps an exact learned line above a base phrase and applies that choice only to its own line', () => {
+    const line = 'паллиативная помощь';
+    const taught: OccasionReference = {
+      id: 'palliative-exact', words: [], topics: ['hope', 'facingDeath'], source: 'choice', asked: lineIdentity(line),
+    };
+    expect(ids(line, RU, [taught, ...SEED_REFERENCES]).slice(0, 2)).toEqual(['hope', 'facingDeath']);
+    expect(ids('здесь нужна паллиативная помощь', RU, [taught, ...SEED_REFERENCES])[0]).toBe('facingDeath');
+  });
+
+  it('matches whole situations in Ukrainian and English', () => {
+    expect(ids('паліативна допомога', UK)[0]).toBe('facingDeath');
+    expect(ids('народилася дитина', UK)[0]).toBe('thankful');
+    expect(ids('панічні атаки', UK)[0]).toBe('anxious');
+    expect(ids('palliative care', EN)[0]).toBe('facingDeath');
+    expect(ids('my husband left for another woman', EN)[0]).toBe('divorce');
+    expect(ids('panic attacks', EN)[0]).toBe('anxious');
+    expect(ids('someone wants to end their life', EN)[0]).toBe('suicide');
+    expect(ids('I want to end this contract', EN)).not.toContain('suicide');
+  });
+
+  it.each([
+    ['Someone threatened to end my life', EN, 'suicide'],
+    ['my child aged four', EN, 'oldAge'],
+    ['чоловік пішов до іншої лікарні', UK, 'divorce'],
+  ] as const)('keeps ambiguous aliases out of an unrelated context in %s', (line, topics, unrelated) => {
+    expect(ids(line, topics)).not.toContain(unrelated);
+  });
+
+  it.each([
+    ['their baby was born stillborn', EN],
+    ['their baby was born without a heartbeat', EN],
+    ['they gave birth to a stillborn baby', EN],
+    ['родился ребёнок без признаков жизни', RU],
+    ['народилася дитина без ознак життя', UK],
+  ] as const)('offers bereavement without birth congratulations for %s', (line, topics) => {
+    const found = ids(line, topics);
+    expect(found[0]).toBe('bereaved');
+    expect(found).not.toContain('joy');
+  });
+
+  it('keeps results for two different events in separate sentences', () => {
+    const found = ids('их ребёнок родился без признаков жизни. у другой семьи родился ребёнок');
+    expect(found).toEqual(expect.arrayContaining(['bereaved', 'thankful', 'joy']));
+  });
+
   it('ships a common base whose every situation has words in the three languages and points only to real topics', () => {
     expect(seed.entries.length).toBeGreaterThanOrEqual(40);
     for (const entry of seed.entries) {
@@ -174,6 +331,7 @@ describe('word for the occasion — the search', () => {
       expect(entry.words.uk.length).toBeGreaterThan(0);
       expect(entry.words.en.length).toBeGreaterThan(0);
       expect(entry.topics.length).toBeGreaterThan(0);
+      if (entry.excludedBy) expect(seed.matchExclusions).toHaveProperty(entry.excludedBy);
       if ('preferredPrefixes' in entry) {
         const words = [...entry.words.ru, ...entry.words.uk, ...entry.words.en];
         for (const prefix of entry.preferredPrefixes ?? []) {

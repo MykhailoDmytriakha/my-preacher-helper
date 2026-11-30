@@ -230,17 +230,18 @@ describe('word for the occasion — the index', () => {
   });
 
   it('finds by meaning, keeps the answer as his reference, marks those topics — and only then offers a topic of his own', async () => {
-    mockFindByMeaning.mockResolvedValue({ topics: ['facingDeath', 'bereaved'], words: ['паллиатив'] });
+    const unknownLine = 'непривычный распорядок';
+    mockFindByMeaning.mockResolvedValue({ topics: ['facingDeath', 'bereaved'], words: ['распорядок'] });
     render(<WordForOccasionPage />);
-    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: 'паллиативная помощь' } });
+    fireEvent.change(screen.getByLabelText('careWord.searchLabel'), { target: { value: unknownLine } });
     expect(screen.getByText('careWord.noMatch')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /careWord\.create\.button/ })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'careWord.meaning.button' }));
     // By the line's identity, no word of it: the answer helps this line and no other; nothing was asked before.
-    await waitFor(() => expect(mockRemember).toHaveBeenCalledWith(lineIdentity('паллиативная помощь'), expect.any(String), ['facingDeath', 'bereaved'], [], []));
+    await waitFor(() => expect(mockRemember).toHaveBeenCalledWith(lineIdentity(unknownLine), expect.any(String), ['facingDeath', 'bereaved'], [], []));
     const [line, topics] = mockFindByMeaning.mock.calls[0];
-    expect(line).toBe('паллиативная помощь');
+    expect(line).toBe(unknownLine);
     expect(topics).toEqual(expect.arrayContaining([{ id: 'bereaved', name: 'careWord.topics.bereaved' }]));
     expect(foundIds()).toEqual(['facingDeath', 'bereaved']);
     expect(within(foundChips()[0]).getByLabelText('careWord.meaning.mark')).toBeInTheDocument();
@@ -248,7 +249,7 @@ describe('word for the occasion — the index', () => {
     expect(screen.getByRole('button', { name: 'careWord.meaning.again' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /careWord\.create\.button/ }));
-    await waitFor(() => expect(mockCreateTopic).toHaveBeenCalledWith('паллиативная помощь'));
+    await waitFor(() => expect(mockCreateTopic).toHaveBeenCalledWith(unknownLine));
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/care/word/new-topic'));
   });
 
