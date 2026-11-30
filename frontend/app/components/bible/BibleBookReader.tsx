@@ -211,9 +211,11 @@ function shortWayBack(returnTo: Place | null, back: TrailBack | null, bookId: st
  * While the text loads, or did not load, the book's own picker stands for the place: another book and the search
  * stay at hand (Codex, 2026-10-26: a book that answered 503 left only «Повторить»).
  */
-function PhoneHeader({ wayBack, onWayBack, trailButton, bookId, bible, currentChapter, currentVerse, text, locale, onOpen }: {
+function PhoneHeader({ wayBack, onWayBack, trailButton, bookId, bible, currentChapter, currentVerse, text, locale, onOpen, search }: {
   wayBack: string | null; onWayBack: () => void; trailButton: ReactNode;
   bookId: string; bible: BibleId; currentChapter: number; currentVerse: number; text: BookText | null; locale: AppLocale; onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
+  /** The search window's ties to the found verses kept while reading (`search/useFoundInReader.tsx`). */
+  search: Pick<ReturnType<typeof useFoundInReader>, 'onOpenFound' | 'searchRequest' | 'takeSearchRequest'>;
 }) {
   return (
     <div className="flex min-w-0 items-center gap-1 whitespace-nowrap">
@@ -222,7 +224,7 @@ function PhoneHeader({ wayBack, onWayBack, trailButton, bookId, bible, currentCh
         ? <ReadingPill bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} onOpen={onOpen} look="header" />
         : <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={null} locale={locale} wide={false} onOpen={onOpen} />}
       {trailButton}
-      <SearchPicker bookId={bookId} bible={bible} locale={locale} wide={false} look="header" onOpen={onOpen} />
+      <SearchPicker bookId={bookId} bible={bible} locale={locale} wide={false} look="header" onOpen={onOpen} onOpenFound={search.onOpenFound} request={search.searchRequest} onRequestTaken={search.takeSearchRequest} />
     </div>
   );
 }
@@ -946,6 +948,9 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const trail = useReaderTrail({ bible, locale, wide, here: { book: bookId, chapter: currentChapter, verse: currentVerse, bible }, seen, openPlace });
   // A search's verses beside the text, in the trail's place, while the person keeps them (`search/useFoundInReader.tsx`).
   const found = useFoundInReader({ bible, bookId, locale, wide, textRef, drawn: drawnSpan, ready: Boolean(text && layout), currentChapter, currentVerse, arrival, openPlace });
+  // «К поиску» from the bar's list: the phone's search lives in its header, which folds while reading and then holds no
+  // search to open — the header opens first, and its search takes the request (Codex review, 2026-11-30).
+  useEffect(() => { if (!wide && found.searchRequest) revealHeader(); }, [found.searchRequest, revealHeader, wide]);
 
   // A cross reference opened. In this book: a jump that leaves the way back to the verse it was opened
   // from ("← Ис 19:1"). In another: a new history entry, as any other book, whose way back is that
@@ -1038,6 +1043,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       text={text}
       locale={locale}
       onOpen={openFromLine}
+      search={found}
     />
   ) : null, `${abbrev} ${currentChapter}:${currentVerse}`);
 
@@ -1159,6 +1165,11 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
       />
       <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis />
       <ReaderAnalysis copy={verseCopy} text={text} wide={wide} bookId={bookId} bible={bible} locale={locale} opening={analysing} onOpening={setAnalysing} marks={marks.analysisMarks} onOpenScreen={goToScreen} onUseBible={changeBible} onWrite={writeOnVerses} />
+      {/* The found verses where no column fits beside the text: a bar over the tools, the list as a sheet. It waits while
+          verses are chosen and, on a phone, while a marker's or pencil's colours stand over its tools, where the bar is; a
+          tablet's colours open in its book line (Codex review, 2026-11-30, rounds 1–2). */}
+      {verseCopy.picking || (!wide && marks.phoneTool?.palette) ? null : found.bar}
+      {found.sheet}
       {/* While verses are chosen their bar stands where the tools are: the tools wait. */}
       {verseCopy.picking ? null : wide ? (
         <FloatingTextScaleControls>
@@ -1166,7 +1177,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
           <BibleSettingsLink />
         </FloatingTextScaleControls>
       ) : (
-        <PhoneReaderTools tool={marks.phoneTool}>
+        <PhoneReaderTools tool={marks.phoneTool} besideColumn={Boolean(found.panel)}>
           {(returnFocusRef) => <>
             {marks.legend}
             <TranslationPicker bible={bible} wide={false} onPick={changeBible} returnFocusRef={returnFocusRef} />

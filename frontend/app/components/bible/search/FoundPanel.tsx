@@ -26,16 +26,34 @@ import type { AppLocale } from '@/utils/appLocale';
  * into the list's middle when out of sight, as the trail brings its light; reading on, or a verse pressed in sight,
  * leaves the list as scrolled.
  */
-export function FoundPanel({ line, found, atKey, arrived = null, locale, onGo, onBack, onClose }: {
+/**
+ * Where the list stands (`FOUND_LOOKS`): beside the text in the reader's pane (`column`, a computer from 1024 px); beside
+ * a phone's text that the page scrolls, held under the header (`sticky`, an open fold from 640 px); or as the content of
+ * the narrow screen's sheet over the text (`sheet`, opened from the bar's middle — `FoundBar`).
+ */
+export type FoundLook = 'column' | 'sticky' | 'sheet';
+
+const FOUND_LOOKS: Record<FoundLook, string> = {
+  column: 'mb-4 flex w-[244px] shrink-0 flex-col self-stretch overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900',
+  // Down to the bottom: the phone's tools stand over the text beside it (`PhoneReaderTools` `besideColumn`), not over it.
+  sticky: 'sticky top-[var(--reading-top)] flex h-[calc(100dvh-var(--reading-top)-1rem)] w-[244px] shrink-0 flex-col self-start overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900',
+  sheet: 'flex min-h-0 flex-1 flex-col',
+};
+
+export function FoundPanel({ line, found, atKey, arrived = null, locale, look = 'column', titleId: givenTitleId, onGo, onBack, onClose }: {
   line: string; found: FoundVerses; atKey: string | null;
   /** The found verse of the place last arrived at, and that arrival (`arrival` in the reader): each arrival is its own. */
   arrived?: { key: string; of: object } | null;
   locale: AppLocale;
+  look?: FoundLook;
+  /** The id of the list's title, for the sheet that names itself by it. */
+  titleId?: string;
   onGo: (verse: FoundVerse) => void;
   onBack: () => void; onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const titleId = useId();
+  const ownTitleId = useId();
+  const titleId = givenTitleId ?? ownTitleId;
   const at = atKey ? found.verses.findIndex((verse) => verse.key === atKey) : -1;
   const [range, setRange] = useState<FoundRange | null>(null);
   const shown = drawnAround(range, at, SHOWN_VERSES, found.verses.length);
@@ -47,6 +65,11 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, onGo, o
   const listRef = useRef<HTMLOListElement | null>(null);
   const before = useRef<(FoundRange & { height: number }) | null>(null);
   const brought = useRef<object | null>(null);
+  const shownOnce = useRef(false);
+  // An arrival already there when the list was shown, not yet stood at: brought only if the reading goes straight to it
+  // (`waitingFrom` — the verse stood at then); the reading going anywhere else forgets it (Codex review r3).
+  const waiting = useRef<object | null>(null);
+  const waitingFrom = useRef<string | null>(null);
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -55,9 +78,22 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, onGo, o
       // Verses drawn over those in sight: they stay where they stood.
       list.scrollTop += list.scrollHeight - last.height;
     }
-    const row = arrived && arrived.of !== brought.current ? list.querySelector<HTMLElement>(`[data-found-row="${arrived.key}"]`) : null;
-    if (row && arrived) {
-      brought.current = arrived.of;
+    // A list just shown — a sheet opened, a fold opened into a column — brings the verse stood at into its middle, not the
+    // last place arrived at: the person may have read on since. An arrival it found waiting is brought once the reading
+    // stands at it — a column shown while the text still travels there (Codex review, 2026-11-30, rounds 1–2). Arrivals
+    // after that bring theirs at once.
+    const first = !shownOnce.current;
+    shownOnce.current = true;
+    if (first && arrived && arrived.key !== atKey) { waiting.current = arrived.of; waitingFrom.current = atKey; }
+    if (!first && waiting.current && arrived?.of === waiting.current && atKey !== waitingFrom.current && atKey !== arrived.key) {
+      brought.current = waiting.current;
+      waiting.current = null;
+    }
+    const fresh = arrived && arrived.of !== brought.current && (arrived.of !== waiting.current || arrived.key === atKey) ? arrived : null;
+    const key = first ? (atKey ?? fresh?.key ?? null) : fresh?.key ?? null;
+    const row = key ? list.querySelector<HTMLElement>(`[data-found-row="${key}"]`) : null;
+    if (row) {
+      if (fresh && fresh.key === key) brought.current = fresh.of;
       const box = list.getBoundingClientRect();
       const place = row.getBoundingClientRect();
       if (place.top < box.top || place.bottom > box.bottom) {
@@ -68,7 +104,7 @@ export function FoundPanel({ line, found, atKey, arrived = null, locale, onGo, o
   });
 
   return (
-    <nav aria-labelledby={titleId} data-found-panel="" className="mb-4 flex w-[244px] shrink-0 flex-col self-stretch overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+    <nav aria-labelledby={titleId} data-found-panel={look} className={FOUND_LOOKS[look]}>
       <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-gray-100 pl-3.5 pr-1.5 text-[13px] font-semibold text-gray-600 dark:border-gray-800 dark:text-gray-300">
         <MagnifyingGlassIcon className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
         <span id={titleId} className="min-w-0 truncate" title={line}>«{line}»</span>

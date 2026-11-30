@@ -1,6 +1,6 @@
 'use client';
 
-import { ClockIcon, MagnifyingGlassIcon, QuestionMarkCircleIcon, XCircleIcon } from '@heroicons/react/24/outline';
+import { BookOpenIcon, ClockIcon, MagnifyingGlassIcon, QuestionMarkCircleIcon, XCircleIcon } from '@heroicons/react/24/outline';
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -94,18 +94,25 @@ const isCopyVerseKey = (event: React.KeyboardEvent<HTMLInputElement>) =>
   (event.metaKey || event.ctrlKey) && event.code === 'KeyC' && event.currentTarget.selectionStart === event.currentTarget.selectionEnd;
 
 /**
- * «Все 9 — в Библии» in the line, in full. It is offered only where the reader can keep the found verses beside its
- * text — the wide book line (`useFoundInReader`); a phone's reader has no such column, so there is no short form to draw.
- * Dark words on the amber, as the found verse's number: white on amber-500 is 2.15:1 (Codex review, 2026-11-29).
+ * «Все 9 — в Библии» in the line, offered wherever the reader keeps the found verses (`useFoundInReader`): in full from
+ * 640 px, on a narrower phone the book and the count, «📖 9», the full words its name (the owner's choice on the canvas,
+ * 2026-11-29: «на iPad полностью, на телефоне коротко»; a folded fold is 368 px wide). Dark words on the amber, as the
+ * found verse's number: white on amber-500 is 2.15:1 (Codex review, 2026-11-29).
  */
-function AllInBibleButton({ allInBible }: { allInBible: { label: string; onPress: () => void } }) {
+function AllInBibleButton({ allInBible }: { allInBible: { label: string; count: number; onPress: () => void } }) {
   return (
     <button
       type="button"
       onClick={allInBible.onPress}
-      className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] bg-amber-500 px-3 text-[13px] font-semibold text-gray-950 transition hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+      aria-label={allInBible.label}
+      title={allInBible.label}
+      className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] bg-amber-500 px-2.5 text-[13px] font-semibold text-gray-950 transition hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:px-3"
     >
-      {allInBible.label}
+      <span aria-hidden="true" className="hidden sm:inline">{allInBible.label}</span>
+      <span aria-hidden="true" className="inline-flex items-center gap-1.5 tabular-nums sm:hidden">
+        <BookOpenIcon className="h-4 w-4" />
+        {allInBible.count}
+      </span>
     </button>
   );
 }
@@ -448,7 +455,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     if (!first || !onOpenFound) return;
     run({ kind: 'open', target: { bookId: first.bookId, chapter: first.chapter, verse: first.verse }, fromSearch: true, withFound: true });
   });
-  const allInBible = useMemo(() => (onOpenFound && hits.length && model.head ? { label: t('bible.search.allInBible', { count: hits.length }), onPress: openAllFound } : null),
+  const allInBible = useMemo(() => (onOpenFound && hits.length && model.head ? { label: t('bible.search.allInBible', { count: hits.length }), count: hits.length, onPress: openAllFound } : null),
     [onOpenFound, hits.length, model.head, t, openAllFound]);
   const showKeys = !touch && pickable.length > 1;
   const keysCopy = activeRow?.type === 'verse' ? withModifier('C') : null;

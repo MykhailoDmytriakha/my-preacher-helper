@@ -79,6 +79,26 @@ export function foundAt(verses: readonly FoundVerse[], bookId: string, chapter: 
 }
 
 /**
+ * THE STEPS THROUGH THE FOUND VERSES from where the reading stands — the narrow screen's ‹ › (the owner's choice on the
+ * canvas «Отзыв 29.11 — поиск на Fold», 2026-11-29): `prev` the found verse nearest before the verse read, `next` the
+ * nearest after it, in the Bible's order (`order` — the books' ids as the Bible orders them); null past the ends. Standing
+ * on a found verse, the steps go to its neighbours; read on past it, ‹ comes back to it first.
+ */
+export function foundSteps(verses: readonly FoundVerse[], order: readonly string[], bookId: string, chapter: number, verse: number): { prev: number | null; next: number | null } {
+  const rank = new Map(order.map((id, index) => [id, index]));
+  const here = rank.get(bookId) ?? -1;
+  const compare = (one: FoundVerse) => ((rank.get(one.bookId) ?? -1) - here) || (one.chapter - chapter) || (one.verse - verse);
+  let prev: number | null = null;
+  let next: number | null = null;
+  verses.forEach((one, index) => {
+    const side = compare(one);
+    if (side < 0) prev = index;
+    else if (side > 0 && next === null) next = index;
+  });
+  return { prev, next };
+}
+
+/**
  * How many verses the search window must show for the verse `key` to be among them: it lists the window's own order
  * (`windowOrder`), `step` at a time.
  */

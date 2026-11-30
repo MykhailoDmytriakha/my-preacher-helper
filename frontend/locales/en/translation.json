@@ -1058,6 +1058,9 @@
     },
     "found": {
       "position": "{{at}} of {{count}}",
+      "previous": "Previous found verse",
+      "next": "Next found verse",
+      "list": "All found verses",
       "back": "Back to search",
       "close": "Close the found verses",
       "showEarlier_one": "Show {{count}} earlier verse",

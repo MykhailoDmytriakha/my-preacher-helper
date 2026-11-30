@@ -15,6 +15,21 @@ import { verseWords, type BookText } from '@/utils/bibleText';
 
 const render = (ui: React.ReactNode, options?: Parameters<typeof renderUI>[1]) => renderUI(ui, { wrapper: ReaderShell, ...options });
 
+// The phone header's openings, counted: «К поиску» must open a header folded while reading (Codex review, 2026-11-30).
+const mockHeaderReveals = jest.fn();
+jest.mock('@/components/navigation/shellHeader', () => {
+  const actual = jest.requireActual('@/components/navigation/shellHeader');
+  const { useCallback } = jest.requireActual('react');
+  return {
+    ...actual,
+    // The same identity as the real one: the reader's jumps depend on it.
+    useRevealShellHeader: () => {
+      const reveal = actual.useRevealShellHeader();
+      return useCallback(() => { mockHeaderReveals(); reveal(); }, [reveal]);
+    },
+  };
+});
+
 // The reader's marks keep one form of the data engine per book; these tests mount no engine.
 jest.mock('@/data-engine/react.client', () => ({
   ...jest.requireActual('@/data-engine/react.client'),
@@ -333,6 +348,108 @@ const renderThreePlaces = async () => {
   await userEvent.click(screen.getByRole('button', { name: 'bible.trail.toggle' }));
   return { reader: view.container.querySelector('[data-reader-panes]'), trail: screen.getByRole('navigation', { name: 'bible.trail.title' }) };
 };
+
+// The owner's choice on the canvas «Отзыв 29.11 — поиск на Fold», 2026-11-29: «Все N — в Библии» on every width — a column
+// where it fits beside the text, else a bar over the tools with ‹ ›, its middle opening the list as a sheet.
+describe('the found verses on a phone and an open fold', () => {
+  const renderRuthAt = (chapter: number, verse: number) => render(
+    <BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter, verse }} onOpenBook={jest.fn()} />
+  );
+  const framed = () => Array.from(document.querySelectorAll<HTMLElement>('[data-found]'));
+
+  it('a phone keeps them in a bar, no column: › arrives at the next found verse, the middle lists them, «К поиску» and ✕', async () => {
+    screenWidth = 390;
+    renderRuthAt(1, 1);
+    await screen.findByTestId('cross-refs-1:1');
+    act(() => showFound({ bible: 'rst', line: 'моавитянка', asWords: false }));
+    const bar = await screen.findByRole('toolbar', { name: '«моавитянка»' });
+    expect(screen.queryByRole('navigation', { name: '«моавитянка»' })).not.toBeInTheDocument();
+    await waitFor(() => expect(framed().length).toBeGreaterThan(1), { timeout: 15000 });
+    const found = framed().map((row) => row.dataset.verse);
+    // Standing at 1:1, above every found verse of Ruth: nothing before it, › goes onto the first.
+    expect(within(bar).getByRole('button', { name: 'bible.found.previous' })).toBeDisabled();
+    await userEvent.click(within(bar).getByRole('button', { name: 'bible.found.next' }));
+    const [chapter, verse] = (found[0] ?? '').split(':').map(Number);
+    await waitFor(() => expect(readPlaceTrail().links[readPlaceTrail().at]).toMatchObject({ book: 'Ruth', chapter, verse }));
+
+    // The middle names the search and where the reading stands; its press lists them all.
+    await userEvent.click(within(bar).getByRole('button', { name: /моавитянка/ }));
+    const sheet = await screen.findByRole('dialog', { name: '«моавитянка»' });
+    // The whole search, not only the chapters drawn in the text.
+    expect(within(sheet).getAllByRole('listitem').length).toBeGreaterThanOrEqual(found.length);
+    const revealsBefore = mockHeaderReveals.mock.calls.length;
+    await userEvent.click(within(sheet).getByRole('button', { name: 'bible.found.back' }));
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue('моавитянка'));
+    // The header folded while reading holds no search: it opens for «К поиску».
+    expect(mockHeaderReveals.mock.calls.length).toBeGreaterThan(revealsBefore);
+    await userEvent.keyboard('{Escape}{Escape}');
+    await waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument());
+
+    await userEvent.click(within(screen.getByRole('toolbar', { name: '«моавитянка»' })).getByRole('button', { name: 'bible.found.close' }));
+    expect(screen.queryByRole('toolbar', { name: '«моавитянка»' })).not.toBeInTheDocument();
+    expect(framed()).toHaveLength(0);
+  }, 30000);
+
+  // Codex review, 2026-11-30: a second › before the reader reported the first arrival went to the same verse again.
+  it('two quick › go two found verses on, not twice to the same one', async () => {
+    screenWidth = 390;
+    renderRuthAt(1, 1);
+    await screen.findByTestId('cross-refs-1:1');
+    act(() => showFound({ bible: 'rst', line: 'моавитянка', asWords: false }));
+    const bar = await screen.findByRole('toolbar', { name: '«моавитянка»' });
+    await waitFor(() => expect(framed().length).toBeGreaterThan(1), { timeout: 15000 });
+    const [first, second] = framed().map((row) => row.dataset.verse);
+    const next = within(bar).getByRole('button', { name: 'bible.found.next' });
+    // Both presses before the reader draws again: the second one cannot see where the first one went.
+    act(() => { next.click(); next.click(); });
+    const [chapter, verse] = (second ?? '').split(':').map(Number);
+    await waitFor(() => expect(readPlaceTrail().links[readPlaceTrail().at]).toMatchObject({ book: 'Ruth', chapter, verse }));
+    expect(first).not.toBe(second);
+  }, 30000);
+
+  // Codex review r2, 2026-11-30: a step's target outlived the arrival — read on past it, › went back to it.
+  it('once the reader stands at a step\'s verse, a scroll on from it is where the next › counts from', async () => {
+    screenWidth = 390;
+    renderRuthAt(1, 1);
+    await screen.findByTestId('cross-refs-1:1');
+    act(() => showFound({ bible: 'rst', line: 'моавитянка', asWords: false }));
+    const bar = await screen.findByRole('toolbar', { name: '«моавитянка»' });
+    await waitFor(() => expect(framed().length).toBeGreaterThan(2), { timeout: 15000 });
+    const [first, second, third] = framed().map((row) => row.dataset.verse ?? '');
+    const at = (place: string) => { const [chapter, verse] = place.split(':').map(Number); return { book: 'Ruth', chapter, verse }; };
+    await userEvent.click(within(bar).getByRole('button', { name: 'bible.found.next' }));
+    await waitFor(() => expect(readPlaceTrail().links[readPlaceTrail().at]).toMatchObject(at(first)));
+    // The person reads on to the second found verse by scrolling, at once.
+    const restore = scrollTo(second);
+    try {
+      // The text says the reading stands at the second found verse: its number is the one filled.
+      await waitFor(() => expect(document.querySelector<HTMLElement>('[data-found="at"]')?.dataset.verse).toBe(second));
+      await userEvent.click(within(bar).getByRole('button', { name: 'bible.found.next' }));
+      await waitFor(() => expect(readPlaceTrail().links[readPlaceTrail().at]).toMatchObject(at(third)));
+    } finally {
+      restore();
+    }
+  }, 30000);
+
+  it('a phone\'s search offers «Все N — в Библии» and keeps the search in the bar', async () => {
+    screenWidth = 390;
+    renderRuthAt(1, 1);
+    await userEvent.click(within(await screen.findByTestId('reader-shell-header')).getByRole('button', { name: 'bible.search.openSearch' }));
+    await userEvent.type(screen.getByRole('combobox'), 'моавитянка');
+    await userEvent.click(await screen.findByRole('button', { name: /^bible\.search\.allInBible/ }, { timeout: 15000 }));
+    expect(await screen.findByRole('toolbar', { name: '«моавитянка»' })).toBeInTheDocument();
+  }, 30000);
+
+  it('an open fold (from 640 px, still a phone\'s reader) keeps them as a column beside the text, held under the header', async () => {
+    screenWidth = 707;
+    renderRuthAt(1, 1);
+    await screen.findByTestId('cross-refs-1:1');
+    act(() => showFound({ bible: 'rst', line: 'моавитянка', asWords: false }));
+    const column = await screen.findByRole('navigation', { name: '«моавитянка»' });
+    expect(column).toHaveAttribute('data-found-panel', 'sticky');
+    expect(screen.queryByRole('toolbar', { name: '«моавитянка»' })).not.toBeInTheDocument();
+  }, 30000);
+});
 
 // The owner, 2026-10-26 (canvas v67, row «История слева»): on a wide screen the trail moves into the empty
 // margin left of the text, newest on top, and the verse's start comes only with the switch.
