@@ -13,6 +13,7 @@ import { DataEngineRuntime } from '../runtime';
 import { DataSession } from '../session';
 import { missingAutosaveRowFieldTarget } from '../rowFieldAutosave';
 import { describeSync } from '../status';
+import { captureStudyNoteReferenceChange } from '../studyNoteReferenceMerge';
 import { reconcileRecoveryRecord, recoveryCheckpointId, selectRecoverableCheckpoints } from '../recovery.client';
 import { planDataCommand } from '../serverRelations';
 
@@ -94,6 +95,76 @@ async function captureSermonChains(s: ReturnType<typeof setup>, queue: CommitQue
   }
   return { documents, operations };
 }
+
+it.each(['observed', 'unseen', 'explicit', 'with a body edit', 'with a matching title action'] as const)(
+  'handles a collected predecessor after reading the queue (%s)', async mode => {
+    const oldPsalm = { id: 'old-psalm', book: 'Psalms', chapter: 51, fromVerse: 12 };
+    const john = { id: 'new-john', bible: 'kjv', book: 'John', chapter: 3, fromVerse: 16 };
+    const opening: ResourceSnapshot = {
+      resource: { collection: 'studyNotes', id: 'note' },
+      value: { userId: 'owner', type: 'note', title: 'Title', content: 'Opening text', scriptureRefs: [oldPsalm] },
+      metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false },
+    };
+    const s = setup({ nativeChoice: true, opening });
+    const { queue, runtime } = s.makeQueue();
+    const draft = new DataSession(opening);
+    draft.importLegacyStudyNote([{ field: 'content',
+      opening: { exists: true, value: 'Opening text' }, value: { exists: true, value: 'Restored text' } }]);
+    const first = (await queue.save('editor', draft.checkpoint()))!;
+    draft.applyCommit(first);
+    await queue.drain(true);
+    const [acknowledged] = await s.requests.list('owner');
+    expect(acknowledged).toMatchObject({ id: first.id, state: 'acknowledged' });
+    draft.applyCommit(acknowledged);
+    expect(draft.checkpoint()).toMatchObject({ confirmed: s.server(), pending: {} });
+    const editor = mode === 'unseen'
+      ? DataSession.restore({ ...draft.checkpoint(), confirmed: opening, draft: opening.value })
+      : draft;
+
+    const collector = createIndexedDbCommitStore();
+    const readQueue = s.requests.list.bind(s.requests);
+    jest.spyOn(s.requests, 'list').mockImplementationOnce(async owner => {
+      const observed = await readQueue(owner);
+      expect(observed).toEqual([acknowledged]);
+      await collector.releaseProjection!('owner', [first.id]);
+      expect(await collector.readByIds!('owner', [first.id])).toEqual([]);
+      return observed;
+    });
+    const confirmed = editor.checkpoint().confirmed;
+    const next = { ...confirmed.value, scriptureRefs: [oldPsalm, john],
+      ...(mode === 'with a body edit' && { content: 'Another change' }) };
+    const shownChange = captureStudyNoteReferenceChange(confirmed.value, next)!;
+    const referenceEvidence = { shownChange, observedRevisions: { [john.id]: confirmed.metadata!.revision } };
+    editor.edit(next);
+    const intent = editor.checkpoint();
+    if (mode === 'with a matching title action') {
+      intent.studyNoteTitleDraft = {
+        generation: confirmed.metadata!.generation, editGeneration: intent.editGeneration,
+        action: { before: { exists: true, value: 'Earlier title' }, after: { exists: true, value: 'Title' },
+          observedRevision: 1, time: { earliestMs: 1_800_000_000_010, latestMs: 1_800_000_000_012 } },
+      };
+    }
+
+    try {
+      const saving = queue.save('editor', intent, {
+        ...(mode === 'explicit' && { predecessorId: first.id }),
+        action: { kind: 'study-note-references', referenceEvidence },
+      });
+      if (mode !== 'observed') {
+        await expect(saving).rejects.toMatchObject({ code: 'commit-reference-changed' });
+        expect(await s.requests.list('owner')).toEqual([]);
+        expect(s.transport.send).toHaveBeenCalledTimes(1);
+        return;
+      }
+      await expect(saving).resolves.toMatchObject({ predecessor: null, studyNoteReferenceEvidence: referenceEvidence });
+      await queue.drain(true);
+      expect(s.server().value).toMatchObject({ content: 'Restored text', scriptureRefs: [oldPsalm, john] });
+      expect(s.transport.send).toHaveBeenCalledTimes(2);
+    } finally {
+      queue.setOwner(null);
+      runtime.setOwner(null);
+    }
+});
 
 describe('Durable commit requests', () => {
   beforeEach(() => jest.useFakeTimers());

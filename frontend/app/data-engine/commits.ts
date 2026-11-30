@@ -22,7 +22,7 @@ import { captureCouncilTopicKind, COUNCIL_TOPIC_KIND_POLICY, matchingCouncilTopi
 import { councilTopicPlacementPredecessor, councilTopicWitness, projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { capturedDateBaseline, captureDatedRowAction, datedRowTarget, existingRowDate, matchesDatedRowChange, MEETING_DATE_TARGET, replaceExistingDate, type DatedRowActionCapture, type DatedRowActionEvidence } from './datedRowAction';
 import { captureDeleteOrder, captureRemovalLineage, deleteOrderReady, replayDeleteOrder, type PendingRemovalOpening } from './deletionOrdering';
-import { captureDocumentMetadataFields, capturePreparationConfirmation, type PreparationConfirmationObservations, capturedDocumentField, capturePlanTemplateName, capturePrayerStatusFields, capturePrayerText, capturePrayerTitle, captureServiceOrderTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, documentFieldCommandAncestor, documentFieldTargets, matchesPlanTemplateNameRequest, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, uncapturedAutosaveFields, validatedTitleCapture, withDocumentFieldAction } from './documentFieldAction';
+import { captureDocumentMetadataFields, capturePreparationConfirmation, type PreparationConfirmationObservations, capturedDocumentField, capturePlanTemplateName, capturePrayerStatusFields, capturePrayerText, capturePrayerTitle, captureServiceOrderTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, documentFieldCommandAncestor, documentFieldTargets, hasUncapturedAutosaveField, matchesPlanTemplateNameRequest, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, uncapturedAutosaveFields, validatedTitleCapture, withDocumentFieldAction } from './documentFieldAction';
 import { commandReferenceResources, documentReferenceResources, referenceReadiness } from './documentReferences';
 import { captureDocumentTags, pendingDocumentTags, restoreDocumentTagAncestor } from './documentTagCapture';
 import { documentTagChange, documentTagCommandActions } from './documentTagMembership';
@@ -68,6 +68,7 @@ import { coversCommittedEffect } from './snapshotFreshness';
 import { SOURCE_NOTE_FIELD, sourceNoteLinkChange, validSourceNoteLinkAction } from './sourceNoteLinkAction';
 import { matchesSourceNoteOpening, sourceNoteCommandCopies, sourceNoteQueueCapture, type SourceNoteLinkCapture } from './sourceNoteLinkCapture';
 import { captureStudyNoteContent, type StudyNoteContentObservation } from './studyNoteContentCapture';
+import { captureStudyNoteReferenceChange } from './studyNoteReferenceMerge';
 import { captureThoughtTagActions, pendingThoughtTagRebases, thoughtTagCommandActions } from './thoughtTagAction';
 import { hasTwoPrivateServiceOrderMoves, hasUnreadableDraftProof } from './unreadableDraftProof';
 
@@ -616,13 +617,30 @@ function outlineMovePredecessor(records: readonly CommitRequest[], predecessor: 
   }
 }
 
-function sermonPlanBasis(baseline: ResourceSnapshot, predecessor?: CommitRequest): DocumentData | null {
+function observesAcknowledgedPredecessor(baseline: ResourceSnapshot, predecessor?: CommitRequest): boolean {
   const ack = predecessor?.result?.kind === 'acknowledged' ? predecessor.result : undefined;
   const effect = ack?.committed ?? ack?.snapshot.metadata;
+  return Boolean(ack && effect && coversCommittedEffect(baseline, ack.snapshot.resource, effect));
+}
+
+function usesConfirmedStudyNoteReferences(intent: SessionCheckpoint, options?: CommitSaveOptions): boolean {
+  const { confirmed, draft, pending } = intent;
+  const action = options?.action;
+  if (confirmed.resource.collection !== 'studyNotes' || !confirmed.value || !draft || Object.keys(pending).length
+    || options?.predecessorId !== undefined || options?.predecessorIds || options?.followClosingCapture
+    || action?.kind !== 'study-note-references' || action.tagMembership?.length
+    || options?.noteContent || hasUncapturedAutosaveField(intent)) return false;
+  const shown = action.referenceEvidence.shownChange;
+  if (!shown || !equalValues(shown, captureStudyNoteReferenceChange(confirmed.value, draft))) return false;
+  const { scriptureRefs: _saved, ...savedFields } = confirmed.value;
+  const { scriptureRefs: _edited, ...editedFields } = draft;
+  return equalValues(savedFields, editedFields);
+}
+
+function sermonPlanBasis(baseline: ResourceSnapshot, predecessor?: CommitRequest): DocumentData | null {
   // If this action already observed the ACK, use its captured baseline. Otherwise the earlier
   // local action's value is known, and a later ACK could contain unseen words.
-  const alreadyObserved = effect && coversCommittedEffect(baseline, baseline.resource, effect);
-  return alreadyObserved ? baseline.value : predecessor?.value ?? baseline.value;
+  return observesAcknowledgedPredecessor(baseline, predecessor) ? baseline.value : predecessor?.value ?? baseline.value;
 }
 
 function captureSermonPlan(baseline: ResourceSnapshot, draft: DocumentData | null, predecessor?: CommitRequest): PlanTextEvidence {
@@ -786,6 +804,10 @@ export class CommitQueue {
         predecessor = selectCandidatePredecessor(records, [predecessor.id, beforeClose.id], owner, intent.confirmed.resource);
       }
     }
+    // A reference-only action can use the exact confirmed list it already saw. The
+    // collector is free to remove that acknowledged request before this Save is written.
+    if (predecessor?.state === 'acknowledged' && observesAcknowledgedPredecessor(intent.confirmed, predecessor)
+      && usesConfirmedStudyNoteReferences(intent, frozenOptions)) predecessor = undefined;
     const action = frozenOptions?.action;
     // An ACK can remove the opening from the live controller after it froze this Save.
     // Recover only a request in that frozen checkpoint that still proves what was displayed.
