@@ -340,6 +340,42 @@ it.each(['create', 'update', 'delete'] as const)('retains an offline prayer %s u
   } finally { tab.dispose(); }
 });
 
+it.each(['meaning', 'choice', 'not'] as const)(
+  'retains an offline occasion search %s fact until delivery and retires its editor opening',
+  async source => {
+    const lock = locksByDocument();
+    const resource = { collection: 'occasionWords', id: 'learned-' + source };
+    const when = '2026-11-30T13:00:00.000Z';
+    const value = { userId: owner, words: [], topics: ['peace'], source, asked: 'search-line-id',
+      askedAt: when, createdAt: when, updatedAt: when };
+    const h = documentEngineHarness({ resource, value: null, metadata: null }, { editorLeases: lock.leases });
+    const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+    const editorId = actionEditorIdentity('tab', resource, 'occasion-word-opening', 'create');
+    tab.engine.setOwner(owner);
+    tab.engine.setOnline(false);
+    try {
+      const editor = await tab.engine.createEditor(resource, editorId);
+      await editor.commit(() => value);
+      editor.close({ flush: false });
+
+      const [queued] = await h.commits.list(owner);
+      expect(queued).toMatchObject({ editorId, value });
+      expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+      expect(h.transport.send).not.toHaveBeenCalled();
+
+      tab.engine.setOnline(true);
+      await tab.engine.retry();
+      await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+      expect(h.server).toMatchObject({ value, metadata: { revision: 1, deleted: false } });
+      expect(h.transport.send).toHaveBeenCalledTimes(1);
+      expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'create' }));
+      expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+      expect(h.storage.rows.has(active(editorId))).toBe(false);
+      expect(h.storage.rows.has(generation(editorId))).toBe(false);
+    } finally { tab.dispose(); }
+  },
+);
+
 it('delivers a leased prayer deletion after the earlier leased write on another opening', async () => {
   const lock = locksByDocument();
   const resource = { collection: 'prayerRequests', id: 'existing-prayer' };

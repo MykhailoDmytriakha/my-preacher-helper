@@ -11823,3 +11823,14 @@ At 390 and 430 px, hidden Chrome repeated Edit → Done on a note opened by tag.
 After an authorized release, use a long-titled test note opened from a tag. On a phone-width screen, open Edit and press Done. Verify that the title stays readable, More opens below the controls, and the tag folds with the actions while scrolling.
 
 Local case evidence: artifacts/tag-lens-overlap-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release completed occasion search fact openings
+
+The Engine tracks the short-lived editor for newly recorded search answers and excluded topics. Closing it after acknowledgement releases its generation. A pending command and checkpoint remain available until delivery.
+
+The baseline local build kept one generation for each of three real creates from A word for the case. The fixed build kept zero. A held first create had a pending request and checkpoint before the original acknowledgement. After reload and offline re-entry the topic reopened and all three facts kept their recorded relationships. Hidden Chrome ran at 390 px with local emulators and a stubbed model answer. The 78 related tests also cover the remembered-choice source. TypeScript, scoped ESLint with zero errors, the production build, the inspected offline view and independent review passed.
+
+After an authorized release, use a disposable account. Record a search answer, exclude a topic, then repeat the search with Ask again. Check that the accepted facts reopen offline and that the completed openings have no generation records. Hold one test command before returning its acknowledgement and check that its request and checkpoint remain meanwhile. The broader tracker stays open for other writers and legacy cleanup.
+
+Local case evidence: artifacts/occasion-learn-retention-20261130/README.md.
