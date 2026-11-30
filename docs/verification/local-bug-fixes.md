@@ -11918,3 +11918,14 @@ At 390 px, English and Russian hidden Chrome showed the exact message on the sav
 After an authorized release, confirm standard version choices in a disposable tag. Keep browser capability faults and intentional conflicts on the isolated stand. Exercise the three locale messages in their existing translation tests.
 
 Local case evidence: artifacts/version-choice-message-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release finished theme and ungrouped question creations
+
+Ordinary theme and question creations in Hard questions now use the established one-shot editor lease. A pending original command and its checkpoint keep their lifetime. Grouped question creation retains its own atomic admission.
+
+On local Auth and Firestore, hidden Chrome at 390 px created a theme and wrote down a question without a theme or group. The baseline left one generation for each, and both fixed runs left zero. A held theme creation retained one request and its checkpoint until it was released. The exact theme and question reopened and stayed visible offline. The 161 related tests, TypeScript, scoped ESLint, the local production build, visual acceptance and independent review passed.
+
+After an authorized release, create a disposable theme and use Write down — answer later on a question without a theme or group. Verify exact titles on reopen, the unanswered item offline, and no generation rows for the acknowledged creations. Keep artificial delays on the emulator.
+
+Local case evidence: artifacts/hard-question-create-retention-20261130/README.md.
