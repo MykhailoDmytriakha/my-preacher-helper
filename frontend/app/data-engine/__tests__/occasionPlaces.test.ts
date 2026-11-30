@@ -382,3 +382,37 @@ describe('occasionPlaces — the pastor\'s own places', () => {
     }
   });
 });
+
+/*
+ * A place changed by hand is one write of its document (`useOccasionPlaces.replace`). Two devices that change the same
+ * chain differently offline must meet as a conflict, never as a merge that makes a place neither wrote (Codex review,
+ * 2026-11-29): a chain made John 3–4 on one device and John 3:16 on the other once merged into a reference with both a
+ * chapter run and a verse.
+ */
+describe('a place changed on two devices', () => {
+  const { mergeFields } = jest.requireActual('../protocol') as typeof import('../protocol');
+  const run = { bible: 'rst', book: 'John', chapter: 3, toChapter: 4 };
+  const verse = { bible: 'rst', book: 'John', chapter: 3, fromVerse: 16 };
+  const other = { bible: 'rst', book: 'Romans', chapter: 8, fromVerse: 28 };
+
+  it('keeps a reference whole: two different single places made from one chain are a conflict', () => {
+    const merged = mergeFields({ exists: false }, { exists: true, value: run }, { exists: true, value: verse }, ['ref']);
+    expect(merged.conflicts).toHaveLength(1);
+    expect(merged.value).toEqual({ exists: true, value: run });
+  });
+
+  it('keeps a reference whole when both change the verse of one plain place differently', () => {
+    const merged = mergeFields({ exists: true, value: verse }, { exists: true, value: { ...verse, fromVerse: 17 } }, { exists: true, value: { ...verse, toVerse: 18 } }, ['ref']);
+    expect(merged.conflicts).toHaveLength(1);
+  });
+
+  it('meets two different chains made of one chain as a conflict, not a mixed list', () => {
+    const merged = mergeFields({ exists: true, value: [run, verse] }, { exists: true, value: [run] as never }, { exists: true, value: [verse, other] as never }, ['refs']);
+    expect(merged.conflicts).toHaveLength(1);
+  });
+
+  it('still takes the one side that changed', () => {
+    const merged = mergeFields({ exists: true, value: verse }, { exists: true, value: verse }, { exists: true, value: other }, ['ref']);
+    expect(merged).toEqual({ value: { exists: true, value: other }, conflicts: [] });
+  });
+});

@@ -442,7 +442,7 @@ it('asks again when the places changed while the question was open — the yes h
   expect(mockRemoveTopic).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
   await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith('probe-own'));
-  expect(mockRemovePlace).toHaveBeenCalledWith(expect.objectContaining({ ids: mockKnownPlace.ids }));
+  expect(mockRemovePlace).toHaveBeenCalledWith(expect.objectContaining({ ids: mockKnownPlace.ids }), true);
 });
 
 it('lets nothing be typed into a name while it is being kept', async () => {

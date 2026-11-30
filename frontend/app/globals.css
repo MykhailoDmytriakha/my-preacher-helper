@@ -411,7 +411,8 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
 /* MARKS IN THE BIBLE (components/bible/marks), no element of their own over the words. The marker fills them with the
    colour of their meaning — rounded bands of one height drawn behind each verse's row (marks/markBands.ts) in these
    colours; the words keep the text's colour on them. The dark theme's fills are opaque, chosen by the owner on 2026-11-02:
-   a thin wash of a warm colour over the dark page went brown. Every element that shows a fill takes the same variables
+   a thin wash of a warm colour over the dark page went brown. The dark red is scarlet since 2026-11-29 (the owner: «красный
+   краснее»): the earlier maroon read as a second brown beside the orange; white text on it keeps 5.8:1. Every element that shows a fill takes the same variables
    (marks/markPaint.ts: the legend in the "T" menu, the window of a verse marked in another Bible, the analysis). The pencil
    is the browser's own highlight: a line under the words — grey, or one of the five colours — that lies over a fill too. */
 :root {
@@ -422,7 +423,7 @@ body:has([aria-modal="true"]:not([data-note-sheet])) [data-note-sheet-scroll] {
   --mark-fill-blue: #d9e2fc;
 }
 :root.dark {
-  --mark-fill-red: #803435;
+  --mark-fill-red: #ba1c2c;
   --mark-fill-green: #036035;
   --mark-fill-yellow: #866c02;
   --mark-fill-orange: #9f5102;

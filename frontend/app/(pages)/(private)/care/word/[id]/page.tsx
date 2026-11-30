@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
@@ -12,12 +12,13 @@ import { useBookTextsState } from '@/components/bible/useBookTexts';
 import { useVerseWindow } from '@/components/bible/VerseWindow';
 import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
 import { PlaceChainCopy, PlaceChainLabel, PlaceChainSteps } from '@/components/care/word/PlaceChain';
+import { chainDraftOf, PlaceChainEditor, type ChainDraft } from '@/components/care/word/PlaceChainEditor';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useConfirm } from '@/hooks/useConfirm';
-import { chainKey, useOccasionPlaces, type OwnPlace } from '@/hooks/useOccasionPlaces';
+import { chainKey, useOccasionPlaces, type OwnPlace, type OwnPlaceRef } from '@/hooks/useOccasionPlaces';
 import { OWN_TOPIC_NAME_LIMIT, useOccasionTopics, type OwnTopic } from '@/hooks/useOccasionTopics';
 import { useRouteId } from '@/hooks/useRouteId';
 import { BIBLES, type BibleId } from '@/utils/bibles';
@@ -26,7 +27,7 @@ import { placeShown } from '@/utils/placeText';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { referenceBibleFor } from '@/utils/scriptureReferenceNumbering';
 import { EMERALD_ACTION } from '@/utils/themeColors';
-import { occasionById, occasionNameKey, type Occasion } from '@/utils/wordForOccasion';
+import { occasionById, occasionNameKey, type Occasion, type OccasionPlace } from '@/utils/wordForOccasion';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
@@ -34,6 +35,16 @@ import type { ScriptureRefShape } from '@/utils/scriptureReference';
 import '@locales/i18n';
 
 type Place = ScriptureRefShape & { bible: BibleId; chapter: number };
+/** A place being changed by hand: one of his (`place`), or a new chain begun from a Gideons' place (`place` null). */
+type Editing = { key: string; place: OwnPlace | null; start: OwnPlaceRef[]; draft: ChainDraft; session: number };
+let editingSessions = 0;
+const editingOf = (key: string, place: OwnPlace | null, start: OwnPlaceRef[]): Editing => ({ key, place, start, draft: chainDraftOf(start), session: ++editingSessions });
+
+/** A Gideons' place as a passage of his own chain: its reference only, in the indexes' numbering. */
+const gideonsRef = ({ bible, book, chapter, fromVerse, toVerse, endChapter }: OccasionPlace & { bible: 'kjv' }): OwnPlaceRef => ({
+  bible, book, chapter: chapter ?? 1,
+  ...(fromVerse !== undefined ? { fromVerse } : {}), ...(toVerse !== undefined ? { toVerse } : {}), ...(endChapter !== undefined ? { endChapter } : {}),
+});
 
 /**
  * ONE TOPIC of the word for the occasion: its places, each with its words in the reader's Bible,
@@ -61,6 +72,7 @@ export default function WordForOccasionSituationPage() {
   const verseWindow = useVerseWindow();
   const { confirm, confirmDialog } = useConfirm();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Editing | null>(null);
   // An address that is neither the Gideons' topic nor his own, once his topics are known whole, may still hold his
   // places — a topic removed on one device while a place went into it on another: they are shown, not lost.
   const orphanId = !occasion && !ownTopic && id && topics.complete ? id : null;
@@ -91,9 +103,40 @@ export default function WordForOccasionSituationPage() {
     await own.remove(place).catch(() => { toast.error(t('careWord.own.removeFailed', { place: label })); });
   };
   const view = topicView(t, occasion, ownTopic, own.places.length);
+  // «Готово» of the chain editor: a new chain goes in, a changed place replaces its writing, an emptied one is
+  // removed after the same question as the bin. Stays open when the question is declined or the write is refused.
+  const finishEditing = async (refs: OwnPlaceRef[]) => {
+    if (!editing) return;
+    const { place, start, session } = editing;
+    if (!place) {
+      // A chain begun from a Gideons' place and left as it was — or matching a place already here — adds nothing twice.
+      if (refs.length && !known.has(chainKey(refs))) await awaitWriteOperation(own.add(refs), () => undefined);
+    } else if ((await own.replace(place, refs, start)) === 'apart') {
+      // Changed or removed on another device while he worked: his version stands beside it, said once.
+      toast.info(t('careWord.chain.keptApart'));
+    }
+    // Only the editor this «Готово» came from closes: one opened meanwhile keeps its draft (Codex review, 2026-11-29).
+    setEditing((now) => (now?.session === session ? null : now));
+  };
+  // The place being changed, while it still stands in the list; gone (removed on another device) — the editor stays,
+  // above the list, so what he did is not dropped with the card (Codex review, 2026-11-29).
+  const editingGone = Boolean(editing?.place) && !own.places.some((place) => place.ids[0] === editing?.key);
+  const editorFor = (current: Editing) => (
+    <PlaceChainEditor
+      start={current.start}
+      draft={current.draft}
+      onDraft={(change) => setEditing((now) => (now ? { ...now, draft: change(now.draft) } : now))}
+      readingBible={bible}
+      typedBible={referenceBibleFor(locale)}
+      locale={locale}
+      onDone={finishEditing}
+      onCancel={() => setEditing(null)}
+    />
+  );
   const removeTopic = (topic: OwnTopic) => {
     if (!own.complete) return;
-    removeOwnTopic(topic, () => latestPlaces.current, { confirm, removePlace: own.remove, removeTopic: topics.remove })
+    // A topic goes with everything it holds, folded cards whole.
+    removeOwnTopic(topic, () => latestPlaces.current, { confirm, removePlace: (place) => own.remove(place, true), removeTopic: topics.remove })
       .then((removed) => { if (removed) router.push('/care/word'); })
       .catch(() => toast.error(t('careWord.ownTopic.removeFailed', { topic: topic.name })));
   };
@@ -110,6 +153,14 @@ export default function WordForOccasionSituationPage() {
       </button>
 
       {!occasion && !ownTopic && !orphaned ? (
+        editing ? (
+          // His topic went on another device while he changed a place of it: the editor stays, so nothing he did is
+          // lost; «Готово» keeps his version under this address, where the page shows it (Codex review, 2026-11-29).
+          <div className={`mt-6 rounded-2xl border bg-white p-4 dark:bg-gray-900 ${EDITING_BORDER}`}>
+            <p className="mb-2 text-sm text-gray-600 dark:text-gray-300">{t('careWord.chain.goneWhileEditing')}</p>
+            {editorFor(editing)}
+          </div>
+        ) : (
         <section className="mt-16 flex flex-col items-center px-6 text-center">
           {/* His topics not known whole yet: an address not among the Gideons' may still be his. */}
           <p className="text-sm text-gray-600 dark:text-gray-300">{t(missingTopicKey(id, topics.complete, orphanId, own.complete))}</p>
@@ -117,6 +168,7 @@ export default function WordForOccasionSituationPage() {
             {t('care.sections.word.title')}
           </Link>
         </section>
+        )
       ) : (
         <>
           <TopicHeader
@@ -139,6 +191,12 @@ export default function WordForOccasionSituationPage() {
 
           {/* A list that cannot be read says so; an empty one says nothing — «add a place» is in the header. */}
           <div className="mt-3"><DataCollectionStatus state={own.state} /></div>
+          {editingGone && editing && (
+            <div className={`mt-5 rounded-2xl border bg-white p-4 dark:bg-gray-900 ${EDITING_BORDER}`}>
+              <p className="mb-2 text-sm text-gray-600 dark:text-gray-300">{t('careWord.chain.goneWhileEditing')}</p>
+              {editorFor(editing)}
+            </div>
+          )}
           {own.places.length > 0 && (
           <section aria-labelledby="own-places-title" className="mt-5">
             <h2 id="own-places-title" className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -150,8 +208,11 @@ export default function WordForOccasionSituationPage() {
                     // A chain of his: one card, its places as a path (`PlaceChain.tsx`); removed as a whole.
                     const names = place.refs.map((link) => shownOf(link).name);
                     const chainName = names.join('; ');
+                    const changing = editing?.key === place.ids[0];
                     return (
                       <li key={place.ids[0]} className={hoverActions.row}>
+                        {/* While it changes, the card is the editor: its steps name every place, the saved label would not match. */}
+                        {changing && editing ? <div className={`rounded-2xl border bg-white p-4 dark:bg-gray-900 ${EDITING_BORDER}`}>{editorFor(editing)}</div> : (
                         <div className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
                           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
                             <span className="inline-flex min-w-0 items-start text-sm font-bold text-emerald-700 [overflow-wrap:anywhere] dark:text-emerald-300">
@@ -160,18 +221,28 @@ export default function WordForOccasionSituationPage() {
                             <span className="flex items-center gap-3">
                               <span className="text-xs text-gray-500 dark:text-gray-400">{t('careWord.chain.count', { count: place.refs.length })}</span>
                               <PlaceChainCopy places={place.refs} reading={reading} />
-                              <span className={hoverActions.actions}>
+                              <span className={`flex items-center ${hoverActions.actions}`}>
+                                {!editing && <EditOwnPlace name={chainName} onEdit={() => setEditing(editingOf(place.ids[0], place, place.refs))} />}
                                 <RemoveOwnPlace name={chainName} onRemove={() => { void removeOwn(place, chainName); }} />
                               </span>
                             </span>
                           </div>
                           <PlaceChainSteps places={place.refs} reading={reading} onOpen={(link) => verseWindow.open(link)} />
                         </div>
+                        )}
                       </li>
                     );
                   }
                   const shown = shownOf(place.ref);
                   const label = shown.name;
+                  if (editing?.key === place.ids[0]) {
+                    // A single place made a chain: the same editor, the place its first step and the field open for the next.
+                    return (
+                      <li key={place.ids[0]}>
+                        <div className={`rounded-2xl border bg-white p-4 dark:bg-gray-900 ${EDITING_BORDER}`}>{editorFor(editing)}</div>
+                      </li>
+                    );
+                  }
                   return (
                     <li key={place.ids[0]} className={hoverActions.row}>
                       <PlaceCard
@@ -185,7 +256,8 @@ export default function WordForOccasionSituationPage() {
                         action={(
                           // Shown on hover and on keyboard focus, and not pressable while hidden; a touch screen has no
                           // hover, so there it always stands (`HoverActions.module.css`).
-                          <span className={`relative z-10 ${hoverActions.actions}`}>
+                          <span className={`relative z-10 flex items-center ${hoverActions.actions}`}>
+                          {!editing && <EditOwnPlace name={label} onEdit={() => setEditing(editingOf(place.ids[0], place, [place.ref]))} />}
                           <RemoveOwnPlace name={label} onRemove={() => { void removeOwn(place, label); }} />
                           </span>
                         )}
@@ -204,8 +276,11 @@ export default function WordForOccasionSituationPage() {
             {(occasion?.places ?? []).map((place) => {
               const shown = shownOf(place);
               const label = shown.name;
+              const key = `gideons:${chainKey([place])}`;
+              // The Gideons' place itself never changes; «начать свою цепочку» begins a chain of his with it first.
+              const canStart = own.canAdd && !orphaned;
               return (
-                <li key={label}>
+                <li key={label} className={hoverActions.row}>
                   <PlaceCard
                     label={label}
                     note={place.sources > 1 ? t('careWord.inIndexes', { count: place.sources }) : null}
@@ -214,7 +289,15 @@ export default function WordForOccasionSituationPage() {
                     lang={BIBLES[bible].language}
                     openLabel={t('careWord.openPlace', { place: label })}
                     onOpen={() => verseWindow.open(place)}
+                    action={canStart && !editing ? (
+                      <span className={`relative z-10 ${hoverActions.actions}`}>
+                        <StartChain name={label} onStart={() => setEditing(editingOf(key, null, [gideonsRef(place)]))} />
+                      </span>
+                    ) : undefined}
                   />
+                  {editing?.key === key && (
+                    <div className={`mt-2 rounded-2xl border bg-white p-4 dark:bg-gray-900 ${EDITING_BORDER}`}>{editorFor(editing)}</div>
+                  )}
                 </li>
               );
             })}
@@ -283,6 +366,32 @@ async function removeOwnTopic(topic: OwnTopic, placesNow: () => readonly OwnPlac
 /** An address with no topic: "loading" while his topics, or the places of a gone topic, are not known whole. */
 function missingTopicKey(id: string | null, topicsComplete: boolean, orphanId: string | null, placesComplete: boolean): string {
   return id && (!topicsComplete || (orphanId && !placesComplete)) ? 'careWord.ownTopic.loading' : 'careWord.notFound';
+}
+
+/** The card of a place being changed stands out from the rest while its editor is open. */
+const EDITING_BORDER = 'border-emerald-600 dark:border-emerald-600';
+const ICON_ACTION = '-my-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-200';
+
+/** The pencil of one of his places: opens it as a chain to change (`PlaceChainEditor`). */
+function EditOwnPlace({ name, onEdit }: { name: string; onEdit: () => void }) {
+  const { t } = useTranslation();
+  const label = t('careWord.chain.edit', { place: name });
+  return (
+    <button type="button" onClick={onEdit} aria-label={label} title={label} className={ICON_ACTION}>
+      <Pencil className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+    </button>
+  );
+}
+
+/** A chain of his own begun from a Gideons' place. */
+function StartChain({ name, onStart }: { name: string; onStart: () => void }) {
+  const { t } = useTranslation();
+  const label = t('careWord.chain.start', { place: name });
+  return (
+    <button type="button" onClick={onStart} aria-label={label} title={label} className={ICON_ACTION}>
+      <Link2 className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+    </button>
+  );
 }
 
 /** Removing one of his places — a chain or a single one — named for the person who hears it, not only seen. */

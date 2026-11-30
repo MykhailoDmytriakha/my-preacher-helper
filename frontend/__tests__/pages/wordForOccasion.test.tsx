@@ -46,11 +46,13 @@ jest.mock('@/components/bible/VerseWindow', () => ({ useVerseWindow: () => ({ op
 const mockAdd = jest.fn((_place?: unknown) => Promise.resolve());
 const mockAddTo = jest.fn((_topic?: string, _places?: unknown) => Promise.resolve());
 const mockRemove = jest.fn((_place?: unknown) => Promise.resolve());
+const mockReplace = jest.fn((_place?: unknown, _refs?: unknown, _seen?: unknown) => Promise.resolve('changed' as string));
+const mockToastInfo = jest.fn();
 let mockOwn: { ids: string[]; ref: Record<string, unknown>; refs?: Record<string, unknown>[]; createdAt: string }[] = [];
 let mockByTopic = new Map<string, { ids: string[]; ref: Record<string, unknown>; refs?: Record<string, unknown>[]; createdAt: string }[]>();
 let mockComplete = true;
 const mockToastError = jest.fn();
-jest.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => mockToastError(...args), success: jest.fn() } }));
+jest.mock('sonner', () => ({ toast: { error: (...args: unknown[]) => mockToastError(...args), success: jest.fn(), info: (...args: unknown[]) => mockToastInfo(...args) } }));
 jest.mock('@/data-engine/DataCollectionStatus', () => ({ DataCollectionStatus: () => null }));
 // A place of his is a chain of passages (`refs`); a fixture written with one `ref` is a chain of one.
 const mockWithRefs = <T extends { ref: Record<string, unknown>; refs?: Record<string, unknown>[] }>(places: T[]) => places.map((place) => ({ ...place, refs: place.refs ?? [place.ref] }));
@@ -58,7 +60,7 @@ jest.mock('@/hooks/useOccasionPlaces', () => ({
   ...jest.requireActual('@/hooks/useOccasionPlaces'),
   useOccasionPlaces: (occasionId: string | null) => ({
     places: occasionId ? mockWithRefs(mockOwn) : [], byTopic: new Map([...mockByTopic].map(([topic, held]) => [topic, mockWithRefs(held)])), state: null, complete: mockComplete, canAdd: Boolean(occasionId), loading: false,
-    add: mockAdd, addTo: mockAddTo, canAddAnywhere: true, remove: mockRemove,
+    add: mockAdd, addTo: mockAddTo, canAddAnywhere: true, remove: mockRemove, replace: mockReplace,
   }),
 }));
 // His own topics and what his search learned: the hooks are the seam; the engine and the search module have their own tests.
@@ -717,7 +719,7 @@ describe('word for the occasion — one situation', () => {
     render(<WordForOccasionSituationPage />);
     const psalm = screen.getAllByRole('listitem').find((item) => /Пс\.?\s?22\b/.test(item.textContent ?? ''))!;
 
-    fireEvent.click(within(psalm).getByRole('button'));
+    fireEvent.click(within(psalm).getByRole('button', { name: 'careWord.openPlace' }));
     expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ bible: 'kjv', book: 'Psalms', chapter: 23 }));
     expect(mockOpen.mock.calls[0][0]).not.toHaveProperty('label');
   });
@@ -977,7 +979,8 @@ describe('word for the occasion — a topic of the pastor\'s own', () => {
     expect(dialog).toHaveTextContent('careWord.ownTopic.removeDescription');
     fireEvent.click(within(dialog).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
     await waitFor(() => expect(mockRemoveTopic2).toHaveBeenCalledWith('own-1'));
-    expect(mockRemove).toHaveBeenCalledWith(expect.objectContaining({ ids: mockOwn[0].ids }));
+    // A topic goes whole: folded cards included (`remove(place, true)`).
+    expect(mockRemove).toHaveBeenCalledWith(expect.objectContaining({ ids: mockOwn[0].ids }), true);
     expect(mockRemove.mock.invocationCallOrder[0]).toBeLessThan(mockRemoveTopic2.mock.invocationCallOrder[0]);
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/care/word'));
   });
@@ -991,5 +994,74 @@ describe('word for the occasion — a topic of the pastor\'s own', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(mockRemoveTopic2).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * His places changed by hand (the owner's pick, 2026-11-29) — what the page decides around the chain editor, from the
+ * Codex review of the same day: one editor at a time, a Gideons' place left as it was adds nothing, and a place removed
+ * on another device while it is being changed keeps the editor and what was done in it.
+ */
+describe('word for the occasion — changing his places by hand', () => {
+  const mat = { bible: 'rst', book: 'Matthew', chapter: 19, fromVerse: 6 };
+  const mark = { bible: 'rst', book: 'Mark', chapter: 10, fromVerse: 9 };
+  beforeEach(() => {
+    mockRouteId = 'lonely';
+    mockTexts = new Map([['Psalms', synodalPsalms]]);
+    mockOwn = [];
+    mockAdd.mockClear();
+    mockReplace.mockClear();
+    mockToastInfo.mockClear();
+  });
+
+  it('adds nothing when a chain begun from a Gideons\' place is left as it was', async () => {
+    render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'careWord.chain.start' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'common.done' }));
+    await waitFor(() => expect(screen.queryByTestId('place-chain-editor')).toBeNull());
+    expect(mockAdd).not.toHaveBeenCalled();
+  });
+
+  it('opens one editor at a time: while one is open, no other pencil and no «начать свою цепочку»', () => {
+    mockOwn = [{ ids: ['m'], ref: mat, createdAt: '2026-11-01T00:00:00Z' }, { ids: ['k'], ref: mark, createdAt: '2026-11-02T00:00:00Z' }];
+    render(<WordForOccasionSituationPage />);
+    expect(screen.getAllByRole('button', { name: 'careWord.chain.edit' })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: 'careWord.chain.edit' })[0]);
+    expect(screen.getByTestId('place-chain-editor')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'careWord.chain.edit' })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: 'careWord.chain.start' })).toHaveLength(0);
+  });
+
+  it('keeps the editor when the place is removed on another device, and says when his version went in apart', async () => {
+    mockOwn = [{ ids: ['m'], ref: mat, createdAt: '2026-11-01T00:00:00Z' }];
+    const { rerender } = render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.chain.edit' }));
+    fireEvent.change(screen.getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Мк 10:9' } });
+    mockOwn = [];
+    rerender(<WordForOccasionSituationPage />);
+    expect(screen.getByText('careWord.chain.goneWhileEditing')).toBeInTheDocument();
+    expect(screen.getByLabelText('careWord.own.fieldLabel')).toHaveValue('Мк 10:9');
+    mockReplace.mockImplementationOnce(() => Promise.resolve('apart'));
+    fireEvent.click(screen.getByRole('button', { name: 'common.done' }));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: ['m'] }),
+      [mat, expect.objectContaining({ book: 'Mark', chapter: 10, fromVerse: 9 })],
+      [mat],
+    ));
+    await waitFor(() => expect(mockToastInfo).toHaveBeenCalledWith('careWord.chain.keptApart'));
+  });
+
+  it('keeps the editor when his own topic is removed on another device while he changes a place of it', () => {
+    mockRouteId = 'my-topic';
+    mockOwnTopics = [{ id: 'my-topic', name: 'Моя тема', createdAt: '2026-11-01T00:00:00Z' }];
+    mockOwn = [{ ids: ['m'], ref: mat, createdAt: '2026-11-01T00:00:00Z' }];
+    const { rerender } = render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.chain.edit' }));
+    fireEvent.change(screen.getByLabelText('careWord.own.fieldLabel'), { target: { value: 'Мк 10:9' } });
+    mockOwnTopics = [];
+    mockOwn = [];
+    rerender(<WordForOccasionSituationPage />);
+    expect(screen.getByText('careWord.chain.goneWhileEditing')).toBeInTheDocument();
+    expect(screen.getByLabelText('careWord.own.fieldLabel')).toHaveValue('Мк 10:9');
   });
 });

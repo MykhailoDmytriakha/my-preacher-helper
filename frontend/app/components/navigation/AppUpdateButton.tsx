@@ -41,7 +41,7 @@ import { isIPadStandalonePwa } from '@utils/pwaEnv';
  * gestures, and there is no Safari address bar reload button. Therefore, on iPad PWA,
  * this reload button remains accessible so users can refresh the page without needing
  * a physical keyboard (⌘+R) or force-quitting the app from App Switcher.
- * When a genuine new app build is ready on iPad PWA, a notification badge signals the update.
+ * There it is a quiet icon; a genuine new build turns it into the filled pad with a blue dot, as on every device.
  *
  * ⚠️ AN EVENT IS NOT AN ANSWER, and this is the whole correction.
  *
@@ -104,19 +104,23 @@ export function AppUpdateButton() {
         onClick={reloadPage}
         aria-label={actionLabel}
         data-testid="app-update-button"
-        /* Same round pad as the offline indicator beside it, in the dark-on-light
-           pairing the app already uses for tooltips — and the one the old update
-           prompt's button had, so the thing being offered still looks like itself.
-           An earlier attempt put a notification dot on a bare icon: it overlapped
-           the arrow and read as a broken glyph rather than as a signal. */
-        className="relative flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition-all duration-300 hover:bg-slate-700 active:scale-95 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+        data-kind={updateReady ? 'update' : 'reload'}
+        /* TWO THINGS, TWO LOOKS (the owner, 2026-11-29: «нужно отличать, где обновилась версия… а где это просто
+           обычная кнопка для перезагрузки»). The plain reload of an iPad home-screen app is a quiet icon, like the
+           settings gear beside it. A new version is the filled round pad — dark-on-light, the pairing the old update
+           prompt had — with a blue dot, on every device. Before, both were the same filled pad and only a pin-head
+           dot told them apart. An earlier attempt put the dot on a bare icon: it overlapped the arrow and read as a
+           broken glyph, so the dot only ever sits on the filled pad. */
+        className={updateReady
+          ? 'relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm transition-all duration-300 hover:bg-slate-700 active:scale-95 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white'
+          : 'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-500 transition hover:border-gray-200 hover:bg-white hover:text-gray-950 active:scale-95 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:bg-gray-800 dark:hover:text-white'}
       >
         {/* Heroicons, the set the rest of the header already draws from, rather than
             a hand-rolled arc: its rotation glyph carries a proper gap between the
             arrowhead and the start of the stroke, where the previous one nearly
             closed the circle and read as a smudge at this size. */}
         <ArrowPathIcon className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
-        {updateReady && isIPadPwa && (
+        {updateReady && (
           <span
             data-testid="app-update-badge"
             className="absolute top-0 right-0 h-2.5 w-2.5 rounded-full bg-blue-500 ring-2 ring-white dark:ring-slate-900"

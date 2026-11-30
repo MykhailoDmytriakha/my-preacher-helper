@@ -160,6 +160,16 @@ describe('the one line', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  // The owner, 2026-11-29: «перенести внутрь поиска, чтобы она всегда была видна» — the button stands in the line beside
+  // the words, not in the results that scroll away.
+  it('keeps «Все N — в Библии» in the line itself, not over the results', async () => {
+    const { line } = renderLine({ onOpenFound: jest.fn() });
+    await userEvent.type(line, 'пс 118 ожив');
+    await screen.findByText(/^bible\.search\.verses/);
+    const button = screen.getByRole('button', { name: /^bible\.search\.allInBible/ });
+    expect(line.parentElement).toContainElement(button);
+  });
+
   // BUG-20261030-open-in-bible-shows-found-column: Open in the Bible also opened the column of all found verses.
   it('opens one found verse alone — Open in the Bible and Enter — even where the reader could keep them all', async () => {
     const onOpenFound = jest.fn();

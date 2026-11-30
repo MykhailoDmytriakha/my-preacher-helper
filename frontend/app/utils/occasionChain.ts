@@ -108,6 +108,33 @@ export function readTypedChain(typed: string, bible: BibleId, locale: AppLocale)
   return { places, unread };
 }
 
+/** Words to look for in the Bible: a part that names no place, with letters and no numbers — «что Бог сочетал». */
+export function searchableWords(part: string | undefined): string | null {
+  const words = part?.trim() ?? '';
+  return words && /\p{L}{3}/u.test(words) && !/\d/u.test(words) ? words : null;
+}
+
+/**
+ * The typed line after a place was chosen in the Bible (`AddPlaceForm`): the words it was found by give way to it, in
+ * their turn; with no words it joins the end, a chain in the order the places were chosen. A place written after the
+ * words without its book leaned on the book written before them, and keeps that book in words — the chosen place must
+ * not lend it its own: «Ин 3:16; что Бог сочетал; 5:24» → «Ин 3:16; Мк.10:9; Ин 5:24», never Мк 5:24 (Codex review,
+ * 2026-11-29). `chosen` is written as the app names a place («Мк.10:9»), which this field reads back as that place.
+ */
+export function withChosenPlace(typed: string, chosen: string, words: string | null, bible: BibleId, locale: AppLocale): string {
+  const parts = typed.split(/[;\n]+/u).map((piece) => piece.trim()).filter(Boolean);
+  const at = words ? parts.lastIndexOf(words.trim()) : -1;
+  if (at < 0) return [...parts, chosen].join('; ');
+  let book = '';
+  return parts.map((part, index) => {
+    if (index === at) return chosen;
+    const withoutBook = WITHOUT_BOOK.test(fieldText(part));
+    const written = withoutBook && index > at && book ? `${book} ${part}` : part;
+    if (!withoutBook && readTypedPlace(part, bible, locale)) book = part.replace(NUMBERS_AT_END, '').trim() || book;
+    return written;
+  }).join('; ');
+}
+
 /** The longest chain whose label names every place; a longer one names its first two and how many more. */
 export const CHAIN_LABEL_NAMES = 3;
 

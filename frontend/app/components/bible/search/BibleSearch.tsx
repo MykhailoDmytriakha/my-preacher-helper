@@ -93,6 +93,23 @@ const blurAfterPress = (input: HTMLInputElement | null, setFocused: (focused: bo
 const isCopyVerseKey = (event: React.KeyboardEvent<HTMLInputElement>) =>
   (event.metaKey || event.ctrlKey) && event.code === 'KeyC' && event.currentTarget.selectionStart === event.currentTarget.selectionEnd;
 
+/**
+ * «Все 9 — в Библии» in the line, in full. It is offered only where the reader can keep the found verses beside its
+ * text — the wide book line (`useFoundInReader`); a phone's reader has no such column, so there is no short form to draw.
+ * Dark words on the amber, as the found verse's number: white on amber-500 is 2.15:1 (Codex review, 2026-11-29).
+ */
+function AllInBibleButton({ allInBible }: { allInBible: { label: string; onPress: () => void } }) {
+  return (
+    <button
+      type="button"
+      onClick={allInBible.onPress}
+      className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[10px] bg-amber-500 px-3 text-[13px] font-semibold text-gray-950 transition hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+    >
+      {allInBible.label}
+    </button>
+  );
+}
+
 export function BibleSearch({ bible, locale, wide, surface, hereBook = null, autoFocus = false, openWithRecent = false, onOpen, onOpenFound, startSearch = null, children, actionLabel }: BibleSearchProps) {
   const { t, i18n } = useTranslation();
   const touch = useMediaQuery('(pointer: coarse)', false);
@@ -489,6 +506,9 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             // 16px on a phone: a smaller field makes iOS zoom the page in on focus.
             className={`min-w-0 flex-1 bg-transparent text-gray-900 outline-none placeholder:text-gray-400 dark:text-white dark:placeholder:text-gray-500 ${wide ? 'text-lg' : 'text-base'}`}
           />
+          {/* «Все 9 — в Библии» lives in the line, not over the results: there the list carried it away as soon as it was
+              scrolled (the owner, 2026-11-29: «перенести внутрь поиска, чтобы она всегда была видна»). */}
+          {allInBible && showResults ? <AllInBibleButton allInBible={allInBible} /> : null}
           {typed ? (
             <button type="button" onClick={clear} aria-label={t('bible.search.clear')} title={t('bible.search.clear')} className={`${ICON_BUTTON} ${iconSize} text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800`}>
               <XCircleIcon className="h-5 w-5" aria-hidden="true" />
@@ -579,7 +599,6 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             onHowTo={onResultHowTo}
             onToggleBooks={onResultToggleBooks}
             actionLabel={actionLabel}
-            allInBible={allInBible}
           />
         </div>
       ) : null}
