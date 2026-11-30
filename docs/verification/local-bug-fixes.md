@@ -12109,3 +12109,10 @@ Two position regression tests went red to green. A third caught a neighboring th
 After an authorized release, use a disposable sermon. Verify that the existing position banner changes just the chosen thought, and that the adjacent saved words remain visible after reopening. Keep fixtures with unreadable device evidence on the emulator.
 
 Local case evidence: artifacts/mixed-private-thought-recovery-20261130/README.md.
+
+
+## BUG-20261113-generation-watermarks-never-collected · Check ordinary creation before reclaiming its receipt
+
+Sermons → New Sermon. Two real creations on the 390 px local stand each left a compact stage receipt and one generation watermark after delivery and request collection. Both titles and passages survived reload. In the unchanged overlap test, the delayed Save got the original receipt. Removing just the watermark made the test red. The diagnostic verified a newly queued identity for the same stage and sermon. The command remained in the test outbox. The tracker keeps this path open while all admitted writers still rely on the watermark.
+
+Local case evidence: artifacts/normal-sermon-creation-retention-20261130/README.md.
