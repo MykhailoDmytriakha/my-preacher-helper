@@ -629,7 +629,7 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
       console.error('Engine conflict could not be settled', error);
       // A refusal may be an instruction; it is said in words (BUG-20261003-engine-refusals-speak-english).
       const reported = toast.error(refusalMessage(error, t, 'common.saveError'));
-      if (verifyStored) comparisonWarning.current = reported;
+      if (verifyStored || (error as { code?: string } | null)?.code === 'list-stored-version-changed') comparisonWarning.current = reported;
     } finally {
       setBusy(false);
       await refresh();

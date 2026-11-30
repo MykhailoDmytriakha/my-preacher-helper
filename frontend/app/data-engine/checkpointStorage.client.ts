@@ -3,11 +3,13 @@
 import { isPreparationTextField } from '@/utils/preparationFieldValues';
 
 import { checkpointKey, protectedCheckpointReference } from './checkpointKeys';
+import { orderCommitRequests } from './commits';
 import { equalValues } from './protocol';
-import { isResumableStudyNoteReturn, recoveryCheckpointEditorId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
+import { isResumableStudyNoteReturn, reconcileRecoveryRecord, recoveryCheckpointEditorId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
+import { recoveryChoiceFingerprint } from './recoveryChoice';
 import { recoveryOrigins } from './recoverySource';
 import { retireRecoveryVersions, versionRecoveryRecord } from './recoverySource.client';
-import { checkpointCommitReferences, collectCommitRows, commitProjectionKey, commitSnapshotKey } from './retention.client';
+import { activeOrdinaryEditorKey, checkpointCommitReferences, collectCommitRows, commitProjectionKey, commitSnapshotKey } from './retention.client';
 import { validateCommitReferences, type StorageRead } from './storage.client';
 
 import type { CommitRequest } from './commits';
@@ -46,6 +48,23 @@ export function writeChoiceCheckpoints(store: IDBObjectStore, read: StorageRead,
     placeCheckpointRecord(store, read, records[index], index > 0, versionRecoveryRecord, () => next(index + 1));
   };
   next(0);
+}
+
+/** Compare the actual closed source and the durable answers used to render its on-screen versions. */
+export function withClosedActionComparison(store: IDBObjectStore, read: StorageRead, shown: EditorRecord,
+  requests: readonly CommitRequest[], apply: () => void): void {
+  const { owner, editorId, recoveryVersion, checkpoint } = shown;
+  const changed = () => Object.assign(new Error('The shown action draft changed'), { code: 'commit-changed' });
+  read(store.get(activeOrdinaryEditorKey(owner, editorId)), active => {
+    if (active !== undefined) throw changed();
+    read(store.get(checkpointKey(owner, editorId)), raw => {
+      if (!recoveryVersion || raw?.recoveryVersion !== recoveryVersion) throw changed();
+      const stored = validateRecoveryRecord(raw, owner, editorId, checkpoint.confirmed.resource);
+      const comparison = reconcileRecoveryRecord(stored, orderCommitRequests([...requests]));
+      if (recoveryChoiceFingerprint([comparison]) !== recoveryChoiceFingerprint([shown])) throw changed();
+      apply();
+    });
+  });
 }
 
 /**

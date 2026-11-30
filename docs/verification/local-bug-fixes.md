@@ -12061,3 +12061,16 @@ Hidden Chrome at 390 px expanded KJV John 3:16 to 3:16–17. The same analysis a
 After an authorized release, create a disposable one-verse analysis with a cut. Use Change the analysis’s verses to add the following verse, then reopen and confirm the place, original cut and full text. Keep controlled holds and row inspection on the emulator.
 
 Local case evidence: artifacts/analysis-update-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Take the saved color of an already closed action without Web Locks
+
+The native transaction checks the exact device copy, closed admission and cancellation frontier. A newer saved color refreshes the comparison and leaves the original action pending until another confirmation. A fresh same-color rename is preserved. No new command is sent.
+
+The parent leaves both colors and one request and checkpoint when Use saved version is confirmed. The final mounted regression passes. Two additional red-to-green cases check the new saved color and unrelated renaming. A reopening, amended checkpoint and later dependent Save protect their work. The 476 related tests, TypeScript, scoped ESLint with zero errors, local production builds and independent review passed.
+
+Hidden Chrome at 390 CSS px confirmed both sequences with local Auth and Firestore. In the newer-color sequence, the warning stayed visible with both colors and dismissed after the second confirmation. Both resulting swatches were inspected. A neighboring tag remained intact. All local listeners stopped. The no-lock replacement for Use my version remains open.
+
+After an authorized release, use a disposable account with a visible tag-color comparison and confirm Use saved version. Reopen and check the swatch, tag name and a neighboring tag. Keep the missing-Web-Locks simulation and storage inspection on the emulator.
+
+Local case evidence: artifacts/stored-tag-color-no-locks-20261130/README.md.

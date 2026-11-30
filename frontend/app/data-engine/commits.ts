@@ -247,6 +247,8 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
   editorRecords: EditorRecord[];
   manualRecoveries: ManualChoiceRecovery[];
   replacements?: readonly CommitRequest[];
+  /** A cancellation-only projection must still own the exact closed action. */
+  closedAction?: EditorRecord;
 };
 
 export interface CommitStore {

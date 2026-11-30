@@ -172,6 +172,8 @@ export interface CheckpointRecoveryStore extends CheckpointStore {
   pinRecovery?(record: EditorRecord): Promise<string | null>;
   /** Closed editors' copies whose Saves were all answered; unsupported stores keep them. */
   settleClosed?(owner: string, entries: readonly SettledCheckpoint[]): Promise<void>;
+  /** Update the saved side of an exact closed action without consuming its pending request. */
+  refreshClosedActionComparison?(shown: EditorRecord, next: EditorRecord): Promise<void>;
   /** Replace only the expected closed service checkpoint after importing a newer reserve. */
   replaceClosedServiceInput?(expected: EditorRecord, next: EditorRecord): Promise<boolean>;
 }

@@ -3,7 +3,7 @@
 import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
 import { isCapturedTransferReplay, planCaptureTransfer } from './captureTransfer';
-import { checkpointKey, writeCheckpointRecord, writeChoiceCheckpoints } from './checkpointStorage.client';
+import { checkpointKey, withClosedActionComparison, writeCheckpointRecord, writeChoiceCheckpoints } from './checkpointStorage.client';
 import { createCollectionCommitReads } from './collectionCommitReads.client';
 import { assertCommitBatch, assertCommitCapture, assertCommitIdentities, orderCommitRequests, type ChoiceCheckpoint, type CommitRequest, type CommitStore } from './commits';
 import { captureDeleteOrder, replayDeleteOrder } from './deletionOrdering';
@@ -252,7 +252,12 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
                 captureNext(index + 1);
               });
             };
-            captureNext(0);
+            const source = 'closedAction' in projection ? projection.closedAction : undefined;
+            if (!source) { captureNext(0); return; }
+            if (source.owner !== previous.owner || checkpoints.length !== 1 || checkpoints[0].editorId !== source.editorId
+              || !source.recoveryVersion || choiceRequestIds?.length !== 1 || result.length !== 1
+              || result[0].editorId !== source.editorId || !result[0].cancelledByChoice || replacements.length) throw changed();
+            withClosedActionComparison(store, read, source, before, () => captureNext(0));
           }
         });
       });

@@ -63,9 +63,10 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { getResourcePolicy, equalValues, isValidIdentifier, MAX_RELATION_RESOURCES, readField } from './protocol';
 import { documentRecordPresence, type RecordPresence } from './recordPresence';
-import { forkCheckpoint, isOnlyRemovedCreationCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
+import { forkCheckpoint, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
+import { readTagColorConflict } from './rowConflictDetails';
 import { reviewedSeriesReorder, type SeriesReorderComparison } from './seriesReorder';
 import { readRecoveredSermonChurch } from './sermonChurchRecovery';
 import { comparableSermonFields, earlierSermonDateProof, earlierSermonMetadataProof, readSermonSettingComparison, readSermonThoughtTextReview } from './sermonFieldChoice';
@@ -1976,6 +1977,54 @@ export class DataEngine {
       }
     }
     return answered.length;
+  }
+
+  /** Taking the saved color of a closed action never needs permission to make a new write. */
+  async takeClosedTagColorVersion(resource: ResourceRef, shown: EditorRecord): Promise<void> {
+    const owner = this.requireOwner(), generation = this.generation;
+    this.validateResource(resource, owner);
+    const action = readRetirableActionEditor(shown.editorId);
+    const comparison = readTagColorConflict(shown.checkpoint);
+    const compared = shown.checkpoint.remoteCandidate;
+    const changed = () => Object.assign(new Error('The compared tag color changed'), { code: 'decision-changed' });
+    if (shown.owner !== owner || !shown.recoveryVersion || action?.opening !== 'tag-color'
+      || !sameResource(resource, action.resource) || !comparison || !compared
+      || shown.recoveryOrigins?.length || shown.recoverySources?.length || shown.retainedManualChoice) throw changed();
+    const [id] = Object.keys(shown.checkpoint.pending);
+    const root = (await this.commits.list()).find(request => request.id === id);
+    this.assertCurrent(owner, generation);
+    if (!root || root.owner !== owner || root.editorId !== shown.editorId || !sameResource(root.baseline.resource, resource)
+      || root.state !== 'conflict' || root.result?.kind !== 'conflict' || root.result.operationId !== id
+      || !root.tagColorAction || root.value?.color !== comparison.mine || !root.result.snapshot.metadata
+      || !canReplaceSnapshot(root.result.snapshot, compared)
+      || root.result.conflicts.length !== 1 || !equalValues(root.result.conflicts[0].path, ['color'])
+      || root.command?.kind !== 'update' || root.command.changes.some(({ path }) =>
+        path.length !== 1 || (path[0] !== 'color' && path[0] !== 'updatedAt'))
+      || !isOnlySubmittedCopy(shown, requestId => requestId === id)) throw changed();
+
+    const current = await this.readWriteTarget(resource).catch(() => null);
+    this.assertCurrent(owner, generation);
+    if (!current || !canReplaceSnapshot(compared, current)) {
+      throw Object.assign(new Error('Read the current record before choosing'), { code: 'fresh-read-required' });
+    }
+    const session = DataSession.restore(shown.checkpoint);
+    session.observe(current, { source: 'server' });
+    const refreshed = { ...shown, checkpoint: session.checkpoint() };
+    if (current.value?.color !== comparison.stored || current.value.required !== false) {
+      await this.recoveryStore().refreshClosedActionComparison?.(shown, refreshed);
+      this.assertCurrent(owner, generation);
+      await this.publishStoredChoice(owner, generation, current);
+      throw Object.assign(new Error('The saved version changed during review'), { code: 'list-stored-version-changed' });
+    }
+    await this.publishStoredChoice(owner, generation, current);
+    this.assertCurrent(owner, generation);
+    await this.commits.cancelWithCheckpoint('', [id], retired => {
+      if (retired.length !== 1) throw changed();
+      return { editorRecords: [reconcileRecoveryRecord(refreshed, retired)], manualRecoveries: [], closedAction: shown };
+    }, { roots: [root] });
+    this.assertCurrent(owner, generation);
+    await this.commits.finishCancellation('', [id]);
+    this.assertCurrent(owner, generation);
   }
 
   /** A warning can only speak for the saved snapshot the person actually saw. */

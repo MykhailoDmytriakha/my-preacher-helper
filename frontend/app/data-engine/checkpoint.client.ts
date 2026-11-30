@@ -1,13 +1,13 @@
 'use client';
 
 import { CHECKPOINT_ROW, checkpointKey, PROTECTED_CHECKPOINT_ROW_KINDS } from './checkpointKeys';
-import { deleteCheckpointRecord, settleCheckpointRecords, writeCheckpointRecord, studyNoteReturnKey, STUDY_NOTE_RETURN_ROW } from './checkpointStorage.client';
+import { deleteCheckpointRecord, settleCheckpointRecords, writeCheckpointRecord, studyNoteReturnKey, STUDY_NOTE_RETURN_ROW, withClosedActionComparison } from './checkpointStorage.client';
 import { MANUAL_CHOICE_RECOVERY_PREFIX } from './editorIdentity';
 import { equalValues } from './fieldValues';
 import { examineRecoveryCheckpoints, isResumableStudyNoteReturn, recoveryCheckpointId, recoveryCheckpointEditorId, unreadableCheckpointDraft, validateRecoveryRecord } from './recovery.client';
 import { discardRecoveryRecord } from './recoveryDiscard.client';
 import { pinRecoveryVersion } from './recoverySource.client';
-import { checkpointCommitReferences, collectCommitRows, commitProjectionKey, deferCollection } from './retention.client';
+import { checkpointCommitReferences, collectCommitRows, commitProjectionKey, deferCollection, readCommitRows } from './retention.client';
 import { createEngineStorageTransaction, engineOwnerRange } from './storage.client';
 
 import type { CheckpointRecoveryStore, EditorRecord, UnreadableCheckpoint } from './controller';
@@ -131,6 +131,15 @@ export function createIndexedDbCheckpoints(collect = collectCommitRows): Checkpo
           if (!raw || !equalValues(validateRecoveryRecord(raw, owner, editorId, resource), expected)) { done(false); return; }
           writeCheckpointRecord(store, read, frozen, false, () => done(true), deferCollection);
         });
+      });
+    },
+    refreshClosedActionComparison: (shown, next) => {
+      const { owner, editorId, checkpoint } = shown;
+      const frozen = validateRecoveryRecord(next, owner, editorId, checkpoint.confirmed.resource);
+      return transaction<void>('readwrite', (store, read, done) => {
+        readCommitRows(store, read, owner, requests => withClosedActionComparison(store, read, shown, requests, () => {
+          writeCheckpointRecord(store, read, frozen, false, () => done(undefined), deferCollection);
+        }));
       });
     },
     create: (record, origin) => write(record, true, origin),

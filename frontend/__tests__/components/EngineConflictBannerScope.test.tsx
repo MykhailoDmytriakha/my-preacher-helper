@@ -3,10 +3,13 @@ import { useEffect } from 'react';
 
 import { EngineConflictBanner } from '@/components/EngineConflictBanner';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
+import { createIndexedDbCommitStore } from '@/data-engine/commits.client';
 import { EditorController } from '@/data-engine/controller';
-import { editorIdentity } from '@/data-engine/editorIdentity';
-import { DataEngineProvider, useDocumentActions } from '@/data-engine/react.client';
+import { actionEditorIdentity, editorIdentity } from '@/data-engine/editorIdentity';
+import { captureRecoveryChoice, DataEngineProvider, useDocumentActions } from '@/data-engine/react.client';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
+
+import type { CommitRequest } from '@/data-engine/commits';
 
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' } }) }));
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
@@ -180,4 +183,113 @@ it.each(['unknown legacy', 'missing modern'] as const)('retains undecidable %s w
     expect(Object.keys(editor.getState().checkpoint.pending)).toHaveLength(1);
     editor.close({ flush: false });
   } finally { restore(); browser.dispose(); }
+});
+
+
+it.each(['closed', 'reopened', 'updated checkpoint', 'later save', 'updated server', 'server rename'] as const)(
+  'honors a saved tag color comparison without browser locks only for the exact closed copy (%s)', async outcome => {
+    const tag = { collection: 'tags', id: 'tag-with-returned-color' };
+    const storedColor = '#557799';
+    const localColor = '#9B5B41';
+    const original = { userId: 'owner', name: 'Keep this tag name', color: '#123456', required: false };
+    const h = documentEngineHarness({ resource: tag, value: original,
+      metadata: { protocol: 1, generation: 'tag-generation', revision: 1, deleted: false } }, {
+      editorLeases: { acquire: jest.fn().mockResolvedValueOnce({ id: 'original-lock', release: async () => undefined }).mockResolvedValue(null) },
+      apply: (command, current) => ({ kind: 'conflict', operationId: command.operationId, snapshot: current,
+        conflicts: [{ path: ['color'], base: { exists: true, value: original.color },
+          mine: { exists: true, value: localColor }, theirs: { exists: true, value: storedColor } }] }),
+    });
+    let duringPublication: (() => Promise<void>) | undefined;
+    jest.mocked(createBrowserDataEngine).mockImplementation(() => h.createBrowser({
+      withCollections: true, beforeSnapshotWrite: async () => {
+        const work = duringPublication;
+        duringPublication = undefined;
+        await work?.();
+      }, recoveryPresence: { hold: () => () => undefined, held: async () => false },
+    }));
+    const view = render(<DataEngineProvider><Probe /></DataEngineProvider>);
+    try {
+      await waitFor(() => expect(actions?.ready).toBe(true));
+      const editorId = actionEditorIdentity('tab', tag, 'color', 'tag-color');
+      const editor = await h.engine.openEditor(tag, editorId, { actionOpening: 'tag-color' });
+      await act(async () => {
+        h.silentRemote({ color: storedColor });
+        await editor.commit(value => ({ ...value!, color: localColor }), { kind: 'tag-color',
+          color: { seen: { generation: 'tag-generation', revision: 1, color: original.color }, time: null } });
+        editor.close({ flush: false });
+        await h.engine.retry();
+        await settleEngine();
+      });
+      await waitFor(async () => expect(await h.commits.list('owner')).toMatchObject([{ state: 'conflict' }]));
+      const copies = await h.engine.listRecoverable(tag);
+      expect(copies).toHaveLength(1);
+      expect(copies[0].record.checkpoint).toMatchObject({ draft: { color: localColor }, remoteCandidate: { value: { color: storedColor } } });
+
+      const source = copies[0].record;
+      const scope = captureRecoveryChoice([source]);
+      const storedCheckpoint = (await h.checkpoints.read('owner', editorId))!;
+      const [originalRequest] = await h.commits.list('owner');
+      const reopened = createIndexedDbCommitStore(undefined, {
+        acquire: async () => ({ id: 'new-lock', release: async () => undefined }),
+      });
+      let changedCheckpoint: typeof storedCheckpoint | undefined;
+      let laterSave: CommitRequest | undefined;
+      if (outcome === 'reopened') {
+        duringPublication = async () => { await reopened.activateOrdinaryEditor!('owner', editorId, source); };
+      } else if (outcome === 'updated checkpoint') {
+        duringPublication = async () => {
+          const draft = { ...storedCheckpoint.checkpoint.draft!, name: 'A newer unsaved name' };
+          await h.checkpoints.put({ ...storedCheckpoint, checkpoint: { ...storedCheckpoint.checkpoint, draft } });
+          changedCheckpoint = await h.checkpoints.read('owner', editorId);
+        };
+      } else if (outcome === 'later save') {
+        duringPublication = async () => {
+          const words = { ...originalRequest.value, name: 'Name in a separately captured Save' };
+          laterSave = await h.commits.create({ ...originalRequest, id: 'later-name', editorId: editorIdentity('other-tab', tag, 'action', 'later-name'),
+            value: words, intended: words, predecessor: originalRequest.id, revision: 0, initialized: false,
+            command: null, submitted: null, sequence: 0, state: 'queued', result: null, unfinalized: [], tagColorAction: undefined });
+        };
+      } else if (outcome === 'updated server') h.silentRemote({ color: '#BBAACC' });
+      else if (outcome === 'server rename') h.silentRemote({ name: 'Renamed on the server' });
+      const succeedsImmediately = outcome === 'closed' || outcome === 'server rename';
+
+      await act(async () => {
+        const choice = actions!.resolve(tag, 'theirs', scope, true);
+        if (succeedsImmediately) await expect(choice).resolves.toBe(1);
+        else {
+          const code = outcome === 'updated server' ? 'list-stored-version-changed'
+            : outcome === 'later save' ? 'decision-changed' : 'commit-changed';
+          await expect(choice).rejects.toMatchObject({ code });
+        }
+        await settleEngine();
+      });
+
+      expect(h.server.value).toEqual({ ...original, color: outcome === 'updated server' ? '#BBAACC' : storedColor,
+        ...(outcome === 'server rename' && { name: 'Renamed on the server' }) });
+      expect(h.transport.send).toHaveBeenCalledTimes(1);
+      if (outcome === 'updated server') {
+        expect(await h.commits.list('owner')).toEqual([originalRequest]);
+        const refreshed = await h.engine.listRecoverable(tag);
+        expect(refreshed).toHaveLength(1);
+        expect(refreshed[0].record.checkpoint).toMatchObject({ draft: { color: localColor }, remoteCandidate: { value: { color: '#BBAACC' } } });
+        await act(async () => {
+          await expect(actions!.resolve(tag, 'theirs', captureRecoveryChoice([refreshed[0].record]), true)).resolves.toBe(1);
+          await settleEngine();
+        });
+      }
+      if (succeedsImmediately || outcome === 'updated server') {
+        expect(await h.engine.listRecoverable(tag)).toEqual([]);
+        expect(await h.commits.list('owner')).toEqual([]);
+      } else {
+        const requests = await h.commits.list('owner');
+        expect(requests).toHaveLength(outcome === 'later save' ? 2 : 1);
+        expect(requests).toContainEqual(originalRequest);
+        if (outcome === 'later save') expect(requests).toContainEqual(laterSave);
+        expect(await h.checkpoints.read('owner', editorId)).toEqual(changedCheckpoint ?? storedCheckpoint);
+        if (outcome === 'updated checkpoint') expect(changedCheckpoint?.checkpoint.draft?.name).toBe('A newer unsaved name');
+      }
+      if (outcome === 'reopened') await reopened.retireOrdinaryEditor!('owner', editorId);
+    } finally {
+      view.unmount();
+    }
 });

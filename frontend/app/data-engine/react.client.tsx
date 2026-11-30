@@ -975,7 +975,14 @@ export function useDocumentActions() {
           throw Object.assign(new Error('Only the stored version can be taken here'), { code: 'ambiguous-choice' });
         }
         for (const { record } of waiting) {
-          const editor = await openFor(resource, record.editorId, readRetirableActionEditor(record.editorId) ? { shownRecovery: record } : undefined);
+          const action = readRetirableActionEditor(record.editorId);
+          const editor = await openFor(resource, record.editorId, action ? { shownRecovery: record } : undefined).catch(async error => {
+            const expected = choice === 'theirs' && exactField && action?.opening === 'tag-color' && shown(record);
+            if (!expected || (error as { code?: string })?.code !== 'commit-editor-lease-unavailable') throw error;
+            await browser.engine.takeClosedTagColorVersion(resource, expected);
+            return null;
+          });
+          if (!editor) continue;
           try {
             const place = commentPlaceChoiceOpening(record.checkpoint);
             const held = Object.keys(record.checkpoint.pending);
