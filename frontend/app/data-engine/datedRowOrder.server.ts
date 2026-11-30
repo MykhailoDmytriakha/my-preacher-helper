@@ -8,7 +8,7 @@ import { orderConcurrentRowField, readRowObservation, uncertainRowChange } from 
 
 import type { ActionTime } from './actionClock';
 import type { DatedRowActionEvidence, DatedRowTarget, DisplacedRowDate } from './datedRowAction';
-import type { ConflictDetail, DataCommand, ResourceSnapshot } from './types';
+import type { ConflictDetail, DataCommand, FieldChange, ResourceSnapshot } from './types';
 
 const MAX_PROOFS = 32;
 const MAX_EVICTED_ROWS = 256;
@@ -198,20 +198,31 @@ function meetingDateDepartures(previous: Proof | undefined, opening: string | un
   return dates.length < MAX_PRIOR_MEETING_DATES ? [...dates, opening] : null;
 }
 
-function unstampedMeetingDates(snapshot: ResourceSnapshot, raw: Record<string, unknown> | undefined, previous: readonly Proof[]): Proof[] {
+function unstampedMeetingDates(snapshot: ResourceSnapshot, raw: Record<string, unknown> | undefined, previous: readonly Proof[],
+  change: FieldChange | undefined, operationId: string | undefined): Proof[] {
   const target = MEETING_DATE_TARGET;
   const before = existingRowFields(raw?.meetingDates, target);
   const earlierBirths = existingRowFields(raw?.meetingDates, target.birth);
   const births = existingRowFields(snapshot.value?.meetingDates, target.birth);
   const prior = new Map(previous.map(proof => [proof.rowId, proof]));
+  const submitted = operationId && change?.before.exists && change.after.exists ? {
+    before: existingRowFields(change.before.value, target),
+    after: existingRowFields(change.after.value, target),
+    earlierBirths: existingRowFields(change.before.value, target.birth),
+    births: existingRowFields(change.after.value, target.birth),
+  } : undefined;
   return [...existingRowFields(snapshot.value?.meetingDates, target)].flatMap(([rowId, date]) => {
     if (!boundedRowId(rowId) || date === undefined) return [];
     const birth = births.get(rowId);
     const sameRow = birth && earlierBirths.get(rowId) === birth;
     const opening = sameRow ? before.get(rowId) : undefined;
     if (date === opening) return [];
+    // A confirmed date change can prove a later exact continuation even when its clock was unusable.
+    const exactOperation = opening !== undefined && submitted && submitted.before.get(rowId) === opening && submitted.after.get(rowId) === date
+      && submitted.earlierBirths.get(rowId) === birth && submitted.births.get(rowId) === birth ? operationId : undefined;
     return [{ rowId, date, revision: snapshot.metadata!.revision, time: null,
-      ...(birth && { rowCreatedAt: birth }), pastDates: meetingDateDepartures(prior.get(rowId), opening) }];
+      ...(birth && { rowCreatedAt: birth }), ...(exactOperation && { operationId: exactOperation }),
+      pastDates: meetingDateDepartures(prior.get(rowId), opening) }];
   });
 }
 
@@ -220,7 +231,7 @@ export function metadataAfterDatedRow(snapshot: ResourceSnapshot, raw: Record<st
   const target = datedRowTarget(snapshot.resource.collection);
   if (!target || !snapshot.value || !snapshot.metadata) return snapshot.metadata;
   const rows = snapshot.value[target.field];
-  const directChange = submitted?.kind === 'update' && submitted.changes.find(change => isDateChange(change, target));
+  const directChange = submitted?.kind === 'update' ? submitted.changes.find(change => isDateChange(change, target)) : undefined;
   const previous = proofs(raw?._dataEngine, target);
   const keep = previous.filter(proof => {
     if (existingRowDate(rows, proof.rowId, target) !== proof.date) return false;
@@ -231,7 +242,10 @@ export function metadataAfterDatedRow(snapshot: ResourceSnapshot, raw: Record<st
     const { rowId, date, time, revision } = proof;
     return { rowId, date, time, revision };
   });
-  if (target === MEETING_DATE_TARGET) keep.unshift(...unstampedMeetingDates(snapshot, raw, previous));
+  if (target === MEETING_DATE_TARGET) {
+    const operationId = submitted?.operationId === snapshot.metadata.operationId ? submitted?.operationId : undefined;
+    keep.unshift(...unstampedMeetingDates(snapshot, raw, previous, directChange, operationId));
+  }
   const action = order?.action;
   if (action && existingRowDate(rows, action.rowId, target) === action.after) {
     const rowCreatedAt = existingRowField(rows, action.rowId, target.birth);

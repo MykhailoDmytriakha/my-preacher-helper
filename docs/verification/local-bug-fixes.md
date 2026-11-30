@@ -12352,3 +12352,13 @@ Five card tests failed before the change and passed on the fix. The six related 
 After an authorized deployment, open Groups with an undated test group and a group that has a past meeting. Verify the labels, then assign a future date and reopen before clearing it. Verify that the meeting remains in the group and the list again says there is no date.
 
 Local case evidence is in artifacts/undated-group-card-label-20261130/README.md.
+
+## BUG-20261130-group-date-clear-after-own-save · Clear a date as a continuation of the previous save
+
+Groups → a new group → Meeting dates. Adding a location creates the first meeting with an empty date. Assigning a date immediately after that can complete without a trusted clock in the server history. The server now keeps the operation ID when an accepted update truly changed the date on that same meeting. It checks the actual previous and resulting dates, the meeting identity and the operation committed for that update. This lets the next action follow the real earlier save without treating the operation ID as a timestamp.
+
+Two server cases failed before the change, including one with an independent edit to the location. The candidate passed 1,446 related tests, TypeScript, changed-file ESLint with zero errors, the production-mode build and independent source review. Headless Chrome on isolated emulators reproduced the false prompt at 390 and 1280 px before the change. The fix let the clear reach revision 4 without a prompt. The 1280 px run deliberately held the first save response until after the clear was entered. The same group, place and meeting survived reload, and the list showed no date. A control with an actual independent writer changing and restoring the date retained the comparison and revision 5. Existing proofs without an operation ID still use the usual comparison.
+
+After an authorized deployment, use a disposable group. Save only its location, assign a future date, then clear it in the same tab while the last save is settling. Reopen the group and confirm that its location, meeting and starter plan survive with no date. Keep the held-response and overlapping-device exercises on the emulator.
+
+Local case evidence is in artifacts/group-date-own-save-20261130/README.md.

@@ -2692,6 +2692,47 @@ describe('transactional DataEngine server', () => {
       });
     });
 
+    it.each([
+      { scenario: 'the previous date save', predecessor: 'set-date', kind: 'acknowledged' },
+      { scenario: 'the previous date save with no clear time', predecessor: 'set-date', clockless: true, kind: 'acknowledged' },
+      { scenario: 'the previous date save before an unrelated place edit', predecessor: 'set-date', placeChanged: true, kind: 'acknowledged' },
+      { scenario: 'the unrelated place edit', predecessor: 'change-place', placeChanged: true, kind: 'conflict' },
+      { scenario: 'no predecessor', kind: 'conflict' },
+      { scenario: 'a legacy proof without the date operation', predecessor: 'set-date', legacy: true, kind: 'conflict' },
+    ])('checks $scenario when clearing a date in the first meeting', async ({ placeChanged = false, predecessor, clockless, legacy, kind }) => {
+      expect(await seed(true)).toMatchObject({ kind: 'acknowledged' });
+      const location = 'Main room';
+      const date = '2026-12-20';
+      const unscheduled = { ...opening, location };
+      const scheduled = { ...unscheduled, date };
+      expect(await processCommand(owner, action('first-place', 'location', location, 10))).toMatchObject({
+        kind: 'acknowledged', snapshot: { value: { meetingDates: [unscheduled] }, metadata: { revision: 2 } },
+      });
+      const dateChange = (operationId: string, before: typeof scheduled, after: typeof scheduled, offset: number | null, predecessorOperationId?: string) => ({
+        ...save(operationId, [before], [after]),
+        meetingDateAction: { rowId: opening.id, before: before.date, after: after.date, observedRevision: 1,
+          time: offset === null ? null : { earliestMs: 1_800_000_000_000 + offset, latestMs: 1_800_000_000_010 + offset },
+          ...(predecessorOperationId && { predecessorOperationId }) },
+      });
+      expect(await processCommand(owner, dateChange('set-date', unscheduled, scheduled, 30))).toMatchObject({
+        kind: 'acknowledged', snapshot: { value: { meetingDates: [scheduled] }, metadata: { revision: 3 } },
+      });
+      const savedLocation = placeChanged ? 'Side room' : location;
+      if (placeChanged) expect(await processCommand(owner, save('change-place', [scheduled], [{ ...scheduled, location: savedLocation }]))).toMatchObject({
+        kind: 'acknowledged', snapshot: { value: { meetingDates: [{ ...scheduled, location: savedLocation }] }, metadata: { revision: 4 } },
+      });
+
+      const { _dataEngine } = documents.get('groups/first-slot')!;
+      const proof = { rowId: opening.id, rowCreatedAt: opening.createdAt, date, revision: 3, time: null };
+      expect(_dataEngine).toMatchObject({ meetingDateActions: [{ ...proof, operationId: 'set-date' }] });
+      if (legacy) documents.get('groups/first-slot')!._dataEngine = { ..._dataEngine as object, meetingDateActions: [proof] };
+
+      expect(await processCommand(owner, dateChange('clear-date', scheduled, unscheduled, clockless ? null : 60, predecessor))).toMatchObject({
+        kind, snapshot: { value: { title: 'Group', meetingDates: [{ ...opening, location: savedLocation, date: kind === 'conflict' ? date : '' }] },
+          metadata: { revision: 3 + Number(placeChanged) + Number(kind === 'acknowledged') } },
+      });
+    });
+
     it.each([false, true])('uses the affected row for an unclocked first date after eviction (evicted first slot: %s)', async affected => {
       expect(await seed(true)).toMatchObject({ kind: 'acknowledged' });
       expect(await processCommand(owner, action('first-place', 'location', 'Main room', 10))).toMatchObject({ kind: 'acknowledged' });
