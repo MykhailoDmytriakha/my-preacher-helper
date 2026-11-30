@@ -549,6 +549,35 @@ it.each(['cache read', 'older receipt', 'local no-op', 'append no-op'] as const)
   expect(session.prepare('already-stored-sketch-needs-no-repeat', 'owner')).toBeNull();
 });
 
+it('keeps the stored placement when an older Save receipt reviews amended sketch words', () => {
+  const resource = { collection: 'sermons', id: 'amended-sketch-placement-after-ack' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const neighbor = { id: 'neighbor', createdAt: '2026-11-30T00:00:00Z', text: 'Independent words' };
+  const appended = { id: 'amended', createdAt: '2026-11-30T01:00:00Z', section: 'main', outlinePointId: 'body',
+    text: 'Private amended sketch words' };
+  const outline = { introduction: [], main: [{ id: 'body', text: 'Body' }], conclusion: [{ id: 'end', text: 'Ending' }] };
+  const value = { userId: 'owner', title: 'Sermon', verse: 'John 1:1', thoughts: [], outline, scratch: [neighbor] };
+  const opening = { resource, value, metadata };
+  const earlier = { ...value, verse: 'John 3:16' };
+  const own = { ...earlier, scratch: [neighbor, appended] };
+  const storedSketch = { ...appended, text: 'Later saved sketch words', section: 'conclusion', outlinePointId: 'end' };
+  const savedNeighbor = { ...neighbor, text: 'New saved independent words' };
+  const saved = { resource, value: { ...earlier, title: 'New saved title', scratch: [savedNeighbor, storedSketch] },
+    metadata: { ...metadata, revision: 3 } };
+  const session = DataSession.restore({ ...new DataSession(opening).checkpoint(), draft: own, dirty: true, editGeneration: 2 });
+  session.registerCommit('earlier-verse-save', 1, earlier);
+  session.accept({ kind: 'acknowledged', operationId: 'earlier-verse-save', snapshot: saved });
+
+  const checkpoint = session.checkpoint();
+  expect(guardedScratchTextReview(checkpoint) ?? readPlacedSketchComparison(checkpoint)).toMatchObject({
+    mine: appended.text, stored: storedSketch.text, keepMineDisabled: false,
+  });
+  if (guardedScratchTextReview(checkpoint)) expect(session.choosePrivateFields('local', null)).toBe(true);
+  else session.keepLocal();
+  expect(session.checkpoint()).toMatchObject({ confirmed: saved, dirty: true, conflicts: [],
+    draft: { ...saved.value, scratch: [savedNeighbor, { ...storedSketch, text: appended.text }] } });
+});
+
 it.each(['restored', 'observed', 'older receipt', 'local no-op'] as const)('keeps recovered sketch words when only the %s copy agrees', source => {
   const resource = { collection: 'sermons', id: 'guarded-sketch-agreeing-cache' };
   const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };

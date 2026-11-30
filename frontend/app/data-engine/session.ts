@@ -42,7 +42,7 @@ import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, clear
 import { keepReselectedRowFields } from './rowReselectionChoice';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
 import { chooseSermonThoughtText, readSermonPlanModeComparison, readSermonPreparationConfirmation, readSermonThoughtTextReview, refreshSermonThoughtTextReview } from './sermonFieldChoice';
-import { capturedGuardedScratchTextPath, guardedScratchTextReview, isGuardedScratchTextConflict, preparedRecoveredScratchText, projectGuardedScratchText, reviewedPlacedSketchOpening, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
+import { capturedGuardedScratchTextPath, guardAppendedScratchWordsAfterReceipt, guardedScratchTextReview, isGuardedScratchTextConflict, preparedRecoveredScratchText, projectGuardedScratchText, reviewedPlacedSketchOpening, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasSermonOutlineReview, prepareSermonOutlineReview, projectSermonOutlineDecision, refreshSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { isPlacedSketchConflict, matchesStoredSketchAppend, observePlacedSketchConflicts, resolvePlacedSketchComparison } from './sermonPlacedSketchRecovery';
 import { acceptPlanCellComparison, adoptFirstPlanCellVersion, preservePlanCellComparisons, projectStoredPlanCellChoice, reservePrivatePlanCells, retainPlanCellDrafts, reviewObservedPlanCells, stagePlanCell } from './sermonPlanCellSession';
@@ -888,8 +888,15 @@ export class DataSession {
     this.state.confirmed = copy(accepted);
     const mergedDraft = rebased.value.exists ? rebased.value.value as DocumentData : null;
     const nextDraft = retainReplacedThoughtPlacementReturns(this.state, accepted, mergedDraft);
-    this.replaceDraft(groupMoves.length ? restoreGroupPlacementOrder(nextDraft) : nextDraft);
-    const placementConflicts = preserveHardQuestionPlacementComparison(this.state, rebased.conflicts, accepted);
+    const canReviewAppendedSketch = accepted.resource.collection === 'sermons'
+      && rebased.conflicts.some(({ path }) => path[0] === 'scratch')
+      && !this.state.guardedScratchText && !Object.keys(this.state.pending).length
+      && (equalValues(accepted, sermonReceipt) || equalValues(accepted, this.observedWhileAwaitingHeldFields));
+    const scratchWords = canReviewAppendedSketch
+      ? guardAppendedScratchWordsAfterReceipt(ancestor, this.state.draft, accepted, nextDraft, rebased.conflicts) : undefined;
+    if (scratchWords) this.state.guardedScratchText = scratchWords.opening;
+    this.replaceDraft(groupMoves.length ? restoreGroupPlacementOrder(nextDraft) : scratchWords?.draft ?? nextDraft);
+    const placementConflicts = preserveHardQuestionPlacementComparison(this.state, scratchWords?.conflicts ?? rebased.conflicts, accepted);
     this.state.conflicts = copy(preservePlanCellComparisons(this.state, placementConflicts));
     const guardWaitingForRead = candidate && waitingForSketch && !equalValues(candidate, accepted) && canReplaceSnapshot(accepted, candidate);
     this.state.remoteCandidate = candidate && (guardWaitingForRead || isStableResourceReplacement(accepted, candidate)) ? candidate

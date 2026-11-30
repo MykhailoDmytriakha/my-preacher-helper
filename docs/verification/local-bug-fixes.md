@@ -12331,3 +12331,14 @@ In headless Chrome at 390 px, the original app entered the recovery when its fre
 After an authorized deployment, add a sketch to an outline point in a disposable sermon, edit its words, and reopen Scratch → Structure. Check the final text, position and nearby sketch. Use the local emulator to reproduce offline recovery and cache-only completions.
 
 Local case evidence is in artifacts/amended-sketch-authority-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Compare only the amended sketch words in an earlier Save receipt
+
+A confirmed earlier Save can return a newer snapshot that already contains the same sketch with different words. The recovery comparison isolates its text and uses its saved placement. Unrelated fields and comparisons survive.
+
+The local command API acknowledged the verse Save at revision 2. Replaying it after revision 3 returned the latest document with the sketch in the conclusion and different words. A synthetic device checkpoint held the earlier pending Save and the amended sketch. The original Chrome build showed the generic conflict without the two texts. The fixed build showed both texts at 390 and 1280 px. Choosing the private text issued one command, moved the revision from 3 to 4, and retained the conclusion placement, existing neighbor, verse, and newer title after reopening. Confirming Use saved version kept revision 3 and sent zero commands. Visual review, 1,010 related tests, TypeScript, scoped ESLint, the production-mode build and independent review passed.
+
+After an authorized deployment, edit a sketch attached to an outline point in a disposable sermon and reopen Scratch → Structure. Check the wording, placement and adjacent sketch. Use the local emulator to reproduce the earlier receipt and synthetic device checkpoint.
+
+Local case evidence is in artifacts/amended-sketch-receipt-20261130/README.md.

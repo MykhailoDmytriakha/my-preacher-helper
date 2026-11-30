@@ -4,7 +4,7 @@ import { protectedSermonRecoveryKind } from './editorIdentity';
 import { equalValues } from './fieldValues';
 import { mergeDocumentFields } from './protocol';
 import { readSermonConflictField } from './sermonFieldChoice';
-import { exactAmendedScratchAppend, sameSketchFrame, sketchRows, withSketchRows } from './sermonScratchFrame';
+import { appendedSketches, exactAmendedScratchAppend, sameSketchFrame, sketchRows, withSketchRows } from './sermonScratchFrame';
 
 import type { CommitRequest } from './commits';
 import type { SessionCheckpoint } from './session';
@@ -107,6 +107,27 @@ export function capturedGuardedScratchTextPath(request: CommitRequest): string[]
 function guardedOpening(target: ResourceSnapshot, field: ScratchOpening['target'], stored: string): ScratchOpening {
   return { sermonId: target.resource.id, target: field, text: stored, pending: [],
     generation: target.metadata?.generation ?? null, observedRevision: target.metadata?.revision ?? null };
+}
+
+/** An earlier Save may return the appended row with newer words and a separately confirmed place. */
+export function guardAppendedScratchWordsAfterReceipt(
+  ancestor: DocumentData | null, privateDraft: DocumentData | null, saved: ResourceSnapshot,
+  merged: DocumentData | null, conflicts: readonly ConflictDetail[],
+) {
+  if (!ancestor || !privateDraft || !saved.value || !merged) return;
+  const [appended, extra] = appendedSketches(ancestor, privateDraft) ?? [];
+  if (!appended || extra) return;
+  const row = ['scratch', 'id:' + appended.id];
+  if (!conflicts.some(({ path }) => equalValues(path, row))) return;
+  const current = sketchRows(saved.value)?.find(note => note.id === appended.id && note.createdAt === appended.createdAt);
+  const rows = sketchRows(merged);
+  if (!current || !rows || !rows.some(note => note.id === appended.id) || current.text === appended.text) return;
+  const target = { kind: 'scratch' as const, id: appended.id, createdAt: appended.createdAt };
+  return {
+    draft: withSketchRows(merged, rows.map(note => note.id === appended.id ? { ...current, text: appended.text } : note)),
+    opening: { ...guardedOpening(saved, target, current.text), observedRevision: null },
+    conflicts: conflicts.filter(({ path }) => !equalValues(path, row)),
+  };
 }
 
 /** A click on a single placed-sketch conflict owns the observed words, never its saved location. */
