@@ -11579,3 +11579,16 @@ Six headless Chrome scenarios used local Auth and Firestore. Outline deletion su
 After an authorized release, use a disposable comparison, edit its local copy, reopen the screen and check both the exact edit and the unchanged saved record before choosing. Keep explicit storage faults on the emulator.
 
 Local case evidence: artifacts/comparison-copy-durability-20261129/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Retire completed prayer actions
+
+Heart matters → Prayer Journal. Creating, editing and explicitly deleting a prayer used to leave one, then two, then three finished generation rows on the device. Prayer actions now use the existing lease for one-shot openings. A delayed request keeps its original operation and checkpoint. The binding begins before capture and retires after acknowledgement. Existing unmarked openings keep their original semantics.
+
+All three offline regressions failed on the leftover row and passed after registration. Another test queued an edit followed by Delete, closed the opening and reconnected. The exact edit delivered first and the delete used the same prayer generation. The final 120 related Jest tests, TypeScript, scoped ESLint, a local production build and independent review passed.
+
+Headless Chrome at 390 × 900 used local Auth and Firestore. A real restart reopened the precise renamed prayer with its original description intact. The baseline left one finished marker per action. The fixed browser runs left none, including when the original create was held with one pending request and one checkpoint until delivery. Each run sent one create, one verified title edit and one delete for the same document. All seven temporary listeners were released.
+
+After an authorized release, create, edit, reopen and delete a disposable prayer. Verify the title and unchanged description at reopening and inspect its finished local rows. Other one-shot sections, legacy rows and the shared re-opening path without a native lease remain tracked.
+
+Local case evidence: artifacts/prayer-action-retention-20261129/README.md.

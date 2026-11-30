@@ -18,15 +18,18 @@ export function editorIdentity(tabId: string, resource: ResourceRef, slot: strin
 const RETIRABLE_TAB = 'retirable-v1:';
 const TAG_ACTION_TAB = RETIRABLE_TAB + 'tag-';
 const PLAN_TEMPLATE_ACTION_TAB = RETIRABLE_TAB + 'plan-template-';
+const PRAYER_ACTION_TAB = RETIRABLE_TAB + 'prayer-';
 export type TrackedActionOpening = 'create' | 'update' | 'delete' | 'tag-color';
 export type ExistingActionOpening = Exclude<TrackedActionOpening, 'create'>;
 const actionTabs = {
   tags: { create: TAG_ACTION_TAB + 'create-v1:', 'tag-color': TAG_ACTION_TAB + 'color-v1:', delete: TAG_ACTION_TAB + 'delete-v1:' },
   planTemplates: { create: PLAN_TEMPLATE_ACTION_TAB + 'create-v1:', update: PLAN_TEMPLATE_ACTION_TAB + 'update-v1:',
     delete: PLAN_TEMPLATE_ACTION_TAB + 'delete-v1:' },
+  prayerRequests: { create: PRAYER_ACTION_TAB + 'create-v1:', update: PRAYER_ACTION_TAB + 'update-v1:',
+    delete: PRAYER_ACTION_TAB + 'delete-v1:' },
 } satisfies Record<string, Partial<Record<TrackedActionOpening, string>>>;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
-export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB]
+export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB, PRAYER_ACTION_TAB]
   .map(prefix => JSON.stringify([prefix]).slice(0, -2));
 
 export function retirableEditorIdentity(tabId: string, resource: ResourceRef, slot: string, suffix: string): string {
@@ -34,7 +37,7 @@ export function retirableEditorIdentity(tabId: string, resource: ResourceRef, sl
 }
 
 function trackedActionTabs(collection: string): Partial<Record<TrackedActionOpening, string>> | undefined {
-  if (collection === 'tags' || collection === 'planTemplates') return actionTabs[collection];
+  if (collection === 'tags' || collection === 'planTemplates' || collection === 'prayerRequests') return actionTabs[collection];
 }
 
 export function tracksActionOpening(collection: string, opening: TrackedActionOpening): boolean {

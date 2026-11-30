@@ -295,6 +295,97 @@ it.each([true, false])('keeps a pending template rename and retires its opening 
   } finally { tab.dispose(); }
 });
 
+it.each(['create', 'update', 'delete'] as const)('retains an offline prayer %s until its acknowledgement and retires the opening', async action => {
+  const lock = locksByDocument();
+  const resource = { collection: 'prayerRequests', id: 'prayer' };
+  const createdAt = '2026-11-29T00:00:00.000Z';
+  const prayer = { userId: owner, title: 'Prayer for a neighbor', description: 'The exact original words',
+    status: 'active', updates: [], createdAt, updatedAt: createdAt };
+  const creation = action === 'create';
+  const next = action === 'delete' ? null : action === 'update' ? { ...prayer, title: 'Updated prayer title' } : prayer;
+  const h = documentEngineHarness({ resource, value: creation ? null : prayer, metadata: creation ? null
+    : { protocol: 1, generation: 'prayer-generation', revision: 1, deleted: false },
+  }, { editorLeases: lock.leases });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'prayer-opening', action);
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = creation ? await tab.engine.createEditor(resource, editorId)
+      : await tab.engine.openEditor(resource, editorId, { signal: new AbortController().signal, actionOpening: action });
+    if (action === 'delete') await editor.remove();
+    else if (action === 'update') await editor.commit(() => next, { kind: 'prayer-title', title: {
+      seen: { title: prayer.title, generation: 'prayer-generation', revision: 1 }, time: null,
+    } });
+    else await editor.commit(() => next);
+    editor.close({ flush: false });
+
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value: next });
+    if (action === 'update') expect(queued.prayerTitleAction).toMatchObject({
+      before: prayer.title, after: next?.title, observedRevision: 1,
+    });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.server).toMatchObject({ value: next, metadata: { revision: creation ? 1 : 2, deleted: action === 'delete' } });
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: action }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
+it('delivers a leased prayer deletion after the earlier leased write on another opening', async () => {
+  const lock = locksByDocument();
+  const resource = { collection: 'prayerRequests', id: 'existing-prayer' };
+  const timestamp = '2026-11-29T00:00:00.000Z';
+  const prayer = { userId: owner, title: 'Keep the earlier prayer until Delete delivers',
+    status: 'active', updates: [], createdAt: timestamp, updatedAt: timestamp };
+  const h = documentEngineHarness({ resource, value: prayer,
+    metadata: { protocol: 1, generation: 'original-prayer', revision: 1, deleted: false },
+  }, { editorLeases: lock.leases });
+  const first = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  first.engine.setOwner(owner);
+  first.engine.setOnline(false);
+  const updateId = actionEditorIdentity('first-tab', resource, 'prayer-update', 'update');
+  const deleteId = actionEditorIdentity('first-tab', resource, 'prayer-delete', 'delete');
+  try {
+    const update = await first.engine.openEditor(resource, updateId, { actionOpening: 'update', signal: new AbortController().signal });
+    await update.commit(current => ({ ...current!, description: 'Captured before Delete' }));
+    update.close({ flush: false });
+    const deletion = await first.engine.openEditor(resource, deleteId, { actionOpening: 'delete', signal: new AbortController().signal });
+    await deletion.remove();
+    deletion.close({ flush: false });
+    const queued = await h.commits.list(owner);
+    expect(queued.find(request => request.editorId === deleteId)?.predecessor)
+      .toBe(queued.find(request => request.editorId === updateId)?.id);
+    expect(h.transport.send).not.toHaveBeenCalled();
+  } finally { first.dispose(); }
+
+  const reopened = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  reopened.engine.setOnline(false);
+  reopened.engine.setOwner(owner);
+  try {
+    reopened.engine.setOnline(true);
+    await reopened.engine.retry();
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    const sent = jest.mocked(h.transport.send).mock.calls.map(([command]) => command);
+    expect(sent.map(command => command.kind)).toEqual(['update', 'delete']);
+    expect(sent[0]).toMatchObject({ changes: [{ path: ['description'], after: { exists: true, value: 'Captured before Delete' } }] });
+    expect(sent[1]).toMatchObject({ generation: 'original-prayer' });
+    expect(h.server).toMatchObject({ value: null, metadata: { revision: 3, deleted: true } });
+    for (const editorId of [updateId, deleteId]) {
+      expect(h.storage.rows.has(active(editorId))).toBe(false);
+      expect(h.storage.rows.has(generation(editorId))).toBe(false);
+    }
+  } finally { reopened.dispose(); }
+});
+
 it('reclaims only a clean writer whose actual lease is released', async () => {
   const lock = locksByDocument();
   const commits = createIndexedDbCommitStore(undefined, lock.leases);
