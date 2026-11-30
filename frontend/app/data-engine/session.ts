@@ -63,7 +63,7 @@ import { assertLegacyCommentLocalChoice, projectLegacyStudyComment, projectLegac
 import { chooseStudyNoteReferences } from './studyNoteReferenceChoice';
 import { readStudyNoteReturnComparison, studyNoteBodyAfterStoredChoice } from './studyNoteTypeChoice';
 import { localThoughtPlacementChoices } from './thoughtPlacementAction';
-import { UNREADABLE_OUTLINE_POINT_POSITION, UNREADABLE_ROW_PROOF, UNREADABLE_SCALAR_PROOF, UNREADABLE_STEP_POSITION, awaitsRowReturnVersion, hasReviewedThoughtRows, hasTwoPrivateServiceOrderMoves, hasUnreadableDraftProof, hasUnreadablePreparationCheck, hasUnreadableSermonChurch, privateServiceOrderPosition, unreadableScalarPath, waitsForServiceOrderPosition } from './unreadableDraftProof';
+import { UNREADABLE_OUTLINE_POINT_POSITION, UNREADABLE_ROW_PROOF, UNREADABLE_SCALAR_PROOF, UNREADABLE_STEP_POSITION, awaitsRowReturnVersion, hasHeldSetting, hasReviewedThoughtRows, hasTwoPrivateServiceOrderMoves, hasUnreadableDraftProof, hasUnreadablePreparationCheck, hasUnreadableSermonChurch, privateServiceOrderPosition, unreadableScalarPath, waitsForServiceOrderPosition } from './unreadableDraftProof';
 
 import type { AccountPreferenceField, AccountPreferenceResolution, AccountPreferenceRetry } from './accountPreference';
 import type { ActionTime } from './actionClock';
@@ -203,12 +203,6 @@ export class DataSession {
     if (this.state.guardedScratchText) this.refreshGuardedScratchText(target);
     if (!hasUnreadableDraftProof(this.state)) return;
     const preparationCheck = privatePreparationCheck(this.state, target);
-    if (preparationCheck?.sameValue) {
-      this.state.remoteCandidate = copy(target);
-      this.finishChoiceAgainstRemote(target.value);
-      delete this.state.unreadableScalarProof;
-      return;
-    }
     const scratchRemoval = recoveredScratchRemoval(this.state, target);
     if (scratchRemoval?.settled && this.finishScratchRemoval(target, 'remote')) return;
     const removal = recoveredThoughtRemoval(this.state, target) ?? scratchRemoval;
@@ -245,7 +239,7 @@ export class DataSession {
     const autosaveScalars = new Set<string>(autosaveFieldTargets(confirmed.resource.collection).map(target => target.field));
     const agreeing = new Set(target.value ? matchingHeldAutosaveFields(this.state, target.value) : []);
     const scalars = (unreadableScalarProof ?? []).flatMap(field => {
-      if (agreeing.has(field)) return [];
+      if (agreeing.has(field) || (preparationCheck?.field === field && preparationCheck.sameValue)) return [];
       const path = unreadableScalarPath(confirmed.resource.collection, field);
       const base = readField(confirmed.value ?? {}, path), mine = readField(draft ?? {}, path), theirs = readField(target.value ?? {}, path);
       return equalValues(mine, base) && equalValues(mine, theirs) ? [] : [{ path, base, mine, theirs, code: UNREADABLE_SCALAR_PROOF }];
@@ -285,7 +279,7 @@ export class DataSession {
         delete this.state.privateFieldReview;
       }
       // Agreement with a checkpoint on disk cannot retire a recovered action.
-      const stillHeld = confirmed.resource.collection === 'users' ? unreadableScalarProof
+      const stillHeld = hasHeldSetting(this.state) ? unreadableScalarProof
         : this.state.dirty ? unreadableScalarProof?.filter(field => autosaveScalars.has(field)) : undefined;
       this.state.unreadableScalarProof = stillHeld?.length ? stillHeld : undefined;
       if (stillHeld?.length) this.state.dirty = true;
@@ -873,8 +867,8 @@ export class DataSession {
     this.state.conflicts = copy(preservePlanCellComparisons(this.state, placementConflicts));
     this.state.remoteCandidate = candidate && isStableResourceReplacement(accepted, candidate) ? candidate
       : this.state.conflicts.length ? copy(accepted) : null;
-    // A materialized settings Save can finish locally without sending a command.
-    const receipt = accepted.resource.collection === 'users' && request && !request.command ? undefined : result.snapshot;
+    // A materialized Save can finish locally without a server receipt for the held setting.
+    const receipt = hasHeldSetting(this.state) && request && !request.command ? undefined : result.snapshot;
     this.settleHeldFieldsAfterDelivery(accepted, receipt);
     this.state.dirty = !equalValues(this.state.draft, accepted.value) || hasHeldAutosaveFields(this.state)
       || hasUncapturedAutosaveField(this.state) || hasUncapturedAutosaveRowField(this.state);
@@ -918,6 +912,13 @@ export class DataSession {
     const reviewReturns = unreadableRowProofs?.some(address => address.returnedToOpening);
     if ((!unreadableScalarProof?.length && !reviewReturns) || Object.keys(pending).length || !snapshot.value
       || !latest || verified?.generation !== latest.generation || verified.revision < latest.revision || verified.deleted) return false;
+    const preparationCheck = privatePreparationCheck(this.state, snapshot);
+    if (preparationCheck?.sameValue && this.state.conflicts.every(conflict => equalValues(conflict.path, preparationCheck.path))) {
+      this.adoptUnsentObservation(snapshot, snapshot.value);
+      this.state.conflicts = [];
+      delete this.state.unreadableScalarProof;
+      return true;
+    }
     const preferences = settleHeldAccountPreferences(this.state, snapshot);
     if (preferences) {
       this.adoptUnsentObservation(snapshot, preferences.draft);
@@ -1024,8 +1025,7 @@ export class DataSession {
         if (this.activateStudyNoteReturn(snapshot) && !equalValues(this.state.remoteCandidate, previousServer)) this.state.remoteCandidate = null;
       }
     }
-    const heldAccountPreference = snapshot.resource.collection === 'users' && this.state.unreadableScalarProof?.length;
-    const waitingForServer = hasHeldAutosaveFields(this.state) || heldAccountPreference
+    const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state)
       || this.state.unreadableRowProofs?.some(address => address.returnedToOpening);
     if (source === 'server' && waitingForServer && Object.keys(this.state.pending).length
       && canReplaceSnapshot(this.observedWhileAwaitingHeldFields, snapshot)) {

@@ -27,12 +27,12 @@ export function changedPreparationChecks(before: DocumentData, draft: DocumentDa
   return fields.filter(field => !equalValues(readField(before, preparationConfirmationPaths[field]), readField(draft, preparationConfirmationPaths[field])));
 }
 
-function checkDraft(checkpoint: Pick<SessionCheckpoint, 'confirmed' | 'draft'>, field: PreparationConfirmation) {
+function checkDraft(checkpoint: Pick<SessionCheckpoint, 'confirmed' | 'draft'>, field: PreparationConfirmation, held = false) {
   const { confirmed, draft } = checkpoint;
   if (confirmed.resource.collection !== 'sermons' || !confirmed.value || !draft || !confirmed.metadata || confirmed.metadata.deleted) return;
   const path = preparationConfirmationPaths[field];
   const before = readCheck(confirmed.value, path), mine = readCheck(draft, path);
-  if (!before || !mine?.exists || equalValues(before, mine)
+  if (!before || !mine?.exists || (!held && equalValues(before, mine))
     || !equalValues(writeField(confirmed.value, path, mine), draft)) return;
   return { path, mine, generation: confirmed.metadata.generation };
 }
@@ -103,7 +103,7 @@ export function privatePreparationCheck(checkpoint: SessionCheckpoint, target: R
   const [field, other] = checkpoint.unreadableScalarProof ?? [];
   if (other !== undefined || !isPreparationConfirmation(field) || !target.value || target.metadata?.deleted
     || checkpoint.unreadableRowProofs?.length || checkpoint.unreadableExegeticalProofs?.length) return;
-  const scoped = checkDraft(checkpoint, field);
+  const scoped = checkDraft(checkpoint, field, true);
   if (!scoped || scoped.generation !== target.metadata?.generation) return;
   const stored = readCheck(target.value, scoped.path);
   if (!stored) return;

@@ -49,6 +49,11 @@ export function hasUnreadablePreparationCheck(checkpoint: SessionCheckpoint): bo
   return checkpoint.confirmed.resource.collection === 'sermons' && checkpoint.unreadableScalarProof?.some(isPreparationConfirmation) === true;
 }
 
+export function hasHeldSetting(checkpoint: SessionCheckpoint): boolean {
+  return hasUnreadablePreparationCheck(checkpoint)
+    || (checkpoint.confirmed.resource.collection === 'users' && Boolean(checkpoint.unreadableScalarProof?.length));
+}
+
 export function hasUnreadableSermonText(checkpoint: SessionCheckpoint): boolean {
   return checkpoint.confirmed.resource.collection === 'sermons' && checkpoint.unreadableScalarProof?.some(isSermonTextRecoveryField) === true;
 }

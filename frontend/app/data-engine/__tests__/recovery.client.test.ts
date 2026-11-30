@@ -4,7 +4,9 @@ import { uncapturedAutosaveFields } from '../documentFieldAction';
 import { captureExegeticalPointActions } from '../exegeticalPointCapture';
 import { forkCheckpoint, isRecoverableCheckpoint, recoveryCheckpointId, selectRecoverableCheckpoints, validateRecoveryRecord } from '../recovery.client';
 import { DataEngineRuntime } from '../runtime';
+import { readSermonPreparationConfirmation } from '../sermonFieldChoice';
 import { DataSession } from '../session';
+import { describeSync } from '../status';
 
 import { takeDroppedProof } from '@test-utils/droppedEvidence';
 
@@ -502,6 +504,49 @@ describe('Explicit checkpoint recovery', () => {
     const wrongCommand = { ...source, prepared: { ...prepared, owner: 'other' }, checkpoint: session.checkpoint() };
     expect(() => validateRecoveryRecord(wrongCommand, 'owner', 'source')).toThrow('Prepared checkpoint identity mismatch');
     expect(selectRecoverableCheckpoints([['["owner","source"]', {}]], 'owner')).toEqual([]);
+  });
+
+  it.each(['restore', 'cache', 'older receipt'] as const)('keeps a recovered preparation confirmation when a %s copy agrees before the server read', source => {
+    const resource = { collection: 'sermons', id: 'preparation-confirmation' };
+    const metadata = { protocol: 1 as const, generation: 'sermon-generation', revision: 1, deleted: false };
+    const preparation = (checked: boolean, sibling: boolean) => ({
+      spiritual: { readAndPrayedConfirmed: checked },
+      textContext: { readWholeBookOnceConfirmed: sibling },
+    });
+    const opening = { resource, metadata, value: { userId: 'owner', title: 'Preparation QA', preparation: preparation(false, false) } };
+    const mine = { ...opening.value, preparation: preparation(true, false) };
+    const cached = { resource, metadata: { ...metadata, revision: 2 }, value: { ...mine, preparation: preparation(true, true) } };
+    const stored = { resource, metadata: { ...metadata, revision: 3 }, value: { ...mine, preparation: preparation(false, true) } };
+    const previous = record();
+    const { checkpoint } = validateRecoveryRecord({
+      ...previous, checkpoint: { ...previous.checkpoint, confirmed: opening, draft: mine,
+        unreadableScalarProof: ['readAndPrayedConfirmed'], remoteCandidate: source === 'restore' ? cached : null },
+    }, 'owner', 'source');
+    const session = DataSession.restore(checkpoint);
+    if (source === 'older receipt') session.registerCommit('earlier-sermon-save', 0, opening.value);
+    if (source !== 'restore') session.observe(cached, { source: 'cache' });
+    if (source === 'older receipt') {
+      session.accept({ kind: 'acknowledged', operationId: 'earlier-sermon-save', snapshot: opening });
+    }
+    expect(session.checkpoint()).toMatchObject({
+      draft: source === 'older receipt' ? cached.value : mine, dirty: true, unreadableScalarProof: ['readAndPrayedConfirmed'],
+    });
+    expect(session.prepare('never-replay-the-unreadable-check', 'owner')).toBeNull();
+    const status = (saved: ResourceSnapshot, source: 'cache' | 'server') => describeSync({
+      checkpoint: session.checkpoint(), durable: true, result: null, error: null,
+    }, { snapshot: saved, source, readiness: source, checking: false, error: false }, []);
+    expect(status(cached, 'cache')).toMatchObject({ canAcceptRemote: false, canKeepLocal: false });
+
+    session.observe(stored, { source: 'server' });
+    expect(readSermonPreparationConfirmation(session.checkpoint())).toMatchObject({
+      field: 'readAndPrayedConfirmed', mine: { value: true }, stored: { value: false },
+    });
+    expect(status(stored, 'server')).toMatchObject({ phase: 'conflict', canAcceptRemote: true, canKeepLocal: true });
+    const agreed = { ...cached, metadata: { ...metadata, revision: 4 } };
+    session.observe(agreed, { source: 'server' });
+    expect(session.checkpoint()).toMatchObject({ confirmed: agreed, draft: agreed.value, conflicts: [], dirty: false, remoteCandidate: null });
+    expect(session.checkpoint().unreadableScalarProof).toBeUndefined();
+    expect(session.prepare('already-confirmed-check-does-not-write', 'owner')).toBeNull();
   });
 
   it('rejects another account in confirmed, draft, remote and pending values and applies the canonical owner field', () => {

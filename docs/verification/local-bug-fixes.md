@@ -12250,3 +12250,14 @@ Chrome with local emulators covered standalone and series-linked sermon creation
 After an authorized deployment, create one disposable sermon in a series and one without a series. Reopen both after reload and verify the relationship. Keep overlapping Save and storage inspection on the local emulator.
 
 Local case evidence is in artifacts/guarded-sermon-creation-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Wait for the server before retiring a recovered preparation flag
+
+The recovered confirmation survives a matching checkpoint or cache copy. An older receipt can leave the same flag value in the projected opening, but the held decision remains available if the server later disagrees. Exact matching server data settles the draft. The screen enables the comparison buttons only when it can present the exact two values.
+
+On the old compiled app a saved cache copy agreed with the recovered prayer confirmation while the newest server revision disagreed. The draft was not offered. In the fixed Chrome run at 390 px the draft was offered and the screen compared Checked and Unchecked. Choosing Checked sent one reviewed checkbox update at the new opening revision. The neighboring confirmation and independently saved goal remained. Reopening showed the selected value. At 1280 px server agreement settled without any command. Both widths were visually inspected on local emulators.
+
+The 757 related tests, TypeScript, scoped ESLint, local production build and independent review passed. The wider unreadable-proof case remains open. After an authorized release, check setting and clearing a confirmation on a disposable sermon across reopening. Keep the damaged-copy scenario on the local emulator.
+
+Local case evidence is in artifacts/preparation-confirmation-authority-20261130/README.md.
