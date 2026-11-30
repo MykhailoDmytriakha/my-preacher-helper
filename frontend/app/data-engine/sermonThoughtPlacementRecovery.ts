@@ -9,7 +9,7 @@ import { existingRowField, existingRowFields } from './rowFieldAction';
 import { sermonThoughtFrame } from './sermonThoughtRecoveryFrame';
 import { THOUGHT_LOCK_POLICY } from './thoughtLockAction';
 import { isThoughtLocation, isThoughtPlacementPart, thoughtOutlineDestinations, thoughtPlacementConflictId, THOUGHT_PLACEMENT_POLICY, type ThoughtLocation } from './thoughtPlacementAction';
-import { readThoughtBirth, readThoughtTextConflict } from './thoughtTextAction';
+import { readThoughtBirth, readThoughtTextConflict, thoughtTextConflictId, THOUGHT_TEXT_POLICY } from './thoughtTextAction';
 import { awaitsRowReturnVersion } from './unreadableDraftProof';
 
 import type { CommitRequest } from './commits';
@@ -20,6 +20,7 @@ import type { Sermon } from '@/models/models';
 const { birth } = THOUGHT_PLACEMENT_POLICY;
 const target = THOUGHT_PLACEMENT_POLICY.target('outlineLocation');
 const lockTarget = THOUGHT_LOCK_POLICY.target('isLocked');
+const textTarget = THOUGHT_TEXT_POLICY.target('text');
 type PlacementAction = NonNullable<CommitRequest['thoughtPlacementActions']>[number];
 export type CapturedThoughtMove = { id: string; birth: string; location: ThoughtLocation; action?: PlacementAction };
 
@@ -263,8 +264,18 @@ export function recoveredThoughtPlacement(checkpoint: SessionCheckpoint, targetS
   const conflicts = [...merged.conflicts];
   if (returned && equalValues(checkpoint.remoteCandidate, targetSnapshot)) {
     for (const conflict of checkpoint.conflicts) {
-      if (!moves.some(({ id }) => affectsThoughtPlacement(conflict.path, id))
-        && !conflicts.some(({ path }) => equalValues(path, conflict.path))) conflicts.push(conflict);
+      if (moves.some(({ id }) => affectsThoughtPlacement(conflict.path, id))
+        || conflicts.some(({ path }) => equalValues(path, conflict.path))) continue;
+      const row = thoughtTextConflictId(conflict.path);
+      if (row && readThoughtBirth(row, draft) !== undefined && readThoughtBirth(row, draft) === readThoughtBirth(row, saved)) {
+        const mine = existingRowField(draft.thoughts, row, textTarget);
+        const theirs = existingRowField(saved.thoughts, row, textTarget);
+        if (mine !== undefined && theirs !== undefined) {
+          if (mine !== theirs) conflicts.push({ ...conflict, mine: { exists: true, value: mine }, theirs: { exists: true, value: theirs } });
+          continue;
+        }
+      }
+      conflicts.push(conflict);
     }
   }
   const locations = moves.map(({ id, birth: createdAt, location: mine }) => ({

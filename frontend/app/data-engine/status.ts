@@ -3,9 +3,11 @@ import { canRemovePendingCreation, hasForeignPendingSnapshot, pendingRemovalOpen
 import { compatibleObservation } from './editorObservation';
 import { readPrivateGroupTextReview } from './groupTextReview';
 import { sameManualSelection } from './manualScope';
+import { readThoughtPlacementComparison } from './rowConflictDetails';
 import { readSermonPreparationConfirmation } from './sermonFieldChoice';
 import { hasPlacedSketchIdCollision } from './sermonPlacedSketchRecovery';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
+import { unresolvedThoughtPlacement } from './sermonThoughtPlacementRecovery';
 import { isStableResourceReplacement } from './stableResourceReplacement';
 import { shownDeliveryState } from './unanswered';
 import { hasUnreadableDraftProof, hasUnreadablePreparationCheck, waitsForServiceOrderPosition } from './unreadableDraftProof';
@@ -138,9 +140,12 @@ export function describeSync(state: EditorState, observation: Observation, deliv
   const groupCopyReview = Boolean(checkpoint.privateFieldReview?.groupCopySources?.length
     && readPrivateGroupTextReview(checkpoint)?.remaining.length);
   const phase = deliveryPhase(state, delivery, foreign, deletedCandidate, pendingIds.length, groupCopyReview);
-  // A matching cached flag has no two versions to offer. The editor can still retry its read.
-  const preparationChoiceReady = pendingIds.length > 0 || !hasUnreadablePreparationCheck(checkpoint)
+  // A recovered action needs two exact displayed versions. The editor can still retry its read.
+  const preparationChoiceReady = !hasUnreadablePreparationCheck(checkpoint)
     || (phase === 'conflict' && Boolean(readSermonPreparationConfirmation(checkpoint)));
+  const placementChoiceReady = !unresolvedThoughtPlacement(checkpoint)
+    || (phase === 'conflict' && Boolean(readThoughtPlacementComparison(checkpoint)));
+  const choiceReady = pendingIds.length > 0 || (preparationChoiceReady && placementChoiceReady);
   return {
     deleting: checkpoint.draft === null && checkpoint.confirmed.value !== null,
     phase, freshness: observation.readiness, checking: observation.checking, readFailed: observation.error,
@@ -153,10 +158,10 @@ export function describeSync(state: EditorState, observation: Observation, deliv
         || (!refused && (canRemovePendingCreation(state) || Boolean(pendingRemovalOpening(state))))),
     // A refusal has no other version to take, but "use the server's version" still means dropping
     // this device's refused change — without it a refused screen draft had no way back.
-    canAcceptRemote: preparationChoiceReady && !state.actionResolutionRequired && (groupCopyReview || foreign
+    canAcceptRemote: choiceReady && !state.actionResolutionRequired && (groupCopyReview || foreign
       || (phase === 'conflict' && Boolean(candidate) && state.savedIntentReplaceable === true)
       || (phase === 'refused' && !state.manualWork)) && settled,
-    canKeepLocal: preparationChoiceReady && !hasPlacedSketchIdCollision(checkpoint.conflicts) && !checkpoint.unreadableOutlinePointPlacement && !waitsForServiceOrderPosition(checkpoint) && !(state.result?.kind === 'refused' && ['group-step-placement-needs-review', 'council-topic-placement-needs-review', 'template-point-placement-needs-review'].includes(state.result.code))
+    canKeepLocal: choiceReady && !hasPlacedSketchIdCollision(checkpoint.conflicts) && !checkpoint.unreadableOutlinePointPlacement && !waitsForServiceOrderPosition(checkpoint) && !(state.result?.kind === 'refused' && ['group-step-placement-needs-review', 'council-topic-placement-needs-review', 'template-point-placement-needs-review'].includes(state.result.code))
       && !councilTopicRefusalCode(state.result) && !councilTopicConflictCode(checkpoint.conflicts) && !state.actionResolutionRequired && settled && !deletedCandidate && (foreign || phase === 'conflict' || phase === 'refused'),
   };
 }

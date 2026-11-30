@@ -24,6 +24,7 @@ import { recoveredThoughtLock } from '../sermonThoughtLockRecovery';
 import { projectRecoveredThoughtPlacement, recoveredThoughtPlacement } from '../sermonThoughtPlacementRecovery';
 import { processCommand, readDocument } from '../server';
 import { DataSession } from '../session';
+import { describeSync } from '../status';
 import { THOUGHT_LOCK_POLICY } from '../thoughtLockAction';
 import { THOUGHT_PLACEMENT_POLICY } from '../thoughtPlacementAction';
 import { installStorageHarness } from './storageHarness';
@@ -500,6 +501,8 @@ it.each([
 it.each([
   'my position', 'saved position', 'already returned', 'removed destination', 'later neighboring text',
   'keep my competing words', 'take the competing saved words', 'take saved competing words returned with acknowledgement',
+  'matching place with competing words returned with acknowledgement',
+  'matching place and matching competing words returned with acknowledgement',
   'third saved destination before the acknowledgement', 'removed destination before the acknowledgement',
   'deleted thought before the acknowledgement', 'replacement thought before the acknowledgement',
 ] as const)(
@@ -537,7 +540,7 @@ it.each([
     takeDroppedProof('thoughtPlacementDrafts');
     let reopened = DataSession.restore(recovered.checkpoint);
     const competing = resolution.includes('competing');
-    const withAcknowledgement = resolution === 'take saved competing words returned with acknowledgement';
+    const withAcknowledgement = resolution.endsWith('competing words returned with acknowledgement');
     const thirdDestination = resolution.startsWith('third saved');
     const removedBeforeAcknowledgement = resolution.startsWith('removed destination before');
     const deletedThought = resolution.startsWith('deleted thought');
@@ -643,6 +646,27 @@ it.each([
       conflicts: restored.conflicts.map(({ path }) => path),
     }).toEqual({ draft: ownNeighbor.text, confirmed: savedNeighbor.text,
       conflicts: [['thoughts', 'id:b', 'text'], ['thoughts', 'id:a', 'outlineLocation']] });
+    if (resolution.startsWith('matching place')) {
+      const sameWords = resolution.startsWith('matching place and matching');
+      const returned = projectRecoveredThoughtPlacement(receipt.snapshot.value!, thought.id, thought.date, main)!;
+      const arrived = sameWords ? { ...returned, thoughts: (returned.thoughts as DocumentData[])
+        .map(row => row.id === neighbor.id ? { ...row, text: ownNeighbor.text } : row) } : returned;
+      const agreed = { resource, value: arrived, metadata: { ...metadata, revision: 3 } };
+      reopened.observe(agreed, { source: 'server' });
+      const next = reopened.checkpoint();
+      expect(next.unreadableRowProofs).toBeUndefined();
+      if (sameWords) {
+        expect(next).toMatchObject({ draft: agreed.value, conflicts: [], dirty: false });
+        expect((await save(next)).commands).toEqual([]);
+      } else {
+        expect(next.conflicts).toMatchObject([{
+          path: ['thoughts', 'id:b', 'text'], mine: { value: ownNeighbor.text }, theirs: { value: savedNeighbor.text },
+        }]);
+        expect(readSermonConflict(next)).toMatchObject({ kind: 'thought-text', mine: ownNeighbor.text, stored: savedNeighbor.text });
+        expect(await save(next)).toEqual({ code: 'resolve-version-first', commands: [] });
+      }
+      return;
+    }
     expect(restored.remoteCandidate).not.toBeNull();
     expect(recoveredThoughtPlacement(restored, restored.remoteCandidate!)).toMatchObject({
       locations: [{ id: thought.id, mine: main, stored: savedLocation }], rowIds: [thought.id], samePlace: false,
@@ -687,6 +711,50 @@ it.each([
     ] });
   });
 
+
+it.each(['restored', 'observed'] as const)('keeps a recovered thought move when the %s cache place agrees', source => {
+  const resource = { collection: 'sermons', id: 'thought-placement-cache' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const main = { outlinePointId: 'main', subPointId: null };
+  const end = { outlinePointId: 'end', subPointId: null };
+  const intro = { outlinePointId: 'intro', subPointId: null };
+  const thought = { id: 'a', date: 'born', text: 'Private thought', tags: [], ...main };
+  const preserved = { id: 'b', date: 'other-birth', text: 'Another thought', tags: [], ...intro };
+  const structure = { introduction: ['b'], main: ['a'], conclusion: [], ambiguous: [] };
+  const value = { userId: 'owner', title: 'Sermon', date: '2026-11-30', verse: 'John 1:1',
+    thoughts: [thought, preserved], structure, thoughtsBySection: structure,
+    outline: { introduction: [{ id: 'intro', text: 'Opening', subPoints: [] }],
+      main: [{ id: 'main', text: 'Main', subPoints: [] }], conclusion: [{ id: 'end', text: 'Conclusion', subPoints: [] }] } };
+  const opening = { resource, value, metadata };
+  const mine = projectRecoveredThoughtPlacement(value, thought.id, thought.date, end)!;
+  const conflicting = projectRecoveredThoughtPlacement({ ...value, title: 'Latest saved title' }, thought.id, thought.date, intro)!;
+  const cached = { resource, value: mine, metadata: { ...metadata, revision: 2 } };
+  const saved = { resource, value: conflicting, metadata: { ...metadata, revision: 3 } };
+  const session = DataSession.restore({
+    ...new DataSession(opening).checkpoint(), draft: mine, dirty: true, editGeneration: 1,
+    remoteCandidate: source === 'restored' ? cached : null,
+    unreadableRowProofs: [{ field: 'thoughtPlacementDrafts', rowId: thought.id, birth: thought.date, generation: metadata.generation }],
+  });
+  if (source === 'observed') session.observe(cached, { source: 'cache' });
+  expect(session.checkpoint()).toMatchObject({ dirty: true, unreadableRowProofs: [{ rowId: thought.id }] });
+  expect(readThoughtPlacementComparison(session.checkpoint())).toBeUndefined();
+  expect(session.prepare('matching-cache-does-not-allow-a-save', 'owner')).toBeNull();
+  const status = (snapshot: ResourceSnapshot, source: 'cache' | 'server') => describeSync({
+    checkpoint: session.checkpoint(), durable: true, result: null, error: null,
+  }, { snapshot, source, readiness: source, checking: false, error: false }, []);
+  expect(status(cached, 'cache')).toMatchObject({ canAcceptRemote: false, canKeepLocal: false });
+
+  session.observe(saved, { source: 'server' });
+  expect(readThoughtPlacementComparison(session.checkpoint())).toMatchObject({
+    locations: [{ id: thought.id, mine: end, stored: intro }], recovered: true,
+  });
+  expect(status(saved, 'server')).toMatchObject({ phase: 'conflict', canAcceptRemote: true, canKeepLocal: true });
+  const agreeing = { resource, value: { ...mine, title: 'Latest saved title' }, metadata: { ...metadata, revision: 4 } };
+  session.observe(agreeing, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: agreeing, draft: agreeing.value, dirty: false, conflicts: [] });
+  expect(session.checkpoint().unreadableRowProofs).toBeUndefined();
+  expect(session.prepare('matching-server-place-does-not-need-a-save', 'owner')).toBeNull();
+});
 
 const neighboringThoughtEdits = ['words', 'lock', 'saved false', 'later unlock', 'reselected unlock',
   'reselected unlock after remote lock', 'reselected unlock before remote lock', 'reselected unlock with unknown remote lock'] as const;

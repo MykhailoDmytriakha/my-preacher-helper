@@ -12261,3 +12261,14 @@ On the old compiled app a saved cache copy agreed with the recovered prayer conf
 The 757 related tests, TypeScript, scoped ESLint, local production build and independent review passed. The wider unreadable-proof case remains open. After an authorized release, check setting and clearing a confirmation on a disposable sermon across reopening. Keep the damaged-copy scenario on the local emulator.
 
 Local case evidence is in artifacts/preparation-confirmation-authority-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Keep a recovered thought move until the server answers
+
+A recovered thought move stays protected when a restored or cached copy agrees. A real matching snapshot can settle after the observation is applied, with an independent comparison for a neighboring thought preserved. That comparison uses the current saved words for the same thought and settles when those exact words agree. The screen enables place choices only where it can display both places.
+
+Chrome on local emulators reproduced an absent draft on the original build. The fixed Preparation screen at 390 px offered recovery, showed the local conclusion and the stored introduction, and sent one scoped move on explicit choice. Reopening Structure showed the thought in the conclusion with the newer title and neighbor text. At 1280 px a server match used zero writes. The two widths were visually inspected. The 691 related tests, TypeScript, scoped ESLint, production build and independent review passed.
+
+After an authorized deployment, move a thought in a disposable sermon. Reopen Structure and verify the destination, a neighboring thought and the title. Keep the damaged device record on the emulator. The broader unreadable-proof class remains open.
+
+Local case evidence is in artifacts/thought-placement-authority-20261130/README.md.

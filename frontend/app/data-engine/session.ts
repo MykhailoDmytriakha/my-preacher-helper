@@ -196,7 +196,7 @@ export class DataSession {
     return Boolean(this.state.unreadableRowProofs?.some(address => awaitsRowReturnVersion(address, snapshot)));
   }
 
-  private refreshUnreadableComparisons(): void {
+  private refreshUnreadableComparisons(authoritative?: ResourceSnapshot): void {
     const { unreadableScalarProof, unreadableRowProofs, unreadableExegeticalProofs, confirmed, draft, pending } = this.state;
     if (Object.keys(pending).length) return;
     const target = this.state.remoteCandidate ?? confirmed;
@@ -218,7 +218,7 @@ export class DataSession {
       return;
     }
     const thoughtPlacement = recoveredThoughtPlacement(this.state, target);
-    if (thoughtPlacement?.samePlace) {
+    if (thoughtPlacement?.samePlace && equalValues(target, authoritative)) {
       this.finishRecoveredThoughtPlacement(target, thoughtPlacement, 'remote', null);
       return;
     }
@@ -244,8 +244,8 @@ export class DataSession {
       const base = readField(confirmed.value ?? {}, path), mine = readField(draft ?? {}, path), theirs = readField(target.value ?? {}, path);
       return equalValues(mine, base) && equalValues(mine, theirs) ? [] : [{ path, base, mine, theirs, code: UNREADABLE_SCALAR_PROOF }];
     });
-    const rows = currentRows.flatMap(({ choice }) => {
-      if (!choice) return [];
+    const rows = currentRows.flatMap(({ address, choice }) => {
+      if (!choice || (address.field === 'thoughtPlacementDrafts' && thoughtPlacement?.samePlace)) return [];
       const { path, base, mine, theirs, available } = choice;
       return available && equalValues(mine, base) && equalValues(mine, theirs) ? [] : [{ path, base, mine, theirs, code: UNREADABLE_ROW_PROOF }];
     });
@@ -283,7 +283,8 @@ export class DataSession {
         : this.state.dirty ? unreadableScalarProof?.filter(field => autosaveScalars.has(field)) : undefined;
       this.state.unreadableScalarProof = stillHeld?.length ? stillHeld : undefined;
       if (stillHeld?.length) this.state.dirty = true;
-      if (!unresolvedThoughtRemoval(this.state) && !unresolvedThoughtLock(this.state) && !unresolvedScratchRemoval(this.state)) {
+      if (unresolvedThoughtPlacement(this.state)) this.state.dirty = true;
+      else if (!unresolvedThoughtRemoval(this.state) && !unresolvedThoughtLock(this.state) && !unresolvedScratchRemoval(this.state)) {
         const waitingForServer = this.state.unreadableRowProofs?.filter(address => address.returnedToOpening);
         this.state.unreadableRowProofs = waitingForServer?.length ? waitingForServer : undefined;
         if (waitingForServer?.length) this.state.dirty = true;
@@ -592,11 +593,9 @@ export class DataSession {
         if ((request.cancelledByChoice || request.retainedAfterChoice) && latest) this.settleDecided(held, Boolean(request.placementChoiceStored));
         else this.state.conflicts = [];
       }
-      if (held) {
-        this.settleHeldFieldsAfterDelivery(this.state.remoteCandidate ?? this.state.confirmed);
-        this.state.dirty ||= hasHeldAutosaveFields(this.state);
-      }
-      this.refreshUnreadableComparisons();
+      const authoritative = held && this.settleHeldFieldsAfterDelivery(this.state.remoteCandidate ?? this.state.confirmed);
+      if (held) this.state.dirty ||= hasHeldAutosaveFields(this.state);
+      this.refreshUnreadableComparisons(authoritative);
       return true;
     }
     if (request.serviceOrderPlacement && equalValues(request.serviceOrderPlacement, this.state.serviceOrderPlacementRetry)) {
@@ -867,12 +866,13 @@ export class DataSession {
     this.state.conflicts = copy(preservePlanCellComparisons(this.state, placementConflicts));
     this.state.remoteCandidate = candidate && isStableResourceReplacement(accepted, candidate) ? candidate
       : this.state.conflicts.length ? copy(accepted) : null;
-    // A materialized Save can finish locally without a server receipt for the held setting.
-    const receipt = hasHeldSetting(this.state) && request && !request.command ? undefined : result.snapshot;
-    this.settleHeldFieldsAfterDelivery(accepted, receipt);
+    // A materialized Save can finish locally without a server receipt for the held action.
+    const requiresReceipt = hasHeldSetting(this.state) || unresolvedThoughtPlacement(this.state);
+    const receipt = requiresReceipt && request && !request.command ? undefined : result.snapshot;
+    const authoritative = this.settleHeldFieldsAfterDelivery(accepted, receipt);
     this.state.dirty = !equalValues(this.state.draft, accepted.value) || hasHeldAutosaveFields(this.state)
       || hasUncapturedAutosaveField(this.state) || hasUncapturedAutosaveRowField(this.state);
-    this.refreshUnreadableComparisons();
+    this.refreshUnreadableComparisons(authoritative);
   }
 
   /** The controller has already given these exact words an independent local owner. */
@@ -897,12 +897,14 @@ export class DataSession {
     return true;
   }
 
-  private settleHeldFieldsAfterDelivery(projected: ResourceSnapshot, receipt?: ResourceSnapshot): void {
+  private settleHeldFieldsAfterDelivery(projected: ResourceSnapshot, receipt?: ResourceSnapshot): ResourceSnapshot | undefined {
     if (Object.keys(this.state.pending).length) return;
     const observed = this.observedWhileAwaitingHeldFields;
     this.observedWhileAwaitingHeldFields = undefined;
     // A projected copy can settle the field only if this device heard that exact version from the server.
-    if (equalValues(projected, receipt) || equalValues(projected, observed)) this.reconcileHeldFieldsWithServer(projected);
+    if (!equalValues(projected, receipt) && !equalValues(projected, observed)) return;
+    this.reconcileHeldFieldsWithServer(projected);
+    return projected;
   }
 
   private reconcileHeldFieldsWithServer(snapshot: ResourceSnapshot): boolean {
@@ -1025,16 +1027,17 @@ export class DataSession {
         if (this.activateStudyNoteReturn(snapshot) && !equalValues(this.state.remoteCandidate, previousServer)) this.state.remoteCandidate = null;
       }
     }
-    const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state)
+    const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state) || unresolvedThoughtPlacement(this.state)
       || this.state.unreadableRowProofs?.some(address => address.returnedToOpening);
     if (source === 'server' && waitingForServer && Object.keys(this.state.pending).length
       && canReplaceSnapshot(this.observedWhileAwaitingHeldFields, snapshot)) {
       this.observedWhileAwaitingHeldFields = copy(snapshot);
     }
-    const reconciledFields = source === 'server' && this.reconcileHeldFieldsWithServer(snapshot);
+    const authoritative = source === 'server' ? snapshot : undefined;
+    const reconciledFields = authoritative && this.reconcileHeldFieldsWithServer(authoritative);
     if (equalValues(snapshot, this.state.confirmed)) {
-      if (reconciledFields && hasUnreadableDraftProof(this.state)) {
-        this.refreshUnreadableComparisons();
+      if (authoritative && (unresolvedThoughtPlacement(this.state) || (reconciledFields && hasUnreadableDraftProof(this.state)))) {
+        this.refreshUnreadableComparisons(authoritative);
       }
       if (reconciledFields && !this.state.conflicts.length && !hasUnreadableDraftProof(this.state)
         && equalValues(this.state.draft, snapshot.value) && !hasUncapturedAutosaveField(this.state) && !hasUncapturedAutosaveRowField(this.state)
@@ -1086,7 +1089,7 @@ export class DataSession {
       }
       this.state.remoteCandidate = copy(snapshot);
       this.state.conflicts = reviewObservedPlanCells(this.state, snapshot);
-      this.refreshUnreadableComparisons();
+      this.refreshUnreadableComparisons(authoritative);
       return;
     }
     retainRemovedServiceOrderInputs(this.state, snapshot);
