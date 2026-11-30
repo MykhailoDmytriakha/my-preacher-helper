@@ -92,9 +92,12 @@ export type ChosenPiece = { first: VerseAt; last: VerseAt };
  * A PIECE OF A CHOICE WITH ONE END PULLED (a grip, the owner 30.11): the piece runs by `pulledEnd` — past its other end it
  * flips — and the other pieces stay as `chosen` holds them, so a piece pulled into its neighbour joins it, and pulled back
  * lets it go whole. `chosen` is the choice as the pull found it. `moved` — the end of the piece that moved now: the grip's
- * own, or the other one once the piece flipped.
+ * own, or the other one once the piece flipped. Explicit edits during the pull take precedence over its moving range.
  */
-export function pulledPiece(text: BookText, chosen: readonly VerseAt[], piece: ChosenPiece, end: 'first' | 'last', at: VerseAt): { verses: VerseAt[]; moved: 'first' | 'last' } {
+export function pulledPiece(
+  text: BookText, chosen: readonly VerseAt[], piece: ChosenPiece, end: 'first' | 'last', at: VerseAt,
+  edits?: ReadonlyMap<number, VerseAt | null>,
+): { verses: VerseAt[]; moved: 'first' | 'last' } {
   const from = bookIndex(text, piece.first);
   const to = bookIndex(text, piece.last);
   const others = chosen.filter((verse) => { const place = bookIndex(text, verse); return place < from || place > to; });
@@ -102,7 +105,12 @@ export function pulledPiece(text: BookText, chosen: readonly VerseAt[], piece: C
   const target = bookIndex(text, at);
   const anchorAt = bookIndex(text, anchor);
   const moved = target < anchorAt ? 'first' : target > anchorAt ? 'last' : end;
-  return { verses: uniqueInOrder(text, [...others, ...pulledEnd(text, versesBetween(text, piece.first, piece.last), end, at)]), moved };
+  const projected = [...others, ...pulledEnd(text, versesBetween(text, piece.first, piece.last), end, at)];
+  const verses = edits?.size ? projected.filter((verse) => !edits.has(bookIndex(text, verse))) : projected;
+  for (const verse of edits?.values() ?? []) {
+    if (verse) verses.push(verse);
+  }
+  return { verses: uniqueInOrder(text, verses), moved };
 }
 
 /** The verses in the book's order, each once. */

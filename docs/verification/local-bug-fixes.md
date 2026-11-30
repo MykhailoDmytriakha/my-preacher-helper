@@ -11707,3 +11707,14 @@ In hidden Chrome at 390 px a real delayed local-emulator response contained zero
 After an authorized release, open a disposable saved note without sermons on a narrow screen. Slow the sermon collection read, open its header list during loading, and let the empty response finish. Check the empty state and open the creation form without submitting it. Repeat with Escape.
 
 Local case evidence: artifacts/note-sermons-late-zero-20261130/README.md.
+
+
+### BUG-20261130-grips-edges-during-a-pull · Keep explicit verse choices and grip focus
+
+A copy grip projects its range from the start of the gesture and preserves explicit verse changes made during it. Its captured button represents the resulting edge when pieces join or split. A new action that changes a continuous analysis, comment or paragraph settles that whole passage. An unchanged press lets the pull continue. Focus recovery settles with the current chapter window and respects a newly focused control.
+
+In hidden Chrome on local Auth and Firestore, a trusted touch event removed Ruth 1:5 during a mouse drag. The corrected range stayed at 1:4, 6–8. Joining Ruth 1:2 to 1:4–5 kept exactly two grips and the captured button. In Genesis, bringing chapter 9 back into the rendered window drew the last grip while the reading control kept focus. Screenshots were inspected. All 130 related tests, TypeScript, scoped ESLint and the local production build passed after independent review.
+
+After an authorized release, open Ruth in the Bible reader on an iPad. Choose 1:4–6, extend to 1:7, tap 1:5 while holding the grip and extend through 1:8. Check that 1:5 remains clear. Join 1:2 to 1:4–5 and verify the pair during the pull. Use Bible chapter scrolling in a long book to check that an edge returning to the chapter window leaves focus on the control already in use.
+
+Local case evidence: artifacts/grips-during-pull-20261130/README.md.

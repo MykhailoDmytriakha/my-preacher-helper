@@ -86,6 +86,59 @@ describe('a grip of a piece of the verses chosen', () => {
     act(() => result.current.pullEnded(null));
   });
 
+  it('keeps a verse removed inside the pulled run, including when the grip crosses it again', () => {
+    const { result } = picker();
+    act(() => result.current.startPicking(v(4), true));
+    act(() => result.current.rangeTo(v(6)));
+    act(() => result.current.pullStarted());
+    act(() => result.current.moveEnd('last', v(7), 'pull', piece(4, 6)));
+    act(() => result.current.toggle(v(5)));
+    act(() => result.current.moveEnd('last', v(8), 'pull', piece(4, 6)));
+    expect(chosen(result.current.picked)).toEqual([4, 6, 7, 8]);
+    act(() => result.current.moveEnd('last', v(3), 'pull', piece(4, 6)));
+    expect(chosen(result.current.picked)).toEqual([3, 4]);
+    act(() => result.current.moveEnd('last', v(7), 'pull', piece(4, 6)));
+    expect(chosen(result.current.picked)).toEqual([4, 6, 7]);
+    act(() => result.current.toggle(v(5)));
+    act(() => result.current.moveEnd('last', v(3), 'pull', piece(4, 6)));
+    expect(chosen(result.current.picked)).toEqual([3, 4, 5]);
+  });
+
+  it('remembers an explicit choice between taking a grip and the first frame', () => {
+    const { result } = picker();
+    act(() => result.current.startPicking(v(4), true));
+    act(() => result.current.rangeTo(v(6)));
+    act(() => result.current.pullStarted());
+    act(() => {
+      result.current.toggle(v(5));
+      result.current.moveEnd('last', v(7), 'pull', piece(4, 6));
+    });
+    expect(chosen(result.current.picked)).toEqual([4, 6, 7]);
+  });
+
+  it('keeps one continuous passage when a new press supersedes an analysis pull', () => {
+    const { result } = picker();
+    act(() => result.current.startPassage(v(4), { to: v(6) }));
+    act(() => result.current.pullStarted());
+    act(() => result.current.moveEnd('last', v(7), 'pull', piece(4, 6)));
+    act(() => {
+      result.current.toggle(v(8));
+      result.current.moveEnd('last', v(5), 'pull', piece(4, 6));
+    });
+    expect(chosen(result.current.picked)).toEqual([4, 5, 6, 7, 8]);
+  });
+
+  it('continues an analysis pull when the new press leaves the passage as it was', () => {
+    const { result } = picker();
+    act(() => result.current.startPassage(v(4)));
+    act(() => result.current.pullStarted());
+    act(() => {
+      result.current.toggle(v(4));
+      result.current.moveEnd('last', v(5), 'pull', piece(4, 4));
+    });
+    expect(chosen(result.current.picked)).toEqual([4, 5]);
+  });
+
   it('keeps the same rule for an analysis\'s verses («Разобрать»)', () => {
     const { result } = picker();
     act(() => result.current.startPassage(v(2), { to: v(3) }));

@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { PassageGrips } from '@/components/bible/verseCopy/PassageGrips';
 
@@ -37,7 +37,7 @@ function drawRows(verses: number[], shift = () => 0) {
 const v = (verse: number) => ({ chapter: 1, verse });
 /** The verses chosen, 1:from to 1:to. */
 const passageOf = (fromVerse: number, toVerse: number) => Array.from({ length: toVerse - fromVerse + 1 }, (_, index) => v(fromVerse + index));
-const copyOf = (picked: ReturnType<typeof v>[] | null, moveEnd = jest.fn(), pullEnded = jest.fn()) => ({ picked, purpose: 'comment', moveEnd, pullEnded, pullStarted: jest.fn() }) as unknown as VerseCopy;
+const copyOf = (picked: ReturnType<typeof v>[] | null, moveEnd = jest.fn(), pullEnded = jest.fn()) => ({ picked, purpose: 'comment', moveEnd, pullEnded, pullStarted: jest.fn(), isPulling: () => Boolean(picked?.length) }) as unknown as VerseCopy;
 const piece = (first: number, last: number) => ({ first: v(first), last: v(last) });
 const grips = (copy: VerseCopy) => <PassageGrips root={{ current: card }} copy={copy} text={text} />;
 const grip = (end: 'first' | 'last') => document.querySelector<HTMLElement>(`[data-passage-grip="${end}"]`)!;
@@ -193,14 +193,16 @@ describe('the grips of a chosen passage', () => {
     pane.remove();
   });
 
-  it('ends a pull let go away from its grip — the grip gone meanwhile, its verse no longer drawn', () => {
+  it('ends a pull let go away from its grip, after its verse is no longer drawn', () => {
     const copy = copyOf(passageOf(1, 1));
     const view = render(<PassageGrips root={{ current: card }} copy={copy} text={text} drawn={1} />);
-    fireEvent.pointerDown(grip('last'), { pointerId: 1, clientY: 46 });
+    const pressed = grip('last');
+    fireEvent.pointerDown(pressed, { pointerId: 1, clientY: 46 });
     drawRows([2, 3]);
     view.rerender(<PassageGrips root={{ current: card }} copy={copy} text={text} drawn={2} />);
-    expect(document.querySelector('[data-passage-grip="last"]')).toBeNull();
+    expect(grip('last')).toBe(pressed);
     fireEvent.pointerUp(document.body, { pointerId: 1, clientY: 46 });
+    expect(document.querySelector('[data-passage-grip="last"]')).toBeNull();
     fireEvent.pointerMove(document.body, { pointerId: 1, clientY: 75 });
     runFrames();
     expect(copy.moveEnd).not.toHaveBeenCalled();
@@ -303,6 +305,73 @@ describe('the grips of a chosen passage', () => {
     expect(standing.style.top).toBe('106px');
   });
 
+  it('keeps the captured button when the pressed endpoint is removed before the first frame', () => {
+    drawRows([1, 2, 3, 4]);
+    const copy = copyOf(passageOf(1, 3));
+    const view = render(grips(copy));
+    const pressed = grip('last');
+    fireEvent.pointerDown(pressed, { pointerId: 1, clientY: 146 });
+    view.rerender(grips({ ...copy, picked: passageOf(1, 2) } as VerseCopy));
+    expect(grip('last')).toBe(pressed);
+    expect(pressed.dataset.gripKey).toBe('last:1:2');
+    expect(document.activeElement).toBe(pressed);
+    fireEvent.pointerMove(pressed, { pointerId: 1, clientY: 165 });
+    runFrames();
+    expect(copy.moveEnd).toHaveBeenLastCalledWith('last', v(4), 'pull', piece(1, 3));
+  });
+
+  it('ends a pull without a visible phantom when another press removes its only verse', () => {
+    drawRows([1, 2, 3, 4]);
+    const copy = copyOf([v(1), v(3), v(4)]);
+    const view = render(grips(copy));
+    const pressed = document.querySelector<HTMLElement>('[data-grip-key="last:1:1"]')!;
+    fireEvent.pointerDown(pressed, { pointerId: 1, clientY: 46 });
+    fireEvent.pointerMove(pressed, { pointerId: 1, clientY: 50 });
+    runFrames();
+    view.rerender(grips({ ...copy, picked: passageOf(3, 4) } as VerseCopy));
+    expect([...document.querySelectorAll<HTMLElement>('[data-passage-grip]')].map((button) => button.dataset.gripKey)).toEqual(['first:1:3', 'last:1:4']);
+    fireEvent.pointerMove(window, { pointerId: 1, clientY: 125 });
+    runFrames();
+    expect(copy.moveEnd).not.toHaveBeenCalled();
+  });
+
+  it('draws one pair for a joined run while keeping the same button under the pointer', () => {
+    drawRows([1, 2, 3, 4]);
+    const copy = copyOf([v(1), v(3), v(4)]);
+    const view = render(grips(copy));
+    const pressed = document.querySelector<HTMLElement>('[data-grip-key="last:1:1"]')!;
+    fireEvent.pointerDown(pressed, { pointerId: 1, clientY: 46 });
+    fireEvent.pointerMove(pressed, { pointerId: 1, clientY: 125 });
+    runFrames();
+    view.rerender(grips({ ...copy, picked: passageOf(1, 4) } as VerseCopy));
+    const buttons = [...document.querySelectorAll<HTMLElement>('[data-passage-grip]')];
+    expect(buttons.map((button) => button.dataset.gripKey)).toEqual(['last:1:4', 'first:1:1']);
+    expect(buttons[0]).toBe(pressed);
+    expect(buttons[0].style.top).toBe('125px');
+    expect(document.activeElement).toBe(pressed);
+    fireEvent.pointerUp(pressed, { pointerId: 1, clientY: 125 });
+    expect(document.activeElement).toBe(document.querySelector('[data-grip-key="last:1:4"]'));
+  });
+
+  it('leaves focus where the reader put it when an undrawn end later appears', () => {
+    const copy = copyOf([v(1), v(3), v(4)]);
+    const view = render(<>{grips(copy)}<button type="button">Reader control</button></>);
+    const pressed = document.querySelector<HTMLElement>('[data-grip-key="last:1:1"]')!;
+    fireEvent.pointerDown(pressed, { pointerId: 1, clientY: 46 });
+    fireEvent.pointerMove(pressed, { pointerId: 1, clientY: 125 });
+    runFrames();
+    const merged = { ...copy, picked: passageOf(1, 4) } as VerseCopy;
+    view.rerender(<>{grips(merged)}<button type="button">Reader control</button></>);
+    fireEvent.pointerUp(pressed, { pointerId: 1, clientY: 125 });
+    expect(document.querySelector('[data-grip-key="last:1:4"]')).toBeNull();
+    const readerControl = screen.getByRole('button', { name: 'Reader control' });
+    readerControl.focus();
+    drawRows([1, 2, 3, 4]);
+    view.rerender(<>{grips(merged)}<button type="button">Reader control</button></>);
+    expect(document.querySelector('[data-grip-key="last:1:4"]')).not.toBeNull();
+    expect(document.activeElement).toBe(readerControl);
+  });
+
   // Codex review 30.11: the paragraphs' rule stopped the end short of the pointer, and the focus fell to the page.
   it('puts the focus on the end that stands after the release, wherever the rule of the choice stopped it', () => {
     drawRows([1, 2, 3, 4]);
@@ -332,9 +401,13 @@ describe('the grips of a chosen passage', () => {
     drawRows([1, 2, 3, 4]);
     const moveEnd = jest.fn();
     const view = render(grips(copyOf([v(2)], moveEnd)));
-    fireEvent.keyDown(grip('last'), { key: 'ArrowUp' });
+    const last = grip('last');
+    last.focus();
+    act(() => {
+      fireEvent.keyDown(last, { key: 'ArrowUp' });
+      view.rerender(grips(copyOf([v(1), v(2)], moveEnd)));
+    });
     expect(moveEnd).toHaveBeenLastCalledWith('last', v(1), 'arrow', piece(2, 2));
-    view.rerender(grips(copyOf([v(1), v(2)], moveEnd)));
     expect(document.activeElement).toBe(document.querySelector('[data-grip-key="first:1:1"]'));
   });
 });

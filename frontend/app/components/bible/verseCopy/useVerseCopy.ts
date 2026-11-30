@@ -87,18 +87,6 @@ function setOnRows(root: HTMLElement | null, attribute: string, keys: ReadonlySe
 const PULL_CLICK_MS = 500;
 
 /**
- * A pull's snapshot of the choice with what changed the choice outside the pull laid on it: the verses added since the pull
- * last set `was` are added, those taken away are taken away.
- */
-function rebased(from: readonly VerseAt[], was: readonly VerseAt[], now: readonly VerseAt[]): VerseAt[] {
-  const wasKeys = new Set(was.map(verseKey));
-  const nowKeys = new Set(now.map(verseKey));
-  const kept = from.filter((at) => !wasKeys.has(verseKey(at)) || nowKeys.has(verseKey(at)));
-  const keptKeys = new Set(kept.map(verseKey));
-  return [...kept, ...now.filter((at) => !wasKeys.has(verseKey(at)) && !keptKeys.has(verseKey(at)))];
-}
-
-/**
  * The technical report's line for a change of the chosen passage (`appDiagnostics`, «verse-pick»): what changed it and
  * how each end went — «first-later-last-same» — and how long after a grip was let go; never which verses.
  */
@@ -132,6 +120,11 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   const canShare = useSyncExternalStore(subscribeNever, canShareNow, () => false);
   const [menu, setMenu] = useState<VerseMenuAt | null>(null);
   const [picked, setPicked] = useState<VerseAt[] | null>(null);
+  const pickedRef = useRef<VerseAt[] | null>(null);
+  const publishChoice = useCallback((next: VerseAt[] | null) => {
+    pickedRef.current = next;
+    setPicked(next);
+  }, []);
   // What the verses are chosen for: a copy, or a passage to analyse — one running piece of text (case
   // 2026-10-12-block-diagram, 3.4). One choosing for both, so the rows' lights and the presses are the same.
   const [purpose, setPurpose] = useState<'copy' | PassagePurpose>('copy');
@@ -142,11 +135,34 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
 
   const purposeRef = useRef(purpose);
   purposeRef.current = purpose;
-  // A grip's pull under way — the run as it found it and as it is now — and the click its pointer may send after the lift
-  // (the owner, 01.11, iPad: the finger lifted from the last grip, and Safari's click took the first verse off).
-  // `start` — the choice when the grip was taken (the report's); `from` — that choice with whatever else changed it since laid
-  // on (`rebased`); `now` — what the pull made of it last.
-  const pulling = useRef<{ end: 'first' | 'last'; start: VerseAt[]; from: VerseAt[]; now: VerseAt[] } | null>(null);
+  // A pull projects from the same choice each frame, so moving back can unjoin a neighbour intact. Remember explicit
+  // changes separately, even inside that run, so a later frame cannot undo a press or a hold.
+  const pulling = useRef<{
+    start: VerseAt[];
+    edits: Map<number, VerseAt | null>;
+    last: { end: 'first' | 'last'; verses: VerseAt[] } | null;
+  } | null>(null);
+  const editChoice = useCallback((next: VerseAt[] | null) => {
+    const pull = pulling.current;
+    if (pull && text) {
+      const before = new Set((pickedRef.current ?? []).map((at) => bookIndex(text, at)));
+      const after = new Map((next ?? []).map((at) => [bookIndex(text, at), at]));
+      if (purposeRef.current === 'copy') {
+        for (const index of before) {
+          if (!after.has(index)) pull.edits.set(index, null);
+        }
+        for (const [index, at] of after) {
+          if (!before.has(index)) pull.edits.set(index, at);
+        }
+      } else if (before.size !== after.size || [...before].some((index) => !after.has(index))) {
+        // Analysis and comments act on a single passage. A new press that changes it sets it as a whole.
+        pulling.current = null;
+      }
+    }
+    publishChoice(next);
+  }, [publishChoice, text]);
+
+  // The pointer's click after the lift can be the pull's (the owner, 01.11, iPad: Safari's removed the first verse).
   const pullClick = useRef<{ liftTime: number; handledAt: number } | null>(null);
   // When the grip was taken, and when the text was last pressed or keyed: a press made while the grip was held (a second
   // finger) clicks after the lift itself, so that pull waits for no click of its own (Codex review, 01.11).
@@ -163,11 +179,11 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     // The hint for choosing a passage goes with that choice: it must not stand over the analysis screen.
     if (purposeRef.current !== 'copy') toast.dismiss(PASSAGE_HINT);
     forgetPull();
-    setPicked(null);
+    publishChoice(null);
     setFormat(null);
     setPurpose('copy');
     setAsParagraph(undefined);
-  }, [forgetPull]);
+  }, [forgetPull, publishChoice]);
   const cancelSelection = useCallback(() => {
     const origin = selectionOrigin.current;
     clear();
@@ -216,8 +232,6 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   }), [enabled, labelOf, openMenu, t]);
 
   // The choice as it is now: a copy or a send that answers late lets go only the choice it was made from.
-  const pickedRef = useRef(picked);
-  pickedRef.current = picked;
   const clearIfStill = useCallback((from: VerseAt[] | null) => {
     if (pickedRef.current === from) clear();
   }, [clear]);
@@ -260,13 +274,14 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   const startPicking = useCallback((at: VerseAt, touch: boolean, returnToVerse = false) => {
     rememberSelectionOrigin(at, returnToVerse);
     setMenu(null);
-    setPicked([at]);
+    forgetPull();
+    publishChoice([at]);
     setFormat(null);
     setPurpose('copy');
     setAsParagraph(undefined);
     setByTouch(touch);
     acted([{ chapter: at.chapter, verse: at.verse }]);
-  }, [acted, rememberSelectionOrigin]);
+  }, [acted, forgetPull, publishChoice, rememberSelectionOrigin]);
   const limitRef = useRef(limitComment);
   limitRef.current = limitComment;
   // What the comment whose verses are chosen is, as its window says now — handed to the paragraphs' rule, which is a
@@ -283,11 +298,11 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     commentKindRef.current = asParagraph;
     setAsParagraph(forWhat === 'comment' ? asParagraph : undefined);
     setMenu(null);
-    setPicked(to && text ? versesBetween(text, at, to) : [at]);
+    publishChoice(to && text ? versesBetween(text, at, to) : [at]);
     setFormat(null);
     setPurpose(forWhat);
     toast(t(forWhat === 'comment' && asParagraph ? PARAGRAPH_HINT : PASSAGE_HINTS[forWhat]), { id: PASSAGE_HINT });
-  }, [forgetPull, rememberSelectionOrigin, t, text]);
+  }, [forgetPull, publishChoice, rememberSelectionOrigin, t, text]);
   /**
    * A grip let go: the pull goes into the report as one line, and the click the browser may send after the lift is its
    * own; a pull the browser broke off sends none.
@@ -295,13 +310,17 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   const pullEnded = useCallback((liftTime: number | null) => {
     const pull = pulling.current;
     pulling.current = null;
-    if (pull && text) recordPick(text, `pull-${pull.end}`, pull.start, pull.now, Number.POSITIVE_INFINITY);
+    if (pull?.last && text) recordPick(text, `pull-${pull.last.end}`, pull.start, pull.last.verses, Number.POSITIVE_INFINITY);
     pullClick.current = liftTime !== null && textPressedAt.current < pullStartedAt.current
       ? { liftTime, handledAt: performance.now() }
       : null;
   }, [text]);
   /** A grip taken: the pull starts. */
-  const pullStarted = useCallback(() => { pullStartedAt.current = performance.now(); }, []);
+  const pullStarted = useCallback(() => {
+    pullStartedAt.current = performance.now();
+    pulling.current = { start: pickedRef.current ?? [], edits: new Map(), last: null };
+  }, []);
+  const isPulling = useCallback(() => pulling.current !== null, []);
   /** A new press or a key on the text: no click after it is a pull's. */
   const forgetPullClick = useCallback(() => {
     pullClick.current = null;
@@ -333,56 +352,54 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     const kept = limit ? limit(verses, end, before, commentKindRef.current) : { verses };
     if (kept.said) toast(kept.said, { id: PASSAGE_LIMIT });
     recordPick(text, by, before, kept.verses, pullClick.current ? performance.now() - pullClick.current.handledAt : Number.POSITIVE_INFINITY);
-    setPicked(kept.verses);
-  }, [text]);
+    editChoice(kept.verses);
+  }, [editChoice, text]);
   /**
    * A grip of a piece of the choice pulled to a verse, or moved by an arrow (`PassageGrips`): that end of the piece moves —
-   * past the piece's other end the piece flips — the other pieces stay as the pull found them, so a piece pulled into its
-   * neighbour joins it (`pulledPiece`, the owner 30.11). One rule for every choice: a copy's, an analysis's, a comment's,
+   * past the piece's other end the piece flips — or joins a neighbour. Explicit choices made during a pull stay in place.
+   * One rule for every choice: a copy's, an analysis's, a comment's,
    * which keeps the paragraphs' rule besides. No piece named — the whole choice is one.
    */
   const moveEnd = useCallback((end: 'first' | 'last', at: VerseAt, by: 'pull' | 'arrow' = 'pull', piece?: ChosenPiece) => {
     const before = pickedRef.current ?? [];
     if (!text || !before.length) return;
-    // The choice as the pull found it, with whatever else changed it meanwhile — a tap of another finger, a hold — laid on
-    // it: only the piece pulled is the pull's (Codex review 30.11: a verse tapped mid-pull was dropped at the next frame).
     const pull = by === 'pull' ? pulling.current : null;
-    const from = pull ? rebased(pull.from, pull.now, before) : before;
-    const whole = pickedPassage(text, before);
+    if (by === 'pull' && !pull) return;
+    const from = pull?.start ?? before;
+    const whole = piece ? null : pickedPassage(text, from);
     const span = piece ?? (whole ? { first: { chapter: whole.chapter, verse: whole.fromVerse }, last: { chapter: whole.toChapter, verse: whole.toVerse } } : null);
     if (!span) return;
-    const { verses, moved } = pulledPiece(text, from, span, end, at);
+    const { verses, moved } = pulledPiece(text, from, span, end, at, pull?.edits);
     const limit = purposeRef.current === 'comment' ? limitRef.current : undefined;
     const kept = limit ? limit(verses, moved, before, commentKindRef.current) : { verses };
     if (kept.said) toast(kept.said, { id: PASSAGE_LIMIT });
     // A pull goes into the report once, when it is let go; an arrow at once.
-    if (by === 'pull') pulling.current = { end, start: pull?.start ?? before, from, now: kept.verses };
-    else recordPick(text, `${by}-${end}`, before, kept.verses, Number.POSITIVE_INFINITY);
-    // Known at once, not at the next render: the next frame's pull compares with it to see what else changed the choice.
-    pickedRef.current = kept.verses;
-    setPicked(kept.verses);
-  }, [text]);
+    if (pull) {
+      pull.last = { end, verses: kept.verses };
+      publishChoice(kept.verses);
+    } else {
+      recordPick(text, `${by}-${end}`, before, kept.verses, Number.POSITIVE_INFINITY);
+      editChoice(kept.verses);
+    }
+  }, [editChoice, publishChoice, text]);
   const toggle = useCallback((at: VerseAt) => {
-    if (purpose !== 'copy') { stretch(at, 'press'); return; }
-    setPicked((now) => {
-      const rest = (now ?? []).filter((verse) => verseKey(verse) !== verseKey(at));
-      const next = rest.length === (now ?? []).length ? [...rest, at] : rest;
-      return next.length ? next : null;
-    });
-  }, [purpose, stretch]);
+    if (purposeRef.current !== 'copy') { stretch(at, 'press'); return; }
+    const chosen = pickedRef.current ?? [];
+    const rest = chosen.filter((verse) => verseKey(verse) !== verseKey(at));
+    const next = rest.length === chosen.length ? [...rest, at] : rest;
+    editChoice(next.length ? next : null);
+  }, [editChoice, stretch]);
   /** From the chosen verse nearest to this one, to this one: a passage. */
   const rangeTo = useCallback((at: VerseAt) => {
-    if (purpose !== 'copy') { stretch(at, 'hold'); return; }
-    setPicked((now) => {
-      const chosen = now ?? [];
-      if (!chosen.length || !text) return [at];
-      const target = bookIndex(text, at);
-      const near = chosen.reduce((best, verse) => (Math.abs(bookIndex(text, verse) - target) < Math.abs(bookIndex(text, best) - target) ? verse : best), chosen[0]);
-      const added = bookIndex(text, near) < target ? versesBetween(text, near, at) : versesBetween(text, at, near);
-      const keys = new Set(chosen.map(verseKey));
-      return [...chosen, ...added.filter((verse) => !keys.has(verseKey(verse)))];
-    });
-  }, [purpose, stretch, text]);
+    if (purposeRef.current !== 'copy') { stretch(at, 'hold'); return; }
+    const chosen = pickedRef.current ?? [];
+    if (!chosen.length || !text) { editChoice([at]); return; }
+    const target = bookIndex(text, at);
+    const near = chosen.reduce((best, verse) => (Math.abs(bookIndex(text, verse) - target) < Math.abs(bookIndex(text, best) - target) ? verse : best), chosen[0]);
+    const added = bookIndex(text, near) < target ? versesBetween(text, near, at) : versesBetween(text, at, near);
+    const keys = new Set(chosen.map(verseKey));
+    editChoice([...chosen, ...added.filter((verse) => !keys.has(verseKey(verse)))]);
+  }, [editChoice, stretch, text]);
   /** How many links the verse's menu offers: null — the verse has none. */
   const linksOf = useCallback((at: VerseAt) => {
     const count = crossRefs?.counts.get(verseKey(at));
@@ -462,7 +479,7 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     menu, openMenu, closeMenu: useCallback(() => setMenu(null), []),
     hold: setHeld,
     picked, picking: choosing, byTouch, startPicking, toggle, rangeTo, clear, cancelSelection,
-    purpose, asParagraph, startPassage, moveEnd, pullStarted, pullEnded, takesPullClick, forgetPullClick, passage: purpose !== 'copy' && picked && text ? pickedPassage(text, picked) : null,
+    purpose, asParagraph, startPassage, moveEnd, pullStarted, pullEnded, isPulling, takesPullClick, forgetPullClick, passage: purpose !== 'copy' && picked && text ? pickedPassage(text, picked) : null,
     format: format ?? DEFAULT_COPY_FORMAT, setFormat,
     copy, share, canShare,
     wordsOf, labelOf, placeOf, linksOf, openLinks,
