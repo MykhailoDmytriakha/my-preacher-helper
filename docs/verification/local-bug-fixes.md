@@ -11973,3 +11973,14 @@ Hidden Chrome at 390 px moved a question from Without a theme into an existing t
 After an authorized release, use a disposable ungrouped question with a short and detailed answer. Choose Question actions → Move in the question, select a theme with an existing question, then move the transferred question up from the theme's rearranging controls. Reopen the question and check its placement and words. Keep controlled delivery delays and request inspection on the isolated emulator.
 
 Local case evidence: artifacts/question-update-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release finished ordinary service updates
+
+Service-card moves and ordinary step actions now use the same one-shot update lease. The original placement and flag proofs remain in the pending request. The separate service input draft retains its existing lifetime. Two regressions went red to green. All 479 related tests, TypeScript, scoped ESLint, both production builds and independent review passed.
+
+Hidden Chrome at 390 px on local Auth and Firestore moved one service up and marked its opening step Do not forget. The baseline left one and then two generation rows. Both fixed runs left zero. The held flag retained its exact request and checkpoint until release. The service kept its title, ordering, step words and Scripture. The neighboring service stayed exact. The list and the reopened offline service were visually checked.
+
+After an authorized release, rearrange two disposable services, open the moved service, and set Do not forget on one step in Edit. Reopen it and confirm the same order, exact step words and mark. Keep controlled delivery delay and storage inspection on the emulator.
+
+Local case evidence: artifacts/service-update-retention-20261130/README.md.
