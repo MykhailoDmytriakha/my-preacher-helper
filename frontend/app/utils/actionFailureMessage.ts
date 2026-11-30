@@ -66,6 +66,7 @@ const KNOWN = new Map<string, string>([
   ['series-reorder-comparison-changed', 'workspaces.series.reorderRecovery.changed'],
   ['membership-stage-changed', 'dataSync.failure.membershipStageChanged'],
   ['commit-changed', 'dataSync.failure.savedWorkChanged'],
+  ['commit-editor-lease-unavailable', 'dataSync.failure.versionChoiceUnavailable'],
   ['draft-presence-unknown', 'dataSync.failure.draftPresenceUnknown'],
   ['part-gone', 'dataSync.failure.partGone'],
   // A Save larger than one command may carry (data-engine/server.ts MAX_COMMAND_BYTES): the draft stays.

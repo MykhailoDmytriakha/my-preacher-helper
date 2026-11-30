@@ -74,6 +74,16 @@ it.each([['en', en], ['ru', ru], ['uk', uk]])('explains a changed saved decision
   expect(sayFailure(words, translate)).not.toBe('dataSync.failure.savedWorkChanged');
 });
 
+it.each([['en', en], ['ru', ru], ['uk', uk]])('explains in %s how to retry a saved version choice', (_name, locale) => {
+  const refusal = Object.assign(new Error('The action editor lease is unavailable'), { code: 'commit-editor-lease-unavailable' });
+  const words = refusalWords(refusal, 'common.saveError');
+  expect(words).toEqual({ key: 'dataSync.failure.versionChoiceUnavailable' });
+  const translate = (key: string) => key.split('.').reduce<unknown>((value, part) =>
+    (value as Record<string, unknown> | undefined)?.[part], locale) as string ?? key;
+  expect(locale.dataSync.failure.versionChoiceUnavailable).toBeTruthy();
+  expect(sayFailure(words, translate)).toBe(locale.dataSync.failure.versionChoiceUnavailable);
+});
+
 it.each([['en', en], ['ru', ru], ['uk', uk]])('says in %s that a text too large for one save stays as a draft', (_name, locale) => {
   const error = Object.assign(new Error('Command exceeds the size limit'), { code: 'resource-exhausted' });
   const translate = (key: string) => key.split('.').reduce<unknown>((value, part) =>

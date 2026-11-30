@@ -11907,3 +11907,14 @@ Local case evidence: artifacts/service-delete-retention-20261130/README.md.
 On pinned `7c8a004c4`, hidden Chrome created a real tag-color conflict on isolated emulators. The harness stripped the first outgoing clock proof after a known competing write. Both sides appeared and the first request and checkpoint were saved. Without Web Locks on restart, choosing the local color sent no replacement. Both visible colors and the stored work remained. The raw editor-lease warning is tracked separately. After restarting the same profile with locks the same button sent one acknowledged replacement, preserving the tag name. The independent normal-lock run also settled. No product code changed.
 
 Local case evidence: artifacts/tracked-choice-no-locks-20261130/README.md.
+
+
+### BUG-20261130-version-choice-lease-error-in-english · Explain how to retry the saved comparison
+
+The same refusal now uses a translated message. It tells the person that the draft is still on the device and to reopen the app before retrying. Three locale regressions changed from the raw refusal to the translated copy. All 149 related tests, TypeScript, scoped ESLint with zero errors and the production build passed.
+
+At 390 px, English and Russian hidden Chrome showed the exact message on the saved tag-color comparison. The request, checkpoint and both shown values remained. A normal restart supported the same choice and saved it once. The Russian view was inspected. The tracked dependency on browser locks remains in BUG-20261113-generation-watermarks-never-collected.
+
+After an authorized release, confirm standard version choices in a disposable tag. Keep browser capability faults and intentional conflicts on the isolated stand. Exercise the three locale messages in their existing translation tests.
+
+Local case evidence: artifacts/version-choice-message-20261130/README.md.
