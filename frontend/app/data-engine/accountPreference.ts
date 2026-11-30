@@ -6,7 +6,7 @@ import { equalValues, readField, writeField } from './fieldValues';
 import type { ActionTime } from './actionClock';
 import type { DocumentFieldObservation, DocumentFieldStamp } from './documentFieldAction';
 import type { SessionCheckpoint } from './session';
-import type { DocumentData, FieldValue } from './types';
+import type { DocumentData, FieldValue, ResourceSnapshot } from './types';
 import type { ReadingSettings } from '@/models/models';
 
 const TOP_LEVEL_PREFERENCES = ['firstDayOfWeek', 'showAppVersion', 'enableAudioGeneration', 'language', ...MODEL_PREFERENCE_FIELDS] as const;
@@ -83,6 +83,16 @@ export function needsAccountPreferenceReview(checkpoint: SessionCheckpoint): boo
     && Object.keys(checkpoint.pending).length === 0;
 }
 
+/** Only the supported preference fields may participate in this recovery. */
+function containsOnlyAccountPreferenceChanges(opening: DocumentData, draft: DocumentData): boolean {
+  const accounted = ACCOUNT_PREFERENCE_TARGETS.reduce((value, { path }) => {
+    const before = readField(opening, path), after = readField(draft, path);
+    return equalValues(before, after) ? value : writeField(value, path, after);
+  }, opening);
+  const authored = (data: DocumentData) => Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'rev' && key !== 'updatedAt'));
+  return equalValues(authored(accounted), authored(draft));
+}
+
 /** Hold every unreadable preference until the user explicitly confirms the displayed versions. */
 export function readAccountPreferenceReview(checkpoint: SessionCheckpoint) {
   const { confirmed, draft, remoteCandidate, editGeneration } = checkpoint;
@@ -92,23 +102,19 @@ export function readAccountPreferenceReview(checkpoint: SessionCheckpoint) {
   const savedOnly = { kind: 'saved-only' as const, identity, basis, draft };
   if (!basis.value || confirmed.metadata?.generation !== basis.metadata.generation || basis.metadata.deleted) return savedOnly;
   const held = checkpoint.unreadableScalarProof!;
-  if (held.some(field => !ACCOUNT_PREFERENCE_TARGETS.some(target => target.field === field))) return savedOnly;
-  let accounted = confirmed.value;
+  if (held.some(field => !ACCOUNT_PREFERENCE_TARGETS.some(target => target.field === field))
+    || !containsOnlyAccountPreferenceChanges(confirmed.value, draft)) return savedOnly;
   const fields = [];
   for (const target of ACCOUNT_PREFERENCE_TARGETS) {
     const before = readField(confirmed.value, target.path);
     const mine = readField(draft, target.path);
     if (!held.includes(target.field) && equalValues(mine, before)) continue;
-    if (!equalValues(mine, before)) accounted = writeField(accounted, target.path, mine);
     const stored = readField(basis.value, target.path);
     if (equalValues(mine, stored)) continue;
     const values = preferenceVersions(target, mine, stored);
     if (!values) return savedOnly;
     fields.push({ ...values, field: target.field, path: target.path, mineField: mine });
   }
-  // An unrelated draft change has no preference proof. It stays visible for copying and cannot ride this Save.
-  const authored = (data: DocumentData) => Object.fromEntries(Object.entries(data).filter(([key]) => key !== 'rev' && key !== 'updatedAt'));
-  if (!equalValues(authored(accounted), authored(draft))) return savedOnly;
   return { kind: 'choices' as const, fields, basis: { ...basis, value: basis.value }, identity };
 }
 
@@ -117,6 +123,36 @@ function preferenceVersions(target: AccountPreferenceTarget, mine: FieldValue, s
   const storedValue = stored.exists ? stored.value : null;
   if ((mineValue !== null && !target.accepts(mineValue)) || (storedValue !== null && !target.accepts(storedValue))) return undefined;
   return { mine: mineValue, stored: storedValue };
+}
+
+/** Reopen on the actual saved version, carrying forward only the choices still in dispute. */
+export function settleHeldAccountPreferences(checkpoint: SessionCheckpoint, stored: ResourceSnapshot) {
+  const { confirmed, draft, unreadableScalarProof: held, conflicts, accountPreferenceRetry } = checkpoint;
+  if (confirmed.resource.collection !== 'users' || !equalValues(confirmed.resource, stored.resource)
+    || !confirmed.value || !draft || !stored.value || !stored.metadata || stored.metadata.deleted
+    || confirmed.metadata?.generation !== stored.metadata.generation || !held?.length || accountPreferenceRetry
+    || !containsOnlyAccountPreferenceChanges(confirmed.value, draft)) return undefined;
+  const targets = ACCOUNT_PREFERENCE_TARGETS.filter(target => held.includes(target.field));
+  if (held.some(field => !targets.some(target => target.field === field))
+    || conflicts.some(conflict => !targets.some(target => equalValues(conflict.path, target.path)))) return undefined;
+
+  let carried = stored.value;
+  const remaining: AccountPreferenceField[] = [];
+  for (const target of ACCOUNT_PREFERENCE_TARGETS) {
+    const mine = readField(draft, target.path);
+    const saved = readField(stored.value, target.path);
+    if (!held.includes(target.field)) {
+      // An independent local difference must keep its original recovery boundary.
+      if (!equalValues(mine, saved) && !equalValues(mine, readField(confirmed.value, target.path))) return undefined;
+      continue;
+    }
+    if ((mine.exists && !target.accepts(mine.value)) || (saved.exists && !target.accepts(saved.value))) return undefined;
+    if (equalValues(mine, saved)) continue;
+    carried = writeField(carried, target.path, mine);
+    remaining.push(target.field);
+  }
+  if (remaining.length === targets.length) return undefined;
+  return { draft: carried, remaining };
 }
 
 export type AccountPreferenceHistoryPage = {

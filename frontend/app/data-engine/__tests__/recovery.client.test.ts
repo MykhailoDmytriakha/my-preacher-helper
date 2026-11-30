@@ -8,6 +8,7 @@ import { DataSession } from '../session';
 
 import { takeDroppedProof } from '@test-utils/droppedEvidence';
 
+import type { CommitRequest } from '../commits';
 import type { EngineTransport, JournalEntry, JournalStore, ResourceSnapshot } from '../types';
 
 const resource = { collection: 'studyNotes', id: 'note' };
@@ -271,6 +272,177 @@ describe('Explicit checkpoint recovery', () => {
     }
   });
 
+  it('clears a single damaged settings retry when the real server confirms its exact value', () => {
+    const source = record();
+    const resource = { collection: 'users', id: 'owner' };
+    const metadata = { protocol: 1 as const, generation: 'settings-gen', revision: 8, deleted: false };
+    const opening = { language: 'en', reading: { crossReferences: { mode: 'main', inWindow: true } } };
+    const mine = { ...opening, reading: { crossReferences: { mode: 'all', inWindow: true } } };
+    const remote = { resource, metadata: { ...metadata, revision: 9 },
+      value: { ...mine, language: 'ru', reading: { crossReferences: { mode: 'all', inWindow: false } } } };
+    const { checkpoint } = validateRecoveryRecord({
+      ...source, checkpoint: { ...source.checkpoint, confirmed: { resource, metadata, value: opening }, draft: mine,
+        accountPreferenceRetry: { field: 'reading.crossReferences.mode', time: { earliestMs: 2000, latestMs: 1000 } } },
+    }, 'owner', 'source');
+    takeDroppedProof('accountPreferenceRetry');
+    const session = DataSession.restore(checkpoint);
+    session.observe(remote, { source: 'cache' });
+    expect(session.checkpoint().unreadableScalarProof).toEqual(['reading.crossReferences.mode']);
+    expect(session.prepare('cache-is-not-an-answer', 'owner')).toBeNull();
+
+    session.observe(remote, { source: 'server' });
+    expect(session.checkpoint()).toMatchObject({ confirmed: remote, draft: remote.value, dirty: false, conflicts: [], remoteCandidate: null });
+    expect(session.checkpoint().unreadableScalarProof).toBeUndefined();
+    expect(session.prepare('do-not-resend-confirmed-setting', 'owner')).toBeNull();
+  });
+
+  it.each(['local no-op', 'older server receipt'] as const)('does not clear cached setting agreement after %s', kind => {
+    const source = record();
+    const resource = { collection: 'users', id: 'owner' };
+    const metadata = { protocol: 1 as const, generation: 'settings-gen', revision: 8, deleted: false };
+    const opening = { resource, metadata, value: { language: 'en', showAppVersion: true } };
+    const mine = { language: 'uk', showAppVersion: true };
+    const cached = { resource, metadata: { ...metadata, revision: 10 }, value: { ...mine, showAppVersion: false } };
+    const receipt = { resource, metadata: { ...metadata, revision: 9 }, value: { ...opening.value, showAppVersion: false } };
+    const { checkpoint } = validateRecoveryRecord({
+      ...source, checkpoint: { ...source.checkpoint, confirmed: opening, draft: mine, editGeneration: 2,
+        accountPreferenceRetry: { field: 'language', time: { earliestMs: 2000, latestMs: 1000 } } },
+    }, 'owner', 'source');
+    takeDroppedProof('accountPreferenceRetry');
+    const request = 'preceding-settings-save';
+    const session = DataSession.restore(checkpoint);
+    session.registerCommit(request, 1, opening.value);
+    session.observe(cached, { source: 'cache' });
+
+    if (kind === 'local no-op') {
+      const completed: CommitRequest = {
+        id: request, owner: 'owner', editorId: 'source', editGeneration: 1, baseline: opening, value: opening.value,
+        predecessor: null, revision: 1, initialized: true, working: cached, intended: cached.value, command: null,
+        submitted: null, sequence: 1, state: 'acknowledged', unfinalized: [],
+        result: { kind: 'acknowledged', operationId: request, snapshot: cached },
+      };
+      session.applyCommit(completed);
+    } else {
+      session.accept({ kind: 'acknowledged', operationId: request, snapshot: receipt });
+    }
+
+    expect(session.checkpoint()).toMatchObject({ draft: cached.value, dirty: true, unreadableScalarProof: ['language'] });
+    expect(session.prepare('do-not-clear-on-a-projection', 'owner')).toBeNull();
+    session.observe(cached, { source: 'server' });
+    expect(session.checkpoint()).toMatchObject({ confirmed: cached, draft: cached.value, dirty: false, conflicts: [], remoteCandidate: null });
+    expect(session.checkpoint().unreadableScalarProof).toBeUndefined();
+  });
+
+  it('leaves a damaged settings recovery protected when an unsupported sibling still differs', () => {
+    const source = record();
+    const resource = { collection: 'users', id: 'owner' };
+    const metadata = { protocol: 1 as const, generation: 'settings-gen', revision: 8, deleted: false };
+    const opening = { language: 'en', showAppVersion: false, displayName: 'Before' };
+    const mine = { language: 'uk', showAppVersion: true, displayName: 'Unrecognized local words' };
+    const remote = { resource, metadata: { ...metadata, revision: 9 }, value: { ...mine, displayName: 'Before' } };
+    const { checkpoint } = validateRecoveryRecord({
+      ...source, checkpoint: { ...source.checkpoint, confirmed: { resource, metadata, value: opening }, draft: mine,
+        accountPreferenceRetry: { fields: ['language', 'showAppVersion'], time: { earliestMs: 2000, latestMs: 1000 } } },
+    }, 'owner', 'source');
+    takeDroppedProof('accountPreferenceRetry');
+    const session = DataSession.restore(checkpoint);
+    session.observe(remote, { source: 'server' });
+    expect(session.checkpoint().unreadableScalarProof).toEqual(['showAppVersion', 'language']);
+    expect(readAccountPreferenceReview(session.checkpoint())).toMatchObject({ kind: 'saved-only', draft: mine, basis: { value: remote.value } });
+    expect(session.prepare('unrecognized-field-must-not-send', 'owner')).toBeNull();
+  });
+
+  it('keeps a known but unproved sibling protected when the named retry agrees with the server', () => {
+    const source = record();
+    const resource = { collection: 'users', id: 'owner' };
+    const metadata = { protocol: 1 as const, generation: 'settings-gen', revision: 8, deleted: false };
+    const opening = { language: 'en', reading: { crossReferences: { mode: 'main' } } };
+    const mine = { language: 'uk', reading: { crossReferences: { mode: 'all' } } };
+    const remote = { resource, metadata: { ...metadata, revision: 9 }, value: { ...mine, language: 'ru' } };
+    const { checkpoint } = validateRecoveryRecord({
+      ...source, checkpoint: { ...source.checkpoint, confirmed: { resource, metadata, value: opening }, draft: mine,
+        accountPreferenceRetry: { field: 'reading.crossReferences.mode', time: { earliestMs: 2000, latestMs: 1000 } } },
+    }, 'owner', 'source');
+    takeDroppedProof('accountPreferenceRetry');
+    const session = DataSession.restore(checkpoint);
+    session.observe(remote, { source: 'server' });
+    expect(session.checkpoint().draft).toEqual(mine);
+    expect(session.checkpoint().unreadableScalarProof).toEqual(['reading.crossReferences.mode']);
+    expect(session.prepare('unproved-setting-must-not-send', 'owner')).toBeNull();
+  });
+
+  it('keeps a damaged settings retry when an equal setting belongs to a replacement document', () => {
+    const source = record();
+    const resource = { collection: 'users', id: 'owner' };
+    const metadata = { protocol: 1 as const, generation: 'settings-gen', revision: 8, deleted: false };
+    const opened = { resource, metadata, value: { language: 'en' } };
+    const mine = { language: 'uk' };
+    const replacement = { resource, metadata: { ...metadata, generation: 'replacement-gen', revision: 1 }, value: mine };
+    const { checkpoint } = validateRecoveryRecord({
+      ...source, checkpoint: { ...source.checkpoint, confirmed: opened, draft: mine, remoteCandidate: replacement,
+        accountPreferenceRetry: { field: 'language', time: { earliestMs: 2000, latestMs: 1000 } } },
+    }, 'owner', 'source');
+    takeDroppedProof('accountPreferenceRetry');
+    const session = DataSession.restore(checkpoint);
+    session.observe(replacement, { source: 'server' });
+    expect(session.checkpoint()).toMatchObject({ confirmed: opened, draft: mine, unreadableScalarProof: ['language'] });
+    expect(session.prepare('do-not-adopt-a-replacement', 'owner')).toBeNull();
+  });
+
+  it('settles only the truly matching preference in a damaged batch', () => {
+    const source = record();
+    const resource = { collection: 'users', id: 'owner' };
+    const metadata = { protocol: 1 as const, generation: 'settings-gen', revision: 8, deleted: false };
+    const opening = { language: 'en', reading: { crossReferences: { mode: 'main' } } };
+    const mine = { language: 'uk', reading: { crossReferences: { mode: 'all' } } };
+    const remote = { resource, metadata: { ...metadata, revision: 9 }, value: { ...mine, language: 'ru' } };
+    const { checkpoint } = validateRecoveryRecord({
+      ...source, checkpoint: { ...source.checkpoint, confirmed: { resource, metadata, value: opening }, draft: mine,
+        accountPreferenceRetry: { fields: ['language', 'reading.crossReferences.mode'], time: { earliestMs: 2000, latestMs: 1000 } } },
+    }, 'owner', 'source');
+    takeDroppedProof('accountPreferenceRetry');
+    const session = DataSession.restore(checkpoint);
+    session.observe(remote, { source: 'server' });
+    const updated = session.checkpoint();
+    expect(updated.unreadableScalarProof).toEqual(['language']);
+    expect(updated.conflicts.map(({ path }) => path)).toEqual([['language']]);
+    expect(readAccountPreferenceComparison(updated)).toMatchObject({ field: 'language', mine: 'uk', stored: 'ru' });
+    expect(session.prepare('do-not-send-the-unsettled-setting', 'owner')).toBeNull();
+  });
+
+  it('cannot resend a settled setting when it changes again during the remaining review', () => {
+    const source = record();
+    const resource = { collection: 'users', id: 'owner' };
+    const metadata = { protocol: 1 as const, generation: 'settings-gen', revision: 8, deleted: false };
+    const opening = { language: 'en', reading: { crossReferences: { mode: 'main' } } };
+    const mine = { language: 'uk', reading: { crossReferences: { mode: 'all' } } };
+    const agreeing = { resource, metadata: { ...metadata, revision: 9 }, value: { ...opening, language: 'uk' } };
+    const changed = { resource, metadata: { ...metadata, revision: 10 }, value: { ...opening, language: 'ru' } };
+    const { checkpoint } = validateRecoveryRecord({
+      ...source, checkpoint: { ...source.checkpoint, confirmed: { resource, metadata, value: opening }, draft: mine,
+        accountPreferenceRetry: { fields: ['language', 'reading.crossReferences.mode'], time: { earliestMs: 2000, latestMs: 1000 } } },
+    }, 'owner', 'source');
+    takeDroppedProof('accountPreferenceRetry');
+    const session = DataSession.restore(checkpoint);
+    session.observe(agreeing, { source: 'server' });
+    expect(session.checkpoint().unreadableScalarProof).toEqual(['reading.crossReferences.mode']);
+    session.observe(changed, { source: 'server' });
+    expect(readAccountPreferenceComparison(session.checkpoint())).toMatchObject({ field: 'reading.crossReferences.mode',
+      mine: 'all', stored: 'main' });
+    const field = readAccountPreferenceComparison(session.checkpoint())?.field;
+    if (!field) throw new Error('The remaining preference must be available for comparison');
+    const time = { earliestMs: 4000, latestMs: 4010 };
+    session.keepLocal();
+    session.stageAccountPreferenceRetry(field, time);
+    expect(session.checkpoint()).toMatchObject({
+      draft: { language: 'ru', reading: { crossReferences: { mode: 'all' } } },
+      confirmed: changed,
+      accountPreferenceRetry: { field, time },
+    });
+    expect(session.prepare('only-mode', 'owner')).toMatchObject({
+      kind: 'update', changes: [{ path: ['reading'], after: { value: { crossReferences: { mode: 'all' } } } }],
+    });
+  });
 
   it('adopts settings already saved on the other device without asking or writing again', () => {
     const source = record();
@@ -286,11 +458,13 @@ describe('Explicit checkpoint recovery', () => {
     }, 'owner', 'source');
     takeDroppedProof('accountPreferenceRetry');
     const session = DataSession.restore(checkpoint);
+    expect(session.checkpoint().unreadableScalarProof).toEqual(['reading.crossReferences.show', 'reading.crossReferences.mode']);
+    expect(session.prepare('disk-copy-cannot-settle-damaged-batch', 'owner')).toBeNull();
+    session.observe({ resource, value: saved, metadata: { ...metadata, revision: 9 } }, { source: 'server' });
     expect(session.checkpoint()).toMatchObject({ draft: saved, dirty: false, conflicts: [], remoteCandidate: null });
     expect(session.checkpoint().unreadableScalarProof).toBeUndefined();
     expect(session.prepare('already-saved', 'owner')).toBeNull();
   });
-
 
   it.each([false, true])('shows a settings draft with an unsupported sibling and requires explicit discard (saved record deleted: %s)', deleted => {
     const source = record();

@@ -12226,3 +12226,14 @@ Chrome on local Auth and Firestore opened 40 of 46 notes and recorded 47 targete
 The local evidence covers the reproduced Dashboard and note-creation overlap. The first RPC in the historic 18 November run has no exact trace. After an authorized release, use an ordinary disposable note to check the page and reload. Keep the bulk scenario on the emulator.
 
 Local case evidence: artifacts/rapid-note-active-dashboard-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Close the remaining settings comparison only after server confirmation
+
+A restored Bible setting with unreadable timing can settle when the server confirms the exact value in the same account document generation. The live snapshot becomes the opening for any settings still in dispute. This preserves an independent later edit when the user decides the remaining question. Cache copies, local no-op acknowledgements and older receipts leave the comparison protected until confirmation. Unknown local changes stay in the draft.
+
+Headless Chrome on the local emulators reproduced the extra warning on the original revision. At 390 px the fixed screen became quiet and reloaded with the saved settings, with zero writes. At 1280 px one of two comparisons settled on arrival. After a later change to that setting, choosing the remaining preference sent one command against the newer revision, changed only the displayed preference and survived reload. Both widths were visually reviewed. The 3683 related engine and settings tests, TypeScript, scoped ESLint and the local production build passed. The wider damaged-proof bug stays open.
+
+After an authorized release, make sequential cross-reference setting changes from two tabs under a disposable test account. Reopen the first tab and confirm the latest settings and a quiet screen. Use the local emulator for the damaged-checkpoint fixture.
+
+Local case evidence is in artifacts/account-preference-authoritative-echo-20261130/README.md.

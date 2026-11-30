@@ -2,7 +2,7 @@ import { hasOutlinePointOrder, SECTION_KEYS, type OutlinePointOrder } from '@/ut
 import { projectServiceOrderStep } from '@/utils/serviceOrderStepPlacement';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
-import { accountPreferenceRetryFields, needsAccountPreferenceReview, readAccountPreferenceReview } from './accountPreference';
+import { accountPreferenceRetryFields, needsAccountPreferenceReview, readAccountPreferenceReview, settleHeldAccountPreferences } from './accountPreference';
 import { hasDifferentAnalysisPositionBasis, keepAnalysisReshapeFrame } from './analysisReshapeFields';
 import { isLiveWholeAction, isRetiredActionDependent } from './atomicCommits';
 import { keepReviewedAuthoredLists } from './authoredListChoice';
@@ -279,20 +279,16 @@ export class DataSession {
     }
     if (questions.length) {
       this.state.dirty = true;
-      const settings = readAccountPreferenceReview(this.state);
-      if (settings?.kind === 'choices' && !settings.fields.length) {
-        // The account already contains every held choice and the draft has no independent work.
-        this.finishChoiceAgainstRemote(settings.basis.value);
-        delete this.state.unreadableScalarProof;
-      }
     } else {
       if (!hasHeldGroupCopies(this.state)) {
         if (hadQuestion && !other.length && equalValues(target, confirmed)) this.state.remoteCandidate = null;
         delete this.state.privateFieldReview;
       }
       // Agreement with a checkpoint on disk cannot retire a recovered action.
-      const stillHeld = this.state.dirty ? unreadableScalarProof?.filter(field => autosaveScalars.has(field)) : undefined;
+      const stillHeld = confirmed.resource.collection === 'users' ? unreadableScalarProof
+        : this.state.dirty ? unreadableScalarProof?.filter(field => autosaveScalars.has(field)) : undefined;
       this.state.unreadableScalarProof = stillHeld?.length ? stillHeld : undefined;
+      if (stillHeld?.length) this.state.dirty = true;
       if (!unresolvedThoughtRemoval(this.state) && !unresolvedThoughtLock(this.state) && !unresolvedScratchRemoval(this.state)) {
         const waitingForServer = this.state.unreadableRowProofs?.filter(address => address.returnedToOpening);
         this.state.unreadableRowProofs = waitingForServer?.length ? waitingForServer : undefined;
@@ -877,7 +873,9 @@ export class DataSession {
     this.state.conflicts = copy(preservePlanCellComparisons(this.state, placementConflicts));
     this.state.remoteCandidate = candidate && isStableResourceReplacement(accepted, candidate) ? candidate
       : this.state.conflicts.length ? copy(accepted) : null;
-    this.settleHeldFieldsAfterDelivery(accepted, result.snapshot);
+    // A materialized settings Save can finish locally without sending a command.
+    const receipt = accepted.resource.collection === 'users' && request && !request.command ? undefined : result.snapshot;
+    this.settleHeldFieldsAfterDelivery(accepted, receipt);
     this.state.dirty = !equalValues(this.state.draft, accepted.value) || hasHeldAutosaveFields(this.state)
       || hasUncapturedAutosaveField(this.state) || hasUncapturedAutosaveRowField(this.state);
     this.refreshUnreadableComparisons();
@@ -920,6 +918,14 @@ export class DataSession {
     const reviewReturns = unreadableRowProofs?.some(address => address.returnedToOpening);
     if ((!unreadableScalarProof?.length && !reviewReturns) || Object.keys(pending).length || !snapshot.value
       || !latest || verified?.generation !== latest.generation || verified.revision < latest.revision || verified.deleted) return false;
+    const preferences = settleHeldAccountPreferences(this.state, snapshot);
+    if (preferences) {
+      this.adoptUnsentObservation(snapshot, preferences.draft);
+      this.state.unreadableScalarProof = preferences.remaining.length ? preferences.remaining : undefined;
+      this.state.conflicts = [];
+      if (preferences.remaining.length) this.state.remoteCandidate = copy(snapshot);
+      return true;
+    }
     const scalars = unreadableScalarProof?.length ? matchingHeldAutosaveFields(this.state, snapshot.value) : [];
     const settled = scalars.map(field => unreadableScalarPath(confirmed.resource.collection, field));
     let updatedRows = false;
@@ -1018,7 +1024,9 @@ export class DataSession {
         if (this.activateStudyNoteReturn(snapshot) && !equalValues(this.state.remoteCandidate, previousServer)) this.state.remoteCandidate = null;
       }
     }
-    const waitingForServer = hasHeldAutosaveFields(this.state) || this.state.unreadableRowProofs?.some(address => address.returnedToOpening);
+    const heldAccountPreference = snapshot.resource.collection === 'users' && this.state.unreadableScalarProof?.length;
+    const waitingForServer = hasHeldAutosaveFields(this.state) || heldAccountPreference
+      || this.state.unreadableRowProofs?.some(address => address.returnedToOpening);
     if (source === 'server' && waitingForServer && Object.keys(this.state.pending).length
       && canReplaceSnapshot(this.observedWhileAwaitingHeldFields, snapshot)) {
       this.observedWhileAwaitingHeldFields = copy(snapshot);
