@@ -44,7 +44,7 @@ import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChur
 import { chooseSermonThoughtText, readSermonPlanModeComparison, readSermonPreparationConfirmation, readSermonThoughtTextReview, refreshSermonThoughtTextReview } from './sermonFieldChoice';
 import { capturedGuardedScratchTextPath, guardedScratchTextReview, isGuardedScratchTextConflict, preparedRecoveredScratchText, projectGuardedScratchText, reviewedPlacedSketchOpening, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasSermonOutlineReview, prepareSermonOutlineReview, projectSermonOutlineDecision, refreshSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
-import { isPlacedSketchConflict, observePlacedSketchConflicts, resolvePlacedSketchComparison } from './sermonPlacedSketchRecovery';
+import { isPlacedSketchConflict, matchesStoredSketchAppend, observePlacedSketchConflicts, resolvePlacedSketchComparison } from './sermonPlacedSketchRecovery';
 import { acceptPlanCellComparison, adoptFirstPlanCellVersion, preservePlanCellComparisons, projectStoredPlanCellChoice, reservePrivatePlanCells, retainPlanCellDrafts, reviewObservedPlanCells, stagePlanCell } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove, readRootPointOrder, retainedRootOrderChanged, storedSermonPointOrderChoice, unreadableOutlinePointPosition } from './sermonPointMoveRecovery';
 import { capturePreparationCheckRetry, changedPreparationChecks, privatePreparationCheck, validPreparationCheckRetry, type PreparationCheckRetry } from './sermonPreparationCheckRecovery';
@@ -741,7 +741,7 @@ export class DataSession {
   prepare(operationId: string, owner: string, targets: readonly ResourceSnapshot[] = [], intended: SessionCheckpoint = this.state): DataCommand | null {
     const { confirmed, draft, dirty, editGeneration } = intended;
     const { pending } = this.state;
-    if (!dirty || this.state.conflicts.length || hasUnreadableDraftProof(intended)) return null;
+    if (!dirty || this.state.conflicts.length || hasUnreadableDraftProof(intended) || matchesStoredSketchAppend(intended)) return null;
     if (pending[operationId]) throw new Error('Operation already prepared');
     if (Object.keys(pending).length) return null;
     if (!equalValues(confirmed, this.state.confirmed)) throw new Error('The confirmed baseline changed during preparation');
@@ -809,17 +809,26 @@ export class DataSession {
       this.observeReceiptForRecoveredSermonRemoval(sermonReceipt);
       return;
     }
-    const heldScratchWords = Boolean(this.state.guardedScratchText);
-    let accepted = this.isOlder(result.snapshot) || (heldScratchWords && !sermonReceipt) ? this.state.confirmed : result.snapshot;
+    const waitingForAppend = matchesStoredSketchAppend(this.state);
+    if (!sermonReceipt && (waitingForAppend || matchesStoredSketchAppend(this.state, result.snapshot))) {
+      // A local no-op can release the request without confirming the words it carried.
+      const candidate = this.state.remoteCandidate ?? result.snapshot;
+      const verified = this.settleHeldFieldsAfterDelivery(candidate);
+      if (verified) this.observe(verified, { source: 'server' });
+      else this.state.remoteCandidate ??= copy(candidate);
+      return;
+    }
+    const waitingForSketch = waitsForGuardedScratchTextObservation(this.state) || waitingForAppend;
+    const heldSketch = Boolean(this.state.guardedScratchText) || waitingForSketch;
+    let accepted = this.isOlder(result.snapshot) || (heldSketch && !sermonReceipt) ? this.state.confirmed : result.snapshot;
     const candidate = this.state.remoteCandidate;
-    const waitingForSketch = waitsForGuardedScratchTextObservation(this.state);
     const hasPrivateReturn = this.state.studyNoteContentReturn || this.state.studyNoteContentDraft?.noteReturn;
     const candidateIsAuthoritative = equalValues(candidate, result.snapshot) || equalValues(candidate, this.latestStudyNoteServer);
     const awaitsRowReturn = candidate && this.waitsForReturnedRowVersion(candidate);
     const observedCandidate = equalValues(candidate, this.observedWhileAwaitingHeldFields);
     if (candidate?.metadata && accepted.metadata
       && (!awaitsRowReturn || candidateIsAuthoritative || observedCandidate)
-      && (!heldScratchWords || observedCandidate || equalValues(candidate, sermonReceipt))
+      && (!heldSketch || observedCandidate || equalValues(candidate, sermonReceipt))
       && candidate.metadata.generation === accepted.metadata.generation
       && candidate.metadata.revision >= accepted.metadata.revision
       && (!hasPrivateReturn || candidateIsAuthoritative || candidate.value?.content === this.state.confirmed.value?.content)) accepted = candidate;
@@ -882,13 +891,13 @@ export class DataSession {
     this.replaceDraft(groupMoves.length ? restoreGroupPlacementOrder(nextDraft) : nextDraft);
     const placementConflicts = preserveHardQuestionPlacementComparison(this.state, rebased.conflicts, accepted);
     this.state.conflicts = copy(preservePlanCellComparisons(this.state, placementConflicts));
-    const guardWaitingForRead = candidate && waitingForSketch && canReplaceSnapshot(accepted, candidate);
+    const guardWaitingForRead = candidate && waitingForSketch && !equalValues(candidate, accepted) && canReplaceSnapshot(accepted, candidate);
     this.state.remoteCandidate = candidate && (guardWaitingForRead || isStableResourceReplacement(accepted, candidate)) ? candidate
       : this.state.conflicts.length ? copy(accepted) : null;
     // A materialized Save can finish locally without a server receipt for the held action.
     const requiresReceipt = hasHeldSetting(this.state) || unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state);
     const receipt = requiresReceipt && request && !request.command ? undefined : result.snapshot;
-    const authoritative = this.settleHeldFieldsAfterDelivery(accepted, heldScratchWords ? sermonReceipt : receipt);
+    const authoritative = this.settleHeldFieldsAfterDelivery(accepted, heldSketch ? sermonReceipt : receipt);
     this.state.dirty = !equalValues(this.state.draft, accepted.value) || hasHeldAutosaveFields(this.state)
       || hasUncapturedAutosaveField(this.state) || hasUncapturedAutosaveRowField(this.state);
     this.refreshUnreadableComparisons(authoritative);
@@ -1067,7 +1076,9 @@ export class DataSession {
     }
     const heldSermonAction = unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state)
       || unresolvedThoughtRemoval(this.state) || unresolvedScratchRemoval(this.state) || Boolean(this.state.guardedScratchText);
+    const matchingSketch = matchesStoredSketchAppend(this.state, snapshot);
     const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state) || heldSermonAction
+      || matchingSketch || matchesStoredSketchAppend(this.state)
       || this.state.unreadableRowProofs?.some(address => address.returnedToOpening);
     if (source === 'server' && waitingForServer && Object.keys(this.state.pending).length
       && canReplaceSnapshot(this.observedWhileAwaitingHeldFields, snapshot)) {
@@ -1104,6 +1115,10 @@ export class DataSession {
         }
       }
       if (!awaiting && this.refreshGuardedScratchText(snapshot, authoritative)) return;
+      if (!awaiting && source === 'cache' && matchingSketch) {
+        if (!this.state.conflicts.some(isPlacedSketchConflict)) this.state.remoteCandidate = copy(snapshot);
+        return;
+      }
       const outlineReview = refreshSermonOutlineReview(this.state, snapshot);
       if (outlineReview) {
         this.state.remoteCandidate = copy(snapshot);
@@ -1583,7 +1598,7 @@ export class DataSession {
 
   /** Explicit conflict choice: keep edited fields and retain untouched remote siblings. */
   private assertNoUnreviewedPrivateChoice(): void {
-    if (waitsForGuardedScratchTextObservation(this.state)) {
+    if (waitsForGuardedScratchTextObservation(this.state) || matchesStoredSketchAppend(this.state)) {
       throw Object.assign(new Error('Read the current sketch before choosing a version'), { code: 'fresh-read-required' });
     }
     if (hasUnreviewedGroupCopy(this.state)) {

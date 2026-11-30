@@ -21,6 +21,7 @@ import { commitRowKey } from '../retention.client';
 import { readSermonConflict, readThoughtPlacementComparison } from '../rowConflictDetails';
 import { DataEngineRuntime } from '../runtime';
 import { guardedScratchTextReview, guardedScratchTextSubmission } from '../sermonGuardedScratchText';
+import { readPlacedSketchComparison } from '../sermonPlacedSketchRecovery';
 import { recoveredScratchRemoval } from '../sermonScratchRemovalRecovery';
 import { recoveredThoughtLock } from '../sermonThoughtLockRecovery';
 import { projectRecoveredThoughtPlacement, recoveredThoughtPlacement } from '../sermonThoughtPlacementRecovery';
@@ -500,6 +501,53 @@ it.each([
       { rowId: neighbor.id, observedRevision: 1, time: { earliestMs: T + 200, latestMs: T + 250 } },
     ] });
   });
+
+it.each(['cache read', 'older receipt', 'local no-op', 'append no-op'] as const)('does not retire an amended sketch that only agrees with the %s', source => {
+  const resource = { collection: 'sermons', id: 'amended-sketch-agrees-with-cache' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const before = { id: 'neighbor', createdAt: '2026-11-30T00:00:00Z', text: 'Independently stored words' };
+  const appended = { id: 'amended', createdAt: '2026-11-30T01:00:00Z', text: 'The private amended sketch words',
+    section: 'main', outlinePointId: 'body' };
+  const outline = { introduction: [], main: [{ id: 'body', text: 'Body' }], conclusion: [{ id: 'end', text: 'Ending' }] };
+  const value = { userId: 'owner', title: 'Sermon', thoughts: [], outline, scratch: [before] };
+  const opening = { resource, value, metadata };
+  const draft = { ...value, scratch: [before, appended] };
+  const cached = { resource, value: draft, metadata: { ...metadata, revision: 2 } };
+  const newer = { ...appended, text: 'The actual server words for this sketch', section: 'conclusion', outlinePointId: 'end' };
+  const saved = { resource, value: { ...value, title: 'Newer sermon title', scratch: [before, newer] },
+    metadata: { ...metadata, revision: 3 } };
+  const session = DataSession.restore({ ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 1 });
+  const operationId = 'earlier-save-before-amended-sketch';
+  const appending = source === 'append no-op';
+  const submitted = appending ? draft : value;
+  if (source !== 'cache read') session.registerCommit(operationId, appending ? 1 : 0, submitted);
+  session.observe(cached, { source: 'cache' });
+  if (source === 'older receipt') session.accept({ kind: 'acknowledged', operationId, snapshot: opening });
+  if (source === 'local no-op' || appending) session.applyCommit({
+    id: operationId, owner: 'owner', editorId: 'source', editGeneration: appending ? 1 : 0, baseline: opening, value: submitted,
+    predecessor: null, revision: 1, initialized: true, working: cached, intended: cached.value, command: null,
+    submitted: null, sequence: 0, state: 'acknowledged', unfinalized: [],
+    result: { kind: 'acknowledged', operationId, snapshot: cached },
+  });
+  expect(session.checkpoint()).toMatchObject({ confirmed: opening, draft, dirty: true });
+  expect(session.prepare('cached-sketch-does-not-send-again', 'owner')).toBeNull();
+  expect(describeSync({ checkpoint: session.checkpoint(), durable: true, result: null, error: null },
+    { snapshot: cached, source: 'cache', readiness: 'cache', checking: false, error: false }, []))
+    .toMatchObject({ canSave: false, canKeepLocal: false, canAcceptRemote: false });
+
+  session.observe(saved, { source: 'server' });
+  expect(readPlacedSketchComparison(session.checkpoint())).toMatchObject({ mine: appended.text, stored: newer.text });
+  const agrees = { resource, value: { ...saved.value, scratch: [before, { ...newer, text: appended.text }] },
+    metadata: { ...metadata, revision: 4 } };
+  session.observe(agrees, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: agrees, draft: agrees.value, dirty: false, conflicts: [], remoteCandidate: null });
+  const awaiting = DataSession.restore({ ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 1,
+    remoteCandidate: cached });
+  awaiting.registerCommit('earlier-confirmed-save', 0, value);
+  awaiting.accept({ kind: 'acknowledged', operationId: 'earlier-confirmed-save', snapshot: cached });
+  expect(awaiting.checkpoint()).toMatchObject({ confirmed: cached, draft, dirty: false, conflicts: [], remoteCandidate: null });
+  expect(session.prepare('already-stored-sketch-needs-no-repeat', 'owner')).toBeNull();
+});
 
 it.each(['restored', 'observed', 'older receipt', 'local no-op'] as const)('keeps recovered sketch words when only the %s copy agrees', source => {
   const resource = { collection: 'sermons', id: 'guarded-sketch-agreeing-cache' };

@@ -26,9 +26,21 @@ export function capturedPlacedSketch(before: DocumentData, after: DocumentData):
 
 function pureSketchAppend(checkpoint: SessionCheckpoint) {
   const { confirmed, draft } = checkpoint;
-  if (confirmed.resource.collection !== 'sermons' || !confirmed.value || !draft
-    || !equalValues(restoreSketchFrame(draft, confirmed.value), confirmed.value)) return;
-  return appendedSketches(confirmed.value, draft);
+  if (confirmed.resource.collection !== 'sermons' || !confirmed.value || !draft) return;
+  const notes = appendedSketches(confirmed.value, draft);
+  if (notes && equalValues(restoreSketchFrame(draft, confirmed.value), confirmed.value)) return notes;
+}
+
+/** Exact words and birth can agree even if the saved sketch has since been moved. */
+export function matchesStoredSketchAppend(checkpoint: SessionCheckpoint, snapshot = checkpoint.remoteCandidate): boolean {
+  const { confirmed } = checkpoint;
+  if (!snapshot?.value || !snapshot.metadata || snapshot.metadata.deleted
+    || snapshot.metadata.generation !== confirmed.metadata?.generation || !equalValues(snapshot.resource, confirmed.resource)) return false;
+  const appended = pureSketchAppend(checkpoint);
+  const stored = appended && sketchRows(snapshot.value);
+  if (!appended?.length || !stored) return false;
+  const byId = new Map(stored.map(note => [note.id, note]));
+  return appended.every(note => sameScratchNoteWords(byId.get(note.id), note));
 }
 
 function sketchPlacements(opening: DocumentData, notes: readonly ScratchNote[], saved: DocumentData) {

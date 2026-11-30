@@ -60,6 +60,7 @@ import { carryOrderedPreachDateFields, hasAutosaveRowFieldCaptures, isAutosaveRo
 import { isReturnedSeriesField } from './seriesFieldAction';
 import { keepUncontestedSermonFields, readSermonSettingComparison } from './sermonFieldChoice';
 import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, guardedScratchTextSubmission, pendingGuardedScratchTextReview } from './sermonGuardedScratchText';
+import { matchesStoredSketchAppend } from './sermonPlacedSketchRecovery';
 import { planCellOpening, readPlanCellText, removedConflictingPlanCells, settledPlanCellView, type PlanCellDraft, type PlanCellOpening } from './sermonPlanCellSession';
 import { pendingScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
 import { readSermonTextDraftComparison, retryForSermonTextChoice } from './sermonTextRecovery';
@@ -657,6 +658,8 @@ export class EditorController {
       new Error('Resolve the conflict before saving'), { code: 'resolve-version-first' }));
     if (blocksIndependentActionDuringScratchRecovery(intent, capturedAction)) return Promise.reject(Object.assign(
       new Error('Finish the recovered sketch before saving another field'), { code: 'resolve-version-first' }));
+    if (matchesStoredSketchAppend(intent)) return Promise.reject(Object.assign(
+      new Error('Read the current sketch before saving'), { code: 'fresh-read-required' }));
     // This copy needs a decision. Freezing this version as a retry would keep the old question alive.
     if (guardedScratchTextReview(intent) || hasUnreadablePreparationCheck(intent) || unresolvedThoughtPlacement(intent) || unresolvedThoughtRemoval(intent) || unresolvedScratchRemoval(intent) || unresolvedThoughtLock(intent)) return Promise.reject(Object.assign(
       new Error('Resolve the conflict before saving'), { code: 'resolve-version-first' }));

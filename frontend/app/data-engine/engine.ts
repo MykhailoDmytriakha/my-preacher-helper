@@ -73,7 +73,7 @@ import { readRecoveredSermonChurch } from './sermonChurchRecovery';
 import { comparableSermonFields, earlierSermonDateProof, earlierSermonMetadataProof, readSermonSettingComparison, readSermonThoughtTextReview } from './sermonFieldChoice';
 import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
-import { readPlacedSketchComparison, rebaseRecoveredPlacedSketches } from './sermonPlacedSketchRecovery';
+import { matchesStoredSketchAppend, readPlacedSketchComparison, rebaseRecoveredPlacedSketches } from './sermonPlacedSketchRecovery';
 import { planCellOpening, readPlanCellText, type PlanCellAlternative, type PlanCellOpening } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
 import { changedPreparationChecks } from './sermonPreparationCheckRecovery';
@@ -2180,7 +2180,7 @@ export class DataEngine {
             active();
             const observed = checkpoint.remoteCandidate ?? checkpoint.confirmed;
             if (!fresh || !canReplaceSnapshot(observed, fresh)) {
-              if (heldRemoval || waitsForGuardedScratchTextObservation(checkpoint)) {
+              if (heldRemoval || waitsForGuardedScratchTextObservation(checkpoint) || (recoveredSketches && matchesStoredSketchAppend(checkpoint))) {
                 throw Object.assign(new Error('Read the current sermon before reviewing the draft'), { code: 'fresh-read-required' });
               }
               return reconciled;

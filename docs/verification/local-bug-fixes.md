@@ -12320,3 +12320,14 @@ Headless Chrome originally failed to offer the recovered draft at 390 px. On the
 After an authorized deployment, edit the text of a sketch assigned to a point in a disposable sermon and reopen Scratch → Structure. Check the words, position and adjacent sketch. Use the local emulator for damaged device records and interrupted reads.
 
 Local case evidence is in artifacts/guarded-scratch-authority-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Keep amended sketches until the server confirms them
+
+An amended sketch stays in the draft when a cache copy matches it. A previous Save receipt and a local completion without sending cannot retire the append, including when the local completion carries the append itself. A real receipt can settle matching text and birth without leaving an unnecessary choice.
+
+In headless Chrome at 390 px, the original app entered the recovery when its fresh read failed and showed the comparison after reconnecting. The fixed app explained the failed read and kept the original copy on the ordinary Scratch workspace. On retry it displayed both texts. Choosing the private words advanced the saved revision from 3 to 4. Two transport attempts used one operation ID. Reopening Scratch → Structure kept the newer placement in the conclusion, nearby words and title. At 1280 px a matching server snapshot settled at revision 3 with zero commands. Visual review, 1,009 related tests, TypeScript, scoped ESLint, the production-mode build and independent review passed.
+
+After an authorized deployment, add a sketch to an outline point in a disposable sermon, edit its words, and reopen Scratch → Structure. Check the final text, position and nearby sketch. Use the local emulator to reproduce offline recovery and cache-only completions.
+
+Local case evidence is in artifacts/amended-sketch-authority-20261130/README.md.

@@ -6,7 +6,7 @@ import { sameManualSelection } from './manualScope';
 import { readThoughtPlacementComparison } from './rowConflictDetails';
 import { readSermonPreparationConfirmation } from './sermonFieldChoice';
 import { waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
-import { hasPlacedSketchIdCollision } from './sermonPlacedSketchRecovery';
+import { hasPlacedSketchIdCollision, matchesStoredSketchAppend } from './sermonPlacedSketchRecovery';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
 import { recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
 import { recoveredThoughtLock, unresolvedThoughtLock } from './sermonThoughtLockRecovery';
@@ -152,7 +152,7 @@ export function describeSync(state: EditorState, observation: Observation, deliv
   const lockChoiceReady = !unresolvedThoughtLock(checkpoint)
     || (phase === 'conflict' && candidate !== null && recoveredThoughtLock(checkpoint, candidate)?.settled === false);
   const heldRemoval = unresolvedThoughtRemoval(checkpoint) || unresolvedScratchRemoval(checkpoint);
-  const waitingForSketch = waitsForGuardedScratchTextObservation(checkpoint);
+  const waitingForSketch = waitsForGuardedScratchTextObservation(checkpoint) || matchesStoredSketchAppend(checkpoint);
   const removalChoiceReady = !heldRemoval || (phase === 'conflict' && candidate !== null
     && (recoveredThoughtRemoval(checkpoint, candidate) ?? recoveredScratchRemoval(checkpoint, candidate))?.settled === false);
   const choiceReady = pendingIds.length > 0 || (!waitingForSketch && preparationChoiceReady && placementChoiceReady && lockChoiceReady && removalChoiceReady);

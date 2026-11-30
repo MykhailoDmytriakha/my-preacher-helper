@@ -2352,6 +2352,40 @@ describe('DataEngine composition', () => {
     },
   );
 
+  it.each(['readable', 'unavailable'] as const)('checks a cached agreement before automatically reopening an amended sketch (%s)', async network => {
+    const s = setup({ nativeChoice: true });
+    const resource = { collection: 'sermons', id: 'cached-amended-sketch-agreement' };
+    const sketch = { id: 'sketch', createdAt: '2026-11-30T00:00:00Z', text: 'The amended sketch words', section: 'main', outlinePointId: 'body' };
+    const value: DocumentData = { userId: 'owner', title: 'Sermon', thoughts: [], scratch: [],
+      outline: { introduction: [], main: [{ id: 'body', text: 'Body' }], conclusion: [] } };
+    const opening = { ...initial(), resource, value };
+    const draft = { ...value, scratch: [sketch] };
+    const stored = { ...opening, value: draft, metadata: { ...opening.metadata!, revision: 2 } };
+    const sourceId = protectSermonRecoveryEditor(editorIdentity('earlier-device', resource, 'sermon', 'source'), 'sermon-amended-sketch');
+    await s.checkpoints.put({ owner: 'owner', editorId: sourceId, prepared: null, unfinalized: [], checkpoint: {
+      ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 1, remoteCandidate: stored,
+    } });
+    s.server.set(keyOf('owner', resource), stored);
+    s.cache.set(keyOf('owner', resource), stored);
+    try {
+      const choices = await s.engine.listRecoveryChoices(resource, true);
+      expect(choices).toHaveLength(1);
+      if (network === 'unavailable') jest.mocked(s.transport.read).mockRejectedValueOnce(new Error('Device is offline'));
+      const recovery = s.engine.recoverEditor(resource, editorIdentity('active-device', resource, 'sermon', 'review'), choices[0].id);
+      if (network === 'unavailable') {
+        await expect(recovery).rejects.toMatchObject({ code: 'fresh-read-required' });
+        expect((await s.checkpoints.read('owner', sourceId))?.checkpoint).toMatchObject({ draft, dirty: true });
+        expect(await s.engine.listRecoveryChoices(resource, true)).toHaveLength(1);
+      } else {
+        await expect(recovery).rejects.toMatchObject({ code: 'draft-done' });
+        expect(await s.checkpoints.read('owner', sourceId)).toBeUndefined();
+        expect(await s.engine.listRecoveryChoices(resource, true)).toEqual([]);
+      }
+      expect(s.transport.read).toHaveBeenCalledWith('owner', resource, { fresh: true });
+      expect(s.transport.send).not.toHaveBeenCalled();
+    } finally { s.engine.dispose(); }
+  });
+
   it.each(['readable', 'unavailable'] as const)('waits for server agreement before reopening guarded sketch text (%s)', async network => {
     const s = setup({ nativeChoice: true });
     const resource = { collection: 'sermons', id: 'cached-guarded-sketch-text' };
