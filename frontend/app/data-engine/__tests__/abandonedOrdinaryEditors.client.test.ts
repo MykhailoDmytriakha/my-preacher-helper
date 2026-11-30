@@ -533,6 +533,47 @@ it.each(['linking', 'unlinking'] as const)('retires the editor after %s a sermon
   } finally { tab.dispose(); }
 });
 
+it.each(['scratch', 'outline'] as const)('retires Undo of a deleted sermon %s note after its original acknowledgement', async field => {
+  const lock = locksByDocument();
+  const resource = { collection: 'sermons', id: 'sermon-with-deleted-words' };
+  const when = '2026-11-30T13:00:00.000Z';
+  const kept = { id: 'untouched', text: 'Independent scratch words stay.', createdAt: when };
+  const restored = { id: 'restored', text: 'The words removed and then restored.', createdAt: when };
+  const main = { id: 'point-in-plan', text: 'The point title' };
+  const outline = { introduction: [], main: [main], conclusion: [] };
+  const original: DocumentData = { userId: owner, title: 'The existing sermon', verse: 'John 1:1', date: when, thoughts: [],
+    scratch: [kept], outline };
+  const value: DocumentData = field === 'scratch' ? { ...original, scratch: [restored, kept] }
+    : { ...original, outline: { ...outline, main: [{ ...main, note: restored.text }] } };
+  const h = documentEngineHarness({ resource, value: original, metadata: { protocol: 1, generation: 'old-sermon', revision: 2, deleted: false },
+  }, { editorLeases: lock.leases });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'scratch-undo', 'update');
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.openEditor(resource, editorId, { signal: new AbortController().signal, actionOpening: 'update' });
+    await editor.commit(() => value);
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.server).toMatchObject({ value, metadata: { generation: 'old-sermon', revision: 3, deleted: false } });
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'update',
+      changes: expect.arrayContaining([expect.objectContaining({ path: [field] })]),
+    }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
 it.each(['serviceOrders', 'sermons'] as const)('retires a confirmed %s removal after delivering its original pending request', async collection => {
   const lock = locksByDocument();
   const resource = { collection, id: 'explicitly-removed-item' };

@@ -12028,3 +12028,14 @@ Hidden Chrome at 390 px linked and then unlinked one disposable note. The baseli
 After an authorized release, open a disposable sermon already linked to one note. In Options → Change linked notes select and save a second note, then remove that link. Reopen and verify both note documents and the still linked original. Keep deliberate delivery delays and row inspection on the emulator.
 
 Local case evidence: artifacts/sermon-source-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release completed scratch Undo openings
+
+Ordinary scratch restoration and restoration of an older outline reminder now use the shared one-shot update lease. The existing proof for the deletion, exact item identity and text recovery retain their behavior. Two retention regressions went red to green. All 296 related tests, TypeScript, scoped ESLint, production builds and independent review passed.
+
+Hidden Chrome at 390 px deleted and undid one ordinary scratch note, then deleted and undid a reminder inside its original outline point. The baseline left one and then two action generations. Both fixed runs left zero. A delayed Undo kept the original request and checkpoint. Both restored texts and their intended locations were checked visually, and the neighboring scratch text and Scripture remained exact.
+
+After an authorized release, use a disposable sermon with an ordinary scratch card and a legacy reminder in Structure. Delete and undo each in the Scratch view. Reopen the sermon and verify both restored items, the point's remaining text and the neighbor. Keep controlled delays and service row inspection on local emulators.
+
+Local case evidence: artifacts/scratch-undo-retention-20261130/README.md.
