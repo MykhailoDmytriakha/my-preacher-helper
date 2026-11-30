@@ -2,8 +2,7 @@
 
 import { useMemo } from 'react';
 
-import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
-import { isLiveCollectionDocument, useDataCollection, useDocumentActions } from '@/data-engine/react.client';
+import { captureOccasionPlaceDeletionTarget, isLiveCollectionDocument, useDataCollection, useDocumentActions } from '@/data-engine/react.client';
 import { useAuth } from '@/providers/AuthProvider';
 import { newClientId } from '@/utils/clientId';
 import { occasionPlacePassages, type OwnPlaceRef } from '@/utils/occasionPlacePassages';
@@ -86,7 +85,7 @@ export function useOccasionPlaces(occasionId: string | null) {
       const id = row.resource.id;
       writings.set(id, written(refs));
       const generation = (row.acknowledged ?? saved.get(id))?.metadata?.generation;
-      deletionTargets.set(id, { id, opening: occasionPlaceDeletionOpening(row.value), ...(generation && { generation }) });
+      deletionTargets.set(id, captureOccasionPlaceDeletionTarget(id, row.value, generation));
       const byPlace = topics.get(value.occasionId) ?? new Map<string, OwnPlace>();
       const key = chainKey(refs);
       const known = byPlace.get(key);

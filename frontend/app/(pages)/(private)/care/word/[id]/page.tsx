@@ -16,7 +16,7 @@ import { chainDraftOf, PlaceChainEditor, type ChainDraft } from '@/components/ca
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
-import { OCCASION_TOPIC_PLACES_CHANGED } from '@/data-engine/occasionTopicDeletion';
+import { isOccasionTopicPlaceSetChanged } from '@/data-engine/react.client';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useConfirm } from '@/hooks/useConfirm';
 import { chainKey, useOccasionPlaces, type OwnPlace, type OwnPlaceRef } from '@/hooks/useOccasionPlaces';
@@ -201,7 +201,7 @@ export default function WordForOccasionSituationPage() {
           {ownTopic?.deletion && (
             <p role={deletionPending ? 'status' : 'alert'} className="mt-3 text-sm text-gray-600 dark:text-gray-300">
               {deletionPending ? t('careWord.ownTopic.removePending')
-                : ownTopic.deletion.code === OCCASION_TOPIC_PLACES_CHANGED ? t('careWord.ownTopic.removeChanged')
+                : isOccasionTopicPlaceSetChanged(ownTopic.deletion.code) ? t('careWord.ownTopic.removeChanged')
                   : t('careWord.ownTopic.removeFailed', { topic: ownTopic.name })}
             </p>
           )}

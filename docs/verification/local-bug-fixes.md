@@ -11856,3 +11856,14 @@ In hidden Chrome on local emulators, adding John 3:16, extending it with Romans 
 After an authorized release, open a disposable own topic with a saved sibling passage. Add another passage, extend it into a two-place chain and remove the chain. Reload and go offline. Verify the sibling passage and the absence of the removed chain. With a delayed emulator or test command, check that the original removal remains queued until acknowledgement and that the completed generation is released.
 
 Local case evidence: artifacts/occasion-place-retention-20261130/README.md.
+
+
+### BUG-20261130-engine-boundary-imports-block-suite · Route three client calls through public operations
+
+The prior architecture check named two topic callers and the Studies note page. The public React interface now defines exact deletion target capture, recognition of a changed topic scope, and eligibility of an observed snapshot. The existing architecture test and allowlist pass without changes. All 644 related checks, TypeScript, scoped ESLint with zero errors, the exact production build, visual acceptance and independent review passed.
+
+On local Auth and Firestore, hidden Chrome saw a topic and all places survive a refused deletion after a third place arrived. It showed the updated list and asked again. One subsequent confirmed command removed the topic and all three places. On the Studies note at 390 and 1440 px, the tag lens survived a complete edit and a delayed write, then cleared when confirmed membership ended while a title write was still held.
+
+After an authorized release, check a disposable own topic for the changed places notice and retry, then open a tagged test note and remove and restore the tag in one edit. Keep automated delays and synthetic multi-device writes on the local stand.
+
+Local case evidence: artifacts/client-boundary-20261130/README.md.

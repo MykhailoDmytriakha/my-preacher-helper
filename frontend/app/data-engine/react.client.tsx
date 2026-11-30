@@ -56,6 +56,7 @@ import { LegacyQueryCopies, LegacyQueryMigrationGate } from './LegacyQueryRecove
 import { ARCHIVED_COLLECTIONS, isEngineOwnedLegacyMutation, isEngineOwnedLegacyQuery, legacyCacheMayBeOverwritten } from './legacyQueryRecovery.client';
 import { discoverLegacyRecovery as discoverLegacyOriginals, exportLegacyRecovery as exportLegacyOriginal, type LegacyRecoverySource } from './legacyRecovery.client';
 import { manualOpeningObservation } from './manualScope';
+import { occasionPlaceDeletionOpening, OCCASION_TOPIC_PLACES_CHANGED } from './occasionTopicDeletion';
 import { councilRefusalHeldOpen as refusalHeldOpen, recoveryHeldOpen as heldOpen, type OpenDocumentAnswer } from './openDocumentAnswers';
 import { hasOutlineParentChoice, readOutlineParentComparison as outlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { captureOutlinePointPlacement as captureOutlinePlacement, projectResourceOutlinePoint as projectOutlinePlacement, readOutlinePointPlacementComparison as outlinePointPlacementComparison } from './outlinePointPlacement';
@@ -88,6 +89,7 @@ import { sermonThoughtPlacementDraft as thoughtPlacementDraft } from './sermonTh
 import { pendingThoughtRemoval as pendingThoughtRemovalReview, recoveredThoughtRemoval as thoughtRemovalRecovery, sermonThoughtRemovalDraft as thoughtRemovalDraft } from './sermonThoughtRemovalRecovery';
 import { isReturnedServiceOrderInput as returnedServiceInput, isUnfinishedServiceOrderReference as unfinishedServiceReference, readServiceOrderInputComparison as compareSavedServiceInput, readServiceOrderInputValue as readSavedServiceOrderInput, type ServiceOrderInput, type ServiceOrderInputComparison } from './serviceOrderInput';
 import { deletedUnder, UNREADABLE_SCALAR_PROOF, type SessionCheckpoint } from './session';
+import { canReplaceSnapshot } from './snapshotFreshness';
 import { captureSourceNoteChoices, projectSourceNoteChoices, sourceNoteLinkOpening, type SourceNoteLinkOpening } from './sourceNoteLinkCapture';
 import { readSourceNoteLinkComparison as sourceNoteLinkComparison } from './sourceNoteLinkChoice';
 import { hasStableResourceAddress, isStableResourceReplacement } from './stableResourceReplacement';
@@ -136,6 +138,15 @@ export function newCommentEditorSlot(...args: Parameters<typeof creationCommentS
 export function leadingReferenceValue(...args: Parameters<typeof readLeadingReference>) { return readLeadingReference(...args); }
 export function equalValues(left: unknown, right: unknown): boolean { return engineValuesEqual(left, right); }
 export function isSermonPlanMode(value: unknown) { return validSermonPlanMode(value); }
+export function canUseObservedSnapshot(current: ResourceSnapshot | undefined, observed: ResourceSnapshot): boolean {
+  return canReplaceSnapshot(current, observed);
+}
+export function captureOccasionPlaceDeletionTarget(id: string, value: DocumentData, generation?: string): OccasionPlaceDeletionTarget {
+  return { id, opening: occasionPlaceDeletionOpening(value), ...(generation && { generation }) };
+}
+export function isOccasionTopicPlaceSetChanged(code: string | undefined): boolean {
+  return code === OCCASION_TOPIC_PLACES_CHANGED;
+}
 /** Stable capture ownership for the public initial-analysis creation flow. */
 export function analysisCreationScope(id: string): string { return initialAnalysisScope(id); }
 

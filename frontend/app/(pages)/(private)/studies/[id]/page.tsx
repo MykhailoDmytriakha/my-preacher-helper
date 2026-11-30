@@ -32,7 +32,7 @@ import { FoldableMarkdown } from '@/components/ui/FoldableMarkdown';
 import { RichMarkdownEditor } from '@/components/ui/RichMarkdownEditor';
 import { TagHistory } from '@/components/ui/TagHistory';
 import { useEditorOwnedText } from '@/components/ui/useEditorOwnedText';
-import { canReplaceSnapshot } from '@/data-engine/snapshotFreshness';
+import { canUseObservedSnapshot } from '@/data-engine/react.client';
 import { sectionAtLine, useActiveSection } from '@/hooks/useActiveSection';
 import { useAiUsage } from '@/hooks/useAiUsage';
 import { useAppLocale } from '@/hooks/useAppLocale';
@@ -150,7 +150,7 @@ function carriesStoredLens(note: { tags?: unknown } | null | undefined, lens: Ta
 
 function freshObservationCarriesLens(read: RecordPresence | undefined, confirmed: ResourceSnapshot | null, lens: TagLens): boolean {
     return read?.kind === 'present' && read.source === 'server'
-        && canReplaceSnapshot(confirmed ?? undefined, read.snapshot) && carriesStoredLens(read.snapshot.value, lens);
+        && canUseObservedSnapshot(confirmed ?? undefined, read.snapshot) && carriesStoredLens(read.snapshot.value, lens);
 }
 
 function useNoteKeyboardNavigation({

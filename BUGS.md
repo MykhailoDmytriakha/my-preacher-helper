@@ -68,9 +68,6 @@
 
 ## 🟠 P2 — открыто
 
-### BUG-20261130-engine-boundary-imports-block-suite · Три клиентских импорта обходят публичный вход движка
-**P2.** Полный Jest останавливается на `frontend/__tests__/architecture/dataEngineBoundary.test.ts:50`. Прямые импорты из `occasionTopicDeletion` в странице темы и `useOccasionPlaces`, из `snapshotFreshness` в странице заметки. Проверять по публичному интерфейсу движка, сохранив ограничение на его внутренние модули.
-
 ### BUG-20261130-sermon-picker-fixture-loses-verse · Два теста формы новой проповеди подают главу, когда ожидают стих
 **P2, проверка сборки.** `frontend/__tests__/components/EngineCreateSermonModal.test.tsx:18` подаёт `{ chapter: 1, verse: 1 }`, без конечного стиха. Текущий `referenceForSearchPlace` читает эту форму как целую главу. Сверить реальный выбор стиха на экране и вернуть тестам точный выбор, сохранив отдельную проверку целой главы.
 
