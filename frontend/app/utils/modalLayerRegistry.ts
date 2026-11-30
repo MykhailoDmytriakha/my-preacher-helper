@@ -23,12 +23,15 @@ export function keyboardReaches(element: HTMLElement | null): boolean {
   return Boolean(element && top.element.contains(element) && !hasExternalDialogFocus(top.element, top.surfacesBeneath));
 }
 
-/** Shared by dialogs, full-screen keyboards and page gestures. */
-export function hasOpenLayer(): boolean {
+const OPEN_LAYER_SELECTOR = '[data-modal-layer], [aria-modal="true"], dialog[open], [role="menu"]';
+
+/** Visible layers that own the surface above the page. Page shortcuts can include nonmodal overlays. */
+export function hasOpenLayer({ includeKeyboardOverlays = false }: { includeKeyboardOverlays?: boolean } = {}): boolean {
   const root = document.documentElement.style;
   const body = document.body.style;
   if (root.overflow === 'hidden' || body.overflow === 'hidden' || body.position === 'fixed') return true;
-  return Array.from(document.querySelectorAll<HTMLElement>('[data-modal-layer], [aria-modal="true"], dialog[open], [role="menu"]'))
+  const selector = includeKeyboardOverlays ? OPEN_LAYER_SELECTOR + ', [data-keyboard-overlay]' : OPEN_LAYER_SELECTOR;
+  return Array.from(document.querySelectorAll<HTMLElement>(selector))
     .some(element => !element.closest('[hidden]') && getComputedStyle(element).display !== 'none' && getComputedStyle(element).visibility !== 'hidden');
 }
 

@@ -125,6 +125,7 @@ export function BuiltSermonsMenu({
           </PopoverButton>
           <PopoverPanel
             focus
+            data-keyboard-overlay
             anchor={align === 'right' ? 'bottom end' : 'bottom start'}
             className="z-50 w-[min(20rem,calc(100vw-1rem))] overscroll-contain rounded-xl border border-gray-200 bg-white p-3 text-left shadow-xl [--anchor-gap:4px] [--anchor-max-height:26rem] [--anchor-padding:8px] focus:outline-none dark:border-gray-700 dark:bg-gray-900"
           >

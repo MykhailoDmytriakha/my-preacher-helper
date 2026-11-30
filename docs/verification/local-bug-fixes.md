@@ -11788,3 +11788,14 @@ The baseline and fixed production builds ran in hidden Chrome at 1440 and 390 px
 After an authorized release on a test account, open Studies and a note's Tags overview. Choose a tag that appears on exactly one other test note. Remove the tag from the last matching note on another device, then reopen the first device without closing the Tags window. Verify the selected chip, zero results, and Clear. Restore the tag on the other note and verify that the result returns. Test Enter on a selected tag outside the current search and Clear by touch. The remaining three cases in this tracker entry stay open.
 
 Local case evidence: artifacts/tag-overview-selection-20261130/README.md.
+
+
+### BUG-20261130-tag-overview-edges · Hold note arrow keys beneath the sermons list
+
+The note page includes its visible nonmodal sermons popover in the keyboard navigation guard. The usual shared layer calls retain their prior behavior.
+
+Hidden Chrome on the old production build paged away at 390 and 820 px while the popover was open. On the fixed build both arrows kept the note and popover visible. Escape closed the popover and returned focus to its trigger. Both neighboring notes opened correctly with their tag filter when keys were pressed outside the popover. No write commands were issued. Visual checks, 147 related tests, TypeScript, scoped ESLint with zero errors, the production build and independent review passed.
+
+After an authorized release, open a note with a linked sermon and neighboring notes under the same tag. On a narrow screen with a keyboard, open the sermons capsule and use both arrow keys. Close the capsule with Escape and confirm that paging resumes within the same tag. The remaining two cases in this tracker entry stay open.
+
+Local case evidence: artifacts/tag-sermon-overlay-20261130/README.md.

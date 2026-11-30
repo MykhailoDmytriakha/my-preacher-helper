@@ -1156,6 +1156,20 @@ describe('StudyNoteEditorPage Pagination', () => {
         expect(mockRouter.push).toHaveBeenCalledWith('/studies/note-2?tag=tag1');
     });
 
+    it('keeps arrows on the current note while a nonmodal panel is open, then resumes paging', () => {
+        const { rerender } = render(
+            <><StudyNoteEditorPage /><section data-keyboard-overlay><button>Open sermon</button></section></>
+        );
+        const menuItem = screen.getByRole('button', { name: 'Open sermon' });
+        fireEvent.keyDown(menuItem, { key: 'ArrowLeft' });
+        fireEvent.keyDown(menuItem, { key: 'ArrowRight' });
+        expect(mockRouter.push).not.toHaveBeenCalled();
+
+        rerender(<><StudyNoteEditorPage /><section data-keyboard-overlay hidden /></>);
+        fireEvent.keyDown(document, { key: 'ArrowRight' });
+        expect(mockRouter.push).toHaveBeenCalledWith('/studies/note-2?tag=tag1');
+    });
+
     it('does NOT respond to keyboard navigation when in editing mode', () => {
         render(<StudyNoteEditorPage />);
 

@@ -151,7 +151,7 @@ function useNoteKeyboardNavigation({
             if (isTypingIn(e.target)) return;
             // Nor while a window lies over the page — the tags overview, the phone's properties sheet: an arrow pressed
             // there left the note, and what was chosen in the window with it.
-            if (hasOpenLayer()) return;
+            if (hasOpenLayer({ includeKeyboardOverlays: true })) return;
             if (e.key === 'ArrowLeft' && prevNoteId) {
                 router.push(`/studies/${prevNoteId}?${searchParams.toString()}`);
             } else if (e.key === 'ArrowRight' && nextNoteId) {

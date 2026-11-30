@@ -141,6 +141,12 @@ describe('a modal layer answers Escape, and only the topmost one does', () => {
 });
 
 
+it('preserves page gesture eligibility while a keyboard-only overlay is open', () => {
+  render(<section data-keyboard-overlay><button>Open sermon</button></section>);
+  expect(hasOpenLayer()).toBe(false);
+  expect(hasOpenLayer({ includeKeyboardOverlays: true })).toBe(true);
+});
+
 it('does not block page gestures for a closed layer that stays mounted', () => {
   const { rerender } = render(<Window name="persistent" onClose={jest.fn()} active={false} />);
   expect(hasOpenLayer()).toBe(false);
