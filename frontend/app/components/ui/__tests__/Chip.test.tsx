@@ -183,4 +183,37 @@ describe('Chip', () => {
     expect(screen.getByTestId('chip-glyph')).toBeInTheDocument();
     expect(screen.getByText('tagged')).toBeInTheDocument();
   });
+
+  describe('outlined, and with a number', () => {
+    it('draws the outlined chip as a ring in its tone, without the plate', () => {
+      const { container } = render(<Chip tone="emerald" outlined onClick={jest.fn()}>only here</Chip>);
+      const chip = container.firstChild as HTMLElement;
+
+      expect(chip).toHaveClass('bg-transparent', 'ring-1', 'ring-emerald-300', 'hover:bg-emerald-50');
+      expect(chip).not.toHaveClass('bg-emerald-100');
+    });
+
+    it('lets a picked chip keep its plate even when outlined', () => {
+      const { container } = render(<Chip tone="emerald" outlined selected>chosen</Chip>);
+
+      expect(container.firstChild).toHaveClass('bg-emerald-200', 'ring-2');
+      expect(container.firstChild).not.toHaveClass('bg-transparent');
+    });
+
+    it('carries its number after the label, in the tone\'s count colour', () => {
+      render(<Chip tone="emerald" count={9}>Христос</Chip>);
+      const number = screen.getByText('9');
+
+      expect(number).toHaveClass('tabular-nums', 'text-emerald-700');
+      expect(screen.getByText('Христос').compareDocumentPosition(number) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows a zero it was given, and no number when none was given', () => {
+      const { container: zero } = render(<Chip tone="emerald" count={0}>a</Chip>);
+      const { container: none } = render(<Chip tone="emerald">b</Chip>);
+
+      expect(zero.querySelector('.tabular-nums')).toHaveTextContent('0');
+      expect(none.querySelector('.tabular-nums')).toBeNull();
+    });
+  });
 });

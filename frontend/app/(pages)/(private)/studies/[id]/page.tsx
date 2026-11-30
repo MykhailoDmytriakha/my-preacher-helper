@@ -20,6 +20,9 @@ import { NoteDetailSkeleton } from '@/components/skeletons/NoteDetailSkeleton';
 import { NoteMobileSheet } from '@/components/studies/NoteMobileSheet';
 import { NoteReadingView } from '@/components/studies/NoteReadingView';
 import { NoteSidePanel } from '@/components/studies/NoteSidePanel';
+import { NoteTagChip } from '@/components/studies/NoteTagChip';
+import { NoteTagLensPlate } from '@/components/studies/NoteTagLensPlate';
+import { NoteTagsOverview } from '@/components/studies/NoteTagsOverview';
 import { noteTitleSizeClass } from '@/components/studies/noteTitleSize';
 import ScriptureRefBadge from '@/components/studies/ScriptureRefBadge';
 import { AiBusyComet } from '@/components/ui/AiBusyComet';
@@ -37,6 +40,7 @@ import { useCollapseOnScroll } from '@/hooks/useCollapseOnScroll';
 import { useConfirm, useDiscardQuestion } from '@/hooks/useConfirm';
 import { useDraftQuestion, useDurableDraft, useSettleShownDraft } from '@/hooks/useDurableDraft';
 import { useMarkdownOutline } from '@/hooks/useMarkdownOutline';
+import { hasOpenLayer } from '@/hooks/useModalLayer';
 import { useNewNoteOpening, useNewStudyNoteDraft } from '@/hooks/useNewStudyNoteDraft';
 import { useRouteId } from '@/hooks/useRouteId';
 import { useSermonsBuiltOnNote } from '@/hooks/useSermonNoteLinks';
@@ -61,6 +65,7 @@ import { listReadState } from '@/utils/listReadState';
 import { sectionDisplayLabel, findSectionById } from '@/utils/markdownSections';
 import { findNoteDraftCopies } from '@/utils/newNoteDrafts';
 import { noteReadingBlockAtLine, type NoteReadingStart } from '@/utils/noteReadingAnchor';
+import { carriesTags, otherNotesPerTag, readTagLens, withTagLens } from '@/utils/noteTagUsage';
 import { awaitAcceptance } from '@/utils/recoverableWrite';
 import { formatScriptureReference, studyNoteSearchText } from '@/utils/scriptureReference';
 import { sameScriptureReference, withNoteReferenceBibles } from '@/utils/scriptureReferenceNumbering';
@@ -103,7 +108,9 @@ function useFilteredNotes(notes: StudyNote[], searchParams: URLSearchParams, bib
     const noteId = useRouteId();
 
     const searchQuery = searchParams.get('search')?.trim() || '';
-    const tagFilter = searchParams.get('tag') || '';
+    // The tag lens: the list's own `?tag=`, or several tags chosen in the tags overview (`readTagLens`).
+    const lensKey = JSON.stringify(readTagLens(searchParams));
+    const lens = useMemo(() => JSON.parse(lensKey) as ReturnType<typeof readTagLens>, [lensKey]);
     const bookFilter = searchParams.get('book') || '';
     const tabParam = searchParams.get('tab');
     const activeTab: StudyNoteTab = (STUDY_NOTE_TABS as readonly string[]).includes(tabParam ?? '') ? tabParam as StudyNoteTab : 'all';
@@ -114,7 +121,7 @@ function useFilteredNotes(notes: StudyNote[], searchParams: URLSearchParams, bib
     const filteredNotes = useMemo(() => {
         return notes
             .filter((note: StudyNote) => inStudyNoteTab(note, activeTab))
-            .filter((note: StudyNote) => (tagFilter ? note.tags.includes(tagFilter) : true))
+            .filter((note: StudyNote) => carriesTags(note.tags, lens?.tags ?? [], lens?.match))
             .filter((note: StudyNote) => bookFilter ? note.scriptureRefs.some((ref: ScriptureReference) => ref.book.toLowerCase() === bookFilter.toLowerCase()) : true)
             .filter((note: StudyNote) => {
                 if (searchTokens.length === 0) return true;
@@ -122,13 +129,13 @@ function useFilteredNotes(notes: StudyNote[], searchParams: URLSearchParams, bib
                 return searchTokens.every((token: string) => haystack.includes(token));
             })
             .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-    }, [notes, activeTab, tagFilter, bookFilter, searchTokens, bibleLocale]);
+    }, [notes, activeTab, lens, bookFilter, searchTokens, bibleLocale]);
 
     const currentIndex = useMemo(() => filteredNotes.findIndex(n => n.id === noteId), [filteredNotes, noteId]);
     const prevNoteId = currentIndex > 0 ? filteredNotes[currentIndex - 1].id : null;
     const nextNoteId = currentIndex >= 0 && currentIndex < filteredNotes.length - 1 ? filteredNotes[currentIndex + 1].id : null;
 
-    return { filteredNotes, currentIndex, prevNoteId, nextNoteId, searchQuery };
+    return { filteredNotes, currentIndex, prevNoteId, nextNoteId, searchQuery, lens };
 }
 
 function useNoteKeyboardNavigation({
@@ -142,6 +149,9 @@ function useNoteKeyboardNavigation({
         const handleKeyDown = (e: globalThis.KeyboardEvent) => {
             // An arrow typed into a field or the editor moves the caret, not the page.
             if (isTypingIn(e.target)) return;
+            // Nor while a window lies over the page — the tags overview, the phone's properties sheet: an arrow pressed
+            // there left the note, and what was chosen in the window with it.
+            if (hasOpenLayer()) return;
             if (e.key === 'ArrowLeft' && prevNoteId) {
                 router.push(`/studies/${prevNoteId}?${searchParams.toString()}`);
             } else if (e.key === 'ArrowRight' && nextNoteId) {
@@ -445,6 +455,11 @@ type EditorHeaderProps = {
      * the line that stays while reading — and a tablet after the note's kind.
      */
     sermonsMenu?: React.ReactNode;
+    /**
+     * The tag the arrows go by (`NoteTagLensPlate`), while reading a note opened from a tag (the owner, 2026-11-30, board
+     * «Теги заметки — где ещё»): beside the arrows on a wide screen, on a phone on a line of its own right under them.
+     */
+    lensPlate?: React.ReactNode;
 };
 
 /** The phone controls row folds with `transition-all duration-200`. */
@@ -471,7 +486,7 @@ function EditorHeader({
     handleBack, t, isEditing, filteredNotes, prevNoteId, nextNoteId, router, searchParams,
     currentIndex, type, setType, isSaving, lastSaved, hasUnsavedEdits, setIsEditing, handleDelete, handleCopy, isCopied, onRead,
     title, setTitle, searchQuery, justSaved, aiMenu, headerRef, stickyTop,
-    roomy, collapsed, sectionLabel, onOpenSheet, editHeld = false, sermonsMenu
+    roomy, collapsed, sectionLabel, onOpenSheet, editHeld = false, sermonsMenu, lensPlate
 }: EditorHeaderProps) {
     const controlsOpen = useSettledOpenRow(collapsed);
 
@@ -533,15 +548,20 @@ function EditorHeader({
                     The row clips only while it is folded or folding: open and still, it lets its
                     menus (More, AI) hang below it — clipped, More opened invisibly and Delete
                     could not be reached on a phone (BUG-20261119-note-phone-more-menu-clipped). */}
+                {/* The tag the arrows go by has a line of its own under them: beside four actions the arrows' row
+                    leaves a phone some 75 px, and the plate broke a tag's name letter by letter over the title. */}
                 <div
-                    className={`relative flex items-center justify-between gap-2 transition-all duration-200 ${controlsOpen ? '' : 'overflow-hidden'} ${collapsed ? 'h-0 opacity-0' : 'h-11 opacity-100'}`}
+                    className={`relative transition-all duration-200 ${controlsOpen ? '' : 'overflow-hidden'} ${collapsed ? 'h-0 opacity-0' : lensPlate ? 'h-[4.5rem] opacity-100' : 'h-11 opacity-100'}`}
                     inert={collapsed}
                 >
-                    <div className="flex items-center gap-1">
-                        {pager}
-                        {typeControl}
+                    <div className="flex h-11 items-center justify-between gap-2">
+                        <div className="flex items-center gap-1">
+                            {pager}
+                            {typeControl}
+                        </div>
+                        <div className="flex items-center gap-1.5">{actions}</div>
                     </div>
-                    <div className="flex items-center gap-1.5">{actions}</div>
+                    {lensPlate && <div className="flex h-7 min-w-0 items-center pl-2">{lensPlate}</div>}
                 </div>
 
                 <div className="flex items-center gap-1">
@@ -589,6 +609,7 @@ function EditorHeader({
                     {backButton}
                     {pager}
                 </div>
+                {lensPlate}
                 {typeControl}
                 {/* Between `sm` and `lg` this row IS the header, and there is no side panel
                     yet — without this button the outline, the tags, the references and the
@@ -923,7 +944,24 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
         }
     }, [noteId]);
     const closeReading = useCallback(() => setReading(false), []);
-    const { filteredNotes, currentIndex, prevNoteId, nextNoteId, searchQuery } = useFilteredNotes(notes, searchParams, bibleLocale);
+    const { filteredNotes, currentIndex, prevNoteId, nextNoteId, searchQuery, lens: tagLens } = useFilteredNotes(notes, searchParams, bibleLocale);
+    // Where else this note's tags are: counted from the notes already in memory; unknown while they are still read,
+    // so a tag is never drawn as this note's only one before the list says so.
+    const notesReadState = listReadState({ loading: notesLoading, complete: notesComplete, checking: notesChecking, error: notesError });
+    const tagCounts = useMemo(() => otherNotesPerTag(notes, noteId), [notes, noteId]);
+    const otherNotesWith = (tag: string) => (notesReadState === 'ready' ? tagCounts.get(tag) ?? 0 : undefined);
+    // The tags overview, open with the tag that was pressed chosen; null — closed.
+    const [overviewTags, setOverviewTags] = useState<string[] | null>(null);
+    const openWithParams = (id: string, params: URLSearchParams) => {
+        const query = params.toString();
+        return query ? `/studies/${id}?${query}` : `/studies/${id}`;
+    };
+    // A note the tag lens does not hold (its tag taken off, an old link): the lens falls back rather than leave a plate
+    // naming tags the note is not in and arrows with nowhere to go — the address drops it, the arrows go by every note.
+    const outsideLens = Boolean(tagLens && existingNote && !carriesTags(existingNote.tags, tagLens.tags, tagLens.match));
+    const leaveLens = useRef<() => void>(() => undefined);
+    leaveLens.current = () => router.replace(openWithParams(noteId, withTagLens(searchParams.toString(), null)));
+    useEffect(() => { if (outsideLens) leaveLens.current(); }, [outsideLens]);
     // The reading mode turns only to notes: an analysis in the same list opens elsewhere (the analyses tab) and would
     // end the mode with its hand-over left unread. Its count is of the same notes.
     const readingPager = useMemo(() => {
@@ -1367,16 +1405,15 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
 
                         {tags.length > 0 && (
                             <div className="flex flex-wrap gap-2">
+                                {/* While reading a tag opens where else it is; while editing it keeps only its ✕. */}
                                 {tags.map(tag => (
-                                    <Chip
+                                    <NoteTagChip
                                         key={tag}
-                                        tone="emerald"
-                                        wrapLabel
+                                        tag={tag}
+                                        others={isEditing ? undefined : otherNotesWith(tag)}
+                                        onClick={isEditing || isNew ? undefined : () => setOverviewTags([tag])}
                                         onRemove={isEditing ? () => toggleTag(tag) : undefined}
-                                        removeLabel={t('studiesWorkspace.removeTag', { tag })}
-                                    >
-                                        {tag}
-                                    </Chip>
+                                    />
                                 ))}
                             </div>
                         )}
@@ -1485,6 +1522,10 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                 onOpenSheet={propertiesInSheet ? openSheet : undefined}
                 editHeld={draftHeld}
                 sermonsMenu={sermonsMenu}
+                lensPlate={!isEditing && tagLens && !outsideLens ? (
+                    // «Browse all notes»: every note, with no filter of the list left in the address either.
+                    <NoteTagLensPlate lens={tagLens} onClear={() => router.replace(`/studies/${noteId}`)} />
+                ) : undefined}
                 title={commentView.title} setTitle={changeTitle} searchQuery={searchQuery} justSaved={justSaved}
                 aiMenu={
                     <NoteAiMenu
@@ -1659,6 +1700,22 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                     meta={existingNote ? <NoteDates note={existingNote} t={t} /> : undefined}
                     scriptureRefs={scriptureRefsBlock}
                     tags={tagsBlock}
+                />
+            )}
+
+            {overviewTags && (
+                <NoteTagsOverview
+                    note={{ id: noteId, tags }}
+                    notes={notes}
+                    initialTags={overviewTags}
+                    readState={notesReadState}
+                    onClose={() => setOverviewTags(null)}
+                    onOpenNote={(id, lens) => {
+                        setOverviewTags(null);
+                        // Inside the chosen tags only: the list's tab, book and search could leave the opened note out of
+                        // its own arrows.
+                        router.push(openWithParams(id, withTagLens('', lens)));
+                    }}
                 />
             )}
 

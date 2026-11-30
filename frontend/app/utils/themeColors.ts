@@ -503,54 +503,83 @@ export const CARE_CARD_TONES = {
 
 export type CareCardTone = keyof typeof CARE_CARD_TONES;
 
+/**
+ * Each chip colour in its states. `outline` is the same chip without its plate — a ring in the tone instead — and
+ * `count` the colour of a number the chip carries after its label: a note's tag another note also carries shows how
+ * many (`count`), a tag of this note only is outlined (the owner, 2026-11-30, board «Теги заметки — где ещё»).
+ */
 export const CHIP_TONES = {
   emerald: {
     base: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200',
     hover: 'hover:bg-emerald-200 dark:hover:bg-emerald-800/60',
     selected: 'bg-emerald-200 text-emerald-900 ring-2 ring-emerald-500 dark:bg-emerald-800 dark:text-emerald-100',
     remove: 'hover:bg-emerald-300 dark:hover:bg-emerald-700',
+    outline: 'bg-transparent text-emerald-700 ring-1 ring-inset ring-emerald-300 dark:text-emerald-300 dark:ring-emerald-700',
+    outlineHover: 'hover:bg-emerald-50 dark:hover:bg-emerald-900/40',
+    count: 'text-emerald-700 dark:text-emerald-400',
   },
   blue: {
     base: 'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200',
     hover: 'hover:bg-blue-200 dark:hover:bg-blue-800/60',
     selected: 'bg-blue-200 text-blue-900 ring-2 ring-blue-500 dark:bg-blue-800 dark:text-blue-100',
     remove: 'hover:bg-blue-300 dark:hover:bg-blue-700',
+    outline: 'bg-transparent text-blue-700 ring-1 ring-inset ring-blue-300 dark:text-blue-300 dark:ring-blue-700',
+    outlineHover: 'hover:bg-blue-50 dark:hover:bg-blue-900/40',
+    count: 'text-blue-700 dark:text-blue-400',
   },
   violet: {
     base: 'bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-200',
     hover: 'hover:bg-violet-200 dark:hover:bg-violet-800/60',
     selected: 'bg-violet-200 text-violet-900 ring-2 ring-violet-500 dark:bg-violet-800 dark:text-violet-100',
     remove: 'hover:bg-violet-300 dark:hover:bg-violet-700',
+    outline: 'bg-transparent text-violet-700 ring-1 ring-inset ring-violet-300 dark:text-violet-300 dark:ring-violet-700',
+    outlineHover: 'hover:bg-violet-50 dark:hover:bg-violet-900/40',
+    count: 'text-violet-700 dark:text-violet-400',
   },
   amber: {
     base: 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200',
     hover: 'hover:bg-amber-200 dark:hover:bg-amber-800/60',
     selected: 'bg-amber-200 text-amber-900 ring-2 ring-amber-500 dark:bg-amber-800 dark:text-amber-100',
     remove: 'hover:bg-amber-300 dark:hover:bg-amber-700',
+    outline: 'bg-transparent text-amber-700 ring-1 ring-inset ring-amber-300 dark:text-amber-300 dark:ring-amber-700',
+    outlineHover: 'hover:bg-amber-50 dark:hover:bg-amber-900/40',
+    count: 'text-amber-700 dark:text-amber-400',
   },
   rose: {
     base: 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200',
     hover: 'hover:bg-rose-200 dark:hover:bg-rose-800/60',
     selected: 'bg-rose-200 text-rose-900 ring-2 ring-rose-500 dark:bg-rose-800 dark:text-rose-100',
     remove: 'hover:bg-rose-300 dark:hover:bg-rose-700',
+    outline: 'bg-transparent text-rose-700 ring-1 ring-inset ring-rose-300 dark:text-rose-300 dark:ring-rose-700',
+    outlineHover: 'hover:bg-rose-50 dark:hover:bg-rose-900/40',
+    count: 'text-rose-700 dark:text-rose-400',
   },
   cyan: {
     base: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-200',
     hover: 'hover:bg-cyan-200 dark:hover:bg-cyan-800/60',
     selected: 'bg-cyan-200 text-cyan-900 ring-2 ring-cyan-500 dark:bg-cyan-800 dark:text-cyan-100',
     remove: 'hover:bg-cyan-300 dark:hover:bg-cyan-700',
+    outline: 'bg-transparent text-cyan-700 ring-1 ring-inset ring-cyan-300 dark:text-cyan-300 dark:ring-cyan-700',
+    outlineHover: 'hover:bg-cyan-50 dark:hover:bg-cyan-900/40',
+    count: 'text-cyan-700 dark:text-cyan-400',
   },
   indigo: {
     base: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-200',
     hover: 'hover:bg-indigo-200 dark:hover:bg-indigo-800/60',
     selected: 'bg-indigo-200 text-indigo-900 ring-2 ring-indigo-500 dark:bg-indigo-800 dark:text-indigo-100',
     remove: 'hover:bg-indigo-300 dark:hover:bg-indigo-700',
+    outline: 'bg-transparent text-indigo-700 ring-1 ring-inset ring-indigo-300 dark:text-indigo-300 dark:ring-indigo-700',
+    outlineHover: 'hover:bg-indigo-50 dark:hover:bg-indigo-900/40',
+    count: 'text-indigo-700 dark:text-indigo-400',
   },
   neutral: {
     base: 'bg-gray-100 text-gray-700 dark:bg-gray-700/60 dark:text-gray-200',
     hover: 'hover:bg-gray-200 dark:hover:bg-gray-600/60',
     selected: 'bg-gray-200 text-gray-900 ring-2 ring-gray-400 dark:bg-gray-600 dark:text-gray-50',
     remove: 'hover:bg-gray-300 dark:hover:bg-gray-500',
+    outline: 'bg-transparent text-gray-700 ring-1 ring-inset ring-gray-300 dark:text-gray-300 dark:ring-gray-600',
+    outlineHover: 'hover:bg-gray-50 dark:hover:bg-gray-700/40',
+    count: 'text-gray-500 dark:text-gray-400',
   },
   /**
    * The plate comes from an inline `style`, so the tone contributes no colour of its own —
@@ -561,6 +590,9 @@ export const CHIP_TONES = {
     hover: 'hover:brightness-95 dark:hover:brightness-110',
     selected: 'ring-2 ring-gray-900/30 dark:ring-white/40',
     remove: 'hover:bg-black/10 dark:hover:bg-white/20',
+    outline: 'bg-transparent ring-1 ring-inset ring-current',
+    outlineHover: 'hover:brightness-95 dark:hover:brightness-110',
+    count: 'opacity-80',
   },
 } as const;
 
