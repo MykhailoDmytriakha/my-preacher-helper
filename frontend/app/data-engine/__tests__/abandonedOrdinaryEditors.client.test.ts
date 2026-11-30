@@ -4,6 +4,7 @@ import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineH
 import { serviceOrderSeedId } from '@/utils/serviceOrderSeedIdentity';
 
 import { collectAbandonedOrdinaryEditors } from '../abandonedOrdinaryEditors.client';
+import { analysisCreationScope } from '../analysisCreation';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { checkpointKey } from '../checkpointStorage.client';
 import { createIndexedDbCommitStore } from '../commits.client';
@@ -568,6 +569,57 @@ it.each(['scratch', 'outline'] as const)('retires Undo of a deleted sermon %s no
     expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'update',
       changes: expect.arrayContaining([expect.objectContaining({ path: [field] })]),
     }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
+it('retains the first analysis until adoption and retires its finished creation opening', async () => {
+  const lock = locksByDocument();
+  const resource = { collection: 'studyNotes', id: 'first-study-analysis' };
+  const when = '2026-11-30T13:00:00.000Z';
+  const value: DocumentData = {
+    userId: owner, title: 'Analysis of John 1:1',
+    type: 'analysis', content: 'In the beginning\nwas the Word', analysis: { bible: 'kjv', words: 7, cuts: [3], links: {} },
+    isDraft: false, tags: [], createdAt: when, updatedAt: when,
+    scriptureRefs: [{ id: 'read-verse', bible: 'kjv', book: 'John', chapter: 1, fromVerse: 1, toVerse: 1 }],
+  };
+  const scope = analysisCreationScope(resource.id);
+  const h = documentEngineHarness({ resource, value: null, metadata: null }, {
+    editorLeases: lock.leases,
+    apply: async (command, current) => (await planDataCommand(command, current, {
+      get: async ref => ({ resource: ref, value: null, metadata: null }),
+      list: async () => [],
+    })).result,
+  });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'analysis-creation', 'create');
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.createEditor(resource, editorId);
+    const receipt = await editor.commitWithReceipt(() => value, { captureScope: scope });
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, retentionScope: scope, value });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    await expect(tab.engine.findStudyAnalysisCreation(resource.id)).resolves.toEqual({ resource, value });
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await receipt.persistence;
+    expect(h.server).toMatchObject({ value, metadata: { revision: 1, deleted: false } });
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'create', value }));
+    expect(await h.commits.list(owner)).toMatchObject([{ id: queued.id, state: 'acknowledged', retentionScope: scope }]);
+    await expect(tab.engine.releaseStudyAnalysisCreation(resource.id, resource.id)).rejects.toMatchObject({ code: 'analysis-creation-review' });
+
+    const adopted = await tab.engine.openEditor(resource, retirableEditorIdentity('tab', resource, 'analysis', 'adopted'));
+    await waitFor(() => expect(adopted.getState().checkpoint.confirmed).toMatchObject({ value }));
+    await tab.engine.releaseStudyAnalysisCreation(resource.id, resource.id);
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
     expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
     expect(h.storage.rows.has(active(editorId))).toBe(false);
     expect(h.storage.rows.has(generation(editorId))).toBe(false);

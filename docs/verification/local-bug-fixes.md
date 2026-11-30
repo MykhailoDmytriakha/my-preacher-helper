@@ -12039,3 +12039,14 @@ Hidden Chrome at 390 px deleted and undid one ordinary scratch note, then delete
 After an authorized release, use a disposable sermon with an ordinary scratch card and a legacy reminder in Structure. Delete and undo each in the Scratch view. Reopen the sermon and verify both restored items, the point's remaining text and the neighbor. Keep controlled delays and service row inspection on local emulators.
 
 Local case evidence: artifacts/scratch-undo-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release a first Bible analysis creation after adoption
+
+The first ordinary creation uses the shared one-shot admission. Its exact capture remains referenced through acknowledgement until an open analysis editor owns it. The regression now removes the generation in that final state. All 167 related tests, TypeScript, scoped ESLint, local production builds and independent review passed.
+
+Hidden Chrome at 390 px opened Analyse the passage for John 3:16 in KJV and added the first line break. The baseline left one action generation after adoption, and both fixed runs left zero. A held creation kept the original command, checkpoint and visible cut. The resulting analysis reopened at its permanent address and stayed visible with the complete passage and same cut offline. An independent note remained exact.
+
+After an authorized release, use a disposable account and a verse without an existing analysis. In the verse menu choose Analyse the passage and make the first line break. Reopen the saved analysis and confirm the place, text and cut. Keep controlled delays and generation-row inspection on the emulator.
+
+Local case evidence: artifacts/analysis-create-retention-20261130/README.md.
