@@ -518,6 +518,47 @@ it.each(['rank', 'flag'] as const)('retires a service %s update after delivering
   } finally { tab.dispose(); }
 });
 
+it('retires the council Undo opening after acknowledging the original status change', async () => {
+  const lock = locksByDocument();
+  const resource = { collection: 'councils', id: 'finished-meeting' };
+  const heldAt = '2026-11-30T13:10:00.000Z';
+  const undoneAt = '2026-11-30T13:10:03.000Z';
+  const value: DocumentData = { userId: owner, title: 'The original title', date: '2026-11-30',
+    topics: [{ id: 'topic', title: 'Continue discussing', summary: 'Original discussion words' }],
+    status: 'preparing', createdAt: '2026-11-30T13:00:00.000Z', updatedAt: undoneAt };
+  const original: DocumentData = { ...value, status: 'held', heldAt, updatedAt: heldAt };
+  const h = documentEngineHarness({ resource, value: original, metadata: { protocol: 1, generation: 'held-council', revision: 2, deleted: false },
+  }, { editorLeases: lock.leases });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'council-undo-opening', 'update');
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.openEditor(resource, editorId, { signal: new AbortController().signal, actionOpening: 'update' });
+    await editor.commit(() => value, { kind: 'council-lifecycle', time: null });
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.server.value).toEqual(original);
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.server).toMatchObject({ value, metadata: { generation: 'held-council', revision: 3, deleted: false } });
+    expect(h.server.value).not.toHaveProperty('heldAt');
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'update',
+      councilLifecycleAction: { observedRevision: 2, time: null },
+      changes: expect.arrayContaining([expect.objectContaining({ path: ['heldAt'], after: { exists: false } })]),
+    }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
 it.each([
   ['hardQuestionThemes', 'create'],
   ['hardQuestions', 'create'],

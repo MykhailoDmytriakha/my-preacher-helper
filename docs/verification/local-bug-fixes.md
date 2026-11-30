@@ -11984,3 +11984,14 @@ Hidden Chrome at 390 px on local Auth and Firestore moved one service up and mar
 After an authorized release, rearrange two disposable services, open the moved service, and set Do not forget on one step in Edit. Reopen it and confirm the same order, exact step words and mark. Keep controlled delivery delay and storage inspection on the emulator.
 
 Local case evidence: artifacts/service-update-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release the finished council Undo opening
+
+Undo after finishing a council uses the ordinary one-shot update lease. Finish and history restoration still use the council screen's persistent editor. One regression changed from a retained generation row to retirement after acknowledgement. The 327 related tests, TypeScript, scoped ESLint, both production builds and independent review passed.
+
+Hidden Chrome at 390 px opened a council with one section, finished it from Conduct, returned to its detail page and used Undo. The baseline left one action generation. Both fixed runs left zero. A held Undo kept the exact original request and checkpoint. Its action time, planned date, section and summary were preserved, and the council showed Preparing when reopened and taken offline. The finished and reopened views were visually inspected.
+
+After an authorized release, finish a disposable council with a planned date and written section. On the detail page click Undo, reopen the council and verify its status, planned date and full section. Keep deliberate delivery holds and storage inspection on isolated emulators.
+
+Local case evidence: artifacts/council-undo-retention-20261130/README.md.
