@@ -12215,3 +12215,14 @@ The same browser geometry check found 74 clipped text nodes across nine of 30 wi
 After an authorized release, check the Dashboard at 390 and 1280 px in the supported interface languages. Read every metric title and helper and follow a card to its expected section.
 
 Local case evidence: artifacts/dashboard-metric-labels-20261130/README.md.
+
+
+## BUG-20261118-stand-read-routes-503-under-rapid-loads · Reproduce with the Dashboard open during note creation
+
+The first reproducing step is to open the signed-in Dashboard before sending twenty sequential note creates from the other test client. Then open each note by exact address. Seed-first runs did not recreate this overlap. In the reproduced failure, a study-note changes request started during those creates and answered after about three seconds with Retry-After 30. Many subsequent requests returned quick refusals during the shared pause. The note documents had already been saved.
+
+Chrome on local Auth and Firestore opened 40 of 46 notes and recorded 47 targeted 503 responses on historical revision `3301091cd`. The exact parent of `209cd226a` produced 96 targeted 503 responses and opened 18 of 23 notes. The child opened 23 of 23 and all 91 targeted responses were 200. Its runtime change makes the collection listing and changes transactions read-only. The current branch opened all 46 and recorded 247 targeted 200 responses, with and without a service worker. Eighty direct Node checks after the browser phases returned 200. The rejected and recovered screens were visually inspected, all stands stopped, and independent review checked the causal boundary.
+
+The local evidence covers the reproduced Dashboard and note-creation overlap. The first RPC in the historic 18 November run has no exact trace. After an authorized release, use an ordinary disposable note to check the page and reload. Keep the bulk scenario on the emulator.
+
+Local case evidence: artifacts/rapid-note-active-dashboard-20261130/README.md.
