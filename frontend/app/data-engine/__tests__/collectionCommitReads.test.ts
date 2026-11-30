@@ -4,6 +4,7 @@ import { STORAGE_SILENCE_MS } from '@/utils/deviceStorage';
 
 import { COLLECTION_COMMIT_INDEX } from '../collectionCommitIndex';
 import { createIndexedDbCommitStore } from '../commits.client';
+import { editorIdentity, manualScopeIdentity, recoveryEditorIdentity } from '../editorIdentity';
 import { commitRowKey } from '../retention.client';
 import { installStorageHarness } from './storageHarness';
 
@@ -40,6 +41,51 @@ it.each([0, 100, 1000])('reads only selected or previously unseen request payloa
     expect(payloadReads.reduce((sum, count) => sum + count, 0)).toBe(0);
     expect(h.storage.counts.gets).toBe(2);
   } finally { browser.dispose(); }
+});
+
+it('does not materialize unrelated canonical requests on a cold open of a database without the index', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const scoped = (row: CommitRequest, wrap: (id: string) => string = id => id): CommitRequest => ({
+    ...row, editorId: wrap(editorIdentity('tab', row.baseline.resource, 'draft', row.id)),
+  });
+  const note = scoped(localRequest('visible-study'), id => manualScopeIdentity(recoveryEditorIdentity(id, 'fork'), 'manual'));
+  const older = localRequest('unrecognized-old-study');
+  seedRequest(storage, note);
+  seedRequest(storage, older);
+  for (let i = 0; i < 1000; i++) {
+    const row = localRequest('unrelated-' + i, 'planTemplates');
+    seedRequest(storage, scoped(row, i % 2 ? id => manualScopeIdentity(id, 'manual') : undefined));
+  }
+  const enumeratedValues: number[] = [];
+  storage.onEnumeration = (keys, count) => { if (!keys) enumeratedValues.push(count); };
+  storage.resetCounts();
+  expect(await store.listForCollection!('owner', selected)).toEqual([note, older]);
+  expect(enumeratedValues.reduce((total, count) => total + count, 0)).toBe(0);
+  expect(storage.counts.gets).toBe(2);
+
+  const newOther = scoped(localRequest('written-by-a-still-open-old-tab', 'groups'));
+  const freshNote = scoped(localRequest('second-study-written-by-the-old-tab'));
+  seedRequest(storage, newOther);
+  seedRequest(storage, freshNote);
+  storage.resetCounts();
+  expect(await store.listForCollection!('owner', selected)).toEqual([note, older, freshNote]);
+  expect(storage.counts.gets).toBe(3);
+});
+
+it('keeps one bulk read on a cold open when the full legacy range may belong to the selected collection', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const selectedRows = [localRequest('legacy-opaque-study')];
+  for (let index = 0; index < 1000; index++) {
+    const row = localRequest('same-section-' + index);
+    selectedRows.push({ ...row, editorId: editorIdentity('tab', row.baseline.resource, 'default', row.id) });
+  }
+  selectedRows.forEach(row => seedRequest(storage, row));
+  const reads: number[] = [];
+  storage.onEnumeration = (keys, count) => { if (!keys && count) reads.push(count); };
+
+  expect(await store.listForCollection!('owner', selected)).toEqual(selectedRows);
+  expect(reads).toEqual([1001]);
+  expect(storage.counts.gets).toBe(0);
 });
 
 it('materializes the legacy request payloads once when the same screen opens several collections together', async () => {

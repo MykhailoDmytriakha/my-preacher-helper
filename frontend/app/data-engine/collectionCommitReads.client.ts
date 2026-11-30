@@ -3,11 +3,13 @@
 import { answerWithin } from '@/utils/deviceStorage';
 
 import { COLLECTION_COMMIT_INDEX } from './collectionCommitIndex';
+import { editorResourceFromIdentity } from './editorIdentity';
 import { COMMIT_ROW_KINDS } from './retention.client';
 import { engineOwnerRange } from './storage.client';
 
 import type { CommitRequest } from './commits';
 import type { StorageRead } from './storage.client';
+import type { ResourceRef } from './types';
 import type { StorageTransaction } from '@/utils/storageTransaction';
 
 type CollectionsByKey = ReadonlyMap<string, string>;
@@ -53,52 +55,63 @@ function readIndexedRows(index: IDBIndex, read: StorageRead, owner: string, coll
   });
 }
 
-function readColdRows(store: IDBObjectStore, read: StorageRead, owner: string, collection: string,
-  done: (result: CollectionRead) => void): void {
-  const batches: CommitRequest[][] = [];
-  const collections = new Map<string, string>();
-  let remaining = COMMIT_ROW_KINDS.length;
-  COMMIT_ROW_KINDS.forEach((kind, index) => {
-    readRowsWithKeys(store, engineOwnerRange(kind, owner), read, (keys, rows) => {
-      batches[index] = rows.filter((request, position) => {
-        const key = keys[position];
-        const scope = collectionOf(owner, key, request);
-        collections.set(JSON.stringify(key), scope);
-        return scope === collection;
-      });
-      if (!--remaining) done({ rows: batches.flat(), collections });
-    });
-  });
+function resourceFromRequestKey(owner: string, key: IDBValidKey) {
+  if (Array.isArray(key) && key.length === 4 && key[1] === owner && typeof key[2] === 'string') {
+    return editorResourceFromIdentity(key[2]);
+  }
 }
 
 /** Preserve the same native kind and key order as a full queue read. */
-function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: string, collection: string, known: CollectionsByKey,
+function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: string, collection: string, known: CollectionsByKey | undefined,
   done: (result: CollectionRead) => void): void {
   const batches: (CommitRequest | undefined)[][] = [];
   const collections = new Map<string, string>();
   let remaining = COMMIT_ROW_KINDS.length;
   const finish = () => { if (!--remaining) done({ rows: batches.flatMap(batch => batch.filter(row => row !== undefined)), collections }); };
-  COMMIT_ROW_KINDS.forEach((kind, index) => read(store.getAllKeys(engineOwnerRange(kind, owner)), keys => {
-    const batch: (CommitRequest | undefined)[] = batches[index] = [];
-    let reading = 1;
-    const finishKind = () => { if (!--reading) finish(); };
-    keys.forEach((key, position) => {
-      const encoded = JSON.stringify(key);
-      const remembered = known.get(encoded);
-      if (remembered !== undefined && remembered !== collection) {
-        collections.set(encoded, remembered);
-        return;
-      }
-      reading++;
-      read(store.get(key), (request: CommitRequest) => {
+  COMMIT_ROW_KINDS.forEach((kind, index) => {
+    const range = engineOwnerRange(kind, owner);
+    read(store.getAllKeys(range), keys => {
+      const batch: (CommitRequest | undefined)[] = batches[index] = [];
+      const scoped = keys.map(key => {
+        const encoded = JSON.stringify(key);
+        const remembered = known?.get(encoded);
+        const resource = remembered === undefined ? resourceFromRequestKey(owner, key) : undefined;
+        return { key, encoded, resource, scope: remembered ?? resource?.collection };
+      });
+      const include = ({ key, encoded, resource }: { key: IDBValidKey; encoded: string; resource?: ResourceRef },
+        request: CommitRequest, position: number) => {
         const scope = collectionOf(owner, key, request);
+        if (resource && (resource.collection !== scope || resource.id !== request.baseline.resource.id)) {
+          throw new Error('Stored request identity changed');
+        }
         collections.set(encoded, scope);
         if (scope === collection) batch[position] = request;
-        finishKind();
+      };
+      if (!known && scoped.length > 0 && scoped.every(item => item.scope === undefined || item.scope === collection)) {
+        // The cold range may all belong to this collection. One bulk request avoids per-row reads.
+        read(store.getAll(range), (rows: CommitRequest[]) => {
+          if (keys.length !== rows.length) throw new Error('Stored requests do not match their keys');
+          scoped.forEach((item, position) => include(item, rows[position], position));
+          finish();
+        });
+        return;
+      }
+      let reading = 1;
+      const finishKind = () => { if (!--reading) finish(); };
+      scoped.forEach((item, position) => {
+        if (item.scope !== undefined && item.scope !== collection) {
+          collections.set(item.encoded, item.scope);
+          return;
+        }
+        reading++;
+        read(store.get(item.key), (request: CommitRequest) => {
+          include(item, request, position);
+          finishKind();
+        });
       });
+      finishKind();
     });
-    finishKind();
-  }));
+  });
 }
 
 /** Exact request keys remain visible to old writers without a schema change. A capture's baseline
@@ -133,8 +146,7 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
           // Indexed reads have independent native ranges. They can proceed without the initial scan.
           finishClassification();
           readIndexedRows(store.index(COLLECTION_COMMIT_INDEX), read, owner, collection, done);
-        } else if (known) readMatchingRows(store, read, owner, collection, known, done);
-        else readColdRows(store, read, owner, collection, done);
+        } else readMatchingRows(store, read, owner, collection, known, done);
       });
       previous = current.collections ? { owner, collections: current.collections } : undefined;
       return current.rows;

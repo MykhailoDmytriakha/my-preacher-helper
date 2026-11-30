@@ -12392,3 +12392,13 @@ Three initial regressions failed on the earlier code. The final run passed 1,531
 After authorized deployment, use a disposable theme. Save a rename offline, save a different name later on the second device and reconnect the first. Check for the later name on both devices and close the test browsers. Keep clock suppression and mixed-build tests on the emulator.
 
 Local case evidence is in artifacts/hard-question-group-title-order-20261130/README.md.
+
+## BUG-20261112-collection-open-rescans-whole-cache · Skip unrelated request payloads on legacy storage
+
+The list derives the address from a resource-bound editor key, including ordinary manual forms and recovery forks. It reads selected payloads and classifies opaque keys from their stored records. A cold range that may all belong to the selected section retains one bulk read. The immutable address check on decoded records keeps the owner and document bound to the native key.
+
+Headless Chrome at 1280 px read 1,003 complete payloads before the change and 3 afterward across six Dashboard list presentation transactions with 1,002 saved requests. The retained study and sermon names appeared in both. The suite passed 180 related tests, TypeScript, the production build and scoped ESLint with zero errors. Independent review found the same-section load edge and the final suite covers it. The legacy database remains at version 1, scans its key ranges and keeps the existing startup replay. The tracker stays open for the staged index migration.
+
+After authorized deployment, check that the Dashboard and the individual lists still show recent study and sermon work. Keep the synthetic volume and blocked migration probes on the local emulators.
+
+Local case evidence is in artifacts/legacy-collection-resource-keys-20261130/README.md.

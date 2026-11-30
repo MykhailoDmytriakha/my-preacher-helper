@@ -292,16 +292,29 @@ export function captureLifetimeEditor(editorId: string): string | null {
   return isRetirableOrdinaryEditor(editorId) ? editorId : retirableManualParent(editorId);
 }
 
-function tabForEditor(editorId: string, resource: ResourceRef, oneShot = false): string | null {
+function resourceEditorParts(editorId: string): [string, string, string, string, string] | undefined {
   try {
     const parts: unknown = JSON.parse(editorId);
-    return Array.isArray(parts) && parts.length === 5
-      && parts.every(part => typeof part === 'string' && part.length > 0)
-      && parts[1] === resource.collection && parts[2] === resource.id && (parts[3] === ACTION_SLOT) === oneShot
-      ? parts[0] : null;
-  } catch {
-    return null;
-  }
+    if (Array.isArray(parts) && parts.length === 5 && parts.every(part => typeof part === 'string' && part.length > 0)) {
+      return parts as [string, string, string, string, string];
+    }
+  } catch { /* A legacy opaque identity has no resource in its key. */ }
+}
+
+/** A canonical document editor and its own manual or recovery scope have the same address. */
+export function editorResourceFromIdentity(editorId: string): ResourceRef | undefined {
+  const opening = openingEditorId(readManualScopeIdentity(editorId)?.parentEditorId ?? editorId);
+  const parts = resourceEditorParts(opening);
+  if (!parts) return;
+  const [tab, collection, id, slot, suffix] = parts;
+  const resource = { collection, id };
+  return editorIdentity(tab, resource, slot, suffix) === opening ? resource : undefined;
+}
+
+function tabForEditor(editorId: string, resource: ResourceRef, oneShot = false): string | null {
+  const parts = resourceEditorParts(editorId);
+  return parts && parts[1] === resource.collection && parts[2] === resource.id && (parts[3] === ACTION_SLOT) === oneShot
+    ? parts[0] : null;
 }
 
 export function isResourceActionEditor(editorId: string, resource: ResourceRef): boolean {
