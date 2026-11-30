@@ -12,7 +12,7 @@ import { useOccasionSearch, type OccasionTopic } from '@/hooks/useOccasionSearch
 import { OWN_TOPIC_NAME_LIMIT, OwnTopicNameTooLong, ownTopicName } from '@/hooks/useOccasionTopics';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { formatScriptureReference } from '@/utils/scriptureReference';
-import { scriptureReferencesOverlap } from '@/utils/scriptureReferenceNumbering';
+import { scriptureReferencesOverlapInOriginal } from '@/utils/scriptureReferenceNumbering';
 import { occasionById, occasionsHolding } from '@/utils/wordForOccasion';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -75,7 +75,7 @@ export function AddToOccasionDialog({ place, locale, onClose, onAdded, returnFoc
   const gideonsHolding = useMemo(() => occasionsHolding(place), [place]);
   // His places that share a verse with it, under any topic — his own or one of the Gideons'; a chain by any of its places.
   const ownHolding = useMemo(
-    () => [...word.places.byTopic].filter(([, held]) => held.some((own) => own.refs.some((ref) => scriptureReferencesOverlap(ref, place)))).map(([id]) => id),
+    () => [...word.places.byTopic].filter(([, held]) => held.some((own) => own.refs.some((ref) => scriptureReferencesOverlapInOriginal(ref, place)))).map(([id]) => id),
     [word.places.byTopic, place],
   );
   const holdsExactly = (topicId: string) => Boolean(

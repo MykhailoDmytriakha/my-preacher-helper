@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { getBookIds } from '@/utils/bibleBooks';
 import { BIBLE_IDS, BIBLES, type BibleId } from '@/utils/bibles';
-import { chapterCount, numberingEntries, placeIn, placesIn, placesInEach, verseCount, type VersePlace } from '@/utils/versification';
+import { chapterCount, numberingEntries, originalCoverageKey, originalCoverageOverlaps, placeIn, placesIn, placesInEach, verseCount, type VersePlace } from '@/utils/versification';
 
 const PUBLIC_DIR = join(__dirname, '..', '..', 'public');
 const slug = (id: string) => id.toLowerCase().replace(/\s+/g, '-');
@@ -44,6 +44,35 @@ describe('every Bible is numbered as its own text', () => {
       ubio: [],
     };
     expect(crossing.sort()).toEqual(known[bible].sort());
+  });
+});
+
+describe('identity in the original text', () => {
+  it.each(BIBLE_IDS)('%s gives each written verse its own exact coverage', bible => {
+    const seen = new Map<string, VersePlace>();
+    const collisions: VersePlace[][] = [];
+    for (const [place] of numberingEntries(bible)) {
+      const key = originalCoverageKey(bible, [place]);
+      if (!key) throw new Error(`Missing coverage for ${place.book} ${short([place])}`);
+      const prior = seen.get(key);
+      if (prior) collisions.push([prior, place]);
+      seen.set(key, place);
+    }
+    expect(collisions).toEqual([]);
+  });
+
+  it('keeps a one-word numbering fragment from covering the next English verse', () => {
+    const first = at('Luke', 22, 66), second = at('Luke', 22, 67);
+    expect(originalCoverageKey('kjv', [first])).not.toBe(originalCoverageKey('kjv', [first, second]));
+    expect(originalCoverageOverlaps('kjv', [first], 'kjv', [second])).toBe(false);
+  });
+
+  it('gives the joined verse the same coverage as the two separately written verses together', () => {
+    const title = at('Psalms', 3, 1), first = at('Psalms', 3, 2);
+    const joined = originalCoverageKey('kjv', [title]);
+    expect(joined).toBe(originalCoverageKey('rst', [title, first]));
+    expect(joined).not.toBe(originalCoverageKey('rst', [title]));
+    expect(joined).not.toBe(originalCoverageKey('rst', [first]));
   });
 });
 

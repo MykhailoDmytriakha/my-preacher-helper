@@ -1,6 +1,6 @@
 import { detectTextLocale, type AppLocale } from '@/utils/appLocale';
 import { bibleForLocale, isBibleId, type BibleId } from '@/utils/bibles';
-import { chapterCount, placesIn, verseCount, type VersePlace } from '@/utils/versification';
+import { chapterCount, originalCoverageOverlaps, placesIn, verseCount, type VersePlace } from '@/utils/versification';
 
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
@@ -157,6 +157,13 @@ export function versesHeldIn(ref: ScriptureRefShape, to: BibleId): VersePlace[] 
   if (!isBibleId(from) || ref.chapter === undefined) return [];
   const verses = versesOf(from, { ...ref, chapter: ref.chapter });
   return from === to ? verses : versesThere(to, from, verses);
+}
+
+/** Overlap without rounding both references to the verses of the same third Bible. */
+export function scriptureReferencesOverlapInOriginal(a: ScriptureRefShape, b: ScriptureRefShape): boolean {
+  if (a.book !== b.book || !isBibleId(a.bible) || !isBibleId(b.bible)) return false;
+  if (a.chapter === undefined || b.chapter === undefined) return true;
+  return originalCoverageOverlaps(a.bible, versesHeldIn(a, a.bible), b.bible, versesHeldIn(b, b.bible));
 }
 
 /** An explicit overlap, across translations too; naming a book whole includes its passages. */

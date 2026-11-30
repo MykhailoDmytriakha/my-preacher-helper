@@ -86,6 +86,20 @@ describe('AddToOccasionDialog — the Bible\'s door into the word for the occasi
     expect(screen.getByRole('button', { name: /Похороны в общине/ })).toBeDisabled();
   });
 
+  it('offers to add the first verse when the topic holds only the separately numbered psalm title', async () => {
+    const title = { bible: 'rst', book: 'Psalms', chapter: 3, fromVerse: 1 } as const;
+    const verse = { ...title, fromVerse: 2 };
+    mockOwnTopics = [{ id: 'own-1', name: 'Psalm visit', createdAt: '' }];
+    mockByTopic = new Map([['own-1', [{ ids: ['title'], ref: title, createdAt: '' }]]]);
+
+    render(<AddToOccasionDialog place={verse} locale="ru" onClose={jest.fn()} />);
+    const topic = screen.getByRole('button', { name: /Psalm visit/ });
+    expect(screen.queryByText(/careWord\.door\.alreadyOwn/)).not.toBeInTheDocument();
+    expect(topic).toBeEnabled();
+    fireEvent.click(topic);
+    await waitFor(() => expect(mockAddTo).toHaveBeenCalledWith('own-1', verse));
+  });
+
   it('finds the topic by the section\'s search and puts the place there, without teaching what the words already found', async () => {
     const onClose = jest.fn();
     render(<AddToOccasionDialog place={hebrews} locale="ru" onClose={onClose} />);

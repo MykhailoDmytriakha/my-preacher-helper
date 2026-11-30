@@ -11643,3 +11643,13 @@ After an authorized release, create a disposable topic with two places. Confirm 
 The shared receipt covers up to 99 place documents. Larger topics remain in the tracker. Older cached tabs can still issue individual deletes. The server now refuses those tabs' final topic request while any places remain. Production verification is pending.
 
 Local case evidence: artifacts/occasion-atomic-delete-20261130/README.md.
+
+### BUG-20261129-occasion-card-folds-two-places · Keep separately numbered places visible
+
+Heart matters → A word for the case → an own topic → Add a place. In the Synodal, Psalms 3:1 is the title and 3:2 is the first verse of the poem. On `acb95db9d` both stored references displayed as one card. The add form also rejected the second reference as a duplicate. The place and chain keys now compare exact coverage of the original words. Equivalent references across translations still share a card. The Bible dialog uses original-word overlap when reporting saved occurrences.
+
+Three grouping and add regressions were red on the baseline. Additional red checks covered a false overlap and the singleton word notation in the table at Luke 22:66. The final code passed 264 related tests, TypeScript, scoped ESLint and independent review. The final headless Chrome run showed both cards, sent one accepted command via the add form and read back the exact second reference from the emulator. The same reference recorded as Synodal Psalms 22:1 and King James Psalms 23:1 still displayed one card. Screens were visually inspected and all temporary listeners released.
+
+After an authorized release, save Psalms 3:1 and 3:2 in a disposable Synodal topic and check both cards and their text. Save the equivalent Psalms 22:1 and 23:1 pair in a separate disposable topic to check deduplication.
+
+Local case evidence: artifacts/occasion-verse-identity-20261130/README.md.

@@ -9,6 +9,7 @@ import { isBibleId, type BibleId } from '@/utils/bibles';
 import { newClientId } from '@/utils/clientId';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
+import { originalCoverageKey } from '@/utils/versification';
 
 import type { OccasionPlaceDeletionTarget } from '@/data-engine/types';
 import type { WriteOperation } from '@/utils/recoverableWrite';
@@ -33,9 +34,13 @@ const isOwnPlaceRef = (value: unknown): value is OwnPlaceRef => {
   return Boolean(ref) && isBibleId(ref?.bible) && typeof ref?.book === 'string' && Number.isInteger(ref?.chapter);
 };
 
-/** The verses a place holds, as one key: two writings of the same verses are the same place. */
-export const ownPlaceKey = (ref: ScriptureRefShape & { bible: BibleId }): string =>
-  versesHeldIn(ref, 'kjv').map((v) => `${v.book}:${v.chapter}:${v.verse}`).join('|');
+/** Compare the original words, including separately numbered parts of a joined verse. */
+export function ownPlaceKey(ref: ScriptureRefShape & { bible: BibleId }): string {
+  const original = originalCoverageKey(ref.bible, versesHeldIn(ref, ref.bible));
+  if (original) return original;
+  const { bible, book, chapter, fromVerse, toVerse, endChapter, toChapter, toVerseChapter } = ref;
+  return JSON.stringify([bible, book, chapter, fromVerse, toVerse, endChapter, toChapter, toVerseChapter]);
+}
 
 /** A whole place as one key: its passages in their order — a plain place keeps its old key. */
 export const chainKey = (refs: readonly (ScriptureRefShape & { bible: BibleId })[]): string => refs.map(ownPlaceKey).join(' > ');
@@ -47,10 +52,8 @@ const passagesOf = (value: { ref?: unknown; refs?: unknown }): OwnPlaceRef[] | n
 };
 
 /**
- * Passages exactly as written — their Bible and its numbers — for "is this still what he opened". `chainKey` folds
- * writings that hold the same verses in the King James numbering, and two Synodal verses can be held as one King James
- * verse (Codex found 1 Kings 20:42 and 20:43 of the Synodal so): folded into one card for the screen, they are still
- * two places, and a change of one must not write the other (Codex review, round 4).
+ * Exact writing for editing a particular saved document. Two Bibles can cover the same original
+ * words, but a write still preserves the Bible and numbers recorded in each document.
  */
 const written = (refs: readonly OwnPlaceRef[]): string =>
   refs.map(({ bible, book, chapter, fromVerse, toVerse, endChapter, toChapter }) => [bible, book, chapter, fromVerse, toVerse, endChapter, toChapter].map((part) => part ?? '').join(':')).join(' > ');
@@ -121,9 +124,7 @@ export function useOccasionPlaces(occasionId: string | null) {
     });
   };
   /**
-   * Removes the place: every writing of exactly what is shown, so a place added twice leaves at once. A card can fold two
-   * places the King James numbering holds as one verse — a Synodal psalm's title and its first verse (Пс 3:1 and 3:2) —
-   * and the bin of one must not take the other: it stays and shows (Codex review, round 4).
+   * Removes the identical writings of the displayed reference, preserving other authored references.
    */
   const remove = (place: OwnPlace): Promise<void> => {
     const shown = written(place.refs);

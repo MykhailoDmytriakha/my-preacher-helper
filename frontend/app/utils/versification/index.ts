@@ -50,9 +50,11 @@ type Rules = {
 const placement = (rule: NumberingRule, loc: number, key: string): Placement => {
   const at = typeof rule === 'number' ? loc + rule : Number(rule.slice(0, 8));
   const whole = typeof rule === 'number' || !/:\d/.test(rule);
-  const part = /^\d{8}:(\d+)-(\d*)$/.exec(key);
-  const words = part ? { from: Number(part[1]), to: part[2] ? Number(part[2]) : Infinity } : WHOLE;
-  return { at: at % 1_000 === 0 ? at + 1 : at, opens: whole || /:1-/.test(rule as string), closes: whole || /-$/.test(rule as string), ...words };
+  const part = /^\d{8}:(\d+)(?:-(\d*))?$/.exec(key);
+  const from = part ? Number(part[1]) : WHOLE.from;
+  // ":N" names one word. ":N-" continues to the end of the original verse.
+  const to = !part || part[2] === '' ? Infinity : part[2] === undefined ? from : Number(part[2]);
+  return { at: at % 1_000 === 0 ? at + 1 : at, opens: whole || /:1-/.test(rule as string), closes: whole || /-$/.test(rule as string), from, to };
 };
 
 function collectRules(numbering: Numbering): Rules {
@@ -209,6 +211,47 @@ function locsIn(to: BibleId, from: BibleId, place: VersePlace): { held: Part[]; 
     return part >= 0 && here.length > 1 && here.length === there.length ? [there[part]] : there;
   });
   return { held: source.parts.get(loc) ?? [], found: [...new Set(found)].sort((a, b) => a - b) };
+}
+
+function originalCoverage(bible: BibleId, places: readonly VersePlace[]): Part[] | null {
+  if (!places.length) return null;
+  const { parts } = numberingOf(bible);
+  const coverage: Part[] = [];
+  for (const place of places) {
+    const verse = parts.get(toLoc(bookNumber(place.book), place.chapter, place.verse));
+    if (!verse?.length) return null;
+    coverage.push(...verse);
+  }
+  coverage.sort((a, b) => a.origin - b.origin || a.from - b.from);
+  // A full verse and the adjacent pieces of that verse cover the same original words.
+  const intervals: Part[] = [];
+  for (const part of coverage) {
+    const last = intervals.at(-1);
+    if (last && last.origin === part.origin && part.from <= last.to + 1) last.to = Math.max(last.to, part.to);
+    else intervals.push({ ...part });
+  }
+  return intervals;
+}
+
+/** A stable key for the original words that the written verses cover. */
+export function originalCoverageKey(bible: BibleId, places: readonly VersePlace[]): string | null {
+  return originalCoverage(bible, places)?.map(({ origin, from, to }) => `${origin}:${from}-${to === Infinity ? '*' : to}`).join('|') ?? null;
+}
+
+/** Two readings overlap only where they cover the same words of an original verse. */
+export function originalCoverageOverlaps(leftBible: BibleId, leftPlaces: readonly VersePlace[],
+  rightBible: BibleId, rightPlaces: readonly VersePlace[]): boolean {
+  const left = originalCoverage(leftBible, leftPlaces);
+  const right = originalCoverage(rightBible, rightPlaces);
+  if (!left || !right) return false;
+  let i = 0, j = 0;
+  while (i < left.length && j < right.length) {
+    const a = left[i], b = right[j];
+    if (a.origin < b.origin || (a.origin === b.origin && a.to < b.from)) i += 1;
+    else if (b.origin < a.origin || b.to < a.from) j += 1;
+    else return true;
+  }
+  return false;
 }
 
 /** The first verse of `to` that is the place: where a reader opens. */

@@ -144,6 +144,16 @@ describe('the pastor\'s own places — changed by hand', () => {
     expect(stored.old).toEqual(expect.objectContaining({ ref: heb, refs: [heb, cor] }));
   });
 
+  it('still groups the same reference across translations and twice in the same Bible', () => {
+    const synodal = { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 1 } as const;
+    const english = { bible: 'kjv', book: 'Psalms', chapter: 23, fromVerse: 1 } as const;
+    const variants = [synodal, english, synodal];
+    const result = hookWith(variants.map((ref, index) => ({
+      id: `same-${index}`, value: { userId: 'owner', occasionId: 'grief', ref, createdAt: `2026-11-0${index + 1}T00:00:00Z` },
+    })));
+    expect(result.current.places.map(place => place.ids)).toEqual([['same-0', 'same-1', 'same-2']]);
+  });
+
   it('writes nothing more when the change itself could not be kept', async () => {
     const result = hookWith([{ id: 'a', value: single('2026-11-01T00:00:00Z') }]);
     committed.mockImplementationOnce(() => Promise.reject(new Error('refused')));
@@ -151,8 +161,8 @@ describe('the pastor\'s own places — changed by hand', () => {
     expect(created).not.toHaveBeenCalled();
   });
 
-  // Codex review, round 4: two Synodal verses held as one King James verse fold into one card, yet stay two places.
-  it('changes only the writing he opened when the card folds two places of one King James verse', async () => {
+  // Two separately written Synodal places can share one verse number in the King James.
+  it('shows two places and changes only the writing he opened when the King James joins their verses', async () => {
     // The Synodal 1 Samuel (1 Царств) 20:42 and 20:43 are one King James verse, 1 Samuel 20:42.
     const v42 = { bible: 'rst', book: '1 Samuel', chapter: 20, fromVerse: 42 } as const;
     const v43 = { bible: 'rst', book: '1 Samuel', chapter: 20, fromVerse: 43 } as const;
@@ -160,7 +170,7 @@ describe('the pastor\'s own places — changed by hand', () => {
       { id: 'a', value: { userId: 'owner', occasionId: 'grief', ref: v42, createdAt: '2026-11-01T00:00:00Z' } },
       { id: 'b', value: { userId: 'owner', occasionId: 'grief', ref: v43, createdAt: '2026-11-02T00:00:00Z' } },
     ]);
-    expect(result.current.places).toHaveLength(1);
+    expect(result.current.places.map(place => place.ids)).toEqual([['a'], ['b']]);
     const card = result.current.places[0];
     await result.current.replace(card, [v42, heb], [v42]);
     expect(stored.a).toEqual(expect.objectContaining({ refs: [v42, heb] }));
@@ -178,15 +188,15 @@ describe('the pastor\'s own places — changed by hand', () => {
     expect(stored.b).toEqual(expect.objectContaining({ ref: mat }));
   });
 
-  // Codex review, round 4 (and before this change): the bin of one folded place took the other with it.
-  it('takes with the bin only the place shown when a card folds a psalm\'s title and its first verse; the topic confirmation still sees both', async () => {
+  // The two Russian verses remain individually readable and removable.
+  it('gives a psalm title and its first verse separate cards and deletion IDs', async () => {
     const title = { bible: 'rst', book: 'Psalms', chapter: 3, fromVerse: 1 } as const;
     const first = { bible: 'rst', book: 'Psalms', chapter: 3, fromVerse: 2 } as const;
     const result = hookWith([
       { id: 't', value: { userId: 'owner', occasionId: 'grief', ref: title, createdAt: '2026-11-01T00:00:00Z' } },
       { id: 'f', value: { userId: 'owner', occasionId: 'grief', ref: first, createdAt: '2026-11-02T00:00:00Z' } },
     ]);
-    expect(result.current.places).toHaveLength(1);
+    expect(result.current.places.map(place => place.ids)).toEqual([['t'], ['f']]);
     await result.current.remove(result.current.places[0]);
     expect(order).toEqual(['remove:t']);
     expect(result.current.deletionTargets.map(place => place.id)).toEqual(['t', 'f']);
