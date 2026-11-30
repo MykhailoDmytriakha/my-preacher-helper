@@ -12182,3 +12182,14 @@ Two regressions went red to green and four controls passed. The 161 related test
 After an authorized release, compare two edits of a disposable comment opened at a separated Bible fragment. Accept the saved words and verify the fragment and quotation. Repeat with an actual reference change.
 
 Local case evidence: artifacts/comment-reader-occurrence-20261130/README.md.
+
+
+## BUG-20261117-recording-card-during-transcription · Admit only one retry for a parked recording
+
+Sermons → a sermon → Unfinished recording. A stale card used to start a second upload while another tab held the recording's browser lock. The existing claim now waits for actual exclusive admission. Refusing the claim refreshes the stale card. Studies and other field dictation retry the current scoped source, reuse a saved transcript and skip a retired take. If an outline editor changes while the browser grants access, a fresh take stays with its original destination and leaves the new editor alone.
+
+Five regressions went red to green. The final 40 focused and 394 related tests, scoped ESLint with zero errors, TypeScript, the production build and independent review passed. Hidden Chrome reproduced two uploads of the same ID on the original code. The corrected build sent one and removed the stale card. Studies at 390 and 1280 px respectively saved the cached words and preserved the original note after a discarded take. Both Studies paths sent zero transcription requests. The emulator and all seven listeners stopped after visual acceptance.
+
+After an authorized release, record on an installed iPad app with a disposable sermon. Check that the recovery card stays absent while processing, returns if the attempt is interrupted and disappears after a successful send with one resulting thought. Keep deliberately delayed notifications and synthetic sources on local emulators.
+
+Local case evidence: artifacts/recording-resend-admission-20261130/README.md.

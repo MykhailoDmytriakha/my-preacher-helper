@@ -132,6 +132,48 @@ it('does not insert a late transcript after the person discarded that recording 
   expect(kept()).toHaveLength(0);
 });
 
+it('does not send the audio from a stale recovery card after its take was discarded', async () => {
+  const callbacks = options();
+  const view = renderHook(() => useTextDictation(callbacks));
+  const source = { id: 'retired-elsewhere', ownerId: 'alice', context: 'thought' as const, contextId,
+    blob, mimeType: blob.type, sizeBytes: blob.size, createdAt: 10 };
+  mockRows.set(source.id, { id: source.id, ownerId: source.ownerId, discarded: true });
+  transcribe.mockResolvedValue({ originalText: 'Words from the discarded take', polishedText: '' } as never);
+  await act(async () => { await view.result.current.recover(source); });
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(callbacks.onText).not.toHaveBeenCalled();
+  expect(kept()).toEqual([]);
+});
+
+it('reuses the transcript saved by another tab after this card was rendered', async () => {
+  const callbacks = options();
+  const view = renderHook(() => useTextDictation(callbacks));
+  const source = { id: 'transcribed-elsewhere', ownerId: 'alice', context: 'thought' as const, contextId,
+    blob, mimeType: blob.type, sizeBytes: blob.size, createdAt: 10 };
+  mockRows.set(source.id, { ...source, transcript: 'Words that are already saved' });
+  transcribe.mockResolvedValue({ originalText: 'An unnecessary second transcription', polishedText: '' } as never);
+  await act(async () => { await view.result.current.recover(source); });
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(callbacks.onText).toHaveBeenCalledWith('Words that are already saved', source.id, true);
+  expect(kept()).toEqual([{ ...source, transcript: 'Words that are already saved' }]);
+});
+
+it('does not send a second take from the inline retry if another tab retired the source', async () => {
+  const callbacks = options();
+  const view = renderHook(() => useTextDictation(callbacks));
+  transcribe.mockRejectedValueOnce(new Error('The first attempt failed'));
+  act(() => { view.result.current.complete(blob); });
+  await waitFor(() => expect(view.result.current.error).not.toBeNull());
+  const source = kept()[0] as { id: string };
+  const { deleteRecordingDraft } = await import('@/utils/recordingDraftStore');
+  await act(async () => { await deleteRecordingDraft(source.id, 'alice'); });
+  await act(async () => { view.result.current.retry(); });
+  await waitFor(() => expect(view.result.current.isProcessing).toBe(false));
+  expect(transcribe).toHaveBeenCalledTimes(1);
+  expect(callbacks.onText).not.toHaveBeenCalled();
+  expect(kept()).toEqual([]);
+});
+
 it('releases a durably staged transcript even if its field unmounts before staging resolves', async () => {
   let staged!: () => void;
   const persistence = new Promise<void>(resolve => { staged = resolve; });

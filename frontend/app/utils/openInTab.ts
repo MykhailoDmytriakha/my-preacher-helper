@@ -24,6 +24,23 @@ export function holdUntilReleased(name: string): () => Promise<void> {
   return () => { release(); return gone; };
 }
 
+/** Try to hold the lock now. A missing or unusable API leaves coordination to the caller. */
+export function tryHoldUntilReleased(name: string): Promise<(() => Promise<void>) | null> {
+  const localOnly = () => Promise.resolve();
+  if (!supported()) return Promise.resolve(localOnly);
+  return new Promise(resolve => {
+    let release!: () => void;
+    const held = new Promise<void>(finish => { release = finish; });
+    try {
+      const gone: Promise<void> = navigator.locks.request(name, { ifAvailable: true }, lock => {
+        if (!lock) { resolve(null); return; }
+        resolve(() => { release(); return gone; });
+        return held;
+      }).then(() => undefined, () => { resolve(localOnly); });
+    } catch { resolve(localOnly); }
+  });
+}
+
 /** Resolves after the exclusive holder leaves, without leaving a lock held by the observer. */
 export async function waitForTabLockRelease(name: string, signal: AbortSignal): Promise<boolean> {
   if (!supported() || signal.aborted) return false;

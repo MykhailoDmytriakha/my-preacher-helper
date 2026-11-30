@@ -2,7 +2,7 @@ import { entries, get } from 'idb-keyval';
 
 import { newClientId } from '@/utils/clientId';
 import { reconnectingStore } from '@/utils/deviceStorage';
-import { heldLockNames, holdUntilReleased, waitForTabLockRelease } from '@/utils/openInTab';
+import { heldLockNames, tryHoldUntilReleased, waitForTabLockRelease } from '@/utils/openInTab';
 import { recordingMatchesDestination } from '@/utils/recordingDraftScope';
 import { updateStoredValue } from '@/utils/storageUpdate';
 
@@ -213,25 +213,22 @@ export async function deleteRecordingDraft(id: string, ownerId: string): Promise
 const inWork = new Set<string>();
 const WORK_LOCK_PREFIX = 'recording-draft-in-work:';
 
-/**
- * Claims the take for the work about to start; null when this tab already works on it. The returned
- * function ends the claim — call it once the attempt ended, whatever its outcome; calling it again does
- * nothing.
- */
-export function claimRecordingDraftWork(id: string): (() => void) | null {
+/** Start only after the browser grants the take. A stale recovery card cannot queue a second upload. */
+export async function claimRecordingDraftWork(id: string): Promise<(() => Promise<void>) | null> {
   if (inWork.has(id)) return null;
   inWork.add(id);
-  const releaseLock = holdUntilReleased(WORK_LOCK_PREFIX + id);
+  const releaseLock = await tryHoldUntilReleased(WORK_LOCK_PREFIX + id);
+  if (!releaseLock) {
+    inWork.delete(id);
+    notify();
+    return null;
+  }
   publish();
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
+  let releasing: Promise<void> | undefined;
+  return () => releasing ??= releaseLock().then(() => {
     inWork.delete(id);
     publish();
-    // Other tabs look again once the lock is really gone, not while it is being let go.
-    void releaseLock().then(publish);
-  };
+  });
 }
 
 /** Whether this tab works on the take right now. */

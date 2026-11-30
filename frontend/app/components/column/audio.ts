@@ -56,21 +56,25 @@ export const recordAudioThought = async ({
   const id = source?.id ?? prior?.id ?? newClientId();
   // In work until this take ends here, which also keeps a second press from running it twice; the
   // «unfinished recording» card does not offer it meanwhile (BUG-20261117-recording-card-during-transcription).
-  const releaseWork = claimRecordingDraftWork(id);
-  if (!releaseWork) return null;
+  let releaseWork: Awaited<ReturnType<typeof claimRecordingDraftWork>> = null;
   let preserving = true;
   try {
     if (!ownerId || (prior && prior.scope !== scope) || !sameRecordingDestination(source, ownerId, contextId, pointId, subPointId)) {
       throw new Error('The recording destination is not available');
     }
     identities.set(audioBlob, { id, scope });
-    onDraftCaptured?.(id);
-    setIsRecordingAudio(true); setAudioError(null); setLimitReached?.(false);
+    releaseWork = await claimRecordingDraftWork(id);
+    if (!releaseWork) return null;
+    if (isCurrent()) {
+      onDraftCaptured?.(id);
+      setIsRecordingAudio(true); setAudioError(null); setLimitReached?.(false);
+    }
     await saveRecordingDraft({ id, ownerId, blob: audioBlob, mimeType: audioBlob.type || 'audio/webm', context: 'outline', contextId,
       destination: { sectionId, ...(pointId ? { pointId } : {}), ...(subPointId ? { subPointId } : {}) } });
     preserving = false;
     if (!isCurrent()) return null;
     const { createAudioThought } = await import('@/services/thought.service');
+    if (!isCurrent()) return null;
     const thought = await createAudioThought(audioBlob, sermonId, 0, 3, pointId, subPointId,
       { id, ...(isPointAudioSection(sectionId) ? { sectionId } : {}) });
     // Server acceptance already owns the text; a failed cleanup keeps an idempotently recoverable source.
@@ -90,7 +94,9 @@ export const recordAudioThought = async ({
     const words = recordingFailureWords(error, preserving);
     setAudioError(words); toast.error(sayFailure(words, t)); return null;
   } finally {
-    releaseWork();
-    if (isCurrent()) setIsRecordingAudio(false);
+    if (releaseWork) {
+      await releaseWork();
+      if (isCurrent()) setIsRecordingAudio(false);
+    }
   }
 };

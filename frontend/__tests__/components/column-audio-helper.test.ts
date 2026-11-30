@@ -56,6 +56,36 @@ describe("column audio helper", () => {
     expect(isRecordingDraftInWork(parked)).toBe(false);
   });
 
+  it("parks a fresh take for its original destination if the recorder changes during lock admission", async () => {
+    const previousLocks = navigator.locks;
+    let grant!: () => void;
+    const request = jest.fn((_name: string, _options: LockOptions, callback: (lock: { name: string }) => Promise<void>) =>
+      new Promise<void>((resolve, reject) => {
+        grant = () => { void Promise.resolve(callback({ name: _name })).then(resolve, reject); };
+      }));
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+    let current = true;
+    const onDraftCaptured = jest.fn(), setIsRecordingAudio = jest.fn(), setAudioError = jest.fn();
+    try {
+      const pending = recordAudioThought({
+        audioBlob: new Blob(['audio']), sectionId: 'main', sermonId: 'sermon-1', pointId: 'point-1',
+        t, errorContext: 'Recovery', isCurrent: () => current, onDraftCaptured, setIsRecordingAudio, setAudioError,
+      });
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      current = false;
+      grant();
+      await pending;
+      expect(mockParkRecording).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'owner', context: 'outline',
+        contextId: JSON.stringify(['sermon-1', 'main']), destination: { sectionId: 'main', pointId: 'point-1' } }));
+      expect(createAudioThought).not.toHaveBeenCalled();
+      expect(onDraftCaptured).not.toHaveBeenCalled();
+      expect(setIsRecordingAudio).not.toHaveBeenCalled();
+      expect(setAudioError).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: previousLocks });
+    }
+  });
+
   it("records an outline-point thought with pointId", async () => {
     const setIsRecordingAudio = jest.fn();
     const setAudioError = jest.fn();
@@ -225,9 +255,8 @@ describe("column audio helper", () => {
     jest.mocked(createAudioThought).mockImplementationOnce(() => new Promise(() => undefined));
     const pending = recordAudioThought({ audioBlob: new Blob(['voice']), sermonId: 'sermon-1', sectionId: 'main', pointId: 'point-1', subPointId: 'sub-1',
       setIsRecordingAudio: jest.fn(), setAudioError: jest.fn(), t, errorContext: 'Recovery' });
-    await Promise.resolve();
-    expect(mockParkRecording).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'owner', context: 'outline',
-      contextId: JSON.stringify(['sermon-1', 'main']), destination: { sectionId: 'main', pointId: 'point-1', subPointId: 'sub-1' } }));
+    await waitFor(() => expect(mockParkRecording).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'owner', context: 'outline',
+      contextId: JSON.stringify(['sermon-1', 'main']), destination: { sectionId: 'main', pointId: 'point-1', subPointId: 'sub-1' } })));
     expect(createAudioThought).not.toHaveBeenCalled();
     accept(); await Promise.resolve();
     void pending;

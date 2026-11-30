@@ -404,8 +404,9 @@ function SermonPageContent({ id }: { id: string }) {
   };
   const transcribeHeld = async (held: HeldSermonRecording, attempt: number): Promise<boolean> => {
     // In work until this attempt ends: the «unfinished recording» card does not offer it meanwhile.
-    const releaseWork = claimRecordingDraftWork(held.draftId);
+    const releaseWork = await claimRecordingDraftWork(held.draftId);
     if (!releaseWork) return false;
+    recordingOwner.held = held;
     let preserving = true;
     try {
       await saveRecordingDraft({ id: held.draftId, ownerId: held.ownerId, blob: held.blob,
@@ -425,13 +426,12 @@ function SermonPageContent({ id }: { id: string }) {
         : ranOutOfTime(error) ? { key: 'errors.aiOutOfTimeAudio' } : transcriptionFailureWords(error, 'errors.audioProcessing'));
       return false;
     } finally {
-      releaseWork();
+      await releaseWork();
     }
   };
   const handleNewRecording = async (audioBlob: Blob) => {
     if (!sermon || !user?.uid) return;
     const held = { blob: audioBlob, sermonId: sermon.id, ownerId: user.uid, draftId: newClientId() };
-    recordingOwner.held = held;
     setIsProcessing(true); setTranscriptionError(null); setRetryCount(0);
     try { await transcribeHeld(held, 0); }
     finally { if (recordingIsCurrent()) setIsProcessing(false); }
@@ -449,7 +449,6 @@ function SermonPageContent({ id }: { id: string }) {
   const resendParkedRecording = async (_audioBlob: Blob, draft: import('@/utils/recordingDraftStore').RecordingDraft): Promise<boolean> => {
     if (!sermon || draft.ownerId !== user?.uid || draft.context !== 'sermon' || draft.contextId !== sermon.id) return false;
     const held = { blob: draft.blob, sermonId: sermon.id, ownerId: draft.ownerId!, draftId: draft.id };
-    recordingOwner.held = held;
     setIsProcessing(true); setTranscriptionError(null);
     try { return await transcribeHeld(held, 0); }
     finally { if (recordingIsCurrent()) setIsProcessing(false); }

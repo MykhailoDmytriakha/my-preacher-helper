@@ -132,13 +132,23 @@ export function useTextDictation(options: TextDictationOptions) {
     }
   };
 
-  const preserveSource = async (held: HeldRecording) => {
-    if (!context || held.persisted) return;
+  const prepareSource = async (held: HeldRecording): Promise<boolean> => {
+    if (!context) return true;
     try {
       if (!ownerId || !contextId) throw new Error('Recording owner and destination are required');
-      await saveRecordingDraft({ id: held.id, ownerId, context, contextId, blob: held.blob,
-        mimeType: held.blob.type || 'audio/webm' });
-      held.persisted = true;
+      if (held.persisted) {
+        const source = await getRecordingDraft(held.id, ownerId);
+        if (!source || !recordingMatchesDestination(source, context, contextId, callbacks.current.linkedSourceIds)) return false;
+        if (source.transcript !== undefined) {
+          held.transcript = source.transcript;
+          held.transcriptPersisted = true;
+        }
+      } else {
+        await saveRecordingDraft({ id: held.id, ownerId, context, contextId, blob: held.blob,
+          mimeType: held.blob.type || 'audio/webm' });
+        held.persisted = true;
+      }
+      return true;
     } catch (cause) { throw new RecordingPreservationError(cause); }
   };
   const recognizeSource = async (held: HeldRecording): Promise<string | null> => {
@@ -173,16 +183,17 @@ export function useTextDictation(options: TextDictationOptions) {
     if (!live() || ownership.busy || ownership.applied.has(held.id)) return false;
     // In work until this attempt ends: the «unfinished recording» card does not offer it meanwhile,
     // here or in another tab (BUG-20261117-recording-card-during-transcription).
-    const releaseWork = claimRecordingDraftWork(held.id);
-    if (!releaseWork) return false;
     ownership.busy = true;
-    ownership.held = held;
-    ownership.known.add(held.id);
     patch({ processing: true, error: null });
     const startedAt = Date.now();
+    let releaseWork: Awaited<ReturnType<typeof claimRecordingDraftWork>> = null;
     try {
       callbacks.current.onStart?.();
-      await preserveSource(held);
+      releaseWork = await claimRecordingDraftWork(held.id);
+      if (!releaseWork) return false;
+      ownership.held = held;
+      ownership.known.add(held.id);
+      if (!await prepareSource(held)) { ownership.held = null; return false; }
       if (!live()) return false;
       callbacks.current.onSourcePersisted?.(held.id);
       if (callbacks.current.canTranscribe?.() === false) return false;
@@ -215,8 +226,8 @@ export function useTextDictation(options: TextDictationOptions) {
       }
       return false;
     } finally {
+      await releaseWork?.();
       ownership.busy = false;
-      releaseWork();
       patch({ processing: false });
     }
   };
@@ -233,8 +244,7 @@ export function useTextDictation(options: TextDictationOptions) {
   };
   const recover = (draft: RecordingDraft) => {
     if (!context || !contextId || draft.ownerId !== ownerId || !recordingMatchesDestination(draft, context, contextId, callbacks.current.linkedSourceIds)) return Promise.resolve(false);
-    return transcribe({ id: draft.id, blob: draft.blob, transcript: draft.transcript, transcriptPersisted: draft.transcript !== undefined,
-      persisted: true, recovered: true, retryAllowed: true });
+    return transcribe({ id: draft.id, blob: draft.blob, persisted: true, recovered: true, retryAllowed: true });
   };
 
   return {
