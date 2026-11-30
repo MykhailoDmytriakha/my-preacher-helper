@@ -58,6 +58,11 @@ Large text for the boards (the note, its pages) goes up as one `.json` asset and
 - **A full-size «close» spot is pressed off-centre.** Another spot can sit at the centre of the shot (the list's «Добавить дату» on the phone), and a rounded stage clips its corner: press the close spot at `{ x: 60, y: 60 }`.
 - **Playwright scrolls inner panes to what it presses.** A click inside a scrolling window moved the window's own scroll by 78 px, and the screenshot showed its title gone. Read the pane's `scrollTop` before the press and set it back before the shot; never take that shot as the board's look (`play2.cjs`).
 
+- **A breakpoint class answers the board's window, not the drawn device.** `lg:`/`xl:` inside a 390 px phone frame still fire, because the board itself is 1560 wide. Pick the class string per frame in `renderVals()` (the iPad's two-column header, the Mac's three-column one) and write it unprefixed (`.cases/2026-11-29-propovedi-iz-zametki-naverh/board/src/Main.dc.html`, `HEADER`).
+- **A hole in `src` is fetched before the render.** `<img src="{{navSrc}}">` asked the server for the literal `{{navSrc}}` and logged a 404; write each image with its literal `/_blob/<id>` inside its own `sc-if`.
+- **The stand served the stylesheet as `octet-stream`.** In Python 3.15 `guess_type` gets the file-system path, so joining it to the root again found nothing and the browser refused the CSS silently: the board rendered unstyled with giant icons. Use the path when it is a file (`board/tools/serve.py` of the same case).
+- **A width that "fits" is measured, not summed.** The header capsule «Проповеди · 3» was planned to fit the Mac's left third; the walk measured 403 px in a 400 px column and the capsule wrapped under the pager. Measure the box in the walk (`walk-all.cjs`) before a board says «помещается».
+
 ## Why
 
 - 2026-10-23, case 2026-10-12-block-diagram, 5.2: the owner's word «местами цифры не вместились, что-то не подрабатывало» after boards checked only with a hand-made preview.
