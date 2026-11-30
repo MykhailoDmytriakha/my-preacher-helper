@@ -1,12 +1,15 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { BibleBookList } from '@/components/bible/BibleBookList';
 import { arriveOnTrail, resetPlaceTrailForTests } from '@/components/bible/placeTrailStore';
+import { closeFound, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { LONG_PRESS_MS } from '@/hooks/useLongPress';
 import { getLocalizedAbbrev } from '@/utils/bibleBooks';
 import { BOOK_PART_TONES } from '@/utils/themeColors';
 import { placeIn, verseCount } from '@/utils/versification';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /*
  * The list of books: in place of "Continue" the trail of places, the place the person stopped lit; a link
@@ -242,6 +245,28 @@ describe('BibleBookList', () => {
 
 // The owner, 2026-10-26: as in the reader, on a wide screen the trail stands as a column in the empty margin,
 // left of the Testaments, newest on top.
+// The owner's report from the open Fold, 2026-11-30: «Не сработал поиск и жёлтая иконка» — the Bible page's own line
+// offered no «Все N — в Библии»; the reader keeps the found verses at every width, so the line offers it at every width.
+describe('BibleBookList — «Все N — в Библии» from the page\'s line', () => {
+  const publicFile = (path: string) => JSON.parse(readFileSync(join(__dirname, '../../../public', path), 'utf8'));
+  const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body, clone() { return this; }, headers: new Headers({ 'content-type': 'application/json' }) });
+
+  it.each([390, 707, 1440])('at %i px opens the first found verse and keeps the whole search for the reader', async (width) => {
+    screenWidth = width;
+    closeFound();
+    global.fetch = jest.fn(async (url: string) => answer(publicFile(url.slice(1)))) as unknown as typeof fetch;
+    const onOpen = jest.fn();
+    render(<BibleBookList bible="rst" lastPlace={null} onOpen={onOpen} onChangeBible={jest.fn()} />);
+    await userEvent.type(screen.getByRole('combobox'), 'моавитянка');
+    await userEvent.click(await screen.findByRole('button', { name: /^bible\.search\.allInBible/ }, { timeout: 15000 }));
+    // The first found verse in the Bible's order, Ruth 1:22, alone — no passage lit (Codex review, 2026-11-30).
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith('ruth', { chapter: 1, verse: 22 });
+    await waitFor(() => expect(renderHook(() => useFoundSearch()).result.current).toEqual({ bible: 'rst', line: 'моавитянка', asWords: false }));
+    closeFound();
+  }, 30000);
+});
+
 describe('BibleBookList — the trail as a column on a wide screen', () => {
   const threePlaces = () => {
     arriveOnTrail({ book: 'Isaiah', chapter: 19, verse: 1, bible: 'rst' });
