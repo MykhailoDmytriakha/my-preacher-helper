@@ -2,7 +2,7 @@
 
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { PlusIcon } from '@heroicons/react/20/solid';
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 
 import { USAGE_KIND_LOOK } from '@/components/bible/usageKinds';
 import { BuiltSermonsList } from '@/components/sermon/BuiltSermonsList';
@@ -74,13 +74,28 @@ export function BuiltSermonsMenu({
 }: BuiltSermonsMenuProps) {
   const { badge } = USAGE_KIND_LOOK.sermon;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const returnToReplacement = useRef(false);
+  const setListTrigger = useCallback((button: HTMLButtonElement | null) => {
+    const previous = triggerRef.current;
+    if (!button) returnToReplacement.current = previous?.ownerDocument.activeElement === previous;
+    triggerRef.current = button;
+  }, []);
+  const setCreateTrigger = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || !returnToReplacement.current) return;
+    returnToReplacement.current = false;
+    if (button.ownerDocument.activeElement === button.ownerDocument.body) button.focus({ preventScroll: true });
+  }, []);
   const size = compact ? 'h-11' : 'h-8';
   const disabled = Boolean(createDisabledReason);
 
-  if (sermons.length === 0 && readState === 'ready') {
-    return (
-      <div className="inline-flex shrink-0" data-testid={testId}>
+  const hasCount = readState === 'ready' && sermons.length > 0;
+  const label = hasCount ? listLabel(sermons.length) : title;
+
+  return (
+    <Popover className="inline-flex shrink-0" data-testid={testId}>
+      {({ open, close }) => !open && readState === 'ready' && sermons.length === 0 ? (
         <button
+          ref={setCreateTrigger}
           type="button"
           onClick={(event) => onCreate(event.currentTarget)}
           disabled={disabled}
@@ -94,32 +109,25 @@ export function BuiltSermonsMenu({
           {!compact && <span className="truncate">{newWord}</span>}
           <PlusIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
         </button>
-      </div>
-    );
-  }
-
-  const label = readState === 'ready' ? listLabel(sermons.length) : title;
-  return (
-    <div className="inline-flex shrink-0" data-testid={testId}>
-      <Popover>
-        <PopoverButton
-          ref={triggerRef}
-          aria-label={label}
-          data-testid={`${testId}-trigger`}
-          {...{ [SERMON_OPENER_ATTRIBUTE]: '' }}
-          className={`${SERMON_CAPSULE} ${badge.capsule} ${size} ${compact ? 'gap-1 px-2' : 'pl-[3px] pr-3'}`}
-        >
-          <SermonCircle />
-          {compact
-            ? (readState === 'ready' && <span className="tabular-nums" aria-hidden="true">{sermons.length}</span>)
-            : <span className="truncate whitespace-nowrap" aria-hidden="true">{label}</span>}
-        </PopoverButton>
-        <PopoverPanel
-          focus
-          anchor={align === 'right' ? 'bottom end' : 'bottom start'}
-          className="z-50 w-[min(20rem,calc(100vw-1rem))] overscroll-contain rounded-xl border border-gray-200 bg-white p-3 text-left shadow-xl [--anchor-gap:4px] [--anchor-max-height:26rem] [--anchor-padding:8px] focus:outline-none dark:border-gray-700 dark:bg-gray-900"
-        >
-          {({ close }) => (
+      ) : (
+        <>
+          <PopoverButton
+            ref={setListTrigger}
+            aria-label={label}
+            data-testid={`${testId}-trigger`}
+            {...{ [SERMON_OPENER_ATTRIBUTE]: '' }}
+            className={`${SERMON_CAPSULE} ${badge.capsule} ${size} ${compact ? 'gap-1 px-2' : 'pl-[3px] pr-3'}`}
+          >
+            <SermonCircle />
+            {compact
+              ? (hasCount && <span className="tabular-nums" aria-hidden="true">{sermons.length}</span>)
+              : <span className="truncate whitespace-nowrap" aria-hidden="true">{label}</span>}
+          </PopoverButton>
+          <PopoverPanel
+            focus
+            anchor={align === 'right' ? 'bottom end' : 'bottom start'}
+            className="z-50 w-[min(20rem,calc(100vw-1rem))] overscroll-contain rounded-xl border border-gray-200 bg-white p-3 text-left shadow-xl [--anchor-gap:4px] [--anchor-max-height:26rem] [--anchor-padding:8px] focus:outline-none dark:border-gray-700 dark:bg-gray-900"
+          >
             <BuiltSermonsList
               testId={`${testId}-list`}
               title={title}
@@ -130,7 +138,11 @@ export function BuiltSermonsMenu({
             >
               <button
                 type="button"
-                onClick={() => { close(); onCreate(triggerRef.current); }}
+                onClick={() => {
+                  const opener = triggerRef.current;
+                  close();
+                  onCreate(opener);
+                }}
                 disabled={disabled}
                 title={createDisabledReason}
                 data-testid={`${testId}-list-create`}
@@ -140,9 +152,9 @@ export function BuiltSermonsMenu({
                 <span className="truncate">{createLabel}</span>
               </button>
             </BuiltSermonsList>
-          )}
-        </PopoverPanel>
-      </Popover>
-    </div>
+          </PopoverPanel>
+        </>
+      )}
+    </Popover>
   );
 }

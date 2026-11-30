@@ -11696,3 +11696,14 @@ Hidden Chrome reproduced the empty reopening after a move from 744 to 1133 px. T
 After an authorized release, open a Bible book and search for a phrase. Select a result before rotating an iPad mini or resizing a window across 768 px. Verify the query and selected verse in both directions, the anchor in the wide view, and focus on dismissal.
 
 Local case evidence: artifacts/bible-search-breakpoint-20261130/README.md.
+
+
+### BUG-20261130-note-sermons-list-collapses-on-late-zero · Keep the open sermon list after an empty response
+
+The note's header capsule uses the existing popover state to keep the list open from loading through a completed empty read. The empty message and the create action remain available. Once the list closes, the direct creation capsule takes over. It receives focus when the departing list trigger owned it. A deliberately focused control outside the list keeps its focus.
+
+In hidden Chrome at 390 px a real delayed local-emulator response contained zero sermons. The previous build closed the list. The final build kept the empty list visible. Clicking its action opened the new-sermon form, and cancelling the form returned focus to the header capsule. In a separate run Escape closed the list and focused the direct capsule. The screenshots were inspected. All 167 related tests, scoped ESLint, TypeScript, a local production build, and independent review completed.
+
+After an authorized release, open a disposable saved note without sermons on a narrow screen. Slow the sermon collection read, open its header list during loading, and let the empty response finish. Check the empty state and open the creation form without submitting it. Repeat with Escape.
+
+Local case evidence: artifacts/note-sermons-late-zero-20261130/README.md.

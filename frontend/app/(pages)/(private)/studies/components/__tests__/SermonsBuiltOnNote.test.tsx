@@ -311,6 +311,49 @@ describe('SermonsBuiltOnNoteMenu — the sermons as one capsule in the header', 
     expect(screen.getByTestId('built-sermon-title')).toHaveClass('line-clamp-2');
   });
 
+  it('keeps an open compact list visible when the pending read finishes empty', async () => {
+    const user = userEvent.setup();
+    const onCreate = jest.fn();
+    const view = () => <SermonsBuiltOnNoteMenu noteId="n1" compact onCreate={onCreate} />;
+    mockUseSermonsBuiltOnNote.mockReturnValue({ sermons: [], loading: true });
+    const { rerender } = render(view());
+    const trigger = screen.getByTestId('sermons-built-on-note-menu-trigger');
+    await user.click(trigger);
+    expect(screen.getByText('common.loading')).toBeInTheDocument();
+
+    mockUseSermonsBuiltOnNote.mockReturnValue({ sermons: [], loading: false, complete: true });
+    rerender(view());
+    expect(screen.getByTestId('sermons-built-on-note-menu-trigger')).toBe(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('built-sermons-empty')).toHaveTextContent('studiesWorkspace.builtSermons.empty');
+    expect(screen.queryByTestId('sermons-built-on-note-menu-create')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('sermons-built-on-note-menu-list-create'));
+    expect(onCreate).toHaveBeenCalledWith(trigger);
+    expect(screen.queryByTestId('built-sermons-empty')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sermons-built-on-note-menu-create')).toBeInTheDocument();
+  });
+
+  it.each(['Escape', 'outside control'] as const)('preserves the right keyboard target after closing via %s', async dismissal => {
+    const user = userEvent.setup();
+    const view = () => <>
+      <SermonsBuiltOnNoteMenu noteId="n1" compact onCreate={jest.fn()} />
+      <button type="button">Outside control</button>
+    </>;
+    mockUseSermonsBuiltOnNote.mockReturnValue({ sermons: [], loading: true });
+    const { rerender } = render(view());
+    await user.click(screen.getByTestId('sermons-built-on-note-menu-trigger'));
+
+    mockUseSermonsBuiltOnNote.mockReturnValue({ sermons: [], loading: false, complete: true });
+    rerender(view());
+    screen.getByTestId('sermons-built-on-note-menu-list-create').focus();
+    const outside = screen.getByRole('button', { name: 'Outside control' });
+    if (dismissal === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(outside);
+    const replacement = await screen.findByTestId('sermons-built-on-note-menu-create');
+    expect(dismissal === 'Escape' ? replacement : outside).toHaveFocus();
+  });
+
   it('on a phone shows the book and the number', () => {
     mockUseSermonsBuiltOnNote.mockReturnValue({ sermons: [aSermon('s1', 'A'), aSermon('s2', 'B'), aSermon('s3', 'C')], loading: false });
     render(<SermonsBuiltOnNoteMenu noteId="n1" compact align="right" onCreate={jest.fn()} />);
