@@ -88,36 +88,32 @@ jest.mock('@/hooks/useOccasionWords', () => ({
 }));
 const mockFindByMeaning = jest.fn();
 jest.mock('@/services/wordForOccasionMeaning.service', () => ({ findByMeaning: (...args: unknown[]) => mockFindByMeaning(...args) }));
-// The address half of the search is Nuqs's (its own tests); here the field only has to filter. `mockTyped` is
-// what the address holds when the page opens — coming back from a topic.
+// The navigation hook has its own tests. This seam picks the query and topics
+// restored when the screen opens and lets the navigation tests hold a history write.
 let mockTyped = '';
-// A write of the letters the address has not taken yet (`written` resolves when it has).
 let mockTypedLanding: Promise<unknown> | null = null;
-jest.mock('@/hooks/useSearchInputQuery', () => {
-  const { useState } = jest.requireActual<typeof import('react')>('react');
-  return {
-    useSearchInputQuery: () => {
-      const [value, setValue] = useState(mockTyped);
-      return { value, setValue, inputRef: { current: null }, written: () => mockTypedLanding ?? Promise.resolve() };
-    },
-  };
-});
-// The picked topics' address (`t`): a plain state stands in for Nuqs; every write is kept to be checked.
 let mockPickedParam = '';
 const mockPickedWrites: (string | null)[] = [];
-// A write the address has not taken yet: Nuqs resolves the setter's promise once the URL holds the value.
 let mockPickLanding: Promise<unknown> | null = null;
-jest.mock('nuqs', () => {
+jest.mock('@/hooks/useOccasionSearchNavigation', () => {
   const { useState } = jest.requireActual<typeof import('react')>('react');
   return {
-    useQueryState: (key: string, options?: { defaultValue?: string }) => {
-      if (key !== 't') throw new Error(`the index keeps only its picks through useQueryState, not «${key}»`);
-      const [value, setValue] = useState<string>(mockPickedParam || options?.defaultValue || '');
-      return [value, (next: string | null) => {
-        mockPickedWrites.push(next);
-        setValue(next ?? '');
-        return mockPickLanding ?? Promise.resolve(new URLSearchParams());
-      }];
+    useOccasionSearchNavigation: () => {
+      const [value, setValue] = useState(mockTyped);
+      const [picked, setPicks] = useState<string[]>(() => mockPickedParam ? mockPickedParam.split(',') : []);
+      const setPicked = (ids: string[]) => {
+        if (ids.join(',') === picked.join(',')) return;
+        mockPickedWrites.push(ids.length ? ids.join(',') : null);
+        setPicks(ids);
+      };
+      return {
+        search: { value, inputRef: { current: null } },
+        picked, setPicked,
+        togglePick: (id: string) => setPicked(picked.includes(id) ? picked.filter(other => other !== id) : [...picked, id]),
+        typeSearch: (typed: string) => { setValue(typed); setPicked([]); },
+        beforeLeave: () => Promise.all([mockTypedLanding, mockPickLanding]),
+        flush: jest.fn(),
+      };
     },
   };
 });
@@ -369,7 +365,7 @@ describe('word for the occasion — the index', () => {
     expect(within(linesRegion()).queryAllByRole('listitem')).toHaveLength(0);
   });
 
-  it('comes back with the search and the picks the address holds — a pick not found now picks nothing — and leads to the whole topic from its line', () => {
+  it('comes back with the search and the picks from the previous visit — a pick not found now picks nothing — and leads to the whole topic from its line', () => {
     mockTyped = 'похороны';
     mockPickedParam = 'sorrowful,notAmongThem';
     render(<WordForOccasionPage />);
@@ -612,7 +608,7 @@ describe('word for the occasion — the index', () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/care/word/sorrowful'));
   });
 
-  it('waits for the letters typed to reach the address too', async () => {
+  it('waits for the private text to be stored in history too', async () => {
     let land: () => void = () => undefined;
     render(<WordForOccasionPage />);
     mockTypedLanding = new Promise<void>((resolve) => { land = resolve; });

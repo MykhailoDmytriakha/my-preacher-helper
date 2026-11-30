@@ -11653,3 +11653,13 @@ Three grouping and add regressions were red on the baseline. Additional red chec
 After an authorized release, save Psalms 3:1 and 3:2 in a disposable Synodal topic and check both cards and their text. Save the equivalent Psalms 22:1 and 23:1 pair in a separate disposable topic to check deduplication.
 
 Local case evidence: artifacts/occasion-verse-identity-20261130/README.md.
+
+### BUG-20261128-word-search-lowercase-name-learned · Keep personal search text out of the address
+
+In Heart matters → A word for the case, the earlier build included the full typed phrase in `q`, even when reloading the page. The learned record already stored `words: []` and the identity of the phrase after `cf6075612`. The index now stores its text in the signed-in account's browser visit. An old incoming `q` has no account proof, so the page removes it and keeps the selected topics and other address fields.
+
+The red checks covered the raw address, rapid Back and Forward, a transient history write refusal, a same-page replacement that drops custom state, and scroll restoration with and without a selected-topic parameter. The final code passed 202 related tests, scoped ESLint, an exact local production build with TypeScript, and independent review. Hidden Chrome on local Auth and Firestore confirmed zero new navigations with `q`, an empty learned word list, an intact search and selected topic after Back and reload, and a restored reading position of 606 px after a simulated browser history replacement. A controlled first history write refusal succeeded on the subsequent attempt. The screenshots were inspected and temporary listeners stopped.
+
+After an authorized release, type a synthetic phrase, pick one found topic and open it. Back should return the text, selected topic and reading position. Check that the typed words are absent from the address. The explicit meaning request was tested with a synthetic response and real local persistence.
+
+Local case evidence: artifacts/occasion-search-navigation-20261130/README.md.

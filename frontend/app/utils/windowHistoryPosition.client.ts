@@ -1,4 +1,4 @@
-import { currentHistoryEntryId, HISTORY_ENTRY_KEY, newHistoryEntryId } from './historyEntry';
+import { currentHistoryEntryId, HISTORY_ENTRY_KEY, HISTORY_VISIT_DATA_KEY, newHistoryEntryId } from './historyEntry';
 import { consumeModalHistoryPop, installModalHistory, isModalHistoryMutation } from './modalHistory.client';
 import { resolveOfflineShellRoute } from './offlineShellRoutes';
 
@@ -22,6 +22,17 @@ function opensSermonAtBeginning(previousHref: string, href: string): boolean {
   const target = new URL(href);
   return target.pathname !== new URL(previousHref).pathname
     && !target.search && !target.hash && resolveOfflineShellRoute(target.pathname) === 'sermon';
+}
+
+/** A route can own visit data independently of its current query string. */
+function samePageWithVisitData(leftHref: string, rightHref: string): boolean {
+  if (stateRecord(window.history.state)[HISTORY_VISIT_DATA_KEY] === undefined) return false;
+  try {
+    const left = new URL(leftHref), right = new URL(rightHref);
+    return left.origin === right.origin && left.pathname === right.pathname;
+  } catch {
+    return false;
+  }
 }
 
 function isSavedPosition(value: unknown): value is SavedPosition {
@@ -112,7 +123,8 @@ export function installWindowHistoryPosition(): () => void {
 
   function begin(position = current.id ? saved.get(current.id) : undefined) {
     stableHeight = -1; stableFrames = 0; applied = false;
-    pending = position?.href === current.href && ownsWindowPosition(current.href) ? position : null;
+    const matches = position && (position.href === current.href || samePageWithVisitData(position.href, current.href));
+    pending = matches && ownsWindowPosition(current.href) ? position : null;
     schedule();
   }
 
@@ -122,7 +134,9 @@ export function installWindowHistoryPosition(): () => void {
     const previousHref = current.href;
     const supplied = entryId(data);
     const id = supplied && supplied !== current.id ? supplied : newHistoryEntryId();
-    originalPush.call(history, { ...stateRecord(data), [HISTORY_ENTRY_KEY]: id }, unused, url);
+    const next: Record<string, unknown> = { ...stateRecord(data), [HISTORY_ENTRY_KEY]: id };
+    delete next[HISTORY_VISIT_DATA_KEY];
+    originalPush.call(history, next, unused, url);
     current = { id, href: window.location.href, position: measure() };
     if (opensSermonAtBeginning(previousHref, current.href)) {
       // Next can keep the old list offset when the new root is in view under the sticky nav.
@@ -132,10 +146,20 @@ export function installWindowHistoryPosition(): () => void {
   };
   const replace: History['replaceState'] = function (data: unknown, unused: string, url?: string | URL | null) {
     if (!active || isModalHistoryMutation()) return originalReplace.call(history, data, unused, url);
-    const nextHref = new URL(url ?? window.location.href, window.location.href).href;
-    if (nextHref !== current.href) { capture(); save(); cancel(); }
+    const next = new URL(url ?? window.location.href, window.location.href);
+    if (next.href !== current.href) {
+      if (samePageWithVisitData(current.href, next.href)) {
+        if (pending) pending = { ...pending, href: next.href };
+      } else { capture(); save(); cancel(); }
+    }
+    // Next can replace the current entry on refresh without forwarding its
+    // visit data. Carry it only while the entry remains on the same page.
+    const state: Record<string, unknown> = { ...stateRecord(data), [HISTORY_ENTRY_KEY]: current.id };
+    const previous = stateRecord(history.state)[HISTORY_VISIT_DATA_KEY];
+    if (next.pathname !== window.location.pathname) delete state[HISTORY_VISIT_DATA_KEY];
+    else if (previous !== undefined && !Object.hasOwn(state, HISTORY_VISIT_DATA_KEY)) state[HISTORY_VISIT_DATA_KEY] = previous;
     // A native fragment entry without app state must stay native, including null state.
-    originalReplace.call(history, current.id ? { ...stateRecord(data), [HISTORY_ENTRY_KEY]: current.id } : data, unused, url);
+    originalReplace.call(history, current.id ? state : data, unused, url);
     current.href = window.location.href;
   };
   history.pushState = push;

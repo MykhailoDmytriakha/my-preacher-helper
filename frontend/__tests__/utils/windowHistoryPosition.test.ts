@@ -1,4 +1,4 @@
-import { HISTORY_ENTRY_KEY } from '@/utils/historyEntry';
+import { HISTORY_ENTRY_KEY, HISTORY_VISIT_DATA_KEY } from '@/utils/historyEntry';
 import { installWindowHistoryPosition } from '@/utils/windowHistoryPosition.client';
 
 const rawPush = window.history.pushState;
@@ -99,6 +99,41 @@ afterEach(() => {
   Reflect.deleteProperty(document.documentElement, 'scrollHeight');
   Reflect.deleteProperty(performance, 'getEntriesByType');
   jest.restoreAllMocks();
+});
+
+describe('data scoped to one history visit', () => {
+  const visitData = { search: { owner: 'owner', typed: 'private words' } };
+  it('retains visit data when the router replaces the same page, without carrying it to a different page', () => {
+    rawReplace.call(window.history, { __NA: true, [HISTORY_VISIT_DATA_KEY]: visitData }, '', '/care/word?t=one');
+    stop = installWindowHistoryPosition();
+    window.history.replaceState({ __NA: true, tree: 'refreshed' }, '', '/care/word');
+    expect(window.history.state[HISTORY_VISIT_DATA_KEY]).toEqual(visitData);
+    expect(window.history.state.tree).toBe('refreshed');
+    window.history.replaceState({ ...window.history.state, tree: 'other page' }, '', '/groups');
+    expect(window.history.state[HISTORY_VISIT_DATA_KEY]).toBeUndefined();
+  });
+
+  it.each(['/care/word', '/care/word?t=one'])('restores the reading position from %s while restoring that visit\'s picks', (savedAddress) => {
+    rawReplace.call(window.history, { __NA: true, [HISTORY_VISIT_DATA_KEY]: visitData }, '', savedAddress);
+    stop = installWindowHistoryPosition();
+    const list = window.history.state;
+    readAt(540);
+    window.history.pushState({ __NA: true, tree: 'topic' }, '', '/care/word/topic');
+
+    readAt(0);
+    traverse(list, '/care/word');
+    window.history.replaceState({ ...window.history.state }, '', '/care/word?t=one');
+    flushFrames();
+
+    expect(y).toBe(540);
+  });
+
+  it('starts a pushed visit with no inherited visit data', () => {
+    rawReplace.call(window.history, { __NA: true, [HISTORY_VISIT_DATA_KEY]: visitData }, '', '/care/word');
+    stop = installWindowHistoryPosition();
+    window.history.pushState({ ...window.history.state, tree: 'topic' }, '', '/care/word/topic');
+    expect(window.history.state[HISTORY_VISIT_DATA_KEY]).toBeUndefined();
+  });
 });
 
 describe('window history reading position', () => {

@@ -4,8 +4,7 @@ import { BookOpenIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { ArrowLeft, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQueryState } from 'nuqs';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { CareSectionHeader } from '@/components/care/CareSectionHeader';
@@ -13,8 +12,8 @@ import { OccasionLines } from '@/components/care/word/OccasionLines';
 import { OccasionMeaningRow, OccasionSearchClear, OccasionTopicChip, OccasionTopicToggle, OccasionWordsLine } from '@/components/care/word/OccasionSearchParts';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useOccasionSearch, type TopicKind } from '@/hooks/useOccasionSearch';
+import { useOccasionSearchNavigation } from '@/hooks/useOccasionSearchNavigation';
 import { OWN_TOPIC_NAME_LIMIT, OwnTopicNameTooLong } from '@/hooks/useOccasionTopics';
-import { useSearchInputQuery } from '@/hooks/useSearchInputQuery';
 import { buildChipClasses } from '@/utils/chipClasses';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -44,34 +43,19 @@ import '@locales/i18n';
  * found topics' chips are switches over those lines: none picked — every found topic is a line; picked —
  * only those. A new search lets the picks go: they belonged to the line typed before.
  *
- * The search and the picks are kept in the address (`useSearchInputQuery`, `t`), so coming back from a
- * topic finds the same letters typed and the same topics picked.
+ * The browser entry keeps the typed line private. The address keeps topic picks (`t`) so the
+ * list can restore the same search and picks when the person returns from a topic.
  */
 export default function WordForOccasionPage() {
   const { t } = useTranslation();
   const router = useRouter();
-  const search = useSearchInputQuery('q');
+  const { search, picked, setPicked, togglePick, typeSearch, beforeLeave, flush } = useOccasionSearchNavigation();
   const word = useOccasionSearch(search.value);
   const [creating, setCreating] = useState(false);
-  const [pickedParam, setPickedParam] = useQueryState('t', { defaultValue: '', throttleMs: 0 });
-  const picked = pickedParam ? pickedParam.split(',') : [];
   // Only a pick among the topics found now narrows the lines. The others stay in the address untouched: a topic
   // of his may still be on its way when the page comes back, and unpicking another must not drop it.
   const chosen = word.hits.filter((hit) => picked.includes(hit.id));
   const lineTopics = (chosen.length ? chosen : word.hits).flatMap((hit) => word.byId.get(hit.id) ?? []);
-  // The last write of the picks: leaving for a topic's page waits for it and for the letters' (`search.written`),
-  // so Back finds both in the address.
-  const pickWrite = useRef<Promise<unknown>>(Promise.resolve());
-  const setPicked = (ids: readonly string[]) => {
-    if (ids.length === picked.length && ids.every((id, index) => id === picked[index])) return;
-    pickWrite.current = setPickedParam(ids.length ? ids.join(',') : null);
-  };
-  const togglePick = (id: string) => setPicked(picked.includes(id) ? picked.filter((other) => other !== id) : [...picked, id]);
-  // A new line, a new question by meaning: the picks belonged to the results before.
-  const typeSearch = (typed: string) => {
-    search.setValue(typed);
-    setPicked([]);
-  };
   const askByMeaning = () => {
     setPicked([]);
     void word.ask();
@@ -89,7 +73,9 @@ export default function WordForOccasionPage() {
     if (creating) return;
     setCreating(true);
     try {
-      router.push(`/care/word/${await word.createOwn()}`);
+      const topic = await word.createOwn();
+      flush();
+      router.push(`/care/word/${topic}`);
     } catch (error) {
       // A name over the limit is said as such; the typed words stay in the field.
       toast.error(t(error instanceof OwnTopicNameTooLong ? 'careWord.create.tooLong' : 'careWord.create.failed', { count: OWN_TOPIC_NAME_LIMIT }));
@@ -107,6 +93,7 @@ export default function WordForOccasionPage() {
     <div className="mx-auto w-full max-w-4xl">
       <Link
         href="/care"
+        onClick={flush}
         className="inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 transition hover:text-emerald-800 dark:text-emerald-300 dark:hover:text-emerald-200"
       >
         <ArrowLeft className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
@@ -231,7 +218,7 @@ export default function WordForOccasionPage() {
               ownComplete={word.places.complete}
               filtered={chosen.length > 0}
               onShowAll={() => setPicked([])}
-              beforeLeave={() => Promise.all([search.written(), pickWrite.current])}
+              beforeLeave={beforeLeave}
               onAddPlaces={word.places.canAddAnywhere
                 ? (topicId, places) => awaitWriteOperation(word.places.addTo(topicId, places), () => undefined).then(() => undefined)
                 : undefined}
