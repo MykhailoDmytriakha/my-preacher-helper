@@ -438,6 +438,50 @@ it.each(['custom', 'catalog'] as const)('retires a %s service opening after its 
   } finally { tab.dispose(); }
 });
 
+it('retires creation from a note after delivering the original sermon and its scratch words', async () => {
+  const lock = locksByDocument();
+  const resource = { collection: 'sermons', id: 'sermon-from-note' };
+  const noteId = 'existing-study-note';
+  const when = '2026-11-30T13:00:00.000Z';
+  const note: DocumentData = { userId: owner, title: 'The source', content: 'The original source note stays.',
+    type: 'note', isDraft: false, tags: [], scriptureRefs: [], createdAt: when, updatedAt: when };
+  const value: DocumentData = { userId: owner, title: 'Created from the note', verse: 'John 1:1', date: when, thoughts: [],
+    sourceNoteIds: [noteId], scratch: [{ id: 'exact-scratch', text: 'The generated draft words.', createdAt: when,
+      source: { noteId, heading: 'The source' } }], createdAt: when };
+  const h = documentEngineHarness({ resource, value: null, metadata: null }, {
+    editorLeases: lock.leases,
+    apply: async (command, current) => (await planDataCommand(command, current, {
+      get: async ref => ref.collection === 'studyNotes' && ref.id === noteId
+        ? { resource: ref, value: note, metadata: { protocol: 1, generation: 'source-note', revision: 1, deleted: false } }
+        : { resource: ref, value: null, metadata: null },
+      list: async () => [],
+    })).result,
+  });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'source-note-sermon', 'create');
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.createEditor(resource, editorId);
+    await editor.commit(() => value);
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.server).toMatchObject({ value, metadata: { revision: 1, deleted: false } });
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'create', value }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
 it.each(['serviceOrders', 'sermons'] as const)('retires a confirmed %s removal after delivering its original pending request', async collection => {
   const lock = locksByDocument();
   const resource = { collection, id: 'explicitly-removed-item' };

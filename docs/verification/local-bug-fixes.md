@@ -12006,3 +12006,14 @@ Hidden Chrome at 390 px cancelled and then confirmed removal of a standalone ser
 After an authorized release, open Sermons with two disposable records. Cancel deletion from the card menu once, then confirm. Reopen Sermons and verify that the chosen card is gone and the other card's words remain. Keep the deliberate delivery hold and local row inspection on the emulator.
 
 Local case evidence: artifacts/sermon-delete-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release creation of a sermon from a note
+
+Creating a sermon from a note uses the shared one-shot creation lease. Its stable sermon ID, original request and provenance retain the existing semantics. One red regression became green. The 416 related tests, TypeScript, scoped ESLint, local production builds and independent review passed.
+
+Hidden Chrome at 390 px opened a note, ran the actual source outline and used a stubbed cut result. The live command created exactly one sermon with the original source ID, Scripture and exact scratch words. The source note stayed intact. The baseline left one generation and both fixed runs left zero. The held creation kept its original request and checkpoint. The result and Scratch screen were visually inspected. The new card stayed visible after reopening Sermons and switching offline.
+
+After an authorized release, use a disposable note with a recognizable passage and words. Create a test sermon from the note and open Scratch. Verify the link back to the same note, its written content, the chosen Scripture and the prepared words. Inspect stored rows and delay delivery on the emulator.
+
+Local case evidence: artifacts/sermon-create-retention-20261130/README.md.
