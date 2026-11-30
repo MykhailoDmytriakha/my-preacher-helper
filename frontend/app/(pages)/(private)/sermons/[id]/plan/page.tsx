@@ -25,7 +25,7 @@ import { sermonLanguage } from "@/utils/documentLanguage";
 import { getExportContent as buildThoughtExportContent } from "@/utils/exportContent";
 import { normalizePlanArrows } from "@/utils/markdownUtils";
 import { planMarkdownToPlainText } from "@/utils/planHierarchy";
-import { liveNodeIds, mergeStoredPlanText, mergeStoredSavedFlags, readPlanText, renderPlanWithFallback } from "@/utils/planText";
+import { liveNodeIds, mergeStoredPlanText, mergeStoredSavedFlags, readPlanText, renderPlanForReading, renderPlanWithFallback } from "@/utils/planText";
 import { persistedWrite, refusedWrite, type WriteSubmission } from '@/utils/recoverableWrite';
 import { hasPlan } from "@/utils/sermonPlanAccess";
 import { getVisualOrderedThoughtsForOutlinePoint } from "@/utils/sermonVisualOrder";
@@ -551,7 +551,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
 
   // Update section outline deterministically from ordered points + point-content map.
   const combinedPlan = useMemo(
-    () => renderPlanWithFallback(sermon, shownContent),
+    () => renderPlanForReading(sermon, shownContent),
     [sermon, shownContent]
   );
 
@@ -769,11 +769,10 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     const titleSection = `# ${sermon.title}\n\n`;
     const verseSection = sermon.verse ? `> ${sermon.verse}\n\n` : '';
 
-    // Format the outline points and their content
-    // Use combinedPlan which reflects the current UI state (both saved and edited)
-    const introSection = `## ${t(TRANSLATION_KEYS.SECTIONS.INTRODUCTION)}\n\n${combinedPlan.introduction || noContentText}\n\n`;
-    const mainSection = `## ${t(TRANSLATION_SECTIONS_MAIN)}\n\n${combinedPlan.main || noContentText}\n\n`;
-    const conclusionSection = `## ${t(TRANSLATION_SECTIONS_CONCLUSION)}\n\n${combinedPlan.conclusion || noContentText}\n\n`;
+    const exportPlan = format === 'plain' ? combinedPlan : renderPlanWithFallback(sermon, shownContent);
+    const introSection = `## ${t(TRANSLATION_KEYS.SECTIONS.INTRODUCTION)}\n\n${exportPlan.introduction || noContentText}\n\n`;
+    const mainSection = `## ${t(TRANSLATION_SECTIONS_MAIN)}\n\n${exportPlan.main || noContentText}\n\n`;
+    const conclusionSection = `## ${t(TRANSLATION_SECTIONS_CONCLUSION)}\n\n${exportPlan.conclusion || noContentText}\n\n`;
 
     // Combine all sections. Normalize arrows / decode HTML entities so copy + TXT export
     // match the plan UI and the Word export (no stray "->", "-&gt;").

@@ -1,5 +1,5 @@
 import { planMarkdownToPlainText } from '@/utils/planHierarchy';
-import { hasWrittenPlan, renderPlanFromSermon } from '@/utils/planText';
+import { hasWrittenPlan, renderPlanForReading, renderPlanFromSermon } from '@/utils/planText';
 import { buildSubPointRenderableEntries } from '@/utils/subPoints';
 
 import type { Sermon, Thought } from '@/models/models';
@@ -103,8 +103,8 @@ export function renderPlanExport(sermon: Sermon, options: ExportTextOptions, lab
   // No plan at all still means no document, header included: assembly always returns three
   // strings, so without this a plan-less sermon exported a title page with nothing under it.
   if (!hasWrittenPlan(sermon)) return '';
-  const plan = renderPlanFromSermon(sermon);
   const markdown = options.format === 'markdown';
+  const plan = markdown ? renderPlanFromSermon(sermon) : renderPlanForReading(sermon);
   let content = renderHeader(sermon, options, labels);
   for (const key of ['introduction', 'main', 'conclusion'] as const) {
     const outline = plan[key];

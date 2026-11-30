@@ -11,6 +11,9 @@ import React from 'react';
 import FullPlanContent from '@/(pages)/(private)/sermons/[id]/plan/FullPlanContent';
 import PlanMarkdown from '@/components/plan/PlanMarkdown';
 import { planMarkdownToPlainText } from '@/utils/planHierarchy';
+import { renderPlanForReading } from '@/utils/planText';
+
+import type { Sermon } from '@/models/models';
 
 import { parseMarkdownToParagraphs } from '../../utils/wordExport';
 
@@ -101,4 +104,47 @@ describe('plan heading ownership across reading and exports', () => {
     expect(indent('Sibling text')).toBe(720);
     expect(indent('Next parent text')).toBe(360);
   });
+});
+
+
+const ordinaryPlanLabel = '## Parent\n\nThree examples:\n\n- First\n- Second\n\n### Explicit heading:\n\nNext paragraph';
+
+it('renders a plain colon line as a paragraph and keeps punctuation on explicit headings', () => {
+  render(<PlanMarkdown markdown={ordinaryPlanLabel} />);
+
+  expect(screen.getByText('Three examples:').tagName).toBe('P');
+  expect(screen.queryByRole('heading', { name: /^Three examples/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 3, name: 'Explicit heading:' })).toBeInTheDocument();
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+});
+
+it('copies the exact colon on a plain label and an explicit heading in TXT', () => {
+  const plain = planMarkdownToPlainText(ordinaryPlanLabel);
+
+  expect(plain).toContain('\n  Three examples:\n\n  - First');
+  expect(plain).toContain('\n  Explicit heading:\n\n    Next paragraph');
+});
+
+it('keeps plain colon lines out of Word headings while preserving authored headings', async () => {
+  const document = new Document({ sections: [{ children: parseMarkdownToParagraphs(ordinaryPlanLabel) }] });
+  const zip = await JSZip.loadAsync(await Packer.toBuffer(document));
+  const xml = new DOMParser().parseFromString(await zip.file('word/document.xml')!.async('string'), 'application/xml');
+  const paragraphs = Array.from(xml.getElementsByTagName('w:p'));
+  const label = paragraphs.find(p => p.textContent === 'Three examples:');
+  const heading = paragraphs.find(p => p.textContent === 'Explicit heading:');
+
+  expect(label).toBeDefined();
+  expect(label?.getElementsByTagName('w:pStyle').length).toBe(0);
+  expect(heading?.getElementsByTagName('w:pStyle')[0].getAttribute('w:val')).toBe('Heading3');
+});
+
+
+it('does not apply Markdown prose cleanup twice to an old stored plan', () => {
+  const body = 'Alphabet ************ Omega';
+  const sermon = { plan: { main: { outline: body } } } as unknown as Sermon;
+  const outline = renderPlanForReading(sermon).main;
+  render(<PlanMarkdown markdown={outline} />);
+
+  expect(screen.getByText('Alphabet **** Omega')).toBeInTheDocument();
+  expect(planMarkdownToPlainText(outline)).toBe(body);
 });

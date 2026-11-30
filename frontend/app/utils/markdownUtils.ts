@@ -20,15 +20,19 @@ export const sanitizeMarkdown = (content: string): string => {
     .replace(/\*\*\*\*/g, '**')
     .replace(/[\x00-\x08\x0B-\x0C\x0E-\x1F\x7F]/g, ''));
 
-  // Trimming a code edge would erase indentation or literal trailing spaces.
-  const lines = sanitized.split('\n');
+  return trimMarkdownProseEdges(sanitized);
+};
+
+/** Remove surrounding prose whitespace while keeping the exact edges of code. */
+export function trimMarkdownProseEdges(content: string): string {
+  const lines = content.split('\n');
   const first = lines.findIndex(line => line.trim() !== '');
   if (first < 0) return '';
   const last = lines.length - 1 - [...lines].reverse().findIndex(line => line.trim() !== '');
-  const codeLines = markdownCodeLines(sanitized);
-  const trimmedStart = codeLines.has(first) ? sanitized : sanitized.trimStart();
+  const codeLines = markdownCodeLines(content);
+  const trimmedStart = codeLines.has(first) ? content : content.trimStart();
   return codeLines.has(last) ? trimmedStart : trimmedStart.trimEnd();
-};
+}
 
 /**
  * Normalizes heading hierarchy in AI-generated plan-point markdown.

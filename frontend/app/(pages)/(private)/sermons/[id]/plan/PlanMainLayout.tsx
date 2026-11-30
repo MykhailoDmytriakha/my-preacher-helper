@@ -11,7 +11,8 @@ import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { Button } from "@/components/ui/Button";
 import { Chip } from "@/components/ui/Chip";
 import { Plan, Sermon, SermonPoint, Thought } from "@/models/models";
-import { legacySectionText, readPlanText } from "@/utils/planText";
+import { formatLegacyPlanHeadings } from "@/utils/planHierarchy";
+import { legacyPlanCellFormatter, legacySectionText, readPlanText } from "@/utils/planText";
 import { buildSubPointRenderableEntries } from "@/utils/subPoints";
 import { NEUTRAL_CAPTION, SERMON_SECTION_COLORS } from "@/utils/themeColors";
 import MarkdownDisplay from "@components/MarkdownDisplay";
@@ -104,6 +105,7 @@ const MarkdownRenderer = ({ markdown, section }: { markdown: string; section?: S
 
 interface PlanMainLayoutContextValue {
   sermon: Sermon;
+  formatCell: (nodeId: string, markdown: string) => string;
   /**
    * HAND-WRITTEN CONSPECTUS — the whole screen, not a per-point decision.
    *
@@ -317,6 +319,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
 }, ref) => {
   const {
     generatedContent,
+    formatCell,
     userActionValues,
     foreignValuesBeforeAction,
     modifiedContent,
@@ -437,7 +440,7 @@ const PlanOutlinePointEditor = React.forwardRef<HTMLDivElement, PlanOutlinePoint
                   <div className="plan-cell-reading flow-root p-4">
                     {!readOnly && <PlanCellEditToggle editing={false} className="float-right -mr-2 -mt-2 ml-2"
                       takeFocus={switchedId === node.id} onToggle={() => toggleCell(node.id)} />}
-                    <MarkdownRenderer markdown={nodeContent || noContentText} section={sectionKey} />
+                    <MarkdownRenderer markdown={formatCell(node.id, nodeContent) || noContentText} section={sectionKey} />
                   </div>
                 </div>
               )}
@@ -573,7 +576,7 @@ const PlanSectionBlock = ({
         />
         {legacyText && (
           <div data-testid="plan-legacy-section-text" className="mt-3 rounded-lg border bg-white p-4 dark:bg-gray-800">
-            <MarkdownRenderer markdown={legacyText} section={sectionKey} />
+            <MarkdownRenderer markdown={formatLegacyPlanHeadings(legacyText)} section={sectionKey} />
           </div>
         )}
       </div>
@@ -685,6 +688,7 @@ export default function PlanMainLayout({
 
   const contextValue: PlanMainLayoutContextValue = {
     sermon,
+    formatCell: legacyPlanCellFormatter(sermon),
     planStyle,
     setPlanStyle,
     isLoading,

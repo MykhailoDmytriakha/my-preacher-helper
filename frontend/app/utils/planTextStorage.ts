@@ -34,7 +34,6 @@ export function liveNodeIds(outline: SermonOutline | null | undefined): Set<stri
  * working untouched until the first save moves it over.
  */
 export function readPlanText(sermon: Sermon | null | undefined): PlanTextMap {
-  if (!sermon) return {};
 
   /**
    * MERGED, NOT CHOSEN — and this distinction is the whole safety of the transition.
@@ -50,17 +49,22 @@ export function readPlanText(sermon: Sermon | null | undefined): PlanTextMap {
    * showing what it always had. A sermon converges as it is used, and never loses sight of
    * anything on the way.
    */
-  const collected = Object.create(null) as PlanTextMap;
-  const addCells = (cells: unknown) => {
-    if (!cells || typeof cells !== "object" || Array.isArray(cells)) return;
-    for (const [nodeId, text] of Object.entries(cells)) {
-      if (typeof text === "string") collected[nodeId] = text;
-    }
-  };
-
-  const stored = sermon.plan ?? sermon.draft;
-  if (stored) PLAN_TEXT_SECTIONS.forEach(section => addCells(stored[section]?.outlinePoints));
-  addCells(sermon.planText);
-
+  const collected = readLegacyPlanText(sermon);
+  addPlanCells(collected, sermon?.planText);
   return { ...collected };
+}
+
+function addPlanCells(target: PlanTextMap, cells: unknown): void {
+  if (!cells || typeof cells !== "object" || Array.isArray(cells)) return;
+  for (const [nodeId, text] of Object.entries(cells)) {
+    if (typeof text === "string") target[nodeId] = text;
+  }
+}
+
+/** The earlier per-section cells are the only per-cell source of the legacy presentation. */
+export function readLegacyPlanText(sermon: Sermon | null | undefined): PlanTextMap {
+  const collected = Object.create(null) as PlanTextMap;
+  const stored = sermon?.plan ?? sermon?.draft;
+  if (stored) PLAN_TEXT_SECTIONS.forEach(section => addPlanCells(collected, stored[section]?.outlinePoints));
+  return collected;
 }

@@ -12087,3 +12087,14 @@ Hidden Chrome on local Auth and Firestore confirmed Use my version and rendered 
 After an authorized release, use a disposable tag with a visible color comparison and select Use my version. Reopen Settings → Tag Management, and check the swatch and unchanged neighbor. Keep deliberate connection interruption and missing-Web-Locks simulation on local emulators.
 
 Local case evidence: artifacts/own-tag-color-no-locks-20261130/README.md.
+
+
+## BUG-20261121-plan-colon-line-before-list-becomes-heading · Preserve authored paragraphs and explicit headings in plan formats
+
+The shared renderer and plain-text projection respect the entered Markdown. The legacy heading convention is applied only at known older input fields, before rendering, and uses the code-aware edge trim without reapplying prose cleanup. The original Markdown export stays unchanged. The earlier AI outline generator was already emitting explicit structural headings when the canonical node map was introduced.
+
+Three tests went red to green in the reader, TXT and Word. Two added controls cover old labels with leading spaces and unrelated literal punctuation. The 451 related tests, TypeScript, ESLint, local production builds and independent review passed. Hidden Chrome downloaded Word, TXT and Markdown for modern and mixed plans. The new line is a paragraph in the actual Word package, the explicit heading is Heading3, and the old saved fields keep their headings. The source records stayed exact. Both rendered layouts and downloaded styles were checked, and the local listeners stopped.
+
+After an authorized release, use a disposable sermon. In Plan → From thoughts, add an ordinary line ending in a colon before a bulleted list, plus an explicit heading. Confirm the plan view, Word paragraph styles and TXT punctuation after reopening. Keep old-format synthetic data seeding on isolated emulators.
+
+Local case evidence: artifacts/plan-colon-text-and-export-20261130/README.md.

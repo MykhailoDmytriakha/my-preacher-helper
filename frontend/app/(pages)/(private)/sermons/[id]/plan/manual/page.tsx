@@ -17,7 +17,7 @@ import { useDraftQuestion } from "@/hooks/useDurableDraft";
 import { useRouteId } from "@/hooks/useRouteId";
 import { sermonLanguage } from "@/utils/documentLanguage";
 import { notePlanFiledNotes, notePlanReminder } from "@/utils/notePlan";
-import { legacySectionText, readPlanText, renderPlanWithFallback } from "@/utils/planText";
+import { legacySectionText, readPlanText, renderPlanForReading } from "@/utils/planText";
 import { useTranslation } from "@locales/useTranslation";
 
 import { useEngineSermonSource } from "../../hooks/useEngineSermonSource";
@@ -396,7 +396,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
    * instead of appearing only after a save.
    */
   const combinedPlan = useMemo(
-    () => renderPlanWithFallback(sermon, shownText),
+    () => renderPlanForReading(sermon, shownText),
     [sermon, shownText]
   );
   const noContentText = t(NO_PLAN_CONTENT_KEY);

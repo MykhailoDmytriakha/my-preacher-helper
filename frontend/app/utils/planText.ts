@@ -1,6 +1,7 @@
 import { buildSectionOutlineCells, buildSectionOutlineMarkdown } from "@/(pages)/(private)/sermons/[id]/plan/buildSectionOutlineMarkdown";
 
-import { liveNodeIds, PLAN_TEXT_SECTIONS as SECTIONS, readPlanText } from "./planTextStorage";
+import { formatLegacyPlanHeadings } from "./planHierarchy";
+import { liveNodeIds, PLAN_TEXT_SECTIONS as SECTIONS, readLegacyPlanText, readPlanText } from "./planTextStorage";
 
 import type { PlanTextMap } from "./planTextStorage";
 import type { CombinedPlan } from "@/(pages)/(private)/sermons/[id]/plan/types";
@@ -79,11 +80,13 @@ export function mergeStoredSavedFlags(
  */
 export function renderPlan(
   outline: SermonOutline | null | undefined,
-  text: PlanTextMap
+  text: PlanTextMap,
+  formatCell?: (nodeId: string, markdown: string) => string,
 ): CombinedPlan {
   const section = (key: SectionKey) => buildSectionOutlineMarkdown({
     orderedOutlinePoints: outline?.[key] ?? [],
     outlinePointsContentById: text,
+    formatCell,
   });
 
   return {
@@ -105,27 +108,41 @@ export function renderPlan(
 export function renderPlanWithFallback(
   sermon: Sermon | null | undefined,
   /** The text as it is ON SCREEN — includes edits not yet saved into the sermon. */
-  liveText: PlanTextMap
+  liveText: PlanTextMap,
+  reading = false,
 ): CombinedPlan {
-  const assembled = renderPlan(sermon?.outline, liveText);
+  const assembled = renderPlan(sermon?.outline, liveText, reading ? legacyPlanCellFormatter(sermon) : undefined);
   if (!sermon?.plan && !sermon?.draft) return assembled;
 
   const withFallback = { ...assembled };
   SECTIONS.forEach((section) => {
     const fallback = legacySectionText(sermon, section, liveText);
-    if (fallback) withFallback[section] = fallback;
+    if (fallback) withFallback[section] = reading ? formatLegacyPlanHeadings(fallback) : fallback;
   });
   return withFallback;
+}
+
+/** Apply the old heading convention only to the exact text still read from an old field. */
+export function legacyPlanCellFormatter(sermon: Sermon | null | undefined) {
+  const legacy = readLegacyPlanText(sermon);
+  return (id: string, markdown: string) => typeof sermon?.planText?.[id] !== "string" && markdown === legacy[id]
+    ? formatLegacyPlanHeadings(markdown) : markdown;
+}
+
+export function renderPlanForReading(sermon: Sermon | null | undefined, liveText = readPlanText(sermon)): CombinedPlan {
+  return renderPlanWithFallback(sermon, liveText, true);
 }
 
 /** Give Word the cell boundaries used by the reader for a section that contains raw tables. */
 export function planExportCells(sermon: Sermon, liveText: PlanTextMap, plan: CombinedPlan): PlanData['exportCells'] {
   const cells: NonNullable<PlanData['exportCells']> = {};
+  const formatCell = legacyPlanCellFormatter(sermon);
   for (const section of SECTIONS) {
     if (!/<table\b/i.test(plan[section]) || legacySectionText(sermon, section, liveText)) continue;
     cells[section] = buildSectionOutlineCells({
       orderedOutlinePoints: sermon.outline?.[section] ?? [],
       outlinePointsContentById: liveText,
+      formatCell,
     });
   }
   return Object.keys(cells).length ? cells : undefined;

@@ -13,13 +13,13 @@ import { sermonLanguage } from "@/utils/documentLanguage";
 import { getExportContent as exportSermonContent } from "@/utils/exportContent";
 import { normalizePlanArrows } from "@/utils/markdownUtils";
 import { planMarkdownToPlainText } from "@/utils/planHierarchy";
+import { renderPlanWithFallback, type PlanTextMap } from "@/utils/planText";
 import { getSermonPlanData } from "@/utils/sermonPlanAccess";
 
 import { PlanModeSwitch } from "./PlanModeSwitch";
 
 import type { CombinedPlan } from "./types";
 import type { Sermon } from "@/models/models";
-import type { PlanTextMap } from "@/utils/planText";
 
 /**
  * THE TOOLS ABOVE THE PLAN — one header, whichever editor is open.
@@ -134,7 +134,9 @@ export default function PlanPageHeader({
       if (options?.type === "thoughts") {
         return exportSermonContent(sermon, undefined, { format, includeTags: options.includeTags, type: "thoughts" });
       }
-      const markdown = planAsMarkdown(sermon, combinedPlan, t, noContentText);
+      const exportPlan = format === "markdown" && shownPlanText
+        ? renderPlanWithFallback(sermon, shownPlanText) : combinedPlan;
+      const markdown = planAsMarkdown(sermon, exportPlan, t, noContentText);
       if (format === "markdown") return markdown;
 
       return planMarkdownToPlainText(markdown);

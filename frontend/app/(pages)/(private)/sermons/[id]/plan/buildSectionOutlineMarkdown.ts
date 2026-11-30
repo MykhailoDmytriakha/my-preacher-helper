@@ -6,6 +6,7 @@ import type { PlanExportCell, SermonPoint } from "@/models/models";
 interface BuildSectionOutlineMarkdownParams {
   orderedOutlinePoints: SermonPoint[];
   outlinePointsContentById: Record<string, string>;
+  formatCell?: (nodeId: string, markdown: string) => string;
 }
 
 /**
@@ -23,10 +24,13 @@ interface BuildSectionOutlineMarkdownParams {
 export function buildSectionOutlineCells({
   orderedOutlinePoints,
   outlinePointsContentById,
+  formatCell,
 }: BuildSectionOutlineMarkdownParams): PlanExportCell[] {
+  const reading = (id: string, raw: string) => (formatCell ? formatCell(id, raw) : raw).trim();
   return orderedOutlinePoints.flatMap((outlinePoint) => {
-    const pointContent = outlinePointsContentById[outlinePoint.id]?.trim() ?? "";
-    const cells: PlanExportCell[] = [{ heading: `## ${outlinePoint.text}`, level: 2, content: pointContent }];
+    const pointText = outlinePointsContentById[outlinePoint.id] ?? "";
+    const pointContent = pointText.trim();
+    const cells: PlanExportCell[] = [{ heading: `## ${outlinePoint.text}`, level: 2, content: reading(outlinePoint.id, pointText) }];
 
     /**
      * A SUB-POINT HEADING IS PRINTED ONCE, NEVER TWICE.
@@ -55,12 +59,13 @@ export function buildSectionOutlineCells({
       pointContent.split("\n").some((line) => line.trim() === `### ${title}`);
 
     subPoints.forEach((subPoint) => {
-      const subPointContent = outlinePointsContentById[subPoint.id]?.trim() ?? "";
+      const subPointText = outlinePointsContentById[subPoint.id] ?? "";
+      const subPointContent = subPointText.trim();
       if (!subPointContent && !showSkeleton) {
         return;
       }
       const heading = headingAlreadyInPointText(subPoint.text) ? undefined : `### ${subPoint.text}`;
-      cells.push({ heading, level: 3, content: subPointContent });
+      cells.push({ heading, level: 3, content: reading(subPoint.id, subPointText) });
     });
 
     return cells;

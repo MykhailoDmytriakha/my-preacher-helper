@@ -1,5 +1,5 @@
 import { Sermon, PlanData } from '@/models/models';
-import { hasWrittenPlan, planExportCells, readPlanText, renderPlanWithFallback, writtenSections, type PlanTextMap } from '@/utils/planText';
+import { hasWrittenPlan, planExportCells, readPlanText, renderPlanForReading, writtenSections, type PlanTextMap } from '@/utils/planText';
 
 import type { CombinedPlan } from '@/(pages)/(private)/sermons/[id]/plan/types';
 
@@ -142,7 +142,7 @@ export function getSermonPlanData(
    * one plan, two answers, and the grey one was on the screen the person starts from.
    */
   const text = working?.text ?? readPlanText(sermon);
-  const plan = working?.plan ?? renderPlanWithFallback(sermon, text);
+  const plan = working?.plan ?? renderPlanForReading(sermon, text);
   const exportCells = planExportCells(sermon, text, plan);
 
   return {

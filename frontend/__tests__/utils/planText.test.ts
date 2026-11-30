@@ -3,6 +3,7 @@ import {
   liveNodeIds,
   readPlanText,
   renderPlan,
+  renderPlanForReading,
   renderPlanFromSermon,
   writtenSections,
   mergeStoredPlanText,
@@ -328,4 +329,33 @@ describe('mergeStoredSavedFlags', () => {
       (id) => kept.has(id)
     )).toEqual({ stored: false, fresh: true, typing: false });
   });
+});
+
+
+it('keeps the old heading convention only on the cells and sections still stored in the old format', () => {
+  const label = 'Three examples:\n\n- First';
+  const indentedLabel = '  ' + label;
+  const oldSection = 'Legacy conclusion:\n\n- Closing thought';
+  const sermon = { outline,
+    planText: { p2: indentedLabel },
+    plan: {
+      introduction: { outline: '', outlinePoints: { p1: indentedLabel } },
+      main: { outline: '', outlinePoints: { p2: indentedLabel } },
+      conclusion: { outline: oldSection },
+    },
+  } as unknown as Sermon;
+
+  const reading = renderPlanForReading(sermon);
+  expect(reading.introduction).toContain('### Three examples\n\n- First');
+  expect(reading.main).toContain(label);
+  expect(reading.main).not.toContain('### Three examples');
+  expect(reading.conclusion).toBe('### Legacy conclusion\n\n- Closing thought');
+  expect(renderPlanFromSermon(sermon)).toMatchObject({
+    introduction: expect.stringContaining(label), main: expect.stringContaining(label), conclusion: oldSection,
+  });
+  expect(readPlanText(sermon)).toEqual({ p1: indentedLabel, p2: indentedLabel });
+  const edit = 'Three revised examples:\n\n- First';
+  const newer = renderPlanForReading(sermon, { ...readPlanText(sermon), p1: edit });
+  expect(newer.introduction).toContain(edit);
+  expect(newer.introduction).not.toContain('### Three revised examples');
 });
