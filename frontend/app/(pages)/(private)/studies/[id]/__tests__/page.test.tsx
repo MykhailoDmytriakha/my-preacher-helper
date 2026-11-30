@@ -1277,8 +1277,8 @@ describe('StudyNoteEditorPage Pagination', () => {
     it('adds and toggles tags correctly', async () => {
         render(<StudyNoteEditorPage />);
 
-        // Check initial tag
-        expect(screen.getByText('tag1')).toBeInTheDocument();
+        // The tag on the note, and the plate by the arrows naming it: this address came from the list filtered by it.
+        expect(screen.getAllByText('tag1')).toHaveLength(2);
         // Enter edit mode
         fireEvent.click(screen.getByTitle('common.edit'));
 
@@ -1296,6 +1296,170 @@ describe('StudyNoteEditorPage Pagination', () => {
         fireEvent.keyDown(tagInput, { key: 'Enter' });
 
         expect(screen.getByText('new-tag')).toBeInTheDocument();
+    });
+
+    describe('where else a tag is (the tags overview)', () => {
+        const taggedNotes: StudyNote[] = [
+            { ...mockNotes[0], tags: ['tag1', 'shared'] },
+            { ...mockNotes[1], tags: ['tag1', 'shared', 'solo'] },
+            { ...mockNotes[2], tags: ['tag1'] },
+        ];
+        const tagChip = (tag: string) => screen.getAllByText(tag).map(label => label.closest('.rounded-xl')).find(chip => chip?.closest('header') === null) as HTMLElement;
+
+        beforeEach(() => {
+            (useStudyNotes as jest.Mock).mockReturnValue({
+                uid: 'user-1', subscribeNoteVersionTaken: mockSubscribeNoteVersionTaken, notes: taggedNotes, noteDelivery: acceptedNoteDelivery(),
+                loading: false, createNote: jest.fn(), updateNote: jest.fn(), deleteNote: jest.fn(),
+            });
+        });
+
+        it('shows how many other notes carry a tag, and outlines a tag of this note only', () => {
+            render(<StudyNoteEditorPage />);
+
+            expect(within(tagChip('tag1')).getByText('2')).toBeInTheDocument();
+            expect(within(tagChip('shared')).getByText('1')).toBeInTheDocument();
+            expect(tagChip('solo')).toHaveClass('bg-transparent', 'ring-1');
+            expect(tagChip('solo')).toHaveAttribute('aria-label', 'studiesWorkspace.tagOverview.onlyHere');
+        });
+
+        it('draws no tag as this note\'s only one while the notes are still being read', () => {
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...(useStudyNotes as jest.Mock)(), loading: true });
+            render(<StudyNoteEditorPage />);
+
+            expect(tagChip('solo')).not.toHaveClass('bg-transparent');
+            expect(tagChip('solo')).not.toHaveAttribute('aria-label');
+        });
+
+        it('opens the overview with the pressed tag chosen, and a listed note inside that tag', () => {
+            render(<StudyNoteEditorPage />);
+
+            fireEvent.click(tagChip('shared'));
+            const overview = screen.getByRole('dialog', { name: 'studiesWorkspace.tags' });
+            expect(within(overview).getByText('shared').closest('[role="button"]')).toHaveAttribute('aria-pressed', 'true');
+
+            fireEvent.click(within(overview).getByRole('button', { name: /Prev Note/ }));
+            expect(mockRouter.push).toHaveBeenCalledWith('/studies/note-0?tag=shared');
+            expect(screen.queryByRole('dialog', { name: 'studiesWorkspace.tags' })).not.toBeInTheDocument();
+        });
+
+        it('keeps a tag a plain chip with its ✕ while the note is edited', () => {
+            render(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.edit'));
+
+            expect(tagChip('shared')).not.toHaveAttribute('role', 'button');
+            fireEvent.click(tagChip('shared'));
+            expect(screen.queryByRole('dialog', { name: 'studiesWorkspace.tags' })).not.toBeInTheDocument();
+            expect(within(tagChip('shared')).getByRole('button', { name: 'studiesWorkspace.removeTag' })).toBeInTheDocument();
+        });
+
+        it('goes through the notes with every tag of the address, or with any of them', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=tag1&tag=shared'));
+            const { unmount } = render(<StudyNoteEditorPage />);
+            expect(screen.getByText('2 / 2')).toBeInTheDocument();
+            unmount();
+
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=solo&tag=shared&tagMatch=any'));
+            render(<StudyNoteEditorPage />);
+            expect(screen.getByText('2 / 2')).toBeInTheDocument();
+            expect(screen.getByText('solo studiesWorkspace.tagOverview.joinAny shared')).toBeInTheDocument();
+        });
+
+        it('names the tag the arrows go by, and its ✕ gives them every note back', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=shared&search=x'));
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...(useStudyNotes as jest.Mock)(), notes: taggedNotes.map(note => ({ ...note, content: `${note.content} x` })) });
+            render(<StudyNoteEditorPage />);
+
+            const plate = screen.getAllByText('shared').map(label => label.closest('header')).find(Boolean) as HTMLElement;
+            expect(within(plate).getByTitle('studiesWorkspace.tagOverview.browsingBy')).toBeInTheDocument();
+            fireEvent.click(within(plate).getByRole('button', { name: 'studiesWorkspace.tagOverview.browseAll' }));
+            // Every note: no filter of the list stays behind in the address either.
+            expect(mockRouter.replace).toHaveBeenCalledWith('/studies/note-1');
+        });
+
+        it('opens a note from the overview inside the chosen tags only, leaving the list\'s tab, book and search behind', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tab=questions&book=John&search=x&tag=tag1'));
+            render(<StudyNoteEditorPage />);
+
+            fireEvent.click(tagChip('shared'));
+            fireEvent.click(within(screen.getByRole('dialog', { name: 'studiesWorkspace.tags' })).getByRole('button', { name: 'Prev Note' }));
+            expect(mockRouter.push).toHaveBeenCalledWith('/studies/note-0?tag=shared');
+        });
+
+        it('lets no arrow key leave the note while a window lies over it', () => {
+            render(<StudyNoteEditorPage />);
+            fireEvent.click(tagChip('shared'));
+            fireEvent.keyDown(document, { key: 'ArrowRight' });
+            fireEvent.keyDown(document, { key: 'ArrowLeft' });
+            expect(mockRouter.push).not.toHaveBeenCalled();
+
+            // Closed, the arrows walk again.
+            fireEvent.click(within(screen.getByRole('dialog', { name: 'studiesWorkspace.tags' })).getByRole('button', { name: 'common.close' }));
+            fireEvent.keyDown(document, { key: 'ArrowRight' });
+            expect(mockRouter.push).toHaveBeenCalledWith('/studies/note-2?tag=tag1');
+        });
+
+        it('lets no arrow key leave the note over a phone\'s open properties sheet', () => {
+            mockViewport.wide = false;
+            mockViewport.roomy = false;
+            try {
+                render(<StudyNoteEditorPage />);
+                // With the sheet closed the arrows walk.
+                fireEvent.keyDown(document, { key: 'ArrowRight' });
+                expect(mockRouter.push).toHaveBeenCalledWith('/studies/note-2?tag=tag1');
+                mockRouter.push.mockClear();
+
+                fireEvent.click(screen.getAllByRole('button').find(button => button.getAttribute('aria-haspopup') === 'dialog' && button.closest('header')) as HTMLElement);
+                fireEvent.keyDown(document, { key: 'ArrowRight' });
+                expect(mockRouter.push).not.toHaveBeenCalled();
+            } finally {
+                mockViewport.wide = true;
+                mockViewport.roomy = true;
+            }
+        });
+
+        it('drops a lens the note is not in, rather than name it beside arrows with nowhere to go', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=absent&search=x'));
+            render(<StudyNoteEditorPage />);
+
+            expect(mockRouter.replace).toHaveBeenCalledWith('/studies/note-1?search=x');
+            expect(within(screen.getByRole('banner')).queryByText('absent')).not.toBeInTheDocument();
+        });
+
+        it('draws plain chips from a read that failed or is incomplete, and while the note is edited', () => {
+            const collection = (useStudyNotes as jest.Mock)();
+            for (const read of [{ complete: false }, { error: new Error('offline') }]) {
+                (useStudyNotes as jest.Mock).mockReturnValue({ ...collection, ...read });
+                const { unmount } = render(<StudyNoteEditorPage />);
+                expect(tagChip('solo')).not.toHaveClass('bg-transparent');
+                expect(within(tagChip('tag1')).queryByText('2')).not.toBeInTheDocument();
+                unmount();
+            }
+
+            (useStudyNotes as jest.Mock).mockReturnValue(collection);
+            render(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.edit'));
+            expect(tagChip('solo')).not.toHaveClass('bg-transparent');
+            expect(tagChip('solo')).not.toHaveAttribute('aria-label');
+            expect(within(tagChip('tag1')).queryByText('2')).not.toBeInTheDocument();
+        });
+
+        it('gives the plate a line of its own under a phone\'s arrows, inside the row that folds away', () => {
+            mockViewport.wide = false;
+            mockViewport.roomy = false;
+            try {
+                render(<StudyNoteEditorPage />);
+                const plate = within(screen.getByRole('banner')).getByText('tag1');
+                const arrows = screen.getByTitle('common.next').closest('.h-11') as HTMLElement;
+                const folding = arrows.parentElement as HTMLElement;
+                // Not squeezed into the arrows' row beside the actions, but under it, and the folding row grows for it.
+                expect(arrows).not.toContainElement(plate);
+                expect(folding).toContainElement(plate);
+                expect(folding).toHaveClass('h-[4.5rem]');
+            } finally {
+                mockViewport.wide = true;
+                mockViewport.roomy = true;
+            }
+        });
     });
 
     it('announces suggestions ready for review and preserves the note until explicit application', async () => {

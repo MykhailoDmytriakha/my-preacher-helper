@@ -55,6 +55,8 @@ export interface ChipClassOptions {
   weight?: ChipWeight;
   wrapLabel?: boolean;
   selected?: boolean;
+  /** No plate, a ring in the tone instead: the quieter form of the same chip. `selected` still wins. */
+  outlined?: boolean;
   /** Adds the hover plate and the pointer. Leave off for a label nobody can press. */
   interactive?: boolean;
 }
@@ -77,12 +79,15 @@ export function buildChipClasses({
   weight = 'medium',
   wrapLabel = false,
   selected = false,
+  outlined = false,
   interactive = false,
 }: ChipClassOptions = {}): string {
   const palette = CHIP_TONES[tone];
   const stateClasses = selected
     ? palette.selected
-    : `${palette.base} ${interactive ? palette.hover : ''}`;
+    : outlined
+      ? `${palette.outline} ${interactive ? palette.outlineHover : ''}`
+      : `${palette.base} ${interactive ? palette.hover : ''}`;
 
   return [
     CHIP_SHAPE_CLASSES,

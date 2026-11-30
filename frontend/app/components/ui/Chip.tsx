@@ -27,6 +27,13 @@ export interface ChipProps {
   weight?: ChipWeight;
   /** Drawn as picked out of a set: a heavier plate plus a ring. */
   selected?: boolean;
+  /** The same chip without its plate, a ring in the tone instead — the quieter of two kinds side by side. */
+  outlined?: boolean;
+  /**
+   * A number after the label, in the tone's own colour: how many of something the chip stands for (a note's tag —
+   * how many other notes carry it). Say what it counts in `ariaLabel`; a bare number tells a screen reader nothing.
+   */
+  count?: number;
   /** Let user-authored labels wrap, including a single word wider than the row. */
   wrapLabel?: boolean;
   /**
@@ -83,6 +90,8 @@ export function Chip({
   size = 'md',
   weight = 'medium',
   selected = false,
+  outlined = false,
+  count,
   wrapLabel = false,
   onClick,
   onRemove,
@@ -99,7 +108,7 @@ export function Chip({
   const showRemove = Boolean(onRemove) && !disabled;
 
   const classes = [
-    buildChipClasses({ tone, size, weight, selected, interactive, wrapLabel }),
+    buildChipClasses({ tone, size, weight, selected, outlined, interactive, wrapLabel }),
     disabled ? 'cursor-not-allowed opacity-50' : '',
     className,
   ]
@@ -146,6 +155,8 @@ export function Chip({
         run them together and every caller would have to re-add a margin by hand.
       */}
       <span className={wrapLabel ? CHIP_WRAPPED_LABEL_CLASSES : 'inline-flex min-w-0 items-center gap-1.5'}>{children}</span>
+      {/* On a picked chip the number takes the label's own colour: the tone's count colour is drawn for its plain plate. */}
+      {count !== undefined && <span className={`shrink-0 tabular-nums ${selected ? '' : CHIP_TONES[tone].count}`}>{count}</span>}
       {showRemove && (
         <button
           type="button"
