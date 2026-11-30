@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 
 import { EngineConflictBanner } from '@/components/EngineConflictBanner';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
+import { ACTION_SLOT, editorIdentity } from '@/data-engine/editorIdentity';
 import { DataEngineProvider, useDocumentActions } from '@/data-engine/react.client';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
@@ -58,6 +60,7 @@ async function compare() {
 }
 
 afterEach(() => {
+  jest.restoreAllMocks();
   actions = undefined;
   delete process.env[onEngine];
 });
@@ -138,4 +141,111 @@ it('does not describe a shortened list as absent when its remaining row is uncha
   expect(mine).toHaveTextContent('Closing prayer');
   expect(mine).not.toHaveTextContent('legacyRecovery.absent');
   expect(stored).toHaveTextContent('Edited opening prayer');
+});
+
+it('keeps the local edit until a new saved passage has been reviewed', async () => {
+  const warning = 'saved-version-changed';
+  jest.spyOn(toast, 'error').mockReturnValue(warning);
+  const dismiss = jest.spyOn(toast, 'dismiss');
+  const local = { ...john, fromVerse: 18 };
+  const { harness, resource } = await open('occasionPlaces', { occasionId: 'topic', ref: chapters });
+  const freshReads = () => jest.mocked(harness.transport.read).mock.calls.filter(([, target, options]) =>
+    target.collection === resource.collection && target.id === resource.id && options?.fresh);
+  harness.silentRemote({ ref: verse });
+  await act(async () => {
+    await actions!.commit(resource, current => ({ ...current!, ref: local }));
+    await settleEngine();
+  });
+  expect((await compare()).stored).toHaveTextContent('John 3:16');
+  fireEvent.click(screen.getByRole('button', { name: 'dataSync.useStoredVersion' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(freshReads()).toHaveLength(0);
+  harness.silentRemote({ ref: next });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'common.discardText.confirm' }));
+
+  await waitFor(() => expect(screen.getByLabelText('dataSync.storedVersion')).toHaveTextContent('John 5'));
+  expect(screen.getByLabelText('dataSync.yourVersion')).toHaveTextContent('John 3:18');
+  expect((await harness.engine.listRecoverable(resource)).some(({ record }) => record.checkpoint.draft?.ref)).toBe(true);
+  expect(harness.server.value?.ref).toEqual(next);
+
+  expect(freshReads()).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'dataSync.useStoredVersion' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'common.discardText.confirm' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'dataSync.versionComparison' })).not.toBeInTheDocument());
+  expect(await harness.engine.listRecoverable(resource)).toHaveLength(0);
+  expect(freshReads()).toHaveLength(2);
+  expect(dismiss).toHaveBeenCalledWith(warning);
+  expect(harness.server.value?.ref).toEqual(next);
+});
+
+it('keeps both compared copies available when the user is offline at confirmation', async () => {
+  const { harness, resource } = await open('occasionPlaces', { occasionId: 'topic', ref: chapters });
+  harness.silentRemote({ ref: verse });
+  await act(async () => {
+    await actions!.commit(resource, current => ({ ...current!, ref: next }));
+    await settleEngine();
+  });
+  await compare();
+  await act(async () => {
+    harness.engine.setOnline(false);
+    await settleEngine();
+  });
+  const errorToast = jest.spyOn(toast, 'error').mockReturnValue(0);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'dataSync.useStoredVersion' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'common.discardText.confirm' }));
+    await waitFor(() => expect(errorToast).toHaveBeenCalledWith('dataSync.failure.freshReadRequired'));
+    expect(screen.getByLabelText('dataSync.yourVersion')).toHaveTextContent('John 5');
+    expect(screen.getByLabelText('dataSync.storedVersion')).toHaveTextContent('John 3:16');
+    expect((await harness.engine.listRecoverable(resource)).some(({ record }) => record.checkpoint.draft?.ref)).toBe(true);
+  } finally {
+    errorToast.mockRestore();
+  }
+});
+
+it('reports an unseen deletion before removing the local saved edit', async () => {
+  const { harness, resource } = await open('occasionPlaces', { occasionId: 'topic', ref: chapters });
+  harness.silentRemote({ ref: verse });
+  await act(async () => {
+    await actions!.commit(resource, current => ({ ...current!, ref: next }));
+    await settleEngine();
+  });
+  await compare();
+  fireEvent.click(screen.getByRole('button', { name: 'dataSync.useStoredVersion' }));
+  const dialog = await screen.findByRole('dialog');
+  harness.silentRemoteDelete();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'common.discardText.confirm' }));
+  await screen.findByText('freshness.deletedElsewhereTitle');
+  const [retained] = await harness.engine.listRecoverable(resource);
+  expect(retained.record.checkpoint.draft?.ref).toEqual(next);
+  expect(retained.record.checkpoint.remoteCandidate?.metadata?.deleted).toBe(true);
+});
+
+it('does not cancel a separate local Save captured during verification of the shown version', async () => {
+  const { harness, resource } = await open('occasionPlaces', { occasionId: 'topic', ref: chapters });
+  harness.silentRemote({ ref: verse });
+  await act(async () => {
+    await actions!.commit(resource, current => ({ ...current!, ref: { ...john, fromVerse: 18 } }));
+    await settleEngine();
+  });
+  await compare();
+  const [root] = await harness.commits.list('owner');
+  expect(root.state).toBe('conflict');
+  const value = { ...root.value!, ref: next };
+  const late = { ...root, id: 'other-local-save', editorId: editorIdentity('other-tab', resource, ACTION_SLOT, 'later'),
+    editGeneration: 1, predecessor: root.id, revision: 0, initialized: false, value, intended: value, command: null,
+    submitted: null, state: 'queued' as const, result: null, unfinalized: [] };
+  const read = jest.mocked(harness.transport.read);
+  const live = read.getMockImplementation()!;
+  read.mockImplementation(async (owner, target, options) => {
+    if (options?.fresh) await harness.commits.create(late);
+    return live(owner, target, options);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'dataSync.useStoredVersion' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'common.discardText.confirm' }));
+  await waitFor(() => expect(read.mock.calls.some(([, , options]) => options?.fresh)).toBe(true));
+  await act(async () => { await settleEngine(); await settleEngine(); });
+  const remaining = await harness.commits.list('owner');
+  expect(remaining.find(request => request.id === late.id)).toMatchObject({ state: 'queued', value });
+  expect(remaining.find(request => request.id === root.id)?.state).toBe('conflict');
 });

@@ -472,6 +472,7 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
   const screenSearch = search ?? (typeof window === 'undefined' ? '' : window.location.search);
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const [busy, setBusy] = useState(false);
+  const comparisonWarning = useRef<ReturnType<typeof toast.error> | null>(null);
   const sequence = useRef(0);
   const browserRef = useRef(browser);
   const ownerRef = useRef(owner);
@@ -566,7 +567,8 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
   }, [browser, owner, waiting, openAnswers, pathname, screenSearch, withdraw, withdrawDelete]);
   if (!entry) return <>{discardDialog}{confirmDialog}</>;
 
-  const askBeforeSettling = async (target: Waiting, choice: 'mine' | 'theirs', fieldOnly = false, multipleFields = false) => {
+  const askBeforeSettling = async (target: Waiting, choice: 'mine' | 'theirs',
+    { fieldOnly = false, multipleFields = false, verifyStored = false } = {}) => {
     const targetBrowser = browser;
     const targetOwner = owner;
     const pending = { target, browser: targetBrowser, owner: targetOwner };
@@ -578,7 +580,7 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
         const currentEntry = visibleWaiting(fresh, pathname, openAnswers, screenSearch);
         if (browserRef.current !== targetBrowser || ownerRef.current !== targetOwner
           || !sameWaitingChoice(currentEntry, target) || !sameWaitingChoice(entryRef.current, target)) return;
-        await settle(choice, targetBrowser, target, fieldOnly);
+        await settle(choice, targetBrowser, target, fieldOnly, verifyStored);
       }, isCurrent, multipleFields ? 'dataSync.confirmStoredFields' : fieldOnly ? 'dataSync.confirmStoredField' : undefined);
     } finally {
       if (pendingChoice.current === pending) pendingChoice.current = null;
@@ -610,18 +612,24 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
     }
   };
 
-  const settle = async (choice: 'mine' | 'theirs', targetBrowser = browser, target = entry, exactField = false) => {
+  const settle = async (choice: 'mine' | 'theirs', targetBrowser = browser, target = entry, exactField = false, verifyStored = false) => {
     if (busy) return;
+    if (comparisonWarning.current !== null) {
+      toast.dismiss(comparisonWarning.current);
+      comparisonWarning.current = null;
+    }
     setBusy(true);
     try {
       if (target.screen) await targetBrowser?.engine.takeStoredVersion(target.resource, target.operationIds);
+      else if (verifyStored) await actions.resolve(target.resource, choice, target, false, target.records[0]);
       else if (exactField) await actions.resolve(target.resource, choice, target, true);
       else await actions.resolve(target.resource, choice, target);
     }
     catch (error) {
       console.error('Engine conflict could not be settled', error);
       // A refusal may be an instruction; it is said in words (BUG-20261003-engine-refusals-speak-english).
-      toast.error(refusalMessage(error, t, 'common.saveError'));
+      const reported = toast.error(refusalMessage(error, t, 'common.saveError'));
+      if (verifyStored) comparisonWarning.current = reported;
     } finally {
       setBusy(false);
       await refresh();
@@ -770,7 +778,11 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
           takeTheirsLabel={versionActions ? t('dataSync.useStoredVersion') : undefined}
           keepMineDisabled={placement?.available === false}
           onKeepMine={() => { void settle('mine', browser, entry, Boolean(placement || sourceNotes || readStudyNoteReferenceComparison(checkpoint) || readCommentPlaceComparison(checkpoint) || readCommentTextComparison(checkpoint) || noteFields || textFields || exactTagColor)); }}
-          onTakeTheirs={() => { void askBeforeSettling(entry, 'theirs', comparingField, Boolean((referenceReview?.fields.length && referenceReview.rows.length) || comparingTextFields)); }}
+          onTakeTheirs={() => { void askBeforeSettling(entry, 'theirs', {
+            fieldOnly: comparingField,
+            multipleFields: Boolean((referenceReview?.fields.length && referenceReview.rows.length) || comparingTextFields),
+            verifyStored: Boolean(listVersions),
+          }); }}
           busy={busy}
           className="mb-3"
         />

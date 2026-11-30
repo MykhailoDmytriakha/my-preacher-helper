@@ -11669,8 +11669,19 @@ Local case evidence: artifacts/occasion-search-navigation-20261130/README.md.
 
 The shared notice now compares the local draft and the saved copy from the engine's conflict. A Scripture passage and a chain use the same reader as their cards, with the recorded Bible's numbering. General list comparisons reuse the shared display of authored values. Explicitly keeping a passage or chain keeps its two storage fields together. The server refuses an edit that tries to write both forms or clear the final passage. Existing mixed copies are still readable.
 
-On the previous branch tip, two browser profiles saved different edits to a chain while offline. The command response returned a conflict and the stored John 3–4, but the notice showed only the local John 3:16. In hidden Chrome on local Auth and Firestore, the final build showed both values at 1280 and 430 px. Choosing the saved passage replaced the card with John 3–4. In the companion scenario, choosing the local chain saved John 3–4 and John 5 in that order. A direct Firestore read confirmed that the rejected single passage was absent. All 270 related tests, TypeScript, scoped ESLint with zero errors, a local production build, and independent review completed. The case where the saved copy changes while the confirmation is open has its own open entry.
+On the previous branch tip, two browser profiles saved different edits to a chain while offline. The command response returned a conflict and the stored John 3–4, but the notice showed only the local John 3:16. In hidden Chrome on local Auth and Firestore, the final build showed both values at 1280 and 430 px. Choosing the saved passage replaced the card with John 3–4. In the companion scenario, choosing the local chain saved John 3–4 and John 5 in that order. A direct Firestore read confirmed that the rejected single passage was absent. All 270 related tests, TypeScript, scoped ESLint with zero errors, a local production build, and independent review completed. A saved copy changing during confirmation is covered in the next entry.
 
 After an authorized release, create a disposable topic and chain. On two devices signed into the same test account, edit the chain differently offline, then reconnect one device at a time. Check both versions in the notice before choosing. In a separate test, choose a chain over a single passage and reopen the topic to verify the final passages and their order.
 
 Local case evidence: artifacts/occasion-conflict-versions-20261130/README.md.
+
+
+### BUG-20261130-list-conflict-confirmation-stale-saved-copy · Confirm the version actually shown
+
+The ordinary list notice uses one fresh, authenticated read when the person confirms the saved version. A changed snapshot refreshes the existing comparison while retaining the local change. An offline attempt retains both copies. The scope of the decision is checked in IndexedDB, so a new dependent Save cannot be cancelled as part of an earlier choice it never appeared in. A repeat choice dismisses the previous warning.
+
+Two local browser profiles saved different edits while offline. In the baseline, the old confirmation discarded John 3:16 without showing that John 5 had already replaced John 3–4. In the final build, the first confirmation showed John 5 while retaining John 3:16. The second confirmation and a direct Firestore read showed the chosen John 5. A separate offline run retained both copies until the connection returned. The final screenshots showed the refreshed comparison, offline warning, and resolved card after the previous warning disappeared. 523 related tests, TypeScript, scoped ESLint with zero errors, a local production build, and independent review completed.
+
+After an authorized release, compare two different edits to a disposable Scripture place in one test account. Change the saved place once more on the other device with the confirmation open. Confirm the original choice. Check that the notice preserves the local edit, shows the newly saved one, and requires a new choice. Repeat with the second device temporarily offline.
+
+Local case evidence: artifacts/list-conflict-freshness-20261130/README.md.

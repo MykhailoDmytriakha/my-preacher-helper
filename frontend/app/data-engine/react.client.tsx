@@ -899,7 +899,8 @@ export function useDocumentActions() {
      * reopened editor. Legacy direct commands still open only the exact shown checkpoint and check
      * it inside the controller queue. Omitted scope retains existing callers. Returns settled work.
      */
-    resolve: async (resource: ResourceRef, choice: 'mine' | 'theirs', scope?: RecoveryChoiceScope, exactField = false): Promise<number> => {
+    resolve: async (resource: ResourceRef, choice: 'mine' | 'theirs', scope?: RecoveryChoiceScope,
+      exactField = false, reviewedList?: EditorRecord): Promise<number> => {
       if (!browser || !owner) throw new Error(ENGINE_NOT_READY);
       // One-shot drafts only: a screen editor's draft of the same document is that screen's to settle.
       const comparedPlacement = scope?.records.some(({ owner: recordOwner, checkpoint }) => recordOwner === owner
@@ -948,7 +949,9 @@ export function useDocumentActions() {
         }
         if (scope && choice === 'theirs' && !exactField) {
           // Modern copies settle through the same request-scoped projection as screen drafts.
-          taken = await browser.engine.takeStoredVersion(resource, scope.operationIds, publishStoredBody);
+          taken = reviewedList
+            ? await browser.engine.takeStoredVersion(resource, scope.operationIds, publishStoredBody, reviewedList)
+            : await browser.engine.takeStoredVersion(resource, scope.operationIds, publishStoredBody);
           // Only directly owned legacy commands still need an editor; never reopen cancelled modern work.
           waiting = waiting.filter(({ record }) => shown(record) && record.prepared
             && isDirectLegacyDocumentIntent(Object.keys(record.checkpoint.pending), record.prepared.operationId)

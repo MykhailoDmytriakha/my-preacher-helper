@@ -1894,11 +1894,12 @@ export class DataEngine {
    * cancels nothing. Omitted IDs retain the resource-wide API. Resolves to the requests taken back.
    */
   async takeStoredVersion(resource: ResourceRef, operationIds?: readonly string[],
-    onStored?: (snapshot: ResourceSnapshot) => void): Promise<number> {
+    onStored?: (snapshot: ResourceSnapshot) => void, reviewedList?: EditorRecord): Promise<number> {
     const owner = this.requireOwner();
     this.validateResource(resource, owner);
     const generation = this.generation;
     const selected = operationIds && new Set(operationIds);
+    const verifiedStored = reviewedList && await this.verifyStoredListVersion(owner, generation, resource, reviewedList);
     const requests = await this.commits.list();
     this.assertCurrent(owner, generation);
     const answered = requests.filter(request => request.owner === owner
@@ -1934,15 +1935,24 @@ export class DataEngine {
         if (!target) throw Object.assign(new Error('Read the saved order before choosing'), { code: 'fresh-read-required' });
         if (canReplaceSnapshot(chosen, target)) chosen = target;
       }
+      if (verifiedStored && canReplaceSnapshot(chosen, verifiedStored)) chosen = verifiedStored;
       if (chosen) await this.publishStoredChoice(owner, generation, chosen);
       const ids = answered.map(request => request.id);
       if (reviewed.length) {
         const retained = new Set(reviewed.flatMap(choice => choice.scope.slice(1).map(request => request.id)));
-        const known = placementRefusals.length ? chosen : reviewed.some(choice => choice.scope.length > 1)
-          ? await this.knownSnapshot(owner, generation, resource) : undefined;
+        const known = verifiedStored ?? (placementRefusals.length ? chosen : reviewed.some(choice => choice.scope.length > 1)
+          ? await this.knownSnapshot(owner, generation, resource) : undefined);
         const placementChoice = chosen && new Map(placementRefusals.map(({ first }) => [first.id, chosen!]));
         await this.commits.cancelWithCheckpoint('', ids, retired => ordinaryStoredChoice(owner, reviewed, retired, known),
           { roots: answered, retained, placementChoice });
+      } else if (verifiedStored) {
+        // The notice compared only these roots. The native transaction must
+        // reject any newer Save that joined them while the server was checked.
+        await this.commits.cancelWithCheckpoint('', ids, retired => {
+          if (retired.length !== ids.length) throw Object.assign(
+            new Error('There is another Save to decide first'), { code: 'other-changes-first' });
+          return [];
+        }, { roots: answered });
       } else await this.commits.cancel('', ids);
       this.assertCurrent(owner, generation);
       await Promise.all([...this.editors.values()].filter(entry => entry.controller
@@ -1966,6 +1976,33 @@ export class DataEngine {
       }
     }
     return answered.length;
+  }
+
+  /** A warning can only speak for the saved snapshot the person actually saw. */
+  private async verifyStoredListVersion(owner: string, generation: number, resource: ResourceRef, record: EditorRecord): Promise<ResourceSnapshot> {
+    const shown = record.checkpoint.remoteCandidate;
+    if (record.owner !== owner || !shown || !sameResource(shown.resource, resource)) {
+      throw Object.assign(new Error('The shown saved copy changed'), { code: 'decision-changed' });
+    }
+    const current = await this.readWriteTarget(resource).catch(() => null);
+    this.assertCurrent(owner, generation);
+    if (!current || !canReplaceSnapshot(shown, current)) {
+      throw Object.assign(new Error('Read the current record before choosing'), { code: 'fresh-read-required' });
+    }
+    if (equalValues(shown, current)) return current;
+
+    // Reopen only the original saved action to give its checkpoint the fresh observation.
+    // Keeping the old request intact lets the same notice offer the updated comparison.
+    const editor = await this.openEditor(resource, record.editorId, { shownRecovery: record });
+    try {
+      const controller = this.editors.get(record.editorId)?.controller;
+      if (controller) await controller.observe(current, 'server');
+      this.assertCurrent(owner, generation);
+      await this.publishStoredChoice(owner, generation, current);
+    } finally {
+      editor.close({ flush: false });
+    }
+    throw Object.assign(new Error('The saved version changed during review'), { code: 'list-stored-version-changed' });
   }
 
   /** Keep the chosen confirmed row visible when cancellation removes the list's draft overlay. */

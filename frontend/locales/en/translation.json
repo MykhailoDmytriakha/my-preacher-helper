@@ -386,6 +386,7 @@
       "preachDateGone": "This preaching date is no longer available.",
       "preachDateEditsRetained": "This preaching date was removed or replaced. Your edits are still in the draft. Copy them before choosing the saved version.",
       "freshReadRequired": "The current version has to be loaded first. Try again in a moment.",
+      "listStoredVersionChanged": "The saved version changed. Your change is still here. Compare the versions again.",
       "reopenCouncilToRecover": "Your edits are still in this draft. Reopen the council before recovering them.",
       "decisionRequired": "Decide what to do with the earlier change, then try again.",
       "resolveVersionFirst": "First choose which version to keep: yours or the other one.",

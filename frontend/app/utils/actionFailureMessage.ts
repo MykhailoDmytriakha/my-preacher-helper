@@ -48,6 +48,7 @@ const KNOWN = new Map<string, string>([
   ['preach-date-gone', 'dataSync.failure.preachDateGone'],
   ['preach-date-edits-retained', 'dataSync.failure.preachDateEditsRetained'],
   ['fresh-read-required', 'dataSync.failure.freshReadRequired'],
+  ['list-stored-version-changed', 'dataSync.failure.listStoredVersionChanged'],
   ['reopen-council-to-recover', 'dataSync.failure.reopenCouncilToRecover'],
   ['resolve-version-first', 'dataSync.failure.resolveVersionFirst'],
   ['comment-kind-place-changed', 'comment.kindPlaceChanged'],
