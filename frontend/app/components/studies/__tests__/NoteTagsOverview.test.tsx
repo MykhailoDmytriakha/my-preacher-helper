@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createInstance, type i18n as I18n } from 'i18next';
 import React from 'react';
 import { I18nextProvider } from 'react-i18next';
@@ -47,12 +47,12 @@ const NOTES: StudyNote[] = [
 function show(props: Partial<React.ComponentProps<typeof NoteTagsOverview>> = {}) {
   const onClose = jest.fn();
   const onOpenNote = jest.fn();
-  render(
+  const rendered = render(
     <I18nextProvider i18n={i18n}>
       <NoteTagsOverview note={{ id: OPEN.id, tags: OPEN.tags }} notes={NOTES} initialTags={['Христос']} onClose={onClose} onOpenNote={onOpenNote} {...props} />
     </I18nextProvider>
   );
-  return { onClose, onOpenNote, dialog: screen.getByRole('dialog', { name: 'Теги' }) };
+  return { ...rendered, onClose, onOpenNote, dialog: screen.getByRole('dialog', { name: 'Теги' }) };
 }
 
 const rows = (dialog: HTMLElement) => within(dialog).queryAllByRole('listitem').map(item => item.querySelector('span span')?.textContent);
@@ -175,18 +175,88 @@ describe('NoteTagsOverview', () => {
     }
   });
 
-  it('reads each listed note\'s opening once and from its start only, and names a row by its title', () => {
-    previewText.mockClear();
-    const long = note('long', 'Длинная заметка', ['Христос'], '2026-11-25T10:00:00.000Z', { content: `Начало заметки. ${'Слово '.repeat(3000)}` });
-    const { dialog } = show({ notes: [...NOTES, long] });
-    const search = within(dialog).getByRole('textbox', { name: 'Поиск тегов...' });
-    for (const typed of ['х', 'хр', 'хри']) fireEvent.change(search, { target: { value: typed } });
+  it('shows and announces the link label when a note starts with a long Markdown link', () => {
+    const target = 'https://example.test/' + 'article/'.repeat(140);
+    const linked = note('linked', 'Passage notes', ['Христос'], '2026-11-25T10:00:00.000Z', {
+      content: 'Read [the passage](' + target + ') before Sunday.',
+    });
+    const { dialog } = show({ notes: [...NOTES, linked] });
+    const row = within(dialog).getByRole('button', { name: 'Passage notes' });
 
-    expect(previewText).toHaveBeenCalledTimes(4);
-    expect(Math.max(...previewText.mock.calls.map(([source]) => String(source).length))).toBeLessThanOrEqual(800);
-    const row = within(dialog).getByRole('button', { name: 'Длинная заметка' });
-    expect(row).toHaveAccessibleDescription(/^Начало заметки\./);
+    expect(within(row).getByText('Read the passage before Sunday.')).toBeVisible();
+    expect(row).toHaveAccessibleDescription(/^Read the passage before Sunday\./);
+    expect(row).not.toHaveTextContent('https://example.test/');
   });
+
+  it('reads long openings on arrival or keyboard focus and reuses them during tag search', () => {
+    const previousObserver = Object.getOwnPropertyDescriptor(globalThis, 'IntersectionObserver');
+    const observe = jest.fn();
+    const disconnect = jest.fn();
+    const unobserve = jest.fn();
+    let onVisibility: IntersectionObserverCallback | undefined;
+    class TestObserver {
+      constructor(callback: IntersectionObserverCallback) {
+        onVisibility = callback;
+      }
+      observe = observe;
+      unobserve = unobserve;
+      disconnect = disconnect;
+    }
+    Object.defineProperty(globalThis, 'IntersectionObserver', { configurable: true, value: TestObserver });
+
+    try {
+      previewText.mockClear();
+      const body = 'Later words. '.repeat(1500);
+      const first = note('first-long', 'First long note', ['Христос'], '2026-11-25T10:00:00.000Z', {
+        content: 'First opening. ' + body,
+      });
+      const last = note('last-long', 'Last long note', ['Христос'], '2026-01-25T10:00:00.000Z', {
+        content: 'Last opening. ' + body,
+      });
+      const { dialog, rerender, onClose, onOpenNote } = show({ notes: [...NOTES, first, last] });
+      const firstRow = within(dialog).getByRole('button', { name: 'First long note' });
+      const lastRow = within(dialog).getByRole('button', { name: 'Last long note' });
+      expect(observe.mock.calls.map(([row]) => row.getAttribute('data-deferred-opening'))).toEqual([first.id, last.id]);
+      expect(previewText).toHaveBeenCalledTimes(3);
+      expect(lastRow).not.toHaveAccessibleDescription(/Last opening/);
+
+      const [target] = observe.mock.calls[0];
+      act(() => onVisibility?.([{ target, isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver));
+      expect(unobserve).toHaveBeenCalledWith(target);
+      expect(firstRow).toHaveAccessibleDescription(/^First opening\./);
+      expect(previewText).toHaveBeenCalledTimes(4);
+      expect(lastRow).not.toHaveAccessibleDescription(/Last opening/);
+
+      const search = within(dialog).getByRole('textbox', { name: 'Поиск тегов...' });
+      for (const typed of ['х', 'хр', 'хри']) fireEvent.change(search, { target: { value: typed } });
+      expect(previewText).toHaveBeenCalledTimes(4);
+      fireEvent.focus(lastRow);
+      expect(lastRow).toHaveAccessibleDescription(/^Last opening\./);
+      expect(previewText).toHaveBeenCalledTimes(5);
+
+      const refreshed = [...NOTES, first, last].map(item => ({
+        ...item,
+        content: item.id === last.id ? 'Refreshed last opening. ' + body : item.content,
+      }));
+      rerender(
+        <I18nextProvider i18n={i18n}>
+          <NoteTagsOverview note={OPEN} notes={refreshed} initialTags={['Христос']} onClose={onClose} onOpenNote={onOpenNote} />
+        </I18nextProvider>,
+      );
+      expect(previewText).toHaveBeenCalledTimes(6);
+      expect(firstRow).toHaveAccessibleDescription(/^First opening\./);
+      expect(lastRow).toHaveAccessibleDescription(/^Refreshed last opening\./);
+      expect(within(dialog).getByRole('list')).toHaveAttribute('aria-live', 'off');
+
+      cleanup();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      if (previousObserver) Object.defineProperty(globalThis, 'IntersectionObserver', previousObserver);
+      else Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+    }
+  });
+
 });
 
 describe('NoteTagChip', () => {

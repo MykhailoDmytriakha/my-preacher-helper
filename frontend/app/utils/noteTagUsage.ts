@@ -99,13 +99,7 @@ export function withTagLens(params: URLSearchParams | string, lens: TagLens | nu
   return next;
 }
 
-/** How much of a note's source its listed opening reads: two shown lines need a few hundred words at most. */
-export const OPENING_SOURCE_CHARS = 800;
-
-/**
- * The opening words a listed note shows under its title — read from the start of its source only, never the whole body:
- * three hundred notes of several thousand characters each, parsed whole, cost the overview seconds on every keystroke.
- */
+/** Crop the visible words after the reader has seen the complete Markdown. */
 export function noteOpening(content: string): string {
-  return markdownPreviewText(content.slice(0, OPENING_SOURCE_CHARS)).slice(0, 280);
+  return markdownPreviewText(content).slice(0, 280);
 }

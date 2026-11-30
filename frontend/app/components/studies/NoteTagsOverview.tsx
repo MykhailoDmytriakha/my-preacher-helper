@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckIcon, ChevronRightIcon, DocumentTextIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import React, { useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { STUDIES_INPUT_SHARED_CLASSES } from '@/(pages)/(private)/studies/constants';
@@ -21,6 +21,7 @@ import type { StudyNote } from '@/models/models';
 import type { ListReadState } from '@/utils/listReadState';
 
 const SECTION_LABEL = `text-[11px] font-bold uppercase tracking-[0.06em] ${NEUTRAL_CAPTION}`;
+const EAGER_OPENING_SOURCE_CHARS = 800;
 const CHECK = <CheckIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
 
 interface NoteTagsOverviewProps {
@@ -64,13 +65,38 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
   const listed = useMemo(() => notesWithTags(notes, chosen, match, note.id), [notes, chosen, match, note.id]);
   // Numbers, «only here» and «none yet» are said only from a complete read; else the read says where it stands.
   const known = readState === 'ready';
-  // Each note's opening is worked out once, not again for every keystroke of the tag search.
-  const [openings] = useState(() => new WeakMap<StudyNote, string>());
+  const list = useRef<HTMLUListElement>(null);
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
+  const [openings] = useState(() => new Map<string, { content: string; opening: string }>());
+  const revealOpenings = useCallback((ids: string[]) => {
+    setSeen(current => ids.every(id => current.has(id)) ? current : new Set([...current, ...ids]));
+  }, []);
+  useEffect(() => {
+    if (!list.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      const visible: string[] = [];
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        const id = entry.target.getAttribute('data-deferred-opening');
+        if (id) visible.push(id);
+      }
+      if (visible.length) revealOpenings(visible);
+    });
+    list.current.querySelectorAll('[data-deferred-opening]').forEach(row => observer.observe(row));
+    return () => observer.disconnect();
+  }, [listed, revealOpenings]);
+
+  // Read long notes when their rows come into view or get focus. Reuse the result
+  // by its exact source, including when the collection recreates its note objects.
   const rows = useMemo(() => listed.map(item => {
-    let opening = openings.get(item);
-    if (opening === undefined) {
+    const cached = openings.get(item.id);
+    let opening = cached?.content === item.content ? cached.opening : undefined;
+    const ready = item.content.length <= EAGER_OPENING_SOURCE_CHARS || seen.has(item.id)
+      || typeof IntersectionObserver === 'undefined';
+    if (opening === undefined && ready) {
       opening = noteOpening(item.content);
-      openings.set(item, opening);
+      openings.set(item.id, { content: item.content, opening });
     }
     const shared = sharedTagsBeyond(item.tags, note.tags, chosen);
     const kind = item.type === 'question' ? `${t('studiesWorkspace.type.question')} · ` : '';
@@ -80,7 +106,7 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
       opening,
       meta: `${kind}${formatDay(item.updatedAt, dateLocale)}${shared.length ? ` · ${t('studiesWorkspace.tagOverview.alsoShared', { tags: shared.join(', ') })}` : ''}`,
     };
-  }), [listed, openings, note.tags, chosen, t, locale, dateLocale]);
+  }), [listed, openings, seen, note.tags, chosen, t, locale, dateLocale]);
 
   const toggle = (tag: string) => setChosen(current => (current.includes(tag) ? current.filter(item => item !== tag) : [...current, tag]));
   const emptyKey = chosen.length < 2 ? 'emptyOne' : match === 'all' ? 'emptyAll' : 'emptyAny';
@@ -213,15 +239,17 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
                 {listed.length === 0 && known ? (
                   <p className={`py-6 text-sm ${NEUTRAL_CAPTION}`}>{t(`studiesWorkspace.tagOverview.${emptyKey}`)}</p>
                 ) : (
-                  <ul className="mt-2 divide-y divide-gray-100 dark:divide-gray-700">
+                  <ul ref={list} aria-live="off" className="mt-2 divide-y divide-gray-100 dark:divide-gray-700">
                     {rows.map(row => {
                       const rowId = `${rowsId}-${row.id}`;
+                      const pending = row.opening === undefined;
                       return (
-                        <li key={row.id}>
+                        <li key={row.id} data-deferred-opening={pending ? row.id : undefined}>
                           {/* Named by its title; its opening and its date describe it — the whole body is not a button's name. */}
                           <button
                             type="button"
                             onClick={() => onOpenNote(row.id, { tags: chosen, match })}
+                            onFocus={pending ? () => revealOpenings([row.id]) : undefined}
                             aria-labelledby={`${rowId}-title`}
                             aria-describedby={`${rowId}-opening ${rowId}-meta`}
                             className="flex min-h-11 w-full items-start gap-3 rounded-xl px-2 py-4 text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 dark:hover:bg-gray-700/60"
@@ -229,7 +257,13 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
                             <DocumentTextIcon className="mt-0.5 h-5 w-5 shrink-0 text-indigo-500 dark:text-indigo-400" aria-hidden="true" />
                             <span className="min-w-0 flex-1 break-words">
                               <span id={`${rowId}-title`} className="block text-sm font-semibold text-gray-900 dark:text-gray-100">{row.title}</span>
-                              <span id={`${rowId}-opening`} className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-gray-600 dark:text-gray-300">{row.opening}</span>
+                              <span
+                                id={`${rowId}-opening`}
+                                data-pending={pending || undefined}
+                                className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-gray-600 data-[pending=true]:min-h-[2lh] dark:text-gray-300"
+                              >
+                                {row.opening}
+                              </span>
                               <span id={`${rowId}-meta`} className="mt-2 block text-xs text-indigo-700 dark:text-indigo-300">{row.meta}</span>
                             </span>
                             <ChevronRightIcon className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />

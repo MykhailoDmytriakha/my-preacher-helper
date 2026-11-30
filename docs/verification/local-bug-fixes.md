@@ -11766,3 +11766,14 @@ Hidden Chrome at 1440 × 900 and 2560 × 1726 ran Next dev 15.5.12 against local
 The 24 related tests passed. The inspected screenshots show the refusal and reopened paragraph. Across 16 checkpoints there were zero Next issue badges, console warnings/errors, or uncaught page errors. The historic badge has no captured message or stack. The tracker entry stays open for that observation. No application code changed.
 
 Local case evidence: artifacts/comment-dev-issue-recheck-20261130/README.md.
+
+
+### BUG-20261130-tag-overview-edges · Render a note opening from complete Markdown
+
+On the baseline, the Tags overview passed an 800-character source fragment to the reader. A long link appeared as raw syntax and URL in both its row and accessible description. The final version parses the complete Markdown before cropping its visible words. Long openings are read on visibility or keyboard focus. The dialog reuses each exact source when the collection replaces its note objects. The status region keeps its announcements and the deferred results do not announce on scroll.
+
+The 81 related tests, TypeScript, scoped ESLint, local production build and independent review passed. Hidden Chrome at 390 and 1440 px showed the clean link label and opened the linked note with its tag filter. At each width, 37 of 42 previews stayed deferred until needed, and scrolling to the final row showed its correct opening. The stored notes did not change. The result snapshots were inspected. The other four cases in this tracker entry remain open.
+
+After an authorized release, open Studies, then a disposable note tagged in common with a second note that starts with a long Markdown link. Open the tag, check the second note's row and accessibility description, scroll to a later row, then open the link note and verify that the filter and its original content are still there.
+
+Local case evidence: artifacts/tag-overview-preview-20261130/README.md.

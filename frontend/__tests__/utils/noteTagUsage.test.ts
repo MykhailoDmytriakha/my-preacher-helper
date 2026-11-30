@@ -1,6 +1,7 @@
 import {
   carriesTags,
   newestChangeFirst,
+  noteOpening,
   notesWithTags,
   otherNotesPerTag,
   readTagLens,
@@ -126,5 +127,48 @@ describe('the lens in the address', () => {
   it('reads an address without a tag, or with an empty one, as no lens', () => {
     expect(readTagLens(new URLSearchParams('tag='))).toBeNull();
     expect(readTagLens(new URLSearchParams('search=x'))).toBeNull();
+  });
+});
+
+describe('noteOpening', () => {
+  const longTarget = 'https://example.test/' + 'path/'.repeat(200);
+
+  it.each([
+    ['inline link', 'Read [the passage](' + longTarget + ') before Sunday.', 'Read the passage before Sunday.'],
+    ['inline link with an existing shortcut', '[the passage]: https://example.test/short\n\nRead [the passage](' + longTarget + ') before Sunday.', 'Read the passage before Sunday.'],
+    ['image', 'See ![the map](' + longTarget + ') for the route.', 'See the map for the route.'],
+    ['HTML link', 'Read <a href="' + longTarget + '">the passage</a> before Sunday.', 'Read the passage before Sunday.'],
+    ['reference link', 'Read [the passage][source] before Sunday.\n\n' + 'Later words. '.repeat(85) + '\n\n[source]: https://example.test/', 'Read the passage before Sunday.'],
+  ])('keeps the visible words of %s markup whose source extends beyond the preview prefix', (_kind, source, start) => {
+    expect(noteOpening(source).slice(0, start.length)).toBe(start);
+  });
+
+  it('resolves a long link label containing nested brackets across the source limit', () => {
+    const source = 'Read [word [inner] ' + 'passage '.repeat(120) + '](' + longTarget + ').';
+    expect(noteOpening(source)).toMatch(/^Read word \[inner\] passage/);
+  });
+
+  it('resolves an image when only its exclamation mark reaches the visible boundary', () => {
+    const lead = 'x'.repeat(278) + ' ';
+    expect(noteOpening(lead + '![map](' + longTarget + ')')).toBe(lead + 'm');
+  });
+
+  it.each(['![map](/doc)', '<a href="/doc">map</a>'])(
+    'resolves %s when the prefix ends on its first source character',
+    markup => {
+      const source = 'x'.repeat(278) + ' '.repeat(521) + markup;
+      expect(noteOpening(source)).toBe('x'.repeat(278) + ' m');
+    },
+  );
+
+  it('preserves an escaped bracket inside a long link label', () => {
+    const source = 'Read [word \\] ' + 'passage '.repeat(120) + '](/doc).';
+    expect(noteOpening(source)).toMatch(/^Read word \] passage/);
+  });
+
+  it('keeps authored literals and the displayed length bound', () => {
+    const opening = noteOpening('Use `[section]` literally. ' + 'Later words. '.repeat(100));
+    expect(opening).toHaveLength(280);
+    expect(opening).toMatch(/^Use \[section\] literally\./);
   });
 });
