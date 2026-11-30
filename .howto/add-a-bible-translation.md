@@ -13,6 +13,8 @@ A Bible is one entry keyed by its own id, never by its language: its text, its n
 5. Names. `bible.translations.<id>.{name,language}` in all three locales, in the edition's own language.
 6. Look. In the reader, switch to it and back at a psalm (Ps 22/23, and Ps 50:3 under its title), at Joel 2:28 / 3:1, at Rom 7:10 and Mark 12:15 (a verse boundary moved by a few words), at Rom 14:24 / 16:25 (three verses before the end of the book) and at Mal 4 — the places where numberings part. The place must come back to the very verse.
 
+Use `useDeviceReadingBible(locale)` for place labels and adjacent quotes. The view follows a choice made in its tab and rereads the saved choice when the person returns. Keep the link and React key tied to the place in its source Bible. The device choice supplies the label and fetched passage. `VerseSheet` reads that choice when it opens.
+
 ## Traps
 
 - Chapter and verse counts belong to a Bible: `chapterCount(bible, book)` and `verseCount(bible, book, chapter)` (Joel has 4 chapters in Ohienko, 3 in the Synodal). The book registry `frontend/app/utils/bibleBooks.ts` holds only what every Bible shares: ids, names, abbreviations.

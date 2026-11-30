@@ -6,8 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
 import { openedPlaceWords } from '@/components/bible/PlaceCard';
-import { readTranslation } from '@/components/bible/translation';
 import { useBookTextsState } from '@/components/bible/useBookTexts';
+import { useDeviceReadingBible } from '@/components/bible/useDeviceReadingBible';
 import { useVerseWindow } from '@/components/bible/VerseWindow';
 import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
 import { OccasionTopicLabel } from '@/components/care/word/OccasionSearchParts';
@@ -72,7 +72,7 @@ export function OccasionLines({ topics, ownByTopic, ownComplete, filtered, onSho
   const { t } = useTranslation();
   const { locale } = useAppLocale();
   const router = useRouter();
-  const bible = useMemo(() => readTranslation(locale), [locale]);
+  const bible = useDeviceReadingBible(locale);
   // A typed place is read in the Bible he writes in — the interface's (`referenceBibleFor`).
   const writingBible = referenceBibleFor(locale);
   const [adding, setAdding] = useState<string | null>(null);

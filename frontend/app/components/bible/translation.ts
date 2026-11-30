@@ -9,6 +9,7 @@ import type { AppLocale } from '@/utils/appLocale';
  * for the visit.
  */
 const STORAGE_KEY = 'bible:translation';
+const observers = new Set<(choice: BibleId | null) => void>();
 
 export function readTranslation(locale: AppLocale): BibleId {
   return readStoredTranslation() ?? bibleForLocale(locale);
@@ -30,5 +31,36 @@ export function saveTranslation(bible: BibleId): void {
     window.localStorage.setItem(STORAGE_KEY, bible);
   } catch {
     // Storage refused: the choice lasts until the page is left.
+    return;
   }
+  publishReadingTranslation(bible);
+}
+
+function publishReadingTranslation(choice: BibleId | null): void {
+  observers.forEach(publish => publish(choice));
+}
+
+function refreshAfterFocus(): void {
+  publishReadingTranslation(readStoredTranslation());
+}
+
+function refreshIfVisible(): void {
+  if (document.visibilityState === 'visible') refreshAfterFocus();
+}
+
+/** A choice in another tab becomes visible when this page comes back into use. */
+export function observeReadingTranslation(publish: (choice: BibleId | null) => void): () => void {
+  if (!observers.size) {
+    window.addEventListener('focus', refreshAfterFocus);
+    window.addEventListener('pageshow', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+  }
+  observers.add(publish);
+  return () => {
+    observers.delete(publish);
+    if (observers.size) return;
+    window.removeEventListener('focus', refreshAfterFocus);
+    window.removeEventListener('pageshow', refreshIfVisible);
+    document.removeEventListener('visibilitychange', refreshIfVisible);
+  };
 }

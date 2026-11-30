@@ -7,8 +7,8 @@ import { createPortal } from 'react-dom';
 
 import { ReaderSheet } from '@/components/bible/ReaderSheet';
 import { ScriptureLinks } from '@/components/bible/ScriptureLinks';
-import { readTranslation } from '@/components/bible/translation';
 import { useBookTexts } from '@/components/bible/useBookTexts';
+import { useDeviceReadingBible } from '@/components/bible/useDeviceReadingBible';
 import FloatingTextScaleControls from '@/components/FloatingTextScaleControls';
 import { NoteOutlineTree } from '@/components/studies/NoteOutlineTree';
 import { FoldableMarkdown } from '@/components/ui/FoldableMarkdown';
@@ -173,9 +173,9 @@ export function NoteReadingView({
         pin(sectionId);
     }, [scrollRoot, textRoot, startAt, pin]);
 
-    // The places' words, in the Bible the verse window opens (`readTranslation`), fetched only where the margin is
+    // The places' words, in the Bible the verse window opens, fetched only where the margin is
     // drawn: a phone has no column to fill.
-    const bible = useMemo(() => readTranslation(locale), [locale]);
+    const bible = useDeviceReadingBible(locale);
     const wide = useMediaQuery(MARGINS_QUERY, false);
     const references = useVisibleScriptureReferences(scrollRoot, textRoot, wide);
     const books = useMemo(() => (wide ? [...new Set(references.map((reference) => reference.book))] : []), [wide, references]);

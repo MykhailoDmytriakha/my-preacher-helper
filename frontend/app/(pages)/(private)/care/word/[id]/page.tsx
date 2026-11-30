@@ -7,8 +7,8 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { PlaceCard, placeWords as wordsOf } from '@/components/bible/PlaceCard';
-import { readTranslation } from '@/components/bible/translation';
 import { useBookTextsState } from '@/components/bible/useBookTexts';
+import { useDeviceReadingBible } from '@/components/bible/useDeviceReadingBible';
 import { useVerseWindow } from '@/components/bible/VerseWindow';
 import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
 import { PlaceChainCopy, PlaceChainLabel, PlaceChainSteps } from '@/components/care/word/PlaceChain';
@@ -83,7 +83,7 @@ export default function WordForOccasionSituationPage() {
   latestPlaces.current = own.places;
   usePublishShellTitle('occasionTopics', ownTopic?.id, ownTopic ? { title: ownTopic.name } : null);
   // The Bible this device reads — the one the verse window opens a place in, so a card and its window agree.
-  const bible = useMemo(() => readTranslation(locale), [locale]);
+  const bible = useDeviceReadingBible(locale);
   const books = useMemo(
     () => [...new Set([...(occasion?.places ?? []), ...own.places.flatMap((place) => place.refs)].map((place) => place.book))],
     [occasion, own.places],
@@ -280,7 +280,7 @@ export default function WordForOccasionSituationPage() {
               // The Gideons' place itself never changes; «начать свою цепочку» begins a chain of his with it first.
               const canStart = own.canAdd && !orphaned;
               return (
-                <li key={label} className={hoverActions.row}>
+                <li key={key} className={hoverActions.row}>
                   <PlaceCard
                     label={label}
                     note={place.sources > 1 ? t('careWord.inIndexes', { count: place.sources }) : null}

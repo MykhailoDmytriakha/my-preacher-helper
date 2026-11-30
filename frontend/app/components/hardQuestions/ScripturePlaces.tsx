@@ -4,8 +4,8 @@ import { useMemo, type ReactNode } from 'react';
 
 import { PlaceCard, placeWords } from '@/components/bible/PlaceCard';
 import { useScriptureLinks } from '@/components/bible/ScriptureLinks';
-import { readTranslation } from '@/components/bible/translation';
 import { useBookTextsState } from '@/components/bible/useBookTexts';
+import { useDeviceReadingBible } from '@/components/bible/useDeviceReadingBible';
 import { Chip } from '@/components/ui/Chip';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { referencesInText } from '@/utils/bibleLink';
@@ -39,7 +39,7 @@ export function ScripturePlaces({ title, refs, texts, chapter = false, empty }: 
   const { locale } = useAppLocale();
   const links = useScriptureLinks();
   // Named and read in the Bible this device reads — the one the verse window opens a place in.
-  const bible = useMemo(() => readTranslation(locale), [locale]);
+  const bible = useDeviceReadingBible(locale);
   const { places, unread } = useMemo(() => {
     const seen = new Set<string>();
     const kept: SheetReference[] = [];

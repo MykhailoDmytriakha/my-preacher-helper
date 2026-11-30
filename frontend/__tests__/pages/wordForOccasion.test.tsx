@@ -715,6 +715,34 @@ describe('word for the occasion — one situation', () => {
     expect(psalm!.textContent).toContain('Пс 22:1 Пс 22:2 …');
   });
 
+  it('follows the reading Bible on return without changing the open list in the background', () => {
+    const key = 'bible:translation';
+    const previous = localStorage.getItem(key);
+    localStorage.setItem(key, 'rst');
+    const view = render(<WordForOccasionSituationPage />);
+    const labels = () => screen.getAllByRole('listitem').map(item => item.textContent);
+    try {
+      expect(labels()).toEqual(expect.arrayContaining([expect.stringMatching(/Пс\.?\s?22\b/)]));
+      const original = screen.getAllByRole('listitem').find(item => /Пс\.?\s?22\b/.test(item.textContent ?? ''));
+
+      localStorage.setItem(key, 'kjv');
+      fireEvent(window, new StorageEvent('storage', { key, oldValue: 'rst', newValue: 'kjv', storageArea: localStorage }));
+      view.rerender(<WordForOccasionSituationPage />);
+      expect(labels()).toEqual(expect.arrayContaining([expect.stringMatching(/Пс\.?\s?22\b/)]));
+      expect(labels().join('|')).not.toMatch(/(?:Ps|Пс)\.?\s?23\b/);
+
+      fireEvent(window, new Event('focus'));
+      expect(labels()).toEqual(expect.arrayContaining([expect.stringMatching(/(?:Ps|Пс)\.?\s?23\b/)]));
+      const psalm = screen.getAllByRole('listitem').find(item => /(?:Ps|Пс)\.?\s?23\b/.test(item.textContent ?? ''))!;
+      expect(psalm).toBe(original);
+      fireEvent.click(within(psalm).getByRole('button', { name: 'careWord.openPlace' }));
+      expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ bible: 'kjv', book: 'Psalms', chapter: 23 }));
+    } finally {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+  });
+
   it('opens a pressed place over the page, in the numbering it is kept in', () => {
     render(<WordForOccasionSituationPage />);
     const psalm = screen.getAllByRole('listitem').find((item) => /Пс\.?\s?22\b/.test(item.textContent ?? ''))!;

@@ -11592,3 +11592,14 @@ Headless Chrome at 390 × 900 used local Auth and Firestore. A real restart reop
 After an authorized release, create, edit, reopen and delete a disposable prayer. Verify the title and unchanged description at reopening and inspect its finished local rows. Other one-shot sections, legacy rows and the shared re-opening path without a native lease remain tracked.
 
 Local case evidence: artifacts/prayer-action-retention-20261129/README.md.
+
+
+### BUG-20261128-bible-choice-in-another-tab-not-followed · Refresh verse labels on return
+
+Heart matters → A word for the case → Lonely. Before the fix, choosing King James in the Bible tab left Ps.22 and the Russian quote on the old list, while the sheet opened Ps.23. The shared device choice now refreshes visible references on return and follows a selection made in the same tab. The reframing keeps each reference and its row identity in the source Bible.
+
+The mounted return and stable-row checks were red before their respective changes. All 170 related tests, TypeScript, scoped ESLint, local production build and independent review passed. On the two-tab headless Chrome run, the real cross-tab storage event left the old card alone. Playwright's tab activation in headless mode did not emit a DOM focus event, so both builds received the same controlled return signal. On the fixed build the original row showed Ps.23 and the King James text, and its newly opened sheet showed the same psalm and words. The page did not reload and sent zero data commands. Both stands and all seven temporary ports were released.
+
+After an authorized release, switch the Bible in a second tab, return to the Lonely topic and check that its card and newly opened psalm agree. No change to a saved sermon or note is needed.
+
+Local case evidence: artifacts/bible-device-focus-20261129/README.md.
