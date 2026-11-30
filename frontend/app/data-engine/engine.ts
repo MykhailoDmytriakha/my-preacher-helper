@@ -50,7 +50,8 @@ import { ManualScope, recoverManualScopeRecord, reconcileManualCaptures, sameMan
 import { captureMembershipPins } from './membershipCapture';
 import { describeActionDelivery, describeMembershipDelivery, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
-import { CREATION_SCOPE_PREFIX, MembershipScope, type MembershipScopeRecord } from './membershipScope';
+import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
+import { GUARDED_CREATION_SCOPE_PREFIX } from './membershipStageKey';
 import { continueRefusedNote, reviewRefusedNote, type NoteBodyContinuation } from './noteRefusalContinuation';
 import { isOccasionTopicDeletion, OCCASION_TOPIC_PLACES_CHANGED, occasionTopicDeletionFailed, pendingOccasionTopicOpening } from './occasionTopicDeletion';
 import { OpenEditorJournal, OpenEditorRequests } from './openEditorRequests';
@@ -959,7 +960,7 @@ export class DataEngine {
   async beginMemberCreation(collection: 'sermons' | 'groups', value: DocumentData, requestedSeriesId?: string): Promise<MembershipScope> {
     const owner = this.requireOwner(), generation = this.generation;
     if (!this.options.membershipScopes) throw new Error('Creation stage storage is not configured');
-    const scopeId = `${CREATION_SCOPE_PREFIX}${this.options.operationId()}`;
+    const scopeId = `${GUARDED_CREATION_SCOPE_PREFIX}${this.options.operationId()}`;
     const resource = { collection, id: this.options.operationId() };
     const scope = MembershipScope.beginCreation(owner, scopeId, resource, { ...value, userId: owner }, this.membershipPort(owner, generation), requestedSeriesId);
     this.membershipPresence.set(scope, this.recoveryPresence.hold(owner, 'membership', [scopeId]));

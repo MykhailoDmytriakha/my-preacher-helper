@@ -1,6 +1,7 @@
 'use client';
 
-import { CREATION_SCOPE_PREFIX, validateMembershipScope, type MembershipSaveReceipt, type MembershipScopeRecord } from './membershipScope';
+import { validateMembershipScope, type MembershipSaveReceipt, type MembershipScopeRecord } from './membershipScope';
+import { MEMBERSHIP_STAGE_KINDS, membershipStageChanged, membershipStageKey as key } from './membershipStageKey';
 import { equalValues } from './protocol';
 import { discardRecoveryRecord } from './recoveryDiscard.client';
 import { collectCommitRows, commitCaptureKey } from './retention.client';
@@ -23,7 +24,6 @@ interface ScopeWatermark {
   save?: Pick<MembershipScopeRecord, 'generation' | 'requestIds' | 'seriesMembershipTime'> & { frozenFrom?: number };
 }
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-const key = (owner: string, id: string): IDBValidKey => [id.startsWith(CREATION_SCOPE_PREFIX) ? 'creation-scope' : 'membership-scope', owner, id];
 const referenceKey = (owner: string, id: string): IDBValidKey => ['reference', owner, 'membership', id];
 const live = (value: ScopeRow | ScopeWatermark): value is ScopeRow => !('closed' in value);
 const stage = ({ frozenFrom: _frozenFrom, ...record }: ScopeRow): MembershipScopeRecord => record;
@@ -34,7 +34,6 @@ function sameSave(current: ScopeRow, attempted: MembershipScopeRecord): boolean 
   const { seriesMembershipTime: _attemptedTime, ...next } = attempted;
   return equalValues(saved, { ...next, phase: current.phase, revision: current.revision, requestIds: current.requestIds });
 }
-const changedStage = () => Object.assign(new Error('Membership stage changed in another session'), { code: 'membership-stage-changed' });
 const references = (record: MembershipScopeRecord) => [...new Set([...record.pins.flatMap(pin => pin.predecessor ? [pin.predecessor.id] : []), ...record.requestIds])];
 
 /** A separate stage range is invisible to ordinary editor recovery and older queues. */
@@ -81,8 +80,8 @@ export function createIndexedDbMembershipScopes(): MembershipScopeStore {
       done(value && live(value) ? validated(value, owner, scopeId) : undefined);
     })),
     list: owner => transaction('readonly', (store, read, done) => {
-      const records: MembershipScopeRecord[] = []; let remaining = 2;
-      for (const kind of ['membership-scope', 'creation-scope']) read(store.getAll(engineOwnerRange(kind, owner)), (values: (ScopeRow | ScopeWatermark)[]) => {
+      const records: MembershipScopeRecord[] = []; let remaining = MEMBERSHIP_STAGE_KINDS.length;
+      for (const kind of MEMBERSHIP_STAGE_KINDS) read(store.getAll(engineOwnerRange(kind, owner)), (values: (ScopeRow | ScopeWatermark)[]) => {
         records.push(...values.filter(live).map(record => validated(record, owner)));
         if (!--remaining) done(records);
       });
@@ -95,7 +94,7 @@ export function createIndexedDbMembershipScopes(): MembershipScopeStore {
             && frozen.phase === 'saving' && existing.phase === 'saving' && sameSave(existing, frozen)) {
             done(validated(existing, frozen.owner, frozen.scopeId)); return;
           }
-          throw changedStage();
+          throw membershipStageChanged();
         }
         if (existing && live(existing)) {
           const openingCreationSeries = existing.phase === 'editing' && existing.creation?.seriesOpened === false && frozen.creation?.seriesOpened === true;

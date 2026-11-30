@@ -1,14 +1,15 @@
-import { collectCommitRows, commitProjectionKey } from '../retention.client';
+import { collectCommitRows, commitGenerationKey, commitProjectionKey } from '../retention.client';
 import { DataEngine } from '../engine';
 import { CollectionReader } from '../collections';
 import { ResourceObserver } from '../observer';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { captureMembershipPins } from '../membershipCapture';
-import { CommitQueue } from '../commits';
+import { CommitQueue, type CommitRequest } from '../commits';
 import { createIndexedDbCommitStore } from '../commits.client';
 import { projectMembershipAction } from '../membershipIntent';
 import { MembershipScope, validateMembershipScope, type MembershipPin, type MembershipScopePort, type MembershipScopeRecord } from '../membershipScope';
 import { createIndexedDbMembershipScopes } from '../membershipScopes.client';
+import { GUARDED_CREATION_SCOPE_PREFIX } from '../membershipStageKey';
 import { DataEngineRuntime } from '../runtime';
 import { DataSession } from '../session';
 import { createEngineStorageTransaction, engineOwnerRange } from '../storage.client';
@@ -453,17 +454,20 @@ describe('membership stage storage', () => {
   });
 
   it.each([
-    { milestone: 'submitted', linked: false },
-    { milestone: 'compacted', linked: false },
-    { milestone: 'before capture', linked: false },
-    { milestone: 'submitted', linked: true },
-  ])('completes one frozen creation in both tabs when the winner is $milestone (linked group: $linked)', async ({ milestone, linked }) => {
+    { milestone: 'submitted', linked: false, guarded: false },
+    { milestone: 'compacted', linked: false, guarded: false },
+    { milestone: 'before capture', linked: false, guarded: false },
+    { milestone: 'submitted', linked: true, guarded: false },
+    { milestone: 'before capture', linked: false, guarded: true },
+    { milestone: 'before capture', linked: true, guarded: true },
+  ])('completes one frozen creation in both tabs when the winner is $milestone (linked group: $linked, guarded: $guarded)', async ({ milestone, linked, guarded }) => {
     const t = fixture();
     const resource = linked ? { collection: 'groups', id: 'new-group' } : { collection: 'sermons', id: 'overlapping-sermon' };
     const initial: DocumentData = linked
       ? { userId: 'owner', title: 'Exact group', status: 'draft', templates: [], flow: [], createdAt: 'now', updatedAt: 'now' }
       : { userId: 'owner', title: 'Exact title', verse: 'John 3:16', date: 'now', thoughts: [] };
-    const first = MembershipScope.beginCreation('owner', 'creation:overlap', resource, initial, t.port);
+    const scopeId = guarded ? `${GUARDED_CREATION_SCOPE_PREFIX}overlap` : 'creation:overlap';
+    const first = MembershipScope.beginCreation('owner', scopeId, resource, initial, t.port);
     await first.settled();
     if (linked) {
       await first.pinCreationSeries(pins());
@@ -483,7 +487,7 @@ describe('membership stage storage', () => {
     const original = first.save();
     void original.catch(() => undefined);
     await held;
-    const frozen = (await t.scopes.read('owner', 'creation:overlap'))!;
+    const frozen = (await t.scopes.read('owner', scopeId))!;
     expect(frozen.phase).toBe('saving');
     const second = MembershipScope.restore(frozen, t.port);
     let ids: string[];
@@ -491,7 +495,8 @@ describe('membership stage storage', () => {
       ids = await second.save();
       expect(ids).toHaveLength(linked ? 2 : 1);
       if (milestone !== 'submitted') {
-        for (const request of await t.commits.list('owner')) {
+        const requests = await t.commits.list('owner');
+        for (const request of requests) {
           await t.commits.compareAndSet(request, { ...request, state: 'acknowledged', result: {
             kind: 'acknowledged', operationId: request.id, snapshot: {
               resource, value: initial, metadata: { protocol: 1, generation: request.id, revision: 1, deleted: false },
@@ -502,6 +507,9 @@ describe('membership stage storage', () => {
         await t.commits.releaseProjection!('owner', ids);
         expect(await t.scopes.completion('owner', frozen.scopeId)).toBe('acknowledged');
         expect(await t.commits.list('owner')).toEqual([]);
+        for (const request of requests) {
+          expect(t.disk.rows.has(JSON.stringify(commitGenerationKey(request)))).toBe(!guarded);
+        }
       }
       expect(await t.scopes.readSaveReceipt({ ...frozen, owner: 'other' })).toBeNull();
       expect(await t.scopes.readSaveReceipt({ ...frozen, generation: frozen.generation + 1 })).toBeNull();
@@ -511,7 +519,98 @@ describe('membership stage storage', () => {
     expect(first.getState()).toMatchObject({ durable: true, record: { phase: 'submitted', requestIds: ids, creation: { resource, value: initial } } });
     if (milestone === 'submitted') expect((await t.commits.list('owner')).map(request => request.id)).toEqual(ids!);
     expect(t.send).not.toHaveBeenCalled();
+    if (guarded) {
+      expect(t.disk.rows.has(JSON.stringify(['creation-scope', 'owner', scopeId]))).toBe(false);
+      expect(await t.commits.list('owner')).toEqual([]);
+    }
   });
+  it('checks every linked creation participant before capturing the group', async () => {
+    const t = fixture();
+    const resource = { collection: 'sermons', id: 'guarded-linked-sermon' };
+    const value = { userId: 'owner', title: 'Linked sermon', verse: 'John 3:16', date: 'now', thoughts: [] };
+    const scope = MembershipScope.beginCreation('owner', `${GUARDED_CREATION_SCOPE_PREFIX}linked`, resource, value, t.port);
+    await scope.settled();
+    await scope.pinCreationSeries(pins());
+    await scope.update({ kind: 'assign', targetId: 'b', refs: [{ type: 'sermon', refId: resource.id }] });
+
+    const capture = t.save.getMockImplementation()!;
+    t.save.mockImplementationOnce(async captures => {
+      const [creation, membership] = captures;
+      await expect(t.queue.saveAtomic([creation, { ...membership, editorId: 'unrelated-series', retentionScope: undefined }]))
+        .rejects.toMatchObject({ code: 'membership-stage-changed' });
+      const { confirmed: baseline, draft, editGeneration } = creation.captured;
+      const forged: CommitRequest = {
+        id: 'incomplete-create', owner: 'owner', editorId: creation.editorId, editGeneration, retentionScope: creation.retentionScope,
+        atomic: { id: 'incomplete-create', kind: 'create-member', participants: ['incomplete-create', 'missing-series'] },
+        baseline, value: draft, predecessor: null, revision: 0, initialized: false, working: baseline, intended: draft,
+        command: null, submitted: null, sequence: 0, state: 'queued', result: null, unfinalized: [],
+      };
+      await expect(t.commits.create(forged)).rejects.toMatchObject({ code: 'membership-stage-changed' });
+      await expect(t.commits.create({ ...forged, atomic: undefined, retentionScope: undefined }))
+        .rejects.toMatchObject({ code: 'membership-stage-changed' });
+      expect(await t.commits.list('owner')).toEqual([]);
+      return capture(captures);
+    });
+
+    expect(await scope.save()).toHaveLength(2);
+    expect(await t.commits.list('owner')).toHaveLength(2);
+  });
+
+  it('retains both acknowledged requests until the linked creation stage records their identities', async () => {
+    const t = fixture();
+    const scopeId = `${GUARDED_CREATION_SCOPE_PREFIX}early-answer`;
+    const resource = { collection: 'sermons', id: 'early-ack-sermon' };
+    const value = { userId: 'owner', title: 'Early answer', verse: 'John 3:16', date: 'now', thoughts: [] };
+    const scope = MembershipScope.beginCreation('owner', scopeId, resource, value, t.port);
+    await scope.settled();
+    await scope.pinCreationSeries(pins());
+    await scope.update({ kind: 'assign', targetId: 'b', refs: [{ type: 'sermon', refId: resource.id }] });
+
+    const capture = t.save.getMockImplementation()!;
+    let captured!: () => void;
+    let release!: () => void;
+    const persisted = new Promise<void>(resolve => { captured = resolve; });
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    t.save.mockImplementationOnce(async captures => {
+      const requests = await capture(captures);
+      captured();
+      await wait;
+      return requests;
+    });
+
+    const saving = scope.save();
+    void saving.catch(() => undefined);
+    await persisted;
+    const requests = await t.commits.list('owner');
+    const ids = requests.map(request => request.id);
+    try {
+      expect((await t.scopes.read('owner', scopeId))?.phase).toBe('saving');
+      expect(requests).toHaveLength(2);
+      for (const request of requests) {
+        const original = request.baseline;
+        const result = { kind: 'acknowledged' as const, operationId: request.id, snapshot: {
+          resource: original.resource, value: request.value, metadata: { protocol: 1 as const,
+            generation: original.metadata?.generation ?? request.id, revision: (original.metadata?.revision ?? 0) + 1, deleted: false },
+        } };
+        await t.commits.compareAndSet(request, { ...request, state: 'acknowledged', result });
+      }
+      await t.commits.releaseProjection!('owner', ids);
+      await t.scopes.compact('owner', scopeId);
+      expect(await t.commits.list('owner')).toHaveLength(2);
+      expect(await t.scopes.completion('owner', scopeId)).toBeNull();
+    } finally {
+      release();
+    }
+
+    await expect(saving).resolves.toEqual(expect.arrayContaining(ids));
+    await t.scopes.compact('owner', scopeId);
+    expect(await t.scopes.completion('owner', scopeId)).toBe('acknowledged');
+    expect(await t.commits.list('owner')).toEqual([]);
+    for (const request of requests) {
+      expect(t.disk.rows.has(JSON.stringify(commitGenerationKey(request)))).toBe(false);
+    }
+  });
+
   it('keeps frozen pins/actions and validates predecessor references in the same transaction', async () => {
     const t = fixture(), scope = t.begin(); await scope.update(move);
     const record = (await t.scopes.read('owner', 'scope'))!;

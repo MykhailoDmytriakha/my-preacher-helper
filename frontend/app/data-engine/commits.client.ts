@@ -14,6 +14,8 @@ import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { isolateLegacyHardQuestionRequests } from './hardQuestionRequestStorage.client';
 import { reconcileManualCaptures } from './manualScope';
 import { writeManualChoiceRecoveries, type ManualStorageRecord } from './manualScopes.client';
+import { admitsGuardedCreationCapture, type MembershipScopeRecord } from './membershipScope';
+import { isGuardedCreationScope, membershipStageChanged, membershipStageKey, usesGuardedCreationStage } from './membershipStageKey';
 import { readOrdinaryEditorLease } from './ordinaryEditorLeases.client';
 import { MAX_RELATION_RESOURCES } from './protocol';
 import { isOnlySubmittedCopy, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
@@ -99,7 +101,7 @@ function recordedClosedChoice(request: CommitRequest) {
   if (request.closedPlanTemplateNameChoice) return 'plan-template-name';
 }
 
-type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic' | 'closed-field-choice';
+type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic' | 'closed-field-choice' | 'guarded-creation';
 
 const COMMIT_EDITOR_CLOSED = 'commit-editor-closed';
 const closedAtomicCapture = () => Object.assign(new Error('The atomic action capture has closed'), { code: COMMIT_EDITOR_CLOSED });
@@ -134,6 +136,7 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRe
         });
       });
     });
+    if (usesGuardedCreationStage(frozen) && admission !== 'guarded-creation') throw membershipStageChanged();
     const action = readRetirableActionEditor(frozen.editorId);
     if (action) {
       if (admission === 'closed-field-choice' && closedField && closedChoiceField(frozen.editorId, frozen) === closedField) {
@@ -233,11 +236,20 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
       atomicAdmissions.delete(lease.leaseId);
     }
     return transaction('readwrite', (store, read, done) => {
-      const result: CommitRequest[] = []; let remaining = frozen.length;
-      frozen.forEach((request, index) => createRecord(store, read, request, saved => {
-        result[index] = saved;
-        if (!--remaining) done(result);
-      }, lease ? 'leased-atomic' : 'ordinary'));
+      const capture = (admission: CaptureAdmission) => {
+        const result: CommitRequest[] = []; let remaining = frozen.length;
+        frozen.forEach((request, index) => createRecord(store, read, request, saved => {
+          result[index] = saved;
+          if (!--remaining) done(result);
+        }, admission));
+      };
+      const guarded = frozen.find(usesGuardedCreationStage);
+      if (!guarded) { capture(lease ? 'leased-atomic' : 'ordinary'); return; }
+      if (!isGuardedCreationScope(guarded.retentionScope)) throw membershipStageChanged();
+      read(store.get(membershipStageKey(guarded.owner, guarded.retentionScope)), (stage: MembershipScopeRecord | undefined) => {
+        if (!admitsGuardedCreationCapture(stage, frozen)) throw membershipStageChanged();
+        capture('guarded-creation');
+      });
     });
   };
   const compareAndSetBatchInternal = async (changes: readonly { previous: CommitRequest; next: CommitRequest }[],

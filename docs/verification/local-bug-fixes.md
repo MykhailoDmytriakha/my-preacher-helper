@@ -12237,3 +12237,16 @@ Headless Chrome on the local emulators reproduced the extra warning on the origi
 After an authorized release, make sequential cross-reference setting changes from two tabs under a disposable test account. Reopen the first tab and confirm the latest settings and a quiet screen. Use the local emulator for the damaged-checkpoint fixture.
 
 Local case evidence is in artifacts/account-preference-authoritative-echo-20261130/README.md.
+
+
+## BUG-20261113-generation-watermarks-never-collected · Keep one receipt for a finished new sermon form
+
+A new creation stage and its requests use storage keys older builds do not scan. The new native transaction checks the entire ordered request group against the exact durable saving stage. A delayed Save with the same input recovers the stage receipt after compaction. A malformed or partial linked request cannot enter the queue. Captured requests retain their references when acknowledgement arrives before the stage records the IDs.
+
+The two added late-capture regressions found surplus generation rows before the change. The early-acknowledgement and malformed-cohort checks cover both boundaries. Legacy stages retain their existing replay guard. A completed new form keeps one compact receipt. The broader tracker remains open for legacy stages, follow-up work on receipt retention and other actions.
+
+Chrome with local emulators covered standalone and series-linked sermon creation at 390 and 1280 px. A delayed command left the exact participant rows pending. One command per creation produced one saved sermon and, where selected, one membership. After delivery the four forms each retained one receipt and no generation row. Titles, passages and membership survived reload. Screenshots, TypeScript, scoped ESLint and a production build were verified.
+
+After an authorized deployment, create one disposable sermon in a series and one without a series. Reopen both after reload and verify the relationship. Keep overlapping Save and storage inspection on the local emulator.
+
+Local case evidence is in artifacts/guarded-sermon-creation-20261130/README.md.

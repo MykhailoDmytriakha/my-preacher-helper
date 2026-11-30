@@ -2,16 +2,16 @@ import { boundedActionTime, type ActionTime } from './actionClock';
 import { prepareDomainCommand } from './domainPolicy';
 import { retireLocalWrite, type LocalWriteHandoff } from './localWriteback';
 import { captureSeriesMembership, membershipItems, projectMembershipAction, type MembershipAction, type MembershipRef } from './membershipIntent';
+import { CREATION_SCOPE_PREFIX } from './membershipStageKey';
 import { equalValues, isValidIdentifier } from './protocol';
 import { validateResourceDocument } from './resourceSchemas';
 import { replaySeriesReorder } from './seriesReorder';
 
-import type { AtomicCapture } from './commits';
+import type { AtomicCapture, CommitRequest } from './commits';
 import type { ManualSavedIntent } from './manualScope';
 import type { SeriesHistorySelection } from './seriesMembershipHistory';
 import type { DocumentData, ResourceRef, ResourceSnapshot } from './types';
 
-export const CREATION_SCOPE_PREFIX = 'creation:';
 export interface MembershipCreation { resource: ResourceRef; value: DocumentData; seriesOpened: boolean; requestedSeriesId?: string }
 
 export interface MembershipPin {
@@ -49,6 +49,59 @@ const OWNER_CHANGED = 'Membership action owner changed';
 
 function capturesMembershipTime(action: MembershipAction | null): boolean {
   return action?.kind === 'assign' || action?.kind === 'remove' || (action?.kind === 'reorder' && action.reorder !== undefined);
+}
+
+function captureMembershipRequests(record: MembershipScopeRecord): AtomicCapture[] {
+  const action = record.action;
+  const reorder = action?.kind === 'reorder' && action.reorder ? action : undefined;
+  const next = projectMembershipAction(new Map(record.pins.map(pin => [pin.baseline.resource.id, ancestor(pin)])), action);
+  const changed = record.pins.some(pin => !equalValues(ancestor(pin), next.get(pin.baseline.resource.id)));
+  if (!changed && !record.creation && !reorder) return [];
+  const membership = record.pins.flatMap(pin => {
+    const id = pin.baseline.resource.id, draft = next.get(id)!;
+    const opening = ancestor(pin), time = record.seriesMembershipTime;
+    const orderTrace = reorder?.seriesId === id ? reorder.reorder : undefined;
+    // Even an already-satisfied target must participate: deleting it remotely
+    // cannot allow the action to remove the last surviving source membership.
+    const assignment = record.action?.kind === 'assign' ? record.action : undefined;
+    const target = assignment?.targetId === id;
+    // A Clear can make the source invisible in the new picker. Its own exact
+    // queued receipt still belongs to the following assignment's ancestry.
+    const clearWitness = time !== undefined && assignment && pin.predecessorRemovals?.some(removed =>
+      assignment.refs.some(ref => ref.type === removed.type && ref.refId === removed.refId));
+    if (!target && !clearWitness && !orderTrace && equalValues(opening, draft)) return [];
+    return [{ editorId: JSON.stringify([record.scopeId, 'membership', id]), predecessorId: pin.predecessor?.id ?? null, retentionScope: record.scopeId,
+      ...(time !== undefined ? { seriesMembership: {
+        ...captureSeriesMembership(opening, draft, time, pin.baseline.metadata?.revision ?? 0, record.seriesCatalogVersion),
+        ...(orderTrace && { reorder: orderTrace, reorderQueueId: pin.predecessorReorderQueueId ?? record.scopeId }),
+      } } : {}),
+      captured: { confirmed: clone(pin.baseline), draft: clone(draft), dirty: true, editGeneration: record.generation,
+        conflicts: [], remoteCandidate: null, pending: {} } }];
+  });
+  if (!record.creation) return membership;
+  const { resource, value } = record.creation;
+  return [{ editorId: JSON.stringify([record.scopeId, 'create', resource]), predecessorId: null, retentionScope: record.scopeId,
+    captured: { confirmed: { resource: clone(resource), value: null, metadata: null }, draft: clone(value), dirty: true,
+      editGeneration: record.generation, conflicts: [], remoteCandidate: null, pending: {} } }, ...membership];
+}
+
+/** The native transaction must still see the saving stage for this entire capture. */
+export function admitsGuardedCreationCapture(record: MembershipScopeRecord | undefined, requests: readonly CommitRequest[]): boolean {
+  const [first] = requests;
+  if (!record?.creation || !first || record.phase !== 'saving') return false;
+  validateMembershipScope(record);
+  const captures = captureMembershipRequests(record);
+  if (captures.length !== requests.length) return false;
+  if (captures.length === 1 ? Boolean(first.atomic)
+    : first.atomic?.kind !== 'create-member' || first.atomic.id !== first.id
+      || !equalValues(first.atomic.participants, requests.map(request => request.id))) return false;
+  return captures.every((capture, index) => {
+    const request = requests[index];
+    return request.owner === record.owner && request.retentionScope === record.scopeId && record.generation === request.editGeneration
+      && request.editorId === capture.editorId && equalValues(request.atomic, first.atomic)
+      && equalValues(request.baseline, capture.captured.confirmed) && equalValues(request.value, capture.captured.draft)
+      && (capture.predecessorId ?? null) === request.predecessor && equalValues(request.seriesMembership, capture.seriesMembership);
+  });
 }
 
 export function validateMembershipScope(record: MembershipScopeRecord): void {
@@ -216,7 +269,7 @@ export class MembershipScope {
       // A restored Save was already frozen by the original window. Rewriting its
       // saving row would only advance the CAS revision before the same capture.
       if (!this.frozen) await this.write();
-      const captures = this.captures();
+      const captures = captureMembershipRequests(this.record);
       const requests = captures.length ? await this.port.save(captures) : [];
       this.assertCurrent();
       if (requests.length !== captures.length || new Set(requests.map(request => request.id)).size !== requests.length) throw new Error('Incomplete membership capture');
@@ -240,39 +293,6 @@ export class MembershipScope {
       () => this.dispose(), () => this.durable, () => this.writeLocal());
   }
   private values() { return new Map(this.record.pins.map(pin => [pin.baseline.resource.id, ancestor(pin)])); }
-  private captures(): AtomicCapture[] {
-    const action = this.record.action;
-    const reorder = action?.kind === 'reorder' && action.reorder ? action : undefined;
-    const next = projectMembershipAction(this.values(), action);
-    const changed = this.record.pins.some(pin => !equalValues(ancestor(pin), next.get(pin.baseline.resource.id)));
-    if (!changed && !this.record.creation && !reorder) return [];
-    const membership = this.record.pins.flatMap(pin => {
-      const id = pin.baseline.resource.id, draft = next.get(id)!;
-      const opening = ancestor(pin), time = this.record.seriesMembershipTime;
-      const orderTrace = reorder?.seriesId === id ? reorder.reorder : undefined;
-      // Even an already-satisfied target must participate: deleting it remotely
-      // cannot allow the action to remove the last surviving source membership.
-      const assignment = this.record.action?.kind === 'assign' ? this.record.action : undefined;
-      const target = assignment?.targetId === id;
-      // A Clear can make the source invisible in the new picker. Its own exact
-      // queued receipt still belongs to the following assignment's ancestry.
-      const clearWitness = time !== undefined && assignment && pin.predecessorRemovals?.some(removed =>
-        assignment.refs.some(ref => ref.type === removed.type && ref.refId === removed.refId));
-      if (!target && !clearWitness && !orderTrace && equalValues(opening, draft)) return [];
-      return [{ editorId: JSON.stringify([this.record.scopeId, 'membership', id]), predecessorId: pin.predecessor?.id ?? null, retentionScope: this.record.scopeId,
-        ...(time !== undefined ? { seriesMembership: {
-          ...captureSeriesMembership(opening, draft, time, pin.baseline.metadata?.revision ?? 0, this.record.seriesCatalogVersion),
-          ...(orderTrace && { reorder: orderTrace, reorderQueueId: pin.predecessorReorderQueueId ?? this.record.scopeId }),
-        } } : {}),
-        captured: { confirmed: clone(pin.baseline), draft: clone(draft), dirty: true, editGeneration: this.record.generation,
-          conflicts: [], remoteCandidate: null, pending: {} } }];
-    });
-    if (!this.record.creation) return membership;
-    const { resource, value } = this.record.creation;
-    return [{ editorId: JSON.stringify([this.record.scopeId, 'create', resource]), predecessorId: null, retentionScope: this.record.scopeId,
-      captured: { confirmed: { resource: clone(resource), value: null, metadata: null }, draft: clone(value), dirty: true,
-        editGeneration: this.record.generation, conflicts: [], remoteCandidate: null, pending: {} } }, ...membership];
-  }
   private async finishSave(write: () => Promise<void>): Promise<string[]> {
     try { await write(); }
     catch (error) {

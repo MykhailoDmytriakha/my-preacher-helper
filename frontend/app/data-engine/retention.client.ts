@@ -6,6 +6,7 @@ import { captureLifetimeEditor, manualScopeParentPrefix, protectedSermonRecovery
 import { hasHardQuestionEvidence } from './hardQuestionEvidence';
 import { collectReleasedAtomicGenerations } from './leasedAtomicRetention.client';
 import { awaitingManualReceipt, type ManualScopeRecord } from './manualScope';
+import { usesGuardedCreationStage } from './membershipStageKey';
 import { createEngineStorageTransaction, engineOwnerRange, type StorageRead } from './storage.client';
 
 import type { CommitRequest } from './commits';
@@ -14,10 +15,12 @@ import type { ManualStorageRecord } from './manualScopes.client';
 import type { OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
 
 export const COMMIT_ROW_KINDS = ['request', 'atomic-request', 'creation-request', 'council-carry-request',
-  'analysis-reshape-request', 'hard-question-group-create-request', 'hard-question-reorder-request', 'hard-question-evidence-request', 'ordered-delete-request', 'sermon-note-text-request', 'sermon-scratch-removal-request', 'sermon-scratch-text-recovery-request', 'sermon-amended-sketch-request'] as const;
+  'guarded-creation-request', 'analysis-reshape-request', 'hard-question-group-create-request', 'hard-question-reorder-request', 'hard-question-evidence-request', 'ordered-delete-request', 'sermon-note-text-request', 'sermon-scratch-removal-request', 'sermon-scratch-text-recovery-request', 'sermon-amended-sketch-request'] as const;
 
-type CommitRow = Pick<CommitRequest, 'owner' | 'editorId' | 'editGeneration' | 'atomic' | 'deleteAfter' | 'sermonNoteText' | 'scratchRemoval' | 'scratchTextRecovery' | 'isolatedHardQuestionEvidence'>;
+type CommitRow = Pick<CommitRequest, 'owner' | 'editorId' | 'editGeneration' | 'atomic' | 'deleteAfter' | 'sermonNoteText' | 'scratchRemoval' | 'scratchTextRecovery' | 'isolatedHardQuestionEvidence' | 'retentionScope'>;
 function commitRowKind(request: CommitRow): typeof COMMIT_ROW_KINDS[number] {
+  // Older collectors must not add an obsolete generation marker for this request.
+  if (usesGuardedCreationStage(request)) return 'guarded-creation-request';
   // Older bundles must not adopt a sketch request whose receipt they cannot review.
   if (protectedSermonRecoveryKind(request.editorId) === 'sermon-amended-sketch') return 'sermon-amended-sketch-request';
   if (request.scratchTextRecovery) return 'sermon-scratch-text-recovery-request';
@@ -152,7 +155,10 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
       store.delete(commitRowKey(request));
       store.delete(commitDependencyKey(owner, request.id));
       store.delete(['identity', owner, request.id]);
-      watermarks.set(request.editorId, Math.max(watermarks.get(request.editorId) ?? 0, request.editGeneration));
+      // The closed stage itself prevents further capture with this identity.
+      if (!usesGuardedCreationStage(request)) {
+        watermarks.set(request.editorId, Math.max(watermarks.get(request.editorId) ?? 0, request.editGeneration));
+      }
     }
     // One monotonic generation watermark per editor, rather than one row per Save.
     let pending = watermarks.size;
