@@ -1,5 +1,6 @@
 import { request, seedRequest } from '@test-utils/checkpointFixtures';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
+import { STORAGE_SILENCE_MS } from '@/utils/deviceStorage';
 
 import { COLLECTION_COMMIT_INDEX } from '../collectionCommitIndex';
 import { createIndexedDbCommitStore } from '../commits.client';
@@ -39,6 +40,94 @@ it.each([0, 100, 1000])('reads only selected or previously unseen request payloa
     expect(payloadReads.reduce((sum, count) => sum + count, 0)).toBe(0);
     expect(h.storage.counts.gets).toBe(2);
   } finally { browser.dispose(); }
+});
+
+it('materializes the legacy request payloads once when the same screen opens several collections together', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('visible-study');
+  const sermon = localRequest('visible-sermon', 'sermons');
+  seedRequest(storage, note);
+  seedRequest(storage, sermon);
+  for (let i = 0; i < 1000; i++) seedRequest(storage, localRequest('unrelated-' + i, 'planTemplates'));
+  const enumeratedValues: number[] = [];
+  storage.onEnumeration = (keys, count) => { if (!keys) enumeratedValues.push(count); };
+  const [notes, sermons, groups] = await Promise.all([
+    store.listForCollection!('owner', selected),
+    store.listForCollection!('owner', 'sermons'),
+    store.listForCollection!('owner', 'groups'),
+  ]);
+  expect(notes).toEqual([note]);
+  expect(sermons).toEqual([sermon]);
+  expect(groups).toEqual([]);
+  expect(enumeratedValues.reduce((total, count) => total + count, 0)).toBe(1002);
+});
+
+it('reads fresh selected values after a delayed initial legacy read completes', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('visible-study');
+  const sermon = localRequest('visible-sermon', 'sermons');
+  seedRequest(storage, note);
+  seedRequest(storage, sermon);
+  let committed!: () => void;
+  const firstSnapshotRead = new Promise<void>(resolve => { committed = resolve; });
+  storage.holdCompletionAfterCommit = () => {
+    storage.holdCompletionAfterCommit = undefined;
+    committed();
+    return true;
+  };
+  const first = store.listForCollection!('owner', selected);
+  const second = store.listForCollection!('owner', 'sermons');
+  await firstSnapshotRead;
+  const revised = { ...sermon, revision: 2 };
+  const added = localRequest('written-by-an-older-tab', 'sermons');
+  seedRequest(storage, revised);
+  seedRequest(storage, added);
+  storage.finishCompletion();
+  expect(await first).toEqual([note]);
+  expect(await second).toEqual(expect.arrayContaining([revised, added]));
+  expect(await second).toHaveLength(2);
+});
+
+it('lets a new legacy read use a responsive store when an old completion is still missing', async () => {
+  jest.useFakeTimers();
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('visible-study');
+  const sermon = localRequest('visible-sermon', 'sermons');
+  seedRequest(storage, note);
+  seedRequest(storage, sermon);
+  let committed!: () => void;
+  const firstSnapshotRead = new Promise<void>(resolve => { committed = resolve; });
+  storage.holdCompletionAfterCommit = () => {
+    storage.holdCompletionAfterCommit = undefined;
+    committed();
+    return true;
+  };
+  const first = store.listForCollection!('owner', selected);
+  let answered: CommitRequest[] | undefined;
+  try {
+    await firstSnapshotRead;
+    const second = store.listForCollection!('owner', 'sermons').then(rows => { answered = rows; });
+    await jest.advanceTimersByTimeAsync(STORAGE_SILENCE_MS);
+    expect(answered).toEqual([sermon]);
+    await second;
+  } finally {
+    storage.finishCompletion();
+    await first;
+    jest.useRealTimers();
+  }
+});
+
+it('allows another read when the first legacy scan fails', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('visible-study');
+  seedRequest(storage, note);
+  storage.readFailure = true;
+  const first = store.listForCollection!('owner', selected);
+  const second = store.listForCollection!('owner', 'sermons');
+  await expect(first).rejects.toThrow('read failed');
+  await expect(second).rejects.toThrow('read failed');
+  storage.readFailure = false;
+  await expect(store.listForCollection!('owner', selected)).resolves.toEqual([note]);
 });
 
 it('reads a changed request at the same key, notices retirement and classifies a new generation written directly', async () => {

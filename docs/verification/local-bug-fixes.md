@@ -12193,3 +12193,14 @@ Five regressions went red to green. The final 40 focused and 394 related tests, 
 After an authorized release, record on an installed iPad app with a disposable sermon. Check that the recovery card stays absent while processing, returns if the attempt is interrupted and disappears after a successful send with one resulting thought. Keep deliberately delayed notifications and synthetic sources on local emulators.
 
 Local case evidence: artifacts/recording-resend-admission-20261130/README.md.
+
+
+## BUG-20261112-collection-open-rescans-whole-cache · Avoid duplicate initial legacy scans on the Dashboard
+
+Several lists opened by the same Dashboard now reuse the initial owner key classification when they start on a legacy database. Each request still reads current values in its own transaction. If the leading storage call misses its completion, the next call waits up to the existing silence threshold and opens its own read. An older completion can retire only its own wait.
+
+The three-section regression decoded 3,006 full payloads before and 1,002 after. The missed-completion regression failed on the intermediate change and passed with bounded waiting. All 11 focused and 175 related tests, scoped ESLint, TypeScript, production build and independent review passed. Hidden Chrome v1 with 1,002 local request rows reduced six complete collection-presentation reads to one. Dashboard retained the local study and sermon titles without any browser write or console error. The schema and separate startup replay reads stayed the same. The visual result was inspected, and all local listeners stopped.
+
+An old database still has one initial full read and subsequent key scans. After an authorized release, check the Dashboard with disposable pending study and sermon changes, and keep the large synthetic fixture and missing-completion control on local emulators.
+
+Local case evidence: artifacts/legacy-collection-cold-read-20261130/README.md.

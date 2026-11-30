@@ -69,6 +69,8 @@ The engine records watcher closes gracefully for the planned version 3, letting 
 
 An unversioned open initializes the compound request index on a newly created database. With the index present, list-specific reads query the exact owner and collection in one readonly transaction, verify the primary owner and request identity, and keep the historic kind order. Existing databases without the index keep the compatible path. The native index updates in the same transaction for old and new writers; no application-side mirror or backfill is required after a version change creates the index.
 
+In a legacy database without the index, overlapping list opens share only the first owner key classification. Each list reads fresh selected values in its own transaction. If the first transaction never reports completion, the existing storage silence threshold ends the wait for the next read, and that read opens its own transaction. The index and schema remain unchanged.
+
 ## Legacy paths (unconverted collections only)
 
 These compatibility readers are not templates for new features. `readOwnerList` and `readOwnerDocument` live in `frontend/app/services/ownerListRead.client.ts`.

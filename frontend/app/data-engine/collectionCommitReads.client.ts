@@ -1,5 +1,7 @@
 'use client';
 
+import { answerWithin } from '@/utils/deviceStorage';
+
 import { COLLECTION_COMMIT_INDEX } from './collectionCommitIndex';
 import { COMMIT_ROW_KINDS } from './retention.client';
 import { engineOwnerRange } from './storage.client';
@@ -103,15 +105,42 @@ function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: strin
  * cannot change under its key, and collection of that key permanently retires its generation. */
 export function createCollectionCommitReads(transaction: StorageTransaction) {
   let previous: { owner: string; collections: CollectionsByKey } | undefined;
+  let hasIndex = false;
+  const coldReads = new Map<string, Promise<void>>();
   return async (owner: string, collection: string): Promise<CommitRequest[]> => {
+    const pending = coldReads.get(owner);
+    // A page can miss an old completion even while fresh storage calls already work.
+    if (pending && previous?.owner !== owner) {
+      const completion = await answerWithin(pending);
+      if (!completion.answered && coldReads.get(owner) === pending) coldReads.delete(owner);
+    }
     const known = previous?.owner === owner ? previous.collections : undefined;
-    const current = await transaction<CollectionRead>('readonly', (store, read, done) => {
-      if (store.indexNames?.contains(COLLECTION_COMMIT_INDEX)) {
-        readIndexedRows(store.index(COLLECTION_COMMIT_INDEX), read, owner, collection, done);
-      } else if (known) readMatchingRows(store, read, owner, collection, known, done);
-      else readColdRows(store, read, owner, collection, done);
-    });
-    previous = current.collections ? { owner, collections: current.collections } : undefined;
-    return current.rows;
+    let release: (() => void) | undefined;
+    const classification = !known && !hasIndex && !coldReads.has(owner)
+      ? new Promise<void>(resolve => { release = resolve; })
+      : undefined;
+    if (classification) coldReads.set(owner, classification);
+    const finishClassification = () => {
+      if (!release) return;
+      if (coldReads.get(owner) === classification) coldReads.delete(owner);
+      release();
+      release = undefined;
+    };
+    try {
+      const current = await transaction<CollectionRead>('readonly', (store, read, done) => {
+        hasIndex = store.indexNames?.contains(COLLECTION_COMMIT_INDEX) === true;
+        if (hasIndex) {
+          // Indexed reads have independent native ranges. They can proceed without the initial scan.
+          finishClassification();
+          readIndexedRows(store.index(COLLECTION_COMMIT_INDEX), read, owner, collection, done);
+        } else if (known) readMatchingRows(store, read, owner, collection, known, done);
+        else readColdRows(store, read, owner, collection, done);
+      });
+      previous = current.collections ? { owner, collections: current.collections } : undefined;
+      return current.rows;
+    } finally {
+      // Other readers reuse only immutable key classifications. Each still rereads its own values.
+      finishClassification();
+    }
   };
 }
