@@ -473,35 +473,47 @@ it('retires a confirmed service removal opening after delivering its original pe
   } finally { tab.dispose(); }
 });
 
-it.each(['hardQuestionThemes', 'hardQuestions'] as const)('retires a standalone %s creation after delivering its original request', async collection => {
+it.each([
+  ['hardQuestionThemes', 'create'],
+  ['hardQuestions', 'create'],
+  ['hardQuestionThemes', 'delete'],
+  ['hardQuestions', 'delete'],
+] as const)('retires a standalone %s %s opening after delivering its original request', async (collection, action) => {
   const lock = locksByDocument();
   const isTheme = collection === 'hardQuestionThemes';
+  const creating = action === 'create';
   const resource = { collection, id: 'standalone-question-work' };
   const when = '2026-11-30T13:00:00.000Z';
   const value: DocumentData = {
     userId: owner, title: isTheme ? 'An owned theme' : 'An ungrouped question', rank: 1000, createdAt: when, updatedAt: when,
     ...(isTheme && { groups: [], bases: [] }),
   };
-  const h = documentEngineHarness({ resource, value: null, metadata: null }, { editorLeases: lock.leases });
+  const h = documentEngineHarness({ resource, value: creating ? null : value, metadata: creating ? null
+    : { protocol: 1, generation: 'existing-question-work', revision: 1, deleted: false },
+  }, { editorLeases: lock.leases });
   const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
-  const editorId = actionEditorIdentity('tab', resource, 'question-creation-opening', 'create');
+  const editorId = actionEditorIdentity('tab', resource, 'question-action-opening', action);
   tab.engine.setOwner(owner);
   tab.engine.setOnline(false);
   try {
-    const editor = await tab.engine.createEditor(resource, editorId);
-    await editor.commit(() => value);
+    const editor = creating ? await tab.engine.createEditor(resource, editorId)
+      : await tab.engine.openEditor(resource, editorId, { signal: new AbortController().signal, actionOpening: 'delete' });
+    if (creating) await editor.commit(() => value);
+    else await editor.remove();
     editor.close({ flush: false });
     const [queued] = await h.commits.list(owner);
-    expect(queued).toMatchObject({ editorId, value });
+    expect(queued).toMatchObject({ editorId, value: creating ? value : null });
     expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
     expect(h.transport.send).not.toHaveBeenCalled();
 
     tab.engine.setOnline(true);
     await tab.engine.retry();
     await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
-    expect(h.server).toMatchObject({ value, metadata: { revision: 1, deleted: false } });
+    expect(h.server).toMatchObject({ value: creating ? value : null, metadata: { revision: creating ? 1 : 2, deleted: !creating } });
     expect(h.transport.send).toHaveBeenCalledTimes(1);
-    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: 'create' }));
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: action,
+      ...(!creating && { generation: 'existing-question-work' }),
+    }));
     expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
     expect(h.storage.rows.has(active(editorId))).toBe(false);
     expect(h.storage.rows.has(generation(editorId))).toBe(false);

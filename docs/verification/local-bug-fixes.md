@@ -11929,3 +11929,14 @@ On local Auth and Firestore, hidden Chrome at 390 px created a theme and wrote d
 After an authorized release, create a disposable theme and use Write down — answer later on a question without a theme or group. Verify exact titles on reopen, the unanswered item offline, and no generation rows for the acknowledged creations. Keep artificial delays on the emulator.
 
 Local case evidence: artifacts/hard-question-create-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release finished theme and question removals
+
+An explicitly confirmed theme or question removal now uses the existing one-shot lease and releases its generation after acknowledgement.
+
+On local emulators, hidden Chrome at 390 px confirmed that cancelling sent nothing. Removing the theme preserved the question and its exact answer under Without a theme. Removing the question separately kept its neighbor visible after reopen and offline. The baseline left one generation per command and both fixed builds left zero. A delayed original removal retained its request and checkpoint. The 180 related tests, TypeScript, scoped ESLint, the production build, visual check and independent review passed.
+
+After an authorized release, use a disposable theme with a question and a separate existing question. Cancel and confirm theme removal. Check the linked question and its answer now shown under Without a theme, then remove it directly and verify the other question. Keep deliberate delivery holds on the emulator. The empty Themes heading seen in this run is tracked separately.
+
+Local case evidence: artifacts/hard-question-delete-retention-20261130/README.md.
