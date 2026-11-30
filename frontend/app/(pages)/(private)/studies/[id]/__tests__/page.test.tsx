@@ -1582,7 +1582,7 @@ describe('StudyNoteEditorPage Pagination', () => {
             expect(within(tagChip('tag1')).queryByText('2')).not.toBeInTheDocument();
         });
 
-        it('gives the plate a line of its own under a phone\'s arrows, inside the row that folds away', () => {
+        it('keeps the phone tag line outside the controls that change height', () => {
             mockViewport.wide = false;
             mockViewport.roomy = false;
             try {
@@ -1590,10 +1590,11 @@ describe('StudyNoteEditorPage Pagination', () => {
                 const plate = within(screen.getByRole('banner')).getByText('tag1');
                 const arrows = screen.getByTitle('common.next').closest('.h-11') as HTMLElement;
                 const folding = arrows.parentElement as HTMLElement;
-                // Not squeezed into the arrows' row beside the actions, but under it, and the folding row grows for it.
-                expect(arrows).not.toContainElement(plate);
-                expect(folding).toContainElement(plate);
-                expect(folding).toHaveClass('h-[4.5rem]');
+                const tagRow = plate.closest('.h-7') as HTMLElement;
+                expect(folding).not.toContainElement(plate);
+                expect(folding).toHaveClass('h-11');
+                expect(folding.nextElementSibling).toBe(tagRow);
+                expect(tagRow).toHaveClass('overflow-hidden');
             } finally {
                 mockViewport.wide = true;
                 mockViewport.roomy = true;

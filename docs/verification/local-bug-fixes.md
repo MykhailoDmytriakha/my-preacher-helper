@@ -11812,3 +11812,14 @@ The mobile render also exposed a separate transient overlap after Done. At 390 p
 After an authorized release, open a disposable note from a single tag group. Edit it, remove the tag, restore it, and finish. Use the arrows to walk the same group. Open the editor again and finish with a confirmed removal. Check the old link, note body, other tags, and any unrelated query. The multi-tag Back case in BUG-20261130-tag-overview-edges remains.
 
 Local case evidence: artifacts/tag-lens-edit-20261130/README.md.
+
+
+### BUG-20261130-tag-lens-mobile-title-overlap · Reserve the tag line before the phone heading
+
+The phone header gives a newly visible filter chip its own row. It folds with the controls while keeping the action menu out of its clipping boundary.
+
+At 390 and 430 px, hidden Chrome repeated Edit → Done on a note opened by tag. On the baseline, the title and chip overlapped in six of 23 frames per width. In the fixed production build, all 46 measured frames had zero overlap. The More menu's Delete control stayed reachable, and scrolling folded and reopened both rows. No write was sent. The related 140 tests, TypeScript, scoped ESLint with zero errors, build, visual check, and independent review passed.
+
+After an authorized release, use a long-titled test note opened from a tag. On a phone-width screen, open Edit and press Done. Verify that the title stays readable, More opens below the controls, and the tag folds with the actions while scrolling.
+
+Local case evidence: artifacts/tag-lens-overlap-20261130/README.md.

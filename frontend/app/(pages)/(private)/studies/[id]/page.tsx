@@ -563,10 +563,8 @@ function EditorHeader({
                     The row clips only while it is folded or folding: open and still, it lets its
                     menus (More, AI) hang below it — clipped, More opened invisibly and Delete
                     could not be reached on a phone (BUG-20261119-note-phone-more-menu-clipped). */}
-                {/* The tag the arrows go by has a line of its own under them: beside four actions the arrows' row
-                    leaves a phone some 75 px, and the plate broke a tag's name letter by letter over the title. */}
                 <div
-                    className={`relative transition-all duration-200 ${controlsOpen ? '' : 'overflow-hidden'} ${collapsed ? 'h-0 opacity-0' : lensPlate ? 'h-[4.5rem] opacity-100' : 'h-11 opacity-100'}`}
+                    className={`relative transition-all duration-200 ${controlsOpen ? '' : 'overflow-hidden'} ${collapsed ? 'h-0 opacity-0' : 'h-11 opacity-100'}`}
                     inert={collapsed}
                 >
                     <div className="flex h-11 items-center justify-between gap-2">
@@ -576,8 +574,16 @@ function EditorHeader({
                         </div>
                         <div className="flex items-center gap-1.5">{actions}</div>
                     </div>
-                    {lensPlate && <div className="flex h-7 min-w-0 items-center pl-2">{lensPlate}</div>}
                 </div>
+                {/* A newly shown tag takes its own space immediately. Its row still folds with the controls on scroll. */}
+                {lensPlate && (
+                    <div
+                        inert={collapsed}
+                        className={`flex min-w-0 items-center overflow-hidden pl-2 transition-[height,opacity] duration-200 ${collapsed ? 'h-0 opacity-0' : 'h-7 opacity-100'}`}
+                    >
+                        {lensPlate}
+                    </div>
+                )}
 
                 <div className="flex items-center gap-1">
                     {backButton}
