@@ -12342,3 +12342,13 @@ The local command API acknowledged the verse Save at revision 2. Replaying it af
 After an authorized deployment, edit a sketch attached to an outline point in a disposable sermon and reopen Scratch → Structure. Check the wording, placement and adjacent sketch. Use the local emulator to reproduce the earlier receipt and synthetic device checkpoint.
 
 Local case evidence is in artifacts/amended-sketch-receipt-20261130/README.md.
+
+## BUG-20261130-undated-group-card-says-last-meeting · Show an undated group without implying a past meeting
+
+Groups → New Group. The date field is optional. The group list uses the existing Meeting dates label when there is no valid day. A dated card still distinguishes Next meeting and Last meeting.
+
+Five card tests failed before the change and passed on the fix. The six related suites passed 52 tests. TypeScript, scoped lint and a production-mode build passed. In headless Chrome at 390 and 1280 px on isolated emulators, creating a group without a date and clearing an assigned date after reopening both showed No date under Meeting dates. The same meeting, location and starter plan survived. The earlier 390 px build showed Last meeting in both cases. The false comparison when clearing immediately after a save is tracked separately as BUG-20261130-group-date-clear-after-own-save.
+
+After an authorized deployment, open Groups with an undated test group and a group that has a past meeting. Verify the labels, then assign a future date and reopen before clearing it. Verify that the meeting remains in the group and the list again says there is no date.
+
+Local case evidence is in artifacts/undated-group-card-label-20261130/README.md.

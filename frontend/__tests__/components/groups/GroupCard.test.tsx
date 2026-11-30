@@ -68,10 +68,13 @@ describe('GroupCard', () => {
   it.each(['', '2', '2026-0', '2026-02-31'])('shows no scheduled date for an undated or unfinished meeting %s', date => {
     render(<GroupCard group={{ id: 'g1', userId: 'user-1', title: 'Prepared group', status: 'draft', templates: [], flow: [], createdAt: 'x', updatedAt: 'x', meetingDates: [{ id: 'd1', date, location: 'Hall', createdAt: 'x' }] }} />);
     expect(screen.getByText('No date')).toBeInTheDocument();
+    expect(screen.getByText('Meeting dates')).toBeInTheDocument();
+    expect(screen.queryByText('Last meeting')).not.toBeInTheDocument();
+    expect(screen.queryByText('Next meeting')).not.toBeInTheDocument();
     expect(screen.getByText('Prepared group')).toBeInTheDocument();
   });
 
-  it('falls back to last meeting and no-date labels', () => {
+  it('uses Last meeting for past dates and a neutral label when the group has no meetings', () => {
     const now = new Date();
     const oldA = new Date(now);
     oldA.setDate(now.getDate() - 10);
@@ -110,7 +113,7 @@ describe('GroupCard', () => {
           status: 'draft',
           templates: [],
           flow: [],
-          meetingDates: [{ id: 'd1', date: 'invalid', createdAt: 'x' }],
+          meetingDates: [],
           createdAt: 'x',
           updatedAt: 'x',
           seriesId: null,
@@ -120,6 +123,8 @@ describe('GroupCard', () => {
     );
 
     expect(screen.getByText('No date')).toBeInTheDocument();
+    expect(screen.getByText('Meeting dates')).toBeInTheDocument();
+    expect(screen.queryByText('Last meeting')).not.toBeInTheDocument();
   });
 
   it('calls the delete handler from the card menu', () => {

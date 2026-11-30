@@ -97,9 +97,11 @@ export default function GroupCard({ group, series = [], onDelete }: GroupCardPro
           ? GROUP_READINESS_COLORS.partial
           : GROUP_READINESS_COLORS.empty;
   const primaryMeetingDate = resolvePrimaryMeetingDate(group.meetingDates);
-  const meetingDateLabel = primaryMeetingDate?.isUpcoming
-    ? t('workspaces.groups.itemsLabel.nextMeeting', { defaultValue: 'Next meeting' })
-    : t('workspaces.groups.itemsLabel.lastMeeting', { defaultValue: 'Last meeting' });
+  const meetingDateLabel = primaryMeetingDate
+    ? (primaryMeetingDate.isUpcoming
+      ? t('workspaces.groups.itemsLabel.nextMeeting', { defaultValue: 'Next meeting' })
+      : t('workspaces.groups.itemsLabel.lastMeeting', { defaultValue: 'Last meeting' }))
+    : t('workspaces.groups.meetings.title', { defaultValue: 'Meeting dates' });
   const meetingDateValue = primaryMeetingDate
     ? (formatMeetingDate(primaryMeetingDate.date, interfaceLanguage) ||
       t('workspaces.groups.itemsLabel.noDate', { defaultValue: 'No date' }))
