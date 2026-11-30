@@ -35,7 +35,7 @@
 
 **В. Рядом, по слову владельца, очереди не ждёт:** `BUG-20261019-dev-servers-share-prod-db`, `BUG-20261019-prod-firestore-quota-exceeded` (среда и квота); вид вопроса о версии — `SYNC-20261118-restore-then-version-question` и раздел «Интерфейс».
 
-**За границей (шлифовка, после очереди):** уборка неподключённого старого кода сохранения — `useNoteAutoSave.ts`, `LegacyCommentDialog`, `hooks/useAutoSave.ts`, ветка `ExegeticalPlanModule.tsx:255` (ни один экран их не зовёт, забор 24.11); скорость на больших объёмах — ~~`BUG-20261112-typing-checkpoint-scans-all-unfinished-work`~~ (починено в ветке Codex, забор 18.11), `BUG-20261112-collection-open-rescans-whole-cache`; `BUG-20261114-editor-drops-unshown-markdown-on-edit`; `BUG-20261118-modal-forms-hide-remote-change-and-ask-after-save`; остальные записи — по тяжести.
+**За границей (шлифовка, после очереди):** уборка неподключённого старого кода сохранения — `useNoteAutoSave.ts`, `LegacyCommentDialog`, ветка `ExegeticalPlanModule.tsx:255` (ни один экран их не зовёт, забор 24.11); скорость на больших объёмах — ~~`BUG-20261112-typing-checkpoint-scans-all-unfinished-work`~~ (починено в ветке Codex, забор 18.11), `BUG-20261112-collection-open-rescans-whole-cache`; `BUG-20261114-editor-drops-unshown-markdown-on-edit`; `BUG-20261118-modal-forms-hide-remote-change-and-ask-after-save`; остальные записи — по тяжести.
 
 ---
 

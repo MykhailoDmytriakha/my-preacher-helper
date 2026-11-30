@@ -14,7 +14,7 @@ An effect re-runs whenever a dependency changes identity, so a dependency that i
 
 ## When it goes wrong
 
-- An autosave pause that never ends, or ends late → a callback prop (the parent passes `onSave={(x) => …}` inline) sits in the timer effect's dependencies, so every render of the parent restarts the pause. Keep the callback in a ref assigned during render (`saveFunctionRef.current = saveFunction` in `frontend/app/hooks/useAutoSave.ts`) and key the timer on the person's edits only. Seen live 2026-10-11 in the exegetical plan (`ExegeticalPlanModule.tsx`, `handleSave` depends on the page's inline `onSave`): its 15 s autosave did not fire while the sermon page redrew (BUG-20261010-exegetical-plan-save-wipes-newer-words).
+- An autosave pause that never ends, or ends late → a callback prop (the parent passes `onSave={(x) => …}` inline) sits in the timer effect's dependencies, so every render of the parent restarts the pause. Keep the callback in a ref assigned during render and key the timer on the person's edits only. Seen live 2026-10-11 in the exegetical plan (`ExegeticalPlanModule.tsx`, `handleSave` depends on the page's inline `onSave`): its 15 s autosave did not fire while the sermon page redrew (BUG-20261010-exegetical-plan-save-wipes-newer-words).
 - "Maximum update depth exceeded" on the first paint → an effect keyed on an array rebuilt each render resets state, re-renders, runs again. Key it on the values (`navSignature`).
 - A page works online and turns into a dead loop after a permission error or offline → a `?? []` fallback feeds an effect that sets state. Give the fallback a stable constant.
 

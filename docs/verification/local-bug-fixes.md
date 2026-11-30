@@ -12149,3 +12149,14 @@ The final browser checks exercised both placement buttons, the legacy representa
 After an authorized release, use a disposable sermon with two thoughts. In Preparation, choose a recovered placement for one, then use Structure to check the other thought's lock state and preserved text. Keep corrupted-proof fixtures and controlled action clocks on the emulator.
 
 Local case evidence: artifacts/mixed-private-thought-lock-20261130/README.md.
+
+
+## Maintenance · Remove the unused general autosave hook
+
+The general `useAutoSave` and its exported status type had no code callers. Their appearances were inside their own file. Removing the file and its old example link leaves the existing note and sermon data-engine entry points. The architecture checks, TypeScript, 400 related Jest tests and the local production build passed.
+
+In Studies → a note → Edit, hidden Chrome at 390 and 1280 px confirmed saving while typing and saving the last words immediately before Done. Two commands carrying the edited note content advanced revisions 1 → 2 → 3. The same full text and title appeared after reopening. Both local browser profiles and every listener stopped.
+
+After an authorized release, use a disposable note and repeat Edit → type → Done → reopen. Normal saving needs no special setup.
+
+Local case evidence: artifacts/unused-autosave-hook-20261130/README.md.
