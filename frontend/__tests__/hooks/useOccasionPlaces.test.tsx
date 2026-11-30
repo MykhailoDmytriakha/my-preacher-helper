@@ -179,7 +179,7 @@ describe('the pastor\'s own places — changed by hand', () => {
   });
 
   // Codex review, round 4 (and before this change): the bin of one folded place took the other with it.
-  it('takes with the bin only the place shown when a card folds a psalm\'s title and its first verse; a topic\'s removal takes all', async () => {
+  it('takes with the bin only the place shown when a card folds a psalm\'s title and its first verse; the topic confirmation still sees both', async () => {
     const title = { bible: 'rst', book: 'Psalms', chapter: 3, fromVerse: 1 } as const;
     const first = { bible: 'rst', book: 'Psalms', chapter: 3, fromVerse: 2 } as const;
     const result = hookWith([
@@ -189,8 +189,7 @@ describe('the pastor\'s own places — changed by hand', () => {
     expect(result.current.places).toHaveLength(1);
     await result.current.remove(result.current.places[0]);
     expect(order).toEqual(['remove:t']);
-    order.length = 0;
-    await result.current.remove(result.current.places[0], true);
-    expect(order).toEqual(['remove:t', 'remove:f']);
+    expect(result.current.deletionTargets.map(place => place.id)).toEqual(['t', 'f']);
+    expect(result.current.deletionTargets[0].opening).not.toEqual(result.current.deletionTargets[1].opening);
   });
 });

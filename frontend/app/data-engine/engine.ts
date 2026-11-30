@@ -52,6 +52,7 @@ import { describeActionDelivery, describeMembershipDelivery, type MembershipDeli
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { CREATION_SCOPE_PREFIX, MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { continueRefusedNote, reviewRefusedNote, type NoteBodyContinuation } from './noteRefusalContinuation';
+import { isOccasionTopicDeletion, OCCASION_TOPIC_PLACES_CHANGED, occasionTopicDeletionFailed, pendingOccasionTopicOpening } from './occasionTopicDeletion';
 import { OpenEditorJournal, OpenEditorRequests } from './openEditorRequests';
 import { hasBranchedOrdinaryAnswer, manualOrdinaryChoiceSources, ordinaryAnswerChoice, ordinaryAnswerCoverage, ordinaryStoredChoice, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, singleFieldAnswerScopes, type ManualChoiceSources } from './ordinaryAnswerChoice';
 import { hasOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
@@ -109,7 +110,7 @@ import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { SessionCheckpoint, ShownCopy } from './session';
 import type { LegacyStudyNoteImport } from './studyNoteLegacyDraft';
 import type { EditorCommitAction, StudyNoteContentCapture } from './types';
-import type { CommandResult, DataCommand, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, JournalEntry, ResourceRef, ResourceSnapshot } from './types';
+import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, JournalEntry, ResourceRef, ResourceSnapshot } from './types';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BookText } from '@/utils/bibleText';
 import type { PlanDraftBinding } from '@/utils/planDraftCapture.client';
@@ -364,7 +365,7 @@ export class DataEngine {
   private membershipListeners = new Set<() => void>();
   private councilCarries = new Map<string, Promise<ResourceSnapshot>>();
   private analysisReshapes = new Set<string>();
-  private capabilityProjections = new Map<string, Promise<void>>();
+  private serverActionProjections = new Map<string, Promise<void>>();
   private analysisCreationTransfers = new Map<string, Promise<ResourceRef>>();
 
   constructor(private readonly options: DataEngineOptions) {
@@ -696,9 +697,10 @@ export class DataEngine {
   }
 
   private projectCollection(owner: string, collection: string, state: CollectionState): CollectionState {
+    const journal = collection === 'studyNoteShareLinks' ? this.pendingByOperation.forShareLinks(owner)
+      : collection === 'occasionTopics' || collection === 'occasionPlaces' ? this.pendingByOperation.forOccasionDeletions(owner) : [];
     return { ...state,
-      documents: collectionDocumentViews(owner, collection, state.snapshots, this.editorRequests.forCollection(owner, collection),
-        collection === 'studyNoteShareLinks' ? this.pendingByOperation.forShareLinks(owner) : []) };
+      documents: collectionDocumentViews(owner, collection, state.snapshots, this.editorRequests.forCollection(owner, collection), journal) };
   }
 
   readCollection(collection: string): Promise<CollectionState> {
@@ -732,7 +734,8 @@ export class DataEngine {
       requests.forEach(request => this.rememberCommit(request));
       emit();
     }), owner, generation);
-    const stopPending = collection === 'studyNoteShareLinks' ? this.subscribePending(emit) : () => undefined;
+    const projectsJournal = collection === 'studyNoteShareLinks' || collection === 'occasionTopics' || collection === 'occasionPlaces';
+    const stopPending = projectsJournal ? this.subscribePending(emit) : () => undefined;
     return () => { active = false; stopRead(); stopCommits(); stopPending(); };
   }
 
@@ -767,7 +770,7 @@ export class DataEngine {
         || prior.command.relation !== 'share-link-create' || prior.command.note.id !== noteId) throw new Error('The share decision changed');
     }
     const operationId = this.options.operationId();
-    await this.captureShareCapability({ protocol: 1, operationId, owner, resource: { collection: 'studyNoteShareLinks', id: this.options.operationId() },
+    await this.captureServerAction({ protocol: 1, operationId, owner, resource: { collection: 'studyNoteShareLinks', id: this.options.operationId() },
       generation: null, dependsOn: [], kind: 'relation', relation: 'share-link-create',
       note: { id: noteId, generation: note.metadata?.generation ?? null, shareRevocation: note.metadata?.shareRevocation ?? null }, authorLanguage }, owner, generation);
     if (replaces) await this.options.runtime.discard(replaces);
@@ -778,7 +781,7 @@ export class DataEngine {
     const resource = { collection: 'studyNoteShareLinks', id: linkId };
     const link = await this.read(resource); this.assertCurrent(owner, generation);
     if (!snapshotBelongsToOwner(owner, link)) throw Object.assign(new Error('The link belongs to another owner'), { code: 'permission-denied' });
-    await this.captureShareCapability({ protocol: 1, operationId: this.options.operationId(), owner, resource,
+    await this.captureServerAction({ protocol: 1, operationId: this.options.operationId(), owner, resource,
       generation: link.metadata?.generation ?? null, dependsOn: [], kind: 'relation', relation: 'share-link-revoke' }, owner, generation);
   }
 
@@ -796,14 +799,41 @@ export class DataEngine {
       if (command.note.shareRevocation === undefined
         || (entry.result?.kind === 'refused' && entry.result.code === 'share-link-review-required')) return;
       // Delivery retry keeps the old access observation, even when a terminal receipt needs a new ID.
-      await this.captureShareCapability({ ...command, operationId: this.options.operationId(),
+      await this.captureServerAction({ ...command, operationId: this.options.operationId(),
         resource: { ...command.resource, id: this.options.operationId() } }, owner, generation);
     } else await this.revokeShareLink(command.resource.id);
     this.assertCurrent(owner, generation);
     await this.options.runtime.discard(operationId);
   }
 
-  private async captureShareCapability(command: DataCommand, owner: string, generation: number): Promise<void> {
+  /** Capture the deletion as one durable action while both collections keep their readable copies. */
+  async removeOccasionTopic(id: string, shownName: string, places: readonly OccasionPlaceDeletionTarget[]): Promise<void> {
+    const owner = this.requireOwner(), generation = this.generation;
+    const resource = { collection: 'occasionTopics', id };
+    const observedPlaces = [...places].sort((a, b) => a.id.localeCompare(b.id));
+    const [requests, journal] = await Promise.all([this.commits.listForCollection(resource.collection), this.options.runtime.list()]);
+    this.assertCurrent(owner, generation);
+    const earlier = journal.filter(entry => isOccasionTopicDeletion(entry.command) && sameResource(entry.command.resource, resource));
+    if (earlier.some(entry => !occasionTopicDeletionFailed(entry))) return;
+    const pending = pendingOccasionTopicOpening(owner, id, shownName, requests);
+    const topic = pending ? null : await this.read(resource);
+    this.assertCurrent(owner, generation);
+    const opening = pending ?? (topic?.value?.name === shownName && !topic.metadata?.deleted && snapshotBelongsToOwner(owner, topic)
+      ? { baseline: topic.value, generation: topic.metadata?.generation ?? null } : null);
+    if (!opening) throw Object.assign(new Error('The occasion topic changed'), { code: 'decision-changed' });
+    await this.captureServerAction({ protocol: 1, operationId: this.options.operationId(), owner, resource,
+      ...opening, dependsOn: [], kind: 'relation', relation: 'occasion-topic-delete', places: observedPlaces }, owner, generation);
+    for (const entry of earlier) {
+      this.assertCurrent(owner, generation);
+      try { await this.options.runtime.discard(entry.command.operationId); }
+      catch (error) {
+        this.assertCurrent(owner, generation);
+        this.options.onError?.(error, resource);
+      }
+    }
+  }
+
+  private async captureServerAction(command: DataCommand, owner: string, generation: number): Promise<void> {
     this.assertCurrent(owner, generation);
     await this.options.runtime.submit(command); this.assertCurrent(owner, generation);
     // Runtime.submit owns durable capture; delivery must never hold the interactive action open.
@@ -2479,7 +2509,7 @@ export class DataEngine {
         .filter(write => write.owner === owner && write.generation === generation)
         .map(write => about(write.resource, write.operation)));
       await this.completeAcceptedProjections(owner, generation);
-      await this.completeCapabilityProjections(owner, generation);
+      await this.completeServerActionProjections(owner, generation);
       if (this.canSend() && this.needsAutosaveRecovery(generation)) {
         // A Save captured before the interruption still owns its opening. Let its
         // receipt settle the same closed copy before inspecting the words typed next.
@@ -2569,24 +2599,27 @@ export class DataEngine {
     if (!coversCommittedEffect(cached, resource, proof)) throw new Error('Acknowledgement effect projection is not covered');
   }
 
-  private async completeCapabilityProjections(owner: string, generation: number): Promise<void> {
+  private async completeServerActionProjections(owner: string, generation: number): Promise<void> {
     const entries = await this.options.runtime.list(); this.assertCurrent(owner, generation);
-    for (const entry of entries) if (entry.command.resource.collection === 'studyNoteShareLinks' && entry.result?.kind === 'acknowledged') {
-      await this.completeCapabilityProjection(entry.result, owner, generation);
+    for (const entry of entries) if ((entry.command.resource.collection === 'studyNoteShareLinks' || isOccasionTopicDeletion(entry.command))
+      && entry.result?.kind === 'acknowledged') {
+      await this.completeServerActionProjection(entry.result, owner, generation);
     }
   }
 
-  /** The existing journal retains the ACK until every capability effect is durably cached. */
-  private completeCapabilityProjection(result: Extract<CommandResult, { kind: 'acknowledged' }>, owner: string, generation: number): Promise<void> {
+  /** The existing journal retains an ACK until every effect of its server action is durably cached. */
+  private completeServerActionProjection(result: Extract<CommandResult, { kind: 'acknowledged' }>, owner: string, generation: number): Promise<void> {
     const key = JSON.stringify([owner, generation, result.operationId]);
-    const existing = this.capabilityProjections.get(key);
+    const existing = this.serverActionProjections.get(key);
     if (existing) return existing;
     const operation = Promise.resolve().then(async () => {
       const effects = [{ resource: result.snapshot.resource, metadata: result.committed ?? result.snapshot.metadata }, ...(result.affected ?? [])];
+      const collections = result.snapshot.resource.collection === 'occasionTopics'
+        ? ['occasionTopics', 'occasionPlaces'] : ['studyNoteShareLinks', 'studyNotes'];
       for (const effect of effects) {
         this.assertCurrent(owner, generation);
-        if (!['studyNoteShareLinks', 'studyNotes'].includes(effect.resource.collection) || !effect.metadata) {
-          throw new Error('Invalid capability acknowledgement');
+        if (!collections.includes(effect.resource.collection) || !effect.metadata) {
+          throw new Error('Invalid server action acknowledgement');
         }
         await this.cacheAcknowledgedEffect(result, effect.resource, effect.metadata, owner, generation);
       }
@@ -2596,8 +2629,8 @@ export class DataEngine {
       }
       await this.options.runtime.finalize(result.operationId);
     });
-    this.capabilityProjections.set(key, operation);
-    void operation.finally(() => { if (this.capabilityProjections.get(key) === operation) this.capabilityProjections.delete(key); }).catch(() => undefined);
+    this.serverActionProjections.set(key, operation);
+    void operation.finally(() => { if (this.serverActionProjections.get(key) === operation) this.serverActionProjections.delete(key); }).catch(() => undefined);
     return operation;
   }
 
@@ -4369,9 +4402,15 @@ export class DataEngine {
     if (event.kind === 'journal') {
       this.publishPending(event.entries);
       this.scheduleRedelivery(event.entries);
+    } else if (event.result.kind === 'refused' && event.result.code === OCCASION_TOPIC_PLACES_CHANGED) {
+      this.background(this.refreshAcknowledgedCollections(event.result.operationId, ['occasionTopics', 'occasionPlaces'],
+        event.owner, this.generation), event.owner, this.generation, { collection: 'occasionTopics' });
     } else if (event.result.kind === 'acknowledged') {
+      // The journal publishes the topic and its places together before individual feeds refresh.
+      const occasionDeletion = this.pendingByOperation.forOperations([event.result.operationId]).some(entry => isOccasionTopicDeletion(entry.command));
+      if (occasionDeletion) return;
       if (event.result.snapshot.resource.collection === 'studyNoteShareLinks') this.background(
-        this.completeCapabilityProjection(event.result, event.owner, this.generation), event.owner, this.generation, event.result.snapshot.resource);
+        this.completeServerActionProjection(event.result, event.owner, this.generation), event.owner, this.generation, event.result.snapshot.resource);
       this.background(this.refreshAcknowledged(event.result.operationId, event.result.snapshot, event.owner, this.generation), event.owner, this.generation, event.result.snapshot.resource);
       if (this.options.collections) this.background(this.refreshAcknowledgedCollections(event.result.operationId,
         [event.result.snapshot.resource.collection, ...(event.result.affected ?? []).map(effect => effect.resource.collection)],

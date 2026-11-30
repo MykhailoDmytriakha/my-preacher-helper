@@ -14,6 +14,7 @@ import { editorIdentity } from '../editorIdentity';
 import { AddressedFailures, PausedReadFailure } from '../failures';
 import { readField } from '../fieldValues';
 import { ResourceObserver, type SnapshotEvent } from '../observer';
+import { occasionPlaceDeletionOpening } from '../occasionTopicDeletion';
 import { readOutlinePointPlacementComparison } from '../outlinePointPlacement';
 import { applyCommand } from '../protocol';
 import { commitRowKey } from '../retention.client';
@@ -4238,6 +4239,136 @@ it('refuses a managed proposal after its parent editor has closed', async () => 
   const recovery = await s.manualScopes.list('owner', resource);
   expect(recovery.every(row => row.record.stage[0]?.value !== 'Late result')).toBe(true);
   expect(s.transport.send).not.toHaveBeenCalled(); s.engine.dispose();
+});
+
+describe('durable occasion topic deletion', () => {
+  const topic = { collection: 'occasionTopics', id: 'topic' };
+  const place = { collection: 'occasionPlaces', id: 'place' };
+  const topicName = 'Words for someone';
+  const timestamps = { createdAt: '2026-11-29', updatedAt: '2026-11-29' };
+  const topicValue = { userId: 'owner', name: topicName, ...timestamps };
+  const placeValue = { userId: 'owner', occasionId: topic.id, ref: { bible: 'rst', book: 'John', chapter: 3, fromVerse: 16 }, ...timestamps };
+
+  const target = { id: place.id, opening: occasionPlaceDeletionOpening(placeValue) };
+
+  function useRelationTransport(s: ReturnType<typeof setup>) {
+    jest.mocked(s.transport.send).mockImplementation(async command => {
+      const read = (resource: ResourceRef) => s.server.get(keyOf(command.owner, resource)) ?? absent(resource);
+      const plan = await planDataCommand(command, read(command.resource), {
+        get: async resource => read(resource),
+        list: async (collection, limit, _filter, select) => [...s.server.values()]
+          .filter(snapshot => snapshot.resource.collection === collection && snapshot.value?.userId === command.owner && (!select || select(snapshot)))
+          .slice(0, limit),
+      });
+      for (const snapshot of plan.writes) s.server.set(keyOf(command.owner, snapshot.resource), copy(snapshot));
+      return plan.result;
+    });
+  }
+
+  it('persists the exact confirmed membership offline and projects both tombstones from a single receipt', async () => {
+    const s = setup({ online: false });
+    useRelationTransport(s);
+    for (const [resource, value] of [[topic, topicValue], [place, placeValue]] as const) {
+      const snapshot = { resource, value, metadata: { protocol: 1 as const, generation: resource.id, revision: 1, deleted: false } };
+      s.server.set(keyOf('owner', resource), snapshot);
+      s.cache.set(keyOf('owner', resource), snapshot);
+    }
+    try {
+      await s.engine.removeOccasionTopic(topic.id, topicName, [target]);
+      await s.engine.removeOccasionTopic(topic.id, topicName, [target]);
+      const [captured] = await s.runtime.list();
+      expect(await s.runtime.list()).toHaveLength(1);
+      expect(captured).toMatchObject({ state: 'queued', command: { relation: 'occasion-topic-delete', places: [target] } });
+      expect(s.transport.send).not.toHaveBeenCalled();
+
+      s.engine.setOnline(true);
+      await s.engine.retry();
+      for (const resource of [topic, place]) {
+        expect(s.cache.get(keyOf('owner', resource))).toMatchObject({
+          value: null, metadata: { deleted: true, operationId: captured.command.operationId },
+        });
+      }
+      expect(await s.runtime.list()).toEqual([]);
+      expect(s.transport.send).toHaveBeenCalledTimes(1);
+    } finally { s.engine.dispose(); }
+  });
+
+  it('delivers an offline topic and place creation before their already confirmed deletion', async () => {
+    const s = setup({ online: false });
+    useRelationTransport(s);
+    try {
+      const topicEditor = await s.engine.createEditor(topic, 'topic-editor');
+      await topicEditor.commit(() => topicValue);
+      const placeEditor = await s.engine.createEditor(place, 'place-editor');
+      await placeEditor.commit(() => placeValue);
+      const renamed = 'Changed before confirmation';
+      await topicEditor.commit(value => ({ ...value, name: renamed }));
+      const edited = { ...placeValue, ref: { ...placeValue.ref, fromVerse: 17 } };
+      await placeEditor.commit(() => edited);
+      const editedTarget = { ...target, opening: occasionPlaceDeletionOpening(edited) };
+      await s.engine.removeOccasionTopic(topic.id, renamed, [editedTarget]);
+      expect(s.transport.send).not.toHaveBeenCalled();
+
+      s.engine.setOnline(true);
+      await s.engine.retry();
+      const commands = jest.mocked(s.transport.send).mock.calls.map(([command]) => command);
+      expect(commands).toHaveLength(5);
+      expect(commands[0]).toMatchObject({ kind: 'create', resource: topic });
+      expect(commands.slice(1, 4)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: 'update', resource: topic }), expect.objectContaining({ kind: 'create', resource: place }),
+        expect.objectContaining({ kind: 'update', resource: place }),
+      ]));
+      expect(commands.findIndex(command => command.kind === 'create' && command.resource.id === place.id))
+        .toBeLessThan(commands.findIndex(command => command.kind === 'update' && command.resource.id === place.id));
+      expect(commands[4]).toMatchObject({ kind: 'relation', relation: 'occasion-topic-delete', resource: topic,
+        places: [editedTarget], generation: commands[0].operationId, baseline: { name: renamed } });
+      expect(s.server.get(keyOf('owner', topic))?.metadata).toMatchObject({ deleted: true });
+      expect(s.server.get(keyOf('owner', place))?.metadata).toMatchObject({ deleted: true });
+    } finally { s.engine.dispose(); }
+  });
+  it('lets a later saved name pass the pending deletion and keeps that newer name', async () => {
+    const s = setup({ online: false });
+    useRelationTransport(s);
+    const snapshot = { resource: topic, value: topicValue, metadata: { protocol: 1 as const, generation: topic.id, revision: 1, deleted: false } };
+    s.server.set(keyOf('owner', topic), snapshot);
+    s.cache.set(keyOf('owner', topic), snapshot);
+    try {
+      await s.engine.removeOccasionTopic(topic.id, topicName, []);
+      const [earlier] = await s.runtime.list();
+      const editor = await s.engine.openEditor(topic, 'topic-editor');
+      await editor.commit(current => ({ ...current, name: 'Kept new name' }));
+      s.engine.setOnline(true);
+      await s.engine.retry();
+      expect(jest.mocked(s.transport.send).mock.calls.map(([command]) => command)).toMatchObject([
+        { kind: 'update', resource: topic },
+        { kind: 'relation', relation: 'occasion-topic-delete', operationId: earlier.command.operationId },
+      ]);
+      expect((await s.runtime.list())[0]).toMatchObject({ state: 'conflict' });
+      expect(s.server.get(keyOf('owner', topic))).toMatchObject({ value: { name: 'Kept new name' }, metadata: { deleted: false } });
+    } finally { s.engine.dispose(); }
+  });
+
+  it('does not race a saved place removal that already disappeared from the confirmation list', async () => {
+    const s = setup({ online: false });
+    useRelationTransport(s);
+    for (const [resource, value] of [[topic, topicValue], [place, placeValue]] as const) {
+      const snapshot = { resource, value, metadata: { protocol: 1 as const, generation: resource.id, revision: 1, deleted: false } };
+      s.server.set(keyOf('owner', resource), snapshot);
+      s.cache.set(keyOf('owner', resource), snapshot);
+    }
+    try {
+      const editor = await s.engine.openEditor(place, 'place-editor');
+      await editor.remove();
+      await s.engine.removeOccasionTopic(topic.id, topicName, []);
+      s.engine.setOnline(true);
+      await s.engine.retry();
+      expect(jest.mocked(s.transport.send).mock.calls.map(([command]) => command)).toMatchObject([
+        { kind: 'delete', resource: place },
+        { kind: 'relation', relation: 'occasion-topic-delete', resource: topic, places: [] },
+      ]);
+      expect(s.server.get(keyOf('owner', topic))?.metadata).toMatchObject({ deleted: true });
+    } finally { s.engine.dispose(); }
+  });
 });
 
 describe('durable share capability actions', () => {

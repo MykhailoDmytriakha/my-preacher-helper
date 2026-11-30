@@ -126,7 +126,11 @@ export class DataEngineRuntime {
     const entries = await this.options.journal.list(owner);
     const resources = new Map<string, JournalEntry[]>();
     entries.forEach((entry) => {
-      const key = JSON.stringify(entry.command.resource);
+      const command = entry.command;
+      // A topic deletion waits on ordinary saves of the topic and its places. Those
+      // saves must be able to pass it even when their commands are prepared later.
+      const key = command.kind === 'relation' && command.relation === 'occasion-topic-delete'
+        ? JSON.stringify([command.relation, command.resource]) : JSON.stringify(command.resource);
       resources.set(key, [...(resources.get(key) ?? []), entry]);
     });
     const outcomes = await Promise.allSettled([...resources.values()].map(async (queue) => {

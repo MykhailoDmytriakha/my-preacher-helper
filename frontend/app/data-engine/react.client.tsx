@@ -123,7 +123,7 @@ import type { SeriesHistorySelection, SeriesMembershipComparison } from './serie
 import type { SeriesReorderComparison } from './seriesReorder';
 import type { ServiceOrderInputFilter } from './serviceOrderAutosave';
 import type { EditorCommitAction, StudyNoteContentCapture } from './types';
-import type { CommandResult, ConflictDetail, DocumentData, EngineReadOptions, FailureAddress, FieldValue, JournalEntry, ResourceRef, ResourceSnapshot } from './types';
+import type { CommandResult, OccasionPlaceDeletionTarget, ConflictDetail, DocumentData, EngineReadOptions, FailureAddress, FieldValue, JournalEntry, ResourceRef, ResourceSnapshot } from './types';
 import type { SermonOutline } from '@/models/models';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BookText } from '@/utils/bibleText';
@@ -1007,6 +1007,18 @@ export function useDocumentActions() {
       } finally { if (applying.get(key) === settling) applying.delete(key); }
     },
   }), [browser, owner, withEditor, waitingFor, openFor, readOnlyReason]);
+}
+
+/** Capture a whole topic, leaving its visible documents in place while the action is queued. */
+export function useOccasionTopicDeletion() {
+  const { browser, owner } = useContext(EngineContext) ?? idleEngine;
+  const identity = useMemo(() => ({ browser, owner }), [browser, owner]);
+  const current = useRef(identity); current.current = identity;
+  return useCallback(async (id: string, shownName: string, places: readonly OccasionPlaceDeletionTarget[]) => {
+    if (!browser || !owner || current.current !== identity) throw new Error(ENGINE_NOT_READY);
+    await browser.engine.removeOccasionTopic(id, shownName, places);
+    if (current.current !== identity) throw new Error(EDITOR_CHANGED);
+  }, [browser, owner, identity]);
 }
 
 /** Capability actions capture through the engine; callers never construct tokens or wire commands. */

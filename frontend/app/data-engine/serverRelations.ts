@@ -4,6 +4,7 @@ import { isStructureTag } from '@/utils/structureTags';
 import { sameStudyAnalysisPassage, studyAnalysisPassageIdentity } from '@/utils/studyAnalysisSource';
 import { isStudyNoteDraft } from '@/utils/studyNoteDraft';
 import { TAG_NAME_EXISTS } from '@/utils/tagName';
+import { occasionById } from '@/utils/wordForOccasion';
 
 import { compareReturnedAnalysisFrame } from './analysisFrameOrder.server';
 import { ANALYSIS_RESHAPE_FRAME, sameAnalysisFrame } from './analysisReshapeFields';
@@ -15,6 +16,7 @@ import { GROUP_STEP_PLACEMENT_REVIEW, legacyGroupPlacementNeedsReview, planGroup
 import { appendHardQuestionGroup } from './hardQuestionGroupCreation';
 import { hardQuestionEffectiveRankScope, hardQuestionRankOpening, HARD_QUESTION_REORDER, type HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
 import { childIdentityIssues } from './legacyChildIdentity';
+import { occasionPlaceDeletionOpening, OCCASION_TOPIC_PLACES_CHANGED } from './occasionTopicDeletion';
 import { outlinePlacementField, replaceResourceOutline, TEMPLATE_POINT_PLACEMENT_REVIEW } from './outlinePlacementResource';
 import { legacyTemplatePlacementNeedsReview, planOutlinePointPlacement, type OutlinePointPlacementWrite } from './outlinePointPlacement.server';
 import { advanceResourceSnapshot, applyCommand, diffFields, equalValues, mergeFields, readField, MAX_RELATION_RESOURCES } from './protocol';
@@ -33,7 +35,7 @@ import type { CommandResult, ConflictDetail, DataCommand, DocumentData, Json, Re
 import type { SeriesItem } from '@/models/models';
 
 export { MAX_RELATION_RESOURCES } from './protocol';
-export interface RelationFilter { field: 'materialIds' | 'seriesId' | 'noteId' | 'catalogKey' | 'type' | 'name'; operator: '==' | 'array-contains'; value: string }
+export interface RelationFilter { field: 'materialIds' | 'seriesId' | 'noteId' | 'occasionId' | 'catalogKey' | 'type' | 'name'; operator: '==' | 'array-contains'; value: string }
 type SeriesMembershipReader = {
   serverMs: number;
   catalogVersion(): Promise<number>;
@@ -587,6 +589,7 @@ class RelationPlanner {
       case 'material-notes': return this.materialRelation(command);
       case 'council-carry': return this.councilCarry(command);
       case 'analysis-reshape': return this.analysisReshape(command);
+      case 'occasion-topic-delete': return this.deleteOccasionTopic(command);
       default: return this.seriesRelation(command);
     }
   }
@@ -710,6 +713,26 @@ class RelationPlanner {
     }
   }
 
+  private async deleteOccasionTopic(command: Extract<DataCommand, { relation: 'occasion-topic-delete' }>): Promise<CommandResult | undefined> {
+    const result = applyCommand({ ...command, kind: 'delete' }, this.primary);
+    if (result.kind !== 'acknowledged') return result;
+    const places = await this.occasionPlaces();
+    const shown = new Map(command.places.map(place => [place.id, place]));
+    if (shown.size !== places.length || places.some(place => {
+      const target = shown.get(place.resource.id);
+      return !target || !place.value || target.opening !== occasionPlaceDeletionOpening(place.value)
+        || (target.generation !== undefined && place.metadata?.generation !== target.generation);
+    })) fail(OCCASION_TOPIC_PLACES_CHANGED);
+    this.writes.set(key(this.primary.resource), result.snapshot);
+    for (const place of places) this.writes.set(key(place.resource), advanceResourceSnapshot(place, null, command.operationId, []));
+  }
+
+  private occasionPlaces(): Promise<ResourceSnapshot[]> {
+    const topicId = this.primary.resource.id;
+    return this.list('occasionPlaces', { field: 'occasionId', operator: '==', value: topicId },
+      snapshot => Boolean(snapshot.value?.occasionId === topicId && !snapshot.metadata?.deleted));
+  }
+
   private async cascadeDelete(): Promise<void> {
     switch (this.primary.resource.collection) {
       case 'sermons': case 'groups': return this.detachSeriesMember();
@@ -717,6 +740,10 @@ class RelationPlanner {
       case 'studyNotes': return this.detachNote();
       case 'series': return this.detachSeries();
       case 'tags': return this.detachTag();
+      case 'occasionTopics':
+        // Older tabs may still submit the root by itself. Never remove it over surviving places.
+        if ((await this.occasionPlaces()).length) fail(OCCASION_TOPIC_PLACES_CHANGED);
+        return;
     }
   }
 
@@ -745,6 +772,13 @@ class RelationPlanner {
     const accepted = this.writes.get(key(this.primary.resource))!;
     const value = this.live(accepted);
     if (this.primary.resource.collection === 'sermons') await this.checkSermonSources(command, value);
+    if (this.primary.resource.collection === 'occasionPlaces' && typeof value.occasionId === 'string'
+      && this.primary.value?.occasionId !== value.occasionId && !occasionById(value.occasionId)) {
+      const topic = await this.get({ collection: 'occasionTopics', id: value.occasionId });
+      // A new local topic and its first place can be delivered separately. A committed deletion
+      // leaves a tombstone, so an older pending place cannot reattach after that deletion.
+      if (topic.metadata?.deleted) fail('referenced-document-deleted');
+    }
     if (this.primary.resource.collection === 'studyNotes') {
       this.stage(accepted, { isDraft: isStudyNoteDraft({ type: typeof value.type === 'string' ? value.type : undefined, tags: ids(value.tags), scriptureRefs: Array.isArray(value.scriptureRefs) ? value.scriptureRefs : null }) });
     }

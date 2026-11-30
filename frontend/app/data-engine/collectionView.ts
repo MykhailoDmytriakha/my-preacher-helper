@@ -5,6 +5,7 @@ import { submittedDocumentTitle, submittedPrayerStatus, submittedPrayerText, sub
 import { submittedPrayerTagBasis } from './documentTagCapture';
 import { HARD_QUESTION_GROUP_CREATE } from './hardQuestionGroupCreation';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
+import { isOccasionTopicDeletion, occasionDeletionSnapshots, occasionDeletionState } from './occasionTopicDeletion';
 import { DataSession } from './session';
 import { canReplaceSnapshot } from './snapshotFreshness';
 import { submittedWorkCheckpoint } from './submittedWork';
@@ -12,6 +13,7 @@ import { submittedWorkCheckpoint } from './submittedWork';
 import type { CommitRequest } from './commits';
 import type { DocumentTitleSeen, StudyNoteTypeSeen, TagColorSeen } from './documentFieldAction';
 import type { DocumentTagOpening } from './documentTagCapture';
+import type { OccasionTopicDeletionState } from './occasionTopicDeletion';
 import type { PrayerStatusOpening } from './prayerStatusAction';
 import type { PrayerTextOpenings } from './prayerTextAction';
 import type { DocumentData, JournalEntry, ResourceRef, ResourceSnapshot, ServiceOrderPlacementCapture, ServiceOrderStepPlacementCapture } from './types';
@@ -27,6 +29,7 @@ export interface CollectionDocumentView {
   creating?: true;
   pendingGroupCreation?: true;
   pendingRankOrder?: true;
+  occasionTopicDeletion?: OccasionTopicDeletionState;
   /** A confirmed ACK that the list has not caught up with yet; never a projected draft. */
   acknowledged?: ResourceSnapshot;
   /** Exact pending request that supplied the displayed title, never a confirmed snapshot. */
@@ -62,11 +65,14 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
   // ACK may arrive before the feed read. Keep its proven content visible throughout
   // that interval, without upgrading collection completeness or server freshness.
   const accepted = related.flatMap(request => request.result?.kind === 'acknowledged' ? [request.result.snapshot] : []);
-  // Server-owned actions have no editable-document draft. Their existing journal is the accepted
-  // copy until cache projection finishes; include secondary capability proofs from the same ACK.
-  for (const entry of journal) if (collection === 'studyNoteShareLinks' && entry.command.owner === owner
-    && entry.command.resource.collection === collection && entry.result?.kind === 'acknowledged') {
-    accepted.push(entry.result.snapshot, ...(entry.result.relatedSnapshots ?? []).filter(snapshot => snapshot.resource.collection === collection));
+  // Server-owned actions leave the readable documents in place until their acknowledged effects.
+  for (const entry of journal) {
+    if (entry.command.owner !== owner || entry.result?.kind !== 'acknowledged') continue;
+    if (collection === 'studyNoteShareLinks' && entry.command.resource.collection === collection) {
+      accepted.push(entry.result.snapshot, ...(entry.result.relatedSnapshots ?? []).filter(snapshot => snapshot.resource.collection === collection));
+    } else {
+      accepted.push(...occasionDeletionSnapshots(entry, collection));
+    }
   }
   for (const snapshot of accepted) {
     if (canReplaceSnapshot(confirmed.get(snapshot.resource.id), snapshot)) {
@@ -140,6 +146,11 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
       ...(acknowledged.has(id) ? { acknowledged: acknowledged.get(id)! } : {}),
       ...(checkpoint && checkpoint.confirmed.value === null && !checkpoint.confirmed.metadata && checkpoint.draft !== null
         ? { creating: true as const } : {}) });
+  }
+  if (collection === 'occasionTopics') for (const entry of journal) {
+    if (entry.command.owner !== owner || !isOccasionTopicDeletion(entry.command) || entry.state === 'acknowledged') continue;
+    const row = views.get(entry.command.resource.id);
+    if (row?.value) row.occasionTopicDeletion = occasionDeletionState(entry);
   }
   return JSON.parse(JSON.stringify([...views.values()]));
 }

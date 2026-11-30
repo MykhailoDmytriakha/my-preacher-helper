@@ -1,7 +1,7 @@
 import { knownCollectionRemovals } from '../collectionPresentation';
 import { collectionDocumentViews } from '../collectionView';
 import type { CommitRequest } from '../commits';
-import type { ResourceSnapshot } from '../types';
+import type { JournalEntry, ResourceSnapshot } from '../types';
 
 const resource = { collection: 'groups', id: 'g' };
 const snapshot = (revision = 1, title = 'Confirmed'): ResourceSnapshot => ({ resource,
@@ -79,6 +79,27 @@ it('keeps pending and refused deletions addressable until confirmed', () => {
   expect(views([{ ...deletion, state: 'acknowledged', result: { kind: 'acknowledged', operationId: 'save', snapshot: tombstone } }])[0])
     .toMatchObject({ value: null, pending: false, deleting: false });
 });
+it('keeps both lists readable while a topic deletion waits and projects both from its single acknowledgement', () => {
+  const topic: ResourceSnapshot = { ...snapshot(), resource: { collection: 'occasionTopics', id: 'topic' }, value: { userId: 'owner', name: 'Topic' } };
+  const place: ResourceSnapshot = { ...snapshot(), resource: { collection: 'occasionPlaces', id: 'place' }, value: { userId: 'owner', occasionId: 'topic' } };
+  const entry: JournalEntry = { state: 'queued', createdAt: 1, attempts: 0, command: { protocol: 1, owner: 'owner',
+    resource: topic.resource, operationId: 'del', generation: 'gen', dependsOn: [],
+    kind: 'relation', relation: 'occasion-topic-delete', baseline: topic.value!, places: [{ id: 'place', opening: '{}' }] } };
+  const top = (proof: JournalEntry) => collectionDocumentViews('owner', 'occasionTopics', [topic], [], [proof])[0];
+  const held = (proof: JournalEntry) => collectionDocumentViews('owner', 'occasionPlaces', [place], [], [proof])[0];
+  expect(top(entry)).toMatchObject({ value: topic.value, deleting: false, occasionTopicDeletion: { phase: 'pending' } });
+  expect(held(entry).value).toEqual(place.value);
+  const refused: JournalEntry = { ...entry, state: 'refused', result: { kind: 'refused', operationId: 'del', code: 'occasion-topic-places-changed' } };
+  expect(top(refused)).toMatchObject({ value: topic.value, occasionTopicDeletion: { phase: 'failed' } });
+  expect(held(refused).value).toEqual(place.value);
+  const metadata = { ...topic.metadata!, revision: 2, deleted: true, operationId: 'del' };
+  const acknowledged: JournalEntry = { ...entry, state: 'acknowledged', result: {
+    kind: 'acknowledged', operationId: 'del', snapshot: { ...topic, value: null, metadata }, affected: [{ resource: place.resource, metadata }],
+  } };
+  expect(top(acknowledged)).toMatchObject({ value: null, acknowledged: { metadata: { deleted: true } } });
+  expect(held(acknowledged)).toMatchObject({ value: null, acknowledged: { metadata: { deleted: true } } });
+});
+
 it('keeps an independently listed place visible after the acknowledged create has been compacted', () => {
   const target = { collection: 'occasionPlaces', id: 'own-place' };
   const absent = { resource: target, value: null, metadata: null };

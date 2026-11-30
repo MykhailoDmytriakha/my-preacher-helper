@@ -43,6 +43,7 @@ import { captureHardQuestionPlacement, matchesHardQuestionPlacement, projectHard
 import { hardQuestionRankCollection, HARD_QUESTION_REORDER, type CapturedHardQuestionRankWitness, type HardQuestionRankOpening, type HardQuestionRankScope } from './hardQuestionRankOrder';
 import { captureHomileticMoves, captureHomileticTitles, matchingHomileticMoves, matchingHomileticPositionReviews, matchingHomileticTitles, restoreHomileticOpenings } from './homileticPlanCapture';
 import { seriesCommandParticipant } from './membershipIntent';
+import { hasPendingOccasionTopicWrites } from './occasionTopicDeletion';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { projectResourceOutlinePoint, sameOutlinePointGesture } from './outlinePointPlacement';
 import { noteCorrectionOpening, oversizedNoteOpening, shortenedNoteContent } from './oversizedNoteCorrection';
@@ -1497,7 +1498,7 @@ export class CommitQueue {
         changed = await this.advanceRequest(record, records, owner, generation, ready, trackAnswer, deletion) || changed;
       } catch (error) { onFailure(record, error); }
     }
-    const journal = this.deliveryRequested ? await this.deliverBatch(owner, generation, attempted, ready, narrow, awaiting) : [];
+    const journal = this.deliveryRequested ? await this.deliverBatch(owner, generation, attempted, ready, narrow, awaiting, records) : [];
     for (const entry of journal) {
       if (!['acknowledged', 'conflict', 'refused'].includes(entry.state)) continue;
       const answer = awaiting.get(entry.command.operationId);
@@ -1512,9 +1513,10 @@ export class CommitQueue {
   }
 
   private async deliverBatch(owner: string, generation: number, attempted: Set<string>,
-    ready: ReturnType<typeof referenceReadiness>, narrow: boolean, submitted: ReadonlyMap<string, unknown>) {
+    ready: ReturnType<typeof referenceReadiness>, narrow: boolean, submitted: ReadonlyMap<string, unknown>, records: readonly CommitRequest[]) {
     await this.options.runtime.drain(attempted, this.options.canDeliver ?? (() => true), command => {
       const references = commandReferenceResources(command);
+      if (hasPendingOccasionTopicWrites(command, records)) return false;
       return (!narrow || (submitted.has(command.operationId) && !references.length)) && ready(references, command.operationId);
     });
     this.assertCurrent(owner, generation);

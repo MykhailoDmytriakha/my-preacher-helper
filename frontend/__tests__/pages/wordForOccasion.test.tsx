@@ -60,20 +60,22 @@ jest.mock('@/hooks/useOccasionPlaces', () => ({
   ...jest.requireActual('@/hooks/useOccasionPlaces'),
   useOccasionPlaces: (occasionId: string | null) => ({
     places: occasionId ? mockWithRefs(mockOwn) : [], byTopic: new Map([...mockByTopic].map(([topic, held]) => [topic, mockWithRefs(held)])), state: null, complete: mockComplete, canAdd: Boolean(occasionId), loading: false,
+    deletionTargets: occasionId ? mockOwn.flatMap(place => place.ids.map(id => ({ id, opening: JSON.stringify(place.ref) }))) : [],
     add: mockAdd, addTo: mockAddTo, canAddAnywhere: true, remove: mockRemove, replace: mockReplace,
   }),
 }));
 // His own topics and what his search learned: the hooks are the seam; the engine and the search module have their own tests.
-let mockOwnTopics: { id: string; name: string; createdAt: string }[] = [];
+let mockOwnTopics: import('@/hooks/useOccasionTopics').OwnTopic[] = [];
+let mockRemovedTopic: string | null = null;
 let mockTopicsComplete = true;
 const mockCreateTopic = jest.fn(async (_name: string) => 'new-topic');
 const mockRenameTopic = jest.fn(async (_id: string, _name: string) => undefined);
-const mockRemoveTopic2 = jest.fn(async (_id: string) => undefined);
+const mockRemoveTopic2 = jest.fn(async (_id: string, _name: string, _places: readonly { id: string; opening: string }[]) => undefined);
 jest.mock('@/hooks/useOccasionTopics', () => ({
   ...jest.requireActual('@/hooks/useOccasionTopics'),
   useOccasionTopics: () => ({
     topics: mockOwnTopics, state: null, complete: mockTopicsComplete, loading: false, canCreate: true,
-    byId: (id: string) => mockOwnTopics.find((topic) => topic.id === id), create: mockCreateTopic, rename: mockRenameTopic, remove: mockRemoveTopic2,
+    byId: (id: string) => mockOwnTopics.find((topic) => topic.id === id), create: mockCreateTopic, rename: mockRenameTopic, remove: mockRemoveTopic2, removedOnServer: (id: string) => mockRemovedTopic === id,
   }),
 }));
 
@@ -966,6 +968,7 @@ describe('word for the occasion — a topic of the pastor\'s own', () => {
     mockRouteId = 'own-1';
     mockOwnTopics = [{ id: 'own-1', name: 'Похороны в общине', createdAt: '2026-11-28T00:00:00Z' }];
     mockTopicsComplete = true;
+    mockRemovedTopic = null;
     mockOwn = [];
     mockComplete = true;
     mockTexts = new Map([['Psalms', synodalPsalms]]);
@@ -999,18 +1002,55 @@ describe('word for the occasion — a topic of the pastor\'s own', () => {
     await waitFor(() => expect(mockRenameTopic).toHaveBeenCalledWith('own-1', 'Погребение'));
   });
 
-  it('removes the topic with its places after saying how many, and goes back to the index', async () => {
-    mockOwn = [{ ids: ['p1'], ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-28T00:00:00Z' }];
-    render(<WordForOccasionSituationPage />);
+  it('submits the exact folded place IDs once, waits for both collections, then returns to the index', async () => {
+    mockOwn = [{ ids: ['p1', 'p2'], ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-28T00:00:00Z' }];
+    const { rerender } = render(<WordForOccasionSituationPage />);
     fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.remove' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('careWord.ownTopic.removeDescription');
     fireEvent.click(within(dialog).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
-    await waitFor(() => expect(mockRemoveTopic2).toHaveBeenCalledWith('own-1'));
-    // A topic goes whole: folded cards included (`remove(place, true)`).
-    expect(mockRemove).toHaveBeenCalledWith(expect.objectContaining({ ids: mockOwn[0].ids }), true);
-    expect(mockRemove.mock.invocationCallOrder[0]).toBeLessThan(mockRemoveTopic2.mock.invocationCallOrder[0]);
+    await waitFor(() => expect(mockRemoveTopic2).toHaveBeenCalledWith('own-1', 'Похороны в общине', [
+      expect.objectContaining({ id: 'p1' }), expect.objectContaining({ id: 'p2' }),
+    ]));
+    expect(mockRemove).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+    mockOwnTopics[0].deletion = { operationId: 'topic-delete', phase: 'pending' };
+    rerender(<WordForOccasionSituationPage />);
+    expect(screen.getByText('careWord.ownTopic.removePending')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'careWord.ownTopic.placesTitle' })).toBeInTheDocument();
+    mockRemovedTopic = 'own-1';
+    mockOwnTopics = [];
+    mockOwn = [];
+    rerender(<WordForOccasionSituationPage />);
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/care/word'));
+  });
+
+  it('shows both places and asks for another confirmation if the server found a different scope', async () => {
+    mockOwn = [
+      { ids: ['p1'], ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-28T00:00:00Z' },
+      { ids: ['p2'], ref: { bible: 'rst', book: 'John', chapter: 3, fromVerse: 16 }, createdAt: '2026-11-28T00:00:00Z' },
+    ];
+    const { rerender } = render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.remove' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
+    await waitFor(() => expect(mockRemoveTopic2).toHaveBeenCalledTimes(1));
+    mockOwnTopics[0].deletion = { operationId: 'topic-delete', phase: 'failed', code: 'occasion-topic-places-changed' };
+    rerender(<WordForOccasionSituationPage />);
+    expect(screen.getByRole('alert')).toHaveTextContent('careWord.ownTopic.removeChanged');
+    expect(within(screen.getByRole('region', { name: 'careWord.ownTopic.placesTitle' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(mockRemove).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('explains the transaction limit before asking to delete a large topic', () => {
+    mockOwn = [{
+      ids: Array.from({ length: 100 }, (_, index) => `place-${index}`),
+      ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-28T00:00:00Z',
+    }];
+    render(<WordForOccasionSituationPage />);
+    expect(screen.getByRole('button', { name: 'careWord.ownTopic.remove' })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('careWord.ownTopic.removeTooLarge');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('keeps the topic and its places when the answer is no', async () => {

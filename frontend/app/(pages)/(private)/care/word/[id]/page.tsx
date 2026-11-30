@@ -3,7 +3,7 @@
 import { ArrowLeft, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { PlaceCard, placeWords as wordsOf } from '@/components/bible/PlaceCard';
@@ -16,6 +16,8 @@ import { chainDraftOf, PlaceChainEditor, type ChainDraft } from '@/components/ca
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
+import { OCCASION_TOPIC_PLACES_CHANGED } from '@/data-engine/occasionTopicDeletion';
+import { MAX_RELATION_RESOURCES } from '@/data-engine/protocol';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useConfirm } from '@/hooks/useConfirm';
 import { chainKey, useOccasionPlaces, type OwnPlace, type OwnPlaceRef } from '@/hooks/useOccasionPlaces';
@@ -30,6 +32,7 @@ import { EMERALD_ACTION } from '@/utils/themeColors';
 import { occasionById, occasionNameKey, type Occasion, type OccasionPlace } from '@/utils/wordForOccasion';
 import { useTranslation } from '@locales/useTranslation';
 
+import type { OccasionPlaceDeletionTarget } from '@/data-engine/types';
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
 import '@locales/i18n';
@@ -73,14 +76,24 @@ export default function WordForOccasionSituationPage() {
   const { confirm, confirmDialog } = useConfirm();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [removalRequested, setRemovalRequested] = useState<string | null>(null);
+  const confirmingRemoval = useRef(false);
+  const removed = Boolean(id && !ownTopic && removalRequested === id && topics.removedOnServer(id));
+  const deletionPending = ownTopic?.deletion?.phase === 'pending';
+  useEffect(() => {
+    if (!removed) return;
+    router.push('/care/word');
+  }, [removed, router]);
+
   // An address that is neither the Gideons' topic nor his own, once his topics are known whole, may still hold his
   // places — a topic removed on one device while a place went into it on another: they are shown, not lost.
-  const orphanId = !occasion && !ownTopic && id && topics.complete ? id : null;
+  const orphanId = !removed && !occasion && !ownTopic && id && topics.complete ? id : null;
   const own = useOccasionPlaces(occasion?.id ?? ownTopic?.id ?? orphanId);
   const orphaned = Boolean(orphanId) && own.complete && own.places.length > 0;
-  // The places as they are at the moment of removal, not as they were when the question opened.
-  const latestPlaces = useRef(own.places);
-  latestPlaces.current = own.places;
+  const removalTooLarge = own.complete && own.deletionTargets.length >= MAX_RELATION_RESOURCES;
+  const latestRemoval = useRef<{ topic: OwnTopic; scope: RemovalScope } | null>(null);
+  latestRemoval.current = ownTopic && own.complete && !removalTooLarge
+    ? { topic: ownTopic, scope: { count: own.places.length, places: own.deletionTargets } } : null;
   usePublishShellTitle('occasionTopics', ownTopic?.id, ownTopic ? { title: ownTopic.name } : null);
   // The Bible this device reads — the one the verse window opens a place in, so a card and its window agree.
   const bible = useDeviceReadingBible(locale);
@@ -133,12 +146,22 @@ export default function WordForOccasionSituationPage() {
       onCancel={() => setEditing(null)}
     />
   );
-  const removeTopic = (topic: OwnTopic) => {
-    if (!own.complete) return;
-    // A topic goes with everything it holds, folded cards whole.
-    removeOwnTopic(topic, () => latestPlaces.current, { confirm, removePlace: (place) => own.remove(place, true), removeTopic: topics.remove })
-      .then((removed) => { if (removed) router.push('/care/word'); })
-      .catch(() => toast.error(t('careWord.ownTopic.removeFailed', { topic: topic.name })));
+  const removeTopic = async (topic: OwnTopic) => {
+    if (!latestRemoval.current || deletionPending || confirmingRemoval.current) return;
+    confirmingRemoval.current = true;
+    try {
+      const currentScope = () => {
+        const latest = latestRemoval.current;
+        return latest?.topic.id === topic.id && latest.topic.name === topic.name ? latest.scope : null;
+      };
+      if (await removeOwnTopic(topic, currentScope, { confirm, removeTopic: topics.remove })) {
+        setRemovalRequested(topic.id);
+      }
+    } catch {
+      toast.error(t('careWord.ownTopic.removeFailed', { topic: topic.name }));
+    } finally {
+      confirmingRemoval.current = false;
+    }
   };
 
   return (
@@ -174,9 +197,21 @@ export default function WordForOccasionSituationPage() {
           <TopicHeader
             title={view.title}
             summary={view.summary}
-            own={ownTopic ? { onRename: (name) => topics.rename(ownTopic.id, name), onRemove: () => removeTopic(ownTopic), canRemove: own.complete } : null}
+            own={ownTopic ? { onRename: (name) => topics.rename(ownTopic.id, name), onRemove: () => { void removeTopic(ownTopic); }, canRemove: own.complete && !removalTooLarge && !deletionPending } : null}
             onAdd={own.canAdd && !orphaned ? () => setAdding(true) : undefined}
           />
+          {ownTopic && removalTooLarge && (
+            <p role="status" className="mt-3 text-sm text-gray-600 dark:text-gray-300">
+              {t('careWord.ownTopic.removeTooLarge', { count: MAX_RELATION_RESOURCES - 1 })}
+            </p>
+          )}
+          {ownTopic?.deletion && (
+            <p role={deletionPending ? 'status' : 'alert'} className="mt-3 text-sm text-gray-600 dark:text-gray-300">
+              {deletionPending ? t('careWord.ownTopic.removePending')
+                : ownTopic.deletion.code === OCCASION_TOPIC_PLACES_CHANGED ? t('careWord.ownTopic.removeChanged')
+                  : t('careWord.ownTopic.removeFailed', { topic: ownTopic.name })}
+            </p>
+          )}
           {adding && own.canAdd && !orphaned && (
             <AddPlaceForm
               // A typed place is read in the Bible he writes in — the interface's — not the one he reads (`referenceBibleFor`).
@@ -330,33 +365,31 @@ function topicView(t: (key: string, options?: Record<string, unknown>) => string
   };
 }
 
-/**
- * His own topic goes with its places: the question says how many, the places leave first, then the topic.
- * Resolves whether it went; rejects when a removal was refused.
- */
-async function removeOwnTopic(topic: OwnTopic, placesNow: () => readonly OwnPlace[], { confirm, removePlace, removeTopic }: {
+type RemovalScope = { count: number; places: readonly OccasionPlaceDeletionTarget[] };
+
+/** The question names the cards and pins every underlying document, including folded duplicates. */
+async function removeOwnTopic(topic: OwnTopic, scopeNow: () => RemovalScope | null, { confirm, removeTopic }: {
   confirm: ReturnType<typeof useConfirm>['confirm'];
-  removePlace: (place: OwnPlace) => Promise<void>;
-  removeTopic: (id: string) => Promise<void>;
+  removeTopic: (id: string, shownName: string, places: readonly OccasionPlaceDeletionTarget[]) => Promise<void>;
 }): Promise<boolean> {
-  // The yes holds only for the places the question named: if they changed while it was open, it asks again.
-  const idsOf = (places: readonly OwnPlace[]) => places.flatMap((place) => place.ids).sort().join(' ');
-  let shown = placesNow();
-  for (;;) {
-    const count = shown.length;
+  const scopeKey = ({ count, places }: RemovalScope) => JSON.stringify([count, [...places].sort((a, b) => a.id.localeCompare(b.id))]);
+  let shown = scopeNow();
+  while (shown) {
+    const { count, places } = shown;
     const asked = await confirm({
       title: { key: 'careWord.ownTopic.removeTitle', values: { topic: topic.name } },
       description: count ? { key: 'careWord.ownTopic.removeDescription', values: { count: String(count) } } : { key: 'careWord.ownTopic.removeEmpty' },
       confirmText: { key: 'careWord.ownTopic.removeConfirm' },
     });
     if (!asked) return false;
-    const now = placesNow();
-    if (idsOf(now) === idsOf(shown)) break;
+    const now = scopeNow();
+    if (now && scopeKey(now) === scopeKey(shown)) {
+      await removeTopic(topic.id, topic.name, places);
+      return true;
+    }
     shown = now;
   }
-  for (const place of shown) await removePlace(place);
-  await removeTopic(topic.id);
-  return true;
+  return false;
 }
 
 /**

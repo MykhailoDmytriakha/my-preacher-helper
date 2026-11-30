@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 
+import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
 import { isLiveCollectionDocument, useDataCollection, useDocumentActions } from '@/data-engine/react.client';
 import { useAuth } from '@/providers/AuthProvider';
 import { isBibleId, type BibleId } from '@/utils/bibles';
@@ -9,6 +10,7 @@ import { newClientId } from '@/utils/clientId';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
 
+import type { OccasionPlaceDeletionTarget } from '@/data-engine/types';
 import type { WriteOperation } from '@/utils/recoverableWrite';
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
@@ -78,15 +80,20 @@ export function useOccasionPlaces(occasionId: string | null) {
 
   // Every place of his, by topic — one topic's list here, the counts and "already there" elsewhere — and each writing's
   // passages exactly as written, so a removal takes only the writings of what is shown (`remove`).
-  const { byTopic, writtenById } = useMemo(() => {
+  const { byTopic, writtenById, deletionTargets } = useMemo(() => {
     const topics = new Map<string, Map<string, OwnPlace>>();
     const writings = new Map<string, string>();
+    const deletionTargets = new Map<string, OccasionPlaceDeletionTarget>();
+    const saved = new Map(collection.state?.snapshots?.map(snapshot => [snapshot.resource.id, snapshot]));
     for (const row of (collection.state?.documents ?? []).filter(isLiveCollectionDocument)) {
       const value = row.value as { occasionId?: unknown; ref?: unknown; refs?: unknown; createdAt?: unknown } | null;
       const refs = value ? passagesOf(value) : null;
       if (!value || typeof value.occasionId !== 'string' || !refs) continue;
       const createdAt = typeof value.createdAt === 'string' ? value.createdAt : '';
-      writings.set(row.resource.id, written(refs));
+      const id = row.resource.id;
+      writings.set(id, written(refs));
+      const generation = (row.acknowledged ?? saved.get(id))?.metadata?.generation;
+      deletionTargets.set(id, { id, opening: occasionPlaceDeletionOpening(row.value), ...(generation && { generation }) });
       const byPlace = topics.get(value.occasionId) ?? new Map<string, OwnPlace>();
       const key = chainKey(refs);
       const known = byPlace.get(key);
@@ -96,9 +103,9 @@ export function useOccasionPlaces(occasionId: string | null) {
     }
     return {
       byTopic: new Map([...topics].map(([topic, byPlace]) => [topic, [...byPlace.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt))])),
-      writtenById: writings,
+      writtenById: writings, deletionTargets,
     };
-  }, [collection.state?.documents]);
+  }, [collection.state?.documents, collection.state?.snapshots]);
   const places = useMemo(() => (occasionId ? byTopic.get(occasionId) ?? [] : []), [byTopic, occasionId]);
 
   /** A place — one passage, or a chain of them in the order they are read — into a topic, as one document. */
@@ -116,17 +123,18 @@ export function useOccasionPlaces(occasionId: string | null) {
   /**
    * Removes the place: every writing of exactly what is shown, so a place added twice leaves at once. A card can fold two
    * places the King James numbering holds as one verse — a Synodal psalm's title and its first verse (Пс 3:1 and 3:2) —
-   * and the bin of one must not take the other: it stays and shows (Codex review, round 4). `whole` — every writing
-   * under the card, for a topic removed with all it holds.
+   * and the bin of one must not take the other: it stays and shows (Codex review, round 4).
    */
-  const remove = (place: OwnPlace, whole = false): Promise<void> => {
+  const remove = (place: OwnPlace): Promise<void> => {
     const shown = written(place.refs);
-    const ids = whole ? place.ids : place.ids.filter((id) => (writtenById.get(id) ?? shown) === shown);
+    const ids = place.ids.filter((id) => (writtenById.get(id) ?? shown) === shown);
     return Promise.all(ids.map((id) => awaitWriteOperation(actions.remove({ collection: 'occasionPlaces', id }), () => undefined))).then(() => undefined);
   };
 
   return {
     places,
+    /** Every shown writing, even when one card stands for several documents. */
+    deletionTargets: places.flatMap(place => place.ids.map(id => deletionTargets.get(id)!)),
     /** Every topic's places of his, by topic id. */
     byTopic,
     /** The engine's view of the list, for the shared list status (`DataCollectionStatus`). */

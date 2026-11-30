@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { carriedCopy } from '@/data-engine/councilCarryContent';
+import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
 import { planDataCommand } from '@/data-engine/serverRelations';
 import { validateCommand } from '@/data-engine/protocol';
 import { analysisMarkdown, cutAt, EMPTY_ANALYSIS, passageWords, storedAnalysis } from '@/utils/passageAnalysis';
@@ -235,6 +236,61 @@ describe('registered transactional relation planning', () => {
     const primary = put('groups', 'g', {});
     for (let index = 0; index < 101; index++) series(`series-${index}`, [item('g', { type: 'group' })]);
     expect(await planDataCommand(remove(primary), primary, reader)).toMatchObject({ result: { code: 'relation-scope-too-large' }, writes: [] });
+  });
+
+  describe('one deletion of an occasion topic and its places', () => {
+    const deletion = (topic: ResourceSnapshot, placeIds: string[]): DataCommand => ({
+      ...commandBase(topic), kind: 'relation', relation: 'occasion-topic-delete', baseline: topic.value!,
+      places: placeIds.map(id => ({ id, opening: occasionPlaceDeletionOpening(records.get(key('occasionPlaces', id))!.value!) })),
+    });
+    const ref = { bible: 'rst', book: 'John', chapter: 3, fromVerse: 16 };
+
+    it('tombstones the topic and every confirmed place as one transaction, including duplicate cards', async () => {
+      const topic = put('occasionTopics', 'our-topic', { name: 'Together' });
+      put('occasionPlaces', 'first', { occasionId: 'our-topic', ref });
+      put('occasionPlaces', 'duplicate', { occasionId: 'our-topic', ref });
+      put('occasionPlaces', 'elsewhere', { occasionId: 'different-topic', ref });
+      put('occasionPlaces', 'foreign', { userId: 'someone-else', occasionId: 'our-topic', ref });
+
+      const plan = await planDataCommand(deletion(topic, ['duplicate', 'first']), topic, reader);
+      expect(plan.result.kind).toBe('acknowledged');
+      expect(plan.writes.map(write => write.resource.id).sort()).toEqual(['duplicate', 'first', 'our-topic']);
+      for (const write of plan.writes) {
+        expect(write).toMatchObject({ value: null, metadata: { deleted: true, operationId: 'operation' } });
+      }
+    });
+
+    it('leaves every document alone when a place the person did not confirm reaches the topic', async () => {
+      const topic = put('occasionTopics', 'our-topic', { name: 'Together' });
+      put('occasionPlaces', 'known', { occasionId: 'our-topic', ref });
+      put('occasionPlaces', 'newly-added', { occasionId: 'our-topic', ref });
+
+      expect(await planDataCommand(deletion(topic, ['known']), topic, reader))
+        .toMatchObject({ result: { kind: 'refused', code: 'occasion-topic-places-changed' }, writes: [] });
+    });
+
+    it('preserves a place edited after confirmation even though its ID is unchanged', async () => {
+      const topic = put('occasionTopics', 'our-topic', { name: 'Together' });
+      put('occasionPlaces', 'known', { occasionId: 'our-topic', ref });
+      const command = deletion(topic, ['known']);
+      put('occasionPlaces', 'known', { occasionId: 'our-topic', ref: { ...ref, fromVerse: 17 } });
+      expect(await planDataCommand(command, topic, reader))
+        .toMatchObject({ result: { kind: 'refused', code: 'occasion-topic-places-changed' }, writes: [] });
+      expect(await planDataCommand(remove(topic), topic, reader))
+        .toMatchObject({ result: { kind: 'refused', code: 'occasion-topic-places-changed' }, writes: [] });
+    });
+
+    it('refuses a new place aimed at a deleted topic and preserves a place for a Gideons topic', async () => {
+      const topic = put('occasionTopics', 'our-topic', { name: 'Together' });
+      records.set(key('occasionTopics', 'our-topic'), { ...topic, value: null, metadata: { protocol: 1, generation: 'old', revision: 2, deleted: true } });
+      const place: ResourceSnapshot = { resource: { collection: 'occasionPlaces', id: 'new-place' }, value: null, metadata: null };
+      const add = (occasionId: string): DataCommand => ({
+        ...commandBase(place), kind: 'create', value: { userId: owner, occasionId, ref, createdAt: 'created', updatedAt: 'updated' },
+      });
+      expect(await planDataCommand(add('our-topic'), place, reader))
+        .toMatchObject({ result: { kind: 'refused', code: 'referenced-document-deleted' }, writes: [] });
+      expect(await planDataCommand(add('lonely'), place, reader)).toMatchObject({ result: { kind: 'acknowledged' }, writes: [expect.anything()] });
+    });
   });
 
   it('retires share links with the deleted note while retaining only tombstone metadata', async () => {

@@ -1,3 +1,5 @@
+import { isOccasionTopicDeletion } from './occasionTopicDeletion';
+
 import type { CommitRequest } from './commits';
 import type { JournalEntry, ResourceRef } from './types';
 
@@ -98,6 +100,7 @@ const emptyBucket: ReadonlyMap<string, CommitRequest> = new Map();
 export class OpenEditorJournal {
   private readonly operations = new Map<string, { entry: JournalEntry; ordinal: number }[]>();
   private readonly shareLinks = new Map<string, JournalEntry[]>();
+  private readonly occasionDeletions = new Map<string, JournalEntry[]>();
 
   constructor(entries: readonly JournalEntry[]) {
     entries.forEach((entry, ordinal) => {
@@ -111,6 +114,12 @@ export class OpenEditorJournal {
         links.push(entry);
         this.shareLinks.set(owner, links);
       }
+      if (isOccasionTopicDeletion(entry.command)) {
+        const owner = entry.command.owner;
+        const deletions = this.occasionDeletions.get(owner) ?? [];
+        deletions.push(entry);
+        this.occasionDeletions.set(owner, deletions);
+      }
     });
   }
 
@@ -121,5 +130,9 @@ export class OpenEditorJournal {
 
   forShareLinks(owner: string): readonly JournalEntry[] {
     return this.shareLinks.get(owner) ?? [];
+  }
+
+  forOccasionDeletions(owner: string): readonly JournalEntry[] {
+    return this.occasionDeletions.get(owner) ?? [];
   }
 }

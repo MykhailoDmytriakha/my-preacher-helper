@@ -49,7 +49,8 @@ jest.mock('@/hooks/useOccasionTopics', () => ({
   ...jest.requireActual('@/hooks/useOccasionTopics'),
   useOccasionTopics: () => ({
     topics: mockTopicsKnown ? [mockMine] : [], byId: (id: string) => (mockTopicsKnown && id === mockMine.id ? mockMine : undefined),
-    complete: true, canCreate: true, create: mockCreateTopic, remove: mockRemoveTopic, rename: (...args: unknown[]) => mockRenameTopic(...args),
+    complete: true, canCreate: true, create: mockCreateTopic, remove: mockRemoveTopic, removedOnServer: () => false,
+    rename: (...args: unknown[]) => mockRenameTopic(...args),
   }),
 }));
 jest.mock('@/hooks/useOccasionPlaces', () => ({
@@ -58,6 +59,7 @@ jest.mock('@/hooks/useOccasionPlaces', () => ({
   useOccasionPlaces: () => ({
     places: mockPlaces.map((place: { ref: unknown; refs?: unknown[] }) => ({ ...place, refs: place.refs ?? [place.ref] })),
     byTopic: new Map([...mockByTopic].map(([topic, held]: [string, { ref: unknown; refs?: unknown[] }[]]) => [topic, held.map((place) => ({ ...place, refs: place.refs ?? [place.ref] }))])),
+    deletionTargets: mockPlaces.flatMap(place => place.ids.map(id => ({ id, opening: JSON.stringify(place.ref) }))),
     complete: mockComplete, canAdd: true, addTo: mockAdd, remove: mockRemovePlace,
   }),
 }));
@@ -441,8 +443,8 @@ it('asks again when the places changed while the question was open — the yes h
   await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('careWord.ownTopic.removeDescription'));
   expect(mockRemoveTopic).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
-  await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith('probe-own'));
-  expect(mockRemovePlace).toHaveBeenCalledWith(expect.objectContaining({ ids: mockKnownPlace.ids }), true);
+  await waitFor(() => expect(mockRemoveTopic).toHaveBeenCalledWith('probe-own', mockMine.name, [{ id: 'known-place', opening: JSON.stringify(mockKnownPlace.ref) }]));
+  expect(mockRemovePlace).not.toHaveBeenCalled();
 });
 
 it('lets nothing be typed into a name while it is being kept', async () => {

@@ -251,6 +251,8 @@ export type BibleMarkStrokeStamp = {
   observedRevision: number; time: ActionTime; predecessorOperationId?: string; predecessors?: BibleMarkPredecessor[];
 };
 
+export type OccasionPlaceDeletionTarget = { id: string; opening: string; generation?: string };
+
 export type DataCommand = CommandBase & (
   | { kind: 'create'; value: DocumentData; bibleMarkStroke?: BibleMarkStrokeStamp; councilTopicQueue?: string }
   | { kind: 'relation'; relation: 'service-order-seed'; value: DocumentData }
@@ -339,6 +341,8 @@ export type DataCommand = CommandBase & (
       /** Exact orphaned text explicitly cleared while its point was absent. */
       observedPlanTextDiscard?: Record<string, string> } & Omit<AutosaveRowFieldActions, 'councilOutcomeActions' | 'councilTopicSummaryActions' | 'councilTopicTextActions' | 'groupBlockContentActions' | 'groupStepNotesActions' | 'thoughtTextActions'>
   | { kind: 'delete'; baseline: DocumentData }
+  /** One confirmed topic deletion, including exactly the saved place IDs named by its confirmation. */
+  | { kind: 'relation'; relation: 'occasion-topic-delete'; baseline: DocumentData; places: OccasionPlaceDeletionTarget[] }
   | { kind: 'relation'; relation: 'material-notes'; beforeNoteIds: string[]; afterNoteIds: string[];
       targets: Array<{ id: string; generation: string | null }> }
   | { kind: 'relation'; relation: 'series-membership'; edits: Array<{

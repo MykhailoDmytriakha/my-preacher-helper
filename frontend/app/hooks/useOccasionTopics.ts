@@ -2,12 +2,14 @@
 
 import { useMemo } from 'react';
 
-import { isLiveCollectionDocument, useDataCollection, useDocumentActions } from '@/data-engine/react.client';
+import { isLiveCollectionDocument, useDataCollection, useDocumentActions, useOccasionTopicDeletion } from '@/data-engine/react.client';
 import { useAuth } from '@/providers/AuthProvider';
 import { newClientId } from '@/utils/clientId';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 
-export type OwnTopic = { id: string; name: string; createdAt: string };
+import type { OccasionTopicDeletionState } from '@/data-engine/occasionTopicDeletion';
+
+export type OwnTopic = { id: string; name: string; createdAt: string; deletion?: OccasionTopicDeletionState };
 
 /** The longest name a topic keeps (`resourceSchemas.ts`). */
 export const OWN_TOPIC_NAME_LIMIT = 120;
@@ -42,13 +44,15 @@ export function useOccasionTopics() {
   const uid = user?.uid ?? null;
   const collection = useDataCollection(uid ? 'occasionTopics' : null);
   const actions = useDocumentActions();
+  const remove = useOccasionTopicDeletion();
 
   const topics = useMemo<OwnTopic[]>(() => (collection.state?.documents ?? [])
     .filter(isLiveCollectionDocument)
     .flatMap((row) => {
       const value = row.value as { name?: unknown; createdAt?: unknown } | null;
       const name = typeof value?.name === 'string' ? value.name : '';
-      return name ? [{ id: row.resource.id, name, createdAt: typeof value?.createdAt === 'string' ? value.createdAt : '' }] : [];
+      return name ? [{ id: row.resource.id, name, createdAt: typeof value?.createdAt === 'string' ? value.createdAt : '',
+        ...(row.occasionTopicDeletion && { deletion: row.occasionTopicDeletion }) }] : [];
     }), [collection.state?.documents]);
 
   return {
@@ -75,7 +79,8 @@ export function useOccasionTopics() {
       return awaitWriteOperation(actions.commit({ collection: 'occasionTopics', id },
         (current) => (current ? { ...current, name, updatedAt: new Date().toISOString() } : current)), () => undefined).then(() => undefined);
     },
-    remove: (id: string): Promise<void> =>
-      awaitWriteOperation(actions.remove({ collection: 'occasionTopics', id }), () => undefined).then(() => undefined),
+    remove,
+    removedOnServer: (id: string): boolean => Boolean(collection.state?.snapshots.some(row => row.resource.id === id && row.metadata?.deleted)
+      || collection.state?.documents?.some(row => row.resource.id === id && row.acknowledged?.metadata?.deleted)),
   };
 }

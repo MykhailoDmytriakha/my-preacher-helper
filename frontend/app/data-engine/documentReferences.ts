@@ -51,6 +51,9 @@ export function sermonSourceReferences(before: DocumentData | null, after: Docum
 /** A captured document is intent, never proof that its referenced documents already exist. */
 export function documentReferenceResources(resource: ResourceRef, before: DocumentData | null, after: DocumentData | null): ResourceRef[] {
   if (!after) return [];
+  if (resource.collection === 'occasionPlaces' && typeof after.occasionId === 'string' && before?.occasionId !== after.occasionId) {
+    return [{ collection: 'occasionTopics', id: after.occasionId }];
+  }
   if (resource.collection === 'sermons') {
     const changed = before ? diffFields(before, after).map(change => change.path[0]) : ['sourceNoteIds', 'scratch'];
     return notes(sermonSourceReferences(before, after, changed).noteIds);
@@ -80,6 +83,8 @@ export function commandReferenceResources(command: DataCommand): ResourceRef[] {
     return documentReferenceResources(command.resource, before, after);
   }
   switch (command.relation) {
+    case 'occasion-topic-delete':
+      return [command.resource, ...command.places.map(({ id }) => ({ collection: 'occasionPlaces', id }))];
     case 'material-notes': return notes(materialNoteIds(command.beforeNoteIds, command.afterNoteIds));
     case 'series-membership': return command.edits.flatMap(edit => [edit.resource, ...seriesMemberResources(edit.afterItems as unknown as DocumentData[])]);
     case 'hard-question-group-create': return [command.theme.resource];

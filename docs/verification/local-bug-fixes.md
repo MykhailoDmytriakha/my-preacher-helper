@@ -11633,3 +11633,13 @@ Two initial tests were red. All 141 targeted tests, TypeScript, scoped ESLint an
 After an authorized release, type the four strings in both search interfaces and check the order without choosing a topic or saving anything.
 
 Local case evidence: artifacts/occasion-prefix-ranking-20261130/README.md.
+
+### BUG-20261128-own-topic-delete-partial-on-refusal · Delete an own topic and its places together
+
+Heart matters → A word for the case → open an own topic. On `60e554d02` the old page sent three deletions. A controlled refusal of the second place left the first place removed and the topic standing. The new page queues a single transaction with the content shown for every saved place. A new or edited place keeps the entire topic intact and the screen asks for fresh confirmation. Ordinary queued saves reach the server first. The final 529 focused tests, TypeScript and scoped ESLint passed. Independent review checked the transaction, late edits and the offline scheduling paths. Final hidden Chrome on local Auth and Firestore confirmed one command for a normal deletion, no writes on an unseen addition or reference edit, and a real offline rename delivered before one deletion. The updated page was visually inspected. All seven temporary listeners stopped and the sampled Next.js peak was 4.73 GiB.
+
+After an authorized release, create a disposable topic with two places. Confirm the count and remove it. Verify that the topic and both places disappear together and that Places without a topic has no new entry. Repeat with a disconnected, fully loaded tab, edit an existing place from another connected tab for the same account, then reconnect. Verify that both places and the new reference remain visible until the next explicit confirmation. Use the current app version on both tabs.
+
+The shared receipt covers up to 99 place documents. Larger topics remain in the tracker. Older cached tabs can still issue individual deletes. The server now refuses those tabs' final topic request while any places remain. Production verification is pending.
+
+Local case evidence: artifacts/occasion-atomic-delete-20261130/README.md.
