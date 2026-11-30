@@ -12116,3 +12116,14 @@ Local case evidence: artifacts/mixed-private-thought-recovery-20261130/README.md
 Sermons → New Sermon. Two real creations on the 390 px local stand each left a compact stage receipt and one generation watermark after delivery and request collection. Both titles and passages survived reload. In the unchanged overlap test, the delayed Save got the original receipt. Removing just the watermark made the test red. The diagnostic verified a newly queued identity for the same stage and sermon. The command remained in the test outbox. The tracker keeps this path open while all admitted writers still rely on the watermark.
 
 Local case evidence: artifacts/normal-sermon-creation-retention-20261130/README.md.
+
+
+## BUG-20261113-generation-watermarks-never-collected · Accept a closed template's saved name without Web Locks
+
+Settings → Structure templates. The list showed the refused and saved names after reopening. The previous code could not accept either name without Web Locks. The saved-name button now projects the exact single template rename and cancels the existing request atomically without admitting another writer. The saved structure, neighboring template and both retained words during a changed-version prompt survive. The local-name button is still open in this environment.
+
+Two integration tests went red to green. In 390 px Chrome, one accepted the displayed name and the other refreshed the newer saved name, waited for the second confirmation and then settled. Both sent only the original refused rename. Related Jest passed 143 tests. TypeScript, scoped ESLint with zero errors, the exact production build, visual acceptance and independent review passed. The fixtures stayed on the local emulator and all seven listeners stopped.
+
+After an authorized release, open Settings → Structure templates on a disposable account. On a template already showing a name comparison after reopening, accept its saved name. Make sure the saved outline and neighboring template remain. Keep forced refusals, lock unavailability and timed updates on the emulator.
+
+Local case evidence: artifacts/template-stored-name-no-locks-20261130/README.md.

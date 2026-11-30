@@ -87,6 +87,13 @@ function checkOwnershipFormat(store: IDBObjectStore, read: StorageRead, request:
   });
 }
 
+function permitsClosedActionChoice(editorId: string, request: CommitRequest, replacement: CommitRequest | undefined): boolean {
+  const action = readRetirableActionEditor(editorId);
+  if (action?.opening === 'tag-color') return true;
+  return action?.opening === 'update' && action.resource.collection === 'planTemplates'
+    && !replacement && Boolean(request.planTemplateNameAction);
+}
+
 type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic' | 'closed-tag-color-choice';
 
 const COMMIT_EDITOR_CLOSED = 'commit-editor-closed';
@@ -284,7 +291,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             if (source.owner !== previous.owner || checkpoints.length !== 1 || checkpoints[0].editorId !== source.editorId
               || !source.recoveryVersion || choiceRequestIds?.length !== 1 || result.length !== 1
               || result[0].editorId !== source.editorId || !result[0].cancelledByChoice || replacements.length > 1
-              || readRetirableActionEditor(source.editorId)?.opening !== 'tag-color'
+              || !permitsClosedActionChoice(source.editorId, previous, replacement)
               || (replacement && (replacement.editorId !== source.editorId || replacement.predecessor
                 || replacement.editGeneration <= previous.editGeneration))) throw changed();
             withClosedActionComparison(store, read, source, before, () => captureNext(0));
