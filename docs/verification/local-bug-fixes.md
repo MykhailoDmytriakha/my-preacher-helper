@@ -11834,3 +11834,14 @@ The baseline local build kept one generation for each of three real creates from
 After an authorized release, use a disposable account. Record a search answer, exclude a topic, then repeat the search with Ask again. Check that the accepted facts reopen offline and that the completed openings have no generation records. Hold one test command before returning its acknowledgement and check that its request and checkpoint remain meanwhile. The broader tracker stays open for other writers and legacy cleanup.
 
 Local case evidence: artifacts/occasion-learn-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release finished own-topic creation and rename openings
+
+Create and Rename in A word for the case now use the shared lifetime tracking for one-shot editors. Their existing write behavior and the separate topic deletion journal are unchanged.
+
+On the baseline, hidden Chrome with local emulators left one IndexedDB generation record after creating a topic and two after renaming it. Both fixed runs left zero. A controlled delay kept one rename request and checkpoint locally while the server still had the original name. After release the same topic reached revision two, with the same document generation. The revised title returned after reopening and stayed visible offline. The 99 related tests, TypeScript, scoped ESLint, production build, visual check and independent review passed.
+
+After an authorized release, use a disposable own topic under Heart matters → A word for the case. Create it, rename it, reopen it and take the already opened page offline. Check that the title is exact and that no generation records survive the acknowledgements. With an isolated delayed rename, verify the retained request and checkpoint before release, then the same topic at its next revision. Remaining action paths and legacy marks stay in the broader tracker.
+
+Local case evidence: artifacts/occasion-topic-retention-20261130/README.md.

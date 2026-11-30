@@ -20,19 +20,24 @@ const TAG_ACTION_TAB = RETIRABLE_TAB + 'tag-';
 const PLAN_TEMPLATE_ACTION_TAB = RETIRABLE_TAB + 'plan-template-';
 const PRAYER_ACTION_TAB = RETIRABLE_TAB + 'prayer-';
 const OCCASION_WORD_ACTION_TAB = RETIRABLE_TAB + 'occasion-word-';
+const OCCASION_TOPIC_ACTION_TAB = RETIRABLE_TAB + 'occasion-topic-';
 export type TrackedActionOpening = 'create' | 'update' | 'delete' | 'tag-color';
 export type ExistingActionOpening = Exclude<TrackedActionOpening, 'create'>;
+const CREATE_ACTION_SUFFIX = 'create-v1:';
+const UPDATE_ACTION_SUFFIX = 'update-v1:';
+const DELETE_ACTION_SUFFIX = 'delete-v1:';
 const actionTabs = {
-  tags: { create: TAG_ACTION_TAB + 'create-v1:', 'tag-color': TAG_ACTION_TAB + 'color-v1:', delete: TAG_ACTION_TAB + 'delete-v1:' },
-  planTemplates: { create: PLAN_TEMPLATE_ACTION_TAB + 'create-v1:', update: PLAN_TEMPLATE_ACTION_TAB + 'update-v1:',
-    delete: PLAN_TEMPLATE_ACTION_TAB + 'delete-v1:' },
-  prayerRequests: { create: PRAYER_ACTION_TAB + 'create-v1:', update: PRAYER_ACTION_TAB + 'update-v1:',
-    delete: PRAYER_ACTION_TAB + 'delete-v1:' },
-  occasionWords: { create: OCCASION_WORD_ACTION_TAB + 'create-v1:' },
+  tags: { create: TAG_ACTION_TAB + CREATE_ACTION_SUFFIX, 'tag-color': TAG_ACTION_TAB + 'color-v1:', delete: TAG_ACTION_TAB + DELETE_ACTION_SUFFIX },
+  planTemplates: { create: PLAN_TEMPLATE_ACTION_TAB + CREATE_ACTION_SUFFIX, update: PLAN_TEMPLATE_ACTION_TAB + UPDATE_ACTION_SUFFIX,
+    delete: PLAN_TEMPLATE_ACTION_TAB + DELETE_ACTION_SUFFIX },
+  prayerRequests: { create: PRAYER_ACTION_TAB + CREATE_ACTION_SUFFIX, update: PRAYER_ACTION_TAB + UPDATE_ACTION_SUFFIX,
+    delete: PRAYER_ACTION_TAB + DELETE_ACTION_SUFFIX },
+  occasionWords: { create: OCCASION_WORD_ACTION_TAB + CREATE_ACTION_SUFFIX },
+  occasionTopics: { create: OCCASION_TOPIC_ACTION_TAB + CREATE_ACTION_SUFFIX, update: OCCASION_TOPIC_ACTION_TAB + UPDATE_ACTION_SUFFIX },
 } satisfies Record<string, Partial<Record<TrackedActionOpening, string>>>;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
-export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB, PRAYER_ACTION_TAB, OCCASION_WORD_ACTION_TAB]
-  .map(prefix => JSON.stringify([prefix]).slice(0, -2));
+export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB, PRAYER_ACTION_TAB,
+  OCCASION_WORD_ACTION_TAB, OCCASION_TOPIC_ACTION_TAB].map(prefix => JSON.stringify([prefix]).slice(0, -2));
 
 export function retirableEditorIdentity(tabId: string, resource: ResourceRef, slot: string, suffix: string): string {
   return editorIdentity(RETIRABLE_TAB + tabId, resource, slot, suffix);
@@ -40,7 +45,7 @@ export function retirableEditorIdentity(tabId: string, resource: ResourceRef, sl
 
 function trackedActionTabs(collection: string): Partial<Record<TrackedActionOpening, string>> | undefined {
   if (collection === 'tags' || collection === 'planTemplates' || collection === 'prayerRequests'
-    || collection === 'occasionWords') return actionTabs[collection];
+    || collection === 'occasionWords' || collection === 'occasionTopics') return actionTabs[collection];
 }
 
 export function tracksActionOpening(collection: string, opening: TrackedActionOpening): boolean {
