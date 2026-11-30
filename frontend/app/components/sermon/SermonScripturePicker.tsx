@@ -4,13 +4,15 @@ import { BookOpenIcon } from '@heroicons/react/24/outline';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { BookNavigator, type NavigatorProps } from '@/components/bible/BiblePicker';
+import { BookNavigator } from '@/components/bible/BiblePicker';
 import { readTranslation } from '@/components/bible/translation';
 import { copyNamesOf } from '@/components/bible/verseCopy/useVerseCopy';
 import { useRoomyHeader } from '@/hooks/useWideViewport';
 import { resolveAppLocale } from '@/utils/appLocale';
+import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
 import { fetchBookText } from '@/utils/bibleText';
-import { copiedPlaceLine, passageCopyText } from '@/utils/verseCopy';
+import { passagesIn, versesHeldIn } from '@/utils/scriptureReferenceNumbering';
+import { copiedPassageLine, passageCopyText } from '@/utils/verseCopy';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { BibleId } from '@/utils/bibles';
@@ -32,22 +34,27 @@ export function SermonScripturePicker({ disabled, onPick }: { disabled: boolean;
     setBible(null);
   };
 
-  const pick = async (book: string, { chapter, verse, toVerse = verse }: Parameters<NavigatorProps['onOpen']>[1]) => {
+  const pick = async (book: string, place: BibleSearchPlace) => {
     if (!bible || disabled) return;
+    const reference = referenceForSearchPlace(bible, book, place);
+    const [passage] = passagesIn(reference, bible);
+    if (!passage) return;
     const request = Symbol();
     selection.current = request;
     setPending(true);
     const names = copyNamesOf(bible, book, language, t);
-    const passage = { chapter, toChapter: chapter, fromVerse: verse, toVerse };
+    const line = copiedPassageLine(passage, names);
     const bookText = await fetchBookText(book, bible).catch(() => null);
     if (selection.current !== request) return;
 
-    const quote = bookText ? passageCopyText(bookText.chapters, passage, names) : '';
+    const verses = versesHeldIn(reference, bible);
+    const complete = bookText && verses.length > 0
+      && verses.every(({ chapter, verse }) => typeof bookText.chapters[chapter - 1]?.[verse - 1] === 'string');
+    const quote = complete ? passageCopyText(bookText.chapters, passage, names, line) : '';
     if (quote) {
       onPick(quote);
     } else {
-      const verses = Array.from({ length: toVerse - verse + 1 }, (_, offset) => ({ chapter, verse: verse + offset }));
-      onPick(copiedPlaceLine(verses, names));
+      onPick(line);
       toast.info(t('addSermon.referenceOnly'));
     }
     close();

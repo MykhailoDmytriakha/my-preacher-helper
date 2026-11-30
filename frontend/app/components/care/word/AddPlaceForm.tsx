@@ -6,6 +6,7 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { BookNavigator, type NavigatorProps } from '@/components/bible/BiblePicker';
 import { useBookTextsState } from '@/components/bible/useBookTexts';
 import { useRoomyHeader } from '@/hooks/useWideViewport';
+import { referenceForSearchPlace } from '@/utils/bibleSearch/place';
 import { CHAIN_PLACES_MAX, readTypedChain, searchableWords, withChosenPlace } from '@/utils/occasionChain';
 import { placeShown } from '@/utils/placeText';
 import { formatScriptureReference } from '@/utils/scriptureReference';
@@ -63,11 +64,8 @@ export function AddPlaceForm({ bible, readingBible, locale, isKnown, onAdd, onCl
   const wordsAt = read.unread.reduce((found, part, index) => (searchableWords(part) ? index : found), -1);
   const words = wordsAt >= 0 ? read.unread[wordsAt].trim() : null;
   const write = (next: string) => { setTyped(next); onDraft?.(next); setProblem(null); };
-  // A verse or a passage comes with its last verse; a whole chapter (or a book of one chapter) comes without one — it is
-  // kept whole, never as its first verse (Codex review, 2026-11-29).
-  const choose: NavigatorProps['onOpen'] = (book, { chapter, verse, toVerse }) => {
-    const place = toVerse === undefined ? { bible, book, chapter }
-      : { bible, book, chapter, fromVerse: verse, ...(toVerse !== verse ? { toVerse } : {}) };
+  const choose: NavigatorProps['onOpen'] = (book, selected) => {
+    const place = referenceForSearchPlace(bible, book, selected);
     write(withChosenPlace(typed, formatScriptureReference(place, { locale, style: 'short', bible }), choosing === 'books' ? null : words, bible, locale));
     setChoosing(null);
   };

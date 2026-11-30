@@ -7,9 +7,11 @@ import { BibleBookList } from '@/components/bible/BibleBookList';
 import { BibleBookReader } from '@/components/bible/BibleBookReader';
 import { newEntryState, parsePlaceParam, readLastPlace, type LastPlace } from '@/components/bible/lastPlace';
 import { useReadingBible } from '@/components/bible/useReadingBible';
+import { resolveAppLocale } from '@/utils/appLocale';
 import { bibleAssetFetch } from '@/utils/bibleAssetFetch';
-import { parsePassageEndpoint, wayBackPath } from '@/utils/bibleLink';
+import { bibleHref, parsePassageEndpoint, wayBackPath } from '@/utils/bibleLink';
 import { isBibleId } from '@/utils/bibles';
+import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
 import { bookIdFromSlug, warmBibleTextOnce } from '@/utils/bibleText';
 import { replaceHistoryAddress } from '@/utils/historyEntry';
 import { serverInReach, subscribeToReachableAgain } from '@/utils/reachableAgain';
@@ -28,7 +30,8 @@ import '@locales/i18n';
  * address is built and read by `utils/bibleLink.ts`.
  */
 export default function BiblePage() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const locale = resolveAppLocale(language);
   const searchParams = useSearchParams();
   const slug = searchParams?.get('book') ?? null;
   const place = parsePlaceParam(searchParams?.get('at'));
@@ -90,14 +93,20 @@ export default function BiblePage() {
     };
   }, [bible]);
 
-  const openBook = useCallback((nextSlug: string, at?: { chapter: number; verse: number; toVerse?: number; endChapter?: number }) => {
+  const openBook = useCallback((nextSlug: string, at?: BibleSearchPlace) => {
+    const book = bookIdFromSlug(nextSlug);
+    if (at && bible && book && (at.toVerse !== undefined || at.toChapter !== undefined)) {
+      const href = bibleHref(referenceForSearchPlace(bible, book, at), { locale });
+      if (href) {
+        window.history.pushState(newEntryState(), '', href);
+        return;
+      }
+    }
     const query = new URLSearchParams({ book: nextSlug });
     if (at) query.set('at', `${at.chapter}:${at.verse}`);
     if (at && bible) query.set('tr', bible);
-    // A passage (a cross reference followed) is lit on arrival, as a link's is.
-    if (at?.toVerse) query.set('to', at.endChapter && at.endChapter > at.chapter ? `${at.endChapter}:${at.toVerse}` : String(Math.max(at.toVerse, at.verse)));
     window.history.pushState(newEntryState(), '', `/bible?${query.toString()}`);
-  }, [bible]);
+  }, [bible, locale]);
 
   const chooseBible = useCallback((next: Parameters<typeof changeBible>[0]) => {
     // The arrival has been followed; an explicit later picker choice owns this visit.

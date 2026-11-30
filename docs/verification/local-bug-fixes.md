@@ -11603,3 +11603,13 @@ The mounted return and stable-row checks were red before their respective change
 After an authorized release, switch the Bible in a second tab, return to the Lonely topic and check that its card and newly opened psalm agree. No change to a saved sermon or note is needed.
 
 Local case evidence: artifacts/bible-device-focus-20261129/README.md.
+
+### BUG-20261129-bible-window-drops-end-chapter · Keep complete Bible search selections
+
+Heart matters → A word for the case → a topic → Add a place → Choose in the Bible. On `093b49839`, the form received `John.3:35` for `John 3:35–4:2` and `John.3` for `John 3–4`. The shared search selection now carries the exact ending verse and chapter or the last whole chapter in the written Bible. The reader and the sermon's picker use the same range. When the sermon's text lacks any requested verse, it inserts the precise reference alone.
+
+Seven baseline tests and two review regressions were red before their fixes. The final run passed 499 focused tests, TypeScript, scoped ESLint with three existing complexity warnings, a production build and independent review. Hidden Chrome on local Auth and Firestore saved both topic ranges and read both back after reload. The new-sermon form quoted both ranges through their last verses. It did not submit a sermon. The saved topic opened the whole range through 4:54, and the Bible search highlighted the four verses across the chapter seam. Screens were visually checked. All seven temporary listeners stopped.
+
+After an authorized release, save both forms in a disposable topic, reload, open each complete range and use the pickers in a disposable sermon draft. Check the first and last words of each quote and cancel the draft.
+
+Local case evidence: artifacts/bible-picker-range-20261129/README.md.

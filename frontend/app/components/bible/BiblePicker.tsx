@@ -21,9 +21,8 @@ import { BibleSearch } from './search/BibleSearch';
 import { useBookTexts } from './useBookTexts';
 
 import type { AppLocale } from '@/utils/appLocale';
+import type { BibleSearchPlace as Place } from '@/utils/bibleSearch/place';
 
-
-type Place = { chapter: number; verse: number; toVerse?: number };
 
 /** Room kept between a window and the edges of the screen. */
 const GUTTER = 16;
@@ -633,7 +632,7 @@ export function BookNavigator({ start, bookId, bible, currentChapter, currentVer
         autoFocus={autoFocusSearch}
         actionLabel={actionLabel}
         startSearch={startSearch}
-        onOpen={({ bookId: chosen, chapter, verse, toVerse }, fromSearch) => onOpen(chosen, { chapter, verse, toVerse }, fromSearch)}
+        onOpen={({ bookId: chosen, ...place }, fromSearch) => onOpen(chosen, place, fromSearch)}
       >
         <div className="mt-4">
           {step ? (
@@ -864,7 +863,7 @@ export function SearchPicker({ bookId, bible, locale, wide, look, onOpen, onOpen
           hereBook={bookId}
           autoFocus
           openWithRecent
-          onOpen={({ bookId: chosen, chapter, verse, toVerse }, fromSearch) => { close(); onOpen(chosen, { chapter, verse, toVerse }, fromSearch); }}
+          onOpen={({ bookId: chosen, ...place }, fromSearch) => { close(); onOpen(chosen, place, fromSearch); }}
           onOpenFound={onOpenFound ? (search, { bookId: chosen, chapter, verse }) => { close(); onOpenFound(search, chosen, { chapter, verse }); } : undefined}
           startSearch={start}
         />

@@ -880,6 +880,28 @@ describe('BibleBookReader', () => {
     expect(onOpenBook).toHaveBeenCalledTimes(1);
   });
 
+  it('lights the complete passage in the open book and gives another book both endpoints', async () => {
+    const onOpenBook = jest.fn();
+    const { container } = render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={null} onOpenBook={onOpenBook} />);
+    await screen.findByText('Третья глава');
+
+    const find = async (text: string) => {
+      await openBooks();
+      const line = screen.getByRole('combobox');
+      fireEvent.change(line, { target: { value: text } });
+      fireEvent.keyDown(line, { key: 'Enter' });
+    };
+    await find('Руф 1:2-2:1');
+    await waitFor(() => {
+      expect(Array.from(container.querySelectorAll('[data-arrival="on"]'), row => row.getAttribute('data-verse')))
+        .toEqual(['1:2', '2:1']);
+    });
+    expect(onOpenBook).not.toHaveBeenCalled();
+
+    await find('Ин 3:35-4:2');
+    expect(onOpenBook).toHaveBeenCalledWith('john', { chapter: 3, verse: 35, endChapter: 4, toVerse: 2 });
+  });
+
   it('has a search of its own in the book\'s line: it opens empty, and «3» there opens a chapter of this book', async () => {
     const onOpenBook = jest.fn();
     render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={null} onOpenBook={onOpenBook} />);

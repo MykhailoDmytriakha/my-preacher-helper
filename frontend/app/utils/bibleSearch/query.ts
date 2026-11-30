@@ -5,10 +5,13 @@ import { normalizeSpokenScriptureReferences } from '@/utils/scriptureReferenceNo
 import { exactBook, writtenBook, bareBookName as bareName, BOOK_CALLING_NAMES as CALLING_WORDS, isNameSaidInCase } from '@/utils/scriptureReferenceParser';
 import { chapterCount, verseCount } from '@/utils/versification';
 
+
 import { digitsForNumberWords, isNumberWord, ordinalOf } from './numberWords';
 import { phraseText, type SearchPhrase } from './phrases';
 import { isTooShortPattern, matcherOf, type SearchLanguage, type WordMatcher } from './wordForms';
 import { normalizeWord, wordsOfText } from './words';
+
+import type { BibleSearchPlace } from './place';
 
 /**
  * WHAT ONE LINE OF THE BIBLE MEANS — a place to open or words to find, and where to find them (the
@@ -63,7 +66,7 @@ export type SearchQuery = {
 };
 
 export type PlaceReading =
-  | { kind: 'place'; bookId: string; chapter: number; verse: number | null; toVerse: number | null; relative: boolean }
+  | { kind: 'place'; bookId: string; chapter: number; verse: number | null; toVerse: number | null; relative: boolean } & Pick<BibleSearchPlace, 'endChapter' | 'toChapter'>
   | { kind: 'book'; bookId: string }
   | { kind: 'choices'; bookId: string; choices: Array<{ chapter: number; verse: number }>; relative: boolean }
   | { kind: 'badChapter'; bookId: string; chapter: number; relative: boolean }
@@ -438,33 +441,64 @@ export function booksBeginningWith(raw: string, languages: readonly SearchLangua
   })).map((book) => book.id).slice(0, 12);
 }
 
+/* Dictation writes «316» for «три шестнадцать»: every way the digits split into a real place. */
+function splitChapterDigits(bible: BibleId, bookId: string, chapter: number, chapters: number) {
+  if (chapter < 100 || chapter >= 100000) return [];
+  const digits = String(chapter);
+  const choices: Array<{ chapter: number; verse: number }> = [];
+  for (let cut = 1; cut < digits.length; cut += 1) {
+    if (digits[cut] === '0') continue;
+    const c = Number(digits.slice(0, cut));
+    const v = Number(digits.slice(cut));
+    if (c >= 1 && c <= chapters && v >= 1 && v <= verseCount(bible, bookId, c)) choices.push({ chapter: c, verse: v });
+  }
+  return choices;
+}
+
 /**
- * How a place's numbers stand in its book: there, or a chapter or verse it does not have, or digits run
- * together. A passage ends at the chapter's last verse at most: «Ин 3:16-1000» is 3:16–36.
+ * An explicit ending chapter names a separate endpoint, which must exist as written.
+ * A same-chapter passage can end at the chapter's last verse («Ин 3:16-1000» is 3:16–36).
  */
-function placeIn(bible: BibleId, bookId: string, chapter: number | null, verse: number | null, toVerse: number | null, relative: boolean): PlaceReading {
+function placeIn(
+  bible: BibleId, bookId: string, chapter: number | null, verse: number | null, toVerse: number | null,
+  relative: boolean, { endChapter, toChapter }: Pick<BibleSearchPlace, 'endChapter' | 'toChapter'> = {},
+): PlaceReading {
   if (chapter === null) return { kind: 'book', bookId };
   const chapters = chapterCount(bible, bookId);
-  if (chapter < 1) return { kind: 'badChapter', bookId, chapter, relative };
-  if (chapter > chapters) {
-    // Dictation writes «316» for «три шестнадцать»: every way the digits split into a real place.
-    if (verse === null && chapter >= 100 && chapter < 100000) {
-      const digits = String(chapter);
-      const choices: Array<{ chapter: number; verse: number }> = [];
-      for (let cut = 1; cut < digits.length; cut += 1) {
-        if (digits[cut] === '0') continue;
-        const c = Number(digits.slice(0, cut));
-        const v = Number(digits.slice(cut));
-        if (c >= 1 && c <= chapters && v >= 1 && v <= verseCount(bible, bookId, c)) choices.push({ chapter: c, verse: v });
-      }
-      if (choices.length) return { kind: 'choices', bookId, choices, relative };
-    }
-    return { kind: 'badChapter', bookId, chapter, relative };
+  if (chapter < 1 || chapter > chapters) {
+    const choices = verse === null && toChapter === undefined ? splitChapterDigits(bible, bookId, chapter, chapters) : [];
+    return choices.length ? { kind: 'choices', bookId, choices, relative } : { kind: 'badChapter', bookId, chapter, relative };
   }
   const verses = verseCount(bible, bookId, chapter);
   if (verse !== null && (verse < 1 || verse > verses)) return { kind: 'badVerse', bookId, chapter, verse, relative };
+  const ending = endChapter ?? toChapter ?? chapter;
+  if (ending < chapter || ending > chapters) return { kind: 'badChapter', bookId, chapter: ending, relative };
+  const place = { kind: 'place' as const, bookId, chapter, verse, relative };
+  if (endChapter !== undefined && verse !== null && toVerse !== null) {
+    const first = ending === chapter ? verse : 1;
+    if (toVerse < first || toVerse > verseCount(bible, bookId, ending)) {
+      return { kind: 'badVerse', bookId, chapter: ending, verse: toVerse, relative };
+    }
+    return { ...place, ...(ending !== chapter && { endChapter }), toVerse };
+  }
   const end = verse !== null && toVerse !== null ? Math.min(Math.max(toVerse, verse), verses) : null;
-  return { kind: 'place', bookId, chapter, verse, toVerse: end, relative };
+  return { ...place, ...(verse === null && ending !== chapter && { toChapter }), toVerse: end };
+}
+
+/** Numbers alone, perhaps after «открой»: a place in the book being read («8:28», «3 16»). */
+function relativePlace(tokens: readonly string[], { bible, hereBook }: Pick<LineContext, 'bible' | 'hereBook'>): PlaceReading | null {
+  const numbers = tokens.filter((word) => !INTRO.has(word)).join(' ');
+  const bare = numbers.match(/^(\d+)(?:\s*[:.\s]\s*(\d+))?(?:\s*[-‐‑‒–—−﹘﹣]\s*(?:(\d+)\s*[:.]\s*)?(\d+))?$/);
+  if (!bare) return null;
+  if (!hereBook) return { kind: 'needBook' };
+  const chapter = Number(bare[1]);
+  const verse = bare[2] ? Number(bare[2]) : null;
+  const endChapter = bare[3] ? Number(bare[3]) : undefined;
+  const last = bare[4] ? Number(bare[4]) : null;
+  if (verse !== null) return placeIn(bible, hereBook, chapter, verse, last, true, { endChapter });
+  if (endChapter !== undefined) return null;
+  if (chapterCount(bible, hereBook) === 1) return placeIn(bible, hereBook, 1, chapter, last, true);
+  return placeIn(bible, hereBook, chapter, null, null, true, { toChapter: last ?? undefined });
 }
 
 /** The line as a place, or null when it names none. */
@@ -472,17 +506,8 @@ export function readPlace(raw: string, { bible, hereBook }: Pick<LineContext, 'b
   const language = languageOf(bible);
   const tokens = digitsForNumberWords(normalizeWord(raw).replace(/[,;!?«»"()]/g, ' ').split(/\s+/).filter(Boolean));
   if (!tokens.length) return null;
-
-  // Numbers alone, perhaps after «открой»: a place in the book being read («8:28», «3 16»).
-  const numbers = tokens.filter((word) => !INTRO.has(word)).join(' ');
-  const bare = numbers.match(/^(\d+)(?:\s*[:.\s]\s*(\d+))?(?:\s*-\s*(\d+))?$/);
-  if (bare) {
-    if (!hereBook) return { kind: 'needBook' };
-    const chapter = Number(bare[1]);
-    const verse = bare[2] ? Number(bare[2]) : null;
-    if (chapterCount(bible, hereBook) === 1 && verse === null) return placeIn(bible, hereBook, 1, chapter, null, true);
-    return placeIn(bible, hereBook, chapter, verse, bare[3] ? Number(bare[3]) : null, true);
-  }
+  const relative = relativePlace(tokens, { bible, hereBook });
+  if (relative) return relative;
 
   // «двадцать третий псалом», «23 псалом»: the number before the book's name.
   const words = tokens.length === 2 && isDigits(tokens[0]) && bookNamed([tokens[1]], language) ? [tokens[1], tokens[0]] : tokens;
@@ -495,7 +520,7 @@ export function readPlace(raw: string, { bible, hereBook }: Pick<LineContext, 'b
   const text = normalizeSpokenScriptureReferences([getLocalizedAbbrev(lead.bookId, language), ...words.slice(lead.end)].join(' '));
   const ref = referenceFromText(text, bible);
   if (!ref || ref.book !== lead.bookId) return null;
-  return placeIn(bible, ref.book, ref.chapter ?? null, ref.fromVerse ?? null, ref.toVerse ?? null, false);
+  return placeIn(bible, ref.book, ref.chapter ?? null, ref.fromVerse ?? null, ref.toVerse ?? null, false, ref);
 }
 
 /**

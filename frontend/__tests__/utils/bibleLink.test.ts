@@ -27,6 +27,11 @@ describe('bibleHref — a stored reference as a place to open', () => {
     expect(query(bibleHref({ book: 'Jude' }, { locale: 'ru' }))).toEqual({ book: 'jude' });
   });
 
+  it('opens an explicit run of whole chapters through its last verse', () => {
+    expect(bibleHref({ bible: 'rst', book: 'John', chapter: 3, toChapter: 4 }, { locale: 'ru' }))
+      .toBe('/bible?book=john&at=3%3A1&to=4%3A54&tr=rst');
+  });
+
   it('reads a verse over a leftover chapter range, as the reference is printed', () => {
     expect(query(bibleHref({ bible: 'rst', book: 'Luke', chapter: 5, toChapter: 7, fromVerse: 17, toVerse: 26 }, { locale: 'ru' })))
       .toEqual({ book: 'luke', at: '5:17', to: '26', tr: 'rst' });

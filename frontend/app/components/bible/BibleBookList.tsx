@@ -20,6 +20,7 @@ import { openedAlone } from './search/foundInBible';
 
 import type { LastPlace } from './lastPlace';
 import type { BibleId } from '@/utils/bibles';
+import type { BibleSearchPlace } from '@/utils/bibleSearch/place';
 
 
 type BibleBookListProps = {
@@ -27,7 +28,7 @@ type BibleBookListProps = {
   bible: BibleId;
   lastPlace: LastPlace | null;
   /** A book, at a place; `toVerse` lights a verse found by the search line. */
-  onOpen: (slug: string, place?: { chapter: number; verse: number; toVerse?: number }) => void;
+  onOpen: (slug: string, place?: BibleSearchPlace) => void;
   onChangeBible: (bible: BibleId) => void;
 };
 
@@ -67,10 +68,10 @@ export function BibleBookList({ bible, lastPlace, onOpen, onChangeBible }: Bible
         wide={wide}
         surface="page"
         autoFocus={wide}
-        onOpen={({ bookId, chapter, verse, toVerse }, fromSearch) => {
+        onOpen={({ bookId, ...place }, fromSearch) => {
           // A verse of a search opens alone from here: a search kept beside the text in the reader is put away.
           openedAlone(bible, fromSearch);
-          onOpen(bookSlug(bookId), { chapter, verse, ...(toVerse ? { toVerse } : {}) });
+          onOpen(bookSlug(bookId), place);
         }}
       >
         <div className="mt-6 flex flex-col gap-6">

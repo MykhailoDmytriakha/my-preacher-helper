@@ -15,9 +15,11 @@ import { BibleSearch } from '@/components/bible/search/BibleSearch';
 import { closeFound, showFound, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { rememberOpened, resetLastSearchForTests } from '@/components/bible/search/lastSearch';
 import { rememberSearch, resetSearchHistoryForTests } from '@/components/bible/searchHistoryStore';
+import { AddPlaceForm } from '@/components/care/word/AddPlaceForm';
 import { SermonScripturePicker } from '@/components/sermon/SermonScripturePicker';
+import { leadingReference } from '@/utils/bibleLink';
 import { resetSearchIndexesForTests } from '@/utils/bibleSearch/searchIndexStore';
-import { bookSlug } from '@/utils/bibleText';
+import { bookSlug, fetchBookText } from '@/utils/bibleText';
 
 /*
  * The one line of the Bible (canvas v58, the owner 2026-10-23): a place opens with Enter; words are
@@ -94,6 +96,58 @@ describe('the one line', () => {
     const { onOpen, line } = renderLine();
     await userEvent.type(line, 'Иоанна три шестнадцать{Enter}');
     expect(onOpen).toHaveBeenCalledWith({ bookId: 'John', chapter: 3, verse: 16, toVerse: 16 });
+  });
+
+  it.each([
+    ['Ин 3:35-4:2', 'Ин.3:35-4:2', { fromVerse: 35, endChapter: 4, toVerse: 2 }],
+    ['Ин 3–4', 'Ин.3-4', { toChapter: 4 }],
+  ])('picks %s from the Bible window and saves the entire passage in an occasion topic', async (typed, written, endpoint) => {
+    const onAdd = jest.fn(async () => {});
+    render(<AddPlaceForm bible="rst" readingBible="rst" locale="ru" isKnown={() => false} onAdd={onAdd} onClose={jest.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.own.fromBible' }));
+    const picker = screen.getByRole('dialog', { name: 'bible.chooseBook' });
+    const line = within(picker).getByRole('combobox');
+    fireEvent.change(line, { target: { value: typed } });
+    fireEvent.keyDown(line, { key: 'Enter' });
+
+    expect(screen.getByRole('textbox', { name: 'careWord.own.fieldLabel' })).toHaveValue(written);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.own.save' }));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith([{ bible: 'rst', book: 'John', chapter: 3, ...endpoint }]));
+  });
+
+  it('quotes the verses from both chapters when opening a passage in the sermon picker', async () => {
+    const onPick = jest.fn();
+    render(<SermonScripturePicker disabled={false} onPick={onPick} />);
+    fireEvent.click(screen.getByRole('button', { name: 'addSermon.chooseFromBible' }));
+    const line = within(screen.getByRole('dialog', { name: 'bible.chooseBook' })).getByRole('combobox');
+    fireEvent.change(line, { target: { value: 'Ин 3:35-4:2' } });
+    fireEvent.keyDown(line, { key: 'Enter' });
+
+    await waitFor(() => expect(onPick).toHaveBeenCalledWith(expect.stringMatching(/^Ин 3:35[-–]4:2: ".*Отец любит Сына.*Сам Иисус не крестил/u)));
+    expect(leadingReference(onPick.mock.calls[0][0], { locale: 'ru' })?.reference)
+      .toMatchObject({ bible: 'rst', book: 'John', chapter: 3, fromVerse: 35, endChapter: 4, toVerse: 2 });
+  });
+
+  it('inserts only the complete reference when a cached text is missing its final verse', async () => {
+    const fetch = jest.mocked(fetchBookText);
+    const completeText = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (bookId, bible) => {
+      const text = await completeText(bookId, bible);
+      const chapters = text.chapters.map((verses, index) => index === 3 ? verses.slice(0, 1) : verses);
+      return { ...text, chapters };
+    });
+    try {
+      const onPick = jest.fn();
+      render(<SermonScripturePicker disabled={false} onPick={onPick} />);
+      fireEvent.click(screen.getByRole('button', { name: 'addSermon.chooseFromBible' }));
+      const line = within(screen.getByRole('dialog', { name: 'bible.chooseBook' })).getByRole('combobox');
+      fireEvent.change(line, { target: { value: 'Ин 3:35-4:2' } });
+      fireEvent.keyDown(line, { key: 'Enter' });
+
+      await waitFor(() => expect(onPick).toHaveBeenCalledWith('Ин 3:35–4:2'));
+    } finally {
+      fetch.mockImplementation(completeText);
+    }
   });
 
   it('shows the place with its verse and «Открыть», and hides the page below while it holds words', async () => {

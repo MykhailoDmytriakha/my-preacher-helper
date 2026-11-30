@@ -15,6 +15,7 @@ import { resolveAppLocale } from '@/utils/appLocale';
 import { getLocalizedAbbrev, getLocalizedBookName } from '@/utils/bibleBooks';
 import { wayBackKind } from '@/utils/bibleLink';
 import { BIBLES, type BibleId } from '@/utils/bibles';
+import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
 import { bookSlug, verseWords, type BookText } from '@/utils/bibleText';
 import { actedVerses, linkOnScreen, type SeenVerses } from '@/utils/placeTrail';
 import { revealBelow } from '@/utils/revealBelow';
@@ -81,7 +82,7 @@ type BibleBookReaderProps = {
    * Another book, at a place of `bible`: a new history entry; the way back is the trail of places, which
    * the reader adds the place left to. A passage's last verse (`toVerse`) is lit on arrival, as a link's is.
    */
-  onOpenBook: (slug: string, place: Place & { toVerse?: number; endChapter?: number }) => void;
+  onOpenBook: (slug: string, place: BibleSearchPlace) => void;
   /** Another Bible: the page reads the same place in it. */
   onChangeBible: (bible: BibleId) => void;
 };
@@ -145,7 +146,7 @@ function BookEnd({ bookId, bible, locale, wide, onOpen }: { bookId: string; bibl
 
 /** The place as a reference names it, "16:21", on the chapter button; a book of one chapter has no button to open. */
 function ChapterControl({ bookId, bible, locale, current, verse, text, wide, onOpen }: {
-  bookId: string; bible: BibleId; locale: AppLocale; current: number; verse: number; text: BookText; wide: boolean; onOpen: (place: Place & { toVerse?: number }) => void;
+  bookId: string; bible: BibleId; locale: AppLocale; current: number; verse: number; text: BookText; wide: boolean; onOpen: (place: BibleSearchPlace) => void;
 }) {
   const { t } = useTranslation();
   if (text.chapters.length === 1) {
@@ -917,16 +918,19 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   // A place with a passage to light (a verse found by the search line): lit on arrival, as a link's is.
   // Another book is a new reader: the place left goes on the trail first, and an open comment's window holds the reader
   // (`useCommentHoldsReader`) — every way into another book comes through here.
-  const leaveForBook = useCallback((book: string, place: Place & { toVerse?: number }) => {
+  const leaveForBook = useCallback((book: string, place: BibleSearchPlace) => {
     if (commentHolds()) return;
     leave();
     leavingRef.current = true;
     onOpenBook(bookSlug(book), place);
   }, [commentHolds, leave, onOpenBook]);
-  const openPlace = useCallback((chosenBook: string, place: Place & { toVerse?: number }) => {
+  const openPlace = useCallback((chosenBook: string, place: BibleSearchPlace) => {
     if (chosenBook === bookId) {
       arrive(place);
-      jumpTo(place, place.toVerse ? () => lightArrival(scripturePassageKeys({ bible, book: bookId, chapter: place.chapter, fromVerse: place.verse, toVerse: place.toVerse }, bible), Date.now() + ARRIVAL_LIT_MS) : undefined);
+      const light = place.toVerse !== undefined || place.toChapter !== undefined
+        ? () => lightArrival(scripturePassageKeys(referenceForSearchPlace(bible, bookId, place), bible), Date.now() + ARRIVAL_LIT_MS)
+        : undefined;
+      jumpTo(place, light);
       return;
     }
     leaveForBook(chosenBook, place);
@@ -939,7 +943,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     jumpTo(place, then);
   }, [arrive, jumpTo]);
   // The book's line and the phone's header: a verse of a search opened alone there puts away a search kept beside the text.
-  const openFromLine = useCallback((chosenBook: string, place: Place & { toVerse?: number }, fromSearch?: { line: string; asWords: boolean }) => {
+  const openFromLine = useCallback((chosenBook: string, place: BibleSearchPlace, fromSearch?: { line: string; asWords: boolean }) => {
     openedAlone(bible, fromSearch);
     openPlace(chosenBook, place);
   }, [bible, openPlace]);

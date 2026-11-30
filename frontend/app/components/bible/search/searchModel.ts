@@ -1,9 +1,12 @@
 import { getLocalizedAbbrev, getLocalizedBookName } from '@/utils/bibleBooks';
 import { phraseWordMatchers } from '@/utils/bibleSearch/phrases';
+import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
 import { canShowWordSearch, readSearch, type BookGroups, type LineReading, type SearchQuery, type SearchScope } from '@/utils/bibleSearch/query';
 import { scopeBookIds, type SearchAnswer, type WiderStep } from '@/utils/bibleSearch/results';
 import { matchesSurface, type WordMatcher } from '@/utils/bibleSearch/wordForms';
 import { piecesOfText } from '@/utils/bibleSearch/words';
+import { formatScriptureReference } from '@/utils/scriptureReference';
+import { versesHeldIn } from '@/utils/scriptureReferenceNumbering';
 import { chapterCount, verseCount } from '@/utils/versification';
 
 import type { AppLocale } from '@/utils/appLocale';
@@ -18,7 +21,7 @@ import type { TFunction } from 'i18next';
  * many, the forms, wider places), and the notes. Kept apart from the drawing so every state of the
  * line is a function of its input and can be checked without a screen.
  */
-export type OpenTarget = { bookId: string; chapter: number; verse: number; toVerse?: number };
+export type OpenTarget = { bookId: string } & BibleSearchPlace;
 
 export type ModelAction = { label: string; primary: boolean; run: Intent };
 
@@ -187,24 +190,32 @@ const fix = (title: string, text: string, actions: ModelAction[] = [], chapters:
 
 /**
  * «Ин 3:16», «Пс 22», «Рим 8:28-39»: the place, its text, what opens — a verse, a chapter, a passage. A verse or a passage
- * shows all of its words, so the person sees what will be opened or inserted; a chapter shows its first verse.
+ * shows what will open or be inserted. Long passages preview their first verses; whole chapters start at verse one.
  */
 function placeRow(input: ModelInput, reading: Extract<LineReading, { kind: 'place' }>, verseTextOf: VerseTextOf): ModelRow {
-  const { bible, t } = input;
+  const { bible, locale, t } = input;
   const words = vocabulary(input);
-  const { bookId, chapter, verse, toVerse } = reading;
-  const passage = verse !== null && toVerse !== null && toVerse > verse;
-  const title = `${words.name(bookId)} ${chapter}${verse !== null ? `:${verse}${passage ? `–${toVerse}` : ''}` : ''}`;
-  let meta: string | null = null;
-  if (verse === null) meta = t('bible.search.wholeChapterMeta', { verses: words.verses(verseCount(bible, bookId, chapter)) });
-  else if (passage) meta = t('bible.search.passageMeta', { verses: words.verses((toVerse as number) - verse + 1) });
-  const last = passage ? toVerse as number : verse ?? 1;
-  const text = Array.from({ length: last - (verse ?? 1) + 1 }, (_, offset) => verseTextOf(bookId, chapter, (verse ?? 1) + offset))
-    .filter(Boolean).join(' ') || null;
+  const { bookId, chapter, verse, toVerse, endChapter, toChapter } = reading;
+  const target = {
+    bookId, chapter, verse: verse ?? 1,
+    ...(verse !== null && { toVerse: toVerse ?? verse }),
+    ...(endChapter !== undefined && { endChapter }),
+    ...(toChapter !== undefined && { toChapter }),
+  };
+  const ref = referenceForSearchPlace(bible, bookId, target);
+  const title = formatScriptureReference(ref, { locale, bible, style: 'long' }).replace(/(\d)-(?=\d)/g, '$1–');
+  const verses = versesHeldIn(ref, bible);
+  const wholeChapter = verse === null && toChapter === undefined;
+  const meta = wholeChapter ? t('bible.search.wholeChapterMeta', { verses: words.verses(verses.length) })
+    : verses.length > 1 ? t('bible.search.passageMeta', { verses: words.verses(verses.length) }) : null;
+  const previewLimit = wholeChapter || toChapter !== undefined ? 1 : endChapter !== undefined ? 12 : verses.length;
+  const preview = verses.slice(0, previewLimit)
+    .map((at) => verseTextOf(bookId, at.chapter, at.verse)).filter(Boolean).join(' ');
+  const text = preview ? preview + (endChapter !== undefined && verses.length > previewLimit ? ' …' : '') : null;
   return {
     type: 'place', key: 'place', title, text, meta,
     note: reading.relative ? t('bible.search.inCurrentBook') : null,
-    run: words.open(bookId, chapter, verse ?? 1, verse !== null ? (toVerse ?? verse) : undefined),
+    run: { kind: 'open', target, fromSearch: false },
     primary: true,
   };
 }

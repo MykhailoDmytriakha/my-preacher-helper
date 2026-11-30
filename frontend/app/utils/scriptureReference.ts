@@ -77,7 +77,7 @@ function inReadersBible(ref: ScriptureRefShape, { locale, style = 'short', bible
 }
 
 /** "5", "9-10", "5:17", "5:17-26", "9:19-10:4". */
-function passageText({ chapter, toChapter, fromVerse, toVerse }: Passage): string {
+export function formatPassageNumbers({ chapter, toChapter, fromVerse, toVerse }: Passage): string {
   if (fromVerse === undefined) return toChapter !== chapter ? `${chapter}-${toChapter}` : String(chapter);
   if (toChapter !== chapter) return `${chapter}:${fromVerse}-${toChapter}:${toVerse}`;
   return toVerse !== undefined && toVerse !== fromVerse ? `${chapter}:${fromVerse}-${toVerse}` : `${chapter}:${fromVerse}`;
@@ -90,7 +90,7 @@ export function formatScriptureReference(stored: ScriptureRefShape, format: Scri
   // The short face glues the book to the chapter ("Лк.5"); the other two read as prose. A reference
   // a gap parts in the reader's Bible names every piece: "К Римлянам 14:24-26, 16:24".
   const joint = (format.style ?? 'short') === 'short' ? '.' : ' ';
-  return `${book}${joint}${inReadersBible(stored, format).map(passageText).join(', ')}`;
+  return `${book}${joint}${inReadersBible(stored, format).map(formatPassageNumbers).join(', ')}`;
 }
 
 /**

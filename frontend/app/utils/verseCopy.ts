@@ -1,4 +1,7 @@
 import { verseWords } from '@/utils/bibleText';
+import { formatPassageNumbers } from '@/utils/scriptureReference';
+
+import type { Passage } from '@/utils/scriptureReferenceNumbering';
 
 /*
  * A VERSE TAKEN OUT OF THE BIBLE — the text a copy or a send carries, made from the verses themselves and never
@@ -92,22 +95,33 @@ function whole(words: string, cutStart: boolean, cutEnd: boolean): string {
 /** «Рим 8:28–30», and «Isa 47:4 (KJV)» where the Bible must be named. */
 export function copiedPlaceLine(verses: readonly Pick<VerseForCopy, 'chapter' | 'verse'>[], names: CopyNames): string {
   const place = copiedPlace(names.book, verses);
+  return markedPlace(place, names);
+}
+
+function markedPlace(place: string, names: CopyNames): string {
   return names.mark ? `${place} (${names.mark})` : place;
 }
 
-export function verseCopyText(verses: readonly VerseForCopy[], format: CopyFormat, names: CopyNames, chapterLength?: ChapterLength): string {
+/** One contiguous passage, including whole chapters, for fields that will read the citation back. */
+export function copiedPassageLine(passage: CopiedPassage, names: CopyNames): string {
+  const numbers = formatPassageNumbers(passage).replace(/(\d)-(?=\d)/g, '$1–');
+  return markedPlace(`${names.book} ${numbers}`, names);
+}
+
+export function verseCopyText(verses: readonly VerseForCopy[], format: CopyFormat, names: CopyNames, chapterLength?: ChapterLength, passageLine?: string): string {
   const runs = runsOf(verses, chapterLength);
   if (runs.length === 0) return '';
+  const place = passageLine ?? copiedPlaceLine(verses, names);
   if (format === 'quote') {
     const body = runs
       .map((run) => whole(run.map((verse) => verse.words).join(' '), Boolean(run[0].cutStart), Boolean(run[run.length - 1].cutEnd)))
       // A gap between runs is said, unless the next run already opens with «…».
       .map((text, index) => (index > 0 && !text.startsWith(ELLIPSIS) ? `${ELLIPSIS} ${text}` : text))
       .join(' ');
-    return `${copiedPlaceLine(verses, names)}: "${body}"`;
+    return `${place}: "${body}"`;
   }
   const severalChapters = new Set(verses.map((verse) => verse.chapter)).size > 1;
-  const lines = [`${copiedPlaceLine(verses, names)}:`];
+  const lines = [`${place}:`];
   runs.forEach((run, index) => {
     if (index > 0) lines.push(ELLIPSIS);
     for (const verse of run) {
@@ -120,14 +134,14 @@ export function verseCopyText(verses: readonly VerseForCopy[], format: CopyForma
 }
 
 /** A passage of a book: from a verse of one chapter to a verse of the same or a later one; a whole chapter has no verses. */
-export type CopiedPassage = { chapter: number; toChapter: number; fromVerse?: number; toVerse?: number };
+export type CopiedPassage = Passage;
 
 /**
  * A passage as the reader's «Копировать» gives it — the place, then all its words, a chapter's end crossed —
  * made from the book's text (`chapters`: each chapter's verses as the Bible file has them). One rule for a link's
  * whole passage and for a new sermon's verse taken from an analysis (2026-10-31): «как будто я скопировал и вставил».
  */
-export function passageCopyText(chapters: readonly (readonly string[])[], passage: CopiedPassage, names: CopyNames): string {
+export function passageCopyText(chapters: readonly (readonly string[])[], passage: CopiedPassage, names: CopyNames, passageLine?: string): string {
   const verses: VerseForCopy[] = [];
   for (let chapter = passage.chapter; chapter <= passage.toChapter; chapter += 1) {
     const all = chapters[chapter - 1] ?? [];
@@ -135,5 +149,5 @@ export function passageCopyText(chapters: readonly (readonly string[])[], passag
     const to = chapter === passage.toChapter ? passage.toVerse ?? all.length : all.length;
     for (let verse = from; verse <= to && verse <= all.length; verse += 1) verses.push({ chapter, verse, words: verseWords(all[verse - 1]) });
   }
-  return verseCopyText(verses, DEFAULT_COPY_FORMAT, names, (chapter) => chapters[chapter - 1]?.length);
+  return verseCopyText(verses, DEFAULT_COPY_FORMAT, names, (chapter) => chapters[chapter - 1]?.length, passageLine);
 }

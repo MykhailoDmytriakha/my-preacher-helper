@@ -70,6 +70,25 @@ describe('readLine — a place', () => {
     expect(readLine('Рим 8:28-39', ru)).toMatchObject({ kind: 'place', bookId: 'Romans', chapter: 8, verse: 28, toVerse: 39 });
   });
 
+  it.each(['Ин 3:35-4:2', 'Ин 3:35–4:2', 'Ин 3:35 - 4:2'])('keeps the exact ending chapter and verse in %s', (line) => {
+    expect(readLine(line, ru)).toMatchObject({ kind: 'place', bookId: 'John', chapter: 3, verse: 35, endChapter: 4, toVerse: 2 });
+  });
+
+  it('keeps a run of whole chapters distinct from a run of verses', () => {
+    expect(readLine('Ин 3–4', ru)).toMatchObject({ kind: 'place', bookId: 'John', chapter: 3, verse: null, toChapter: 4, toVerse: null });
+  });
+
+  it('keeps both kinds of ending chapter when the current book is implicit', () => {
+    const inJohn = { ...ru, hereBook: 'John' };
+    expect(readLine('3:35–4:2', inJohn)).toMatchObject({ kind: 'place', chapter: 3, verse: 35, endChapter: 4, toVerse: 2, relative: true });
+    expect(readLine('3–4', inJohn)).toMatchObject({ kind: 'place', chapter: 3, verse: null, toChapter: 4, relative: true });
+  });
+
+  it('offers to correct the missing endpoint of a range', () => {
+    expect(readLine('Ин 3:35-99:2', ru)).toMatchObject({ kind: 'badChapter', bookId: 'John', chapter: 99 });
+    expect(readLine('Ин 3:35-4:99', ru)).toMatchObject({ kind: 'badVerse', bookId: 'John', chapter: 4, verse: 99 });
+  });
+
   it('reads English the same way', () => {
     expect(readLine('John three sixteen', en)).toMatchObject({ kind: 'place', bookId: 'John', chapter: 3, verse: 16 });
   });

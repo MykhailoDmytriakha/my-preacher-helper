@@ -13,8 +13,8 @@ import type { ScriptureRefShape } from '@/utils/scriptureReference';
  * A SCRIPTURE REFERENCE AS A PLACE TO OPEN — the one door from any screen into the Bible.
  *
  * `/bible?book=romans&at=16:21&to=21&tr=rst&from=/studies/abc`
- * - `at`   — the verse the book opens at; a whole chapter opens at its heading and marks nothing;
- * - `to`   — the last verse of the passage in that chapter: `at`…`to` are lit on arrival;
+ * - `at`   — the verse the book opens at; a single whole chapter opens at its heading and marks nothing;
+ * - `to`   — the last verse of the passage, with its chapter when different: `at`…`to` are lit on arrival;
  * - `tr`   — the Bible the numbers are in; the reader finds the place in the Bible it reads
  *            (`utils/versification`), so a screen never renumbers a reference itself;
  * - `from` — the screen the reference was tapped on: the reader's way back.
@@ -109,6 +109,7 @@ export function bibleHref(ref: ScriptureRefShape, { locale, from, readingBible }
   const stored = ref.bible ? ref : withStoredBible(ref, locale);
   const query = new URLSearchParams({ book: bookSlug(stored.book) });
   if (stored.chapter) {
+    const bible = stored.bible ?? referenceBibleFor(locale);
     query.set('at', `${stored.chapter}:${stored.fromVerse ?? 1}`);
     // A verse wins over a leftover chapter range, as when the reference is printed.
     if (stored.fromVerse) {
@@ -116,8 +117,11 @@ export function bibleHref(ref: ScriptureRefShape, { locale, from, readingBible }
       const crossChapter = ending !== undefined && ending > stored.chapter;
       const last = stored.toVerse !== undefined && (crossChapter || stored.toVerse >= stored.fromVerse) ? stored.toVerse : stored.fromVerse;
       query.set('to', crossChapter ? `${ending}:${last}` : String(last));
+    } else if (stored.toChapter !== undefined) {
+      const ending = Math.min(stored.toChapter, chapterCount(bible, stored.book));
+      if (ending > stored.chapter) query.set('to', `${ending}:${verseCount(bible, stored.book, ending)}`);
     }
-    query.set('tr', stored.bible ?? referenceBibleFor(locale));
+    query.set('tr', bible);
   }
   if (readingBible) query.set('read', readingBible);
   const back = wayBackPath(from);
