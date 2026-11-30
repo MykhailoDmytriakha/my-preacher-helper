@@ -11878,3 +11878,14 @@ Hidden Chrome on the unmodified local production app used the actual picker at 3
 After an authorized release, use a disposable sermon and New Sermon → Choose from the Bible. Choose John 1:1, then John 1 in another form, and check their different fields before saving. The maintenance defect was confined to the test fixture.
 
 Local case evidence: artifacts/sermon-picker-fixture-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Release finished service-order creation openings
+
+The creation lifetime covers an own service and entries created through the standard-set command. Both use the same one-shot opening, and the original command and checkpoint remain available until acknowledgement. The seed relation continues to use its existing identity and adoption rules.
+
+On local Auth and Firestore, hidden Chrome at 390 px created one new service and ten standard services. The baseline left eleven generation rows; both fixed runs left zero. A held initial request and checkpoint remained local until release. The confirmed services and their exact steps reopened, selected cards were visible offline, and no duplicate creation was sent. The 190 related tests, TypeScript, scoped ESLint, exact production build, visual check and independent review passed.
+
+After an authorized release on a disposable account, open Heart matters → Conducting services. Create one own service and add the standard set. Verify eleven distinct cards and their steps. Open the list again and take the device offline. Check the previously seen cards and confirm that accepted create openings no longer retain generation rows. Keep controlled delay and replay tests on the emulator.
+
+Local case evidence: artifacts/service-creation-retention-20261130/README.md.

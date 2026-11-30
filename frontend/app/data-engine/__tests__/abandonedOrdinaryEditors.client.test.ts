@@ -1,6 +1,8 @@
 import { waitFor } from '@testing-library/react';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
+import { serviceOrderSeedId } from '@/utils/serviceOrderSeedIdentity';
+
 import { collectAbandonedOrdinaryEditors } from '../abandonedOrdinaryEditors.client';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { checkpointKey } from '../checkpointStorage.client';
@@ -8,6 +10,7 @@ import { createIndexedDbCommitStore } from '../commits.client';
 import { actionEditorIdentity, retirableEditorIdentity, retirableManualScopeIdentity } from '../editorIdentity';
 import { createOrdinaryEditorLeases } from '../ordinaryEditorLeases.client';
 import { activeOrdinaryEditorKey, commitGenerationKey, createCommitCollectionWindow, manualStorageKey } from '../retention.client';
+import { planDataCommand } from '../serverRelations';
 import { DataSession } from '../session';
 import { installStorageHarness } from './storageHarness';
 
@@ -385,6 +388,50 @@ it.each([
     if (action === 'update') expect(h.server.metadata?.generation).toBe('original-occasion-generation');
     expect(h.transport.send).toHaveBeenCalledTimes(1);
     expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id, kind: action }));
+    expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
+    expect(h.storage.rows.has(active(editorId))).toBe(false);
+    expect(h.storage.rows.has(generation(editorId))).toBe(false);
+  } finally { tab.dispose(); }
+});
+
+it.each(['custom', 'catalog'] as const)('retires a %s service opening after its original creation is acknowledged', async mode => {
+  const lock = locksByDocument();
+  const seeded = mode === 'catalog';
+  const resource = { collection: 'serviceOrders', id: seeded ? serviceOrderSeedId(owner, 'funeral') : 'own-service' };
+  const when = '2026-11-30T13:00:00.000Z';
+  const value: DocumentData = {
+    userId: owner, title: seeded ? 'Funeral' : 'New service', rank: 1000, createdAt: when, updatedAt: when,
+    steps: seeded ? [{ id: 'opening', title: 'Welcome', scriptureRefs: [] }] : [],
+    ...(seeded && { catalogKey: 'funeral' }),
+  };
+  const h = documentEngineHarness({ resource, value: null, metadata: null }, {
+    editorLeases: lock.leases,
+    apply: async (command, current) => (await planDataCommand(command, current, {
+      get: async ref => ({ resource: ref, value: null, metadata: null }),
+      list: async () => [],
+    })).result,
+  });
+  const tab = h.createBrowser({ recoveryPresence: { hold: () => () => undefined, held: async () => false } });
+  const editorId = actionEditorIdentity('tab', resource, 'service-opening', 'create');
+  tab.engine.setOwner(owner);
+  tab.engine.setOnline(false);
+  try {
+    const editor = await tab.engine.createEditor(resource, editorId);
+    await editor.commit(() => value);
+    editor.close({ flush: false });
+    const [queued] = await h.commits.list(owner);
+    expect(queued).toMatchObject({ editorId, value });
+    expect(await h.checkpoints.read(owner, editorId)).toBeDefined();
+    expect(h.transport.send).not.toHaveBeenCalled();
+
+    tab.engine.setOnline(true);
+    await tab.engine.retry();
+    await waitFor(async () => expect(await h.commits.list(owner)).toEqual([]));
+    expect(h.server).toMatchObject({ value, metadata: { revision: 1, deleted: false } });
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: queued.id,
+      ...(seeded ? { kind: 'relation', relation: 'service-order-seed' } : { kind: 'create' }),
+    }));
     expect(await h.checkpoints.read(owner, editorId)).toBeUndefined();
     expect(h.storage.rows.has(active(editorId))).toBe(false);
     expect(h.storage.rows.has(generation(editorId))).toBe(false);
