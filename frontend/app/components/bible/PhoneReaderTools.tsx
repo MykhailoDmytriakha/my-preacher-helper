@@ -33,8 +33,10 @@ const BOTTOM = 'bottom-[calc(1.5rem+env(safe-area-inset-bottom))]';
  * THE READER'S TOOLS ON A PHONE. With marks (`tool`): the capsule at the bottom centre — marker, pencil, eraser and the text
  * menu's «T» — and over it the dots of the colours of the tool in hand (`MarkCapsule`; the owner's choice on the canvas,
  * 2026-11-07, K4: a column at the right edge covered the end of every line while marking). Without marks: one round «T».
+ * Beside a column (`besideColumn` — the found verses on an open fold, 244 px and a 20 px gap: `FoundPanel` «sticky») the
+ * capsule stands at the centre of the text, not of the screen (the owner, 2026-11-30, on the open Fold).
  */
-export function PhoneReaderTools({ tool, children }: { tool: MarkToolState | null; children: MenuChildren }) {
+export function PhoneReaderTools({ tool, besideColumn = false, children }: { tool: MarkToolState | null; besideColumn?: boolean; children: MenuChildren }) {
   const { t } = useTranslation();
   const triggerRef = useRef<HTMLButtonElement>(null);
   // The card is made at the first «T» and kept from then on (`CARD`): a reader that never opens it never mounts its controls.
@@ -58,7 +60,7 @@ export function PhoneReaderTools({ tool, children }: { tool: MarkToolState | nul
     );
   }
   return (
-    <Popover className={`page-gesture-follow fixed inset-x-0 ${BOTTOM} z-50 mx-auto w-fit`}>
+    <Popover className={`page-gesture-follow fixed ${besideColumn ? 'left-[264px] right-0' : 'inset-x-0'} ${BOTTOM} z-50 mx-auto w-fit`}>
       {({ open }) => <>
         <MarkCapsule
           tool={tool}

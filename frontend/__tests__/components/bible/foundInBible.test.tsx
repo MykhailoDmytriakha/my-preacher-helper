@@ -1,7 +1,7 @@
 import { act, renderHook, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { closeFound, drawnAround, foundAt, foundInOrder, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
+import { closeFound, drawnAround, foundAt, foundInOrder, foundSteps, openedAlone, showFound, shownFor, useFoundSearch } from '@/components/bible/search/foundInBible';
 import { FoundPanel } from '@/components/bible/search/FoundPanel';
 
 import type { FoundVerses } from '@/components/bible/search/useFoundVerses';
@@ -28,6 +28,23 @@ describe('the found verses in the Bible\'s order', () => {
     expect(foundAt(verses, 'Psalms', 118, 50)?.key).toBe('Psalms 118:50');
     expect(foundAt(verses, 'Psalms', 1, 1)?.key).toBe('Psalms 118:25');
     expect(foundAt(verses, 'John', 3, 16)).toBeNull();
+  });
+
+  // The narrow screen's ‹ › (the owner's choice on the canvas «Отзыв 29.11 — поиск на Fold», 2026-11-29).
+  it('steps to the found verse nearest before and after the verse read, across books, none past the ends', () => {
+    const order = ['Psalms', 'Proverbs', 'Ezekiel'];
+    const verses = foundInOrder([hit('Psalms', 118, 25), hit('Psalms', 118, 50), hit('Ezekiel', 37, 5)], order);
+    // Standing on a found verse: its neighbours.
+    expect(foundSteps(verses, order, 'Psalms', 118, 50)).toEqual({ prev: 0, next: 2 });
+    // Read on past one: ‹ comes back to it first, › goes on.
+    expect(foundSteps(verses, order, 'Psalms', 118, 40)).toEqual({ prev: 0, next: 1 });
+    // Above the book's first: › goes onto it; nothing before it.
+    expect(foundSteps(verses, order, 'Psalms', 1, 1)).toEqual({ prev: null, next: 0 });
+    // A book with none of them, between two that have: the nearest on each side.
+    expect(foundSteps(verses, order, 'Proverbs', 3, 5)).toEqual({ prev: 1, next: 2 });
+    // The last: nothing after it.
+    expect(foundSteps(verses, order, 'Ezekiel', 37, 5)).toEqual({ prev: 1, next: null });
+    expect(foundSteps([], order, 'Psalms', 1, 1)).toEqual({ prev: null, next: null });
   });
 
   it('asks the window to show enough verses for the one stood at to be among them', () => {
@@ -213,6 +230,47 @@ describe('the found verses beside the text', () => {
       Element.prototype.getBoundingClientRect = realRect;
       if (height) Object.defineProperty(HTMLElement.prototype, 'clientHeight', height);
       if (scrollHeight) Object.defineProperty(Element.prototype, 'scrollHeight', scrollHeight);
+    }
+  });
+
+  // Codex review, 2026-11-30: unfolded into a column, the list centred on the last place arrived at, not where the person read on to.
+  it('a list just shown brings the verse stood at into its middle, not an older arrival', () => {
+    const realRect = Element.prototype.getBoundingClientRect;
+    const box = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 244, width: 244, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.tagName === 'OL') return box(0, 400);
+      const item = this.closest('li');
+      const list = item?.parentElement;
+      return list ? box(Array.from(list.children).indexOf(item as Element) * 40 - list.scrollTop, 40) : realRect.call(this);
+    };
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return this.tagName === 'OL' ? 400 : 0; } });
+    try {
+      // Arrived at 1:10, then read on to 1:60: the list shown now stands at 1:60.
+      const old = { key: 'Psalms 1:10', of: {} };
+      const sheet = (atKey: string) => <FoundPanel line="ожив" found={many(100)} atKey={atKey} arrived={old} locale="ru" look="sheet" {...props()} />;
+      const view = render(sheet('Psalms 1:60'));
+      const list = document.querySelector('[data-found-panel] ol') as HTMLElement;
+      expect(list.scrollTop).toBe(59 * 40 - (400 - 40) / 2);
+      // Reading on: the old arrival does not pull the list back to itself (Codex review r2) — nor when the reading later
+      // comes back to it by scrolling (r3).
+      view.rerender(sheet('Psalms 1:61'));
+      expect(list.scrollTop).toBe(59 * 40 - (400 - 40) / 2);
+      view.rerender(sheet('Psalms 1:10'));
+      expect(list.scrollTop).toBe(59 * 40 - (400 - 40) / 2);
+      view.unmount();
+      // A column shown while the text still travels to a fresh arrival (Codex review r2): the verse stood at first, the
+      // arrival once the reading stands at it.
+      const fresh = { key: 'Psalms 1:60', of: {} };
+      const column = (atKey: string) => <FoundPanel line="ожив" found={many(100)} atKey={atKey} arrived={fresh} locale="ru" {...props()} />;
+      const again = render(column('Psalms 1:30'));
+      const columnList = document.querySelector('[data-found-panel] ol') as HTMLElement;
+      expect(columnList.scrollTop).toBe(29 * 40 - (400 - 40) / 2);
+      again.rerender(column('Psalms 1:60'));
+      expect(columnList.scrollTop).toBe(59 * 40 - (400 - 40) / 2);
+    } finally {
+      Element.prototype.getBoundingClientRect = realRect;
+      if (height) Object.defineProperty(HTMLElement.prototype, 'clientHeight', height);
     }
   });
 
