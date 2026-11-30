@@ -32,6 +32,29 @@ describe('word for the occasion — the search', () => {
     expect(ids('похор')[0]).toBe('bereaved');
   });
 
+  it('suggests the funeral topics while typing the ambiguous prefix, and still finds the other title', () => {
+    expect(ids('похо').slice(0, 3)).toEqual(['bereaved', 'copingWithDeath', 'death']);
+    expect(ids('похо')).toContain('lust');
+    expect(ids('похот')[0]).toBe('lust');
+    expect(ids('похоть')[0]).toBe('lust');
+  });
+
+  it('keeps a complete exact topic name and a learned answer for the same words ahead of a partial suggestion', () => {
+    const own = { id: 'own-exact', name: 'Похо' };
+    expect(ids('похо', [own, ...RU])[0]).toBe(own.id);
+    const chosen: OccasionReference = {
+      id: 'learnt-exact', words: [], topics: ['trouble'], source: 'choice', asked: lineIdentity('похо'),
+    };
+    expect(ids('похо', RU, [chosen, ...SEED_REFERENCES])[0]).toBe('trouble');
+  });
+
+  it('keeps finished words, title prefixes and phrases in their usual order', () => {
+    const unranked = SEED_REFERENCES.map(reference => ({ ...reference, preferredPrefixes: [] }));
+    for (const typed of ['похо ', 'похороны', 'стра', 'похо и страх']) {
+      expect(ids(typed)).toEqual(ids(typed, RU, unranked));
+    }
+  });
+
   it('reads a situation word by word: topics both words found stand first, and each word says whether it found', () => {
     const search = searchOccasions('трагедия после аварии', RU, SEED_REFERENCES);
     expect(search.words).toEqual(['трагедия', 'аварии']);
@@ -151,6 +174,12 @@ describe('word for the occasion — the search', () => {
       expect(entry.words.uk.length).toBeGreaterThan(0);
       expect(entry.words.en.length).toBeGreaterThan(0);
       expect(entry.topics.length).toBeGreaterThan(0);
+      if ('preferredPrefixes' in entry) {
+        const words = [...entry.words.ru, ...entry.words.uk, ...entry.words.en];
+        for (const prefix of entry.preferredPrefixes ?? []) {
+          expect(words.some(word => word !== prefix && word.startsWith(prefix))).toBe(true);
+        }
+      }
       expect(new Set(entry.topics).size).toBe(entry.topics.length);
       for (const id of entry.topics) expect(occasionById(id)).toBeDefined();
     }

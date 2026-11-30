@@ -27,7 +27,8 @@ import seed from './wordForOccasionWords.json';
  * The order: topics that more typed words found come first; then, for one typed word, a topic found
  * by its name, then by a reference of the pastor's own, then by the common base (for a line of several
  * words the references come before the names — `PHRASE_VIA_RANK`); then the place a reference gives
- * it — a reference lists its topics most helpful first; then the name.
+ * it — a reference lists its topics most helpful first; then the name. A known ambiguous completion has its
+ * preference in the common base. It outranks other partial completions, below complete matches for the same input.
  */
 
 export type OccasionReferenceSource = 'seed' | 'meaning' | 'choice';
@@ -39,6 +40,8 @@ export type OccasionReference = {
   /** Most helpful first. */
   topics: readonly string[];
   source: OccasionReferenceSource;
+  /** A common-base hint for a known ambiguous prefix being typed by itself. */
+  preferredPrefixes?: readonly string[];
   /**
    * A learned fact's: the line it was made for (`lineIdentity`) — the one line it helps. An AI answer always has it
    * (asking that line again replaces it); a choice since 2026-11-28 — an older choice, without it, helps no line.
@@ -172,6 +175,7 @@ export const SEED_REFERENCES: readonly OccasionReference[] = seed.entries.map((e
   words: [...entry.words.ru, ...entry.words.uk, ...entry.words.en],
   topics: entry.topics,
   source: 'seed' as const,
+  ...('preferredPrefixes' in entry && { preferredPrefixes: entry.preferredPrefixes }),
 }));
 
 const VIA_RANK: Record<OccasionHit['via'], number> = { name: 0, choice: 1, meaning: 1, seed: 2 };
@@ -182,7 +186,34 @@ const VIA_RANK: Record<OccasionHit['via'], number> = { name: 0, choice: 1, meani
  */
 const PHRASE_VIA_RANK: Record<OccasionHit['via'], number> = { choice: 0, meaning: 0, seed: 1, name: 2 };
 
-type Gathered = { id: string; words: Set<string>; via: OccasionHit['via']; order: number; references: Set<string>; fixed: boolean };
+type MatchSource = { via: OccasionHit['via']; order: number };
+
+type Gathered = MatchSource & {
+  id: string;
+  words: Set<string>;
+  completion: number;
+  references: Set<string>;
+  fixed: boolean;
+};
+
+/**
+ * A preference applies to a single unfinished word. Complete forms and the pastor's learned answer
+ * for that exact input count ahead of it, while the other completions remain available.
+ */
+function rankCompletions(typed: string | null, firstWord: string | undefined, references: readonly OccasionReference[], topics: ReadonlyMap<string, SearchableTopic>) {
+  // A whole line equal to its first searchable word contains just that word.
+  const prefix = typed === firstWord ? typed : null;
+  const prefers = (reference?: OccasionReference) => reference?.source === 'seed'
+    && prefix !== null && reference.preferredPrefixes?.includes(prefix);
+  if (!prefix || !references.some(reference => prefers(reference) && reference.topics.some(id => topics.has(id)))) {
+    return () => 0;
+  }
+  const complete = meeter(prefix, false);
+  return (targets?: readonly string[], reference?: OccasionReference) => {
+    if (!targets || targets.some(complete)) return 0;
+    return prefers(reference) ? 1 : 2;
+  };
+}
 
 /**
  * Topics for a typed line, best first. `topics` — every topic the pastor has, with its name as he sees
@@ -204,13 +235,17 @@ export function searchOccasions(
   const gathered = new Map<string, Gathered>();
   const found = new Set<string>();
 
+  const completionOf = rankCompletions(typingLast ? whole : null, words[0], references, known);
+
   // One table for both steps: which way a hit was found is chosen by the rank the final order uses.
   const rank = words.length > 1 ? PHRASE_VIA_RANK : VIA_RANK;
-  const gather = (id: string, matched: readonly string[], via: OccasionHit['via'], order: number, reference: string | null) => {
-    const hit = gathered.get(id) ?? { id, words: new Set<string>(), via, order, references: new Set<string>(), fixed: false };
+  const compareSource = (a: MatchSource, b: MatchSource) => (rank[a.via] - rank[b.via]) || (a.order - b.order);
+  const gather = (id: string, matched: readonly string[], via: OccasionHit['via'], order: number, reference: string | null, completion: number) => {
+    const hit = gathered.get(id) ?? { id, words: new Set<string>(), via, order, references: new Set<string>(), fixed: false, completion };
+    hit.completion = Math.min(hit.completion, completion);
     matched.forEach((word) => { hit.words.add(word); found.add(word); });
     if (via === 'name' || via === 'seed') hit.fixed = true;
-    if (rank[via] < rank[hit.via] || (rank[via] === rank[hit.via] && order < hit.order)) {
+    if (compareSource({ via, order }, hit) < 0) {
       hit.via = via;
       hit.order = order;
     }
@@ -223,12 +258,14 @@ export function searchOccasions(
   for (const topic of topics) {
     const name = normalizeWord(topic.name);
     const at = name.indexOf(whole);
-    const matched = matchedIn(wordsOfText(topic.name));
+    const nameWords = wordsOfText(topic.name);
+    const matched = matchedIn(nameWords);
+    const completion = completionOf(nameWords);
     // The whole line, still being typed, at the start of a word of the name ("стра", "страх пер") answers with every typed word.
-    if (typingLast && (at === 0 || (at > 0 && !/[\p{L}\p{N}]/u.test(name[at - 1])))) gather(topic.id, words, 'name', 0, null);
-    else if (matched.length) gather(topic.id, matched, 'name', 0, null);
+    if (typingLast && (at === 0 || (at > 0 && !/[\p{L}\p{N}]/u.test(name[at - 1])))) gather(topic.id, words, 'name', 0, null, completion);
+    else if (matched.length) gather(topic.id, matched, 'name', 0, null, completion);
     // Elsewhere in the name ("рак" in «Брак»): kept as the index always found it, but after everything a word found.
-    else if (at >= 0) gather(topic.id, [], 'name', 1, null);
+    else if (at >= 0) gather(topic.id, [], 'name', 1, null, completion);
   }
 
   // What his search learned helps the line it was made for, never another (the owner, 2026-11-28: a school answer's
@@ -242,18 +279,20 @@ export function searchOccasions(
 
   for (const reference of references) {
     if (!reference.topics.length) continue;
-    const matched = reference.source === 'seed' ? matchedIn(prepare(reference).words) : helpsLine(reference);
-    if (!matched || (!matched.length && reference.source === 'seed')) continue;
+    const seedWords = reference.source === 'seed' ? prepare(reference).words : undefined;
+    const matched = seedWords ? matchedIn(seedWords) : helpsLine(reference);
+    if (!matched || (seedWords && !matched.length)) continue;
+    const completion = completionOf(seedWords, reference);
     reference.topics.forEach((id, order) => {
-      if (known.has(id)) gather(id, matched, reference.source, order, reference.id);
+      if (known.has(id)) gather(id, matched, reference.source, order, reference.id, completion);
     });
   }
 
   const hits = [...gathered.values()]
     .map((hit) => ({ hit, name: known.get(hit.id)?.name ?? hit.id }))
     .sort((a, b) => (b.hit.words.size - a.hit.words.size)
-      || (rank[a.hit.via] - rank[b.hit.via])
-      || (a.hit.order - b.hit.order)
+      || (a.hit.completion - b.hit.completion)
+      || compareSource(a.hit, b.hit)
       || a.name.localeCompare(b.name))
     .map(({ hit }) => ({ id: hit.id, words: [...hit.words], via: hit.via, references: [...hit.references], fixed: hit.fixed }));
   return { words, found, hits };

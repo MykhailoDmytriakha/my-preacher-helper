@@ -11623,3 +11623,13 @@ The red tests covered the wrong verse, false readings of ordinary words, and rep
 After an authorized release, follow both ranges from Bible search and a disposable note. Check the start and end of the range and preserve ordinary italic lines through a reference-only revision of a disposable plan.
 
 Local case evidence: artifacts/whole-chapter-parser-20261129/README.md.
+
+### BUG-20261128-word-search-typing-prefix-name-first · Prefer funeral topics for an unfinished prompt
+
+Heart matters → A word for the case, or Bible → choose a verse → Add to a word for the case. Typing `похо` put «Похоть» before the funeral topics on `c5256ea33`. A dictionary preference now places funeral topics first among partial matches for this unfinished word. Exact matches and choices learned for the same line keep their priority.
+
+Two initial tests were red. All 141 targeted tests, TypeScript, scoped ESLint and independent review passed. Headless Chrome with local Auth and Firestore verified both searches and inspected each result. In both views, `похот` and `похоть` still led with «Похоть» and `стра` kept «Страх» in the same position. The window run sent no meaning requests and wrote no data. All temporary ports were released. The production-mode compiler and types completed, and the stand timed out during static page generation. The final branch still requires a complete production build.
+
+After an authorized release, type the four strings in both search interfaces and check the order without choosing a topic or saving anything.
+
+Local case evidence: artifacts/occasion-prefix-ranking-20261130/README.md.
