@@ -75,6 +75,7 @@ jest.mock('@/hooks/useWideViewport', () => ({
 }));
 jest.mock('@/hooks/useStudyNotes');
 const mockStageNote = jest.fn();
+const mockLensSnapshots = jest.fn<{ confirmed?: StudyNote; remote?: StudyNote; observed?: { note: StudyNote; revision: number } } | undefined, [string]>();
 const mockImportCopy = jest.fn();
 jest.mock('../useStudyNoteEditingSession', () => {
     const React = jest.requireActual<typeof import('react')>('react');
@@ -105,7 +106,8 @@ jest.mock('../useStudyNoteEditingSession', () => {
                 const key = field as 'content' | 'title' | 'type' | 'tags' | 'scriptureRefs';
                 return JSON.stringify(draft[key]) !== JSON.stringify(existingNote?.[key]);
             }));
-            const confirmed = { resource: { collection: 'studyNotes', id }, value: delivery?.pending === false ? existingNote ?? null : null,
+            const lensSnapshots = mockLensSnapshots(id);
+            const confirmed = { resource: { collection: 'studyNotes', id }, value: lensSnapshots?.confirmed ?? (delivery?.pending === false ? existingNote ?? null : null),
                 metadata: existingNote ? { generation: 'shown', revision: 1 } : null };
             const stage = (edit: (current: Value) => Value, options?: unknown, canCreate = true) => {
                 const before = live.current ?? (canCreate && isNew ? {
@@ -125,7 +127,13 @@ jest.mock('../useStudyNoteEditingSession', () => {
                 })),
                 document: {
                     data: active ? visible : null, confirmed, recoveryIdentity,
-                    presence: { kind: 'unknown' },
+                    remote: lensSnapshots?.remote ? { ...confirmed, value: lensSnapshots.remote } : null,
+                    presence: lensSnapshots?.observed ? {
+                        kind: 'present', source: 'server', snapshot: {
+                            ...confirmed, value: lensSnapshots.observed.note,
+                            metadata: { generation: 'shown', revision: lensSnapshots.observed.revision },
+                        },
+                    } : { kind: 'unknown' },
                     status: { phase: delivery?.needsAttention ? 'refused' : pending ? 'sending' : waiting || delivery?.pending !== false ? 'draft' : 'saved', canSave: waiting },
                     state: active ? { durable: true, checkpoint: { confirmed, dirty: waiting, pending: capturedCreation ? { local: true } : {} } } : null,
                     save: async () => undefined, listRecoverable: async () => [], retry: async () => undefined,
@@ -1321,11 +1329,14 @@ describe('StudyNoteEditorPage Pagination', () => {
         const tagChip = (tag: string) => screen.getAllByText(tag).map(label => label.closest('.rounded-xl')).find(chip => chip?.closest('header') === null) as HTMLElement;
 
         beforeEach(() => {
+            mockLensSnapshots.mockReset();
             (useStudyNotes as jest.Mock).mockReturnValue({
                 uid: 'user-1', subscribeNoteVersionTaken: mockSubscribeNoteVersionTaken, notes: taggedNotes, noteDelivery: acceptedNoteDelivery(),
                 loading: false, createNote: jest.fn(), updateNote: jest.fn(), deleteNote: jest.fn(),
             });
         });
+
+        afterEach(() => { mockLensSnapshots.mockReset(); });
 
         it('shows how many other notes carry a tag, and outlines a tag of this note only', () => {
             render(<StudyNoteEditorPage />);
@@ -1429,6 +1440,120 @@ describe('StudyNoteEditorPage Pagination', () => {
                 mockViewport.wide = true;
                 mockViewport.roomy = true;
             }
+        });
+
+        it('keeps the tag lens when a confirmed removal is reversed before finishing the same edit', async () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=shared'));
+            const initial = (useStudyNotes as jest.Mock)();
+            const page = render(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.edit'));
+            fireEvent.click(within(tagChip('shared')).getByRole('button', { name: 'studiesWorkspace.removeTag' }));
+            const removed = taggedNotes.map(note => note.id === 'note-1' ? { ...note, tags: ['tag1', 'solo'] } : note);
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...initial, notes: removed });
+            page.rerender(<StudyNoteEditorPage />);
+            expect(mockRouter.replace).not.toHaveBeenCalled();
+
+            const input = screen.getByPlaceholderText('studiesWorkspace.addTag');
+            fireEvent.change(input, { target: { value: 'shared' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...initial, notes: taggedNotes });
+            page.rerender(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.done'));
+
+            await waitFor(() => expect(screen.getByText('2 / 2')).toBeInTheDocument());
+            expect(mockRouter.replace).not.toHaveBeenCalled();
+            fireEvent.keyDown(document, { key: 'ArrowLeft' });
+            expect(mockRouter.push).toHaveBeenCalledWith('/studies/note-0?tag=shared');
+        });
+
+        it('drops the tag lens once a lasting removal is confirmed after editing', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=shared&view=detail'));
+            const initial = (useStudyNotes as jest.Mock)();
+            const page = render(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.edit'));
+            fireEvent.click(within(tagChip('shared')).getByRole('button', { name: 'studiesWorkspace.removeTag' }));
+            const removed = taggedNotes.map(note => note.id === 'note-1' ? { ...note, tags: ['tag1', 'solo'] } : note);
+            const pending = new Map(initial.noteDelivery);
+            pending.set('note-1', { pending: true, needsAttention: false });
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...initial, notes: removed, noteDelivery: pending });
+            page.rerender(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.done'));
+            expect(mockRouter.replace).not.toHaveBeenCalled();
+
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...initial, notes: removed });
+            page.rerender(<StudyNoteEditorPage />);
+            expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+            expect(mockRouter.replace).toHaveBeenCalledWith('/studies/note-1?view=detail');
+        });
+
+        it('drops the lens after the tag is removed even while the edited title waits to save', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=shared'));
+            const initial = (useStudyNotes as jest.Mock)();
+            const page = render(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.edit'));
+            fireEvent.click(within(tagChip('shared')).getByRole('button', { name: 'studiesWorkspace.removeTag' }));
+            const removed = { ...taggedNotes[1], tags: ['tag1', 'solo'] };
+            mockLensSnapshots.mockReturnValue({ confirmed: removed });
+            const pending = new Map(initial.noteDelivery);
+            pending.set('note-1', { pending: true, needsAttention: false });
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...initial, notes: [taggedNotes[0], removed, taggedNotes[2]], noteDelivery: pending });
+            page.rerender(<StudyNoteEditorPage />);
+            fireEvent.change(screen.getByDisplayValue('Current Note'), { target: { value: 'Title waiting to save' } });
+            fireEvent.click(screen.getByTitle('common.done'));
+            expect(mockRouter.replace).toHaveBeenCalledWith('/studies/note-1');
+        });
+
+        it('holds the lens while a newer observed note still carries it', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=shared'));
+            const initial = (useStudyNotes as jest.Mock)();
+            const removed = { ...taggedNotes[1], tags: ['tag1', 'solo'] };
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...initial, notes: [taggedNotes[0], removed, taggedNotes[2]] });
+            mockLensSnapshots.mockReturnValue({ confirmed: removed, remote: taggedNotes[1] });
+            const page = render(<StudyNoteEditorPage />);
+            expect(mockRouter.replace).not.toHaveBeenCalled();
+
+            mockLensSnapshots.mockReturnValue({ confirmed: removed });
+            page.rerender(<StudyNoteEditorPage />);
+            expect(mockRouter.replace).toHaveBeenCalledWith('/studies/note-1');
+        });
+
+        it('holds the lens from a newer server observation before the editor has adopted it', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=shared'));
+            const initial = (useStudyNotes as jest.Mock)();
+            const removed = { ...taggedNotes[1], tags: ['tag1', 'solo'] };
+            (useStudyNotes as jest.Mock).mockReturnValue({ ...initial, notes: [taggedNotes[0], removed, taggedNotes[2]] });
+            mockLensSnapshots.mockReturnValue({ confirmed: removed, observed: { note: taggedNotes[1], revision: 2 } });
+            const page = render(<StudyNoteEditorPage />);
+            expect(mockRouter.replace).not.toHaveBeenCalled();
+
+            mockLensSnapshots.mockReturnValue({ confirmed: removed, observed: { note: taggedNotes[1], revision: 0 } });
+            page.rerender(<StudyNoteEditorPage />);
+            expect(mockRouter.replace).toHaveBeenCalledWith('/studies/note-1');
+        });
+
+        it('holds the lens when the collection sees the newer saved tag before the open note', () => {
+            (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams('tag=shared'));
+            const initial = (useStudyNotes as jest.Mock)();
+            const page = render(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.edit'));
+            fireEvent.click(within(tagChip('shared')).getByRole('button', { name: 'studiesWorkspace.removeTag' }));
+            const removed = { ...taggedNotes[1], tags: ['tag1', 'solo'] };
+            mockLensSnapshots.mockReturnValue({ confirmed: removed });
+            const withObservation = (revision: number) => ({
+                ...initial,
+                notePresence: (id: string) => ({
+                    kind: 'present', source: 'server',
+                    snapshot: { resource: { collection: 'studyNotes', id }, value: taggedNotes[1], metadata: { generation: 'shown', revision } },
+                }),
+            });
+            (useStudyNotes as jest.Mock).mockReturnValue(withObservation(2));
+            page.rerender(<StudyNoteEditorPage />);
+            fireEvent.click(screen.getByTitle('common.done'));
+            expect(mockRouter.replace).not.toHaveBeenCalled();
+
+            (useStudyNotes as jest.Mock).mockReturnValue(withObservation(0));
+            page.rerender(<StudyNoteEditorPage />);
+            expect(mockRouter.replace).toHaveBeenCalledWith('/studies/note-1');
         });
 
         it('drops a lens the note is not in, rather than name it beside arrows with nowhere to go', () => {

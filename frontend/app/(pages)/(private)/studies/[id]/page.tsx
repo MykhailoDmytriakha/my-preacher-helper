@@ -32,6 +32,7 @@ import { FoldableMarkdown } from '@/components/ui/FoldableMarkdown';
 import { RichMarkdownEditor } from '@/components/ui/RichMarkdownEditor';
 import { TagHistory } from '@/components/ui/TagHistory';
 import { useEditorOwnedText } from '@/components/ui/useEditorOwnedText';
+import { canReplaceSnapshot } from '@/data-engine/snapshotFreshness';
 import { sectionAtLine, useActiveSection } from '@/hooks/useActiveSection';
 import { useAiUsage } from '@/hooks/useAiUsage';
 import { useAppLocale } from '@/hooks/useAppLocale';
@@ -98,7 +99,10 @@ import { useStudyNoteEditingSession } from './useStudyNoteEditingSession';
 
 import type { SheetReference } from '@/components/bible/VerseSheet';
 import type { DocumentTagHistoryPage } from '@/data-engine/documentTagMembership';
+import type { RecordPresence } from '@/data-engine/recordPresence';
+import type { ResourceSnapshot } from '@/data-engine/types';
 import type { AppLocale } from '@/utils/appLocale';
+import type { TagLens } from '@/utils/noteTagUsage';
 
 const AI_USAGE_EXHAUSTED_KEY = 'settings.usage.aiUsageExhausted';
 
@@ -136,6 +140,17 @@ function useFilteredNotes(notes: StudyNote[], searchParams: URLSearchParams, bib
     const nextNoteId = currentIndex >= 0 && currentIndex < filteredNotes.length - 1 ? filteredNotes[currentIndex + 1].id : null;
 
     return { filteredNotes, currentIndex, prevNoteId, nextNoteId, searchQuery, lens };
+}
+
+function carriesStoredLens(note: { tags?: unknown } | null | undefined, lens: TagLens): boolean {
+    const rawTags = note?.tags;
+    const tags = Array.isArray(rawTags) ? rawTags.filter((tag): tag is string => typeof tag === 'string') : [];
+    return carriesTags(tags, lens.tags, lens.match);
+}
+
+function freshObservationCarriesLens(read: RecordPresence | undefined, confirmed: ResourceSnapshot | null, lens: TagLens): boolean {
+    return read?.kind === 'present' && read.source === 'server'
+        && canReplaceSnapshot(confirmed ?? undefined, read.snapshot) && carriesStoredLens(read.snapshot.value, lens);
 }
 
 function useNoteKeyboardNavigation({
@@ -956,12 +971,16 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
         const query = params.toString();
         return query ? `/studies/${id}?${query}` : `/studies/${id}`;
     };
-    // A note the tag lens does not hold (its tag taken off, an old link): the lens falls back rather than leave a plate
-    // naming tags the note is not in and arrows with nowhere to go — the address drops it, the arrows go by every note.
-    const outsideLens = Boolean(tagLens && existingNote && !carriesTags(existingNote.tags, tagLens.tags, tagLens.match));
+    // Removing a tag can be temporary during an edit. Once the visit is over, check the confirmed and shown
+    // membership. The note or collection can also observe a fresher version before the editor adopts it.
+    const savedLensNote = ordinarySession ? bodySession.confirmed?.value : existingNote;
+    const shownLensNote = ordinarySession ? projected : existingNote;
+    const outsideLens = Boolean(!editingWanted && tagLens && savedLensNote && shownLensNote
+        && ![savedLensNote, shownLensNote, bodySession.remote?.value].some(note => carriesStoredLens(note, tagLens))
+        && ![sessionPresence, notePresence?.(noteId)].some(read => freshObservationCarriesLens(read, bodySession.confirmed, tagLens)));
     const leaveLens = useRef<() => void>(() => undefined);
     leaveLens.current = () => router.replace(openWithParams(noteId, withTagLens(searchParams.toString(), null)));
-    useEffect(() => { if (outsideLens) leaveLens.current(); }, [outsideLens]);
+    useEffect(() => { if (outsideLens) leaveLens.current(); }, [outsideLens, noteId, tagLens]);
     // The reading mode turns only to notes: an analysis in the same list opens elsewhere (the analyses tab) and would
     // end the mode with its hand-over left unread. Its count is of the same notes.
     const readingPager = useMemo(() => {

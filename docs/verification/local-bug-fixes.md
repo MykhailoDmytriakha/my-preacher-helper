@@ -11799,3 +11799,16 @@ Hidden Chrome on the old production build paged away at 390 and 820 px while the
 After an authorized release, open a note with a linked sermon and neighboring notes under the same tag. On a narrow screen with a keyboard, open the sermons capsule and use both arrow keys. Close the capsule with Escape and confirm that paging resumes within the same tag. The remaining two cases in this tracker entry stay open.
 
 Local case evidence: artifacts/tag-sermon-overlay-20261130/README.md.
+
+
+### BUG-20261130-tag-overview-edges · Keep the tag filter through a complete note edit
+
+The note retains its filter throughout the same edit. Once editing ends, the page checks the confirmed tags against the displayed draft and fresher known server copies. Both the document read and the collection read can protect the selected tag while the editor catches up. Other fields can still be saving once an actual tag removal is confirmed.
+
+The baseline lost the group after removing and restoring a tag. The final local build kept the group and paged to its matching neighbor at 390 and 1440 px. A held tag request kept the filter until acknowledgement, while a held title request allowed confirmed tag removal to clear it. A direct stale link fell back and unrelated query parameters and data remained intact. All 168 related tests, TypeScript, scoped ESLint with zero errors, local production build and independent review passed. The older and final renders were inspected.
+
+The mobile render also exposed a separate transient overlap after Done. At 390 px the plate and title had about 1,245 square pixels of rectangle intersection in the first measured frame and zero after 260 ms. The settled layout showed both elements. The observation is recorded as BUG-20261130-tag-lens-mobile-title-overlap.
+
+After an authorized release, open a disposable note from a single tag group. Edit it, remove the tag, restore it, and finish. Use the arrows to walk the same group. Open the editor again and finish with a confirmed removal. Check the old link, note body, other tags, and any unrelated query. The multi-tag Back case in BUG-20261130-tag-overview-edges remains.
+
+Local case evidence: artifacts/tag-lens-edit-20261130/README.md.
