@@ -5,23 +5,10 @@ import { noteRecordingMetadata } from '@/utils/studyNoteRecordings';
 import type { NoteDraftPayload } from './noteDraft';
 import type { LegacyStudyNoteEdit } from '@/data-engine/studyNoteLegacyDraft';
 import type { DocumentData, FieldValue } from '@/data-engine/types';
-import type { ScriptureReference } from '@/models/models';
 import type { AppLocale } from '@/utils/appLocale';
 
-/*
- * A NOTE DRAFT IS A FROZEN EDITOR SESSION: the words and the base they were built from — the page's `baselineRef`,
- * the very value its next save sends as `expectedBaseline`. Restoring the draft resumes that session (editor := words,
- * baseline := base), so the ordinary autosave sends only what differs from the base, and the existing baseline check
- * (`useStudyNotesEngine.updateNote`) with the server's field merge decides: accept, merge by field, or ask. Nothing
- * here compares one version with another; it only keeps and restores what the check needs.
- */
-
-/** The base a note draft keeps: the page's baseline as it is at this write, its references as STORED data. */
-export function noteDraftBase(baseline: NoteDraftPayload | null): NoteDraftPayload | undefined {
-    // The check maps an on-screen reading of old Bible-less references back to the stored list through the reading
-    // list itself, in memory; a copy in device storage loses that, so it keeps the stored list instead.
-    return baseline ? { ...baseline, scriptureRefs: storedReferences(baseline.scriptureRefs) as ScriptureReference[] } : undefined;
-}
+// A legacy backup keeps the words together with the document fields they were written over.
+// Restore resumes from that base so the engine can compare only the fields this copy changed.
 
 const isText = (value: unknown) => value === null || typeof value === 'string';
 const isList = (value: unknown) => value === null

@@ -29,7 +29,7 @@ The browser records with `MediaRecorder` and posts the blob to a transcribe rout
 
 - Give the editor one owner of the text: `useEditorOwnedText` (`frontend/app/components/ui/useEditorOwnedText.ts`, editor side `ownedTextDocument.ts`) passed as `ownedBy` to `RichMarkdownEditor`; today only the study-note page does this, other screens keep `value`/`onChange` + `useBufferedText`. Read the text with `live`; insert dictation with `append(block)` — it waits while the editor's own `view.composing` is true and returns a promise when it had to wait.
 - Never set the value from outside while the editor may hold input it has not reported (a composition, a native input event still being observed), and never decide "the input has been taken" by comparing two texts — only the editor knows. A late arrival replaces typed words silently.
-- Retire a dictation source only from a save whose submitted payload carries its id (`useTextDictation` `captureAcceptance(submittedSourceIds)`, fed by `captureRecordingHandoff` in `useNoteAutoSave`); replace the open text with a stored version only after a completed take (`useStoredVersionTaken`).
+- The study-note editor pairs the inserted text and its source ID in the same `stageBody` edit. It passes the IDs from the confirmed document to `useTextDictation.acceptedSourceIds` so the matching raw take can be retired. The document session owns taking a stored version.
 
 ## Why
 

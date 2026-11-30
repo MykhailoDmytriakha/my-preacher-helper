@@ -75,6 +75,23 @@ it('creates one new note with the words typed immediately before leaving', async
 });
 
 
+it('leaves no new note when all the typed words are cleared before leaving', async () => {
+  stand.routeId = 'new';
+  await start('');
+  const reserved = { collection: 'studyNotes', id: stand.autosave.noteId };
+  const send = jest.spyOn(stand.laptop.transport, 'send');
+
+  act(() => {
+    insert('Words I changed my mind about');
+    stand.editor.commands.clearContent();
+    stand.leave();
+  });
+  await finish();
+
+  expect(send.mock.calls.filter(([command]) => command.resource.collection === 'studyNotes')).toEqual([]);
+  expect((await stand.world.snapshot(reserved)).value).toBeNull();
+});
+
 it('keeps the same editor after the first autosave gives the note its address', async () => {
   const previousUrl = window.location.href;
   window.history.replaceState(null, '', '/studies/new');
@@ -257,6 +274,34 @@ it('adds a scripture passage once even across two additions and preserves unrela
   const note = (await stand.world.snapshot(noteRef)).value;
   expect(note?.content).toBe(original);
   expect(note?.scriptureRefs).toEqual([expect.objectContaining({ book: 'John', chapter: 3, fromVerse: 16 })]);
+  expect(hasNoteQuestion()).toBe(false);
+});
+
+it('adds a reference after saving the body and preserves an unseen change to a different old reference', async () => {
+  await start();
+  const oldPsalm = { id: 'old-psalm', book: 'Psalms', chapter: 9, fromVerse: 1 };
+  await phoneSave(original, { scriptureRefs: [oldPsalm] as never });
+  act(() => insert(' Typed body'));
+  await finish();
+  const before = await stand.world.snapshot(noteRef);
+  expect(before.value?.content).toBe(original + ' Typed body');
+  expect(before.value?.scriptureRefs).toEqual([oldPsalm]);
+
+  const changedPsalm = { ...oldPsalm, chapter: 10 };
+  const result = await processCommand('owner', { protocol: 1, kind: 'update', resource: noteRef,
+    owner: 'owner', operationId: stand.world.id('phone'), generation: before.metadata!.generation, dependsOn: [],
+    changes: diffFields(before.value!, { ...before.value!, scriptureRefs: [changedPsalm] }) });
+  expect(result.kind).toBe('acknowledged');
+  expect(stand.session?.confirmed?.value?.scriptureRefs).toEqual([oldPsalm]);
+
+  const field = screen.getByPlaceholderText('studiesWorkspace.quickRefPlaceholder');
+  fireEvent.change(field, { target: { value: 'John 3:16' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await finish();
+
+  const saved = (await stand.world.snapshot(noteRef)).value;
+  expect(saved?.content).toBe(original + ' Typed body');
+  expect(saved?.scriptureRefs).toEqual([changedPsalm, expect.objectContaining({ book: 'John', chapter: 3, fromVerse: 16 })]);
   expect(hasNoteQuestion()).toBe(false);
 });
 

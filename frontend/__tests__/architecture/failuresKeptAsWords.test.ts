@@ -34,7 +34,6 @@ const KNOWN: Record<string, { names: string[]; direct?: boolean; why: string }> 
   // An exception's own message for the caller to word; nothing translated is kept.
   [join('hooks', 'useClipboard.ts')]: { names: ['error'], why: 'raw message' },
   // Holds a translation key ('common.saveError'), said where it is shown.
-  [join('(pages)', '(private)', 'studies', '[id]', 'useNoteAutoSave.ts')]: { names: ['saveError'], why: 'a key' },
 };
 
 function sourceFiles(dir: string): string[] {
