@@ -18,7 +18,7 @@ import { useTranslation } from '@locales/useTranslation';
 
 import { VERSE_CHOSEN_ATTRIBUTE, VERSE_HELD_ATTRIBUTE, type RibbonCrossRefs, type RibbonVerseMenu } from '../BookRibbon';
 
-import { bookIndex, pickedPassage, pulledEnd, stretchPassage, versesBetween } from './passagePick';
+import { bookIndex, pickedPassage, pulledPiece, stretchPassage, versesBetween, type ChosenPiece } from './passagePick';
 import { selectedVerses, verseKey, type VerseAt } from './selectedVerses';
 
 import type { TFunction } from 'i18next';
@@ -87,6 +87,18 @@ function setOnRows(root: HTMLElement | null, attribute: string, keys: ReadonlySe
 const PULL_CLICK_MS = 500;
 
 /**
+ * A pull's snapshot of the choice with what changed the choice outside the pull laid on it: the verses added since the pull
+ * last set `was` are added, those taken away are taken away.
+ */
+function rebased(from: readonly VerseAt[], was: readonly VerseAt[], now: readonly VerseAt[]): VerseAt[] {
+  const wasKeys = new Set(was.map(verseKey));
+  const nowKeys = new Set(now.map(verseKey));
+  const kept = from.filter((at) => !wasKeys.has(verseKey(at)) || nowKeys.has(verseKey(at)));
+  const keptKeys = new Set(kept.map(verseKey));
+  return [...kept, ...now.filter((at) => !wasKeys.has(verseKey(at)) && !keptKeys.has(verseKey(at)))];
+}
+
+/**
  * The technical report's line for a change of the chosen passage (`appDiagnostics`, «verse-pick»): what changed it and
  * how each end went — «first-later-last-same» — and how long after a grip was let go; never which verses.
  */
@@ -132,7 +144,9 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   purposeRef.current = purpose;
   // A grip's pull under way — the run as it found it and as it is now — and the click its pointer may send after the lift
   // (the owner, 01.11, iPad: the finger lifted from the last grip, and Safari's click took the first verse off).
-  const pulling = useRef<{ end: 'first' | 'last'; from: VerseAt[]; now: VerseAt[] } | null>(null);
+  // `start` — the choice when the grip was taken (the report's); `from` — that choice with whatever else changed it since laid
+  // on (`rebased`); `now` — what the pull made of it last.
+  const pulling = useRef<{ end: 'first' | 'last'; start: VerseAt[]; from: VerseAt[]; now: VerseAt[] } | null>(null);
   const pullClick = useRef<{ liftTime: number; handledAt: number } | null>(null);
   // When the grip was taken, and when the text was last pressed or keyed: a press made while the grip was held (a second
   // finger) clicks after the lift itself, so that pull waits for no click of its own (Codex review, 01.11).
@@ -281,7 +295,7 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   const pullEnded = useCallback((liftTime: number | null) => {
     const pull = pulling.current;
     pulling.current = null;
-    if (pull && text) recordPick(text, `pull-${pull.end}`, pull.from, pull.now, Number.POSITIVE_INFINITY);
+    if (pull && text) recordPick(text, `pull-${pull.end}`, pull.start, pull.now, Number.POSITIVE_INFINITY);
     pullClick.current = liftTime !== null && textPressedAt.current < pullStartedAt.current
       ? { liftTime, handledAt: performance.now() }
       : null;
@@ -321,17 +335,31 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     recordPick(text, by, before, kept.verses, pullClick.current ? performance.now() - pullClick.current.handledAt : Number.POSITIVE_INFINITY);
     setPicked(kept.verses);
   }, [text]);
-  /** A grip on the chosen run pulled to a verse, or moved by an arrow: that end moves, the passage's rule kept. */
-  const moveEnd = useCallback((end: 'first' | 'last', at: VerseAt, by: 'pull' | 'arrow' = 'pull') => {
+  /**
+   * A grip of a piece of the choice pulled to a verse, or moved by an arrow (`PassageGrips`): that end of the piece moves —
+   * past the piece's other end the piece flips — the other pieces stay as the pull found them, so a piece pulled into its
+   * neighbour joins it (`pulledPiece`, the owner 30.11). One rule for every choice: a copy's, an analysis's, a comment's,
+   * which keeps the paragraphs' rule besides. No piece named — the whole choice is one.
+   */
+  const moveEnd = useCallback((end: 'first' | 'last', at: VerseAt, by: 'pull' | 'arrow' = 'pull', piece?: ChosenPiece) => {
     const before = pickedRef.current ?? [];
     if (!text || !before.length) return;
-    const verses = pulledEnd(text, before, end, at);
+    // The choice as the pull found it, with whatever else changed it meanwhile — a tap of another finger, a hold — laid on
+    // it: only the piece pulled is the pull's (Codex review 30.11: a verse tapped mid-pull was dropped at the next frame).
+    const pull = by === 'pull' ? pulling.current : null;
+    const from = pull ? rebased(pull.from, pull.now, before) : before;
+    const whole = pickedPassage(text, before);
+    const span = piece ?? (whole ? { first: { chapter: whole.chapter, verse: whole.fromVerse }, last: { chapter: whole.toChapter, verse: whole.toVerse } } : null);
+    if (!span) return;
+    const { verses, moved } = pulledPiece(text, from, span, end, at);
     const limit = purposeRef.current === 'comment' ? limitRef.current : undefined;
-    const kept = limit ? limit(verses, end, before, commentKindRef.current) : { verses };
+    const kept = limit ? limit(verses, moved, before, commentKindRef.current) : { verses };
     if (kept.said) toast(kept.said, { id: PASSAGE_LIMIT });
     // A pull goes into the report once, when it is let go; an arrow at once.
-    if (by === 'pull') pulling.current = { end, from: pulling.current?.from ?? before, now: kept.verses };
+    if (by === 'pull') pulling.current = { end, start: pull?.start ?? before, from, now: kept.verses };
     else recordPick(text, `${by}-${end}`, before, kept.verses, Number.POSITIVE_INFINITY);
+    // Known at once, not at the next render: the next frame's pull compares with it to see what else changed the choice.
+    pickedRef.current = kept.verses;
     setPicked(kept.verses);
   }, [text]);
   const toggle = useCallback((at: VerseAt) => {

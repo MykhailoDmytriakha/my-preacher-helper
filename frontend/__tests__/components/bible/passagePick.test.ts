@@ -1,4 +1,4 @@
-import { bookIndex, pickedPassage, pulledEnd, pulledRow, stretchPassage, versesBetween } from '@/components/bible/verseCopy/passagePick';
+import { bookIndex, pickedPassage, piecesOf, pulledEnd, pulledPiece, pulledRow, stretchPassage, versesBetween } from '@/components/bible/verseCopy/passagePick';
 import { inOneRun } from '@/utils/passagePick';
 
 import type { BookText } from '@/utils/bibleText';
@@ -41,13 +41,15 @@ describe('passagePick — a passage for an analysis is one piece of text', () =>
     expect(pickedPassage(BOOK, verses)).toEqual({ chapter: 1, fromVerse: 4, toChapter: 2, toVerse: 2 });
   });
 
-  it('pulls one end of the passage to a verse — never past the other end (a grip, phase 9)', () => {
+  it('pulls one end of the passage to a verse; past the other end the passage flips (a grip; the owner, 30.11)', () => {
     const run = [v(1, 2), v(1, 3), v(1, 4)];
     expect(pulledEnd(BOOK, run, 'last', v(2, 1))).toEqual([v(1, 2), v(1, 3), v(1, 4), v(1, 5), v(2, 1)]);
     expect(pulledEnd(BOOK, run, 'first', v(1, 1))).toEqual([v(1, 1), v(1, 2), v(1, 3), v(1, 4)]);
     expect(pulledEnd(BOOK, run, 'first', v(1, 3))).toEqual([v(1, 3), v(1, 4)]);
-    expect(pulledEnd(BOOK, run, 'last', v(1, 1))).toEqual([v(1, 2)]);
-    expect(pulledEnd(BOOK, run, 'first', v(2, 2))).toEqual([v(1, 4)]);
+    // «Ручки меняются местами»: the last end pulled above the first runs from the first verse up to it, and the other way.
+    expect(pulledEnd(BOOK, run, 'last', v(1, 1))).toEqual([v(1, 1), v(1, 2)]);
+    expect(pulledEnd(BOOK, run, 'first', v(2, 2))).toEqual([v(1, 4), v(1, 5), v(2, 1), v(2, 2)]);
+    expect(pulledEnd(BOOK, [v(1, 3)], 'last', v(1, 3))).toEqual([v(1, 3)]);
   });
 
   it('takes a verse for a pulled grip once the pointer is past its middle, down and up alike (the owner, 01.11)', () => {
@@ -73,5 +75,36 @@ describe('verses chosen in a row', () => {
     expect(inOneRun(BOOK, [v(1, 2), v(1, 2), v(1, 3)])).toBe(true);
     expect(inOneRun(BOOK, [v(1, 2), v(1, 4)])).toBe(false);
     expect(inOneRun(BOOK, [])).toBe(false);
+  });
+});
+
+// The owner's canvas «Ручки на краях выбранных стихов», 30.11: «Ручки у каждого куска», «Ручки меняются местами».
+describe('the pieces of a choice and a piece pulled by its grip', () => {
+  const piece = (first: [number, number], last: [number, number]) => ({ first: v(...first), last: v(...last) });
+
+  it('cuts the verses chosen into runs in the book\'s order, a chapter\'s end cutting none', () => {
+    expect(piecesOf(BOOK, [v(2, 1), v(1, 2), v(1, 5), v(1, 3)])).toEqual([[v(1, 2), v(1, 3)], [v(1, 5), v(2, 1)]]);
+    expect(piecesOf(BOOK, [v(1, 4)])).toEqual([[v(1, 4)]]);
+    expect(piecesOf(BOOK, [])).toEqual([]);
+  });
+
+  it('stretches and shrinks one piece, the others standing', () => {
+    const chosen = [v(1, 1), v(1, 3), v(1, 4)];
+    expect(pulledPiece(BOOK, chosen, piece([1, 3], [1, 4]), 'last', v(2, 1))).toEqual({ verses: [v(1, 1), v(1, 3), v(1, 4), v(1, 5), v(2, 1)], moved: 'last' });
+    expect(pulledPiece(BOOK, chosen, piece([1, 3], [1, 4]), 'first', v(1, 4))).toEqual({ verses: [v(1, 1), v(1, 4)], moved: 'first' });
+  });
+
+  it('joins a piece pulled into its neighbour, and lets it go whole when pulled back within the same pull', () => {
+    const atStart = [v(1, 1), v(1, 3), v(1, 4)];
+    expect(pulledPiece(BOOK, atStart, piece([1, 1], [1, 1]), 'last', v(1, 2)).verses).toEqual([v(1, 1), v(1, 2), v(1, 3), v(1, 4)]);
+    expect(pulledPiece(BOOK, atStart, piece([1, 1], [1, 1]), 'last', v(1, 4)).verses).toEqual([v(1, 1), v(1, 2), v(1, 3), v(1, 4)]);
+    // Pulled back: the choice as the pull found it decides, so the neighbour is whole again.
+    expect(pulledPiece(BOOK, atStart, piece([1, 1], [1, 1]), 'last', v(1, 1)).verses).toEqual(atStart);
+  });
+
+  it('flips a piece pulled past its other end and says which end moved', () => {
+    const chosen = [v(1, 3), v(1, 4), v(2, 2)];
+    expect(pulledPiece(BOOK, chosen, piece([1, 3], [1, 4]), 'last', v(1, 1))).toEqual({ verses: [v(1, 1), v(1, 2), v(1, 3), v(2, 2)], moved: 'first' });
+    expect(pulledPiece(BOOK, chosen, piece([1, 3], [1, 4]), 'first', v(2, 1))).toEqual({ verses: [v(1, 4), v(1, 5), v(2, 1), v(2, 2)], moved: 'last' });
   });
 });

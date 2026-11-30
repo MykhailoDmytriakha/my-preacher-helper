@@ -1,33 +1,43 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { useTranslation } from '@locales/useTranslation';
 
-import { pulledRow, verseAfter, verseBefore } from './passagePick';
+import { bookIndex, piecesOf, pulledRow, verseAfter, verseBefore, type ChosenPiece } from './passagePick';
+import { verseKey, type VerseAt } from './selectedVerses';
 
 import type { VerseCopy } from './useVerseCopy';
 import type { BookText } from '@/utils/bibleText';
 
 type End = 'first' | 'last';
 type Spot = { x: number; y: number };
-/** A grip held: which end, by which pointer, and where that pointer last was (px in the viewport). */
-type Pull = { end: End; pointerId: number; clientY: number };
+/**
+ * A grip held: which end of which piece, by which pointer, where that pointer last was (px in the viewport), the verse the
+ * pulled end was last sent to and which end of the piece it is now, and the grip's own key — the button pulled stays the
+ * same element however the pieces change.
+ */
+type Pull = { end: End; piece: ChosenPiece; anchor: VerseAt; pointerId: number; clientY: number; at: VerseAt; moving: End; key: string };
+/** A grip on the screen: its end, the piece it belongs to, the verse it stands at. */
+type Grip = { key: string; end: End; piece: ChosenPiece; at: VerseAt };
 
 /** How near the text's edge a pulled grip scrolls it, and by how much a step. */
 const SCROLL_EDGE = 48;
 const SCROLL_STEP = 14;
 
+const gripKey = (end: End, at: VerseAt) => `${end}:${verseKey(at)}`;
+const same = (a: VerseAt, b: VerseAt) => a.chapter === b.chapter && a.verse === b.verse;
+
 /**
- * THE GRIPS OF A CHOSEN PASSAGE (the owner, 01.11: «было понятно, что можно его протянуть вверх или вниз, и тогда было
- * понятно, что это диапазон»): a pill on the top edge of the first verse chosen and one on the bottom edge of the last —
- * one verse or several, the grips say the run can be pulled. Pulled, a grip follows the mouse or the finger itself, frame by
- * frame, and the run takes a verse once the pointer is past that verse's middle; let go, the grip sits on the run's edge
- * (the owner, 01.11: the grip lagged behind the mouse, and a verse came at its edge, not at its half). Held at the pane's
- * edge, the text scrolls on under a still finger. One grip is pulled at a time; a choice let go of mid-pull ends the pull.
- * The arrow keys move an end a verse at a time, to a verse on screen. A pull keeps the passage's rule as a press does
- * (`useVerseCopy().moveEnd`). Drawn over the text card while verses are chosen for an analysis or a comment, measured from
- * the rows themselves.
+ * THE GRIPS OF THE VERSES CHOSEN (the owner, 01.11: «было понятно, что можно его протянуть вверх или вниз, и тогда было
+ * понятно, что это диапазон»; 30.11, canvas «Ручки на краях выбранных стихов»: «Ручки у каждого куска», «Ручки меняются
+ * местами»): every piece of the choice — one verse or a run — has a pill on the top edge of its first verse and one on the
+ * bottom edge of its last, for any choice: a copy's, an analysis's, a comment's. Pulled, a grip follows the mouse or the
+ * finger itself, frame by frame, and its piece takes a verse once the pointer is past that verse's middle (01.11); pulled
+ * past the piece's other end, the piece flips and the same rule holds the other way; pulled into a neighbour, the pieces
+ * join. Let go, the grip sits on its piece's edge. Held at the pane's edge, the text scrolls on under a still finger. One
+ * grip is pulled at a time; a choice let go of mid-pull ends the pull. The arrow keys move an end a verse at a time, to a
+ * verse on screen. A pull keeps the choice's rule as a press does (`useVerseCopy().moveEnd`). Measured from the rows.
  */
 export function PassageGrips({ root, copy, text, drawn }: {
   /** The text card the ribbon is drawn in (`position: relative`). */
@@ -38,39 +48,66 @@ export function PassageGrips({ root, copy, text, drawn }: {
   drawn?: unknown;
 }) {
   const { t } = useTranslation();
-  const passage = copy.passage;
-  const [spots, setSpots] = useState<{ first: Spot | null; last: Spot | null }>({ first: null, last: null });
+  const picked = copy.picked;
+  const pieces = useMemo(() => (text && picked?.length ? piecesOf(text, picked) : []), [picked, text]);
+  const grips = useMemo<Grip[]>(() => pieces.flatMap((run) => {
+    const piece = { first: run[0], last: run[run.length - 1] };
+    return [
+      { key: gripKey('first', piece.first), end: 'first' as const, piece, at: piece.first },
+      { key: gripKey('last', piece.last), end: 'last' as const, piece, at: piece.last },
+    ];
+  }), [pieces]);
+  // What the grips stand on, as a word: the spots are measured again only when it changes.
+  const shape = grips.map((one) => one.key).join(' ');
+  const [spots, setSpots] = useState<Map<string, Spot>>(() => new Map());
   const pull = useRef<Pull | null>(null);
   // Takes the pull's listeners off the window.
   const unlisten = useRef<(() => void) | null>(null);
-  // While a grip is pulled, where the pointer is (px in the card): the grip stands there, not on the run's edge.
-  const [drag, setDrag] = useState<{ end: End; y: number } | null>(null);
+  // While a grip is pulled, where the pointer is (px in the card) and which end of its piece it now moves.
+  const [drag, setDrag] = useState<{ key: string; end: End; at: VerseAt; y: number; x: number } | null>(null);
   const frame = useRef<number | null>(null);
-  // What a frame works with: the latest passage and picker, not those of the render that asked for the frame.
-  const live = useRef({ copy, passage });
-  useLayoutEffect(() => { live.current = { copy, passage }; });
-  const first = passage ? `${passage.chapter}:${passage.fromVerse}` : null;
-  const last = passage ? `${passage.toChapter}:${passage.toVerse}` : null;
+  // What a frame works with: the latest picker, not that of the render that asked for the frame.
+  const live = useRef({ copy });
+  useLayoutEffect(() => { live.current = { copy }; });
+  // The end a pull or an arrow moved: its grip's key changes with its verse, so the focus is put back on that side of the
+  // piece that holds the other, unmoved end — where the end stands, wherever the paragraphs' rule stopped it or the piece it
+  // joined ends (Codex review 30.11: looked for at the verse the pointer reached, it was not found and the focus fell).
+  const refocus = useRef<{ end: End; anchor: VerseAt; at: VerseAt } | null>(null);
+  const layer = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const card = root.current;
-    if (!card || !first || !last) { setSpots({ first: null, last: null }); return undefined; }
+    if (!card || !shape) { setSpots(new Map()); return undefined; }
     const measure = () => {
       const box = card.getBoundingClientRect();
-      const spotOf = (key: string, edge: 'top' | 'bottom'): Spot | null => {
-        const row = card.querySelector<HTMLElement>(`[data-verse="${key}"]`)?.getBoundingClientRect();
-        if (!row) return null;
+      const next = new Map<string, Spot>();
+      for (const key of shape.split(' ')) {
+        const end: End = key.startsWith('first:') ? 'first' : 'last';
+        const row = card.querySelector<HTMLElement>(`[data-verse="${key.slice(end.length + 1)}"]`)?.getBoundingClientRect();
         // On the edge of the row's light, which stands 6 px beyond the row (`CHOSEN_CLASSES`, `-inset-1.5`).
-        return { x: row.left + row.width / 2 - box.left - card.clientLeft, y: (edge === 'top' ? row.top - 6 : row.bottom + 6) - box.top - card.clientTop };
-      };
-      setSpots({ first: spotOf(first, 'top'), last: spotOf(last, 'bottom') });
+        if (row) next.set(key, { x: row.left + row.width / 2 - box.left - card.clientLeft, y: (end === 'first' ? row.top - 6 : row.bottom + 6) - box.top - card.clientTop });
+      }
+      setSpots(next);
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(measure);
     observer.observe(card);
     return () => observer.disconnect();
-  }, [root, first, last, drawn]);
+  }, [root, shape, drawn]);
+
+  // Waits for the render that draws it there: the spots are measured a render after the choice changes.
+  useLayoutEffect(() => {
+    const wish = refocus.current;
+    if (!wish || !text) return;
+    const holds = (one: Grip, at: VerseAt) => bookIndex(text, one.piece.first) <= bookIndex(text, at) && bookIndex(text, at) <= bookIndex(text, one.piece.last);
+    const holder = grips.find((one) => one.end === wish.end && holds(one, wish.anchor)) ?? grips.find((one) => one.end === wish.end && holds(one, wish.at));
+    if (!holder) { refocus.current = null; return; }
+    const target = layer.current?.querySelector<HTMLElement>(`[data-grip-key="${holder.key}"]`);
+    if (!target) return;
+    refocus.current = null;
+    if (document.activeElement !== target) target.focus({ preventScroll: true });
+  });
 
   const stop = useCallback(() => {
     unlisten.current?.();
@@ -81,35 +118,52 @@ export function PassageGrips({ root, copy, text, drawn }: {
   }, []);
   // A choice let go of mid-pull — ✕, Escape, another book — ends the pull: no pointer moves a later choice unpressed (Codex
   // review r3). Gone, the grips leave no frame behind.
-  const choosing = passage !== null;
-  useEffect(() => { if (!choosing) stop(); }, [choosing, stop]);
+  const choosing = Boolean(picked?.length);
+  useEffect(() => { if (!choosing) { stop(); refocus.current = null; } }, [choosing, stop]);
   useEffect(() => () => {
     unlisten.current?.();
     if (frame.current !== null) cancelAnimationFrame(frame.current);
   }, []);
 
-  if (!passage || !text) return null;
+  if (!grips.length || !text) return null;
 
+  const rowsOf = () => [...(root.current?.querySelectorAll<HTMLElement>('[data-verse]') ?? [])];
+  const middleOf = (row: HTMLElement) => { const box = row.getBoundingClientRect(); return (box.top + box.bottom) / 2; };
   // The verse a pulled end stands at: past a row's middle, that row's verse (`pulledRow`).
-  const verseAt = (y: number, end: End) => {
-    const rows = [...(root.current?.querySelectorAll<HTMLElement>('[data-verse]') ?? [])];
-    const row = rows[pulledRow(rows.map((one) => { const box = one.getBoundingClientRect(); return (box.top + box.bottom) / 2; }), y, end)];
+  const verseAt = (rows: HTMLElement[], y: number, end: End): VerseAt | null => {
+    const row = rows[pulledRow(rows.map(middleOf), y, end)];
     const [chapter, verse] = (row?.dataset.verse ?? '').split(':').map(Number);
     return row ? { chapter, verse } : null;
   };
-  // The end follows the pointer, under the passage's rule; nothing is asked of the picker when it already stands there.
+  // The end follows the pointer: above the piece's other end it is the piece's first end, below it the last — so a piece
+  // flipped takes a verse past its middle the other way too. Nothing is asked of the picker when it already stands there.
   const follow = (now: Pull) => {
-    const { copy: picker, passage: run } = live.current;
-    const verse = verseAt(now.clientY, now.end);
-    if (!run || !verse) return;
-    const at = endOf(run, now.end);
-    if (verse.chapter !== at.chapter || verse.verse !== at.verse) picker.moveEnd(now.end, verse);
+    const rows = rowsOf();
+    const anchorRow = rows.find((row) => row.dataset.verse === verseKey(now.anchor));
+    const end: End = anchorRow ? (now.clientY < middleOf(anchorRow) ? 'first' : 'last') : now.moving;
+    const verse = verseAt(rows, now.clientY, end);
+    if (!verse) return;
+    now.moving = end;
+    if (!same(verse, now.at)) {
+      now.at = verse;
+      live.current.copy.moveEnd(now.end, verse, 'pull', now.piece);
+    }
   };
-  /** A step of the text towards the pointer near the pane's edge; whether the text moved — at its end it does not. */
+  /**
+   * A step of the text towards the pointer near the pane's edge; whether the text moved — at its end it does not. The bar of
+   * the verses chosen stands over the text's lower part, so its top is the lower edge (as `readerSight` keeps a chosen
+   * verse above it): on a phone the bar is a quarter of the screen, and a grip held over it left the text still (live check
+   * 30.11: 58 px in 1.2 s).
+   */
   const scrollNear = (y: number) => {
     const pane = root.current?.closest<HTMLElement>('.overflow-y-auto');
-    const top = pane ? pane.getBoundingClientRect().top : 0;
-    const bottom = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
+    // The upper edge is where the reading starts: under the phone's sticky header, the reader's measured top
+    // (`--reading-top`, `BibleBookReader`), as `readerSight` takes it (Codex review 30.11: held under the header, nothing).
+    const inset = root.current ? Number.parseFloat(getComputedStyle(root.current).getPropertyValue('--reading-top')) || 0 : 0;
+    const top = (pane ? pane.getBoundingClientRect().top : 0) + inset;
+    const bar = document.querySelector<HTMLElement>('[data-verse-bar]')?.getBoundingClientRect();
+    const paneBottom = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
+    const bottom = bar && bar.top > top + SCROLL_EDGE && bar.top < paneBottom ? bar.top : paneBottom;
     const by = y > bottom - SCROLL_EDGE ? SCROLL_STEP : y < top + SCROLL_EDGE ? -SCROLL_STEP : 0;
     if (!by) return false;
     const before = pane ? pane.scrollTop : window.scrollY;
@@ -124,20 +178,28 @@ export function PassageGrips({ root, copy, text, drawn }: {
     const card = root.current;
     if (!now || !card) return;
     const scrolled = scrollNear(now.clientY);
-    setDrag({ end: now.end, y: now.clientY - card.getBoundingClientRect().top - card.clientTop });
     follow(now);
+    const box = card.getBoundingClientRect();
+    const anchorRow = card.querySelector<HTMLElement>(`[data-verse="${verseKey(now.anchor)}"]`)?.getBoundingClientRect();
+    setDrag((was) => ({
+      key: now.key,
+      end: now.moving,
+      at: now.at,
+      y: now.clientY - box.top - card.clientTop,
+      x: anchorRow ? anchorRow.left + anchorRow.width / 2 - box.left - card.clientLeft : was?.x ?? 0,
+    }));
     if (scrolled) frame.current = requestAnimationFrame(tick);
   };
-  const onPointerDown = (end: End) => (event: PointerEvent<HTMLButtonElement>) => {
+  const onPointerDown = (grip: Grip) => (event: PointerEvent<HTMLButtonElement>) => {
     // The grip's own press: no verse is pressed under it, and the page does not scroll or select while it is pulled.
     event.preventDefault();
     event.stopPropagation();
-    // One grip at a time: a second finger on the other grip does not take the first one's pull.
+    // One grip at a time: a second finger on another grip does not take the first one's pull.
     if (pull.current) return;
     // The default taken away, the press would not focus the grip: the arrows go on from the grip pressed.
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    pull.current = { end, pointerId: event.pointerId, clientY: event.clientY };
+    pull.current = { end: grip.end, piece: grip.piece, anchor: grip.end === 'first' ? grip.piece.last : grip.piece.first, pointerId: event.pointerId, clientY: event.clientY, at: grip.at, moving: grip.end, key: grip.key };
     copy.pullStarted();
     // The pull is followed on the window, not on the grip: a grip whose verse scrolls out of the chapters drawn goes, and
     // its release still ends the pull (Codex review r3). Everything read in them is read through refs.
@@ -156,6 +218,8 @@ export function PassageGrips({ root, copy, text, drawn }: {
       // The click the browser may send after the lift is this pull's, not a press on a verse (`useVerseCopy().pullEnded`);
       // a pull the browser broke off sends none.
       live.current.copy.pullEnded(released.type === 'pointerup' ? released.timeStamp : null);
+      // The pulled end may be the piece's other end now, at another verse: the focus goes to the grip drawn there.
+      refocus.current = { end: now.moving, anchor: now.anchor, at: now.at };
       stop();
     };
     window.addEventListener('pointermove', move);
@@ -167,38 +231,53 @@ export function PassageGrips({ root, copy, text, drawn }: {
       window.removeEventListener('pointercancel', release);
     };
   };
-  const onKeyDown = (end: End) => (event: KeyboardEvent<HTMLButtonElement>) => {
+  const onKeyDown = (grip: Grip) => (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
-    const next = event.key === 'ArrowUp' ? verseBefore(text, endOf(passage, end)) : verseAfter(text, endOf(passage, end));
+    const next = event.key === 'ArrowUp' ? verseBefore(text, grip.at) : verseAfter(text, grip.at);
     // To a verse on screen only: one of a chapter not drawn (a big book) would take the grip, and the focus, off the page.
-    if (next && root.current?.querySelector(`[data-verse="${next.chapter}:${next.verse}"]`)) copy.moveEnd(end, next, 'arrow');
+    if (!next || !root.current?.querySelector(`[data-verse="${verseKey(next)}"]`)) return;
+    const anchor = grip.end === 'first' ? grip.piece.last : grip.piece.first;
+    // Past the piece's other end the piece flips: the end moved is then the other one.
+    const end: End = bookIndex(text, next) < bookIndex(text, anchor) ? 'first' : bookIndex(text, next) > bookIndex(text, anchor) ? 'last' : grip.end;
+    refocus.current = { end, anchor, at: next };
+    copy.moveEnd(grip.end, next, 'arrow', grip.piece);
   };
-  const grip = (end: End, edge: Spot | null) => {
-    const spot = edge && drag?.end === end ? { x: edge.x, y: drag.y } : edge;
-    return spot ? (
+  const button = (grip: Grip, spot: Spot, pulled: boolean, element = grip.key) => (
     <button
-      key={end}
+      key={element}
       type="button"
-      data-passage-grip={end}
-      aria-label={t(end === 'first' ? 'bible.passageGripFirst' : 'bible.passageGripLast')}
-      title={t(end === 'first' ? 'bible.passageGripFirst' : 'bible.passageGripLast')}
-      onPointerDown={onPointerDown(end)}
-      onKeyDown={onKeyDown(end)}
+      data-passage-grip={grip.end}
+      data-grip-key={grip.key}
+      aria-label={t(grip.end === 'first' ? 'bible.passageGripFirst' : 'bible.passageGripLast')}
+      title={t(grip.end === 'first' ? 'bible.passageGripFirst' : 'bible.passageGripLast')}
+      onPointerDown={onPointerDown(grip)}
+      onKeyDown={onKeyDown(grip)}
       onClick={(event) => event.stopPropagation()}
       style={{ left: spot.x, top: spot.y }}
-      className={`pointer-events-auto absolute h-3 w-11 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize touch-none rounded-full border-2 border-white bg-indigo-600 shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 dark:border-gray-900 dark:bg-indigo-400 ${drag?.end === end ? 'scale-110' : 'transition-transform hover:scale-110'}`}
+      className={`pointer-events-auto absolute h-3 w-11 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize touch-none rounded-full border-2 border-white bg-indigo-600 shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 dark:border-gray-900 dark:bg-indigo-400 ${pulled ? 'scale-110' : 'transition-transform hover:scale-110'}`}
     />
-    ) : null;
-  };
+  );
+  const now = pull.current;
+  const drawnGrips = grips.flatMap((grip) => {
+    // The end being pulled stands under the pointer, not on its verse; the grip pulled keeps its own element.
+    if (drag && grip.end === drag.end && same(grip.at, drag.at)) return [];
+    // A grip standing where the pressed one stood — a one-verse piece flipped keeps its other grip there — is drawn as an
+    // element of its own while the pressed one is pulled (Codex review 30.11: it vanished until the release).
+    if (now && grip.key === now.key && !drag) return [];
+    const spot = spots.get(grip.key);
+    return spot ? [button(grip, spot, false, now && grip.key === now.key ? `${grip.key}~standing` : grip.key)] : [];
+  });
+  const pulledGrip = now && drag
+    ? button({ key: gripKey(drag.end, drag.at), end: drag.end, piece: now.piece, at: now.at }, { x: drag.x, y: drag.y }, true, now.key)
+    : now && spots.get(now.key)
+      ? button({ key: now.key, end: now.end, piece: now.piece, at: now.at }, spots.get(now.key)!, true)
+      : null;
+  // One keyed list, the grip pulled first: the others are placed around it, so its element — the focus, the pointer held —
+  // is never drawn anew, however its piece changes.
   return (
-    <div className="pointer-events-none absolute inset-0 z-[5]" data-testid="passage-grips">
-      {grip('first', spots.first)}
-      {grip('last', spots.last)}
+    <div ref={layer} className="pointer-events-none absolute inset-0 z-[5]" data-testid="passage-grips">
+      {pulledGrip ? [pulledGrip, ...drawnGrips] : drawnGrips}
     </div>
   );
 }
-
-/** Where one end of a passage stands. */
-const endOf = (passage: { chapter: number; fromVerse: number; toChapter: number; toVerse: number }, end: End) =>
-  (end === 'first' ? { chapter: passage.chapter, verse: passage.fromVerse } : { chapter: passage.toChapter, verse: passage.toVerse });

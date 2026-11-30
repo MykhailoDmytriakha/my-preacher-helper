@@ -62,8 +62,8 @@ function CopyActions({ copy, verses, wide }: { copy: VerseCopy; verses: NonNulla
 /** A comment, a paragraph and an analysis on the verses in a row, and the verses as a place of the word for the occasion. */
 function WriteActions({ passage, wide, onWrite, onAnalyse, onToOccasion }: { passage: PickedPassage; wide: boolean; onWrite?: (kind: VerseWriting, passage: PickedPassage) => void; onAnalyse?: (passage: PickedPassage) => void; onToOccasion?: (passage: PickedPassage) => void }) {
   const { t } = useTranslation();
-  // On a wide screen narrower than the one-row bar, the tiles share the second row evenly, as on a phone.
-  const tile = wide ? `${TILE_WIDE} flex-1 xl:flex-none` : TILE_PHONE;
+  // On a wide screen the tiles share the bar's second row evenly, as on a phone.
+  const tile = wide ? `${TILE_WIDE} flex-1` : TILE_PHONE;
   return (
     <>
       {onWrite ? <button type="button" onClick={() => onWrite('comment', passage)} className={tile}><CommentIcon className="h-5 w-5" />{t('bible.copy.writeComment')}</button> : null}
@@ -80,9 +80,10 @@ function WriteActions({ passage, wide, onWrite, onAnalyse, onToOccasion }: { pas
  * to it — and the bar says what to do with them. A copy or a send takes any verses; a comment, a paragraph and an analysis
  * are written on verses in a row, so their row stands only then, and a line says why it is gone. It names the place and
  * the count — with one verse chosen, how to add more, in place of «1 стих» — chooses how the copy reads; ✕ or Escape lets
- * the choice go. A wide screen keeps it on one row from `xl` up; narrower (an iPad, a small laptop) the writing goes to a
- * second row, so the place and ✕ stay in it: on one 60rem row the place shrank to «К…» and at 820 px «Разобрать» and ✕
- * were cut off the bar (visual pass, 2026-11-07).
+ * the choice go. On a wide screen the writing goes to a second row at every width, so the place and ✕ keep their room: on
+ * one 60rem row the place shrank to «К…» and at 820 px «Разобрать» and ✕ were cut off the bar (visual pass, 2026-11-07);
+ * from 1280 px it stood on one row until «На случай» came, and then the place was «И.» and its line a word wide
+ * (BUG-20261129-verse-bar-hint-column-collapses; the owner chose two rows on the canvas, 30.11).
  */
 export function VerseCopyBar({ copy, wide, text, onWrite, onAnalyse, onToOccasion }: {
   copy: VerseCopy;
@@ -122,18 +123,18 @@ export function VerseCopyBar({ copy, wide, text, onWrite, onAnalyse, onToOccasio
     </div>
   );
   return wide ? (
-    <div role="region" aria-label={place} data-verse-bar="" className={`${shell} bottom-6 left-1/2 w-[min(60rem,calc(100vw-2rem))] -translate-x-1/2 py-2.5 pl-5 pr-2.5 xl:w-[min(68rem,calc(100vw-2rem))]`}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 xl:flex-nowrap">
+    <div role="region" aria-label={place} data-verse-bar="" className={`${shell} bottom-6 left-1/2 w-[min(60rem,calc(100vw-2rem))] -translate-x-1/2 py-2.5 pl-5 pr-2.5`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {where}
         <FormatSwitch copy={copy} wide />
         <CopyActions copy={copy} verses={verses} wide />
+        {clear}
+        {/* The second row comes after the first in the document too, so Tab goes row by row (Codex review 30.11). */}
         {writing ? (
-          <div className="order-last flex w-full gap-2 xl:order-none xl:w-auto xl:gap-3">
-            <span aria-hidden="true" className="hidden h-8 w-px shrink-0 self-center bg-gray-200 dark:bg-gray-700 xl:block" />
+          <div data-copy-writes="" className="flex w-full gap-2">
             {writing}
           </div>
         ) : null}
-        {clear}
       </div>
       {notInRow ? <div className="mt-1.5">{notInRow}</div> : null}
     </div>
