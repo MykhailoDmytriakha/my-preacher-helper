@@ -11900,3 +11900,10 @@ On hidden Chrome at 390 px with local emulators, Cancel sent no command and kept
 After an authorized release, use a disposable service with a neighboring test service. Open Edit → Delete this service. Cancel once, then confirm a fresh deletion. Reopen the list, take it offline and verify the surviving service and its full content. Use the emulator for a controlled held command and inspect the completed generation rows.
 
 Local case evidence: artifacts/service-delete-retention-20261130/README.md.
+
+
+### BUG-20261113-generation-watermarks-never-collected · Reopen a saved version comparison with and without Web Locks
+
+On pinned `7c8a004c4`, hidden Chrome created a real tag-color conflict on isolated emulators. The harness stripped the first outgoing clock proof after a known competing write. Both sides appeared and the first request and checkpoint were saved. Without Web Locks on restart, choosing the local color sent no replacement. Both visible colors and the stored work remained. The raw editor-lease warning is tracked separately. After restarting the same profile with locks the same button sent one acknowledged replacement, preserving the tag name. The independent normal-lock run also settled. No product code changed.
+
+Local case evidence: artifacts/tracked-choice-no-locks-20261130/README.md.
