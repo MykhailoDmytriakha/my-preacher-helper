@@ -185,7 +185,7 @@ const isRow = (value: unknown, key: string) => object(value) && value.id === key
 
 export function readSermonConflictField(data: DocumentData, path: string[]): FieldValue {
   const [field, id] = path;
-  if ((field !== 'preachDates' && field !== 'thoughts') || !id) return readField(data, path);
+  if ((field !== 'preachDates' && field !== 'thoughts' && field !== 'scratch') || !id) return readField(data, path);
   const rows = data[field];
   const row = Array.isArray(rows) ? rows.find(value => isRow(value, id)) : undefined;
   if (!object(row)) return { exists: false };

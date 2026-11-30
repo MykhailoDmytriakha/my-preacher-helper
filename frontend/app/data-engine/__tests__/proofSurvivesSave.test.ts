@@ -20,6 +20,7 @@ import { diffFields, mergeDocumentFields } from '../protocol';
 import { commitRowKey } from '../retention.client';
 import { readSermonConflict, readThoughtPlacementComparison } from '../rowConflictDetails';
 import { DataEngineRuntime } from '../runtime';
+import { guardedScratchTextReview, guardedScratchTextSubmission } from '../sermonGuardedScratchText';
 import { recoveredScratchRemoval } from '../sermonScratchRemovalRecovery';
 import { recoveredThoughtLock } from '../sermonThoughtLockRecovery';
 import { projectRecoveredThoughtPlacement, recoveredThoughtPlacement } from '../sermonThoughtPlacementRecovery';
@@ -499,6 +500,159 @@ it.each([
       { rowId: neighbor.id, observedRevision: 1, time: { earliestMs: T + 200, latestMs: T + 250 } },
     ] });
   });
+
+it.each(['restored', 'observed', 'older receipt', 'local no-op'] as const)('keeps recovered sketch words when only the %s copy agrees', source => {
+  const resource = { collection: 'sermons', id: 'guarded-sketch-agreeing-cache' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const note = { id: 'sketch', createdAt: '2026-11-30T00:00:00Z', text: 'The original sketch words', section: 'main' };
+  const neighbor = { ...note, id: 'neighbor', text: 'An independent sketch' };
+  const value = { userId: 'owner', title: 'Sermon', scratch: [note, neighbor], thoughts: [] };
+  const opening = { resource, value, metadata };
+  const ownWords = 'The private recovered sketch text';
+  const mine = { ...value, scratch: [{ ...note, text: ownWords }, neighbor] };
+  const cached = { resource, value: mine, metadata: { ...metadata, revision: 2 } };
+  const savedWords = 'The newer words actually on the server';
+  const savedNeighbor = { ...neighbor, text: 'Independent saved words' };
+  const saved = { resource, value: { ...value, title: 'New title',
+    scratch: [{ ...note, text: savedWords, section: 'conclusion' }, savedNeighbor] },
+    metadata: { ...metadata, revision: 3 } };
+  const guardedScratchText = { sermonId: resource.id, generation: metadata.generation, observedRevision: 1,
+    pending: [], text: note.text, target: { kind: 'scratch' as const, id: note.id, createdAt: note.createdAt } };
+  const session = DataSession.restore({ ...new DataSession(opening).checkpoint(), draft: mine, dirty: true, editGeneration: 1,
+    remoteCandidate: source === 'restored' ? cached : null, guardedScratchText });
+  const operationId = 'earlier-save-before-guarded-sketch-words';
+  if (source === 'older receipt' || source === 'local no-op') session.registerCommit(operationId, 0, value);
+  if (source !== 'restored') session.observe(cached, { source: 'cache' });
+  if (source === 'older receipt') session.accept({ kind: 'acknowledged', operationId, snapshot: opening });
+  if (source === 'local no-op') session.applyCommit({
+    id: operationId, owner: 'owner', editorId: 'source', editGeneration: 0, baseline: opening, value,
+    predecessor: null, revision: 1, initialized: true, working: cached, intended: cached.value, command: null,
+    submitted: null, sequence: 0, state: 'acknowledged', unfinalized: [],
+    result: { kind: 'acknowledged', operationId, snapshot: cached },
+  });
+  expect(session.checkpoint()).toMatchObject({ confirmed: opening, draft: mine, dirty: true, guardedScratchText });
+
+  const status = describeSync({ checkpoint: session.checkpoint(), durable: true, result: null, error: null },
+    { snapshot: cached, source: 'cache', readiness: 'cache', checking: false, error: false }, []);
+  expect(status).toMatchObject({ canSave: false, canKeepLocal: false, canAcceptRemote: false });
+  expect(guardedScratchTextSubmission(session.checkpoint())).toBeUndefined();
+
+  session.observe(saved, { source: 'server' });
+  expect(guardedScratchTextReview(session.checkpoint())).toMatchObject({ mine: ownWords, stored: savedWords });
+  const matching = { resource, value: { ...saved.value, scratch: [{ ...saved.value.scratch[0], text: ownWords }, savedNeighbor] },
+    metadata: { ...metadata, revision: 4 } };
+  session.observe(matching, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: matching, draft: matching.value, dirty: false, conflicts: [] });
+  expect(session.checkpoint().guardedScratchText).toBeUndefined();
+});
+
+it('blocks generic choices for a guarded sketch while only the cache agrees and the title differs', () => {
+  const resource = { collection: 'sermons', id: 'guarded-sketch-with-title-edit' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const target = { id: 'sketch', createdAt: '2026-11-30T00:00:00Z', text: 'Earlier sketch words' };
+  const value = { userId: 'owner', title: 'Earlier title', scratch: [target] };
+  const opening = { resource, value, metadata };
+  const mine = { ...value, title: 'Private title edit', scratch: [{ ...target, text: 'Recovered sketch words' }] };
+  const cached = { resource, value: { ...mine, title: 'Title from the cache' }, metadata: { ...metadata, revision: 2 } };
+  const guardedScratchText = { sermonId: resource.id, generation: metadata.generation, observedRevision: 1,
+    pending: [], text: target.text, target: { kind: 'scratch' as const, id: target.id, createdAt: target.createdAt } };
+  const session = DataSession.restore({ ...new DataSession(opening).checkpoint(), draft: mine, dirty: true, editGeneration: 1,
+    remoteCandidate: cached, guardedScratchText });
+  const status = describeSync({ checkpoint: session.checkpoint(), durable: true, result: null, error: null },
+    { snapshot: cached, source: 'cache', readiness: 'cache', checking: false, error: false }, []);
+  expect(status).toMatchObject({ canSave: false, canKeepLocal: false, canAcceptRemote: false });
+  expect(() => session.acceptRemote()).toThrow('Read the current sketch');
+  expect(() => session.keepLocal()).toThrow('Read the current sketch');
+  expect(session.checkpoint()).toMatchObject({ draft: mine, guardedScratchText });
+
+  const verified = { ...cached, value: { ...cached.value, title: 'Current title from the server' },
+    metadata: { ...metadata, revision: 3 } };
+  session.observe(verified, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: verified, draft: mine, dirty: true,
+    conflicts: [{ path: ['title'], mine: { value: mine.title }, theirs: { value: verified.value.title } }] });
+  expect(session.checkpoint().guardedScratchText).toBeUndefined();
+});
+
+it.each(['gone', 'replaced'] as const)('lets a user accept a guarded sketch %s in an earlier receipt without losing neighboring words', presence => {
+  const resource = { collection: 'sermons', id: 'guarded-sketch-earlier-removal' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const note = { id: 'sketch', createdAt: '2026-11-30T00:00:00Z', text: 'Earlier sketch words' };
+  const neighbor = { ...note, id: 'neighbor', text: 'Earlier neighboring words' };
+  const value = { userId: 'owner', title: 'Earlier title', scratch: [note, neighbor] };
+  const opening = { resource, value, metadata };
+  const localNeighbor = { ...neighbor, text: 'Later private neighboring words' };
+  const guardedScratchText = { sermonId: resource.id, generation: metadata.generation, observedRevision: 1,
+    pending: [], text: note.text, target: { kind: 'scratch' as const, id: note.id, createdAt: note.createdAt } };
+  const own = { ...note, text: 'Private recovered sketch words' };
+  const replacement = { ...note, text: 'New independent sketch', createdAt: '2026-11-30T02:00:00Z' };
+  const submitted = { ...value, title: 'Independently submitted title' };
+  const draft = { ...submitted, scratch: [own, localNeighbor] };
+  const saved = { resource, value: { ...submitted, scratch: presence === 'gone' ? [neighbor] : [replacement, neighbor] },
+    metadata: { ...metadata, revision: 2 } };
+  const session = DataSession.restore({ ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 2, guardedScratchText });
+  session.registerCommit('earlier-save', 1, submitted);
+  session.accept({ kind: 'acknowledged', operationId: 'earlier-save', snapshot: saved });
+
+  expect(guardedScratchTextReview(session.checkpoint())).toMatchObject({ mine: own.text, keepMineDisabled: true });
+  expect(session.choosePrivateFields('remote', null)).toBe(true);
+  const scratch = presence === 'gone' ? [localNeighbor] : [replacement, localNeighbor];
+  expect(session.checkpoint()).toMatchObject({ confirmed: saved, draft: { ...saved.value, scratch }, dirty: true, conflicts: [] });
+  expect(session.checkpoint().guardedScratchText).toBeUndefined();
+});
+
+it.each(['agrees', 'gone', 'replaced'] as const)('retains an independent title conflict when an earlier receipt says the guarded sketch %s', presence => {
+  const resource = { collection: 'sermons', id: 'guarded-sketch-with-title-conflict-after-ack' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const note = { id: 'sketch', createdAt: '2026-11-30T00:00:00Z', text: 'Earlier sketch words' };
+  const value = { userId: 'owner', title: 'Earlier title', verse: 'John 1:1', scratch: [note] };
+  const opening = { resource, value, metadata };
+  const submitted = { ...value, verse: 'John 3:16' };
+  const own = { ...note, text: 'Private recovered words' };
+  const draft = { ...submitted, title: 'Private title edit', scratch: [own] };
+  const savedNotes = presence === 'agrees' ? [own] : presence === 'gone' ? []
+    : [{ ...note, text: 'Independent new sketch', createdAt: '2026-11-30T02:00:00Z' }];
+  const saved = { resource, value: { ...submitted, title: 'Conflicting newer saved title', scratch: savedNotes },
+    metadata: { ...metadata, revision: 2 } };
+  const guardedScratchText = { sermonId: resource.id, generation: metadata.generation, observedRevision: 1,
+    pending: [], text: note.text, target: { kind: 'scratch' as const, id: note.id, createdAt: note.createdAt } };
+  const session = DataSession.restore({ ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 2, guardedScratchText });
+  session.registerCommit('earlier-verse-save', 1, submitted);
+  session.accept({ kind: 'acknowledged', operationId: 'earlier-verse-save', snapshot: saved });
+  if (presence !== 'agrees') expect(session.choosePrivateFields('remote', null)).toBe(true);
+  expect(session.checkpoint()).toMatchObject({ confirmed: saved, remoteCandidate: saved,
+    draft: { ...saved.value, title: draft.title }, dirty: true,
+    conflicts: [{ path: ['title'], mine: { value: draft.title }, theirs: { value: saved.value.title } }] });
+  expect(session.checkpoint().guardedScratchText).toBeUndefined();
+  expect(session.prepare('never-send-the-unanswered-title-choice', 'owner')).toBeNull();
+});
+
+it.each(['matches', 'still differs'] as const)('refreshes the neighboring sketch conflict if its words change while the first sketch is reviewed (%s)', change => {
+  const resource = { collection: 'sermons', id: 'guarded-sketch-neighbor-edited-during-review' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const target = { id: 'sketch', createdAt: '2026-11-30T00:00:00Z', text: 'Earlier sketch words' };
+  const neighbor = { ...target, id: 'neighbor', text: 'Earlier neighboring words' };
+  const value = { userId: 'owner', title: 'Earlier title', scratch: [target, neighbor] };
+  const opening = { resource, value, metadata };
+  const oldLocal = { ...neighbor, text: 'First privately typed words' };
+  const latest = { ...neighbor, text: 'Current words saved for the neighbor' };
+  const owned = { ...target, text: 'Private recovered sketch words' };
+  const submitted = { ...value, title: 'Independently submitted title' };
+  const saved = { resource, value: { ...submitted, scratch: [latest] }, metadata: { ...metadata, revision: 2 } };
+  const guardedScratchText = { sermonId: resource.id, generation: metadata.generation, observedRevision: 1,
+    pending: [], text: target.text, target: { kind: 'scratch' as const, id: target.id, createdAt: target.createdAt } };
+  const session = DataSession.restore({ ...new DataSession(opening).checkpoint(),
+    draft: { ...submitted, scratch: [owned, oldLocal] }, dirty: true, editGeneration: 2, guardedScratchText });
+  session.registerCommit('earlier-title-save', 1, submitted);
+  session.accept({ kind: 'acknowledged', operationId: 'earlier-title-save', snapshot: saved });
+
+  const next = change === 'matches' ? latest : { ...neighbor, text: 'Even later words typed during the comparison' };
+  session.edit({ ...submitted, scratch: [owned, next] });
+  expect(session.choosePrivateFields('remote', null)).toBe(true);
+  const conflicts = change === 'matches' ? [] : [{ path: ['scratch', 'id:neighbor', 'text'],
+    mine: { value: next.text }, theirs: { value: latest.text } }];
+  expect(session.checkpoint()).toMatchObject({ confirmed: saved, draft: { ...saved.value, scratch: [next] }, conflicts, dirty: change !== 'matches' });
+  expect(session.checkpoint().guardedScratchText).toBeUndefined();
+});
 
 it.each(['restored', 'observed', 'older receipt', 'local no-op'] as const)('keeps a recovered sketch removal when the %s copy has no original sketch', source => {
   const resource = { collection: 'sermons', id: 'scratch-removal-cache' };

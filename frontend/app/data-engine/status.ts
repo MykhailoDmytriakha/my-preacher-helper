@@ -5,6 +5,7 @@ import { readPrivateGroupTextReview } from './groupTextReview';
 import { sameManualSelection } from './manualScope';
 import { readThoughtPlacementComparison } from './rowConflictDetails';
 import { readSermonPreparationConfirmation } from './sermonFieldChoice';
+import { waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasPlacedSketchIdCollision } from './sermonPlacedSketchRecovery';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
 import { recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
@@ -151,16 +152,17 @@ export function describeSync(state: EditorState, observation: Observation, deliv
   const lockChoiceReady = !unresolvedThoughtLock(checkpoint)
     || (phase === 'conflict' && candidate !== null && recoveredThoughtLock(checkpoint, candidate)?.settled === false);
   const heldRemoval = unresolvedThoughtRemoval(checkpoint) || unresolvedScratchRemoval(checkpoint);
+  const waitingForSketch = waitsForGuardedScratchTextObservation(checkpoint);
   const removalChoiceReady = !heldRemoval || (phase === 'conflict' && candidate !== null
     && (recoveredThoughtRemoval(checkpoint, candidate) ?? recoveredScratchRemoval(checkpoint, candidate))?.settled === false);
-  const choiceReady = pendingIds.length > 0 || (preparationChoiceReady && placementChoiceReady && lockChoiceReady && removalChoiceReady);
+  const choiceReady = pendingIds.length > 0 || (!waitingForSketch && preparationChoiceReady && placementChoiceReady && lockChoiceReady && removalChoiceReady);
   return {
     deleting: checkpoint.draft === null && checkpoint.confirmed.value !== null,
     phase, freshness: observation.readiness, checking: observation.checking, readFailed: observation.error,
     ...(phase === 'refused' && state.result?.kind === 'refused' && { refusalCode: state.result.code }),
     hasForeignChange: foreign,
     ...(replacedCandidate && { replacementPending: true as const }),
-    canSave: checkpoint.dirty && state.durable && !state.preparing && hasUnqueuedGeneration && !refused && checkpoint.conflicts.length === 0 && !replacedCandidate && !hasUnreadableDraftProof(checkpoint) && !hasPrivateSermonPointMove(checkpoint) && !deletedCandidate && !checkpoint.confirmed.metadata?.deleted,
+    canSave: checkpoint.dirty && state.durable && !state.preparing && hasUnqueuedGeneration && !refused && checkpoint.conflicts.length === 0 && !replacedCandidate && !hasUnreadableDraftProof(checkpoint) && !waitingForSketch && !hasPrivateSermonPointMove(checkpoint) && !deletedCandidate && !checkpoint.confirmed.metadata?.deleted,
     canRemove: state.durable && !state.preparing && !replacedCandidate && !checkpoint.confirmed.metadata?.deleted
       && ((pendingIds.length === 0 && checkpoint.confirmed.value !== null)
         || (!refused && (canRemovePendingCreation(state) || Boolean(pendingRemovalOpening(state))))),

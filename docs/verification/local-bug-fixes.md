@@ -12307,3 +12307,16 @@ In headless Chrome, the original build did not offer the draft at 390 px. The fi
 After an authorized deployment, remove a sketch from a point in a disposable sermon and reopen Scratch → Structure. Verify that the adjacent sketch, point and sermon title survive. Keep old device data and read failures on local emulators.
 
 Local case evidence is in artifacts/scratch-removal-authority-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Wait for the server before settling recovered sketch text
+
+Cached agreement keeps a guarded sketch draft on the device while it waits for a read. An older receipt and a local no-op cannot make that agreement authoritative. The recovery action returns to the ordinary workspace with an explanation when a matching cache cannot be verified. Generic choices stay unavailable while the cached match is waiting.
+
+A saved version can be accepted after the original sketch was removed or another sketch took its ID. That choice retains later sibling edits and any independent conflict from the earlier receipt against the same saved version. Later text entered while the first sketch is under review refreshes the sibling comparison, which closes if the words now agree.
+
+Headless Chrome originally failed to offer the recovered draft at 390 px. On the fixed build an intercepted read left the draft available. The next read showed both versions and choosing the private words sent one command from revision 3 to 4. Reopening Scratch → Structure kept the sketch's newer position in the conclusion, the adjacent words and the newer title. At 1280 px an exact server match closed recovery at revision 3 with zero commands. Visual review, 1,003 related tests, TypeScript, scoped ESLint, the production-mode build and independent review passed.
+
+After an authorized deployment, edit the text of a sketch assigned to a point in a disposable sermon and reopen Scratch → Structure. Check the words, position and adjacent sketch. Use the local emulator for damaged device records and interrupted reads.
+
+Local case evidence is in artifacts/guarded-scratch-authority-20261130/README.md.

@@ -2352,6 +2352,41 @@ describe('DataEngine composition', () => {
     },
   );
 
+  it.each(['readable', 'unavailable'] as const)('waits for server agreement before reopening guarded sketch text (%s)', async network => {
+    const s = setup({ nativeChoice: true });
+    const resource = { collection: 'sermons', id: 'cached-guarded-sketch-text' };
+    const target = { id: 'sketch', createdAt: '2026-11-30T00:00:00Z', text: 'Earlier sketch words' };
+    const value = { userId: 'owner', title: 'Sermon', scratch: [target] };
+    const opening = { ...initial(), resource, value };
+    const draft = { ...value, scratch: [{ ...target, text: 'Recovered words' }] };
+    const stored = { ...opening, value: draft, metadata: { ...opening.metadata!, revision: 2 } };
+    const sourceId = protectSermonRecoveryEditor(editorIdentity('earlier-device', resource, 'sermon', 'source'), 'sermon-scratch-text');
+    const guardedScratchText = { sermonId: resource.id, generation: opening.metadata!.generation, observedRevision: 1,
+      pending: [], text: target.text, target: { kind: 'scratch' as const, id: target.id, createdAt: target.createdAt } };
+    await s.checkpoints.put({ owner: 'owner', editorId: sourceId, prepared: null, unfinalized: [], checkpoint: {
+      ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 1, remoteCandidate: stored, guardedScratchText,
+    } });
+    s.server.set(keyOf('owner', resource), stored);
+    s.cache.set(keyOf('owner', resource), stored);
+    try {
+      const choices = await s.engine.listRecoveryChoices(resource, true);
+      expect(choices).toHaveLength(1);
+      if (network === 'unavailable') jest.mocked(s.transport.read).mockRejectedValueOnce(new Error('Device is offline'));
+      const recovery = s.engine.recoverEditor(resource, editorIdentity('active-device', resource, 'sermon', 'review'), choices[0].id);
+      if (network === 'unavailable') {
+        await expect(recovery).rejects.toMatchObject({ code: 'fresh-read-required' });
+        expect((await s.checkpoints.read('owner', sourceId))?.checkpoint).toMatchObject({ draft, dirty: true, guardedScratchText });
+        expect(await s.engine.listRecoveryChoices(resource, true)).toHaveLength(1);
+      } else {
+        await expect(recovery).rejects.toMatchObject({ code: 'draft-done' });
+        expect(await s.checkpoints.read('owner', sourceId)).toBeUndefined();
+        expect(await s.engine.listRecoveryChoices(resource, true)).toEqual([]);
+      }
+      expect(s.transport.read).toHaveBeenCalledWith('owner', resource, { fresh: true });
+      expect(s.transport.send).not.toHaveBeenCalled();
+    } finally { s.engine.dispose(); }
+  });
+
   it.each(['remove', 'saved-version', 'already-removed', 'replacement', 'changed-during-choice', 'replaced-before-delivery', 'edited-before-delivery', 'replaced-before-delivery-with-draft', 'edited-before-delivery-with-draft', 'mixed-edit'] as const)(
     'recovers the captured deletion after a refused exegetical point Save (%s)', async decision => {
       const s = setup({ online: false, nativeChoice: true });

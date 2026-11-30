@@ -71,7 +71,7 @@ import { readPlanTemplateNameConflict, readTagColorConflict } from './rowConflic
 import { reviewedSeriesReorder, type SeriesReorderComparison } from './seriesReorder';
 import { readRecoveredSermonChurch } from './sermonChurchRecovery';
 import { comparableSermonFields, earlierSermonDateProof, earlierSermonMetadataProof, readSermonSettingComparison, readSermonThoughtTextReview } from './sermonFieldChoice';
-import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview } from './sermonGuardedScratchText';
+import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { readPlacedSketchComparison, rebaseRecoveredPlacedSketches } from './sermonPlacedSketchRecovery';
 import { planCellOpening, readPlanCellText, type PlanCellAlternative, type PlanCellOpening } from './sermonPlanCellSession';
@@ -2180,7 +2180,9 @@ export class DataEngine {
             active();
             const observed = checkpoint.remoteCandidate ?? checkpoint.confirmed;
             if (!fresh || !canReplaceSnapshot(observed, fresh)) {
-              if (heldRemoval) throw Object.assign(new Error('Read the current sermon before reviewing the removal'), { code: 'fresh-read-required' });
+              if (heldRemoval || waitsForGuardedScratchTextObservation(checkpoint)) {
+                throw Object.assign(new Error('Read the current sermon before reviewing the draft'), { code: 'fresh-read-required' });
+              }
               return reconciled;
             }
             const rebasedSketches = recoveredSketches && storesNewCopy(checkpoint.confirmed, fresh)
@@ -2193,7 +2195,7 @@ export class DataEngine {
               }
               return next;
             }
-            if (equalValues(observed, fresh) && !heldAutosaveField && !heldRemoval) return reconciled;
+            if (equalValues(observed, fresh) && !heldAutosaveField && !heldRemoval && !checkpoint.guardedScratchText) return reconciled;
             const available = recoveredPlacement ? reviewUnavailableThoughtPlacements(checkpoint, fresh)
               : recoveredLock ? reviewUnavailableThoughtLock(checkpoint, fresh) : checkpoint;
             if (!review && !recoveredSketches && available === checkpoint) return reconciled;

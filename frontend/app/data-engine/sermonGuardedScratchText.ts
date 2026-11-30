@@ -3,7 +3,8 @@ import { matchesSermonNoteOpening, readSermonNoteText, withSermonNoteText } from
 import { protectedSermonRecoveryKind } from './editorIdentity';
 import { equalValues } from './fieldValues';
 import { mergeDocumentFields } from './protocol';
-import { exactAmendedScratchAppend, sameSketchFrame, sketchRows } from './sermonScratchFrame';
+import { readSermonConflictField } from './sermonFieldChoice';
+import { exactAmendedScratchAppend, sameSketchFrame, sketchRows, withSketchRows } from './sermonScratchFrame';
 
 import type { CommitRequest } from './commits';
 import type { SessionCheckpoint } from './session';
@@ -120,9 +121,15 @@ export function blocksIndependentActionDuringScratchRecovery(checkpoint: Session
   return Boolean(opening && action && (action.kind !== 'sermon-note-text' || !equalValues(action.opening.target, opening.target)));
 }
 
+export function waitsForGuardedScratchTextObservation(checkpoint: SessionCheckpoint): boolean {
+  const candidate = checkpoint.remoteCandidate;
+  const review = candidate && currentWords(checkpoint, candidate);
+  return Boolean(review && review.mine === review.stored);
+}
+
 export function guardedScratchTextSubmission(checkpoint: SessionCheckpoint): DocumentData | undefined {
   const { guardedScratchText: opening, confirmed } = checkpoint, words = guardedScratchWords(checkpoint);
-  if (!isScratchOpening(opening) || words === undefined || !matchesSermonNoteOpening(confirmed, opening)) return;
+  if (!isScratchOpening(opening) || words === undefined || !matchesSermonNoteOpening(confirmed, opening) || waitsForGuardedScratchTextObservation(checkpoint)) return;
   return withSermonNoteText(confirmed.value, opening.target, words);
 }
 
@@ -177,13 +184,36 @@ export function projectGuardedScratchText(checkpoint: SessionCheckpoint, target:
   if (side === 'local' && typeof stored !== 'string') return;
   const wanted = side === 'remote' ? target.value : withSermonNoteText(target.value, opening.target, mine);
   if (wanted === undefined) return;
-  const baseline = withSermonNoteText(checkpoint.confirmed.value, opening.target, mine);
+  const confirmed = checkpoint.confirmed.value;
+  let baseline = withSermonNoteText(confirmed, opening.target, mine);
+  let privateDraft = checkpoint.draft;
+  if (!baseline && side === 'remote' && confirmed && target.value && matchesSermonNoteOpening(target, opening)) {
+    // An earlier receipt can already have removed or replaced this exact row in the saved opening.
+    // Subtract its ID from both merge inputs so this choice never deletes the replacement.
+    const storedRows = sketchRows(confirmed), privateRows = sketchRows(privateDraft);
+    const isAnotherSketch = ({ id }: { id: string }) => id !== opening.target.id;
+    if (storedRows && privateRows) {
+      baseline = withSketchRows(confirmed, storedRows.filter(isAnotherSketch));
+      privateDraft = withSketchRows(privateDraft, privateRows.filter(isAnotherSketch));
+    }
+  }
   if (!baseline) return;
-  const merged = mergeDocumentFields(baseline, checkpoint.draft, wanted);
+  const merged = mergeDocumentFields(baseline, privateDraft, wanted);
   const draft = merged.value.exists ? merged.value.value as DocumentData : null;
   const guard = side === 'remote' || mine === stored ? undefined : side === 'local'
     ? { ...opening, text: stored!, generation: target.metadata?.generation ?? null, observedRevision: target.metadata?.revision ?? null }
     : opening;
+  // Rebasing an acknowledgement can already have found sibling conflicts against this exact copy.
+  // Resolving one sketch must not interpret that saved version as the opening of those edits.
+  const retained = equalValues(target, checkpoint.confirmed) ? others.flatMap(issue => {
+    const { path } = issue;
+    if ((path[0] === 'scratch' && path[1] === 'id:' + opening.target.id)
+      || merged.conflicts.some(conflict => equalValues(conflict.path, path))) return [];
+    if (!draft || !target.value || (path[0] !== 'scratch' && path.some(segment => segment.startsWith('id:')))) return [issue];
+    const mine = readSermonConflictField(draft, path), theirs = readSermonConflictField(target.value, path);
+    return equalValues(mine, theirs) ? [] : [{ ...issue, mine, theirs }];
+  }) : [];
+  const conflicts = [...merged.conflicts, ...retained];
   return { ...checkpoint, confirmed: target, draft, dirty: !equalValues(draft, target.value), guardedScratchText: guard,
-    conflicts: merged.conflicts, remoteCandidate: merged.conflicts.length ? target : null };
+    conflicts, remoteCandidate: conflicts.length ? target : null };
 }
