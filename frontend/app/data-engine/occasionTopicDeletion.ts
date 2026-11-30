@@ -1,7 +1,7 @@
 import { serializeContent } from '@/utils/contentFingerprint';
 
 import type { CommitRequest } from './commits';
-import type { DataCommand, DocumentData, JournalEntry, ResourceSnapshot } from './types';
+import type { CommandResult, DataCommand, DocumentData, JournalEntry, ResourceSnapshot } from './types';
 
 export const OCCASION_TOPIC_PLACES_CHANGED = 'occasion-topic-places-changed';
 
@@ -11,6 +11,23 @@ export function occasionPlaceDeletionOpening(value: DocumentData): string {
 
 export function isOccasionTopicDeletion(command: DataCommand): command is Extract<DataCommand, { relation: 'occasion-topic-delete' }> {
   return command.kind === 'relation' && command.relation === 'occasion-topic-delete' && command.resource.collection === 'occasionTopics';
+}
+
+/** The provisional list and a replay use the same proof of the exact confirmed set. */
+export function occasionTopicDeletionProofMatches(
+  command: Extract<DataCommand, { relation: 'occasion-topic-delete' }>,
+  result: Extract<CommandResult, { kind: 'acknowledged' }>,
+): boolean {
+  const topic = result.committed ?? result.snapshot.metadata;
+  if (!topic?.deleted || topic.operationId !== command.operationId || (command.generation && topic.generation !== command.generation)) return false;
+  const expected = new Map(command.places.map(place => [place.id, place]));
+  for (const { resource, metadata } of result.affected ?? []) {
+    const target = expected.get(resource.id);
+    if (resource.collection !== 'occasionPlaces' || !target || !metadata.deleted || metadata.operationId !== command.operationId
+      || (target.generation !== undefined && metadata.generation !== target.generation)) return false;
+    expected.delete(resource.id);
+  }
+  return expected.size === 0;
 }
 
 export function occasionTopicDeletionFailed(entry: JournalEntry): boolean {

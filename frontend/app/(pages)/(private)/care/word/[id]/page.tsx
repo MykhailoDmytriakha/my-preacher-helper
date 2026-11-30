@@ -17,7 +17,6 @@ import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
 import { OCCASION_TOPIC_PLACES_CHANGED } from '@/data-engine/occasionTopicDeletion';
-import { MAX_RELATION_RESOURCES } from '@/data-engine/protocol';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useConfirm } from '@/hooks/useConfirm';
 import { chainKey, useOccasionPlaces, type OwnPlace, type OwnPlaceRef } from '@/hooks/useOccasionPlaces';
@@ -90,9 +89,8 @@ export default function WordForOccasionSituationPage() {
   const orphanId = !removed && !occasion && !ownTopic && id && topics.complete ? id : null;
   const own = useOccasionPlaces(occasion?.id ?? ownTopic?.id ?? orphanId);
   const orphaned = Boolean(orphanId) && own.complete && own.places.length > 0;
-  const removalTooLarge = own.complete && own.deletionTargets.length >= MAX_RELATION_RESOURCES;
   const latestRemoval = useRef<{ topic: OwnTopic; scope: RemovalScope } | null>(null);
-  latestRemoval.current = ownTopic && own.complete && !removalTooLarge
+  latestRemoval.current = ownTopic && own.complete
     ? { topic: ownTopic, scope: { count: own.places.length, places: own.deletionTargets } } : null;
   usePublishShellTitle('occasionTopics', ownTopic?.id, ownTopic ? { title: ownTopic.name } : null);
   // The Bible this device reads — the one the verse window opens a place in, so a card and its window agree.
@@ -197,14 +195,9 @@ export default function WordForOccasionSituationPage() {
           <TopicHeader
             title={view.title}
             summary={view.summary}
-            own={ownTopic ? { onRename: (name) => topics.rename(ownTopic.id, name), onRemove: () => { void removeTopic(ownTopic); }, canRemove: own.complete && !removalTooLarge && !deletionPending } : null}
+            own={ownTopic ? { onRename: (name) => topics.rename(ownTopic.id, name), onRemove: () => { void removeTopic(ownTopic); }, canRemove: own.complete && !deletionPending } : null}
             onAdd={own.canAdd && !orphaned ? () => setAdding(true) : undefined}
           />
-          {ownTopic && removalTooLarge && (
-            <p role="status" className="mt-3 text-sm text-gray-600 dark:text-gray-300">
-              {t('careWord.ownTopic.removeTooLarge', { count: MAX_RELATION_RESOURCES - 1 })}
-            </p>
-          )}
           {ownTopic?.deletion && (
             <p role={deletionPending ? 'status' : 'alert'} className="mt-3 text-sm text-gray-600 dark:text-gray-300">
               {deletionPending ? t('careWord.ownTopic.removePending')

@@ -5390,7 +5390,6 @@
       "removeDescription": "Its places go with it: {{count}}.",
       "removeEmpty": "The topic has no places yet.",
       "removeConfirm": "Delete",
-      "removeTooLarge": "To delete this topic, remove places individually until {{count}} saved places or fewer remain.",
       "removePending": "Deletion is waiting to sync.",
       "removeChanged": "The places in this topic changed. Check the list and confirm deletion again.",
       "removeFailed": "Could not delete the topic “{{topic}}”. Try again.",

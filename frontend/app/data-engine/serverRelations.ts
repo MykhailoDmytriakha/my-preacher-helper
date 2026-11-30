@@ -716,7 +716,8 @@ class RelationPlanner {
   private async deleteOccasionTopic(command: Extract<DataCommand, { relation: 'occasion-topic-delete' }>): Promise<CommandResult | undefined> {
     const result = applyCommand({ ...command, kind: 'delete' }, this.primary);
     if (result.kind !== 'acknowledged') return result;
-    const places = await this.occasionPlaces();
+    // One additional row proves a changed scope. Command and transaction byte limits already bound the action.
+    const places = await this.occasionPlaces(command.places.length + 1);
     const shown = new Map(command.places.map(place => [place.id, place]));
     if (shown.size !== places.length || places.some(place => {
       const target = shown.get(place.resource.id);
@@ -727,10 +728,12 @@ class RelationPlanner {
     for (const place of places) this.writes.set(key(place.resource), advanceResourceSnapshot(place, null, command.operationId, []));
   }
 
-  private occasionPlaces(): Promise<ResourceSnapshot[]> {
+  private async occasionPlaces(limit: number): Promise<ResourceSnapshot[]> {
     const topicId = this.primary.resource.id;
-    return this.list('occasionPlaces', { field: 'occasionId', operator: '==', value: topicId },
+    const places = await this.reader.list('occasionPlaces', limit, { field: 'occasionId', operator: '==', value: topicId },
       snapshot => Boolean(snapshot.value?.occasionId === topicId && !snapshot.metadata?.deleted));
+    for (const place of places) this.assertOwned(place);
+    return places;
   }
 
   private async cascadeDelete(): Promise<void> {
@@ -742,7 +745,7 @@ class RelationPlanner {
       case 'tags': return this.detachTag();
       case 'occasionTopics':
         // Older tabs may still submit the root by itself. Never remove it over surviving places.
-        if ((await this.occasionPlaces()).length) fail(OCCASION_TOPIC_PLACES_CHANGED);
+        if ((await this.occasionPlaces(1)).length) fail(OCCASION_TOPIC_PLACES_CHANGED);
         return;
     }
   }

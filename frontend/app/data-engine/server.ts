@@ -52,6 +52,7 @@ import { metadataAfterHardQuestionPlacement, orderHardQuestionPlacement } from '
 import { retainedHomileticMoveHistory } from './homileticPlacement.server';
 import { homileticComparisonList, homileticHistoryCollection, homileticLists, homileticTitlePolicy, HOMILETIC_POSITION_PROJECTION, HOMILETIC_POSITION_REVIEW, type HomileticHistoryChange, type HomileticHistoryPage, type HomileticList } from './homileticPlan';
 import { boundHomileticMetadata, homileticTitleSnapshot, metadataAfterHomileticPlans, orderHomileticPlans } from './homileticPlanOrder.server';
+import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
 import { metadataAfterOutlineMoves } from './outlineMoveProof.server';
 import { hasOutlineParentChoice } from './outlineParentChoice';
 import { metadataAfterOutlinePointPlacement, OUTLINE_POINT_PLACEMENT_HISTORY, type OutlinePointPlacementWrite } from './outlinePointPlacement.server';
@@ -62,7 +63,7 @@ import { boundOutlineTitleMetadata, orderOutlineTitles, outlineTitleProofPolicy 
 import { PRAYER_STATUS_QUEUED, PRAYER_STATUS_REVIEW, PRAYER_STATUS_SETTLED } from './prayerStatusAction';
 import { expandPreachDateNotes, PREACH_DATE_DETAIL_QUEUED, PREACH_DATE_DETAIL_SETTLED, PREACH_DATE_FIELD_POLICY, PREACH_DATE_NOTE_QUEUED, PREACH_DATE_NOTE_SETTLED, preachDateFieldTarget, preachDateNoteConflictId, type PreachDateField, type PreachDateFieldHistoryPage, type PreachDateFieldValue } from './preachDateFieldAction';
 import { alignPreachStatusCommand, PREACH_STATUS_POLICY, type PreachStatusHistoryPage, type PreachStatusValue } from './preachStatusAction';
-import { mergeFields, advanceResourceSnapshot, commandFingerprint, getResourcePolicy, isValidIdentifier, TOMBSTONE_OWNER_FIELD, validateCommand } from './protocol';
+import { mergeFields, advanceResourceSnapshot, commandFingerprint, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES, TOMBSTONE_OWNER_FIELD, validateCommand } from './protocol';
 import { validateResourceDocument } from './resourceSchemas';
 import { metadataAfterRowDetails, orderRowDetails, type RowDetailOrder } from './rowDetailOrder.server';
 import { existingRowField, rowConflictPath, rowConflictValue } from './rowFieldAction';
@@ -298,7 +299,7 @@ function readCompactAcknowledgement(result: Record<string, unknown>): CompactAck
   }
   const committed = readMetadata(result.committed);
   if (!committed || committed.operationId !== result.operationId
-    || (result.affected !== undefined && (!Array.isArray(result.affected) || result.affected.length > 99))) {
+    || (result.affected !== undefined && !Array.isArray(result.affected))) {
     throw new DataEngineServerError(INVALID_RECEIPT, 409);
   }
   const affected = result.affected as Array<{ resource?: ResourceRef; metadata?: unknown }> | undefined;
@@ -308,6 +309,11 @@ function readCompactAcknowledgement(result: Record<string, unknown>): CompactAck
       || !metadata || metadata.operationId !== result.operationId) throw new DataEngineServerError(INVALID_RECEIPT, 409);
     return { resource: effect.resource, metadata };
   });
+  if (effects && effects.length >= MAX_RELATION_RESOURCES && (resource.collection !== 'occasionTopics'
+    || !committed.deleted || effects.some(effect => effect.resource.collection !== 'occasionPlaces' || !effect.metadata.deleted)
+    || new Set(effects.map(effect => effect.resource.id)).size !== effects.length)) {
+    throw new DataEngineServerError(INVALID_RECEIPT, 409);
+  }
   return { receiptVersion: 2, kind: 'acknowledged', operationId: result.operationId as string, resource,
     committed, ...(effects ? { affected: effects } : {}) };
 }
@@ -1116,6 +1122,9 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
       manifest => readReceiptParts(transaction, commandReceiptRef, manifest, command));
     if (replay) {
       if (replay.kind !== 'acknowledged') return replay;
+      if (isOccasionTopicDeletion(command) && !occasionTopicDeletionProofMatches(command, replay)) {
+        throw new DataEngineServerError(INVALID_RECEIPT, 409);
+      }
       const reply = await relatedAcknowledgement(transaction, owner, replay);
       if (command.kind === 'delete' && command.resource.collection === 'tags' && replay.snapshot.metadata?.deleted) {
         const name = command.baseline.name;

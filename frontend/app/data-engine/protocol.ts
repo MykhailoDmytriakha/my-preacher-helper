@@ -564,7 +564,7 @@ function validateRelation(command: Extract<DataCommand, { kind: 'relation' }>): 
     case 'analysis-reshape': return validateAnalysisReshape(command);
     case 'occasion-topic-delete':
       if (command.resource.collection !== 'occasionTopics' || !object(command.baseline) || !Array.isArray(command.places)
-        || command.places.length >= MAX_RELATION_RESOURCES || command.places.some(place => !object(place)
+        || command.places.some(place => !object(place)
           || !isValidIdentifier(place.id) || typeof place.opening !== 'string' || !place.opening.length
           || (place.generation !== undefined && !isValidIdentifier(place.generation)))
         || new Set(command.places.map(place => place.id)).size !== command.places.length) fail('Invalid occasion topic deletion');

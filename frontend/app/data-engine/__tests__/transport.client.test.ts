@@ -28,6 +28,37 @@ describe('HTTP engine transport', () => {
     expect(receive).toHaveBeenCalledWith('owner', 1_800_000_000_001);
   });
 
+  it('accepts all tombstones of a large confirmed topic and refuses incomplete or substituted evidence', async () => {
+    const places = Array.from({ length: 150 }, (_, index) => ({ id: `place-${index}`, opening: '{}', generation: `g-${index}` }));
+    const topic: DataCommand = {
+      protocol: 1, operationId: 'op', owner: 'owner', resource: { collection: 'occasionTopics', id: 'large' },
+      generation: 'topic-generation', dependsOn: [], kind: 'relation', relation: 'occasion-topic-delete',
+      baseline: { name: 'Large topic' }, places,
+    };
+    const metadata = { protocol: 1 as const, generation: topic.generation!, revision: 2, deleted: true, operationId: 'op' };
+    const affected = places.map(({ id, generation }) => ({ resource: { collection: 'occasionPlaces', id }, metadata: { ...metadata, generation } }));
+    const result = { kind: 'acknowledged', operationId: 'op',
+      snapshot: { resource: topic.resource, metadata, value: null }, affected };
+    const relatedSnapshots = affected.map(effect => ({ ...effect, value: null }));
+    const transport = createHttpEngineTransport();
+    for (const receipt of [result, { ...result, relatedSnapshots }]) {
+      jest.mocked(requestOwnerJson).mockResolvedValueOnce({ status: 200, value: receipt });
+      await expect(transport.send(topic)).resolves.toEqual(receipt);
+    }
+    const original = affected[0];
+    const bad = [
+      affected.slice(1),
+      [...affected.slice(1), affected[1]],
+      [{ ...original, resource: { ...original.resource, id: 'not-confirmed' } }, ...affected.slice(1)],
+      [{ ...original, metadata: { ...original.metadata, deleted: false } }, ...affected.slice(1)],
+      [{ ...original, metadata: { ...original.metadata, generation: 'other' } }, ...affected.slice(1)],
+    ];
+    for (const effects of bad) {
+      jest.mocked(requestOwnerJson).mockResolvedValueOnce({ status: 200, value: { ...result, affected: effects } });
+      await expect(transport.send(topic)).rejects.toMatchObject({ code: 'data-loss' });
+    }
+  });
+
   it('preserves proven related snapshots and rejects incomplete, ambiguous or foreign participant evidence', async () => {
     const metadata = { ...snapshot.metadata!, operationId: 'op' };
     const related: ResourceSnapshot = { resource: { collection: 'series', id: 'secondary' }, value: { userId: 'owner', theme: 'Related' }, metadata };

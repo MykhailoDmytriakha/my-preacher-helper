@@ -1039,15 +1039,20 @@ describe('word for the occasion — a topic of the pastor\'s own', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it('explains the transaction limit before asking to delete a large topic', () => {
-    mockOwn = [{
-      ids: Array.from({ length: 100 }, (_, index) => `place-${index}`),
-      ref: { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 }, createdAt: '2026-11-28T00:00:00Z',
-    }];
+  it('confirms a large topic as one action and sends every place even when its cards are folded', async () => {
+    const ids = Array.from({ length: 150 }, (_, index) => `place-${index}`);
+    const ref = { bible: 'rst', book: 'Psalms', chapter: 22, fromVerse: 4 };
+    mockOwn = [{ ids, ref, createdAt: '2026-11-28T00:00:00Z' }];
     render(<WordForOccasionSituationPage />);
-    expect(screen.getByRole('button', { name: 'careWord.ownTopic.remove' })).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent('careWord.ownTopic.removeTooLarge');
-    expect(screen.queryByRole('dialog')).toBeNull();
+    const remove = screen.getByRole('button', { name: 'careWord.ownTopic.remove' });
+    expect(remove).toBeEnabled();
+    fireEvent.click(remove);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('careWord.ownTopic.removeDescription');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'careWord.ownTopic.removeConfirm' }));
+    await waitFor(() => expect(mockRemoveTopic2).toHaveBeenCalledWith('own-1', 'Похороны в общине',
+      ids.map(id => ({ id, opening: JSON.stringify(ref) }))));
+    expect(mockRemove).not.toHaveBeenCalled();
   });
 
   it('keeps the topic and its places when the answer is no', async () => {

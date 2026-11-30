@@ -9,6 +9,7 @@ import { resolveOwnerUid } from '@/utils/queryKeys';
 import { ACTION_CLOCK_HEADER, isClockTime, readsDocumentActionClock, usesActionClock } from './actionClock';
 import { actionClock } from './actionClock.client';
 import { isHardQuestionEvidenceCommand } from './hardQuestionEvidence';
+import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
 import { getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES } from './protocol';
 import { coversCommittedEffect } from './snapshotFreshness';
 import { validStudyNoteReferenceAliases } from './studyNoteReferenceMerge';
@@ -41,8 +42,8 @@ export const serviceOrderPlacementComparison = z.object({
 });
 const resultSchema: z.ZodType<CommandResult> = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('acknowledged'), operationId: z.string(), snapshot: snapshotSchema, committed: metadataSchema.optional(),
-    affected: z.array(z.object({ resource: resourceSchema, metadata: metadataSchema })).max(99).optional(),
-    relatedSnapshots: z.array(snapshotSchema).max(99).optional() }),
+    affected: z.array(z.object({ resource: resourceSchema, metadata: metadataSchema })).optional(),
+    relatedSnapshots: z.array(snapshotSchema).optional() }),
   z.object({ kind: z.literal('conflict'), operationId: z.string(), snapshot: snapshotSchema, conflicts: z.array(z.object({ path: z.array(z.string()), code: z.string().optional(), base: field, mine: field, theirs: field, outlineSubpointIds: z.array(z.string().refine(isValidIdentifier)).max(32).optional(),
     orderedOutlineSubpoints: z.array(z.object({ id: z.string().refine(isValidIdentifier), side: z.enum(['local', 'remote']) })).max(32).optional(), studyNoteReferenceOpening: field.optional(),
     hardQuestionListVersions: z.object({ local: field, remote: field, undecided: z.array(z.string()) }).optional() })),
@@ -99,19 +100,27 @@ function validateCollectionSnapshots(owner: string, collection: string, snapshot
   }
 }
 
-function validateRelatedSnapshots(owner: string, result: Extract<CommandResult, { kind: 'acknowledged' }>): void {
-  if (!result.relatedSnapshots) return; // Compatible with an older server during rollout.
+type AcknowledgedResult = Extract<CommandResult, { kind: 'acknowledged' }>;
+
+function validateRelatedSnapshots(command: DataCommand, result: AcknowledgedResult): void {
   const related = result.relatedSnapshots, affected = result.affected ?? [];
-  const identities = new Set(related.map(snapshot => JSON.stringify(snapshot.resource)));
-  const proofs = new Set(affected.map(effect => JSON.stringify(effect.resource)));
-  if (identities.size !== related.length || proofs.size !== affected.length || related.length !== affected.length || affected.some(effect =>
-    effect.metadata.operationId !== result.operationId
-    || !related.some(snapshot => coversCommittedEffect(snapshot, effect.resource, effect.metadata))
-    || (effect.resource.collection === result.snapshot.resource.collection && effect.resource.id === result.snapshot.resource.id))) {
-    throw Object.assign(new Error('Mismatched related acknowledgement'), { code: 'data-loss' });
+  const validProof = isOccasionTopicDeletion(command)
+    ? occasionTopicDeletionProofMatches(command, result)
+    : affected.length < MAX_RELATION_RESOURCES && (related?.length ?? 0) < MAX_RELATION_RESOURCES;
+  const mismatch = () => Object.assign(new Error('Mismatched related acknowledgement'), { code: 'data-loss' });
+  if (!validProof) throw mismatch();
+  if (!related) return; // Compact replies can carry proofs without the related snapshots.
+  const identityOf = ({ collection, id }: ResourceSnapshot['resource']) => JSON.stringify([collection, id]);
+  const copies = new Map(related.map(snapshot => [identityOf(snapshot.resource), snapshot]));
+  const proofs = new Set(affected.map(effect => identityOf(effect.resource)));
+  if (copies.size !== related.length || proofs.size !== affected.length || related.length !== affected.length) throw mismatch();
+  for (const effect of affected) {
+    const snapshot = copies.get(identityOf(effect.resource));
+    if (effect.metadata.operationId !== result.operationId || !snapshot || !coversCommittedEffect(snapshot, effect.resource, effect.metadata)
+      || identityOf(effect.resource) === identityOf(result.snapshot.resource)) throw mismatch();
+    try { validateCollectionSnapshots(command.owner, snapshot.resource.collection, [snapshot]); }
+    catch { throw Object.assign(new Error('Mismatched related acknowledgement owner or resource'), { code: 'data-loss' }); }
   }
-  try { for (const snapshot of related) validateCollectionSnapshots(owner, snapshot.resource.collection, [snapshot]); }
-  catch { throw Object.assign(new Error('Mismatched related acknowledgement owner or resource'), { code: 'data-loss' }); }
 }
 
 function validateSeriesComparisons(command: DataCommand, result: Extract<CommandResult, { kind: 'refused' }>): void {
@@ -161,7 +170,7 @@ export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin
       if (result.operationId !== command.operationId || ('snapshot' in result && (
         result.snapshot.resource.collection !== command.resource.collection || result.snapshot.resource.id !== command.resource.id
       ))) throw Object.assign(new Error('Mismatched data engine response'), { code: 'data-loss' });
-      if (result.kind === 'acknowledged') validateRelatedSnapshots(command.owner, result);
+      if (result.kind === 'acknowledged') validateRelatedSnapshots(command, result);
       if (result.kind === 'refused') validateSeriesComparisons(command, result);
       return result;
     },

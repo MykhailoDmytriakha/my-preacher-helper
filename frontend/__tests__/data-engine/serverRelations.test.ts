@@ -260,6 +260,32 @@ describe('registered transactional relation planning', () => {
       }
     });
 
+    const largeTopic = () => {
+      const topic = put('occasionTopics', 'our-topic', { name: 'Large own topic' });
+      const ids = Array.from({ length: 150 }, (_, index) => `place-${index}`);
+      for (const id of ids) put('occasionPlaces', id, { occasionId: 'our-topic', ref });
+      return { topic, ids, command: deletion(topic, ids) };
+    };
+
+    it('checks and tombstones a large pinned topic with a proof for every place', async () => {
+      const { topic, ids, command } = largeTopic();
+      const plan = await planDataCommand(command, topic, reader);
+      expect(plan.result).toMatchObject({ kind: 'acknowledged', affected: expect.arrayContaining(
+        ids.map(id => expect.objectContaining({ resource: { collection: 'occasionPlaces', id } })),
+      ) });
+      expect(plan.writes).toHaveLength(ids.length + 1);
+      expect(plan.writes.every(write => write.value === null && write.metadata?.deleted)).toBe(true);
+      expect(() => validateCommand(command)).not.toThrow();
+    });
+
+    it('refuses a newly attached place beyond the first hundred without any writes', async () => {
+      const { topic, command } = largeTopic();
+      put('occasionPlaces', 'extra', { occasionId: 'our-topic', ref });
+      expect(await planDataCommand(command, topic, reader)).toMatchObject({
+        result: { kind: 'refused', code: 'occasion-topic-places-changed' }, writes: [],
+      });
+    });
+
     it('leaves every document alone when a place the person did not confirm reaches the topic', async () => {
       const topic = put('occasionTopics', 'our-topic', { name: 'Together' });
       put('occasionPlaces', 'known', { occasionId: 'our-topic', ref });

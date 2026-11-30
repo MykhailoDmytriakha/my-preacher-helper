@@ -11728,3 +11728,14 @@ The 60-line Russian fixture went from 8 empty searches and 12 with one or two ma
 After an authorized release, open the index and the Bible dialog once while connected. Disconnect the browser and search for synthetic palliative-care and separation phrases. Check the leading topics and the offline indicator. In the index, test the birth-loss example and ordinary birth in separate inputs and check that each finds the corresponding topics.
 
 Local case evidence: artifacts/occasion-search-dictionary-20261130/README.md.
+
+
+### BUG-20261130-large-own-topic-delete-limit · Delete a large personal topic as one action
+
+The own topic page can capture every confirmed place, including separate records folded into one card. The transaction reads the complete scope. The server and browser validate one receipt against the confirmed identities and generations. The request, transaction and receipt retain their byte limits.
+
+With 256 places on local Firestore, the baseline disabled deletion. Hidden Chrome on the final build confirmed all 256 while offline. One reference changed before delivery, and the first command retained all 257 documents. The refreshed page showed the changed reference and prompted again. One acknowledgement then removed the topic and all of its places. Replay of the same operation returned 256 effects with unchanged revisions. An unrelated topic and its place survived. All 1,673 related tests, TypeScript, scoped ESLint with zero errors, the local production build and visual acceptance passed after independent review.
+
+After an authorized release, use a disposable topic with at least 100 saved places and a complete list. Confirm while offline, edit a place from another eligible device for the same test account, then reconnect. Check that the first decision leaves every document and shows the new place. Confirm again and verify that the topic and all of its places disappear together and the index has no orphan. A replay of the accepted command should leave revisions unchanged.
+
+Local case evidence: artifacts/occasion-large-topic-delete-20261130/README.md.

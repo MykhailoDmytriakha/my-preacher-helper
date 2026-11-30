@@ -5,6 +5,7 @@ import { adminDb } from '@/config/firebaseAdminConfig';
 import { isCollectionServed } from '@/data-engine/activation';
 import { prepareDomainCommand } from '@/data-engine/domainPolicy';
 import { readField, writeField } from '@/data-engine/fieldValues';
+import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
 import { DataEngineServerError, listAccountPreferenceHistory, listBibleMarkHistory, listCommentKindHistory, listExegeticalPointHistory, listCouncilMetadataHistory, listCouncilOutcomeHistory, listDocumentTagHistory, listDocuments, listGroupMeetingFieldHistory, listGroupStatusHistory, listGroupTitleHistory, listHomileticPlanHistory, listMeetingDateHistory, listOutlinePointPlacementHistory, listOutlineTitleHistory, listPlanTemplateNameHistory, listPlanTemplatePointPlacementHistory, listPreachDateFieldHistory, listPreachDateHistory, listPreachStatusHistory, listPrayerStatusHistory, listPrayerTitleHistory, listSermonChurchHistory, listSermonGoalTypeHistory, listSermonPlanModeHistory, listSermonPreparationConfirmationHistory, listSermonSourceNoteLinkHistory, listSermonTitleHistory, listSermonVerseHistory, listSeriesMembershipHistory, listSeriesMetadataHistory, listServiceOrderFlagHistory, listServiceOrderPlacementHistory, listServiceOrderStepPlacementHistory, listServiceOrderStepTitleHistory, listServiceOrderTitleHistory, listStudyNoteReferenceHistory, listStudyNoteTitleHistory, listTagColorHistory, listThoughtLockHistory, listThoughtPlacementHistory, listThoughtTagHistory, MAX_COMMAND_BYTES, processCommand, readCollectionChanges, readCommandBody, readDocument, recordSharedNoteView, serverErrorResponse } from '@/data-engine/server';
 import { collectionHeadId, HEADS_COLLECTION, sequenceId } from '@/data-engine/serverFeed';
 import { replaySeriesReorder, type SeriesReorderStep } from '@/data-engine/seriesReorder';
@@ -1303,6 +1304,35 @@ describe('atomic acknowledgement participants', () => {
     documents.set('studyMaterials/m', { userId: 'owner-1', noteIds: [] });
     documents.set('studyNotes/n', { userId: 'owner-1', content: 'Keep text', materialIds: [] });
   };
+
+  it('replays all participants of a large deleted occasion topic without another write', async () => {
+    const owner = 'owner-1';
+    const baseline = { userId: owner, name: 'Large topic' };
+    const resource = { collection: 'occasionTopics', id: 'large' };
+    documents.set('occasionTopics/large', baseline);
+    const place = { userId: owner, occasionId: resource.id, ref: { bible: 'rst', book: 'John', chapter: 3, fromVerse: 16 } };
+    const places = Array.from({ length: 150 }, (_, index) => ({ id: `place-${index}`, opening: occasionPlaceDeletionOpening(place) }));
+    for (const { id } of places) documents.set(`occasionPlaces/${id}`, place);
+    const deletion: DataCommand = { protocol: 1, operationId: 'delete-large', owner, resource, generation: null,
+      dependsOn: [], kind: 'relation', relation: 'occasion-topic-delete', baseline, places };
+    const accepted = await processCommand(owner, deletion);
+    expect(accepted.kind).toBe('acknowledged');
+    if (accepted.kind !== 'acknowledged') return;
+    expect(accepted.affected).toHaveLength(150);
+    const writes = [...transactionWrites];
+
+    const replay = await processCommand(owner, deletion);
+    expect(replay).toMatchObject({ kind: 'acknowledged', affected: accepted.affected, relatedSnapshots: accepted.relatedSnapshots });
+    expect(transactionWrites).toEqual(writes);
+    expect(await processCommand(owner, { ...create('dependent-after-delete'), dependsOn: [deletion.operationId] }))
+      .toMatchObject({ kind: 'acknowledged' });
+
+    const key = receiptPath(owner, deletion.operationId);
+    const receipt = documents.get(key)!;
+    const compact = JSON.parse(receipt.resultJson as string);
+    documents.set(key, { ...receipt, resultJson: JSON.stringify({ ...compact, affected: compact.affected.slice(1) }) });
+    await expect(processCommand(owner, deletion)).rejects.toMatchObject({ status: 409 });
+  });
 
   it('returns secondary accepted content without storing it in compact history or adding initial reads', async () => {
     seed();
