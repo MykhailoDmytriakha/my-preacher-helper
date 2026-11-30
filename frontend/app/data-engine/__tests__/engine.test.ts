@@ -10,7 +10,7 @@ import { createMemoryCommitStore } from '../commits';
 import { createIndexedDbCommitStore } from '../commits.client';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { installStorageHarness } from './storageHarness';
-import { editorIdentity } from '../editorIdentity';
+import { editorIdentity, protectSermonRecoveryEditor } from '../editorIdentity';
 import { AddressedFailures, PausedReadFailure } from '../failures';
 import { readField } from '../fieldValues';
 import { ResourceObserver, type SnapshotEvent } from '../observer';
@@ -2300,6 +2300,49 @@ describe('DataEngine composition', () => {
       } finally { s.engine.dispose(); }
     },
   );
+
+  it.each(['available', 'unavailable'] as const)('requires a fresh read before recovering the same candidate on disk (%s)', async network => {
+    const s = setup({ nativeChoice: true });
+    const resource = { collection: 'sermons', id: 'cached-removal-confirmed-at-recovery' };
+    const row = { id: 'removed', date: '2026-11-10T00:00:00.000Z', text: 'Original words', tags: [] };
+    const neighbor = { ...row, id: 'neighbor', text: 'Independent words' };
+    const structure = { introduction: [], main: [row.id, neighbor.id], conclusion: [], ambiguous: [] };
+    const value = { userId: 'owner', title: 'Sermon', thoughts: [row, neighbor], structure, thoughtsBySection: structure };
+    const opening = { ...initial(), resource, value };
+    const draft = deleteSermonThought(value as unknown as Sermon, row.id) as unknown as DocumentData;
+    const saved = { ...opening, value: { ...draft, title: 'New stored title' },
+      metadata: { ...opening.metadata!, revision: 2 } };
+    const sourceId = protectSermonRecoveryEditor(editorIdentity('earlier-device', resource, 'sermon', 'source'), 'sermon-thought-removal');
+    await s.checkpoints.put({ owner: 'owner', editorId: sourceId, prepared: null, unfinalized: [], checkpoint: {
+      ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 1, remoteCandidate: saved,
+      unreadableRowProofs: [{ field: 'thoughtRemoval', rowId: row.id, birth: row.date, generation: opening.metadata!.generation }],
+    } });
+    s.server.set(keyOf('owner', resource), saved);
+    s.cache.set(keyOf('owner', resource), saved);
+    try {
+      const choices = await s.engine.listRecoveryChoices(resource, true);
+      expect(choices).toHaveLength(1);
+      if (network === 'unavailable') jest.mocked(s.transport.read).mockRejectedValueOnce(new Error('Device is offline'));
+      const recovery = s.engine.recoverEditor(resource, editorIdentity('active-device', resource, 'sermon', 'review'), choices[0].id);
+      if (network === 'unavailable') {
+        await expect(recovery).rejects.toMatchObject({ code: 'fresh-read-required' });
+        expect((await s.checkpoints.read('owner', sourceId))?.checkpoint).toMatchObject({ draft, dirty: true,
+          unreadableRowProofs: [{ field: 'thoughtRemoval', rowId: row.id }] });
+        expect(await s.engine.listRecoveryChoices(resource, true)).toHaveLength(1);
+        const ordinary = await s.engine.openEditor(resource, editorIdentity('active-device', resource, 'sermon', 'ordinary'));
+        await ordinary.edit({ ...saved.value, title: 'Independent local title' });
+        expect(ordinary.getState().checkpoint).toMatchObject({ dirty: true, draft: { title: 'Independent local title' } });
+        ordinary.dispose();
+      } else {
+        await expect(recovery).rejects.toMatchObject({ code: 'draft-done' });
+        expect(await s.checkpoints.read('owner', sourceId)).toBeUndefined();
+        expect(await s.engine.listRecoveryChoices(resource, true)).toEqual([]);
+      }
+      expect(s.transport.read).toHaveBeenCalledWith('owner', resource, { fresh: true });
+      expect(s.transport.send).not.toHaveBeenCalled();
+      expect(s.server.get(keyOf('owner', resource))).toEqual(saved);
+    } finally { s.engine.dispose(); }
+  });
 
   it.each(['remove', 'saved-version', 'already-removed', 'replacement', 'changed-during-choice', 'replaced-before-delivery', 'edited-before-delivery', 'replaced-before-delivery-with-draft', 'edited-before-delivery-with-draft', 'mixed-edit'] as const)(
     'recovers the captured deletion after a refused exegetical point Save (%s)', async decision => {

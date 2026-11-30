@@ -205,13 +205,14 @@ export class DataSession {
     const preparationCheck = privatePreparationCheck(this.state, target);
     const scratchRemoval = recoveredScratchRemoval(this.state, target);
     if (scratchRemoval?.settled && this.finishScratchRemoval(target, 'remote')) return;
-    const removal = recoveredThoughtRemoval(this.state, target) ?? scratchRemoval;
+    const thoughtRemoval = recoveredThoughtRemoval(this.state, target);
+    const removal = thoughtRemoval ?? scratchRemoval;
     const lock = recoveredThoughtLock(this.state, target);
     if (lock?.settled && equalValues(target, authoritative)) {
       this.finishRecoveredThoughtLocks(target, lock, 'remote', null);
       return;
     }
-    if (removal?.settled && !scratchRemoval) {
+    if (thoughtRemoval?.settled && equalValues(target, authoritative)) {
       this.state.remoteCandidate = copy(target);
       this.finishChoiceAgainstRemote(target.value);
       delete this.state.unreadableRowProofs;
@@ -284,8 +285,9 @@ export class DataSession {
         : this.state.dirty ? unreadableScalarProof?.filter(field => autosaveScalars.has(field)) : undefined;
       this.state.unreadableScalarProof = stillHeld?.length ? stillHeld : undefined;
       if (stillHeld?.length) this.state.dirty = true;
-      if (unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state)) this.state.dirty = true;
-      else if (!unresolvedThoughtRemoval(this.state) && !unresolvedScratchRemoval(this.state)) {
+      if (unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state) || unresolvedThoughtRemoval(this.state)) {
+        this.state.dirty = true;
+      } else if (!unresolvedScratchRemoval(this.state)) {
         const waitingForServer = this.state.unreadableRowProofs?.filter(address => address.returnedToOpening);
         this.state.unreadableRowProofs = waitingForServer?.length ? waitingForServer : undefined;
         if (waitingForServer?.length) this.state.dirty = true;
@@ -796,6 +798,12 @@ export class DataSession {
       if (submittedCoversAutosaveDraft(submitted, target, this.state[target.draft])) delete this.state[target.draft];
     }
     acknowledgeRowFields(this.state, submitted);
+    // An isolated recovered removal still needs its original opening to identify the thought.
+    // An earlier Save's receipt supplies comparison evidence without rebasing that opening.
+    if (recoveredThoughtRemoval(this.state, this.state.confirmed)) {
+      this.observeReceiptForRecoveredThoughtRemoval(request && !request.command ? undefined : result.snapshot);
+      return;
+    }
     let accepted = this.isOlder(result.snapshot) ? this.state.confirmed : result.snapshot;
     const candidate = this.state.remoteCandidate;
     const hasPrivateReturn = this.state.studyNoteContentReturn || this.state.studyNoteContentDraft?.noteReturn;
@@ -896,6 +904,20 @@ export class DataSession {
     if (!projected) return false;
     this.state = copy(projected);
     return true;
+  }
+
+  private observeReceiptForRecoveredThoughtRemoval(receipt?: ResourceSnapshot): void {
+    const observed = this.observedWhileAwaitingHeldFields;
+    const authoritative = receipt && !this.isOlder(receipt) && canReplaceSnapshot(observed, receipt) ? receipt : observed;
+    if (Object.keys(this.state.pending).length) {
+      this.observedWhileAwaitingHeldFields = authoritative && copy(authoritative);
+      return;
+    }
+    this.observedWhileAwaitingHeldFields = undefined;
+    if (authoritative && canReplaceSnapshot(this.state.remoteCandidate ?? undefined, authoritative)) {
+      this.state.remoteCandidate = copy(authoritative);
+    }
+    this.refreshUnreadableComparisons(authoritative);
   }
 
   private settleHeldFieldsAfterDelivery(projected: ResourceSnapshot, receipt?: ResourceSnapshot): ResourceSnapshot | undefined {
@@ -1028,7 +1050,7 @@ export class DataSession {
         if (this.activateStudyNoteReturn(snapshot) && !equalValues(this.state.remoteCandidate, previousServer)) this.state.remoteCandidate = null;
       }
     }
-    const heldThought = unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state);
+    const heldThought = unresolvedThoughtPlacement(this.state) || unresolvedThoughtLock(this.state) || unresolvedThoughtRemoval(this.state);
     const waitingForServer = hasHeldAutosaveFields(this.state) || hasHeldSetting(this.state) || heldThought
       || this.state.unreadableRowProofs?.some(address => address.returnedToOpening);
     if (source === 'server' && waitingForServer && Object.keys(this.state.pending).length

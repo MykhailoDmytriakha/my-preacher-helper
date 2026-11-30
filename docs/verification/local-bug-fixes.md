@@ -12283,3 +12283,14 @@ Chrome with local emulators at 390 px reproduced an absent draft on the old buil
 After an authorized deployment, lock and unlock a thought on a disposable sermon, reopen Structure, and verify the adjacent text and position. Keep historical device fixtures on the emulator.
 
 Local case evidence is in artifacts/thought-lock-authority-20261130/README.md.
+
+
+## BUG-20261113-unreadable-proof-does-not-ask · Check the saved thought before recovering its removal
+
+A recovered removal keeps the original thought identity until the server supplies a saved version. An older Save receipt can provide the current version without rebasing away the original opening. A cache projection and a local no-op leave the intent protected. If a fresh read is unavailable, the workspace reopens for ordinary editing and the original recovery remains available. Agreement with a fresh read closes the old copy without a second write, even when that read matches the cached candidate byte for byte.
+
+In headless Chrome at 390 px, Preparation reopened with a readable explanation after an intercepted read failed. On retry the comparison showed the thought's original and newer saved words. Choosing Remove thought made one request and advanced the saved revision from 3 to 4. Structure reopened with the newer sermon title and the neighboring thought. At 1280 px a fresh server read that matched the cache closed recovery at revision 3 with zero commands. The screenshots, 787 related tests, TypeScript, scoped ESLint, the production-mode build and independent source review passed. Tests also covered a replacement thought reusing the original ID with a different birth. A whole sermon deleted or recreated while its removal comparison is open remains a separate case.
+
+After an authorized deployment, remove a thought using its menu in a disposable sermon and reopen Structure. Check that the adjacent thought and the sermon title survive. Use local emulators to reproduce the unreadable device record and the failed read.
+
+Local case evidence is in artifacts/thought-removal-authority-20261130/README.md.

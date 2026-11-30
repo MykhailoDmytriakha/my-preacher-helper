@@ -1406,7 +1406,8 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
   const recovery = selection?.base === base ? selection : null;
   const identity = useMemo(() => ({ base, attempt, recovery }), [base, attempt, recovery]);
   const [failure, setFailure] = useState<{ identity: object; words: FailureWords } | null>(null);
-  const observedFailure = failure?.identity === identity ? failure : null;
+  const observedFailure = failure && (failure.identity === identity
+    || (failure.identity === base && opened?.identity === identity)) ? failure : null;
   const error = say(observedFailure?.words);
   /** Hold a failure for the screen as words: `read` for a failed read, `refused` for a refused action; null clears it. */
   const setError = useCallback((failure: unknown, kind: 'read' | 'refused' = 'refused') => {
@@ -1428,7 +1429,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     const ref = { collection, id };
     const editorId = recovery?.editorId ?? browser.editorId(ref, slot);
     const cancellation = new AbortController();
-    setError(null);
+    setFailure(previous => previous?.identity === base && !recovery ? previous : null);
     const editorOptions = { signal: cancellation.signal, autoSaveOnResume: autoSaveRef.current,
       ...(recovery?.shownRecovery && { shownRecovery: recovery.shownRecovery }) };
     const sourceId = recovery?.sourceId ?? recoverySourceId;
@@ -1453,6 +1454,12 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
       recovery?.reject(failure);
       if (!active) return;
       const code = (failure as { code?: unknown } | null)?.code;
+      if (recovery && code === 'fresh-read-required') {
+        // Keep the explanation with the regular workspace that is about to reopen.
+        setFailure({ identity: base, words: refusalWords(failure, DOCUMENT_FAILED) });
+        setSelection(null);
+        return;
+      }
       if (recovery && (code === 'draft-done' || code === 'draft-gone' || (recovery.shownRecovery && code === 'decision-changed'))) {
         setSelection(null);
         return;
@@ -1468,7 +1475,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     // Leaving the screen is a moment to save, not to forget (BUG-20260919-engine-leaving-strands-last-edit):
     // with autosave, whatever the debounce had not sent yet becomes a durable request as the editor closes.
     return () => { active = false; cancellation.abort(); recovery?.reject(aborted()); stop?.(); stopWaiting?.(); editor?.close({ flush: autoSaveRef.current }); };
-  }, [browser, owner, collection, id, slot, create, key, attempt, setError, identity, recovery, recoverySourceId]);
+  }, [browser, owner, collection, id, slot, create, key, attempt, setError, base, identity, recovery, recoverySourceId]);
 
   // Owner and resource identity gate rendering before effect cleanup can run.
   const current = opened?.identity === identity ? opened : null;

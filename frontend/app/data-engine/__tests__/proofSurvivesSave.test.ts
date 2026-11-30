@@ -22,6 +22,7 @@ import { readSermonConflict, readThoughtPlacementComparison } from '../rowConfli
 import { DataEngineRuntime } from '../runtime';
 import { recoveredThoughtLock } from '../sermonThoughtLockRecovery';
 import { projectRecoveredThoughtPlacement, recoveredThoughtPlacement } from '../sermonThoughtPlacementRecovery';
+import { projectThoughtRemoval, recoveredThoughtRemoval } from '../sermonThoughtRemovalRecovery';
 import { processCommand, readDocument } from '../server';
 import { DataSession } from '../session';
 import { describeSync } from '../status';
@@ -497,6 +498,92 @@ it.each([
       { rowId: neighbor.id, observedRevision: 1, time: { earliestMs: T + 200, latestMs: T + 250 } },
     ] });
   });
+
+it.each(['restored', 'observed', 'older receipt', 'local no-op'] as const)('keeps a recovered thought removal when the %s cache has no original thought', source => {
+  const resource = { collection: 'sermons', id: 'thought-removal-cache' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const thought = { id: 'a', date: 'born', text: 'The original thought', tags: [] };
+  const neighbor = { ...thought, id: 'b', date: 'other-birth', text: 'An independent thought' };
+  const structure = { introduction: [], main: ['a', 'b'], conclusion: [], ambiguous: [] };
+  const value = { userId: 'owner', title: 'Sermon', date: '2026-11-30', verse: 'John 1:1',
+    thoughts: [thought, neighbor], structure, thoughtsBySection: structure };
+  const opening = { resource, value, metadata };
+  const mine = projectThoughtRemoval(value, thought.id);
+  const cached = { resource, value: mine, metadata: { ...metadata, revision: 2 } };
+  const newestThought = { ...thought, text: 'The thought on the server still exists' };
+  const saved = { resource, value: { ...value, title: 'New title', thoughts: [newestThought, neighbor] },
+    metadata: { ...metadata, revision: 3 } };
+  const session = DataSession.restore({
+    ...new DataSession(opening).checkpoint(), draft: mine, dirty: true, editGeneration: 1,
+    remoteCandidate: source === 'restored' ? cached : null,
+    unreadableRowProofs: [{ field: 'thoughtRemoval', rowId: thought.id, birth: thought.date, generation: metadata.generation }],
+  });
+  const operationId = 'earlier-save-before-removal';
+  if (source === 'older receipt' || source === 'local no-op') session.registerCommit(operationId, 0, value);
+  if (source !== 'restored') session.observe(cached, { source: 'cache' });
+  if (source === 'older receipt') session.accept({ kind: 'acknowledged', operationId, snapshot: opening });
+  if (source === 'local no-op') session.applyCommit({
+    id: operationId, owner: 'owner', editorId: 'source', editGeneration: 0, baseline: opening, value,
+    predecessor: null, revision: 1, initialized: true, working: cached, intended: cached.value, command: null,
+    submitted: null, sequence: 1, state: 'acknowledged', unfinalized: [],
+    result: { kind: 'acknowledged', operationId, snapshot: cached },
+  });
+  expect(session.checkpoint()).toMatchObject({
+    confirmed: opening, dirty: true, unreadableRowProofs: [{ rowId: thought.id }],
+  });
+  expect(session.prepare('missing-cache-does-not-settle-a-removal', 'owner')).toBeNull();
+  const status = (snapshot: ResourceSnapshot, source: 'cache' | 'server') => describeSync({
+    checkpoint: session.checkpoint(), durable: true, result: null, error: null,
+  }, { snapshot, source, readiness: source, checking: false, error: false }, []);
+  expect(status(cached, 'cache')).toMatchObject({ canKeepLocal: false, canAcceptRemote: false });
+
+  session.observe(saved, { source: 'server' });
+  expect(recoveredThoughtRemoval(session.checkpoint(), saved)).toMatchObject({
+    settled: false, opening: thought.text, stored: newestThought.text,
+  });
+  expect(session.prepare('never-delete-without-a-choice', 'owner')).toBeNull();
+  expect(status(saved, 'server')).toMatchObject({ phase: 'conflict', canKeepLocal: true, canAcceptRemote: true });
+  const agreeing = { resource, value: projectThoughtRemoval(saved.value, thought.id), metadata: { ...metadata, revision: 4 } };
+  session.observe(agreeing, { source: 'server' });
+  expect(session.checkpoint()).toMatchObject({ confirmed: agreeing, draft: agreeing.value, dirty: false, conflicts: [] });
+  expect(session.checkpoint().unreadableRowProofs).toBeUndefined();
+  expect(session.prepare('authoritative-removal-does-not-need-a-second-save', 'owner')).toBeNull();
+});
+
+it.each(['present', 'missing', 'replaced'] as const)('uses an authoritative earlier Save receipt when the original thought is %s', presence => {
+  const resource = { collection: 'sermons', id: 'thought-removal-receipt' };
+  const metadata = { protocol: 1 as const, generation: 'g', revision: 1, deleted: false };
+  const thought = { id: 'a', date: 'born', text: 'The original thought', tags: [] };
+  const neighbor = { ...thought, id: 'b', date: 'other-birth', text: 'An independent thought' };
+  const structure = { introduction: [], main: ['a', 'b'], conclusion: [], ambiguous: [] };
+  const value = { userId: 'owner', title: 'Sermon', thoughts: [thought, neighbor], structure, thoughtsBySection: structure };
+  const opening = { resource, value, metadata };
+  const removed = projectThoughtRemoval(value, thought.id);
+  const latestThought = { ...thought, date: presence === 'replaced' ? 'new-birth' : thought.date, text: 'New stored words' };
+  const latestNeighbor = { ...neighbor, text: 'Independent stored words' };
+  const latest = { ...value, title: 'New title', thoughts: [latestThought, latestNeighbor] };
+  const saved = { resource, value: presence === 'missing' ? projectThoughtRemoval(latest, thought.id) : latest,
+    metadata: { ...metadata, revision: 2 } };
+  const session = DataSession.restore({
+    ...new DataSession(opening).checkpoint(), draft: removed, dirty: true, editGeneration: 1,
+    unreadableRowProofs: [{ field: 'thoughtRemoval', rowId: thought.id, birth: thought.date, generation: metadata.generation }],
+  });
+  const operationId = 'earlier-save-before-recovered-removal';
+  session.registerCommit(operationId, 0, value);
+  session.accept({ kind: 'acknowledged', operationId, snapshot: saved });
+  if (presence === 'present') {
+    const checkpoint = session.checkpoint();
+    expect(checkpoint.confirmed).toEqual(opening);
+    expect(checkpoint.remoteCandidate).toEqual(saved);
+    expect(recoveredThoughtRemoval(checkpoint, saved)).toMatchObject({ settled: false, stored: latestThought.text });
+    expect(session.choosePrivateFields('local', null)).toBe(true);
+    expect(session.checkpoint()).toMatchObject({ confirmed: saved, draft: projectThoughtRemoval(saved.value, thought.id), dirty: true });
+  } else {
+    expect(session.checkpoint()).toMatchObject({ confirmed: saved, draft: saved.value, dirty: false, conflicts: [] });
+    expect(session.checkpoint().unreadableRowProofs).toBeUndefined();
+    expect(session.prepare('do-not-delete-a-replacement', 'owner')).toBeNull();
+  }
+});
 
 it.each(['restored', 'observed'] as const)('keeps a recovered thought lock when the %s cache state agrees', source => {
   const resource = { collection: 'sermons', id: 'thought-lock-cache' };

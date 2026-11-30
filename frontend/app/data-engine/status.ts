@@ -9,6 +9,7 @@ import { hasPlacedSketchIdCollision } from './sermonPlacedSketchRecovery';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
 import { recoveredThoughtLock, unresolvedThoughtLock } from './sermonThoughtLockRecovery';
 import { unresolvedThoughtPlacement } from './sermonThoughtPlacementRecovery';
+import { recoveredThoughtRemoval, unresolvedThoughtRemoval } from './sermonThoughtRemovalRecovery';
 import { isStableResourceReplacement } from './stableResourceReplacement';
 import { shownDeliveryState } from './unanswered';
 import { hasUnreadableDraftProof, hasUnreadablePreparationCheck, waitsForServiceOrderPosition } from './unreadableDraftProof';
@@ -148,7 +149,9 @@ export function describeSync(state: EditorState, observation: Observation, deliv
     || (phase === 'conflict' && Boolean(readThoughtPlacementComparison(checkpoint)));
   const lockChoiceReady = !unresolvedThoughtLock(checkpoint)
     || (phase === 'conflict' && candidate !== null && recoveredThoughtLock(checkpoint, candidate)?.settled === false);
-  const choiceReady = pendingIds.length > 0 || (preparationChoiceReady && placementChoiceReady && lockChoiceReady);
+  const removalChoiceReady = !unresolvedThoughtRemoval(checkpoint)
+    || (phase === 'conflict' && candidate !== null && recoveredThoughtRemoval(checkpoint, candidate)?.settled === false);
+  const choiceReady = pendingIds.length > 0 || (preparationChoiceReady && placementChoiceReady && lockChoiceReady && removalChoiceReady);
   return {
     deleting: checkpoint.draft === null && checkpoint.confirmed.value !== null,
     phase, freshness: observation.readiness, checking: observation.checking, readFailed: observation.error,

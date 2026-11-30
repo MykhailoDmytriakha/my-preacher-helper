@@ -2164,9 +2164,10 @@ export class DataEngine {
             const checkpoint = reconciled?.checkpoint;
             if (!checkpoint || Object.keys(checkpoint.pending).length) return reconciled;
             const heldAutosaveField = hasHeldAutosaveFields(checkpoint);
+            const heldThoughtRemoval = unresolvedThoughtRemoval(checkpoint);
             const review = heldAutosaveField || (['groups', 'councils', 'users'].includes(frozen.collection)
               ? checkpoint.unreadableRowProofs?.length || checkpoint.unreadableScalarProof?.length || checkpoint.privateFieldReview?.groupCopySources?.length
-              : frozen.collection === 'sermons' ? checkpoint.unreadableExegeticalProofs?.length || hasUnreadableSermonText(checkpoint) || hasUnreadableSermonChurch(checkpoint) || hasUnreadablePreparationCheck(checkpoint) || unresolvedThoughtPlacement(checkpoint) || unresolvedThoughtRemoval(checkpoint) || unresolvedScratchRemoval(checkpoint) || checkpoint.guardedScratchText || unresolvedThoughtLock(checkpoint) || hasPrivateSermonPointMove(checkpoint)
+              : frozen.collection === 'sermons' ? checkpoint.unreadableExegeticalProofs?.length || hasUnreadableSermonText(checkpoint) || hasUnreadableSermonChurch(checkpoint) || hasUnreadablePreparationCheck(checkpoint) || unresolvedThoughtPlacement(checkpoint) || heldThoughtRemoval || unresolvedScratchRemoval(checkpoint) || checkpoint.guardedScratchText || unresolvedThoughtLock(checkpoint) || hasPrivateSermonPointMove(checkpoint)
                 : frozen.collection === 'serviceOrders' && (checkpoint.unreadableScalarProof?.length || checkpoint.unreadableServiceOrderStepPlacement
                   || Object.keys(checkpoint.serviceOrderInputs ?? {}).length));
             const protection = protectedSermonRecoveryKind(reconciled!.editorId);
@@ -2178,7 +2179,10 @@ export class DataEngine {
             const fresh = await this.readWriteTarget(frozen).catch(() => null);
             active();
             const observed = checkpoint.remoteCandidate ?? checkpoint.confirmed;
-            if (!fresh || !canReplaceSnapshot(observed, fresh)) return reconciled;
+            if (!fresh || !canReplaceSnapshot(observed, fresh)) {
+              if (heldThoughtRemoval) throw Object.assign(new Error('Read the current sermon before reviewing the removal'), { code: 'fresh-read-required' });
+              return reconciled;
+            }
             const rebasedSketches = recoveredSketches && storesNewCopy(checkpoint.confirmed, fresh)
               && rebaseRecoveredPlacedSketches(checkpoint, fresh, isSermonChoiceRecoveryIdentity(reconciled!.editorId, 'sermon-placed-sketch'));
             if (rebasedSketches) {
@@ -2189,14 +2193,14 @@ export class DataEngine {
               }
               return next;
             }
-            if (equalValues(observed, fresh) && !heldAutosaveField) return reconciled;
+            if (equalValues(observed, fresh) && !heldAutosaveField && !heldThoughtRemoval) return reconciled;
             const available = recoveredPlacement ? reviewUnavailableThoughtPlacements(checkpoint, fresh)
               : recoveredLock ? reviewUnavailableThoughtLock(checkpoint, fresh) : checkpoint;
             if (!review && !recoveredSketches && available === checkpoint) return reconciled;
             const session = DataSession.restore(available);
             session.observe(fresh, { source: 'server' });
             const next = { ...reconciled!, checkpoint: session.checkpoint() };
-            if (record && (heldAutosaveField || protection === 'sermon-thought-lock'
+            if (record && (heldAutosaveField || heldThoughtRemoval || protection === 'sermon-thought-lock'
               || protection === 'sermon-scratch-removal' || protection === 'sermon-scratch-text') && !isRecoverableCheckpoint(next)) {
               await store.settleClosed?.(uid, [{ stored: record, settled: next }]);
               active();
