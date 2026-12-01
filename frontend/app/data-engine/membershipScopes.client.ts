@@ -37,6 +37,15 @@ function sameSave(current: ScopeRow, attempted: MembershipScopeRecord): boolean 
 const changedStage = () => Object.assign(new Error('Membership stage changed in another session'), { code: 'membership-stage-changed' });
 const references = (record: MembershipScopeRecord) => [...new Set([...record.pins.flatMap(pin => pin.predecessor ? [pin.predecessor.id] : []), ...record.requestIds])];
 
+/**
+ * Only a stage nothing was sent from can be erased as a draft. A sent action — answered, refused or
+ * still on its way — is cancelled as an action, and only once its failure is proven
+ * (`DataEngine.discardMembership`). The recovery panel offers «Удалить» by this same rule, so it never
+ * shows a press the store would refuse (BUG-20261201-recovery-panel-hides-its-way-out).
+ */
+export const membershipStageErasable = (record: Pick<MembershipScopeRecord, 'phase' | 'requestIds'>): boolean =>
+  record.phase === 'editing' && record.requestIds.length === 0;
+
 /** A separate stage range is invisible to ordinary editor recovery and older queues. */
 export function createIndexedDbMembershipScopes(): MembershipScopeStore {
   const transaction = createEngineStorageTransaction();
@@ -50,7 +59,7 @@ export function createIndexedDbMembershipScopes(): MembershipScopeStore {
     discardRecovery: (record, isCurrent) => discardRecoveryRecord<MembershipScopeRecord>(transaction, {
       owner: record.owner, key: key(record.owner, record.scopeId), expected: record,
       validate: candidate => validated(candidate as MembershipScopeRecord, record.owner, record.scopeId),
-      references, scopeId: record.scopeId, canRemove: current => current.phase === 'editing' && current.requestIds.length === 0,
+      references, scopeId: record.scopeId, canRemove: membershipStageErasable,
       isCurrent, remove: (store, current, _read, done) => {
         store.put({ owner: current.owner, scopeId: current.scopeId, revision: current.revision + 1, closed: true,
           outcome: 'cancelled' } satisfies ScopeWatermark, key(current.owner, current.scopeId));

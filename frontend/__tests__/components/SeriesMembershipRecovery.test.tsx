@@ -60,3 +60,33 @@ it('offers an unsent action whose page went away mid-change, and recovers it wit
     expect(harness.transport.send).not.toHaveBeenCalled();
   } finally { view.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
 });
+
+// BUG-20261201-recovery-panel-hides-its-way-out: an action the server refused was offered «Удалить», which the
+// engine refuses for a sent action («Resolve the saved request…»), so the owner's press did nothing. A sent
+// action is cancelled as an action (open it → «Отменить это действие»); the panel offers only what can work.
+it('offers a refused action to open, not a delete the engine would refuse', async () => {
+  const { harness, view } = seriesWorkspace();
+  try {
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' })); await act(async () => { await settleEngine(); });
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+    await screen.findByRole('heading', { name: 'Another page' });
+    await act(async () => { await settleEngine(); });
+    await waitFor(() => expect(harness.transport.send).toHaveBeenCalled());
+    expect(await jest.mocked(harness.transport.send).mock.results[0].value).toMatchObject({ kind: 'refused' });
+    const heading = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+    const panel = within(heading.parentElement!);
+    await waitFor(() => expect(panel.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled());
+    expect(panel.queryByRole('button', { name: 'dataSync.discardRecovery' })).not.toBeInTheDocument();
+  } finally { view.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
+});
+
+it('still offers to delete an unsent action whose page went away', async () => {
+  const { page, view } = seriesWorkspace();
+  try {
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' })); await act(async () => { await settleEngine(); });
+    act(() => page.leave?.());
+    const heading = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+    const panel = within(heading.parentElement!);
+    await waitFor(() => expect(panel.getByRole('button', { name: 'dataSync.discardRecovery' })).toBeEnabled());
+  } finally { view.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
+});

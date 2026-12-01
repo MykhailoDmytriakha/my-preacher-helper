@@ -55,6 +55,7 @@ import { LegacyQueryCopies, LegacyQueryMigrationGate } from './LegacyQueryRecove
 import { ARCHIVED_COLLECTIONS, isEngineOwnedLegacyMutation, isEngineOwnedLegacyQuery, legacyCacheMayBeOverwritten } from './legacyQueryRecovery.client';
 import { discoverLegacyRecovery as discoverLegacyOriginals, exportLegacyRecovery as exportLegacyOriginal, type LegacyRecoverySource } from './legacyRecovery.client';
 import { manualOpeningObservation } from './manualScope';
+import { membershipStageErasable as erasableMembershipStage } from './membershipScopes.client';
 import { councilRefusalHeldOpen as refusalHeldOpen, recoveryHeldOpen as heldOpen, type OpenDocumentAnswer } from './openDocumentAnswers';
 import { hasOutlineParentChoice, readOutlineParentComparison as outlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { captureOutlinePointPlacement as captureOutlinePlacement, projectResourceOutlinePoint as projectOutlinePlacement, readOutlinePointPlacementComparison as outlinePointPlacementComparison } from './outlinePointPlacement';
@@ -130,6 +131,11 @@ import type { BookText } from '@/utils/bibleText';
 export type { HomileticMoveInput } from './homileticPlan';
 
 export { isCollectionOnEngine, isDataEngineEnabled } from './clientPolicy';
+
+/** Whether a left membership action can be erased as a draft; the rule lives with the stage store. */
+export function membershipStageErasable(record: MembershipScopeRecord): boolean {
+  return erasableMembershipStage(record);
+}
 export const COMMENT_EDITOR_SLOT = existingCommentEditorSlot;
 export function newCommentEditorSlot(...args: Parameters<typeof creationCommentSlot>) { return creationCommentSlot(...args); }
 export function leadingReferenceValue(...args: Parameters<typeof readLeadingReference>) { return readLeadingReference(...args); }
