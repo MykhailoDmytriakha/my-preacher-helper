@@ -74,8 +74,8 @@ function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: strin
         collections.set(encoded, scope);
         if (scope === collection) batch[position] = request;
       };
-      if (!known && scoped.length > 0 && scoped.every(item => item.scope === undefined || item.scope === collection)) {
-        // The cold range may all belong to this collection. One bulk request avoids per-row reads.
+      if (scoped.length > 0 && scoped.every(item => item.scope === undefined || item.scope === collection)) {
+        // The entire range may belong to this collection. One bulk request avoids per-row reads.
         read(store.getAll(range), (rows: CommitRequest[]) => {
           if (keys.length !== rows.length) throw new Error('Stored requests do not match their keys');
           scoped.forEach((item, position) => include(item, rows[position], position));

@@ -12508,3 +12508,13 @@ The older full run timed out because the race test intercepted the third queue r
 The revised test opens and durably edits a manual form, closes the parent, and then opens the same editor identity. It delays the queue reread after discovering the linked form. The accepted title reaches the server and list before the delayed read finishes. The list stays settled afterward and the separate unsent form words remain present. All 29 related tests and scoped lint passed, alongside independent source review. This change updates the test setup only.
 
 Local case evidence is in artifacts/request-revision-reread-20261130/README.md.
+
+## BUG-20261130-warm-legacy-collection-uses-point-reads · Keep a complete matching range batched in existing databases
+
+The complete earlier Jest run exposed an extra cost in the v1 unindexed path after a scoped reader had classified the owner's keys. The adapter now uses one native value request when all keys in a range would otherwise be fetched. A known unrelated key still switches the range to individual matching reads and skips its value. Primary key, order and owner checks are unchanged.
+
+Headless Chrome kept an unindexed database open, added retained history and navigated from Dashboard to Studies. Each matching range formerly fetched 1,001 point values and now fetches those same values in one request. No data commands were recorded and the saved note stayed the same. The extra warm test failed before and passed afterward. All 86 related tests, including the original S7 cost rules, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized deployment, reopen Studies in an existing profile and confirm the same note list. Keep the direct request-history fixture on the emulator.
+
+Local case evidence is in artifacts/warm-legacy-bulk-20261130/README.md.

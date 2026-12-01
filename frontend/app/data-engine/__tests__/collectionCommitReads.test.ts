@@ -38,8 +38,8 @@ it.each([0, 100, 1000])('reads only selected or previously unseen request payloa
     h.storage.resetCounts();
     const next = await engine.readCollection(selected);
     expect(next.documents?.map(row => row.resource.id).sort()).toEqual([first.id, other.id].sort());
-    expect(payloadReads.reduce((sum, count) => sum + count, 0)).toBe(0);
-    expect(h.storage.counts.gets).toBe(2);
+    expect(payloadReads.reduce((sum, count) => sum + count, 0)).toBe(size ? 0 : 2);
+    expect(h.storage.counts.gets).toBe(size ? 2 : 0);
   } finally { browser.dispose(); }
 });
 
@@ -72,9 +72,14 @@ it('does not materialize unrelated canonical requests on a cold open of a databa
   expect(storage.counts.gets).toBe(3);
 });
 
-it('keeps one bulk read on a cold open when the full legacy range may belong to the selected collection', async () => {
+it.each(['cold', 'warm'])('keeps one bulk read on a %s open when the full legacy range may belong to the selected collection', async opening => {
   const storage = installStorageHarness(), store = createIndexedDbCommitStore();
   const selectedRows = [localRequest('legacy-opaque-study')];
+  if (opening === 'warm') {
+    seedRequest(storage, selectedRows[0]);
+    await store.listForCollection!('owner', selected);
+    storage.resetCounts();
+  }
   for (let index = 0; index < 1000; index++) {
     const row = localRequest('same-section-' + index);
     selectedRows.push({ ...row, editorId: editorIdentity('tab', row.baseline.resource, 'default', row.id) });
