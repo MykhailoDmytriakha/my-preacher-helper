@@ -12412,3 +12412,11 @@ One regression changed from red to green. The related 118 tests, TypeScript, pro
 After authorized deployment, cancel and then confirm deletion of a disposable comment from Studies. Reopen the list and check the neighboring note. Keep held delivery and local storage inspection on the emulator. The wider watermark tracker remains open.
 
 Local case evidence is in artifacts/comment-delete-retention-20261130/README.md.
+
+## BUG-20261013-note-editor-update-loop · Recheck composition across the first note save
+
+On 471092e26, the 390 and 1280 px Chrome runs started composition in Studies → New note before the permanent address existed. The first save was held until the address changed. It acknowledged while the body still had focus and the composition was open. Trusted composing input continued at the permanent address. The finished text appeared exactly in the editor, the emulator and on reload. Both runs had one Create and zero page or React update-depth errors.
+
+The 237 related tests in 14 suites passed. Independent production-mode compilation and TypeScript passed. Evidence covers Chrome's automated composition. The original failing session was unavailable, so the historical tracker entry remains open.
+
+Local case evidence is in artifacts/note-ime-first-address-20261130/README.md.
