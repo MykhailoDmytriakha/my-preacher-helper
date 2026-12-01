@@ -905,6 +905,22 @@ describe('DataEngine composition', () => {
     expect(checkpoint.conflicts).toEqual([]);
   });
 
+  it.each(['existing', 'new'] as const)('avoids an extra queue read when opening a %s editor with no linked forms', async mode => {
+    const s = setup({ online: false });
+    try {
+      await drainMicrotasks();
+      const reads = jest.spyOn(s.commits, 'list');
+      const editor = mode === 'existing'
+        ? await s.engine.openEditor(resource, 'ordinary-opening')
+        : await s.engine.createEditor({ collection: 'groups', id: 'new-group' }, 'initial-opening');
+
+      expect(editor.getState().checkpoint.confirmed.value).toEqual(mode === 'existing' ? initial().value : null);
+      // Opening and document presence keep their own independent reads.
+      expect(reads).toHaveBeenCalledTimes(mode === 'existing' ? 4 : 2);
+      editor.dispose();
+    } finally { s.engine.dispose(); }
+  });
+
   it('keeps a direct save behind an adopted manual request at the same generation', async () => {
     const s = setup({ online: false });
     try {

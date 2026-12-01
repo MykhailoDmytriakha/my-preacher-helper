@@ -3038,13 +3038,16 @@ export class DataEngine {
       assertOpening();
       // A request may commit just before its optimistic parent checkpoint is persisted.
       // The durable manual envelope is the association; never infer ownership from another tab.
-      if (this.options.manualScopes) {
-        const scopes = await this.options.manualScopes.list(owner, frozen); assertOpening();
-        const requests = await this.commits.list(); assertOpening();
-        requests.forEach(request => this.rememberCommit(request));
-        for (const scope of scopes.filter(item => item.parentEditorId === editorId)) {
-          for (const request of requests.filter(item => item.editorId === scope.scopeId && item.state !== 'cancelled').sort((a, b) => a.editGeneration - b.editGeneration)) {
-            await controller.adoptManualCommit(request, scope.record.selection); assertOpening();
+      if (manualStore) {
+        const scopes = (await manualStore.list(owner, frozen)).filter(item => item.parentEditorId === editorId);
+        assertOpening();
+        if (scopes.length) {
+          const requests = await this.commits.list(); assertOpening();
+          requests.forEach(request => this.rememberCommit(request));
+          for (const scope of scopes) {
+            for (const request of requests.filter(item => item.editorId === scope.scopeId && item.state !== 'cancelled').sort((a, b) => a.editGeneration - b.editGeneration)) {
+              await controller.adoptManualCommit(request, scope.record.selection); assertOpening();
+            }
           }
         }
       }

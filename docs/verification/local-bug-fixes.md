@@ -12480,3 +12480,13 @@ With 1,001 retained requests, headless Chrome at 390 px read the full queue 33 t
 After authorized deployment, open a disposable New sermon form, type a title and choose a series. Confirm the title stays visible and complete an explicit Save. Keep the large retained queue fixture on the emulator.
 
 Local case evidence is in artifacts/membership-unsent-status-20261130/README.md.
+
+## BUG-20261130-editor-open-reads-queue-without-linked-manual-form · Keep the extra read for a linked form only
+
+Opening an editor skips its extra adoption read when there is no stored manual scope with the same parent identity. The initial editor reads and the late fresh read for a matching form are preserved.
+
+Headless Chrome at 1280 px opened a saved group from the Dashboard with 1,001 unrelated local requests. The earlier app made nine full reads and the corrected app made eight. The exact group form opened, its server copy remained the same and no data commands were sent. Both new and existing editor tests caught one extra read on the baseline. All 366 related tests, TypeScript, scoped ESLint, production compilation and independent source review passed.
+
+After authorized deployment, open a disposable saved group and verify its title and fields. Reopen a group with a deliberately saved manual draft and verify that the documented recovery choice still appears.
+
+Local case evidence is in artifacts/editor-manual-reread-20261130/README.md.
