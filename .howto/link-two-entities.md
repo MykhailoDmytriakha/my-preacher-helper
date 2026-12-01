@@ -1,4 +1,4 @@
-when: pending linked create · source ACK · referenced-document-deleted before source create · documentReferences · linked offline creation · создание связанных документов офлайн · link two entities · relationship between documents · one-way link · reverse side · seriesId · seriesPosition · series.items · sermonIds · badge shows series but series page is empty · add sermon to series · series membership · useSeriesMembership · commitSeriesBatch · replayMembershipOutbox · getSeriesForRef · useDataMembership · relation-command-required · sourceNoteIds · useSourceNoteLink · useSermonsBuiltOnNote · applySourceNoteLinkPatch · remove the last link does nothing · first link always refused · updatedAt bumped on siblings · связь двух сущностей · связь между документами · обратная сторона связи · проповедь в серии · добавить проповедь в серию · членство в серии · страница серии пустая · заметка и проповедь · односторонняя связь · studyMaterials.noteIds · material-notes · relation owner · server-derived links · связь материала и заметки · владелец связи · команда отношения
+when: pending linked create · source ACK · referenced-document-deleted before source create · documentReferences · linked offline creation · создание связанных документов офлайн · link two entities · relationship between documents · one-way link · reverse side · seriesId · seriesPosition · series.items · sermonIds · badge shows series but series page is empty · add sermon to series · series membership · useSeriesMembership · commitSeriesBatch · replayMembershipOutbox · getSeriesForRef · useDataMembership · relation-command-required · sourceNoteIds · useSourceNoteLink · useSermonsBuiltOnNote · applySourceNoteLinkPatch · remove the last link does nothing · first link always refused · updatedAt bumped on siblings · связь двух сущностей · связь между документами · обратная сторона связи · проповедь в серии · добавить проповедь в серию · членство в серии · страница серии пустая · заметка и проповедь · односторонняя связь · studyMaterials.noteIds · material-notes · relation owner · server-derived links · связь материала и заметки · владелец связи · команда отношения · series frozen · missing member · referenced-document-deleted on add to series · серия не принимает проповедь · пропавший участник · ссылка на удалённую проповедь
 
 # Link two entities
 
@@ -33,6 +33,16 @@ Regressions: `app/data-engine/__tests__/linkedCreateDependencies.test.ts` and `l
 `relationMirrors.ts` declares only reverse indexes and retired back-references: note `materialIds`, sermon/group `seriesId` and `seriesPosition`. Client preparation and server ordinary-update admission use the same ownership list. DELETE compares authored content while excluding those collection-scoped mirrors and its existing bookkeeping fields. A material save may have added a reverse link while deletion waited; that alone must not block deletion. The cascade still updates the actual owning material/series, while changed words/title and generation/ownership checks retain their protection. Do not expand the exemption to canonical membership arrays or arbitrary derived fields.
 
 Regressions: `sourceDeleteOrdering.test.ts`, `sourceDeleteRelationOrdering.test.ts`, `deletionOrderingStorage.test.ts` and the DELETE controls in `protocol.test.ts`. These cover actual engine/planner ordering and transactional storage-adapter semantics; native responsive acceptance and rollout proof belong to the verification ledger.
+
+## Only a reference this change adds must be live
+
+A relation checks liveness only for the members or notes the command brings in. A series or material that
+already lists a document whose record is gone (left by deletes before the engine) stays editable: the old
+entry is neither checked nor rewritten. `checkSeriesTargets(items, opening)` skips identities already in
+the series; `linkMaterial` skips a note the material already listed when that note is gone. The same rule
+as sermon provenance (`sermonSourceReferences`: only newly assigned notes must be live). Checking the
+whole list refused every later change to the series with `referenced-document-deleted`
+(BUG-20261201-series-frozen-by-missing-member: 2 of the owner's 12 series on 2026-12-01).
 
 ## Search the complete atomic relation scope
 

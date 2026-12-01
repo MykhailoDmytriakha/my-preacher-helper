@@ -535,6 +535,36 @@ describe('exclusive series membership across documents', () => {
 
 
 describe('legacy child defects in relation projections', () => {
+  it('adds a member to a series that still lists a sermon whose document is gone', async () => {
+    const target = series('target', [item('gone')]);
+    put('sermons', 'added', { title: 'New sermon' });
+    const command: DataCommand = { ...commandBase(target), kind: 'relation', relation: 'series-membership', edits: [
+      { resource: target.resource, generation: null, beforeItems: [item('gone')], afterItems: [item('gone'), item('added', { position: 2 })] },
+    ] };
+    const plan = await planDataCommand(command, target, reader);
+    expect(plan.result.kind).toBe('acknowledged');
+    expect(changed(plan.writes, 'series', 'target').value?.sermonIds).toEqual(['gone', 'added']);
+  });
+
+  it('still refuses, without any write, to add to a series a sermon whose own document is gone', async () => {
+    const target = series('target', [item('gone')]);
+    const command: DataCommand = { ...commandBase(target), kind: 'relation', relation: 'series-membership', edits: [
+      { resource: target.resource, generation: null, beforeItems: [item('gone')], afterItems: [item('gone'), item('missing', { position: 2 })] },
+    ] };
+    expect(await planDataCommand(command, target, reader)).toMatchObject({ result: { kind: 'refused', code: 'referenced-document-deleted' }, writes: [] });
+  });
+
+  it('links a note to a material that still lists a note whose document is gone, and can drop that link', async () => {
+    const material = put('studyMaterials', 'm', { noteIds: ['gone'] });
+    put('studyNotes', 'n2', { content: 'Second text', materialIds: [] });
+    const added = await planDataCommand(materialCommand(material, ['gone'], ['gone', 'n2']), material, reader);
+    expect(added.result.kind).toBe('acknowledged');
+    expect(changed(added.writes, 'studyNotes', 'n2').value?.materialIds).toEqual(['m']);
+    const dropped = await planDataCommand(materialCommand(material, ['gone'], []), material, reader);
+    expect(dropped.result.kind).toBe('acknowledged');
+    expect(changed(dropped.writes, 'studyMaterials', 'm').value?.noteIds).toEqual([]);
+  });
+
   it('carries a clean topic while another source topic holds old duplicate questions', async () => {
     const clean = { id: 'clean', title: 'Carry these words', questions: [], options: [] };
     const legacy = { id: 'legacy', title: 'Keep this topic', questions: [{ id: 'old', question: 'First words' }, { id: 'old', question: 'Second words' }], options: [] };
