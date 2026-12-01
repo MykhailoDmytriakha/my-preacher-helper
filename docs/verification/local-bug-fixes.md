@@ -12460,3 +12460,13 @@ On the baseline, Chrome saved the selection when Enter was pressed in either sea
 After authorized deployment, recover a disposable selection and use Enter in each search. Verify the window and chosen items remain, then save explicitly and reopen the series.
 
 Local case evidence is in artifacts/series-recovery-search-enter-20261130/README.md.
+
+## BUG-20261130-series-picker-reads-whole-commit-queue · Read only series requests when opening the picker
+
+The membership picker and the optional Series field in a new sermon now use the shared per-collection request reader. Their pinned baselines, acknowledgements and submitted predecessors still come from the same series requests. Delivery and atomic Save keep their broader dependencies.
+
+Chrome at 1280 px measured 1,001 full request values before and one indexed request after opening Groups → a group → Assign to series. The new sermon form at 390 px also opened the same series through a one-row index read. Separate delivery status calls still read the queue in that form. The test confirmed the saved series did not change. Two red regressions, all 133 related tests, TypeScript, scoped ESLint, a production build and independent review passed.
+
+After authorized deployment, open the picker through a disposable group and through the New sermon form. Verify the same named series appears in both. Keep the large request queue on the emulator.
+
+Local case evidence is in artifacts/series-picker-scope-20261130/README.md.

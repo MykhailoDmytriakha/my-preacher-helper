@@ -852,7 +852,7 @@ export class DataEngine {
     const owner = this.requireOwner(), generation = this.generation;
     if (!this.options.membershipScopes) throw new Error('Membership stage storage is not configured');
     const state = await this.collectionReader().read('series');
-    const requests = await this.commits.list(); this.assertCurrent(owner, generation);
+    const requests = await this.commits.listForCollection('series'); this.assertCurrent(owner, generation);
     return this.openMembershipScope(owner, generation, state, requests);
   }
 
@@ -975,7 +975,7 @@ export class DataEngine {
     if (!scope?.getState().record.creation) throw new Error('Open a creation stage first');
     if (scope.getState().record.creation?.seriesOpened) return;
     const state = await this.collectionReader().read('series');
-    const requests = await this.commits.list(); this.assertCurrent(owner, generation);
+    const requests = await this.commits.listForCollection('series'); this.assertCurrent(owner, generation);
     if (this.membershipForms.get(scopeId) !== scope) throw new Error('Creation stage changed');
     if (scope.getState().record.phase !== 'editing') return;
     await scope.pinCreationSeries(captureMembershipPins(owner, state, requests));

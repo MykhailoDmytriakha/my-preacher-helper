@@ -1,3 +1,5 @@
+import { request, seedRequest } from '@test-utils/checkpointFixtures';
+
 import { collectCommitRows, commitGenerationKey, commitProjectionKey } from '../retention.client';
 import { DataEngine } from '../engine';
 import { CollectionReader } from '../collections';
@@ -711,6 +713,33 @@ describe('DataEngine membership ownership', () => {
     engine.setOnline(false); engine.setOwner('owner');
     return { ...t, engine, cache, collections };
   }
+  it.each(['assignment', 'creation'] as const)('reads only series requests when pinning the %s catalog', async mode => {
+    const t = engineFixture();
+    try {
+      const session = new DataSession(snapshot('a'));
+      session.edit({ ...snapshot('a').value!, title: 'Series title waiting for Save' });
+      const pending = (await t.queue.save('series-editor', session.checkpoint()))!;
+      const foreign = request('unrelated-study-request', 'study-editor');
+      seedRequest(t.disk, { ...foreign, baseline: { ...foreign.baseline, resource: { collection: 'studyNotes', id: 'a' } } });
+      const creation = mode === 'creation'
+        ? await t.engine.beginMemberCreation('sermons', { title: 'New sermon', verse: '', date: 'now', thoughts: [] })
+        : undefined;
+      const entireQueue = jest.spyOn(t.commits, 'list');
+      const collectionReads = jest.spyOn(t.commits, 'listForCollection');
+
+      const scope = creation ?? await t.engine.beginMembership();
+      if (creation) await t.engine.openCreationSeries(scope.getState().record.scopeId);
+
+      expect(scope.getState().record.pins.find(pin => pin.baseline.resource.id === 'a')?.predecessor)
+        .toMatchObject({ id: pending.id, value: { title: 'Series title waiting for Save' } });
+      expect(t.send).not.toHaveBeenCalled();
+      expect(collectionReads).toHaveBeenCalledWith('owner', 'series');
+      expect(entireQueue).not.toHaveBeenCalled();
+    } finally {
+      t.engine.dispose();
+    }
+  });
+
   it('creates and restores local input even when the optional series catalog cannot be read', async () => {
     const t = engineFixture(); const read = jest.spyOn(t.collections, 'read').mockRejectedValue(new Error('catalog offline'));
     const scope = await t.engine.beginMemberCreation('sermons', { title: '', verse: '', date: 'now', thoughts: [] });
