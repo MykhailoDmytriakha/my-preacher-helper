@@ -1,8 +1,6 @@
 /** @jest-environment node */
 import { DeviceWorld, sermonRef, sermonValue } from '@test-utils/deviceWorld';
 
-import { COMMIT_ROW_KINDS } from '../../retention.client';
-
 describe('S7: Old work on other documents should not multiply the work of one keystroke', () => {
   let world: DeviceWorld;
   afterEach(() => world?.dispose());
@@ -22,12 +20,7 @@ describe('S7: Old work on other documents should not multiply the work of one ke
     const opening = { ...device.storage.counts };
     expect(list.documents).toBeDefined();
     expect(typing).toEqual({ transactions: 1, getAll: 0, rowsReturned: 0 });
-    if (size) {
-      // GAP: Opening a list also scans the owner's historical request payloads outside the displayed document.
-      // IDEAL: expect(opening).toEqual({ transactions: 3, getAll: COMMIT_ROW_KINDS.length + 1, rowsReturned: 1 });
-      expect(opening).toEqual({ transactions: 3, getAll: COMMIT_ROW_KINDS.length + 1, rowsReturned: size + 1 });
-    } else {
-      expect(opening).toEqual({ transactions: 3, getAll: COMMIT_ROW_KINDS.length + 1, rowsReturned: 1 });
-    }
+    // The donor's requests belong to this same collection. One bulk read returns those rows when present.
+    expect(opening).toEqual({ transactions: 3, getAll: size ? 2 : 1, rowsReturned: size + 1 });
   });
 });
