@@ -1092,6 +1092,7 @@ export class DataEngine {
     const record = this.membershipForms.get(scopeId)?.getState().record ?? await store?.read(owner, scopeId);
     this.assertCurrent(owner, generation);
     if (!record) return { phase: 'unavailable', canDiscard: false, code: null };
+    if (record.phase !== 'submitted') return describeMembershipDelivery(record, [], []);
     const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
     this.assertCurrent(owner, generation);
     return describeMembershipDelivery(record, requests, journal);

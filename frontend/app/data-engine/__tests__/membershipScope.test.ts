@@ -1,4 +1,5 @@
 import { request, seedRequest } from '@test-utils/checkpointFixtures';
+import { settleEngine } from '@test-utils/documentEngineHarness';
 
 import { collectCommitRows, commitGenerationKey, commitProjectionKey } from '../retention.client';
 import { DataEngine } from '../engine';
@@ -711,7 +712,7 @@ describe('DataEngine membership ownership', () => {
     const engine = new DataEngine({ runtime, observer, transport, snapshots, collections, checkpoints: createIndexedDbCheckpoints(),
       commits: t.commits, membershipScopes: t.scopes, operationId: () => `engine-${++id}`, onError });
     engine.setOnline(false); engine.setOwner('owner');
-    return { ...t, engine, cache, collections };
+    return { ...t, engine, cache, collections, runtime };
   }
   it.each(['assignment', 'creation'] as const)('reads only series requests when pinning the %s catalog', async mode => {
     const t = engineFixture();
@@ -883,6 +884,24 @@ describe('DataEngine membership ownership', () => {
     if (before.length) expect(after.map(request => request.id)).toEqual(before.map(request => request.id));
     expect(t.send).not.toHaveBeenCalled(); t.engine.dispose();
   });
+  it.each(['editing', 'saving', 'cancelled'] as const)('uses the local %s stage to describe delivery before submission', async phase => {
+    const t = engineFixture();
+    try {
+      const scopeId = 'local-stage';
+      await t.scopes.persist({ kind: 'membership', version: 1, owner: 'owner', scopeId, revision: 0, generation: 1,
+        phase, pins: pins(), action: phase === 'cancelled' ? null : move, requestIds: [] }, null);
+      await settleEngine();
+      const queue = jest.spyOn(t.commits, 'list');
+      const journal = jest.spyOn(t.runtime, 'list');
+
+      expect(await t.engine.membershipDelivery(scopeId)).toEqual({ phase, canDiscard: false, code: null });
+      expect(queue).not.toHaveBeenCalled();
+      expect(journal).not.toHaveBeenCalled();
+    } finally {
+      t.engine.dispose();
+    }
+  });
+
   it('keeps completed outcome evidence after compaction and never recaptures on retry', async () => {
     const t = engineFixture(), scope = await t.engine.beginMembership(), scopeId = scope.getState().record.scopeId;
     expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'editing' });

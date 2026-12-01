@@ -12470,3 +12470,13 @@ Chrome at 1280 px measured 1,001 full request values before and one indexed requ
 After authorized deployment, open the picker through a disposable group and through the New sermon form. Verify the same named series appears in both. Keep the large request queue on the emulator.
 
 Local case evidence is in artifacts/series-picker-scope-20261130/README.md.
+
+## BUG-20261130-membership-status-scans-unsent-queue · Display the draft phase without reading delivery queues
+
+Before a membership Save is submitted, the delivery badge now uses the exact local phase and retains the prior check for a closed receipt. Submitted requests still use the full delivery and cancellation dependencies.
+
+With 1,001 retained requests, headless Chrome at 390 px read the full queue 33 times while typing the new sermon's title, and at 1280 px it read the queue three times while choosing a series for a group. The corrected paths made zero full reads in those two action windows. The exact input and selected series stayed in their local editing stages and no data command was sent. Three red tests became green, all 123 related tests passed, and TypeScript, scoped ESLint, production compilation and independent source review passed.
+
+After authorized deployment, open a disposable New sermon form, type a title and choose a series. Confirm the title stays visible and complete an explicit Save. Keep the large retained queue fixture on the emulator.
+
+Local case evidence is in artifacts/membership-unsent-status-20261130/README.md.
