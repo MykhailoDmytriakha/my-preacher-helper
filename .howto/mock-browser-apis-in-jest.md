@@ -1,4 +1,4 @@
-when: window.matchMedia is not a function · matchMedia mock · MediaQueryList mock · ResizeObserver is not defined · ResizeObserver callback never fires · navigator.clipboard in tests · clipboard is undefined · crypto in jsdom · crypto.randomUUID is not a function · global.crypto assignment ignored · MediaRecorder in tests · navigator.mediaDevices getUserMedia mock · AudioContext mock · URL.createObjectURL is not a function · scrollIntoView is not a function · IntersectionObserver is not defined · structuredClone is not defined · navigator.onLine in tests · IndexedDB in tests · window in SSR test · typeof window === 'undefined' branch · Object.defineProperty in tests · jsdom missing API · мок браузерного API · замокать API браузера · нет API в jsdom · мок буфера обмена · мок matchMedia · мок микрофона · не определён в тестах
+when: window.matchMedia is not a function · matchMedia mock · MediaQueryList mock · ResizeObserver is not defined · ResizeObserver callback never fires · navigator.clipboard in tests · clipboard is undefined · crypto in jsdom · crypto.randomUUID is not a function · global.crypto assignment ignored · MediaRecorder in tests · navigator.mediaDevices getUserMedia mock · AudioContext mock · URL.createObjectURL is not a function · scrollIntoView is not a function · IntersectionObserver is not defined · structuredClone is not defined · navigator.onLine in tests · IndexedDB in tests · window in SSR test · typeof window === 'undefined' branch · Object.defineProperty in tests · jsdom missing API · мок браузерного API · замокать API браузера · нет API в jsdom · мок буфера обмена · мок matchMedia · мок микрофона · не определён в тестах crypto.subtle.digest returns nothing · fingerprint undefined in tests · TextEncoder is not defined ·
 
 # Mock a browser API in a Jest test
 
@@ -25,6 +25,7 @@ Tests run in jsdom 20 (`jest-environment-jsdom` 29) plus the few globals `fronte
 
 ## Why
 
+- 2026-12-01: a plan-result fingerprint test was green for the wrong reason — `planResultDigest` swallows the missing `TextEncoder` and returns `undefined`, so every answer read as "changed", which was the expected outcome. Stubbing `crypto.subtle` is not enough: set `globalThis.TextEncoder` from `node:util` too, restore both, and red-check with equal words (`frontend/__tests__/pages/usePlanActions.subPoints.test.ts`).
 - 2026-02-14: a crypto mock set by assignment never took, because jsdom exposes `crypto` through a getter; `defineProperty` goes past it.
 - 2026-01-07: AudioRecorder keyboard tests failed when the keys were fired before the state-driven DOM appeared.
 

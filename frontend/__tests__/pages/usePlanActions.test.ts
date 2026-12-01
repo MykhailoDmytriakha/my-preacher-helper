@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { TextEncoder as NodeTextEncoder } from 'node:util';
 
 import React from "react";
 import { act, renderHook as rtlRenderHook, waitFor } from "@testing-library/react";
@@ -159,7 +160,7 @@ describe("usePlanActions", () => {
     expect(getStates()).toEqual([{ p1: true }, {}]);
     expect(onGenerated).toHaveBeenCalledWith({
       outlinePointId: "p1",
-      content: "Generated intro content",
+      cells: { p1: "Generated intro content" },
       section: "introduction",
     });
     expect(mockToast.success).toHaveBeenCalledWith("plan.contentGenerated");
@@ -209,6 +210,9 @@ describe("usePlanActions", () => {
       configurable: true,
       value: { digest: async (_algorithm: unknown, value: Uint8Array) => createHash('sha256').update(value).digest() },
     });
+    // jsdom has no TextEncoder: without one no fingerprint is taken, and "changed" would be reported for any words.
+    const previousEncoder = globalThis.TextEncoder;
+    globalThis.TextEncoder = NodeTextEncoder as unknown as typeof TextEncoder;
     try {
       const ready = {
         id: 'same-browser-attempt', kind: 'ready', style: 'memory', content: 'Stored model words',
@@ -231,6 +235,7 @@ describe("usePlanActions", () => {
     } finally {
       if (previousSubtle) Object.defineProperty(globalThis.crypto, 'subtle', previousSubtle);
       else Reflect.deleteProperty(globalThis.crypto, 'subtle');
+      globalThis.TextEncoder = previousEncoder;
     }
   });
 
@@ -354,7 +359,7 @@ describe("usePlanActions", () => {
       authoringVersion: change === "edit" || change === "edit and undo" ? 1 : 0 });
     await act(async () => { finish({ content: "Late generated words" }); await request; });
     if (change === "other point") {
-      expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", content: "Late generated words", section: "introduction" });
+      expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells: { p1: "Late generated words" }, section: "introduction" });
     } else {
       expect(onGenerated).not.toHaveBeenCalled();
       expect(mockToast.success).not.toHaveBeenCalled();
@@ -383,7 +388,7 @@ describe("usePlanActions", () => {
     expect(replies).toHaveLength(2);
     await act(async () => { replies[1]({ content: "New sermon" }); await second; });
     expect(getState()).toEqual({});
-    expect(onGenerated).toHaveBeenCalledWith(expect.objectContaining({ content: "New sermon" }));
+    expect(onGenerated).toHaveBeenCalledWith(expect.objectContaining({ cells: { p1: "New sermon" } }));
   });
 
   it("keeps parallel generate flows independent by point id", async () => {
@@ -441,12 +446,12 @@ describe("usePlanActions", () => {
     expect(getState()).toEqual({});
     expect(onGenerated).toHaveBeenCalledWith({
       outlinePointId: "p1",
-      content: "Generated p1",
+      cells: { p1: "Generated p1" },
       section: "introduction",
     });
     expect(onGenerated).toHaveBeenCalledWith({
       outlinePointId: "p2",
-      content: "Generated p2",
+      cells: { p2: "Generated p2" },
       section: "introduction",
     });
   });

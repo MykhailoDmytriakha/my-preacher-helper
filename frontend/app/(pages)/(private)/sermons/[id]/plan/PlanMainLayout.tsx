@@ -26,7 +26,7 @@ import {
 import { PlanCellEditor } from "./PlanCellEditor";
 import { PlanCellEditToggle } from "./PlanCellEditToggle";
 import PlanMarkdownGlobalStyles from "./PlanMarkdownGlobalStyles";
-import { planNodesForPoint } from "./planNodes";
+import { planNodesForPoint, pointHasContent } from "./planNodes";
 
 import type {
   RegisterPairedCardRef,
@@ -191,7 +191,8 @@ const SermonPointCard = React.forwardRef<HTMLDivElement, SermonPointCardProps>((
   const sectionColors = SERMON_SECTION_COLORS[themeSectionName as "introduction" | "mainPart" | "conclusion"];
   const sectionToneClasses = SECTION_TONE_CLASSES[sectionName];
   const keyFragmentsCount = thoughts.reduce((count, thought) => count + (thought.keyFragments?.length || 0), 0);
-  const currentGeneratedContent = generatedContent[outlinePoint.id] || null;
+  // The answer fills the point and its sub-points, so text in any cell of the card makes the button "Regenerate".
+  const currentGeneratedContent = pointHasContent(outlinePoint, generatedContent);
   const isGenerating = Boolean(generatingIds[outlinePoint.id]);
   const hasPriorResult = priorResultIds?.has(outlinePoint.id);
 

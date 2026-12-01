@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PlanStyle } from "@/api/clients/openAI.client";
-import { Sermon } from "@/models/models";
+import { Sermon, SermonPoint } from "@/models/models";
 import { isOfflineQueuedError, isStaleWriteError } from "@/services/conflictSafeUpdate.client";
 import { planTextConflictValues } from "@/services/sermons.client";
 import { isUsageCapReachedError } from "@/services/usageLimits";
@@ -12,11 +12,14 @@ import { serializeContent } from '@/utils/contentFingerprint';
 import { debugLog } from "@/utils/debugMode";
 import { failureCode } from "@/utils/failureCode";
 import { notePlanContextKey } from '@/utils/notePlan';
+import { planPointContentCells } from '@/utils/planPointMarkdown';
 import { getVisualOrderedThoughtsForOutlinePoint } from "@/utils/sermonVisualOrder";
 import { writeFailureTranslationKey } from "@/utils/writeRecovery";
 
 import { generatePlanPointContent } from "./planApi";
+import { answerOpenings, planNodesForPoint, pointCellText } from "./planNodes";
 import { getPointFromLookup, getPointSectionFromLookup } from "./planOutlineLookup";
+import { answerOnScreen, appliedCells, carriedAnswer, type AppliedAnswer } from './planPointAnswer';
 import { beginPlanPointResult, bindPlanPointOpening, dismissPlanPointResult, isPlanPointResultStored, listPlanPointResults, planPointResultKey, readPlanPointResult, retainPlanPointResult, watchPlanPointResults, type PlanPointResult } from './planPointResult.client';
 import { planResultDigest } from './planResultInbox.client';
 import { usePlanWriter } from './planWriter';
@@ -32,11 +35,35 @@ import type { SermonSectionKey } from "./types";
 const DRAFT_STORAGE_ERROR = 'draftStorage.title';
 const POINT_CHANGED = 'plan.generationTextChanged';
 
-function stagePointResult(writer: PlanWriter, key: string, id: string, result: Extract<PlanPointResult, { kind: 'ready' }>,
-  opening: string, stillOffered = () => isPlanPointResultStored(key, result)): Promise<void> {
+/** The answer laid into the point's cells (`planPointContentCells`), each staged against what the screen showed. */
+function stagePointResult(writer: PlanWriter, key: string, cells: Record<string, string>, result: Extract<PlanPointResult, { kind: 'ready' }>,
+  opening: Record<string, string>, stillOffered = () => isPlanPointResultStored(key, result)): Promise<void> {
   if (!writer.stagePlanText) return Promise.reject(new Error('Plan draft storage is unavailable'));
-  return writer.stagePlanText({ [id]: result.content }, { [id]: opening },
-    (nodeId, text) => nodeId === id && text === result.content && stillOffered());
+  return writer.stagePlanText(cells, opening, (nodeId, text) => cells[nodeId] === text && stillOffered());
+}
+
+type CellOpening = { point: SermonPoint; cells: Record<string, string>; authoring: Record<string, number | undefined> };
+
+/** What every cell of the point holds and which typing each has seen — taken when the person asks, before any wait. */
+function takeOpening(point: SermonPoint, visible: Record<string, string>, version?: (nodeId: string) => number): CellOpening {
+  return {
+    point,
+    cells: pointCellText(point, visible),
+    authoring: Object.fromEntries(planNodesForPoint(point).map((node) => [node.id, version?.(node.id)])),
+  };
+}
+
+/** No typing since the opening in the cells the answer writes — the only cells an answer can land on. */
+const notTypedSince = (opening: CellOpening, cells: Record<string, string>, version?: (nodeId: string) => number) =>
+  Object.keys(cells).every((nodeId) => version?.(nodeId) === opening.authoring[nodeId]);
+
+/** Every cell the answer writes still exists, still holds what it held at the opening and saw no typing since. */
+function untouchedSince(opening: CellOpening, cells: Record<string, string>, point: SermonPoint | undefined,
+  visible: Record<string, string>, version?: (nodeId: string) => number): boolean {
+  if (!point) return false;
+  const now = pointCellText(point, visible);
+  return Object.keys(cells).every((nodeId) => nodeId in now && nodeId in opening.cells && now[nodeId] === opening.cells[nodeId])
+    && notTypedSince(opening, cells, version);
 }
 
 interface UsePlanActionsParams {
@@ -50,7 +77,8 @@ interface UsePlanActionsParams {
   setGeneratingIds: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
   onGenerated: (params: {
     outlinePointId: string;
-    content: string;
+    /** The answer laid into the point's own cell and its sub-points' cells. */
+    cells: Record<string, string>;
     section: SermonSectionKey;
   }) => void;
   onSaved: (params: {
@@ -119,7 +147,8 @@ export default function usePlanActions({
   }, [ownerId, sermonId, closedInbox]);
   const inboxItems = useRef(inbox.items);
   inboxItems.current = inbox.items;
-  const stagedOffers = useRef(new Map<string, { id: string; content: string; scope: symbol }>());
+  /** Answers applied on this screen, with the cells they went into — a later structure change cannot re-lay them. */
+  const stagedOffers = useRef(new Map<string, AppliedAnswer>());
   const { remember: closeAfterConfirmation } = useConfirmedPlanResultClosure(ownerId, sermonId, 'thoughts', confirmedPlanText, closeInbox);
   useEffect(() => {
     if (!ownerId || !sermonId) return;
@@ -145,8 +174,14 @@ export default function usePlanActions({
 
     const key = planPointResultKey(sermon.userId, sermon.id, outlinePointId);
     const priorOffer = (items = inboxItems.current) => items?.some(item => item.value.pointId === outlinePointId
-      && (item.state === 'pending' || item.value.mode === 'thoughts' && item.value.content !== generatedContentRef.current[outlinePointId]));
+      && (item.state === 'pending' || item.value.mode === 'thoughts' && !answerOnScreen(generatedContentRef.current, outlinePointId,
+        getPointFromLookup(currentGeneration.current.outlineLookup, outlinePointId), item.value.content,
+        appliedCells(stagedOffers.current.get(outlinePointId), scope, item.id))));
     if (readPlanPointResult(key) || priorOffer()) return;
+    // The opening is what the screen showed when the person asked: words typed while the saved answers load are
+    // typed while this answer is awaited. It is also the structure the model is shown.
+    const requestPoint = getPointFromLookup(outlineLookup, outlinePointId);
+    const opening = requestPoint && takeOpening(requestPoint, generatedContentRef.current, cellAuthoringVersion);
     requests.current.set(outlinePointId, scope);
     setGeneratingIds((prev) => ({
       ...prev,
@@ -157,10 +192,9 @@ export default function usePlanActions({
     try {
       const lookup = waitForLookup();
       if (lookup && (priorOffer(await lookup) || !mounted.current || currentGeneration.current.scope !== scope)) return;
-      const outlinePoint = getPointFromLookup(outlineLookup, outlinePointId);
       const section = getPointSectionFromLookup(outlineLookup, outlinePointId);
 
-      if (!outlinePoint || !section) {
+      if (!opening || !section) {
         toast.error(t("errors.outlinePointNotFound"));
         return;
       }
@@ -178,8 +212,6 @@ export default function usePlanActions({
         return;
       }
 
-      const openingText = generatedContentRef.current[outlinePointId] ?? "";
-      const openingAuthoring = cellAuthoringVersion?.(outlinePointId);
       attempt = beginPlanPointResult(key, planStyle);
       if (!attempt) {
         toast.error(t(DRAFT_STORAGE_ERROR));
@@ -188,7 +220,7 @@ export default function usePlanActions({
       // Persist the identity before hashing so navigation cannot lose a click.
       if (globalThis.crypto?.subtle) {
         const [openingKey, contextKey] = await Promise.all([
-          planResultDigest(serializeContent({ [outlinePointId]: openingText })),
+          planResultDigest(serializeContent(opening.cells)),
           planResultDigest(notePlanContextKey(sermon, outlinePointId)),
         ]);
         if (openingKey) {
@@ -211,26 +243,28 @@ export default function usePlanActions({
 
       const current = currentGeneration.current;
       const currentSection = getPointSectionFromLookup(current.outlineLookup, outlinePointId);
-      if (!mounted.current || current.scope !== scope || !currentSection || (generatedContentRef.current[outlinePointId] ?? "") !== openingText
-        || current.cellAuthoringVersion?.(outlinePointId) !== openingAuthoring) {
+      // Laid out by the structure the model was shown: a sub-point renamed or moved meanwhile keeps its id.
+      const cells = planPointContentCells(content, opening.point);
+      if (!mounted.current || current.scope !== scope || !currentSection || !untouchedSince(opening, cells,
+        getPointFromLookup(current.outlineLookup, outlinePointId), generatedContentRef.current, current.cellAuthoringVersion)) {
         if (!mounted.current || current.scope !== scope) return;
         toast.info(t(POINT_CHANGED));
         await onAiSuccess?.();
         return;
       }
       try {
-        await stagePointResult(planWriter, key, outlinePointId, result, openingText);
+        await stagePointResult(planWriter, key, cells, result, opening.cells);
       } catch (error) {
         if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(
           failureCode(error) === 'decision-changed' ? POINT_CHANGED : DRAFT_STORAGE_ERROR));
         return;
       }
       if (mounted.current && currentGeneration.current.scope === scope
-        && currentGeneration.current.cellAuthoringVersion?.(outlinePointId) === openingAuthoring) {
-        currentGeneration.current.onGenerated({ outlinePointId, content, section: currentSection });
+        && notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion)) {
+        currentGeneration.current.onGenerated({ outlinePointId, cells, section: currentSection });
       }
       if (openingKey && currentGeneration.current.scope === scope) {
-        stagedOffers.current.set(outlinePointId, { id: result.id, content, scope });
+        stagedOffers.current.set(outlinePointId, { id: result.id, content, cells, scope });
       }
       dismissPlanPointResult(key, result);
       await onAiSuccess?.();
@@ -257,7 +291,8 @@ export default function usePlanActions({
 
   const localResults = results?.scope === scope ? Object.fromEntries(
     Object.entries(results.points).filter(([, item]) => !closedInbox?.has(item.id))) : {};
-  const { inboxResults, recoveredResults } = useRecoveredPlanPointResults(inbox.items, localResults, sermon, generatedContent);
+  const { inboxResults, recoveredResults } = useRecoveredPlanPointResults(inbox.items, localResults, sermon, generatedContent,
+    (pointId, id) => appliedCells(stagedOffers.current.get(pointId), scope, id));
   const recoverPointResult = async (pointId: string, resume = false) => {
     if (!ownerId || !sermonId || requests.current.get(pointId) === scope) return;
     const key = planPointResultKey(ownerId, sermonId, pointId);
@@ -312,13 +347,15 @@ export default function usePlanActions({
   const applyPointResult = async (pointId: string, result: PlanPointResult) => {
     if (!ownerId || !sermonId || result.kind !== 'ready' || result.basisCheck || requests.current.get(pointId) === scope) return;
     const section = getPointSectionFromLookup(currentGeneration.current.outlineLookup, pointId);
-    if (!section) return;
+    const point = getPointFromLookup(currentGeneration.current.outlineLookup, pointId);
+    if (!section || !point) return;
     const key = planPointResultKey(ownerId, sermonId, pointId);
     const origin = result.inboxOrigin;
     if (closedItems.current?.has(result.id)) return;
     const local = readPlanPointResult(key);
     if (!origin && local?.id !== result.id) return;
-    const opening = generatedContentRef.current[pointId] ?? '';
+    const opening = takeOpening(point, generatedContentRef.current, currentGeneration.current.cellAuthoringVersion);
+    const cells = planPointContentCells(result.content, point);
     const current = currentGeneration.current;
     const context = current.sermon && notePlanContextKey(current.sermon, pointId);
     const stillOffered = () => mounted.current && currentGeneration.current.scope === scope && !closedItems.current?.has(result.id)
@@ -326,35 +363,34 @@ export default function usePlanActions({
         && item.value.mode === 'thoughts' && item.value.content === result.content) === true : isPlanPointResultStored(key, result));
     const openingStillCurrent = () => {
       const latest = currentGeneration.current;
-      return (generatedContentRef.current[pointId] ?? '') === opening
-        && latest.sermon && notePlanContextKey(latest.sermon, pointId) === context;
+      return untouchedSince(opening, cells, getPointFromLookup(latest.outlineLookup, pointId), generatedContentRef.current,
+        latest.cellAuthoringVersion) && latest.sermon && notePlanContextKey(latest.sermon, pointId) === context;
     };
     const boundOpening = origin?.openingKey ?? result.openingKey;
     const boundContext = origin?.contextKey ?? result.contextKey;
     if (boundOpening) {
-      const [openingKey, contextKey] = await Promise.all([
-        planResultDigest(serializeContent({ [pointId]: opening })),
+      const [openingKeys, contextKey] = await Promise.all([
+        Promise.all(answerOpenings(point, opening.cells, cells).map((cellsThen) => planResultDigest(serializeContent(cellsThen)))),
         context && planResultDigest(context),
       ]);
-      if (openingKey !== boundOpening || boundContext && contextKey !== boundContext || !openingStillCurrent() || !stillOffered()) {
+      if (!openingKeys.includes(boundOpening) || boundContext && contextKey !== boundContext || !openingStillCurrent() || !stillOffered()) {
         if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(POINT_CHANGED));
         return;
       }
     }
-    const authoring = currentGeneration.current.cellAuthoringVersion?.(pointId);
     try {
-      await stagePointResult(planWriter, key, pointId, result, opening, boundOpening ? () => Boolean(stillOffered()) : undefined);
+      await stagePointResult(planWriter, key, cells, result, opening.cells, boundOpening ? () => Boolean(stillOffered()) : undefined);
     } catch (error) {
       if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(
         failureCode(error) === 'decision-changed' ? POINT_CHANGED : DRAFT_STORAGE_ERROR));
       return;
     }
     if (mounted.current && currentGeneration.current.scope === scope
-      && currentGeneration.current.cellAuthoringVersion?.(pointId) === authoring) {
-      currentGeneration.current.onGenerated({ outlinePointId: pointId, content: result.content, section });
+      && notTypedSince(opening, cells, currentGeneration.current.cellAuthoringVersion)) {
+      currentGeneration.current.onGenerated({ outlinePointId: pointId, cells, section });
     }
     if ((origin || result.openingKey) && currentGeneration.current.scope === scope) {
-      stagedOffers.current.set(pointId, { id: result.id, content: result.content, scope });
+      stagedOffers.current.set(pointId, { id: result.id, content: result.content, cells, scope });
     }
     if (local?.id === result.id) dismissPlanPointResult(key, result);
   };
@@ -390,11 +426,10 @@ export default function usePlanActions({
     section: SermonSectionKey
   ) => {
     if (!sermon) return;
-    const text = contentByNodeId[outlinePointId];
-    const staged = stagedOffers.current.get(outlinePointId);
-    const found = inboxItems.current?.find(item => item.state === 'ready' && item.value.mode === 'thoughts'
-      && item.value.pointId === outlinePointId && item.value.content === text);
-    const proposalId = found?.id ?? (staged?.scope === scope && staged.content === text ? staged.id : undefined);
+    // A generated answer may lie in several cells; this save carries it when they, over what the screen shows, hold it.
+    const proposal = carriedAnswer(inboxItems.current, stagedOffers.current.get(outlinePointId), scope,
+      { ...generatedContentRef.current, ...contentByNodeId }, outlinePointId,
+      getPointFromLookup(currentGeneration.current.outlineLookup, outlinePointId));
 
     try {
       /**
@@ -413,7 +448,7 @@ export default function usePlanActions({
           revisionsByNodeId: planTextBaseline?.revisionsForNodes(Object.keys(contentByNodeId)),
         });
         planTextBaseline?.confirm(contentByNodeId);
-        if (proposalId && text !== undefined) closeAfterConfirmation(proposalId, { [outlinePointId]: text });
+        if (proposal) closeAfterConfirmation(proposal.id, proposal.cells);
       };
       const queued = writeChainRef.current.then(run, run);
       writeChainRef.current = queued.catch(() => undefined);
