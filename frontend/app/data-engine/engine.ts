@@ -1039,8 +1039,10 @@ export class DataEngine {
     const repairing = this.localWriteback.retry(owner, address => address.kind === 'membership');
     if (repairing) await repairing; this.assertCurrent(owner, generation);
     const records = await store.list(owner); this.assertCurrent(owner, generation);
-    for (const record of records) { await store.compact(owner, record.scopeId); this.assertCurrent(owner, generation); }
-    const remaining = await store.list(owner); this.assertCurrent(owner, generation);
+    const compactable = records.filter(record => record.phase === 'submitted' || record.phase === 'cancelled');
+    for (const record of compactable) { await store.compact(owner, record.scopeId); this.assertCurrent(owner, generation); }
+    const remaining = compactable.length ? await store.list(owner) : records;
+    this.assertCurrent(owner, generation);
     return remaining.filter(record => record.phase !== 'cancelled' && (record.action || record.creation || record.phase === 'saving')
       && (!closedOnly || (!this.membershipForms.has(record.scopeId) && !this.membershipOpenings.has(record.scopeId) && !this.membershipReleases.has(record.scopeId))));
   }

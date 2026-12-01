@@ -12420,3 +12420,13 @@ On 471092e26, the 390 and 1280 px Chrome runs started composition in Studies →
 The 237 related tests in 14 suites passed. Independent production-mode compilation and TypeScript passed. Evidence covers Chrome's automated composition. The original failing session was unavailable, so the historical tracker entry remains open.
 
 Local case evidence is in artifacts/note-ime-first-address-20261130/README.md.
+
+## BUG-20261130-membership-recovery-rereads-idle-queue · Read the recovery queue once while no stage can compact
+
+Dashboard → Unfinished series actions → Recover selected draft. The recovery query now compacts submitted and cancelled stages and rereads when any may have finished. Editing and saving keep the initial result. Owner and open-editor checks still guard every result, and actual recovery opens the exact current stage.
+
+Chrome at 1280 px read 1,001 retained rows twice on the earlier code and once on the candidate. The earlier code began one unnecessary read-write transaction for the editable stage. The candidate began none. Both showed the selected sermon on recovery. The emulated series stayed unchanged. One red test, the terminal-stage control, 152 related tests, the production build, TypeScript, scoped ESLint and independent review passed.
+
+After authorized deployment, reopen an unfinished series selection from the Dashboard and confirm its selected items. Keep the large receipt fixture on the emulator.
+
+Local case evidence is in artifacts/membership-recovery-scan-20261130/README.md.

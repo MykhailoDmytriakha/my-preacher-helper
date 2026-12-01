@@ -480,6 +480,38 @@ describe('recovery presence filters choices without changing source records', ()
     } finally { sourceEngine.dispose(); targetEngine.dispose(); observerEngine.dispose(); }
   });
 
+  it('lists an unfinished membership action without reopening the queue or compacting its editable stage', async () => {
+    const presence = new MemoryRecoveryPresence(), h = harness(presence), a = h.createEngine(), b = h.createEngine();
+    try {
+      const stage = await a.beginMembership();
+      await stage.update({ kind: 'assign', targetId: 'series-b', refs: [{ type: 'sermon', refId: 'presence-sermon' }] });
+      const scopeId = stage.getState().record.scopeId;
+      a.releaseMembership(scopeId);
+      await waitFor(() => b.listMembershipRecoveryChoices(), rows => rows.some(row => row.scopeId === scopeId));
+      const list = jest.spyOn(h.membershipScopes, 'list');
+      const compact = jest.spyOn(h.membershipScopes, 'compact');
+      expect((await b.listMembershipRecoveryChoices()).map(row => row.scopeId)).toEqual([scopeId]);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(compact).not.toHaveBeenCalled();
+    } finally { a.dispose(); b.dispose(); }
+  });
+
+  it('rereads after a submitted membership action may have finished during recovery discovery', async () => {
+    const h = harness(), engine = h.createEngine();
+    try {
+      const stage = await engine.beginMembership();
+      await stage.update({ kind: 'assign', targetId: 'series-b', refs: [{ type: 'sermon', refId: 'presence-sermon' }] });
+      const editing = stage.getState().record;
+      const submitted = { ...editing, scopeId: 'previous-save', phase: 'submitted' as const, requestIds: ['retained-request'] };
+      const list = jest.spyOn(h.membershipScopes, 'list')
+        .mockResolvedValueOnce([submitted, editing]).mockResolvedValueOnce([editing]);
+      const compact = jest.spyOn(h.membershipScopes, 'compact');
+      expect(await engine.listMembershipRecovery()).toEqual([editing]);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(compact.mock.calls).toEqual([[owner, submitted.scopeId]]);
+    } finally { engine.dispose(); }
+  });
+
   it('releases a membership source lease when the recovery store read fails', async () => {
     const presence = new MemoryRecoveryPresence(), h = harness(presence), a = h.createEngine(), b = h.createEngine(), c = h.createEngine();
     try {
