@@ -57,7 +57,8 @@ const actionTabs = {
   sermons: { create: SERMON_ACTION_TAB + CREATE_ACTION_SUFFIX, update: SERMON_ACTION_TAB + UPDATE_ACTION_SUFFIX,
     delete: SERMON_ACTION_TAB + DELETE_ACTION_SUFFIX,
     'sermon-source-note-links': SERMON_ACTION_TAB + 'source-note-links-v1:' },
-  studyNotes: { create: STUDY_NOTE_ACTION_TAB + CREATE_ACTION_SUFFIX, update: STUDY_NOTE_ACTION_TAB + UPDATE_ACTION_SUFFIX },
+  studyNotes: { create: STUDY_NOTE_ACTION_TAB + CREATE_ACTION_SUFFIX, update: STUDY_NOTE_ACTION_TAB + UPDATE_ACTION_SUFFIX,
+    delete: STUDY_NOTE_ACTION_TAB + DELETE_ACTION_SUFFIX },
 } satisfies Record<string, Partial<Record<TrackedActionOpening, string>>>;
 export const RETIRABLE_EDITOR_PREFIX = JSON.stringify([RETIRABLE_TAB]).slice(0, -2);
 export const RETIRABLE_ACTION_EDITOR_PREFIXES = [TAG_ACTION_TAB, PLAN_TEMPLATE_ACTION_TAB, PRAYER_ACTION_TAB,

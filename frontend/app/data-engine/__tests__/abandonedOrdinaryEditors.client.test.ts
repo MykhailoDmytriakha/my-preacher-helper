@@ -673,14 +673,17 @@ it('retires a single analysis range update after delivering the original new fra
   } finally { tab.dispose(); }
 });
 
-it.each(['serviceOrders', 'sermons'] as const)('retires a confirmed %s removal after delivering its original pending request', async collection => {
+it.each(['serviceOrders', 'sermons', 'studyNotes'] as const)('retires a confirmed %s removal after delivering its original pending request', async collection => {
   const lock = locksByDocument();
   const resource = { collection, id: 'explicitly-removed-item' };
   const when = '2026-11-30T13:00:00.000Z';
   const value: DocumentData = { userId: owner, title: 'The document explicitly selected for removal', createdAt: when, updatedAt: when,
     ...(collection === 'serviceOrders' ? {
       rank: 1000, steps: [{ id: 'opening', title: 'Welcome', body: 'The original wording', scriptureRefs: ['John 1:1'] }],
-    } : { date: '2026-12-01', verse: 'John 1:1', thoughts: [] }),
+    } : collection === 'sermons' ? { date: '2026-12-01', verse: 'John 1:1', thoughts: [] } : {
+      type: 'comment', paragraph: false, content: 'These are the words in the deleted comment.', tags: [], isDraft: false,
+      scriptureRefs: [{ id: 'john-1-1', bible: 'kjv', book: 'John', chapter: 1, fromVerse: 1, toVerse: 1 }],
+    }),
   };
   const generationId = 'existing-document-generation';
   const h = documentEngineHarness({ resource, value, metadata: { protocol: 1, generation: generationId, revision: 9, deleted: false },

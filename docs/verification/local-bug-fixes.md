@@ -12402,3 +12402,13 @@ Headless Chrome at 1280 px read 1,003 complete payloads before the change and 3 
 After authorized deployment, check that the Dashboard and the individual lists still show recent study and sermon work. Keep the synthetic volume and blocked migration probes on the local emulators.
 
 Local case evidence is in artifacts/legacy-collection-resource-keys-20261130/README.md.
+
+## BUG-20261113-generation-watermarks-never-collected · Retire a confirmed deletion of a study comment
+
+Studies → a comment → More options → Delete. This explicit action uses the engine's existing lifetime for single actions. The existing checkpoint, original request and replay protection survive while delivery is pending. The clean closed action retires after the exact deletion is acknowledged.
+
+One regression changed from red to green. The related 118 tests, TypeScript, production-mode build and scoped ESLint passed. Chrome at 390 px showed one generation left behind before the change and zero afterward. Repeating the check with a held delivery retained the request and checkpoint until its only acknowledgement. Cancel kept the comment. The adjacent study note stayed exact, and the removed comment remained absent when the browser reopened.
+
+After authorized deployment, cancel and then confirm deletion of a disposable comment from Studies. Reopen the list and check the neighboring note. Keep held delivery and local storage inspection on the emulator. The wider watermark tracker remains open.
+
+Local case evidence is in artifacts/comment-delete-retention-20261130/README.md.
