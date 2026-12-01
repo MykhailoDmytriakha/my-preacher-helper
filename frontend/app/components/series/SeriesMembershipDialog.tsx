@@ -5,7 +5,9 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import { useEffect, useRef, useState } from 'react';
 
+import { ChoiceList, ChoiceRow } from '@/components/ui/ChoiceList';
 import FormDialog, { FormActions } from '@/components/ui/FormDialog';
+import { FORM_INPUT_CLASS } from '@/components/ui/FormField';
 import { DataMembershipStatus } from '@/data-engine/DataMembershipStatus';
 import { useDataEngine, useDataMembership } from '@/data-engine/react.client';
 import { useDashboardSermons } from '@/hooks/useDashboardSermons';
@@ -26,7 +28,6 @@ type Member = Pick<SeriesItem, 'type' | 'refId'>;
 export type SeriesMembershipDialogMode = 'sermon' | 'group' | 'reorder' | 'remove' | 'recover' | 'target';
 const same = (left: Member, right: Member) => left.type === right.type && left.refId === right.refId;
 const UNKNOWN_LABEL = 'common.unknown';
-const CHOICE_STYLE = 'flex gap-3 rounded-lg border p-3';
 
 /** The complete stage opens before any selection; only explicit Save submits it. */
 export function SeriesMembershipDialog({ seriesId, mode, member, recoveryId, onClose, onCreateSermon }: {
@@ -124,17 +125,15 @@ function MemberChoices({ type, rows, loading, error, current, selected, onChange
     .filter(row => !current.some(item => same(item, { type, refId: row.id })) || selectedOfType.some(ref => ref.refId === row.id))
     .filter(row => (row.matches ?? titleMatches(row.title))(tokenizeQuery(query)));
   return <div className="space-y-3">
-    <input aria-label={t('common.search')} value={query} onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border bg-transparent px-3 py-2" />
+    <input aria-label={t('common.search')} placeholder={t('common.search')} value={query} onChange={event => setQuery(event.target.value)} className={FORM_INPUT_CLASS} />
     {loading && <p>{t('common.loading')}</p>}
     {Boolean(error) && <p role="alert">{t('dataSync.readFailed')}</p>}
-    <div className="max-h-80 space-y-2 overflow-auto">{choices.map(row => {
+    {choices.length > 0 && <ChoiceList scrollable>{choices.map(row => {
       const ref = { type, refId: row.id }, checked = selected.some(item => same(item, ref));
-      return <label key={row.id} className={CHOICE_STYLE}>
-        <input type="checkbox" checked={checked} onChange={() => {
-          void onChange(checked ? selected.filter(item => !same(item, ref)) : [...selected, ref]).catch(() => undefined);
-        }} /><span>{row.title}</span>
-      </label>;
-    })}</div>
+      return <ChoiceRow key={row.id} type="checkbox" checked={checked} onChange={() => {
+        void onChange(checked ? selected.filter(item => !same(item, ref)) : [...selected, ref]).catch(() => undefined);
+      }}>{row.title}</ChoiceRow>;
+    })}</ChoiceList>}
   </div>;
 }
 
@@ -225,12 +224,15 @@ function TargetChoices({ action, member, disabled }: { action: ReturnType<typeof
     : rows.find(row => row.items?.some(item => same(item, member)))?.id ?? '';
   const change = (target: string) => { void action.update(target ? { kind: 'assign', targetId: target, refs: [member] }
     : { kind: 'remove', refs: [member] }).catch(() => undefined); };
+  const shown = rows.filter(row => [row.title, row.theme, row.bookOrTopic].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <fieldset disabled={disabled} className="space-y-3">
-    <input aria-label={t('common.search')} value={query} onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border bg-transparent px-3 py-2" />
-    <label className={CHOICE_STYLE}><input type="radio" name="target-series" checked={!targetId} onChange={() => change('')} />{t('addSermon.noSeriesOption')}</label>
-    <div className="max-h-80 space-y-2 overflow-auto">{rows.filter(row => [row.title, row.theme, row.bookOrTopic].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(row =>
-      <label key={row.id} className={CHOICE_STYLE}><input type="radio" name="target-series" checked={targetId === row.id} onChange={() => change(row.id)} />
-        <span>{row.title || row.theme || t(UNKNOWN_LABEL)}</span></label>)}</div>
+    <input aria-label={t('common.search')} placeholder={t('common.search')} value={query} onChange={event => setQuery(event.target.value)} className={FORM_INPUT_CLASS} />
+    {/* «Без серии» stays first whatever the search: it is the way out of every series. */}
+    <ChoiceList scrollable>
+      <ChoiceRow name="target-series" pinned checked={!targetId} onChange={() => change('')}>{t('addSermon.noSeriesOption')}</ChoiceRow>
+      {shown.map(row => <ChoiceRow key={row.id} name="target-series" checked={targetId === row.id} onChange={() => change(row.id)}>
+        {row.title || row.theme || t(UNKNOWN_LABEL)}</ChoiceRow>)}
+    </ChoiceList>
     {owner && <SeriesMembershipHistory key={JSON.stringify([owner, member.type, member.refId])}
       owner={owner} member={member} action={action} currentSeriesId={targetId} disabled={disabled} />}
   </fieldset>;
