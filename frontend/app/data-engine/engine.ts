@@ -2833,7 +2833,7 @@ export class DataEngine {
 
   /** Read requests first: collected ACKs must already have their durable cache copy. */
   private async knownSnapshot(owner: string, generation: number, resource: ResourceRef): Promise<ResourceSnapshot | undefined> {
-    const requests = await this.commits.list(); this.assertCurrent(owner, generation);
+    const requests = await this.commits.listForCollection(resource.collection); this.assertCurrent(owner, generation);
     requests.forEach(request => this.rememberCommit(request));
     return this.cachedSnapshotWithAcknowledgements(owner, generation, resource);
   }

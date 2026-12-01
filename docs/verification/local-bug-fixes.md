@@ -12490,3 +12490,13 @@ Headless Chrome at 1280 px opened a saved group from the Dashboard with 1,001 un
 After authorized deployment, open a disposable saved group and verify its title and fields. Reopen a group with a deliberately saved manual draft and verify that the documented recovery choice still appears.
 
 Local case evidence is in artifacts/editor-manual-reread-20261130/README.md.
+
+## BUG-20261130-cached-document-read-scans-other-collections · Scope local document acknowledgements to their collection
+
+The saved-document reader uses the shared collection queue query for primary acknowledgements. The exact-resource and owner checks still select the snapshot, and the request query still precedes the cached snapshot read. Delivery and projection still process the complete queue and related server effects.
+
+The red test confirmed that a newer note receipt could be used offline, but the old code opened the full queue. The corrected code found the same receipt without the unrelated collection. Chrome at 1280 px measured eight full reads before and six after opening the same group from Dashboard with 1,001 unrelated requests. The new native group query returned no unrelated values. Nothing was written. All 384 related tests, TypeScript, scoped ESLint, production compilation and independent review passed.
+
+After an authorized release, open a disposable group and note that were already saved. Reopen a recently confirmed edit and verify the latest complete copy appears. Keep large queue fixtures on the emulator.
+
+Local case evidence is in artifacts/cached-document-scope-20261130/README.md.

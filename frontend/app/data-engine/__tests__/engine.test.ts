@@ -1,3 +1,5 @@
+import { request as storedRequest, seedRequest } from '@test-utils/checkpointFixtures';
+
 import { patchPreachDate, preparePreachDate, PREACH_DATE_SELECTION } from '@/components/calendar/preachDateForm';
 import { sermonMetadataPatch, SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
 import { marksDocumentId } from '@/utils/bibleMarksIdentity';
@@ -903,6 +905,29 @@ describe('DataEngine composition', () => {
     expect(requests.map(request => request.predecessor)).toEqual([null, requests[0].id, requests[1].id]);
     expect(s.server.get(keyOf('owner', resource))?.value?.content).toBe('ABC');
     expect(checkpoint.conflicts).toEqual([]);
+  });
+
+  it('finds a newer cached document acknowledgement without loading requests from other collections', async () => {
+    const s = setup({ nativeChoice: true, online: false });
+    try {
+      await drainMicrotasks();
+      const newer = initial(2, 'Ready from the latest acknowledgement');
+      const acknowledged = { ...storedRequest('note-ack', 'settled-note'), baseline: initial(), working: newer,
+        value: newer.value, intended: newer.value, state: 'acknowledged' as const,
+        result: { kind: 'acknowledged' as const, operationId: 'note-ack', snapshot: newer } };
+      seedRequest(s.storage!, acknowledged);
+      const other = { collection: 'groups', id: resource.id };
+      const unrelated = storedRequest('group-save', editorIdentity('other-tab', other, 'default', 'sample'));
+      const otherBaseline = { ...unrelated.baseline, resource: other };
+      seedRequest(s.storage!, { ...unrelated, baseline: otherBaseline, working: otherBaseline });
+      const globalRead = jest.spyOn(s.commits, 'list');
+      const scopedRead = jest.spyOn(s.commits, 'listForCollection');
+
+      expect(await s.engine.read(resource)).toEqual(newer);
+      expect(scopedRead).toHaveBeenCalledWith('owner', resource.collection);
+      expect(globalRead).not.toHaveBeenCalled();
+      expect(s.transport.read).not.toHaveBeenCalled();
+    } finally { s.engine.dispose(); }
   });
 
   it.each(['existing', 'new'] as const)('avoids an extra queue read when opening a %s editor with no linked forms', async mode => {
