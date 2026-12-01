@@ -16,6 +16,7 @@ import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
 import type { BrowserDataEngine } from '@/data-engine/browser.client';
 import type { OrdinaryEditorLeases } from '@/data-engine/ordinaryEditorLeases.client';
 import type { RecoveryPresencePort } from '@/data-engine/recoveryPresence';
+import type { ManualScopeStore } from '@/data-engine/manualScopes.client';
 import type { CommandResult, DataCommand, DocumentData, EngineTransport, JournalEntry, ResourceRef, ResourceSnapshot } from '@/data-engine/types';
 
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -58,7 +59,14 @@ export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDev
   let engine!: DataEngine;
   let activeRuntime!: DataEngineRuntime;
   let activeObserver!: ResourceObserver;
-  const createBrowser = (options?: { withCollections?: boolean; onError?: (error: unknown) => void; beforeSnapshotRead?: () => Promise<void>; beforeSnapshotWrite?: (snapshot: ResourceSnapshot) => Promise<void>; recoveryPresence?: RecoveryPresencePort }): BrowserDataEngine => {
+  const createBrowser = (options?: {
+    withCollections?: boolean;
+    onError?: (error: unknown) => void;
+    beforeSnapshotRead?: () => Promise<void>;
+    beforeSnapshotWrite?: (snapshot: ResourceSnapshot) => Promise<void>;
+    recoveryPresence?: RecoveryPresencePort;
+    manualScopes?: ManualScopeStore;
+  }): BrowserDataEngine => {
     const runtime = new DataEngineRuntime({ transport, journal: {
       list: async owner => [...journal.values()].filter(item => item.command.owner === owner).map(copy),
       put: async entry => { journal.set(entry.command.operationId, copy(entry)); },
@@ -89,7 +97,7 @@ export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDev
       changes: async () => ({ snapshots: [copy(readServer(initial.resource))], cursor: 0, version: 0, hasMore: false }),
     } }) : undefined;
     const instance = new DataEngine({ runtime, observer, transport, commits, checkpoints,
-      manualScopes: createIndexedDbManualScopes(), snapshots, collections, onError: options?.onError,
+      manualScopes: options?.manualScopes ?? createIndexedDbManualScopes(), snapshots, collections, onError: options?.onError,
       recoveryPresence: options?.recoveryPresence, operationId: () => `operation-${++sequence}`,
       planCellEmergencyStorage: localPlanCellEmergencyStorage, serviceOrderReserveStorage: localServiceOrderReserveStorage });
     const stopEmergency = watchDraftReserves(instance);

@@ -12500,3 +12500,11 @@ The red test confirmed that a newer note receipt could be used offline, but the 
 After an authorized release, open a disposable group and note that were already saved. Reopen a recently confirmed edit and verify the latest complete copy appears. Keep large queue fixtures on the emulator.
 
 Local case evidence is in artifacts/cached-document-scope-20261130/README.md.
+
+## BUG-20261130-request-revision-test-holds-unrelated-read · Drive the stale read test with a linked manual draft
+
+The older full run timed out because the race test intercepted the third queue read by ordinal. The editor no longer makes that extra read without its own stored form, so the delay could end up attached to retry.
+
+The revised test opens and durably edits a manual form, closes the parent, and then opens the same editor identity. It delays the queue reread after discovering the linked form. The accepted title reaches the server and list before the delayed read finishes. The list stays settled afterward and the separate unsent form words remain present. All 29 related tests and scoped lint passed, alongside independent source review. This change updates the test setup only.
+
+Local case evidence is in artifacts/request-revision-reread-20261130/README.md.
