@@ -12450,3 +12450,13 @@ The recovered-selection test failed on the missing contextual names before the f
 After an authorized release, open a disposable unfinished series selection, use each search and confirm it keeps the previously selected items. Verify the labels in the active app language.
 
 Local case evidence is in artifacts/series-recovery-search-20261130/README.md.
+
+## BUG-20261130-series-search-enter-saves-assignment · Keep Enter in a search from saving membership
+
+Dashboard → Unfinished series actions → Recover selected draft. The member searches and the target-series search consume non-composing Enter at the input. The shared Save button keeps its ordinary form submission and keyboard activation. A composing keydown stays with the input method. [HTML implicit submission](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission)
+
+On the baseline, Chrome saved the selection when Enter was pressed in either search and the series revision increased once in both cases. In the fix, both searches at 390 and 1280 px retained focus, the filter, and the selection without a request. In Groups → open a group → Assign to series, the target search also kept the window open and sent nothing. On both widths, keyboard activation of Save then sent one command and saved both selected items. Two red tests became green and all 76 related tests passed. Scoped ESLint, TypeScript, production compilation and independent review passed. The composing keydown was covered in the component test.
+
+After authorized deployment, recover a disposable selection and use Enter in each search. Verify the window and chosen items remain, then save explicitly and reopen the series.
+
+Local case evidence is in artifacts/series-recovery-search-enter-20261130/README.md.

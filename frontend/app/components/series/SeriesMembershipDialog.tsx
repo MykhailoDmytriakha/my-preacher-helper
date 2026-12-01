@@ -21,12 +21,17 @@ import { SeriesMembershipHistory } from './SeriesMembershipHistory';
 import type { SeriesMembershipComparison } from '@/data-engine/seriesMembershipHistory';
 import type { SeriesReorderComparison } from '@/data-engine/seriesReorder';
 import type { Series, SeriesItem } from '@/models/models';
+import type { KeyboardEvent } from 'react';
 
 type Member = Pick<SeriesItem, 'type' | 'refId'>;
 export type SeriesMembershipDialogMode = 'sermon' | 'group' | 'reorder' | 'remove' | 'recover' | 'target';
 const same = (left: Member, right: Member) => left.type === right.type && left.refId === right.refId;
 const UNKNOWN_LABEL = 'common.unknown';
 const CHOICE_STYLE = 'flex gap-3 rounded-lg border p-3';
+
+function preventSearchSubmit(event: KeyboardEvent<HTMLInputElement>) {
+  if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+}
 
 /** The complete stage opens before any selection; only explicit Save submits it. */
 export function SeriesMembershipDialog({ seriesId, mode, member, recoveryId, onClose, onCreateSermon }: {
@@ -128,7 +133,8 @@ function MemberChoices({ type, rows, loading, error, current, selected, onChange
       <span className="mb-1 block text-sm font-medium">
         {type === 'sermon' ? t('workspaces.series.actions.searchSermons') : t('workspaces.series.actions.searchGroups')}
       </span>
-      <input value={query} onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border bg-transparent px-3 py-2" />
+      <input value={query} onChange={event => setQuery(event.target.value)} onKeyDown={preventSearchSubmit}
+        className="w-full rounded-lg border bg-transparent px-3 py-2" />
     </label>
     {loading && <p>{t('common.loading')}</p>}
     {Boolean(error) && <p role="alert">{t('dataSync.readFailed')}</p>}
@@ -231,7 +237,8 @@ function TargetChoices({ action, member, disabled }: { action: ReturnType<typeof
   const change = (target: string) => { void action.update(target ? { kind: 'assign', targetId: target, refs: [member] }
     : { kind: 'remove', refs: [member] }).catch(() => undefined); };
   return <fieldset disabled={disabled} className="space-y-3">
-    <input aria-label={t('common.search')} value={query} onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border bg-transparent px-3 py-2" />
+    <input aria-label={t('common.search')} value={query} onChange={event => setQuery(event.target.value)} onKeyDown={preventSearchSubmit}
+      className="w-full rounded-lg border bg-transparent px-3 py-2" />
     <label className={CHOICE_STYLE}><input type="radio" name="target-series" checked={!targetId} onChange={() => change('')} />{t('addSermon.noSeriesOption')}</label>
     <div className="max-h-80 space-y-2 overflow-auto">{rows.filter(row => [row.title, row.theme, row.bookOrTopic].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(row =>
       <label key={row.id} className={CHOICE_STYLE}><input type="radio" name="target-series" checked={targetId === row.id} onChange={() => change(row.id)} />

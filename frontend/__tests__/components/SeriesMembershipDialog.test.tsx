@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { SeriesMembershipDialog } from '@/components/series/SeriesMembershipDialog';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
@@ -48,8 +49,22 @@ it('recovers an unsent selection after restart and atomically submits it only on
   expect(screen.queryByRole('checkbox', { name: 'Meeting' })).not.toBeInTheDocument();
   fireEvent.change(groupsSearch, { target: { value: 'Meeting' } });
   expect(screen.getByRole('checkbox', { name: 'Meeting' })).toBeChecked();
-  expect(harness.transport.send).not.toHaveBeenCalled(); act(() => harness.engine.setOnline(false));
-  fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+  const user = userEvent.setup();
+  const save = screen.getByRole('button', { name: 'common.save' });
+  await waitFor(() => expect(save).toBeEnabled());
+  for (const search of [sermonsSearch, groupsSearch]) {
+    expect(fireEvent.keyDown(search, { key: 'Enter', isComposing: true })).toBe(true);
+    await user.click(search);
+    await user.keyboard('{Enter}');
+    await act(async () => { await settleEngine(); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(search).toHaveFocus();
+    expect(screen.getByRole('checkbox', { name: 'Meeting' })).toBeChecked();
+    expect(harness.transport.send).not.toHaveBeenCalled();
+  }
+  act(() => harness.engine.setOnline(false));
+  save.focus();
+  await user.keyboard('{Enter}');
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(await harness.commits.list('owner')).toHaveLength(2); expect(harness.read(series('a').resource).value!.items).toEqual([member]);
   await act(async () => { harness.engine.setOnline(true); await harness.engine.retry(); await settleEngine(); });
@@ -199,15 +214,26 @@ it('finds a series to move into by its theme or its book, not only its title', a
   const harness = membershipEngineHarness([named('a', 'Autumn', 'Grace and law', 'Romans'), named('b', 'Winter', 'Hope', 'Psalms'),
     { resource: { collection: 'groups', id: 'g' }, metadata: null, value: { userId: 'owner', title: 'Meeting' } }]);
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
-  render(<DataEngineProvider><SeriesMembershipDialog seriesId="a" mode="target" member={{ type: 'group', refId: 'g' }} onClose={jest.fn()} /></DataEngineProvider>);
+  const onClose = jest.fn();
+  render(<DataEngineProvider><SeriesMembershipDialog seriesId="a" mode="target" member={{ type: 'group', refId: 'g' }} onClose={onClose} /></DataEngineProvider>);
   const search = await screen.findByRole('textbox', { name: 'common.search' });
   await screen.findByRole('radio', { name: 'Winter' });
   fireEvent.change(search, { target: { value: 'psalms' } });
   expect(screen.getByRole('radio', { name: 'Winter' })).toBeInTheDocument();
   expect(screen.queryByRole('radio', { name: 'Autumn' })).not.toBeInTheDocument();
   fireEvent.change(search, { target: { value: 'grace' } });
-  expect(screen.getByRole('radio', { name: 'Autumn' })).toBeInTheDocument();
+  const autumn = screen.getByRole('radio', { name: 'Autumn' });
   expect(screen.queryByRole('radio', { name: 'Winter' })).not.toBeInTheDocument();
+  fireEvent.click(autumn);
+  const save = screen.getByRole('button', { name: 'common.save' });
+  await waitFor(() => expect(save).toBeEnabled());
+  const user = userEvent.setup();
+  await user.click(search);
+  await user.keyboard('{Enter}');
+  await act(async () => { await settleEngine(); });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(harness.transport.send).not.toHaveBeenCalled();
+  expect(autumn).toBeChecked();
 });
 
 it('restores a group assignment through the ordinary form and fences a missing or replaced series', async () => {
