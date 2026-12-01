@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { ScriptureLinks } from "@/components/bible/ScriptureLinks";
 import { VerseSheet, type SheetReference } from "@/components/bible/VerseSheet";
@@ -7,7 +7,7 @@ import PlanMarkdown from "@/components/plan/PlanMarkdown";
 import { useAppLocale } from "@/hooks/useAppLocale";
 import { TimerPhase } from "@/types/TimerState";
 import { textLanguage, type AppLocale } from "@/utils/appLocale";
-import { leadingReference } from "@/utils/bibleLink";
+import { verseReferences } from "@/utils/bibleLink";
 
 import {
   MARKDOWN_SECTION_VARIANT_CLASSES,
@@ -64,7 +64,8 @@ export default function FullPlanContent({
   const [verse, setVerse] = useState<SheetReference | null>(null);
   // The sermon's language, else the plan's own, for a reference Russian and Ukrainian write alike ("1Цар").
   const written = sermonWrittenIn ?? textLanguage([sermonTitle ?? "", sermonVerse ?? "", combinedPlan.introduction, combinedPlan.main, combinedPlan.conclusion].join("\n"));
-  const opening = sermonVerse ? leadingReference(sermonVerse, { locale, written }) : null;
+  // Read once per verse, not on every tick of the preaching timer that redraws this view.
+  const versePlaces = useMemo(() => (sermonVerse ? verseReferences(sermonVerse, { locale, written }) : []), [sermonVerse, locale, written]);
   const checkPhaseCompleted = useCallback((phase: TimerPhase, currentPhase: TimerPhase): boolean => {
     const phaseOrder: TimerPhase[] = ["introduction", "main", "conclusion", "finished"];
     const phaseIndex = phaseOrder.indexOf(phase);
@@ -199,7 +200,7 @@ export default function FullPlanContent({
       {sermonVerse && (
         <div className={`mb-8 p-4 bg-gray-50 dark:bg-gray-800/50 rounded-md border-l-4 ${introductionToneClasses.border}`}>
           <p className="text-gray-700 dark:text-gray-300 italic text-lg whitespace-pre-line">
-            <ScriptureOpening text={sermonVerse} reference={opening} />
+            <ScriptureOpening text={sermonVerse} places={versePlaces} />
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
             {t(TRANSLATION_KEYS.COMMON.SCRIPTURE)}

@@ -12,7 +12,7 @@ import { VerseSheet } from '@/components/bible/VerseSheet';
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
 import ScriptureOpening from '@/components/common/ScriptureOpening';
 import StudyNoteCard from '@/(pages)/(private)/studies/StudyNoteCard';
-import { leadingReference } from '@/utils/bibleLink';
+import { verseReferences } from '@/utils/bibleLink';
 import { fetchBookText } from '@/utils/bibleText';
 import { bibleCrossRefsBase } from '@/utils/bibleCrossRefsCache';
 import { crossReferenceLabel, crossReferencesAt, isMainReference, type CrossRefsBook } from '@/utils/crossReferences';
@@ -103,7 +103,7 @@ describe('ScriptureLinksInWindow — a pressed reference opens over the page', (
     const verse = 'Руфь 1:2 — и сказала';
     render(
       <ScriptureLinksInWindow>
-        <ScriptureOpening text={verse} reference={leadingReference(verse, { locale: 'ru', from: '/sermons/s1' })} onOpen={onOpen} />
+        <ScriptureOpening text={verse} places={verseReferences(verse, { locale: 'ru', from: '/sermons/s1' })} onOpen={onOpen} />
       </ScriptureLinksInWindow>
     );
     fireEvent.click(screen.getByRole('button', { name: 'Руфь 1:2' }));

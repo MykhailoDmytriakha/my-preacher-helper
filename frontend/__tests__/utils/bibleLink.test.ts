@@ -1,4 +1,4 @@
-import { bibleHref, bibleHrefForText, leadingReference, namesAPlace, parsePassageEnd, referenceFromText, referencesInText, wayBackKind, wayBackPath } from '@/utils/bibleLink';
+import { bibleHref, bibleHrefForText, leadingReference, namesAPlace, parsePassageEnd, referenceFromText, referencesInText, verseReferences, wayBackKind, wayBackPath } from '@/utils/bibleLink';
 
 const query = (href: string | null) => Object.fromEntries(new URL(href ?? '/none', 'https://app.test').searchParams);
 
@@ -127,6 +127,32 @@ describe('leadingReference — the passage a sermon\'s verse names first', () =>
     expect(lead('Ин 3:16 2 ученика')).toMatchObject({ text: 'Ин 3:16', at: '3:16', to: '16' });
     expect(lead('Мф 5:3-12; Лк 6:20')).toMatchObject({ text: 'Мф 5:3-12', book: 'matthew' });
     expect(lead('Песнь Песней 2:1 Я нарцисс Саронский')).toMatchObject({ text: 'Песнь Песней 2:1', book: 'song-of-solomon' });
+  });
+});
+
+describe('verseReferences — every place a sermon\'s verse names', () => {
+  const places = (text: string) => verseReferences(text, { locale: 'ru', from: '/sermons/s1' })
+    .map((place) => ({ text: text.slice(place.start, place.end), ...query(place.href) }));
+
+  // Feedback 2026-12-01, «Текст не подсвечивается для открытия в библии»: the second passage stayed words.
+  it('links a second passage on its own line, each to its own place', () => {
+    const verse = 'Евр 9:27: "И как человекам положено однажды умереть, а потом суд,";\n1Кор 15:53: "Ибо тленному сему надлежит облечься в нетление, и смертному сему облечься в бессмертие."';
+    expect(places(verse)).toEqual([
+      expect.objectContaining({ text: 'Евр 9:27', book: 'hebrews', at: '9:27' }),
+      expect.objectContaining({ text: '1Кор 15:53', book: '1-corinthians', at: '15:53' }),
+    ]);
+  });
+
+  it('links a passage after a semicolon and one the verse names after its quote', () => {
+    expect(places('Мф 5:3-12; Лк 6:20').map((place) => place.text)).toEqual(['Мф 5:3-12', 'Лк 6:20']);
+    expect(places('«Ибо так возлюбил Бог мир» (Ин 3:16)').map((place) => place.text)).toEqual(['Ин 3:16']);
+  });
+
+  it('reads the opening as before: a list in one book, and a quote that names no place', () => {
+    expect(places('Притч. 1:23; 3:11–12 — обличение и наставление').map((place) => place.text)).toEqual(['Притч. 1:23', '3:11–12']);
+    expect(places('Пс 22:1 — «Господь — Пастырь мой»').map((place) => place.text)).toEqual(['Пс 22:1']);
+    expect(places('Ин 3:16 2 ученика').map((place) => place.text)).toEqual(['Ин 3:16']);
+    expect(places('Господь — Пастырь мой')).toEqual([]);
   });
 });
 
