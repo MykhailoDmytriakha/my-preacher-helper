@@ -12430,3 +12430,13 @@ Chrome at 1280 px read 1,001 retained rows twice on the earlier code and once on
 After authorized deployment, reopen an unfinished series selection from the Dashboard and confirm its selected items. Keep the large receipt fixture on the emulator.
 
 Local case evidence is in artifacts/membership-recovery-scan-20261130/README.md.
+
+## BUG-20261130-membership-recovery-reads-closed-receipts · Query live membership stages in new databases
+
+Dashboard → Unfinished series actions → Recover selected draft. Newly created IndexedDB stores index live membership stages by owner and kind. Closed receipts retain their original key for completion and late Save. Existing stores without the index retain their compatible reads at the same database version.
+
+Headless Chrome on local Auth and Firestore emulators read 1,001 values on the baseline, one on the indexed candidate and 1,001 on the candidate with a pre-existing v1 store. All three opened the same selected sermon and read the old closed receipt as acknowledged. The saved series stayed the same and the browser issued no data commands. One red regression became green, all 173 related tests passed, and TypeScript, scoped ESLint, production compilation and independent source review passed.
+
+After an authorized deployment, confirm an unfinished test series selection opens on the Dashboard. Keep the large receipt and legacy database fixtures on the emulator. Existing store migration remains tracked in BUG-20261112-collection-open-rescans-whole-cache.
+
+Local case evidence is in artifacts/membership-live-index-20261130/README.md.

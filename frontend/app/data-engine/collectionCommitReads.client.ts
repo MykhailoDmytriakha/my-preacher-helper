@@ -5,7 +5,7 @@ import { answerWithin } from '@/utils/deviceStorage';
 import { COLLECTION_COMMIT_INDEX } from './collectionCommitIndex';
 import { editorResourceFromIdentity } from './editorIdentity';
 import { COMMIT_ROW_KINDS } from './retention.client';
-import { engineOwnerRange } from './storage.client';
+import { engineOwnerRange, readIndexEntries } from './storage.client';
 
 import type { CommitRequest } from './commits';
 import type { StorageRead } from './storage.client';
@@ -24,33 +24,20 @@ function collectionOf(owner: string, key: IDBValidKey, request: CommitRequest | 
   return collection;
 }
 
-function readRowsWithKeys(source: Pick<IDBObjectStore, 'getAll' | 'getAllKeys'>, range: IDBKeyRange, read: StorageRead,
-  done: (keys: IDBValidKey[], rows: CommitRequest[]) => void): void {
-  let keys: IDBValidKey[] | undefined, rows: CommitRequest[] | undefined;
-  const finish = () => {
-    if (!keys || !rows) return;
-    if (keys.length !== rows.length) throw new Error('Stored requests do not match their keys');
-    done(keys, rows);
-  };
-  read(source.getAllKeys(range), result => { keys = result; finish(); });
-  read(source.getAll(range), result => { rows = result; finish(); });
-}
-
 function readIndexedRows(index: IDBIndex, read: StorageRead, owner: string, collection: string,
   done: (result: CollectionRead) => void): void {
   const scope = [owner, collection];
-  readRowsWithKeys(index, IDBKeyRange.bound(scope, scope), read, (keys, rows) => {
+  readIndexEntries<CommitRequest>(index, IDBKeyRange.bound(scope, scope), read, entries => {
     // Index duplicates are returned by primary key. Group the recognized kinds in the same
     // order the unindexed reader used. Other records sharing these fields are not requests.
     const kinds = new Map<string, CommitRequest[]>(COMMIT_ROW_KINDS.map(kind => [kind, []]));
-    rows.forEach((request, position) => {
-      const key = keys[position];
-      if (!Array.isArray(key) || key[1] !== owner || typeof key[0] !== 'string') return;
+    for (const [key, request] of entries) {
+      if (!Array.isArray(key) || key[1] !== owner || typeof key[0] !== 'string') continue;
       const batch = kinds.get(key[0]);
-      if (!batch) return;
+      if (!batch) continue;
       if (collectionOf(owner, key, request) !== collection) throw new Error('Stored request identity changed');
       batch.push(request);
-    });
+    }
     done({ rows: [...kinds.values()].flat() });
   });
 }

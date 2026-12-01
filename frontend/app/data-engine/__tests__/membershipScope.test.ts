@@ -44,6 +44,33 @@ function fixture() {
     begin: (id = 'scope', captured = pins()) => MembershipScope.begin('owner', id, captured, port) };
 }
 
+it('reads only live membership stages from a new indexed store and keeps closed receipts addressable', async () => {
+  const disk = installStorageHarness({ 'membership-owner-kind': value => {
+    const row = value as Partial<MembershipScopeRecord>;
+    return row.owner && row.kind ? [row.owner, row.kind] : undefined;
+  } });
+  const store = createIndexedDbMembershipScopes();
+  const editing: MembershipScopeRecord = { kind: 'membership', version: 1, owner: 'owner', scopeId: 'editing',
+    revision: 0, generation: 1, pins: pins(), action: move, phase: 'editing', requestIds: [] };
+  await store.persist(editing, null);
+  for (let i = 0; i < 1000; i++) {
+    const scopeId = 'closed-' + i;
+    disk.rows.set(JSON.stringify(['membership-scope', 'owner', scopeId]), {
+      scopeId, owner: 'owner', revision: 3, closed: true, outcome: 'acknowledged',
+    });
+  }
+  const values: number[] = [];
+  disk.onEnumeration = (keys, count) => { if (!keys) values.push(count); };
+  expect(await store.list('owner')).toEqual([editing]);
+  expect(values).toEqual([1]);
+  expect(await store.completion('owner', 'closed-1')).toBe('acknowledged');
+
+  disk.rows.set(JSON.stringify(['membership-scope', 'another-owner', 'foreign']), {
+    ...editing, scopeId: 'foreign',
+  });
+  expect(await store.list('owner')).toEqual([editing]);
+});
+
 describe('membership intent projection', () => {
   it('allows an empty complete opening list without permitting an uncaptured target', async () => {
     const t = fixture(), scope = t.begin('empty-list', []); await scope.settled();

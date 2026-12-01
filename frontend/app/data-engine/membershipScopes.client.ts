@@ -1,11 +1,11 @@
 'use client';
 
 import { validateMembershipScope, type MembershipSaveReceipt, type MembershipScopeRecord } from './membershipScope';
-import { MEMBERSHIP_STAGE_KINDS, membershipStageChanged, membershipStageKey as key } from './membershipStageKey';
+import { MEMBERSHIP_SCOPE_INDEX, MEMBERSHIP_STAGE_KINDS, membershipStageChanged, membershipStageKey as key } from './membershipStageKey';
 import { equalValues } from './protocol';
 import { discardRecoveryRecord } from './recoveryDiscard.client';
 import { collectCommitRows, commitCaptureKey } from './retention.client';
-import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferences } from './storage.client';
+import { createEngineStorageTransaction, engineOwnerRange, readIndexEntries, validateCommitReferences } from './storage.client';
 
 import type { CommitRequest } from './commits';
 
@@ -80,6 +80,22 @@ export function createIndexedDbMembershipScopes(): MembershipScopeStore {
       done(value && live(value) ? validated(value, owner, scopeId) : undefined);
     })),
     list: owner => transaction('readonly', (store, read, done) => {
+      if (store.indexNames?.contains(MEMBERSHIP_SCOPE_INDEX)) {
+        const scope = [owner, 'membership'];
+        readIndexEntries<ScopeRow | ScopeWatermark>(store.index(MEMBERSHIP_SCOPE_INDEX), IDBKeyRange.bound(scope, scope), read, entries => {
+          const stages = new Map<string, MembershipScopeRecord[]>(MEMBERSHIP_STAGE_KINDS.map(kind => [kind, []]));
+          for (const [primary, row] of entries) {
+            if (!Array.isArray(primary) || primary.length !== 3 || typeof primary[0] !== 'string'
+              || primary[1] !== owner || typeof primary[2] !== 'string' || !live(row)) continue;
+            const records = stages.get(primary[0]);
+            if (!records) continue;
+            if (!equalValues(key(owner, row.scopeId), primary)) throw new Error('Membership storage ownership mismatch');
+            records.push(validated(row, owner, primary[2]));
+          }
+          done([...stages.values()].flat());
+        });
+        return;
+      }
       const records: MembershipScopeRecord[] = []; let remaining = MEMBERSHIP_STAGE_KINDS.length;
       for (const kind of MEMBERSHIP_STAGE_KINDS) read(store.getAll(engineOwnerRange(kind, owner)), (values: (ScopeRow | ScopeWatermark)[]) => {
         records.push(...values.filter(live).map(record => validated(record, owner)));

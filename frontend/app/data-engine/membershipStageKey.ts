@@ -5,6 +5,14 @@ const MEMBERSHIP_STAGE = 'membership-scope';
 const LEGACY_CREATION_STAGE = 'creation-scope';
 const GUARDED_CREATION_STAGE = 'guarded-creation-scope';
 export const MEMBERSHIP_STAGE_KINDS = [MEMBERSHIP_STAGE, LEGACY_CREATION_STAGE, GUARDED_CREATION_STAGE] as const;
+export const MEMBERSHIP_SCOPE_INDEX = 'membership-owner-kind';
+
+/** Closed receipts lack a stage kind, so they do not enter this index. */
+export function initializeMembershipScopeIndex(store: IDBObjectStore): void {
+  if (!store.indexNames.contains(MEMBERSHIP_SCOPE_INDEX)) {
+    store.createIndex(MEMBERSHIP_SCOPE_INDEX, ['owner', 'kind']);
+  }
+}
 
 export function isGuardedCreationScope(scopeId: string | undefined): scopeId is `${typeof GUARDED_CREATION_SCOPE_PREFIX}${string}` {
   return scopeId?.startsWith(GUARDED_CREATION_SCOPE_PREFIX) === true;
