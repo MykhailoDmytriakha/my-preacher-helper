@@ -3968,6 +3968,8 @@
         "cancel": "Cancel",
         "addToSeries": "Add to Series",
         "removeFromSeries": "Remove from Series",
+        "searchSermons": "Search sermons",
+        "searchGroups": "Search groups",
         "membershipRemoveHint": "The items stay in your library; only their series membership changes.",
         "moveToDifferentSeries": "Move to Another Series",
         "viewSeries": "View Series",

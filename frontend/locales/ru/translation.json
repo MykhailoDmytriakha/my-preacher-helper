@@ -4019,6 +4019,8 @@
         "cancel": "Отмена",
         "addToSeries": "Добавить в серию",
         "removeFromSeries": "Удалить из серии",
+        "searchSermons": "Поиск проповедей",
+        "searchGroups": "Поиск групп",
         "membershipRemoveHint": "Элементы останутся в вашей библиотеке; изменится только их принадлежность к сериям.",
         "moveToDifferentSeries": "Переместить в серию",
         "viewSeries": "Просмотреть серию",

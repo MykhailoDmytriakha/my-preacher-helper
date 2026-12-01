@@ -12440,3 +12440,13 @@ Headless Chrome on local Auth and Firestore emulators read 1,001 values on the b
 After an authorized deployment, confirm an unfinished test series selection opens on the Dashboard. Keep the large receipt and legacy database fixtures on the emulator. Existing store migration remains tracked in BUG-20261112-collection-open-rescans-whole-cache.
 
 Local case evidence is in artifacts/membership-live-index-20261130/README.md.
+
+## BUG-20261130-series-recovery-search-fields-unlabeled · Name each search in a recovered series assignment
+
+Dashboard → Unfinished series actions → Recover selected draft. The existing member chooser gives each search a persistent visual and accessible label for its own collection. The Russian, English and Ukrainian strings use the same shared component for single-list and recovered assignments.
+
+The recovered-selection test failed on the missing contextual names before the fix. All 77 related tests passed. Chrome at 390 and 1280 px confirmed that tapping a label focuses the correct field, the filters work independently, and both selections remain checked when their rows reappear. The emulated saved series stayed unchanged and the browser sent zero data commands. Scoped ESLint, TypeScript, production compilation and independent source review passed.
+
+After an authorized release, open a disposable unfinished series selection, use each search and confirm it keeps the previously selected items. Verify the labels in the active app language.
+
+Local case evidence is in artifacts/series-recovery-search-20261130/README.md.

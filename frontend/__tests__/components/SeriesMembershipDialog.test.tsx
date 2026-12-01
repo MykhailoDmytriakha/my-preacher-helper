@@ -40,6 +40,14 @@ it('recovers an unsent selection after restart and atomically submits it only on
   const saved = await harness.engine.listMembershipRecovery(); expect(saved).toHaveLength(1);
   view.unmount(); const restored = render(<Workspace recoveryId={saved[0].scopeId} />);
   const recovered = await screen.findByRole('checkbox', { name: 'Meeting' }); expect(recovered).toBeChecked();
+  const sermonsSearch = screen.getByRole('textbox', { name: 'workspaces.series.actions.searchSermons' });
+  const groupsSearch = screen.getByRole('textbox', { name: 'workspaces.series.actions.searchGroups' });
+  fireEvent.change(sermonsSearch, { target: { value: 'Not a title' } });
+  expect(recovered).toBeChecked();
+  fireEvent.change(groupsSearch, { target: { value: 'Not a title' } });
+  expect(screen.queryByRole('checkbox', { name: 'Meeting' })).not.toBeInTheDocument();
+  fireEvent.change(groupsSearch, { target: { value: 'Meeting' } });
+  expect(screen.getByRole('checkbox', { name: 'Meeting' })).toBeChecked();
   expect(harness.transport.send).not.toHaveBeenCalled(); act(() => harness.engine.setOnline(false));
   fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -291,7 +299,7 @@ it('finds a sermon to add by its verse or a thought, through the shared sermon s
   const harness = membershipEngineHarness([series('b')]);
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
   render(<DataEngineProvider><SeriesMembershipDialog seriesId="b" mode="sermon" onClose={jest.fn()} /></DataEngineProvider>);
-  const search = await screen.findByRole('textbox', { name: 'common.search' });
+  const search = await screen.findByRole('textbox', { name: 'workspaces.series.actions.searchSermons' });
   await screen.findByRole('checkbox', { name: 'Opening' });
   fireEvent.change(search, { target: { value: 'john 3' } });
   expect(screen.getByRole('checkbox', { name: 'Opening' })).toBeInTheDocument();

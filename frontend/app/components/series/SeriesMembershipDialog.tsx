@@ -86,7 +86,7 @@ export function SeriesMembershipDialog({ seriesId, mode, member, recoveryId, onC
       {action.delivery?.reorderComparison && <ReorderComparison comparison={action.delivery.reorderComparison} action={action} onClose={onClose}
         busy={resolvingOrder} setBusy={setResolvingOrder} />}
       {showSelection && targetMember && <TargetChoices action={action} member={targetMember} disabled={saving || !editing} />}
-      {showSelection && !targetMember && mode !== 'target' && series && kind === 'assign' && <fieldset disabled={saving || !editing}>
+      {showSelection && !targetMember && mode !== 'target' && series && kind === 'assign' && <fieldset disabled={saving || !editing} className="space-y-4">
         {mode !== 'group' && <SermonChoices current={series.items ?? []} selected={selected} onChange={changeSelection} />}
         {(mode === 'group' || mode === 'recover') && <GroupChoices current={series.items ?? []} selected={selected} onChange={changeSelection} />}
       </fieldset>}
@@ -124,7 +124,12 @@ function MemberChoices({ type, rows, loading, error, current, selected, onChange
     .filter(row => !current.some(item => same(item, { type, refId: row.id })) || selectedOfType.some(ref => ref.refId === row.id))
     .filter(row => (row.matches ?? titleMatches(row.title))(tokenizeQuery(query)));
   return <div className="space-y-3">
-    <input aria-label={t('common.search')} value={query} onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border bg-transparent px-3 py-2" />
+    <label className="block">
+      <span className="mb-1 block text-sm font-medium">
+        {type === 'sermon' ? t('workspaces.series.actions.searchSermons') : t('workspaces.series.actions.searchGroups')}
+      </span>
+      <input value={query} onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border bg-transparent px-3 py-2" />
+    </label>
     {loading && <p>{t('common.loading')}</p>}
     {Boolean(error) && <p role="alert">{t('dataSync.readFailed')}</p>}
     <div className="max-h-80 space-y-2 overflow-auto">{choices.map(row => {
