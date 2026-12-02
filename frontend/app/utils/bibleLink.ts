@@ -225,7 +225,9 @@ export function leadingReference(text: string, options: BibleLinkOptions): Leadi
   for (const word of Array.from(beforeListMark(text).matchAll(/\S+/g)).slice(0, 5)) {
     if (!/\d/.test(word[0])) continue;
     // The punctuation that ends the reference ("Агг 1:5-14:", "Еф 1:15,") is not part of it.
-    const end = (word.index ?? 0) + word[0].replace(/[.,:;]+$/, '').length;
+    const start = word.index ?? 0;
+    const tokenEnd = leadingTokenEnd(text, start, word[0], options.locale, written);
+    const end = start + word[0].slice(0, tokenEnd).replace(/[.,:;]+$/, '').length;
     const candidate = text.slice(0, end);
     const numericRange = /(\d[\d\s:.\-]*)$/.exec(normalizeScriptureDashes(candidate));
     if (numericRange?.[0].includes('-') && exactBook(candidate.slice(0, numericRange.index).trim(), options.locale)
@@ -236,7 +238,13 @@ export function leadingReference(text: string, options: BibleLinkOptions): Leadi
     if ((!ref || !namesAPlace(ref)) && normalizeScriptureDashes(candidate).includes('-')) return null;
     const href = ref?.chapter ? bibleHref(ref, options) : null;
     const writtenIn = ref ? writtenInFor(candidate, ref, options.locale) : undefined;
-    if (ref && href) found = { end, href, reference: ref, ...(writtenIn ? { writtenIn } : {}) };
+    if (ref && href) {
+      const after = text.slice(end);
+      const numbers = NUMBERS_AFTER_BOOK.exec(candidate)?.[0] ?? '';
+      if (GROUPED_NUMBER_WITH_ZERO.test(numbers) || (numbers.includes(',') && !namesAPlace(ref)) || clockTime(numbers, after)) return null;
+      found = { end, href, reference: ref, ...(writtenIn ? { writtenIn } : {}) };
+      if (tokenEnd < word[0].length || numberedBookAfterDash(after, options.locale, written)) break;
+    }
   }
   return withRestOfList(text, found, options, written);
 }
@@ -273,7 +281,7 @@ export function verseReferences(text: string, options: BibleLinkOptions): Linked
  * right after a chapter is the older way to write its verse ("Ин 3,16") and stays the parser's.
  */
 function beforeListMark(text: string): string {
-  const mark = /[:.]\d+(?:\s*-\s*\d+(?:[:.]\d+)?)?(?=\s*,)|\d(?=\s*;)/.exec(normalizeScriptureDashes(text));
+  const mark = /(?:[:.]\d+|(?<=\d),[1-9]\d{0,2})(?:\s*-\s*\d+(?:[:.]\d+)?)?(?=\s*,)|\d(?=\s*;)/u.exec(normalizeScriptureDashes(text));
   return mark ? text.slice(0, mark.index + mark[0].length) : text;
 }
 
@@ -329,7 +337,14 @@ export function namesAPlace(ref: ScriptureRefShape & { bible: BibleId }): boolea
  * The numbers right after a book's name in prose — "13", "12:1", "12:1–2", "5-7" — and not a digit,
  * a letter or a verse more. An explicit ending chapter stays with its ending verse.
  */
-const NUMBERS_IN_PROSE = new RegExp(String.raw`^\s*(\d+(?:[:.]\d+)?(?:\s*[${SCRIPTURE_RANGE_DASHES}]\s*\d+(?:[:.]\d+)?)?)(?![\d\p{L}_@/\\]|[:.]\d|:\S|\.\p{L})(?!\s*[${SCRIPTURE_RANGE_DASHES}]\s*[${SCRIPTURE_RANGE_DASHES}\d:.])`, 'u');
+const QUOTATION_OPENERS = String.raw`["'«“„‘]`;
+const QUOTATION_COLON = new RegExp(String.raw`:(?=${QUOTATION_OPENERS})`, 'u');
+const ADDRESS_NUMBER = String.raw`\d+(?:[:.]\d+)?`;
+const RANGE_TAIL = String.raw`\s*[${SCRIPTURE_RANGE_DASHES}]\s*${ADDRESS_NUMBER}`;
+const NUMBERS_IN_PROSE = new RegExp(String.raw`^\s*(${ADDRESS_NUMBER}(?:${RANGE_TAIL})?)(?![\d\p{L}_@/\\]|[:.]\d|:(?!${QUOTATION_OPENERS})\S|\.\p{L})(?!\s*[${SCRIPTURE_RANGE_DASHES}]\s*[${SCRIPTURE_RANGE_DASHES}\d:.])`, 'u');
+const FIRST_ADDRESS = new RegExp(String.raw`^\s*${ADDRESS_NUMBER}`, 'u');
+const NEXT_ADDRESS = new RegExp(`^${RANGE_TAIL}`, 'u');
+const GROUPED_NUMBER_WITH_ZERO = /^\s*\d{1,3},0\d{2}(?!\d)/u;
 /**
  * The words a whole chapter may be followed by and stay a chapter: the word "chapter" itself, or the
  * word that joins the next reference of a list. Any other word makes it prose — "Даниил 3 года",
@@ -371,7 +386,7 @@ export function referencesInText(text: string, locale: AppLocale, written?: AppL
         const earlier = words[Math.max(0, first - 2)].index ?? 0;
         if (reference.reference.toChapter !== undefined
           && splitsNumberedBook(text.slice(earlier, start), text.slice(start, nameEnd), locale, language)) return;
-        found.push(reference, ...restOfList(text, reference, text.slice(start, nameEnd), locale, language));
+        found.push(...referenceRun(text, reference, nameEnd, locale, language));
         after = found[found.length - 1].end;
         return;
       }
@@ -393,7 +408,10 @@ function referenceAt(text: string, start: number, nameEnd: number, locale: AppLo
   const name = text.slice(start, nameEnd);
   // A name may open with its number ("1 Кор") and holds no other; a comma ends a word, not a book.
   if (!/\p{L}/u.test(name) || /\d/.test(name.replace(/^\d+/, '')) || /[,;:]$/.test(name)) return null;
-  const numbers = NUMBERS_IN_PROSE.exec(text.slice(nameEnd));
+  // An unspaced comma after the first number is the older chapter/verse separator.
+  const tail = text.slice(nameEnd);
+  if (GROUPED_NUMBER_WITH_ZERO.test(tail)) return null;
+  const numbers = proseNumbers(namedAddress(tail), locale, written);
   if (!numbers) return null;
   const end = nameEnd + numbers[0].length;
   // Read with a space where the numbers were glued on: the parser reads "Ин 3:16", not "Ин3:16".
@@ -402,7 +420,7 @@ function referenceAt(text: string, start: number, nameEnd: number, locale: AppLo
   const reference = typedReference(spaced, locale, written);
   if (!reference || !namesAPlace(reference)) return null;
   const rest = text.slice(end);
-  if (!/[:.]/.test(numbers[1]) && /^\s+\p{L}/u.test(rest) && !STILL_A_CHAPTER.test(rest)) return null;
+  if (clockTime(numbers[1], rest) || bareChapterInProse(numbers[1], rest)) return null;
   const writtenIn = writtenInFor(spaced, reference, locale);
   return { start, end, raw: text.slice(start, end), reference, ...(writtenIn ? { writtenIn } : {}) };
 }
@@ -410,7 +428,64 @@ function referenceAt(text: string, start: number, nameEnd: number, locale: AppLo
 /** The mark that joins the next place of a list in the same book: "; 3:11–12", ", 17" — on the same line. */
 const LIST_MARK = /^[^\S\n]*([,;])[^\S\n]*/;
 /** What follows numbers on their line and names no place: a time of day, a share — "10:30 утра", "10%". */
-const NOT_A_PLACE_AFTER = /^[^\S\n]*(?:%|(?:утра|дня|вечера|ночи|ранку|вечора|ночі|am|pm|a\.m\.|p\.m\.)(?!\p{L}))/iu;
+const CLOCK_AFTER = /^[^\S\r\n]*(?:утра|дня|вечера|ночи|ранку|вечора|ночі|[ap]m|[ap]\.[^\S\r\n]*m\.?)(?!\p{L})/iu;
+const PERCENT_AFTER = /^[^\S\r\n]*%/u;
+const clockTime = (numbers: string, after: string): boolean => {
+  const time = /^(\d{1,2})[:.,][0-5]\d$/.exec(numbers);
+  return !!time && Number(time[1]) <= 23 && CLOCK_AFTER.test(after);
+};
+const bareChapterInProse = (numbers: string, after: string): boolean =>
+  !/[:.]/.test(numbers) && /^\s+\p{L}/u.test(after) && !STILL_A_CHAPTER.test(after);
+const namedAddress = (text: string): string => text.replace(/^(\s*\d+),(?=[1-9]\d{0,2}(?!\d))/u, '$1:');
+
+const NUMBERED_BOOK_AFTER_DASH = new RegExp(
+  String.raw`^([^\S\r\n]*[${SCRIPTURE_RANGE_DASHES}][^\S\r\n]*)([1-4][${SCRIPTURE_RANGE_DASHES}\p{L}\p{M}.'’ \t]*\p{L}\.?)[^\S\r\n]*(?=\d)`,
+  'u',
+);
+const DIGIT_BEFORE_DASH = new RegExp(String.raw`\d(?=[${SCRIPTURE_RANGE_DASHES}])`, 'gu');
+
+/** A dash before another book's address separates two places, as in «Ин 3:1—1 Кор 13:4». */
+function numberedBookAfterDash(text: string, locale: AppLocale, written?: AppLocale | null): { start: number; nameEnd: number } | null {
+  const second = NUMBERED_BOOK_AFTER_DASH.exec(text);
+  if (!second || startsWithSeparatedBookNumber(second[2])) return null;
+  if (!exactBook(second[2], locale) && (!written || !exactBook(second[2], written))) return null;
+  return { start: second[1].length, nameEnd: second[1].length + second[2].length };
+}
+
+function leadingTokenEnd(text: string, start: number, token: string, locale: AppLocale, written: AppLocale | null): number {
+  const beforeQuote = token.search(QUOTATION_COLON);
+  const end = beforeQuote < 0 ? token.length : beforeQuote;
+  for (const digit of token.slice(0, end).matchAll(DIGIT_BEFORE_DASH)) {
+    const afterNumber = digit.index + 1;
+    if (numberedBookAfterDash(text.slice(start + afterNumber), locale, written)) return afterNumber;
+  }
+  return end;
+}
+
+/** Include the next numbered book even when it starts inside the preceding text token. */
+function referenceRun(text: string, first: ReferenceInText, nameEnd: number, locale: AppLocale, written: AppLocale | null): ReferenceInText[] {
+  const found: ReferenceInText[] = [];
+  let reference: ReferenceInText | null = first;
+  while (reference) {
+    found.push(reference, ...restOfList(text, reference, text.slice(reference.start, nameEnd), locale, written));
+    const end = found[found.length - 1].end;
+    const next = numberedBookAfterDash(text.slice(end), locale, written);
+    if (!next) break;
+    nameEnd = end + next.nameEnd;
+    reference = referenceAt(text, end + next.start, nameEnd, locale, written);
+  }
+  return found;
+}
+
+function proseNumbers(text: string, locale: AppLocale, written?: AppLocale | null): RegExpExecArray | null {
+  const first = FIRST_ADDRESS.exec(text)?.[0];
+  if (!first) return null;
+  const afterFirst = text.slice(first.length);
+  if (numberedBookAfterDash(afterFirst, locale, written)) return NUMBERS_IN_PROSE.exec(first);
+  const second = NEXT_ADDRESS.exec(afterFirst)?.[0];
+  const rangeEnd = first.length + (second?.length ?? 0);
+  return NUMBERS_IN_PROSE.exec(second && numberedBookAfterDash(text.slice(rangeEnd), locale, written) ? text.slice(0, rangeEnd) : text);
+}
 
 /**
  * THE REST OF A LIST IN ONE BOOK — "Притч. 1:23; 3:11–12; 29:15, 17": a place written without its book
@@ -427,13 +502,13 @@ function restOfList(text: string, first: ReferenceInText, name: string, locale: 
     const mark = LIST_MARK.exec(text.slice(previous.end));
     if (!mark) return rest;
     const from = previous.end + mark[0].length;
-    const numbers = NUMBERS_IN_PROSE.exec(text.slice(from));
+    const numbers = proseNumbers(text.slice(from), locale, written);
     // A list is written on one line: "Ин 3:16;" and a numbered point under it are two things.
     if (!numbers || numbers[0].includes('\n')) return rest;
     const end = from + numbers[0].length;
     const chapterWritten = /[:.]/.test(numbers[1]);
     const after = text.slice(end);
-    if (NOT_A_PLACE_AFTER.test(after) || (!chapterWritten && /^\s+\p{L}/u.test(after) && !STILL_A_CHAPTER.test(after))) return rest;
+    if (CLOCK_AFTER.test(after) || PERCENT_AFTER.test(after) || bareChapterInProse(numbers[1], after)) return rest;
     let place = numbers[1];
     if (mark[1] === ',' && !chapterWritten) {
       if (previous.reference.fromVerse === undefined) return rest;

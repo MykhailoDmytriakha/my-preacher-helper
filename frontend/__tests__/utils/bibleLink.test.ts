@@ -100,6 +100,16 @@ describe('leadingReference — the passage a sermon\'s verse names first', () =>
     expect(lead(text)).toEqual(expected);
   });
 
+  it('agrees on the first address before a glued quotation or a different numbered book', () => {
+    expect(lead('Евр 9:27:"И как…"')).toMatchObject({ text: 'Евр 9:27', book: 'hebrews', at: '9:27', to: '27' });
+    for (const join of [' — ', '— ', ' —', '—']) {
+      expect(lead('Ин 3:1' + join + '1 Кор 13:4')).toMatchObject({ text: 'Ин 3:1', book: 'john', at: '3:1', to: '1' });
+    }
+    for (const time of ['Mark 3:15 pm', 'Mark 3,15 pm', 'Mark 3:15 p.m', 'Mark 3:15 p. m.']) {
+      expect(lead(time, 'en')).toBeNull();
+    }
+  });
+
   it('gives the reference itself with its address, for a screen that shows it in place', () => {
     expect(leadingReference('Рим 12:1-2 Итак умоляю вас', { locale: 'ru' })?.reference).toEqual({ bible: 'rst', book: 'Romans', chapter: 12, fromVerse: 1, toVerse: 2, toChapter: undefined });
   });
@@ -161,6 +171,14 @@ describe('verseReferences — every place a sermon\'s verse names', () => {
     ]);
   });
 
+  it('separates the comma notation for a verse from a following list of verses', () => {
+    expect(places('Ин 3,16,18:«Цитата»')).toEqual([
+      expect.objectContaining({ text: 'Ин 3,16', at: '3:16', to: '16' }),
+      expect.objectContaining({ text: '18', at: '3:18', to: '18' }),
+    ]);
+    expect(verseReferences('John 3,016,000 books', { locale: 'en' })).toEqual([]);
+  });
+
   it('links a passage after a semicolon and one the verse names after its quote', () => {
     expect(places('Мф 5:3-12; Лк 6:20').map((place) => place.text)).toEqual(['Мф 5:3-12', 'Лк 6:20']);
     expect(places('«Ибо так возлюбил Бог мир» (Ин 3:16)').map((place) => place.text)).toEqual(['Ин 3:16']);
@@ -192,6 +210,48 @@ describe('referencesInText — every reference a text names', () => {
       const { book, chapter, fromVerse, endChapter, toVerse } = reference;
       return [raw, `${book} ${chapter}${fromVerse ? `:${fromVerse}` : ''}${endChapter ? `-${endChapter}:${toVerse}` : toVerse ? `-${toVerse}` : ''}`];
     });
+
+  it('ends a named reference before a quotation glued to its colon', () => {
+    expect(found('И прочитали Евр 9:27:"И как…"')).toEqual([['Евр 9:27', 'Hebrews 9:27']]);
+    expect(found('Так сказано в Евр 9:27:«И как…»')).toEqual([['Евр 9:27', 'Hebrews 9:27']]);
+    expect(found('Не адрес Ин 3:16:/test')).toEqual([]);
+  });
+
+  it('links an unspaced chapter and verse written with a comma in prose', () => {
+    expect(found('Мф 5:3;\nИн 3,16')).toEqual([['Мф 5:3', 'Matthew 5:3'], ['Ин 3,16', 'John 3:16']]);
+    expect(found('Ин 3:16,18,20')).toEqual([['Ин 3:16', 'John 3:16'], ['18', 'John 3:18'], ['20', 'John 3:20']]);
+    expect(found('Рим 13, 15')).toEqual([['Рим 13', 'Romans 13']]);
+    expect(found('John 3,016 students', 'en')).toEqual([]);
+    expect(found('John 3,016,000 books', 'en')).toEqual([]);
+    expect(found('Прочли Пс 118,105,106.')).toEqual([['Пс 118,105', 'Psalms 118:105'], ['106', 'Psalms 118:106']]);
+    expect(found('Read Psalm 119,105,106.', 'en')).toEqual([['Psalm 119,105', 'Psalms 119:105'], ['106', 'Psalms 119:106']]);
+    expect(found('Read Ів 3,16,18 й 1 Кор 13:4.', 'uk')).toEqual([
+      ['Ів 3,16', 'John 3:16'], ['18', 'John 3:18'], ['1 Кор 13:4', '1 Corinthians 13:4'],
+    ]);
+  });
+
+  it('leaves the number of a second book outside the first passage', () => {
+    for (const join of [' — ', '— ', ' —', '—']) {
+      expect(found('Ин 3:1' + join + '1 Кор 13:4')).toEqual([['Ин 3:1', 'John 3:1'], ['1 Кор 13:4', '1 Corinthians 13:4']]);
+      expect(found('Ин 3:1' + join + '1Кор 13:4')).toEqual([['Ин 3:1', 'John 3:1'], ['1Кор 13:4', '1 Corinthians 13:4']]);
+    }
+    expect(found('1 John 4:1—2 Corinthians 4:2—1 Peter 1:1', 'en')).toEqual([
+      ['1 John 4:1', '1 John 4:1'], ['2 Corinthians 4:2', '2 Corinthians 4:2'], ['1 Peter 1:1', '1 Peter 1:1'],
+    ]);
+    expect(found('Притч 1:23; 3:11 — 1 Кор 13:4')).toEqual([
+      ['Притч 1:23', 'Proverbs 1:23'], ['3:11', 'Proverbs 3:11'], ['1 Кор 13:4', '1 Corinthians 13:4'],
+    ]);
+    expect(found('Ис 52:13 — 53:12')).toEqual([['Ис 52:13 — 53:12', 'Isaiah 52:13-53:12']]);
+    expect(found('Прочли Ис 52:13 — 53:12 — 1 Кор 13:4.')).toEqual([
+      ['Ис 52:13 — 53:12', 'Isaiah 52:13-53:12'], ['1 Кор 13:4', '1 Corinthians 13:4'],
+    ]);
+    expect(found('Ин 3:1–4 прочитали вслух')).toEqual([['Ин 3:1–4', 'John 3:1-4']]);
+  });
+
+  it('keeps a clock time next to a name out of the links', () => {
+    expect(found('Call Mark 3:15 pm. Read Mark 3:15.', 'en')).toEqual([['Mark 3:15', 'Mark 3:15']]);
+    expect(found('Mark 3:15 p.m.; John 3:16\nAm I saved?', 'en')).toEqual([['John 3:16', 'John 3:16']]);
+  });
 
   it('finds a reference inside a sentence, without the words or marks around it', () => {
     expect(found('Прочитайте Рим 12:1–2 и обсудите.')).toEqual([['Рим 12:1–2', 'Romans 12:1-2']]);

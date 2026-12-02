@@ -12526,3 +12526,13 @@ Integrated main d306d00a9 into local b49ee4e09. The series picker keeps the fram
 The merged snapshot passed 19,061 tests in the full run and the remaining gRPC test on the same code with its localhost listener allowed. Thirty-one tests were skipped. TypeScript, production compilation and ESLint with zero errors passed. Four hidden Chrome scenarios on the emulator verified the series chooser and recovered search, navigation to the second quoted passage, and the existing plan display and exports. The screenshot review and bounded stand cleanup passed. The four punctuation shapes observed during the browser check are tracked separately.
 
 Local case evidence is in artifacts/dec01-main-intake/README.md.
+
+### BUG-20261201-reference-detector-edge-shapes · Read each Scripture reference at its written address
+
+The shared link detector handles a quote glued to a colon, chapter-and-verse commas, and two references separated by a dash even when it touches a numbered book. A verse list links each named verse. A range before the next book remains a range. A clock time stays in the text.
+
+Six regressions failed on the merged baseline. All 204 focused tests passed, including the three-digit Psalm cases in Russian and English. Independent review, TypeScript, production compilation and scoped ESLint with zero errors passed. Hidden Chrome verified a sermon at 390 px and its plan prose at 1280 px. John 3:16 and 1 Corinthians 13:4 opened at the correct places in the verse window and Bible reader. The saved words stayed the same. Screenshots were inspected, both sessions closed and all test ports were released.
+
+After an authorized release, put the four shapes in a disposable sermon and a plan cell. Open both passages by the dash and check the target verses. Check that the time and the quotation remain plain text and the return link leads back to the same screen.
+
+Local case evidence is in artifacts/dec01-reference-detector/README.md.
