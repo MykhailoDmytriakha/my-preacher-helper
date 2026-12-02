@@ -9,6 +9,7 @@ import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { FocusRecorderButton } from '@/components/FocusRecorderButton';
 import { LockToggleButton } from '@/components/LockToggleButton';
 import { useOutlineTitleDraft } from '@/components/plan-editor/OutlineTitleDrafts';
+import { noteAddOnHoverClass } from '@/components/PointNote';
 import { NodeSketches } from '@/components/sermon/scratch/PlacedSketches';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { OutlinePointGuidanceTooltip } from '@/components/SermonGuidanceTooltips';
@@ -370,7 +371,7 @@ export const OutlinePointCard: React.FC<{
     <>
       <div
         ref={isCollapsed ? setNodeRef : undefined}
-        className={`group ${colors.border} ${colors.bg} rounded-lg transition duration-200 ${isOver ? 'ring-2 ring-blue-400 shadow-lg scale-[1.02]' : 'shadow-sm hover:shadow-md'
+        className={`group ${hoverActions.row} ${colors.border} ${colors.bg} rounded-lg transition duration-200 ${isOver ? 'ring-2 ring-blue-400 shadow-lg scale-[1.02]' : 'shadow-sm hover:shadow-md'
           }`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
@@ -495,7 +496,7 @@ export const OutlinePointCard: React.FC<{
 
               {showNotes && !isEditingLocally && (
                 <NodeSketches node={{ kind: 'point', id: point.id }} isReadOnly={isPointLocked} indentClass="ml-6"
-                  addRevealClass="opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                  addRevealClass={noteAddOnHoverClass}
                   outlineNote={{ text: point.note, onChange: (note) => onSetPointNote?.(point.id, note),
                     captureSave: captureNoteEdit && (() => captureNoteEdit({ kind: 'point', id: point.id }, point.note)) }} />
               )}

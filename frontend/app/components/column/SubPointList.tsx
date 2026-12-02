@@ -14,6 +14,7 @@ import { PlusIcon, PencilIcon, CheckIcon, XMarkIcon, TrashIcon, Bars2Icon } from
 import React from "react";
 
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
+import { noteAddOnHoverClass } from '@/components/PointNote';
 import { NodeSketches } from "@/components/sermon/scratch/PlacedSketches";
 import hoverActions from "@/components/ui/HoverActions.module.css";
 import { usePangeaAnnouncements } from '@/hooks/useDragAnnouncements';
@@ -173,7 +174,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
         </div>
         {showNotes && !isSidebar && !isEditingThisSubPoint && (
           <NodeSketches node={{ kind: 'subpoint', id: sp.id }} isReadOnly={isPointLocked} indentClass="ml-5"
-            addRevealClass="opacity-100 lg:opacity-0 lg:group-hover/sp:opacity-100"
+            addRevealClass={noteAddOnHoverClass}
             outlineNote={{ text: sp.note, onChange: (note) => onEditNote?.(outlinePointId, sp.id, note) }} />
         )}
       </ItemTag>

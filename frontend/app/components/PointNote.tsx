@@ -6,10 +6,13 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useConfirm, type ConfirmKey } from '@/hooks/useConfirm';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { SaveSermonNoteText } from '@/utils/sermonNoteText';
+
+export const noteAddOnHoverClass = `${hoverActions.actions} max-lg:opacity-100 max-lg:pointer-events-auto`;
 
 interface PointNoteProps {
   /** Current note text (undefined/empty = no note). */
@@ -23,7 +26,7 @@ interface PointNoteProps {
   indentClass?: string;
   /**
    * Extra classes for the empty "+ note" affordance — the PARENT owns the hover group,
-   * so it decides how the affordance reveals (e.g. `lg:group-hover/subpoint:opacity-100`).
+   * so it decides how the affordance reveals.
    */
   addRevealClass?: string;
   /** Hide the inline × clear button (e.g. when the parent already provides its own delete). */

@@ -12666,3 +12666,13 @@ The mounted regression visited 1,000 unrelated requests before the change and ze
 After authorized release, reload a disposable sermon after a sketch deletion and check that the removed sketch stays out of the recovery list while an independent draft remains. Startup delivery and legacy classification remain in the tracker.
 
 Local case evidence is in artifacts/dec02-recovery-list-receipts/README.md.
+
+### BUG-20261126-item-edit-delete-always-visible · Expose the sketch add control on wide touch and keyboard focus
+
+The note controls in the Structure page and the Structure editor share the input-aware reveal style. At wide widths with a fine pointer, the action is available on hover or keyboard focus. A wide touch screen sees the add control from the start.
+
+Hidden Chrome reproduced the invisible point action on a 1200 px touch screen and with keyboard focus. The old Structure editor also hid the point and subpoint add controls on touch. Four corrected scenarios created both notes and verified their saved attachment after reload. All 133 related tests, scoped lint, TypeScript, production compilation and independent review passed.
+
+After authorized release, add a disposable sketch to a point and a subpoint on a touch device and with the keyboard. Check each attachment after reload.
+
+Local case evidence is in artifacts/dec02-outline-add-sketch/README.md.

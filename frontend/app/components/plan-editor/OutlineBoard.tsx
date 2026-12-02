@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom';
 import TextareaAutosize from 'react-textarea-autosize';
 
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
+import { noteAddOnHoverClass } from '@/components/PointNote';
 import { NodeSketches } from '@/components/sermon/scratch/PlacedSketches';
 import planActions from '@/components/ui/HoverActions.module.css';
 import { useDndKitAccessibility } from '@/hooks/useDragAnnouncements';
@@ -551,12 +552,12 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
   const renderNoteStrip = ({ containerId, notes, testId }: { containerId: string; notes: ScratchNote[]; testId: string }) => scratch
     ? <ScratchNoteStrip {...noteListProps} scratch={scratch} containerId={containerId} notes={notes} testId={testId} /> : null;
 
-  const renderDirectNote = (id: string, note: string | undefined, onNote: (value: string) => void, indentClass: string, revealClass: string) => {
+  const renderDirectNote = (id: string, note: string | undefined, onNote: (value: string) => void, indentClass: string) => {
     if (!note && !openedNoteIds.has(id)) {
       return (
         <button type="button" aria-label={t('planEditor.note.label')}
           onClick={() => setOpenedNoteIds(prev => new Set(prev).add(id))}
-          className={`${indentClass} mt-1 inline-flex items-center gap-1 rounded text-xs text-slate-400 transition-colors hover:text-amber-600 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400/50 dark:text-gray-500 dark:hover:text-amber-400 ${revealClass}`}>
+          className={`${indentClass} mt-1 inline-flex items-center gap-1 rounded text-xs text-slate-400 transition-colors hover:text-amber-600 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400/50 dark:text-gray-500 dark:hover:text-amber-400 ${noteAddOnHoverClass}`}>
           <LightBulbIcon className="h-3 w-3" />
           <span>{t('planEditor.note.add')}</span>
         </button>
@@ -574,10 +575,10 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
 
   const renderPointReminder = (point: OutlinePoint) => editingDirectly ? (
     renderDirectNote(point.id, point.note, note => mutatePoint(point.id, current => ({ ...current, note })),
-      'ml-6', 'opacity-100 lg:opacity-0 lg:group-hover:opacity-100')
+      'ml-6')
   ) : (
     <NodeSketches node={{ kind: 'point', id: point.id }} isReadOnly={isReadOnly} indentClass="ml-6"
-      addRevealClass="opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+      addRevealClass={noteAddOnHoverClass}
       outlineNote={{ text: point.note, onChange: note => mutatePoint(point.id, current => ({ ...current, note })),
         captureSave: captureNoteEdit && (() => captureNoteEdit({ kind: 'point', id: point.id }, point.note)) }} />
   );
@@ -736,11 +737,11 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                           {showNotes && (
                             editingDirectly ? renderDirectNote(sp.id, sp.note, value => mutatePoint(point.id, current => ({ ...current,
                                 subPoints: (current.subPoints ?? []).map(sub => sub.id === sp.id ? { ...sub, note: value } : sub) })),
-                              'ml-5', 'opacity-100 lg:opacity-0 lg:group-hover/subpoint:opacity-100') : <NodeSketches
+                              'ml-5') : <NodeSketches
                               node={{ kind: 'subpoint', id: sp.id }}
                               isReadOnly={isReadOnly}
                               indentClass="ml-5"
-                              addRevealClass="opacity-100 lg:opacity-0 lg:group-hover/subpoint:opacity-100"
+                              addRevealClass={noteAddOnHoverClass}
                               outlineNote={{
                                 text: sp.note,
                                 captureSave: captureNoteEdit && (() => captureNoteEdit({ kind: 'subpoint', id: sp.id }, sp.note)),
