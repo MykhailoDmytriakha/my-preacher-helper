@@ -141,6 +141,43 @@ it.each([0, 1000])('reads the note receipt without visiting %i unrelated remembe
   } finally { browser.dispose(); }
 });
 
+it.each([0, 1000])('opens a manual form without copying %i unrelated remembered Saves', async size => {
+  const resource = { collection: 'groups', id: 'group' };
+  const original = { resource, value: { userId: 'owner', title: 'Saved group title' },
+    metadata: { protocol: 1 as const, generation: 'group-generation', revision: 1, deleted: false } };
+  const h = documentEngineHarness(original);
+  const browser = h.createBrowser(), engine = browser.engine;
+  for (let index = 0; index < size; index++) {
+    const saved = request('unrelated-' + index, 'unrelated-editor-' + index);
+    const other = { ...saved.baseline, resource: { collection: 'studyNotes', id: saved.id } };
+    seedRequest(h.storage, { ...saved, baseline: other, working: other, state: 'refused' });
+  }
+  engine.setOnline(false);
+  engine.setOwner('owner');
+  try {
+    const editor = await engine.openEditor(resource, browser.editorId(resource));
+    await settleEngine();
+    const remembered = (engine as unknown as { commitRecords: Map<string, CommitRequest> }).commitRecords;
+    expect(remembered.size).toBe(size);
+    let otherVisits = 0;
+    const values = remembered.values.bind(remembered);
+    const visit = jest.spyOn(remembered, 'values').mockImplementation(function* (): Generator<CommitRequest, undefined> {
+      for (const saved of values()) {
+        if (saved.baseline.resource.collection !== resource.collection) otherVisits++;
+        yield saved;
+      }
+      return undefined;
+    });
+    try {
+      const form = editor.form('group-title', [['title']]);
+      await form.begin();
+      expect(form.getState()?.value).toEqual(original.value);
+      expect(h.transport.send).not.toHaveBeenCalled();
+      expect(otherVisits).toBe(0);
+    } finally { visit.mockRestore(); }
+  } finally { browser.dispose(); }
+});
+
 it('retains all participants and dependent requests required for a choice across documents', () => {
   const answered = { ...request('answered'), state: 'refused' as const };
   const atomic = { id: 'atomic-root', participants: ['atomic-root', 'atomic-other'], kind: 'analysis-reshape' as const };

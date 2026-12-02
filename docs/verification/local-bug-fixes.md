@@ -12636,3 +12636,13 @@ The red test read the latest note offline but visited 1,000 unrelated requests i
 After authorized release, open a recently confirmed test note and verify its latest words can still be reopened offline. The broader queue scans remain tracked.
 
 Local case evidence is in artifacts/dec02-cached-document-acknowledgement/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Open manual forms with their own saved evidence
+
+Opening and recovering a manual form copies only the requests tied to its selected fields or the predecessor of its stored stage. The stored predecessor can still refer to an earlier request after the device has collected its own entry. Existing identity and ancestry checks apply to the full selected chain.
+
+The red mounted test measured 1,000 unrelated visits. Hidden Chrome also counted 1,000 copied requests in Edit Series before the fix and zero after. The form screenshots matched byte for byte. Cancel sent no command and kept the saved series unchanged. All 479 related tests, scoped ESLint, TypeScript, production compilation and independent review passed.
+
+After authorized release, reopen a disposable series form with a retained draft and verify its saved and unsaved fields. The full durable delivery scan remains open in the tracker.
+
+Local case evidence is in artifacts/dec02-manual-opening-evidence/README.md.

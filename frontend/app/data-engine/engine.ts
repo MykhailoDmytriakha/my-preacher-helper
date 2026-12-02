@@ -3964,7 +3964,8 @@ export class DataEngine {
     return Object.assign(new Error('Editor opening was cancelled'), { name: 'AbortError' });
   }
 
-  private captureManual(parent: EditorEntry, owner: string, selection: readonly ManualPath[], checkpoint = parent.controller!.getState().checkpoint): ManualCapture {
+  private captureManual(parent: EditorEntry, owner: string, selection: readonly ManualPath[],
+    checkpoint = parent.controller!.getState().checkpoint, storedPredecessor?: ManualSavedIntent | null): ManualCapture {
     const pending = Object.entries(checkpoint.pending).sort((a, b) => b[1].generation - a[1].generation);
     const provenance = selection.flatMap(path => {
       const match = pending.find(([id]) => {
@@ -3978,8 +3979,21 @@ export class DataEngine {
       });
       return match ? [{ path, requestId: match[0] }] : [];
     });
-    return { checkpoint, provenance, requests: [...this.commitRecords.values()].filter(request => request.owner === owner && request.value)
-      .map(request => ({ id: request.id, owner: request.owner, resource: request.baseline.resource, value: copy(request.value!), predecessorId: request.predecessor })) };
+    const required = new Set(provenance.map(({ requestId }) => requestId));
+    // A restored form can keep a predecessor that is absent from the current editor's pending fields.
+    if (storedPredecessor) {
+      required.add(storedPredecessor.id);
+      if (storedPredecessor.predecessorId) required.add(storedPredecessor.predecessorId);
+    }
+    const requests: ManualSavedIntent[] = [];
+    for (const id of required) {
+      const request = this.commitRecords.get(id);
+      if (!request?.value || request.owner !== owner) continue;
+      if (request.predecessor) required.add(request.predecessor);
+      requests.push({ id: request.id, owner: request.owner, resource: request.baseline.resource,
+        value: copy(request.value), predecessorId: request.predecessor });
+    }
+    return { checkpoint, provenance, requests };
   }
 
   /** A retained conflict receipt is a real server copy even when a reopened cache is older. */
@@ -4148,7 +4162,7 @@ export class DataEngine {
           .flatMap(([id]) => { const request = this.commitRecords.get(id); return request?.state === 'acknowledged' && request.result?.kind === 'acknowledged' ? [request] : []; });
         // Reconcile only work held by the original displayed copy, never a later parent render.
         const openingCheckpoint = reconcileRecoveryRecord({ owner, editorId: parentEditorId, checkpoint: pinned, prepared: null, unfinalized: [] }, accepted).checkpoint;
-        const frozenCapture = this.captureManual(parent, owner, selection, openingCheckpoint);
+        const frozenCapture = this.captureManual(parent, owner, selection, openingCheckpoint, existing?.record?.predecessor);
         state.scopeId = targetId;
         presence.add([targetId, ...recoverySources(existing?.record?.recoverySources).map(source => source.id)]);
         let initializing = true;
