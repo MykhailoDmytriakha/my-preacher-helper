@@ -86,6 +86,45 @@ describe('CollectionReader durable read lifecycle', () => {
   beforeEach(() => { jest.useFakeTimers(); });
   afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
 
+  it.each(['legacy', 'versioned'] as const)('keeps a confirmed legacy absence when a stale %s proof arrives', async kind => {
+    const s = setup({ online: false });
+    const absence = { ...legacy('absent'), value: null };
+    s.seed(absence, true);
+    const listener = jest.fn();
+    const stop = s.reader.watch(collection, listener);
+    try {
+      await settle();
+      expect(listener.mock.lastCall?.[0].snapshots).toEqual([absence]);
+      s.reader.publishConfirmedRow(kind === 'legacy' ? legacy('absent') : row('absent'));
+      expect(listener.mock.lastCall?.[0].snapshots).toEqual([absence]);
+    } finally { stop(); s.reader.dispose(); }
+  });
+
+  it('publishes a newer confirmed row without a collection reload or a feed change', async () => {
+    const s = setup({ online: false });
+    const opening = row('edited');
+    s.seed(opening, true);
+    const listener = jest.fn();
+    const stop = s.reader.watch(collection, listener);
+    try {
+      await settle();
+      const before = listener.mock.lastCall?.[0] as CollectionState;
+      expect(before.snapshots).toEqual([opening]);
+      const stored = row('edited', 2, 'Confirmed row');
+      s.seed(stored, true);
+      jest.mocked(s.snapshots.list).mockClear();
+
+      s.reader.publishConfirmedRow(stored);
+      s.reader.publishConfirmedRow(opening);
+
+      expect(listener.mock.lastCall?.[0]).toEqual({ ...before, snapshots: [stored] });
+      expect(s.snapshots.list).not.toHaveBeenCalled();
+      expect(s.transport.list).not.toHaveBeenCalled();
+      expect(s.transport.changes).not.toHaveBeenCalled();
+      expect(s.cursors.put).not.toHaveBeenCalled();
+    } finally { stop(); s.reader.dispose(); }
+  });
+
   it.each(['hide', 'replace-owner'] as const)('settles a local cache return cancelled by %s without a background failure', async action => {
     const s = setup({ online: false }); s.seed(row('a'), true);
     const stop = s.reader.watch(collection, jest.fn()); await settle();

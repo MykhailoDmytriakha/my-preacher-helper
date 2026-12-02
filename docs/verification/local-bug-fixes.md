@@ -12965,3 +12965,11 @@ A normal-engine regression produced two indistinguishable options on the base. A
 After authorized release, check the displayed options in a disposable series with two already retained actions. Keep controlled refusals on the emulator. Local evidence is in artifacts/dec02-series-recovery-choice-titles/README.md.
 
 The full run on `abbae53a2` exposed two forbidden imports of a membership implementation. That run was stopped after its architecture failure. A local follow-up calls the same functions through the public engine interface. The architecture suite and recovery component then passed all 20 tests.
+
+### BUG-20261202-settled-series-removal-still-offered · Show the saved series member after keeping the server copy
+
+A click on Keep the server version uses its existing authoritative proof. The engine then publishes that one durably confirmed row to the active collection reader before the original action is retired. The version guard keeps a newer row or a confirmed legacy absence. The feed position and other records stay outside this one-row publication.
+
+The mounted normal-engine regression cleared the recovery panel and left the old empty list. Hidden Chrome confirmed that baseline while the ordinary series feed was held. At desktop and narrow touch widths, the final production build showed a count of one and the saved sermon as soon as the panel closed. The press used its one existing proof read and sent no Save. All 546 related tests, 196 tests including the architecture suite, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized release, check the active list count with a disposable series already holding the add. Keep the controlled timing tests on the emulator. Local evidence is in artifacts/dec02-series-recovery-project/README.md.

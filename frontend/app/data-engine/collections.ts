@@ -246,6 +246,17 @@ export class CollectionReader {
     return copy(snapshots);
   }
 
+  /** A caller has durably confirmed this row without consuming the collection feed. */
+  publishConfirmedRow(snapshot: ResourceSnapshot): void {
+    const entry = this.entries.get(snapshot.resource.collection);
+    if (!entry?.loaded || !entry.listeners.size) return;
+    this.validateSnapshots(entry, [snapshot]);
+    const shown = entry.state.snapshots.find(row => row.resource.id === snapshot.resource.id);
+    // A one-row proof made outside the feed cannot order itself after a versionless absence.
+    if ((shown?.value === null && !shown.metadata) || !storesNewCopy(shown, snapshot)) return;
+    this.publishPage(entry, [snapshot]);
+  }
+
   /** Publish already persisted acknowledgements without spending a network read. */
   async reloadCached(collection: string): Promise<void> {
     this.requireOwner();

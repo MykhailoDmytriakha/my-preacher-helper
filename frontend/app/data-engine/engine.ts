@@ -1085,22 +1085,26 @@ export class DataEngine {
    * (Codex review 2026-12-02, round 3). The owner's press decides (`keepServerMembership`).
    */
   async membershipServerHolds(scopeId: string): Promise<boolean> {
+    return Boolean(await this.proveStoredMembership(scopeId));
+  }
+
+  private async proveStoredMembership(scopeId: string): Promise<ResourceSnapshot | null> {
     const owner = this.requireOwner(), generation = this.generation;
     try {
       const record = await this.options.membershipScopes?.read(owner, scopeId);
       this.assertCurrent(owner, generation);
       if (!record || record.phase !== 'submitted' || !record.requestIds.length || !settlesOnTargetAlone(record)
-        || record.action?.kind !== 'assign' || !this.online || !this.visible) return false;
+        || record.action?.kind !== 'assign' || !this.online || !this.visible) return null;
       const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
       this.assertCurrent(owner, generation);
       const delivery = describeMembershipDelivery(record, requests, journal);
       if ((delivery.phase !== 'refused' && delivery.phase !== 'conflict') || !delivery.canDiscard
-        || !membershipActionStandsAlone(record, requests)) return false;
+        || !membershipActionStandsAlone(record, requests)) return null;
       const resource = { collection: 'series', id: record.action.targetId };
       const server = await this.options.transport.read(owner, resource, { fresh: true });
       this.assertCurrent(owner, generation);
       if (!sameResource(server.resource, resource) || !snapshotBelongsToOwner(owner, server)) throw new Error(SERVER_SNAPSHOT_IDENTITY_MISMATCH);
-      if (!membershipAssignmentFulfilled(record, () => server)) return false;
+      if (!membershipAssignmentFulfilled(record, () => server)) return null;
       // The answer must also stand against everything this device knows: a newer copy that arrived
       // meanwhile, or an accepted write, that disagrees wins (Codex review 2026-12-02, round 4). A copy
       // that cannot be stored proves nothing: after the press the device would show the old list offline.
@@ -1109,10 +1113,10 @@ export class DataEngine {
       // Read the shared queue first: another tab's accepted write may not be in this tab's memory yet.
       const known = await this.knownSnapshot(owner, generation, resource);
       this.assertCurrent(owner, generation);
-      return Boolean(known) && membershipAssignmentFulfilled(record, () => known);
+      return known && membershipAssignmentFulfilled(record, () => known) ? known : null;
     } catch (error) {
       if (this.current(owner, generation) && !isConnectionFailure(error)) this.reportFailure(error, { collection: 'series' });
-      return false;
+      return null;
     }
   }
 
@@ -1126,13 +1130,15 @@ export class DataEngine {
     // No longer so on the server, or no answer in time (silent device storage must not hold the panel):
     // nothing is cancelled, and the panel offers the ordinary choice again.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), KEEP_SERVER_PROOF_MS); });
-    const proved = await Promise.race([this.membershipServerHolds(scopeId), late]).finally(() => clearTimeout(timer));
+    const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), KEEP_SERVER_PROOF_MS); });
+    const proved = await Promise.race([this.proveStoredMembership(scopeId), late]).finally(() => clearTimeout(timer));
     if (!proved) return false;
     this.assertCurrent(owner, generation);
     await this.recoverMembership(scopeId, { exclusive: true });
     try {
       this.assertCurrent(owner, generation);
+      // When the refusal disappears, the open list already knows the confirmed member.
+      this.options.collections?.publishConfirmedRow(proved);
       await this.discardMembership(scopeId, true);
       return true;
     } catch (error) { if (this.current(owner, generation)) this.releaseMembership(scopeId); throw error; }
