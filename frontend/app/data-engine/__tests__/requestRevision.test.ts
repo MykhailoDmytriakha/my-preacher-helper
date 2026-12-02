@@ -56,7 +56,7 @@ it.each(['manual form', 'editor manual restore', 'collection watcher'] as const)
         return scopes;
       });
     }
-    if (mode === 'collection watcher') {
+    if (mode !== 'editor manual restore') {
       const scoped = h.commits.listForCollection!.bind(h.commits);
       jest.spyOn(h.commits, 'listForCollection').mockImplementation((owner, collection) => holdThisRead() ? held : scoped(owner, collection));
     } else jest.spyOn(h.commits, 'list').mockImplementation(owner => holdThisRead() ? held : originalList(owner));
@@ -101,10 +101,11 @@ it('rejects an old owner form load before it can repopulate the next owner map',
     await settleEngine();
     const originalList = h.commits.list.bind(h.commits), records = await originalList('owner');
     const held = new Promise<CommitRequest[]>(resolve => { release = () => resolve(records); });
-    jest.spyOn(h.commits, 'list').mockImplementationOnce(() => held);
+    const scoped = jest.spyOn(h.commits, 'listForCollection').mockImplementationOnce(() => held);
     opening = editor.form('content', [['content']]).begin();
     void opening.catch(() => undefined);
     await settleEngine();
+    expect(scoped).toHaveBeenCalledWith('owner', 'studyNotes');
     engine.setOwner('next-owner');
     release();
     await expect(opening).rejects.toThrow('Account changed');
