@@ -2,13 +2,13 @@
 
 import { CHECKPOINT_ROW, checkpointKey, PROTECTED_CHECKPOINT_ROW_KINDS } from './checkpointKeys';
 import { deleteCheckpointRecord, settleCheckpointRecords, writeCheckpointRecord, studyNoteReturnKey, STUDY_NOTE_RETURN_ROW, withClosedActionComparison } from './checkpointStorage.client';
-import { MANUAL_CHOICE_RECOVERY_PREFIX } from './editorIdentity';
+import { editorResourceFromIdentity, MANUAL_CHOICE_RECOVERY_PREFIX } from './editorIdentity';
 import { equalValues } from './fieldValues';
 import { examineRecoveryCheckpoints, isResumableStudyNoteReturn, recoveryCheckpointId, recoveryCheckpointEditorId, unreadableCheckpointDraft, validateRecoveryRecord } from './recovery.client';
 import { discardRecoveryRecord } from './recoveryDiscard.client';
 import { pinRecoveryVersion } from './recoverySource.client';
 import { checkpointCommitReferences, collectCommitRows, commitProjectionKey, deferCollection, readCommitRows } from './retention.client';
-import { createEngineStorageTransaction, engineOwnerRange } from './storage.client';
+import { createEngineStorageTransaction, engineOwnerRange, readMatchingStoreEntries } from './storage.client';
 
 import type { CheckpointRecoveryStore, EditorRecord, UnreadableCheckpoint } from './controller';
 import type { RecoveryOrigin } from './recoverySource';
@@ -20,7 +20,8 @@ const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 export function createIndexedDbCheckpoints(collect = collectCommitRows): CheckpointRecoveryStore {
   const transaction = createEngineStorageTransaction();
   const write = (record: EditorRecord, creating: boolean, origin?: RecoveryOrigin) => {
-    const frozen = validateRecoveryRecord(record, record.owner, record.editorId);
+    const address = editorResourceFromIdentity(record.editorId);
+    const frozen = validateRecoveryRecord(record, record.owner, record.editorId, address);
     return transaction<void>('readwrite', (store, read, done) => {
       const persist = () => writeCheckpointRecord(store, read, frozen, creating, () => done(undefined), creating ? collect : deferCollection);
       if (!origin) { persist(); return; }
@@ -35,31 +36,34 @@ export function createIndexedDbCheckpoints(collect = collectCommitRows): Checkpo
       });
     });
   };
-  const list = (owner: string, range: IDBKeyRange) => transaction<Array<[string, unknown]>>('readonly', (store, read, done) => {
-    const records: Array<[string, unknown]> = [];
-    const ranges = [range, ...PROTECTED_CHECKPOINT_ROW_KINDS.map(kind => engineOwnerRange(kind, owner))];
-    let remaining = ranges.length;
-    for (const range of ranges) {
-      let physical: IDBValidKey[] | undefined, values: unknown[] | undefined;
-      const collectRange = () => {
-        if (!physical || !values) return;
-        if (physical.length !== values.length) throw new Error('Checkpoint storage keys and values differ');
-        physical.forEach((key, index) => {
-          if (Array.isArray(key) && key[1] === owner && typeof key[2] === 'string' && equalValues(checkpointKey(owner, key[2]), key)) {
-            records.push([recoveryCheckpointId(owner, key[2]), values![index]]);
-          }
-        });
-        if (--remaining === 0) done(records);
-      };
-      read(store.getAllKeys(range), keys => { physical = keys; collectRange(); });
-      read(store.getAll(range), rows => { values = rows; collectRange(); });
-    }
-  });
-  const all = (owner: string) => list(owner, engineOwnerRange(CHECKPOINT_ROW, owner));
+  const list = (owner: string, range: IDBKeyRange, resource?: ResourceRef) =>
+    transaction<Array<[string, unknown]>>('readonly', (store, read, done) => {
+      const ranges = [range, ...PROTECTED_CHECKPOINT_ROW_KINDS.map(kind => engineOwnerRange(kind, owner))];
+      const batches: Array<Array<[string, unknown]>> = [];
+      let remaining = ranges.length;
+      const editorFromKey = (key: IDBValidKey): string | undefined => Array.isArray(key) && key[1] === owner
+        && typeof key[2] === 'string' && equalValues(checkpointKey(owner, key[2]), key) ? key[2] : undefined;
+      const matches = resource && ((key: IDBValidKey) => {
+        const editorId = editorFromKey(key);
+        if (editorId === undefined) return false;
+        const address = editorResourceFromIdentity(editorId);
+        return !address || (address.collection === resource.collection && address.id === resource.id);
+      });
+      ranges.forEach((range, position) => {
+        readMatchingStoreEntries<unknown>(store, range, read, entries => {
+          batches[position] = entries.flatMap(([key, value]) => {
+            const editorId = editorFromKey(key);
+            return editorId === undefined ? [] : [[recoveryCheckpointId(owner, editorId), value]];
+          });
+          if (!--remaining) done(batches.flat());
+        }, matches);
+      });
+    });
+  const all = (owner: string, resource?: ResourceRef) => list(owner, engineOwnerRange(CHECKPOINT_ROW, owner), resource);
   const select = (records: Array<[string, unknown]>, owner: string, resource?: ResourceRef) =>
     examineRecoveryCheckpoints(records, owner, resource).selected;
   return {
-    listRecoverable: async (owner, resource) => select(await all(owner), owner, resource),
+    listRecoverable: async (owner, resource) => select(await all(owner, resource), owner, resource),
     listResumableStudyNoteReturns: (owner, resource) => transaction<EditorRecord[]>('readonly', (store, read, done) => {
       if (resource.collection !== 'studyNotes') { done([]); return; }
       read(store.getAllKeys(engineOwnerRange(STUDY_NOTE_RETURN_ROW, owner, resource.id)), keys => {
@@ -97,7 +101,7 @@ export function createIndexedDbCheckpoints(collect = collectCommitRows): Checkpo
       });
     }),
     listManualChoiceCopies: async (owner, resource) => select(await list(owner, IDBKeyRange.bound(
-      ['checkpoint', owner, MANUAL_CHOICE_RECOVERY_PREFIX], ['checkpoint', owner, MANUAL_CHOICE_RECOVERY_PREFIX + '\uffff'])), owner, resource),
+      ['checkpoint', owner, MANUAL_CHOICE_RECOVERY_PREFIX], ['checkpoint', owner, MANUAL_CHOICE_RECOVERY_PREFIX + '\uffff']), resource), owner, resource),
     listUnreadable: async owner => {
       const records = await all(owner);
       const values = new Map(records);
@@ -146,7 +150,8 @@ export function createIndexedDbCheckpoints(collect = collectCommitRows): Checkpo
     pinRecovery: record => pinRecoveryVersion(transaction, checkpointKey(record.owner, record.editorId), record,
       value => validateRecoveryRecord(value, record.owner, record.editorId, record.checkpoint.confirmed.resource)),
     read: (owner, editorId) => transaction('readonly', (store, read, done) => {
-      read(store.get(checkpointKey(owner, editorId)), (record: unknown) => done(record === undefined ? undefined : validateRecoveryRecord(record, owner, editorId)));
+      read(store.get(checkpointKey(owner, editorId)), (record: unknown) => done(record === undefined ? undefined
+        : validateRecoveryRecord(record, owner, editorId, editorResourceFromIdentity(editorId))));
     }),
     // Typing persists immediately; existing delivery/maintenance passes collect released payloads.
     put: record => write(record, false),

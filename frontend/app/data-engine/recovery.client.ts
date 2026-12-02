@@ -13,7 +13,7 @@ import { boundedActionTime } from './actionClock';
 import { orderActionProjections } from './atomicCommits';
 import { isCouncilOutcome, type CouncilOutcome } from './councilOutcomeAction';
 import { autosaveFieldTargets, holdIncompatibleAutosaveProofs } from './documentFieldAction';
-import { isSermonChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
+import { editorResourceFromIdentity, isSermonChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
 import { recoverExegeticalPointProofs } from './exegeticalPointCapture';
 import { readField } from './fieldValues';
 import { outlinePlacementField } from './outlinePlacementResource';
@@ -766,7 +766,7 @@ export function examineRecoveryCheckpoints(records: readonly (readonly [unknown,
     const editorId = recoveryCheckpointEditorId(owner, key);
     if (editorId === null || typeof key !== 'string') continue;
     try {
-      const record = validateRecoveryRecord(value, owner, editorId);
+      const record = validateRecoveryRecord(value, owner, editorId, editorResourceFromIdentity(editorId));
       if ((!resource || sameResource(resource, record.checkpoint.confirmed.resource)) && isRecoverableCheckpoint(record)) {
         selected.push({ id: key, record });
       }

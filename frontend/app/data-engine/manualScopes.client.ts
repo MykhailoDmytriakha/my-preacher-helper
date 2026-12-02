@@ -10,7 +10,7 @@ import { equalValues } from './protocol';
 import { changedRecoveryChoice, discardRecoveryRecord } from './recoveryDiscard.client';
 import { pinRecoveryVersion, versionRecoveryRecord } from './recoverySource.client';
 import { activeOrdinaryEditorKey, collectCommitRows, manualStorageKey as key, readCommitRows, removeRetiredManualScope } from './retention.client';
-import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferences, type StorageRead } from './storage.client';
+import { createEngineStorageTransaction, engineOwnerRange, readMatchingStoreEntries, validateCommitReferences, type StorageRead } from './storage.client';
 
 import type { CommitRequest, ManualChoiceRecovery } from './commits';
 import type { RecoveryOrigin, VersionedRecovery } from './recoverySource';
@@ -216,29 +216,21 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
     read: (owner, scopeId) => transaction('readonly', (store, read, done) => { read(store.get(key(owner, scopeId)), value => done(value ? validate(value, owner, scopeId) : undefined)); }),
     list: (owner, resource) => transaction('readonly', (store, read, done) => {
       const range = engineOwnerRange('manual', owner);
+      const scopeFromKey = (key: IDBValidKey): string | undefined => Array.isArray(key) && key[0] === 'manual' && key[1] === owner
+        && key.length === 3 && typeof key[2] === 'string' ? key[2] : undefined;
       const select = (values: ManualStorageRecord[], scopeIds?: (string | undefined)[]) => {
-        if (scopeIds && scopeIds.length !== values.length) throw new Error('Manual storage keys changed');
         const valid = values.map((value, index) => validate(value, owner, scopeIds?.[index]))
           .filter((value): value is StoredManualScope => Boolean(value.record));
         done(resource ? valid.filter(value => sameDocument(value.record.resource, resource)) : valid);
       };
       if (!resource) { read(store.getAll(range), values => select(values)); return; }
-      read(store.getAllKeys(range), keys => {
-        // Old or opaque identities still require the record to tell us which document they belong to.
-        const selected = keys.map(key => {
-          const scopeId = Array.isArray(key) && key[0] === 'manual' && key[1] === owner
-            && key.length === 3 && typeof key[2] === 'string' ? key[2] as string : undefined;
-          return { key, scopeId, address: scopeId === undefined ? undefined : resourceFromScope(scopeId) };
-        }).filter(({ address }) => !address || sameDocument(address, resource));
-        if (!selected.length) { done([]); return; }
-        const scopeIds = selected.map(({ scopeId }) => scopeId);
-        if (selected.length === keys.length) { read(store.getAll(range), values => select(values, scopeIds)); return; }
-        const values: ManualStorageRecord[] = [];
-        let remaining = selected.length;
-        selected.forEach(({ key }, index) => read(store.get(key), (value: ManualStorageRecord) => {
-          values[index] = value;
-          if (!--remaining) select(values, scopeIds);
-        }));
+      // Old or opaque identities still require the record to tell us which document they belong to.
+      readMatchingStoreEntries<ManualStorageRecord>(store, range, read, entries => {
+        select(entries.map(([, value]) => value), entries.map(([key]) => scopeFromKey(key)));
+      }, key => {
+        const scopeId = scopeFromKey(key);
+        const address = scopeId === undefined ? undefined : resourceFromScope(scopeId);
+        return !address || sameDocument(address, resource);
       });
     }),
     listMeetingDrafts: owner => transaction('readonly', (store, read, done) => {

@@ -1,5 +1,6 @@
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { checkpointKey } from '../checkpointStorage.client';
+import { editorIdentity } from '../editorIdentity';
 import { forkCheckpoint, recoveryCheckpointId } from '../recovery.client';
 import { DataSession } from '../session';
 import { installStorageHarness } from './storageHarness';
@@ -34,6 +35,46 @@ function acceptRemote(record: EditorRecord): EditorRecord {
 
 let storage: ReturnType<typeof installStorageHarness>;
 beforeEach(() => { jest.clearAllMocks(); storage = installStorageHarness(); });
+
+it('reads the selected document and opaque legacy work without loading other checkpoint payloads', async () => {
+  const store = createIndexedDbCheckpoints();
+  const seed = (editorId: string, subject: ResourceRef) => {
+    storage.rows.set(checkpointKeyString(owner, editorId), editorRecord(editorId, owner, subject));
+  };
+  for (let index = 0; index < 1000; index++) {
+    const unrelated = { collection: 'groups', id: 'group-' + index };
+    seed(editorIdentity('test-tab', unrelated, 'default', String(index)), unrelated);
+  }
+  const addressed = editorIdentity('test-tab', resource, 'study-note', 'other-opening');
+  const legacy = JSON.stringify(['old-tab', resource.collection, resource.id, 'study-note']);
+  seed(addressed, resource);
+  seed(legacy, resource);
+  storage.resetCounts();
+  let fullRows = 0;
+  storage.onFullRead = (kind, mode, count) => { if (kind === 'checkpoint' && mode === 'readonly') fullRows += count; };
+
+  const records = await store.listRecoverable(owner, resource);
+  expect(records.map(({ record }) => record.editorId)).toEqual([addressed, legacy]);
+  expect(records.map(({ record }) => record.checkpoint.draft?.content)).toEqual([`private words ${addressed}`, `private words ${legacy}`]);
+  expect(fullRows).toBe(0);
+  expect(storage.counts.gets).toBe(2);
+});
+
+it('keeps the words of a checkpoint with a mismatched document available for copying', async () => {
+  const store = createIndexedDbCheckpoints();
+  const editorId = editorIdentity('test-tab', { ...resource, id: 'different-note' }, 'study-note', 'opening');
+  const mismatched = editorRecord(editorId);
+  const physical = checkpointKeyString(owner, editorId);
+  expect(() => store.put(mismatched)).toThrow('Checkpoint identity mismatch');
+  storage.rows.set(physical, mismatched);
+
+  await expect(store.read(owner, editorId)).rejects.toThrow('Checkpoint identity mismatch');
+  expect(await store.listRecoverable(owner, resource)).toEqual([]);
+  expect(await store.listUnreadable!(owner)).toEqual([expect.objectContaining({
+    id: recoveryCheckpointId(owner, editorId), title: 'Storage probe', text: expect.stringContaining('private words'),
+  })]);
+  expect(storage.rows.get(physical)).toEqual(mismatched);
+});
 
 it('pins a valid legacy row by CAS and changes only its stored version', async () => {
   const store = createIndexedDbCheckpoints();

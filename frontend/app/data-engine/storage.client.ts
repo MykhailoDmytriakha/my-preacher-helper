@@ -23,7 +23,7 @@ export function createEngineStorageTransaction(): StorageTransaction {
 }
 
 /** The values and primary keys are read in the same native transaction. */
-export function readIndexEntries<Row>(index: IDBIndex, range: IDBKeyRange, read: StorageRead,
+export function readIndexEntries<Row>(index: Pick<IDBIndex, 'getAllKeys' | 'getAll'>, range: IDBKeyRange, read: StorageRead,
   done: (entries: Array<[IDBValidKey, Row]>) => void): void {
   let keys: IDBValidKey[] | undefined, rows: Row[] | undefined;
   const finish = () => {
@@ -34,6 +34,29 @@ export function readIndexEntries<Row>(index: IDBIndex, range: IDBKeyRange, read:
   };
   read(index.getAllKeys(range), result => { keys = result; finish(); });
   read(index.getAll(range), result => { rows = result; finish(); });
+}
+
+/** Choose by primary key before loading payloads. Bulk reads are cheaper when every key can match. */
+export function readMatchingStoreEntries<Row>(store: IDBObjectStore, range: IDBKeyRange, read: StorageRead,
+  done: (entries: Array<[IDBValidKey, Row]>) => void, matches?: (key: IDBValidKey) => boolean): void {
+  if (!matches) { readIndexEntries(store, range, read, done); return; }
+  read(store.getAllKeys(range), keys => {
+    const selected = keys.filter(matches);
+    if (!selected.length) { done([]); return; }
+    if (selected.length === keys.length) {
+      read(store.getAll(range), (values: Row[]) => {
+        if (selected.length !== values.length) throw new Error('Stored records do not match their keys');
+        done(selected.map((key, index) => [key, values[index]]));
+      });
+      return;
+    }
+    const entries: Array<[IDBValidKey, Row]> = [];
+    let remaining = selected.length;
+    selected.forEach((key, index) => read(store.get(key), (value: Row) => {
+      entries[index] = [key, value];
+      if (!--remaining) done(entries);
+    }));
+  });
 }
 
 /** A stale recovery read must retry before it can create a dangling durable reference. */

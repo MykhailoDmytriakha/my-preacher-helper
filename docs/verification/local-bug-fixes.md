@@ -12832,3 +12832,13 @@ The native-style red test read 2,000 unrelated request bodies. The fixed test re
 After authorized release, open a confirmed note from Studies and check its title and text. Then open a disposable note with an unfinished local Save and confirm its pending title or words remain visible. Preserve the oversized queue fixture on the emulator.
 
 Local case evidence is in artifacts/dec02-study-note-opening-queue/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope saved checkpoint discovery to the document
+
+The document's draft search now uses a common primary-key reader shared with manual stages. It skips payloads only when the canonical address identifies another document, and loads opaque historical keys. Native range and row order stay stable. A checkpoint that claims a different document from its canonical key is offered only as text to copy, through the existing unreadable-copy view, while the original device record is retained.
+
+The native red test read 1,002 bodies. The fixed query reads the two usable records of the note, including the legacy key. Hidden Chrome read one body instead of 1,001 and showed an identical preview beside the unchanged saved note. No save command was sent. Scoped lint, TypeScript, local production compilation and independent review passed.
+
+After authorized release, open a disposable note with an earlier unsent draft, choose its preview, and confirm the exact saved and draft words remain separate. Keep the large and damaged-record fixtures on the emulator.
+
+Local case evidence is in artifacts/dec02-document-recovery-checkpoint-scope/README.md.
