@@ -12756,3 +12756,13 @@ The mounted regression found two document click listeners with both menus closed
 After an authorized release, open and close the options menu from a test card using a click outside and Escape. For a performance comparison, count the registrations on a controlled list. The recorded result is a listener count.
 
 Local case evidence is in artifacts/dec02-sermon-menu-listeners/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Discover unsaved manual drafts without reading other Saves
+
+Manual recovery now first identifies retained stages for the form's exact record and fields. A clean retained stage with a predecessor still checks that request. A draft with unsaved words remains eligible on its own.
+
+Two red storage tests each read 1,000 unrelated records. Both read zero after the fix and the same unsaved draft was still offered. Hidden Chrome opened Edit Series with 1,000 unrelated requests on the device. Each discovery went from 1,000 rows to zero, the dialog image stayed byte-identical and Cancel left the saved record unchanged without sending any command. All 303 related tests, scoped lint, TypeScript, production compilation and independent review passed.
+
+After an authorized release, open a disposable series in Edit, then reopen it after an unfinished offline edit and verify the draft is offered and Cancel leaves the saved series untouched. Keep the volume fixture on the emulator.
+
+Local case evidence is in artifacts/dec02-manual-recovery-discovery/README.md.

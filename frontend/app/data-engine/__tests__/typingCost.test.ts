@@ -180,6 +180,45 @@ it.each([0, 1000])('opens a manual form without copying %i unrelated remembered 
   } finally { browser.dispose(); }
 });
 
+it.each([false, true])('discovers manual recovery without reading unrelated Saves (unsaved draft: %s)', async hasDraft => {
+  const resource = { collection: 'series', id: 'series' };
+  const original = { resource, value: { userId: 'owner', title: 'Saved series title' },
+    metadata: { protocol: 1 as const, generation: 'series-generation', revision: 1, deleted: false } };
+  const h = documentEngineHarness(original);
+  const browser = h.createBrowser(), engine = browser.engine;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+
+  try {
+    let scopeId: string | undefined;
+    if (hasDraft) {
+      const draftEditor = await engine.openEditor(resource, browser.editorId(resource));
+      const draftForm = draftEditor.form('series-metadata', [['title']]);
+      await draftForm.begin();
+      await draftForm.update(current => ({ ...current, title: 'Unsaved series title' }));
+      scopeId = draftForm.getState()!.record.scopeId;
+      draftEditor.dispose();
+      await settleEngine();
+    }
+    const editor = await engine.openEditor(resource, browser.editorId(resource));
+    const form = editor.form('series-metadata', [['title']]);
+    await form.begin();
+    await settleEngine();
+    for (let index = 0; index < 1000; index++) {
+      const saved = request('unrelated-' + index, 'unrelated-editor-' + index);
+      const other = { ...saved.baseline, resource: { collection: 'groups', id: saved.id } };
+      seedRequest(h.storage, { ...saved, baseline: other, working: other, state: 'refused' });
+    }
+    let requestRows = 0;
+    h.storage.onFullRead = (kind, _mode, count) => { if (kind === 'request') requestRows += count; };
+
+    const recoverable = await form.listRecoverable();
+    expect(recoverable.map(value => value.scopeId)).toEqual(scopeId ? [scopeId] : []);
+    expect(h.transport.send).not.toHaveBeenCalled();
+    expect(requestRows).toBe(0);
+  } finally { browser.dispose(); }
+});
+
 it('keeps the recovery list from visiting unrelated requests when a sketch removal has been accepted', async () => {
   const resource = { collection: 'sermons', id: 'sermon' };
   const sketch = { id: 'sketch', text: 'An earlier sketch', createdAt: '2026-11-30T00:00:00Z' };

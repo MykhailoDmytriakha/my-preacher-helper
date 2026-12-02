@@ -4507,21 +4507,27 @@ export class DataEngine {
         active();
         const repairing = this.localWriteback.retry(owner, address => address.kind === 'manual' && Boolean(address.resource && sameResource(address.resource, resource)));
         if (repairing) await repairing; active();
-        const values = await store.list(owner, resource);
-        const requests = await this.commits.list(); active();
-        const byId = new Map(requests.map(request => [request.id, request]));
-        const candidates = values.filter(value => {
-          if (value.scopeId === state.scopeId || (recovery !== 'same-selection' && value.slot !== slot)
-            || !equalValues(value.record.selection, selection)) return false;
+        const values = await store.list(owner, resource); active();
+        const scopes = values.flatMap<{ value: StoredManualScope; predecessorId?: string }>(value => {
           const record = value.record;
-          if (!equalValues(record.stage, record.savedSelection)) return true;
-          if (!record.predecessor) return false;
-          const request = byId.get(record.predecessor.id);
+          if (value.scopeId === state.scopeId || (recovery !== 'same-selection' && value.slot !== slot)
+            || !equalValues(record.selection, selection)) return [];
+          if (!equalValues(record.stage, record.savedSelection)) return [{ value }];
+          return record.predecessor ? [{ value, predecessorId: record.predecessor.id }] : [];
+        });
+        // Unsaved edits are recoverable on their own. Only saved stages need the previous Save's status.
+        const requests = scopes.some(scope => scope.predecessorId !== undefined) ? await this.commits.list() : [];
+        active();
+        const byId = new Map(requests.map(request => [request.id, request]));
+        const candidates = scopes.filter(({ value, predecessorId }) => {
+          if (predecessorId === undefined) return true;
+          const record = value.record;
+          const request = byId.get(predecessorId);
           if (request && ['acknowledged', 'cancelled'].includes(request.state)) return false;
           const source = request && readManualScopeIdentity(request.editorId);
           return record.savedGeneration !== null || Boolean(record.recoverySources?.length) || !source
             || !areDifferentTabManualParents(source.parentEditorId, value.parentEditorId, resource);
-        });
+        }).map(({ value }) => value);
         const choices = await this.recoveryChoices(owner, generation, 'manual', candidates, value => value.scopeId);
         active(); return choices;
       },
