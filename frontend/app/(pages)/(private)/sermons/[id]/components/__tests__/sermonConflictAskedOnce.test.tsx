@@ -5,6 +5,8 @@ import { PREACH_DATE_SELECTION } from '@/components/calendar/preachDateForm';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { editorIdentity } from '@/data-engine/editorIdentity';
+import { createIndexedDbManualScopes } from '@/data-engine/manualScopes.client';
+import { applyCommand } from '@/data-engine/protocol';
 import { DataDocumentProvider, DataEngineProvider } from '@/data-engine/react.client';
 
 import { documentEngineHarness, settleEngine } from '../../../../../../../test-utils/documentEngineHarness';
@@ -100,6 +102,82 @@ it('offers explicit title recovery on a fresh sermon page after a saved offline 
   } finally { original.dispose(); continuation.dispose(); }
 });
 
+
+it.each([
+  ['refused', 'matches'], ['conflict', 'matches'], ['refused', 'server changes'],
+  ['refused', 'server changes during the opening'], ['refused', 'local source changes'],
+] as const)('handles a closed %s title Save when %s', async (kind, condition) => {
+  const title = 'Shared new sermon title';
+  const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false },
+    value: { userId: 'owner', title: 'Earlier sermon title', scratch: [] } }, {
+    apply: (command, snapshot) => kind === 'refused'
+      ? { kind: 'refused', operationId: command.operationId, code: 'invalid-document' } : applyCommand(command, snapshot),
+  });
+  const original = harness.createBrowser();
+  original.engine.setOnline(false);
+  original.engine.setOwner('owner');
+  try {
+    const editor = await original.engine.openEditor(resource, editorIdentity('original-tab', resource, 'sermon', 'source'));
+    const form = editor.form('title', [['title']]);
+    await form.begin();
+    await form.save(value => ({ ...value, title }));
+    harness.silentRemote({ title: 'A different title in between' });
+    original.engine.setOnline(true);
+    await original.engine.retry();
+    await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: kind })])));
+    original.dispose();
+    harness.silentRemote({ title });
+
+    const forms = createIndexedDbManualScopes();
+    jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+      manualScopes: forms, recoveryPresence: { held: async () => false, hold: () => () => undefined },
+    }));
+    render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+      <SermonPageStandIn />
+    </DataDocumentProvider></DataEngineProvider>);
+    await waitFor(() => expect(core?.coreValues.title).toBe(title));
+    const picker = await screen.findByRole('combobox', { name: 'dataSync.recoveryLabel' });
+    const old = await screen.findByRole('option', { name: 'Earlier sermon title' });
+    fireEvent.change(picker, { target: { value: (old as HTMLOptionElement).value } });
+    expect(screen.getByText(title)).toBeVisible();
+    const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+    const latestServerTitle = 'A newer server title';
+    let expectedSource: unknown;
+    let sourceKey: string | undefined;
+    if (condition === 'server changes') harness.silentRemote({ title: latestServerTitle });
+    if (condition === 'server changes during the opening') {
+      const create = forms.create;
+      jest.spyOn(forms, 'create').mockImplementationOnce(async (value, origin) => {
+        harness.silentRemote({ title: latestServerTitle });
+        await harness.refreshObservedResource();
+        return create(value, origin);
+      });
+    }
+    if (condition === 'local source changes') {
+      const [source] = await core!.titleForm.listRecoverable();
+      sourceKey = JSON.stringify(['manual', 'owner', source.scopeId]);
+      expectedSource = { ...source, recoveryVersion: 'new-title-version', record: { ...source.record,
+        generation: source.record.generation + 1, stage: [{ exists: true, value: 'Later local title' }] } };
+      const native = harness.commits.compareAndSetWithCheckpoint!;
+      jest.spyOn(harness.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce((changes, project, ids) => {
+        harness.storage.rows.set(sourceKey!, expectedSource);
+        return native(changes, project, ids);
+      });
+    }
+    fireEvent.click(keep);
+    if (condition === 'matches') {
+      await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ state: kind })])));
+    } else {
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument());
+      expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: kind })]));
+    }
+    if (sourceKey) expect(harness.storage.rows.get(sourceKey)).toEqual(expectedSource);
+    expect(harness.server.value?.title).toBe(condition.startsWith('server changes') ? latestServerTitle : title);
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+  } finally { original.dispose(); }
+});
 
 it('still offers an ordinary unsent sermon draft without changes in Scratch', async () => {
   const base = { resource, metadata: { protocol: 1 as const, generation: 'g', revision: 1, deleted: false },

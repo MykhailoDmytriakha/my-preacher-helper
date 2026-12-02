@@ -85,6 +85,7 @@ import type { GroupTextReviewStage } from './groupTextReview';
 import type { HardQuestionBasisActions, HardQuestionBasisRowActions } from './hardQuestionBasisFields';
 import type { HardQuestionFieldObservations } from './hardQuestionFieldAction';
 import type { HomileticMoveActions, HomileticMoveGesture, HomileticPositionReviews, HomileticTitleActions } from './homileticPlan';
+import type { StoredManualScope } from './manualScopes.client';
 import type { SeriesMembershipCapture } from './membershipIntent';
 import type { PrayerStatusObservations } from './prayerStatusAction';
 import type { PrayerTextObservations } from './prayerTextAction';
@@ -258,9 +259,12 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
   replacements?: readonly CommitRequest[];
   /** A closed action choice must still own the exact comparison it will retire. */
   closedAction?: EditorRecord;
+  closedTitleSource?: StoredManualScope;
 };
 
 export interface CommitStore {
+  /** The native choice transaction can compare its original closed manual form. */
+  validatesClosedTitleSource?: true;
   list(owner: string): Promise<CommitRequest[]>;
   /** Return no rows only when the store can prove that there is no accepted projection work. */
   listForAcceptedProjections?(owner: string): Promise<CommitRequest[]>;

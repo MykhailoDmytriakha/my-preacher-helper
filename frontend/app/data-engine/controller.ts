@@ -2187,6 +2187,12 @@ export class EditorController {
         source = record.checkpoint;
         const records = projectExactManualChoice(record, decision, retired);
         [projected] = records;
+        if (decision.closedTitleSource) {
+          if (decision.choice !== 'remote' || retired.length !== 1 || records.length !== 1 || projected.checkpoint.dirty) {
+            throw Object.assign(new Error('The shown title Save has other changes'), { code: 'decision-changed' });
+          }
+          return { editorRecords: records, manualRecoveries: [], closedTitleSource: decision.closedTitleSource };
+        }
         const hardQuestionReview = decision.hardQuestionReview;
         const basisReview = hardQuestionReview?.basis?.removed ? undefined : hardQuestionReview?.basis;
         if (!hardQuestionReview || (!projected.checkpoint.dirty && !hardQuestionReview.text?.confirmedLists && !basisReview?.fields.length)) return records;

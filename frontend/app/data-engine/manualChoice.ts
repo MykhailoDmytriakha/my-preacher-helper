@@ -39,6 +39,7 @@ import type { ActionTime } from './actionClock';
 import type { CommitRequest } from './commits';
 import type { EditorRecord } from './controller';
 import type { ManualScope } from './manualScope';
+import type { StoredManualScope } from './manualScopes.client';
 import type { SessionCheckpoint } from './session';
 import type { ConflictDetail, DocumentData, ResourceSnapshot } from './types';
 
@@ -130,6 +131,7 @@ export interface ExactManualChoice {
   stored: ResourceSnapshot;
   value: DocumentData;
   selection: readonly ManualPath[];
+  closedTitleSource?: StoredManualScope;
   privateStage?: { scopeId: string; generation: number; predecessorId: string; base: DocumentData; value: DocumentData };
 }
 

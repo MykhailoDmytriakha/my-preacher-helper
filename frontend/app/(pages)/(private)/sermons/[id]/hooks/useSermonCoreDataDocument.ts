@@ -6,6 +6,7 @@ import { preparationConfirmationPaths, type PreparationConfirmation } from '@/ut
 import { fieldLabel } from '@/utils/storedFieldLabel';
 import { useTranslation } from '@locales/useTranslation';
 
+import { useSermonClosedTitleProof } from './useSermonClosedTitleProof';
 import { useSermonPreparationFields } from './useSermonPreparationFields';
 
 import type { ManualTextBinding } from '@/components/common/manualTextBinding';
@@ -116,6 +117,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
           id: source.scopeId,
           title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
           preview: source.record.stage[0]?.exists ? String(source.record.stage[0].value ?? '') : '',
+          ...(form === titleForm && { closedTitle: source }),
         }));
       }) : [];
       const [copies, ...records] = await Promise.all([preserved, ...forms]);
@@ -154,6 +156,8 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       return form ? form.recover(id) : document.recover(id);
     },
   });
+  const recoveryChoices = useSermonClosedTitleProof(document.recoveryIdentity, recovery.choices,
+    titleForm.checkStoredTitle, titleForm.keepStoredTitle);
   const recoveredDecision = (slot: 'title' | 'verse') => {
     const form = headerForms[slot];
     const comparison = form.active || form.exactChoice ? form.comparison : undefined;
@@ -175,7 +179,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       errorWords: undefined, keepLocal: fieldDecision.keepLocal, acceptRemote: fieldDecision.acceptRemote, retry: fieldDecision.retry } : {}),
     ...(comparison && { keepLocal: () => document.keepLocal(checkpoint), acceptRemote: () => document.acceptRemote(checkpoint) }),
     syncComparison: fieldDecision?.comparison ?? comparison,
-    headerRecovery: recoveryReady ? { recoveryChoices: recovery.choices, recoveryLoading: recovery.loading,
+    headerRecovery: recoveryReady ? { recoveryChoices, recoveryLoading: recovery.loading,
       recoveryError: recovery.error, onRecover: recovery.recover, onDiscardRecovery: recovery.discard } : undefined,
     titleForm, verseForm,
     ...preparationFields,

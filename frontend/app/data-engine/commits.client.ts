@@ -5,6 +5,7 @@ import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
 import { isCapturedTransferReplay, planCaptureTransfer } from './captureTransfer';
 import { checkpointKey, withClosedActionComparison, writeCheckpointRecord, writeChoiceCheckpoints } from './checkpointStorage.client';
+import { closedSermonTitleSave } from './closedSermonTitle';
 import { createCollectionCommitReads } from './collectionCommitReads.client';
 import { assertCommitBatch, assertCommitCapture, assertCommitIdentities, orderCommitRequests, type ChoiceCheckpoint, type CommitRequest, type CommitStore } from './commits';
 import { captureDeleteOrder, replayDeleteOrder } from './deletionOrdering';
@@ -21,7 +22,7 @@ import { readOrdinaryEditorLease } from './ordinaryEditorLeases.client';
 import { MAX_RELATION_RESOURCES } from './protocol';
 import { isOnlySubmittedCopy, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
 import { versionRecoveryRecord } from './recoverySource.client';
-import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, isolateHardQuestionEvidence, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
+import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, isolateHardQuestionEvidence, manualStorageKey, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
 import { projectServiceOrderInput, serviceOrderInputKey } from './serviceOrderInput';
 import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferences, type StorageRead } from './storage.client';
 
@@ -306,6 +307,18 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
                 captureNext(index + 1);
               }, source ? 'closed-field-choice' : 'ordinary');
             };
+            const titleSource = 'closedTitleSource' in projection ? projection.closedTitleSource : undefined;
+            if (titleSource) {
+              if (source || replacements.length || result.length !== 1 || choiceRequestIds?.length !== 1
+                || result[0].state !== 'cancelled' || !result[0].cancelledByChoice || checkpoints.length !== 1
+                || checkpoints[0].checkpoint.dirty || !closedSermonTitleSave(titleSource, current)
+                || ('manualRecoveries' in projection && projection.manualRecoveries.length)) throw changed();
+              read(store.get(manualStorageKey(titleSource.owner, titleSource.scopeId)), savedSource => {
+                if (!equalValues(savedSource, titleSource)) throw changed();
+                captureNext(0);
+              });
+              return;
+            }
             if (!source) { captureNext(0); return; }
             const replacement = replacements[0];
             if (source.owner !== previous.owner || checkpoints.length !== 1 || checkpoints[0].editorId !== source.editorId
@@ -336,6 +349,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
     return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
   };
   return {
+    validatesClosedTitleSource: true,
     list: owner => listWithLegacyRepair(owner, list(owner)),
     listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
       hasAcceptedProjectionCandidates(store, read, owner, possible => {

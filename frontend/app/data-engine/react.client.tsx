@@ -2236,5 +2236,10 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
     },
     recover: (scopeId: string) => run(form => form.recover(scopeId)),
     discardRecovery: (source: StoredManualScope) => run(form => form.discardRecovery(source)),
+    checkStoredTitle: async (source: StoredManualScope) => current() && (await targetForm?.checkStoredTitle?.(source) ?? false),
+    keepStoredTitle: (source: StoredManualScope) => run(form => {
+      if (!form.keepStoredTitle) throw new Error('The matching saved title is unavailable');
+      return form.keepStoredTitle(source);
+    }),
   };
 }

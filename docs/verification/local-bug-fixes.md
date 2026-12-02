@@ -12947,3 +12947,11 @@ A pending membership request did not yet qualify for a fresh server read, but th
 The normal-engine integration test held delivery until the ordinary panel was visible. The red base kept that heading after refusal. Hidden Chrome on production builds with local emulators measured zero fresh reads before refusal on both versions, then zero on the baseline and one on the fix. Both desktop and touch runs displayed “Keep the server version” and left one saved member with no additional Save. All 331 related tests, TypeScript, scoped lint, production compilation and independent review passed.
 
 After authorized release, verify a disposable pending add reports a same-result server copy on the original open panel when it becomes refused. Local evidence is in artifacts/dec02-series-recovery-refusal/README.md.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Offer the saved title for a refused title edit
+
+Open the sermon and select its returned title under Unsaved changes. The optional Keep the server version action appears after a fresh authoritative read proves the same title. Its press checks the title again and retires only the original closed capture in the existing native choice transaction. A different newer title, changed local copy or additional action keeps the normal recovery path.
+
+The red test lacked the button. A separate red case cancelled a refused Save after the title changed while the recovered editor opened. The fix preserves it. Hidden Chrome on local emulators showed the ordinary three-step choice on the baseline and the new single action on the compiled fix. Both kept the same authoritative record and issued no additional Save. All 544 related tests, TypeScript, scoped lint, local production compilation and independent source review passed.
+
+After authorized release, confirm the shorter path with a disposable sermon. Keep controlled network refusals on the local emulator. Other document forms remain in the tracker. Local evidence is in artifacts/dec02-sermon-refusal-equality/README.md.

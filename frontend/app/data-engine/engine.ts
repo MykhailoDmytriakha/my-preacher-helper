@@ -14,6 +14,7 @@ import { ANALYSIS_RESHAPE_FIELDS, sameAnalysisFrame } from './analysisReshapeFie
 import { isAnchoredPlacementRefusal } from './anchoredRowPlacement';
 import { originalAutosaveStillApplies, pendingAutosaveReceipts, PendingStartupAutosave, recoverableAutosaves, serviceInputWithUnchangedOpening, serviceOrderAutosaveSource } from './automaticDraftResume';
 import { closedCopySettlement } from './checkpointStorage.client';
+import { closedSermonTitleSave, latestMatchingSermonTitle, serverMatchesClosedSermonTitle } from './closedSermonTitle';
 import { collectionDocumentViews } from './collectionView';
 import { isCommentCreationCopy, isNewCommentEditor } from './commentEditorScope';
 import { captureCommentKind, matchesCommentKindPlace, matchesCommentKindRequest } from './commentKindAction';
@@ -158,7 +159,8 @@ export interface DataEngineOptions {
 }
 
 export interface ManagedManualForm {
-  getState(): (ReturnType<ManualScope['getState']> & { comparison?: ManualComparison; exactChoice?: true; documentChoiceRequired?: true; independentOfParentAnswer?: true; requestedRecovery?: true }) | null;
+  getState(): (ReturnType<ManualScope['getState']> & { comparison?: ManualComparison; exactChoice?: true; documentChoiceRequired?: true;
+    independentOfParentAnswer?: true; requestedRecovery?: true }) | null;
   subscribe(listener: () => void): () => void;
   begin(): Promise<void>;
   follow(): Promise<void>;
@@ -174,6 +176,8 @@ export interface ManagedManualForm {
   listRecoverable(): Promise<StoredManualScope[]>;
   recover(sourceScopeId: string): Promise<void>;
   discardRecovery(source: StoredManualScope): Promise<void>;
+  checkStoredTitle?(source: StoredManualScope): Promise<boolean>;
+  keepStoredTitle?(source: StoredManualScope): Promise<void>;
 }
 
 type ClosingSaveIntent = { checkpoint: SessionCheckpoint; action?: EditorCommitAction; planCellSaveIds?: readonly string[]; serviceOrderInput?: ServiceOrderInput; serviceOrderComparison?: ServiceOrderInputComparison };
@@ -4241,7 +4245,7 @@ export class DataEngine {
       const result = action(); emit();
       return result.then(() => { active(); emit(); }, error => { emit(); throw error; });
     };
-    const start = (sourceScopeId?: string): Promise<void> => {
+    const start = (sourceScopeId?: string, expectedSource?: StoredManualScope): Promise<void> => {
       active();
       if (opening) return opening;
       if (!sourceScopeId && state.scope?.getState().record.active) return state.scope.settled();
@@ -4250,6 +4254,7 @@ export class DataEngine {
       const readRecord = async (records: readonly CommitRequest[]) => {
         const source = sourceScopeId ? await store.read(owner, sourceScopeId) : undefined; active();
         if (sourceScopeId && !source?.record) throw Object.assign(new Error('Manual recovery record no longer exists'), { code: 'draft-gone' });
+        if (expectedSource && !equalValues(source, expectedSource)) throw Object.assign(new Error('The shown title Save changed'), { code: 'decision-changed' });
         if (source?.record && ((recovery === 'same-slot' && source.slot !== slot) || !sameResource(source.record.resource, resource) || !equalValues(source.record.selection, selection))) throw new Error('Manual recovery selection mismatch');
         let targetId = source ? identify(this.options.operationId()) : state.scopeId;
         let existing = source ?? await store.read(owner, targetId); active();
@@ -4362,7 +4367,7 @@ export class DataEngine {
         }
         initializing = false;
         state.scope = scope;
-        requestedRecovery = sourceScopeId ? { scope, generation: scope.getState().record.generation } : undefined;
+        requestedRecovery = sourceScopeId && !expectedSource ? { scope, generation: scope.getState().record.generation } : undefined;
         if (sourceScopeId) this.emit(parent); else emit();
       };
       opening = run().catch(error => { state.presence?.release(); state.presence = null; throw error; }).finally(() => { opening = null; state.opening = null; });
@@ -4373,13 +4378,14 @@ export class DataEngine {
     const exactRequest = (stage: ReturnType<ManualScope['getState']> | undefined, checkpoint: SessionCheckpoint) =>
       exactManualRequest(stage, checkpoint, this.editorRequests.forResource(owner, resource));
     const finishExactChoice = async (choice: 'local' | 'remote', scope: ManualScope, request: CommitRequest,
-      updating: Promise<void> | undefined, assertComparison: () => void, action?: EditorCommitAction, titles?: readonly OutlineTitleDecision[]) => {
+      updating: Promise<void> | undefined, assertComparison: () => void, action?: EditorCommitAction, titles?: readonly OutlineTitleDecision[],
+      closedTitle?: { source: StoredManualScope; stored: ResourceSnapshot }) => {
         await updating; active(); assertComparison();
         const controller = parent.controller!;
         const shown = scope.getState();
         const checkpoint = controller.getState().checkpoint;
         const comparison = manualComparison(shown, checkpoint, this.commitRecords, request);
-        const stored = comparison?.stored ?? checkpoint.remoteCandidate ?? checkpoint.confirmed;
+        const stored = closedTitle?.stored ?? comparison?.stored ?? checkpoint.remoteCandidate ?? checkpoint.confirmed;
         const predecessor = shown.record.predecessor;
         const privateStage = shown.dirty && predecessor && predecessor.id !== request.id
           ? { scopeId: shown.record.scopeId, generation: shown.record.generation, predecessorId: predecessor.id, base: predecessor.value, value: shown.value }
@@ -4400,7 +4406,8 @@ export class DataEngine {
           },
         } : undefined;
         await controller.resolveExactManualChoice({ choice, titles, request, stored, value: exactManualWords(shown, request), selection, privateStage,
-          hardQuestionReview, choiceTime: action?.kind === 'document-metadata' ? action.time : undefined }, () => {
+          hardQuestionReview, closedTitleSource: closedTitle?.source,
+          choiceTime: action?.kind === 'document-metadata' ? action.time : undefined }, () => {
           active(); assertComparison();
           const current = scope.getState();
           const reviewed = exactRequest(current, controller.getState().checkpoint);
@@ -4408,9 +4415,9 @@ export class DataEngine {
             || current.record.generation !== shown.record.generation || !equalValues(current.value, shown.value)) throw Object.assign(new Error('The shown saved copy changed'), { code: 'decision-changed' });
         });
         active();
-        if (hardQuestionReview) {
+        if (!closedTitle && hardQuestionReview) {
           this.prepareCommitsInBackground(); this.backgroundDrain();
-        } else if (choice === 'local' || controller.getState().checkpoint.dirty) {
+        } else if (!closedTitle && (choice === 'local' || controller.getState().checkpoint.dirty)) {
           const positionReview = request.result?.kind === 'conflict' ? reviewedHomileticList(
             request.result.conflicts.filter(conflict => conflict.code === HOMILETIC_POSITION_REVIEW || conflict.code === HOMILETIC_POSITION_PROJECTION), selection) : undefined;
           const keepSeriesDescription = stored.resource.collection === 'series' && comparison
@@ -4510,6 +4517,49 @@ export class DataEngine {
         });
       }, GROUP_MEETING_SAVE_DELAY);
     }
+    const canChooseStoredTitle = slot === 'title' && resource.collection === 'sermons'
+      && equalValues(selection, [['title']]) && this.options.commits.validatesClosedTitleSource && store.pinRecovery;
+    const titleSource = (source: StoredManualScope) => {
+      const checkpoint = parent.controller?.getState().checkpoint;
+      const predecessor = source.record.predecessor?.id;
+      if (!canChooseStoredTitle || !checkpoint || !predecessor || source.owner !== owner
+        || !sameResource(source.record.resource, resource) || Object.keys(checkpoint.pending).length !== 1
+        || !checkpoint.pending[predecessor] || !equalValues(checkpoint.pending[predecessor].value, checkpoint.draft)) return;
+      return closedSermonTitleSave(source, this.commitRecords.get(predecessor));
+    };
+    const titleObservations = () => {
+      const checkpoint = parent.controller!.getState().checkpoint;
+      return [checkpoint.confirmed, checkpoint.remoteCandidate, parent.observation.snapshot];
+    };
+    const chooseStoredTitle = (source: StoredManualScope) => execute(async () => {
+      const changed = () => Object.assign(new Error('The shown title Save changed'), { code: 'decision-changed' });
+      const proof = titleSource(source);
+      const before = state.scope?.getState();
+      if (!proof || !this.canRead() || opening || before?.dirty || before?.record.active) throw changed();
+      await this.requireClosedRecovery(owner, generation, 'manual', source.scopeId); active();
+      const saved = await this.readWriteTarget(resource); active();
+      if (!serverMatchesClosedSermonTitle(source, proof, saved)) throw changed();
+      if (!latestMatchingSermonTitle(source, proof, saved, titleObservations())) throw changed();
+      const current = state.scope?.getState();
+      if (current?.dirty || current?.record.active || opening || titleSource(source)?.request.revision !== proof.request.revision) throw changed();
+      await start(source.scopeId, source); active();
+      const scope = requireScope();
+      const generationAtOpen = scope.getState().record.generation;
+      try {
+        const known = await this.knownSnapshot(owner, generation, resource); active();
+        const stored = latestMatchingSermonTitle(source, proof, saved, [known, ...titleObservations()]);
+        const resolved = exactRequest(scope.getState(), parent.controller!.getState().checkpoint);
+        if (!stored || resolved?.id !== proof.request.id || resolved.revision !== proof.request.revision) throw changed();
+        await finishExactChoice('remote', scope, resolved, undefined, () => {
+          if (titleSource(source)?.request.revision !== proof.request.revision
+            || !equalValues(latestMatchingSermonTitle(source, proof, stored, titleObservations()), stored)) throw changed();
+        }, undefined, undefined, { source, stored });
+      } catch (error) {
+        if (this.current(owner, generation) && state.scope === scope && !parent.closed
+          && scope.getState().record.generation === generationAtOpen) await scope.cancel();
+        throw error;
+      }
+    });
     state.form = {
       getState: () => {
         active();
@@ -4669,6 +4719,23 @@ export class DataEngine {
         active();
       },
       recover: sourceScopeId => start(sourceScopeId),
+      ...(canChooseStoredTitle && {
+        checkStoredTitle: async (source: StoredManualScope) => {
+          active();
+          const proof = titleSource(source);
+          if (!proof || !this.canRead() || await this.recoveryPresence.held(owner, 'manual', source.scopeId) !== false) return false;
+          active();
+          const current = await store.read(owner, source.scopeId);
+          active();
+          if (!equalValues(current, source)) return false;
+          const stored = await this.readWriteTarget(resource).catch(() => null);
+          active();
+          return titleSource(source)?.request.revision === proof.request.revision
+            && serverMatchesClosedSermonTitle(source, proof, stored)
+            && Boolean(latestMatchingSermonTitle(source, proof, stored, titleObservations()));
+        },
+        keepStoredTitle: chooseStoredTitle,
+      }),
     };
     return state.form;
   }
