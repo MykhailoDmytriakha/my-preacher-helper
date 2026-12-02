@@ -140,7 +140,7 @@ export default function GroupCard({ group, series = [], onDelete }: GroupCardPro
     >
       {/* Three-dot menu */}
       {onDelete && (
-        <div ref={menuRef} className={`absolute right-2 top-2 z-10 ${hoverActions.actions}`}>
+        <div ref={menuRef} className={`absolute right-2 top-2 z-10 ${menuOpen ? '' : hoverActions.actions}`}>
           <button
             type="button"
             onClick={(event) => {

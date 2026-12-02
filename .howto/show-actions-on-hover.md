@@ -11,6 +11,7 @@ The owner's rule (2026-11-26): the edit and delete that belong to one item of a 
 - Hide with opacity only; the buttons keep their place, so the row does not shift or flicker when they appear (`.howto/fix-clipped-or-misaligned-layout.md`).
 - The rule is `:where(...)`, zero specificity: a screen keeps a narrow width's controls in sight with an ordinary utility (`max-lg:opacity-100 max-lg:pointer-events-auto`, `OutlineBoard.tsx`).
 - An explicit mode («Переставить», an edit form) shows its controls plainly: don't wrap those in `actions`.
+- If the wrapper includes a popup, apply `actions` while it is closed. The open popup stays visible after the pointer leaves its row, including when clicking did not move focus.
 - Don't write `opacity-0 group-hover:opacity-100` by hand: without the media guard it hides the buttons on an iPad too, and a width breakpoint (`sm:opacity-0`) does the same — the owner's iPad is 1200 wide with touch (`project_owner_ipad_wider_than_lg` in memory).
 
 ## Check

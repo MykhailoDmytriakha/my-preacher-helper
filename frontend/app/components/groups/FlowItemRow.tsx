@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { FlowItemSummary } from '@/components/groups/FlowItemSummary';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { GroupBlockTemplate, GroupFlowItem } from '@/models/models';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
@@ -110,7 +111,7 @@ export default function FlowItemRow({
                     onSelect();
                 }
             }}
-            className={`group/item relative flex items-center gap-3 rounded-xl border px-4 py-3 transition-colors cursor-pointer ${isSelected
+            className={`${hoverActions.row} relative flex items-center gap-3 rounded-xl border px-4 py-3 transition-colors cursor-pointer ${isSelected
                 ? 'border-blue-300 bg-blue-50/60 shadow-sm ring-1 ring-blue-200 dark:border-blue-700 dark:bg-blue-950/30 dark:ring-blue-800'
                 : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm dark:border-gray-700 dark:bg-gray-800 dark:hover:border-gray-600'
                 }`}
@@ -148,7 +149,7 @@ export default function FlowItemRow({
             <FlowItemSummary flowItem={flowItem} template={template} />
 
             {/* Three-dot menu */}
-            <div ref={menuRef} className="relative flex-shrink-0">
+            <div ref={menuRef} className={`relative flex-shrink-0 ${menuOpen ? '' : hoverActions.actions}`}>
                 <button
                     ref={buttonRef}
                     type="button"
@@ -162,7 +163,7 @@ export default function FlowItemRow({
                         }
                         setMenuOpen((prev) => !prev);
                     }}
-                    className="rounded-lg p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 opacity-100 focus:opacity-100 lg:opacity-0 lg:group-hover/item:opacity-100 dark:hover:bg-gray-700 dark:hover:text-gray-200"
+                    className="rounded-lg p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200"
                     aria-label={t('common.more', { defaultValue: 'More options' })}
                 >
                     <EllipsisVerticalIcon className="h-5 w-5" />

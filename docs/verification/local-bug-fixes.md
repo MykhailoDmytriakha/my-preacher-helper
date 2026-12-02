@@ -12616,3 +12616,13 @@ The old desktop button was visible and accepted pointer input at rest. Hidden Ch
 After authorized release, check the menu on two cards with a mouse, with Tab, and on a touch device. The other surfaces and decisions in the tracker remain open.
 
 Local case evidence is in artifacts/dec02-group-card-hover/README.md.
+
+### BUG-20261126-item-edit-delete-always-visible · Keep agenda menus visible on touch and while open
+
+Open Groups and choose a saved group with agenda steps. Each step's menu now follows the active input. Mouse hover and keyboard focus expose just that step. Touch keeps each menu visible. Opening a menu keeps its options available until it is dismissed, including on the group card.
+
+Two browser regressions failed on the original build. With a mouse the invisible menu was still interactive, and wide touch hid it altogether. The initial candidate also hid an open menu when its trigger had no focus. The final hidden Chrome runs at 1180 and 1200 px verified closed and open menus, keyboard focus, touch and Escape. The saved agenda remained identical and no write was sent. All 39 related tests, scoped lint, TypeScript, production compilation and independent review passed.
+
+After authorized release, open a disposable group's agenda. Check the step menu on a wide touch device, then open it with a mouse and move the pointer away. Other surfaces and decisions in the tracker remain open.
+
+Local case evidence is in artifacts/dec02-group-agenda-hover/README.md.
