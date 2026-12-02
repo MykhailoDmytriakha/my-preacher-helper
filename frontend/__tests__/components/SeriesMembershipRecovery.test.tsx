@@ -5,6 +5,8 @@ import { SeriesMembershipDialog } from '@/components/series/SeriesMembershipDial
 import { SeriesMembershipRecovery } from '@/components/series/SeriesMembershipRecovery';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
+import { __resetConnectivityForTests, reportServerReachable, reportServerUnreachable } from '@/utils/connectivity';
+import { deferred } from '../../test-utils/deferred';
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
 import { settleEngine } from '../../test-utils/documentEngineHarness';
 
@@ -94,7 +96,8 @@ it('still offers to delete an unsent action whose page went away', async () => {
 // BUG-20261202-settled-series-action-still-offered: the owner's iPad kept «Изменения в сериях не сохранились»
 // for an add the server had refused, after he made the same add on his computer. The panel now reads the
 // series from the server, says it is already there, and keeps the server's version in one press.
-it('says a refused add is already on the server and keeps the server version in one press', async () => {
+it.each(['an online opening', 'reconnect without reopening', 'a previous choice finishing after reconnect'] as const)(
+  'says a refused add is already on the server and keeps it in one press after %s', async scenario => {
   const { harness, view } = seriesWorkspace();
   let again: ReturnType<typeof render> | undefined;
   try {
@@ -110,17 +113,49 @@ it('says a refused add is already on the server and keeps the server version in 
     harness.replace({ resource: { collection: 'series', id: 's' }, metadata: null, value: { userId: 'owner', title: 'Series',
       items: [{ id: 'group-g', type: 'group', refId: 'g', position: 1 }], sermonIds: [], seriesKind: 'group' } });
     view.unmount();
+    const reconnecting = scenario === 'reconnect without reopening';
+    if (reconnecting) {
+      reportServerUnreachable();
+      jest.mocked(createBrowserDataEngine).mockImplementation(() => {
+        const browser = harness.createBrowser();
+        browser.engine.setOnline(false);
+        return browser;
+      });
+    }
     again = render(<DataEngineProvider><SeriesMembershipRecovery /></DataEngineProvider>);
+    if (reconnecting) {
+      await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+      await act(async () => { await settleEngine(); });
+      expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+      act(() => { harness.engine.setOnline(true); reportServerReachable(); });
+    }
     const heading = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecoveryOnServer' });
     const panel = within(heading.parentElement!);
     expect(panel.getByText('dataSync.serverAlreadyHolds')).toBeInTheDocument();
+    if (scenario === 'a previous choice finishing after reconnect') {
+      const oldChoice = deferred<boolean>();
+      const keep = jest.spyOn(harness.engine, 'keepServerMembership').mockReturnValueOnce(oldChoice.promise);
+      fireEvent.click(panel.getByRole('button', { name: 'dataSync.keepServerVersion' }));
+      await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+      act(() => { harness.engine.setOnline(false); reportServerUnreachable(); });
+      await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+      act(() => { harness.engine.setOnline(true); reportServerReachable(); });
+      await screen.findByRole('heading', { name: 'workspaces.series.membershipRecoveryOnServer' });
+      await act(async () => { oldChoice.resolve(false); await settleEngine(); });
+      expect(panel.getByRole('button', { name: 'dataSync.keepServerVersion' })).toBeEnabled();
+    }
     const sent = jest.mocked(harness.transport.send).mock.calls.length;
     fireEvent.click(panel.getByRole('button', { name: 'dataSync.keepServerVersion' }));
     await act(async () => { await settleEngine(); });
     await waitFor(() => expect(screen.queryByRole('heading', { name: /workspaces\.series\.membershipRecovery/ })).not.toBeInTheDocument());
     expect(await harness.engine.listMembershipRecovery()).toEqual([]);
     expect(harness.transport.send).toHaveBeenCalledTimes(sent);
-  } finally { again?.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
+  } finally {
+    view.unmount();
+    again?.unmount();
+    __resetConnectivityForTests();
+    delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS;
+  }
 });
 
 // Codex round 4: the server check joins the panel later; a slow or hung read never holds the panel back.

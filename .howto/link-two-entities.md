@@ -67,8 +67,10 @@ offer it). `SeriesMembershipRecovery` asks `DataEngine.membershipServerHolds` pe
   target is the same live series it was pinned as (a legacy pin with no generation accepts the one the engine gave
   it later) and has every member. The answer must be stored on the device and must also stand against the newest
   copy the device then knows (cache plus accepted writes): a newer copy that disagrees wins, a failed store answers no.
-- The panel shows the leftovers at once and asks the server once per leftover while it lives; a slow or hung read
-  never holds it back. A press that finds the server changed answers `false`: the button goes, nothing is cancelled.
+- The panel shows the leftovers at once and checks each one once per connected period. A slow read keeps the
+  ordinary recovery door available. When the application's connection monitor reports a return, the same panel
+  checks again. A press that finds the server changed answers `false` and clears only the proof that was shown
+  when it was pressed. A newer proof remains available.
 - The press proves it again, opens the leftover as the window does (`recoverMembership(…, { exclusive: true })`)
   and cancels only its own requests (`discardMembership(…, true)`): a Save built on it meanwhile makes the queue
   refuse (`membership-stage-changed`).

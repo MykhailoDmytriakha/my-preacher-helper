@@ -6,13 +6,17 @@ import { useEffect, useRef, useState } from 'react';
 import { SyncNotice } from '@/components/common/SyncNoticeDock';
 import { DataSyncStatus, type RecoveryChoice } from '@/data-engine/DataSyncStatus';
 import { membershipStageErasable, useDataMembership, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useTranslation } from '@locales/useTranslation';
 
 const SeriesMembershipDialog = dynamic(() => import('./SeriesMembershipDialog').then(module => module.SeriesMembershipDialog), { ssr: false });
 
+type ServerChecks = { identity: object; ids: Set<string> };
+
 /** One recovery owner per workspace, including after the originating page unmounts. */
 export function SeriesMembershipRecovery() {
   const { t } = useTranslation(), actions = useDataMembership();
+  const online = useOnlineStatus();
   const [selected, setSelected] = useState<{ identity: object; id: string } | null>(null);
   const id = selected?.identity === actions.recoveryIdentity ? selected.id : null;
   const recovery = useRecoveryDiscovery({ identity: actions.recoveryIdentity, enabled: actions.ready,
@@ -36,30 +40,41 @@ export function SeriesMembershipRecovery() {
       if (!record) throw Object.assign(new Error('This draft is no longer available'), { code: 'draft-gone' });
       setSelected({ identity: actions.recoveryIdentity, id });
     } });
-  // The owner, 02.12: «если у нас есть правильная версия на сервере, почему iPad не предлагает выбрать
-  // правильную версию сервера». Each leftover is asked of the server once while the panel lives; the
-  // choices show at once and the answer joins them when it comes (BUG-20261202-settled-series-action-still-offered).
+  // The ordinary choices are available immediately. Check the server once per leftover in each
+  // connected period, so a panel opened offline can show the saved version when the server returns.
   const listed = recovery.choices.map(choice => choice.id).join('\n');
   const serverHolds = useRef(actions.serverHolds);
   useEffect(() => { serverHolds.current = actions.serverHolds; });
-  const asked = useRef<{ identity: object; ids: Set<string> } | null>(null);
-  const [onServer, setOnServer] = useState<{ identity: object; ids: ReadonlySet<string> } | null>(null);
+  const asked = useRef<ServerChecks | null>(null);
+  useEffect(() => () => { asked.current = null; }, []);
+  const [onServer, setOnServer] = useState<{ checks: ServerChecks; ids: ReadonlySet<string> } | null>(null);
   const identity = actions.recoveryIdentity, ready = actions.ready;
   useEffect(() => {
+    if (!online) {
+      asked.current = null;
+      setOnServer(null);
+      return;
+    }
     if (!ready || !listed) return;
     if (asked.current?.identity !== identity) asked.current = { identity, ids: new Set() };
-    const ask = asked.current;
-    for (const scopeId of listed.split('\n').filter(scopeId => !ask.ids.has(scopeId))) {
-      ask.ids.add(scopeId);
-      void Promise.resolve().then(() => serverHolds.current(scopeId)).then(holds => {
-        if (holds) setOnServer(previous => ({ identity, ids: new Set([...(previous?.identity === identity ? previous.ids : []), scopeId]) }));
+    const checks = asked.current;
+    const checkServer = serverHolds.current;
+    for (const scopeId of listed.split('\n').filter(scopeId => !checks.ids.has(scopeId))) {
+      checks.ids.add(scopeId);
+      void Promise.resolve().then(() => asked.current === checks && checkServer(scopeId)).then(holds => {
+        if (holds && asked.current === checks) {
+          setOnServer(previous => ({ checks, ids: new Set([...(previous?.checks === checks ? previous.ids : []), scopeId]) }));
+        }
       }).catch(() => undefined);
     }
-  }, [listed, ready, identity]);
-  const proven = onServer?.identity === identity ? onServer.ids : null;
-  const choices: RecoveryChoice[] = recovery.choices.map(choice => !proven?.has(choice.id) ? choice : { ...choice, keepServer: async () => {
-    // No longer so on the server: the button goes, the ordinary choice stays.
-    if (!await actions.keepServer(choice.id)) setOnServer(previous => previous && { ...previous, ids: new Set([...previous.ids].filter(other => other !== choice.id)) });
+  }, [listed, ready, identity, online]);
+  const proven = online && onServer?.checks.identity === identity ? onServer : null;
+  const choices: RecoveryChoice[] = recovery.choices.map(choice => !proven?.ids.has(choice.id) ? choice : { ...choice, keepServer: async () => {
+    if (!await actions.keepServer(choice.id)) {
+      // An earlier press may finish after another connection has checked the same action.
+      setOnServer(previous => previous?.checks === proven.checks
+        ? { ...previous, ids: new Set([...previous.ids].filter(other => other !== choice.id)) } : previous);
+    }
   } });
   return <>
     {!id && (recovery.choices.length > 0 || recovery.error) && <SyncNotice><section className="mb-4 space-y-2 rounded-lg border border-amber-200 p-3 dark:border-amber-700">

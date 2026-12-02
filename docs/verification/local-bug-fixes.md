@@ -12931,3 +12931,11 @@ Startup settlement uses the existing collection reader when all waiting closed c
 The red test loaded 1,001 request bodies while settling one answered note. The fix reads at most one and still retires the settled copy. A cancellation control kept the full queue. Hidden Chrome reloaded the confirmed note, opened the same retained draft, and measured 1,000 unrelated request bodies per observed settlement pass on the dev baseline and zero per pass on the compiled fix. Both screenshots show the same saved and draft text and a local storage warning under the synthetic load. No Save was sent. The combined 680 tests, TypeScript, scoped lint, production compilation and independent review passed.
 
 After authorized release, finish a disposable note Save after a reload and check that a draft in another section stays available. Keep the large fixture on the emulator. Local evidence is in artifacts/dec02-closed-checkpoint-settlement/README.md.
+
+### BUG-20261202-settled-series-removal-still-offered · Recheck a refused add when the connection returns
+
+The mounted recovery panel defers its optional proof while disconnected and checks once per action when connectivity returns. A late negative result from a previous press cannot hide the proof shown by the new connection. A durable choice still requires an explicit press and server recheck.
+
+A normal-engine test failed to show “Keep the server version” after an offline opening. A second red test showed a late answer clearing the new button. Hidden Chrome on local emulators at 1,180 px and with touch at 1,200 px showed the button after reconnecting, then kept exactly one server member and sent no additional Save. The baseline showed only the ordinary recovery door. All 237 related tests, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized release, verify the same panel remains open through a brief disconnect on a disposable series. Confirm the choice becomes available and leaves the member once. Local evidence is in artifacts/dec02-series-recovery-reconnect/README.md.
