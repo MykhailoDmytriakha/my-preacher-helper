@@ -12873,3 +12873,13 @@ The native regression previously loaded a range of 1,001 bodies. Hidden Chrome r
 After authorized release, interrupt a location edit in a disposable group before sending, then reopen. Verify the location is applied once. An already-open recovery fork of the exact draft should continue to own its choice. Keep the oversized fixtures local.
 
 Local case evidence is in artifacts/dec02-group-meeting-admission/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope queued work at admission of a fresh recovered meeting Save
+
+A fresh recovered meeting Save can query its collection in the existing write transaction. A waiting action for the same group still defers the Save. A predecessor or interrupted receipt still triggers the full ancestry check. The reader works with and without the native index.
+
+The native regression and hidden Chrome measured 1,000 unrelated request bodies down to zero in this transaction. Chrome restored the exact previous location and sent one update, with identical rendered output. All 510 related tests, TypeScript, scoped lint without new warnings, local production compilation and independent source review passed.
+
+After authorized release, interrupt a disposable group's location Save and reopen. The location should return once. Repeat with a competing queued change for the same group and verify neither captured action is bypassed. Keep the load fixture local.
+
+Local case evidence is in artifacts/dec02-group-meeting-queue/README.md.

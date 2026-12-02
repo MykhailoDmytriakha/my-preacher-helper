@@ -1,3 +1,4 @@
+import { request as storedRequest, seedRequest } from '@test-utils/checkpointFixtures';
 import { deferred } from '../../../test-utils/deferred';
 
 import { pendingAutosaveReceipts } from '../automaticDraftResume';
@@ -256,6 +257,31 @@ describe('starting again after a meeting edit was saved on the device', () => {
 
     expect(request).toMatchObject({ editorId: id, value: { meetingDates: [{ ...meeting, location }] } });
     expect(await device.forms.read(owner, id)).toMatchObject({ record: { active: false, predecessor: { id: request!.id } } });
+    expect(fullRows).toBe(0);
+  });
+
+  it('does not read Saves from other sections to admit a meeting without a predecessor', async () => {
+    const id = retirableManualScopeIdentity(parentEditorId, GROUP_MEETING_SLOT);
+    const location = 'Closed meeting words';
+    await leaveMeeting(location, 1, id);
+    const source = await device.forms.read(owner, id);
+    if (!source?.record) throw new Error('Expected the retained meeting');
+    const version = (await device.forms.pinRecovery!(source))!;
+    for (let index = 0; index < 1000; index++) {
+      const other = { collection: 'studyNotes', id: 'unrelated-note-' + index };
+      const row = storedRequest(other.id, editorIdentity('test-tab', other, 'draft', 'earlier'));
+      const baseline = { ...row.baseline, resource: other };
+      seedRequest(device.storage, { ...row, baseline, working: baseline });
+    }
+    let fullRows = 0;
+    device.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readwrite') fullRows += count; };
+
+    const saved = await queueChange(id, meetingStage(location), {
+      resumeMeetingVersion: version, groupMeetingFieldCaptures: locationProof(location, 10),
+    });
+
+    expect(saved).toMatchObject({ editorId: id, value: { meetingDates: [{ ...meeting, location }] } });
+    expect((await device.forms.read(owner, id))?.record).toMatchObject({ active: false, predecessor: { id: saved!.id } });
     expect(fullRows).toBe(0);
   });
 

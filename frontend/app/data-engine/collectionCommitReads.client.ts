@@ -116,6 +116,15 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
   const coldReads = new Map<string, Promise<void>>();
   const fullReadClassifications = new Set<string>();
 
+  function readCurrentCollection(store: IDBObjectStore, read: StorageRead, owner: string, collection: string,
+    done: (result: CollectionRead) => void, onIndexed?: () => void): void {
+    hasIndex = store.indexNames?.contains(COLLECTION_COMMIT_INDEX) === true;
+    if (hasIndex) {
+      onIndexed?.();
+      readIndexedRows(store.index(COLLECTION_COMMIT_INDEX), read, owner, collection, done);
+    } else readMatchingRows(store, read, owner, collection, () => knownFor(owner), done);
+  }
+
   async function listAll(owner: string): Promise<CommitRequest[]> {
     const classify = !hasIndex && previous?.owner !== owner && !coldReads.has(owner) && !fullReadClassifications.has(owner);
     if (classify) fullReadClassifications.add(owner);
@@ -160,12 +169,8 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
     };
     try {
       const current = await transaction<CollectionRead>('readonly', (store, read, done) => {
-        hasIndex = store.indexNames?.contains(COLLECTION_COMMIT_INDEX) === true;
-        if (hasIndex) {
-          // Indexed reads have independent native ranges. They can proceed without the initial scan.
-          finishClassification();
-          readIndexedRows(store.index(COLLECTION_COMMIT_INDEX), read, owner, collection, done);
-        } else readMatchingRows(store, read, owner, collection, () => knownFor(owner), done);
+        // Indexed reads have independent native ranges. They can proceed without the initial scan.
+        readCurrentCollection(store, read, owner, collection, done, finishClassification);
       });
       previous = current.collections ? { owner, collections: current.collections } : undefined;
       return current.rows;
@@ -175,5 +180,10 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
     }
   }
 
-  return { listAll, listForCollection };
+  function readForCollectionInTransaction(store: IDBObjectStore, read: StorageRead, owner: string, collection: string,
+    done: (requests: CommitRequest[]) => void): void {
+    readCurrentCollection(store, read, owner, collection, result => done(result.rows));
+  }
+
+  return { listAll, listForCollection, readForCollectionInTransaction };
 }

@@ -12,7 +12,7 @@ import { equalValues, readField } from './fieldValues';
 import { GROUP_MEETING_SLOT, readyMeetingAutosave } from './groupMeetingAutosave';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { isolateLegacyHardQuestionRequests } from './hardQuestionRequestStorage.client';
-import { reconcileManualCaptures } from './manualScope';
+import { awaitingManualReceipt, reconcileManualCaptures } from './manualScope';
 import { readDocumentManualScopes, writeManualChoiceRecoveries, type ManualStorageRecord } from './manualScopes.client';
 import { admitsGuardedCreationCapture, type MembershipScopeRecord } from './membershipScope';
 import { isGuardedCreationScope, membershipStageChanged, membershipStageKey, usesGuardedCreationStage } from './membershipStageKey';
@@ -186,7 +186,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
   const scopedAdmissions = new Map<string, Promise<unknown>>();
   const leaseKey = (owner: string, editorId: string) => JSON.stringify([owner, editorId]);
   const transaction = createEngineStorageTransaction();
-  const { listAll: list, listForCollection } = createCollectionCommitReads(transaction);
+  const { listAll: list, listForCollection, readForCollectionInTransaction } = createCollectionCommitReads(transaction);
   const createRecord = (store: IDBObjectStore, read: StorageRead, frozen: CommitRequest,
     done: (record: CommitRequest) => void, admission: CaptureAdmission = 'ordinary') =>
     createStoredRecord(store, read, frozen, done, admission, heldLeases.get(leaseKey(frozen.owner, frozen.editorId))?.id);
@@ -477,7 +477,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             // A chosen recovery fork of this meeting has its own authority.
             if (scopes.some(([, scope]) => scope.record?.recoveryOrigins?.some(origin =>
               origin.id === source.scopeId && origin.version === version))) throw changed();
-            readCommitRows(store, read, frozen.owner, requests => {
+            const capture = (requests: CommitRequest[]) => {
               const waiting = requests.filter(item => equalValues(item.baseline.resource, frozen.baseline.resource)
                 && !['acknowledged', 'cancelled'].includes(item.state));
               if (waiting.length) throw new PendingStartupAutosave(waiting.map(item => item.id));
@@ -491,6 +491,13 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
                 store.put(captured, ['manual', frozen.owner, frozen.editorId]);
                 done(saved);
               }, 'meeting-resume');
+            };
+            const readWholeQueue = () => readCommitRows(store, read, frozen.owner, capture);
+            if (frozen.predecessor) { readWholeQueue(); return; }
+            readForCollectionInTransaction(store, read, frozen.owner, frozen.baseline.resource.collection, requests => {
+              // A capture whose receipt was interrupted may still need the full stored ancestry.
+              if (requests.some(request => awaitingManualReceipt(input, request))) readWholeQueue();
+              else capture(requests);
             });
           });
         });
