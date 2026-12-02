@@ -71,6 +71,8 @@ An unversioned open initializes the compound request index on a newly created da
 
 New engine databases also initialize a sparse index for membership recovery on `owner` and `kind`. The recovery list reads live stages under the owner’s physical keys. Closed receipts have no `kind` and stay addressable by their original key for late Save and completion. An existing database without this index keeps the same compatible ranges until a version change is safe.
 
+New databases also initialize request indexes on owner and state, and on owner and atomic kind. Projection completion uses key-only probes in one read transaction. If it sees a possible acknowledgement, cancellation, or repairable atomic request, it uses the full owner list in its existing order. Missing indexes use the same compatible list, without upgrading existing databases or affecting general delivery.
+
 In a legacy database without the index, overlapping list opens share the first owner key classification. A completed full queue read can seed the same cache with the physical keys and their validated collections, without making an independently started list wait for the full read. A resource-bound editor key supplies its collection before its payload is read. Older opaque addresses still need classification from their contents. A range whose entries may all belong to the requested collection keeps one bulk read after both cold and warm opens. Each list reads fresh selected values in its own transaction. If the first transaction never reports completion, the existing storage silence threshold ends the wait for the next read, and that read opens its own transaction. The index and schema remain unchanged.
 
 ## Legacy paths (unconverted collections only)

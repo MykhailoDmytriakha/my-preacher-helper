@@ -1,5 +1,6 @@
 'use client';
 
+import { hasAcceptedProjectionCandidates } from './acceptedProjectionIndex';
 import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
 import { isCapturedTransferReplay, planCaptureTransfer } from './captureTransfer';
@@ -330,11 +331,18 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
   const compareAndSetWithCheckpoint = (changes: readonly { previous: CommitRequest; next: CommitRequest }[],
     project: (saved: CommitRequest[]) => ChoiceCheckpoint, choiceRequestIds?: readonly string[]): Promise<CommitRequest[]> =>
     compareAndSetBatchInternal(changes, project, choiceRequestIds);
+  const listWithLegacyRepair = async (owner: string, reading: Promise<CommitRequest[]>): Promise<CommitRequest[]> => {
+    const requests = await reading;
+    return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
+  };
   return {
-    async list(owner) {
-      const requests = await list(owner);
-      return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
-    },
+    list: owner => listWithLegacyRepair(owner, list(owner)),
+    listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
+      hasAcceptedProjectionCandidates(store, read, owner, possible => {
+        if (possible) readCommitRows(store, read, owner, done);
+        else done([]);
+      });
+    })),
     listForCollection,
     listForAnalysisRecovery: owner => transaction('readonly', (store, read, done) => {
       read(store.getAllKeys(engineOwnerRange('analysis-reshape-request', owner)), keys => {

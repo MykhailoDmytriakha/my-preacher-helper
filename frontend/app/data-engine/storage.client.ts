@@ -3,6 +3,7 @@
 import { watchedStore } from '@/utils/deviceStorage';
 import { createStorageTransaction, type StorageRead, type StorageTransaction } from '@/utils/storageTransaction';
 
+import { initializeAcceptedProjectionIndexes } from './acceptedProjectionIndex';
 import { initializeCollectionCommitIndex } from './collectionCommitIndex';
 import { initializeMembershipScopeIndex } from './membershipStageKey';
 
@@ -18,6 +19,7 @@ export function createEngineStorageTransaction(): StorageTransaction {
   let database: ReturnType<typeof watchedStore> | undefined;
   return createStorageTransaction(() => database ??= watchedStore('preacher-data-engine-state-v1', 'records', 'engine-state', store => {
     initializeCollectionCommitIndex(store);
+    initializeAcceptedProjectionIndexes(store);
     initializeMembershipScopeIndex(store);
   }));
 }

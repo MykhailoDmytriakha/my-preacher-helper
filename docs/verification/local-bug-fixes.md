@@ -12911,3 +12911,11 @@ The saved report puts the successful previous acknowledgement 2,179 ms before th
 Hidden Chrome on the reported revision `7b9abd52c` and current `a118c82be` exercised the Introduction sidebar using one page and a synthetic sermon. A point rename and the next subpoint persisted when entered before sending, while its server reply was held, and after acknowledgement. Every case reloaded the exact text. The before-send pair shared one command. Current WebKit on Mac saved and reloaded the same words in all three cases. It recorded background local-emulator access-control errors, so the whole-browser gate remains incomplete for WebKit.
 
 The original conflict is still open. A repeated report naming the field will narrow the path. Application code remains unchanged for this recheck. Local evidence is in artifacts/dec02-same-device-sermon-conflict/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Skip request bodies when no accepted projection can run
+
+Startup now probes owner/state and owner/atomic-kind indexes in one read transaction. A possible acknowledgement, cancellation, exceptional atomic repair or missing index keeps the original owner list and its topology checks. The new indexes are part of initial database creation, without starting a version change for existing databases.
+
+The normal-engine test reproduced 1,000 unrelated refused note bodies. Hidden Chrome opened the same confirmed group and measured four reads of 1,000 bodies on the baseline and four reads of zero on the fix. An existing v1 database kept the full read. All three screenshots matched and no Save was sent. The fixed suite covers acknowledgement, cancellation, old-shaped requests and incomplete schemas. All 527 related tests, TypeScript, local production compilation and independent review passed. Scoped lint had zero errors and the existing warnings.
+
+After authorized release, open a confirmed disposable group on a fresh profile and separately confirm a disposable edit gets its acknowledgement. Keep the large and legacy database fixtures on the emulator. Local evidence is in artifacts/dec02-accepted-projection-startup/README.md.

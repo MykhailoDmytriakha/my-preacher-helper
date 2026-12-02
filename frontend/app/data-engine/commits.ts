@@ -262,6 +262,8 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
 
 export interface CommitStore {
   list(owner: string): Promise<CommitRequest[]>;
+  /** Return no rows only when the store can prove that there is no accepted projection work. */
+  listForAcceptedProjections?(owner: string): Promise<CommitRequest[]>;
   /** Screen editors use fresh IDs. A one-shot tag creation can resume the exact stored draft. */
   activateOrdinaryEditor?(owner: string, editorId: string, shown?: EditorRecord): Promise<void>;
   /** Revoke future captures after the last admitted local write completes. */
@@ -684,10 +686,11 @@ export class CommitQueue {
     this.listeners.add(listener); return () => { this.listeners.delete(listener); };
   }
 
-  async list(): Promise<CommitRequest[]> {
+  async list(options?: { acceptedProjection?: true }): Promise<CommitRequest[]> {
     const owner = this.owner, generation = this.generation;
     if (!owner) return [];
-    const records = await this.options.store.list(owner);
+    const records = await (options?.acceptedProjection && this.options.store.listForAcceptedProjections
+      ? this.options.store.listForAcceptedProjections(owner) : this.options.store.list(owner));
     if (!this.current(owner, generation)) return [];
     records.forEach(request => this.receipts.observe(request));
     return orderCommitRequests(records);

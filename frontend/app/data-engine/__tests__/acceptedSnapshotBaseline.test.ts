@@ -1,3 +1,4 @@
+import { request, seedRequest } from '@test-utils/checkpointFixtures';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
@@ -18,6 +19,86 @@ jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 const resource = { collection: 'studyNotes', id: 'note' };
 const snapshot = { resource, value: { userId: 'owner', title: 'Opening title', content: 'Opening words', tags: [], scriptureRefs: [], isDraft: false,
   createdAt: '2026-10-18', updatedAt: '2026-10-18' }, metadata: { protocol: 1 as const, generation: 'g1', revision: 1, deleted: false } };
+
+const projectionIndexes = {
+  'request-owner-state': (value: unknown) => {
+    const row = value as Partial<CommitRequest>;
+    return row.owner && row.state ? [row.owner, row.state] : undefined;
+  },
+  'request-owner-atomic-kind': (value: unknown) => {
+    const row = value as Partial<CommitRequest>;
+    return row.owner && row.atomic?.kind ? [row.owner, row.atomic.kind] : undefined;
+  },
+};
+
+it('does not read unrelated request bodies when accepted-copy repair has no work', async () => {
+  const h = documentEngineHarness(snapshot, { storageIndexes: projectionIndexes });
+  const browser = h.createBrowser();
+  browser.engine.setOnline(false);
+  browser.engine.setOwner('owner');
+  try {
+    await browser.engine.retry();
+    await settleEngine();
+    for (let index = 0; index < 1000; index++) {
+      const saved = request('older-note-' + index, 'previous-editor-' + index);
+      seedRequest(h.storage, { ...saved, state: 'refused', result: { kind: 'refused', operationId: saved.id, code: 'invalid-document' } });
+    }
+    let bodies = 0;
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') bodies += count; };
+
+    await browser.engine['completeAcceptedProjections']('owner', browser.engine['generation']);
+
+    expect(h.transport.send).not.toHaveBeenCalled();
+    expect(bodies).toBe(0);
+  } finally { browser.dispose(); }
+});
+
+it('keeps the full queue for databases that lack either projection index', async () => {
+  const storage = installStorageHarness({ 'request-owner-state': projectionIndexes['request-owner-state'] });
+  const store = createIndexedDbCommitStore();
+  const pending = request('pending');
+  seedRequest(storage, pending);
+
+  expect(await store.listForAcceptedProjections!('owner')).toEqual([pending]);
+});
+
+it.each(['acknowledged', 'cancelled', 'analysis-reshape'] as const)(
+  'keeps the full queue when a %s row might need projection', async kind => {
+    const storage = installStorageHarness(projectionIndexes), store = createIndexedDbCommitStore();
+    const pending = request('unrelated-pending', 'other-editor');
+    const completed = request('projection-candidate', 'projection-editor');
+    const candidate: CommitRequest = kind === 'analysis-reshape'
+      ? { ...completed, atomic: { id: completed.id, participants: [completed.id, 'another-participant'], kind } }
+      : { ...completed, state: kind };
+    seedRequest(storage, pending);
+    seedRequest(storage, candidate);
+
+    const rows = await store.listForAcceptedProjections!('owner');
+
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([pending, candidate]));
+  });
+
+it('projects an accepted copy stored by an older writer without a reference marker', async () => {
+  const h = documentEngineHarness(snapshot, { storageIndexes: projectionIndexes });
+  const browser = h.createBrowser();
+  browser.engine.setOnline(false);
+  browser.engine.setOwner('owner');
+  try {
+    await browser.engine.retry();
+    await settleEngine();
+    const value = { ...snapshot.value, content: 'Accepted words waiting in the older queue' };
+    const accepted = { ...snapshot, value, metadata: { ...snapshot.metadata, revision: 2 } };
+    const saved = request('old-ack');
+    seedRequest(h.storage, { ...saved, baseline: snapshot, working: snapshot, value, state: 'acknowledged',
+      result: { kind: 'acknowledged', operationId: saved.id, snapshot: accepted } });
+
+    await browser.engine['completeAcceptedProjections']('owner', browser.engine['generation']);
+
+    expect(await browser.engine.peekCached(resource)).toEqual(accepted);
+    expect(h.transport.send).not.toHaveBeenCalled();
+  } finally { browser.dispose(); }
+});
 
 it.each(['next opening', 'application restart'].flatMap(mode => ['closed before acceptance', 'open through acceptance'].map(lifetime => [mode, lifetime])))
   ('continues its accepted edit after snapshot-cache failure and %s with the editor %s', async (mode, lifetime) => {

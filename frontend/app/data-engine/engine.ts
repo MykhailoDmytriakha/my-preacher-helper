@@ -5,6 +5,7 @@ import { isConnectionFailure } from '@/utils/connectionFailure';
 import { noteCaptureWriter } from '@/utils/draftCaptureRecovery.client';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
+import { ATOMIC_PROJECTION_KINDS } from './acceptedProjectionIndex';
 import { needsAccountPreferenceReview, readAccountPreferenceComparison, readAccountPreferenceReview, type AccountPreferenceResolution } from './accountPreference';
 import { analysisCreationScope } from './analysisCreation';
 import { ANALYSIS_CREATION_TRANSFER_PREFIX, analysisCreationReview, captureAnalysisCreation } from './analysisCreationCapture';
@@ -2684,13 +2685,13 @@ export class DataEngine {
   }
 
   private async completeAcceptedProjections(owner: string, generation: number): Promise<void> {
-    const requests = await this.commits.list(); this.assertCurrent(owner, generation);
+    const requests = await this.commits.list({ acceptedProjection: true }); this.assertCurrent(owner, generation);
     const completed = new Set<string>();
     for (const request of requests) {
       const group = request.atomic?.id ?? request.id;
       const transferredSource = request.state === 'cancelled' && Boolean(request.transferredTo);
       if (completed.has(group) || (request.state !== 'acknowledged' && !transferredSource
-        && ![COUNCIL_CARRY, ANALYSIS_RESHAPE, HARD_QUESTION_GROUP_CREATE, HARD_QUESTION_REORDER].includes(request.atomic?.kind ?? ''))) continue;
+        && !ATOMIC_PROJECTION_KINDS.includes(request.atomic?.kind ?? ''))) continue;
       completed.add(group);
       await this.completeAcceptedProjection(owner, generation, request, requests);
     }

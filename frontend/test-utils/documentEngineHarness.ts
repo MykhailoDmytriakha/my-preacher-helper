@@ -26,13 +26,14 @@ export const settleEngine = async () => { for (let i = 0; i < 150; i++) await Pr
  * Actual editor/runtime/IndexedDB contracts, with only the server and browser transport replaced.
  * `cached: false` starts with no copy of the document on this device, as a link opened for the first time.
  */
-export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDevice = true, apply = applyCommand, editorLeases, readInitial }: {
+export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDevice = true, apply = applyCommand, editorLeases, readInitial, storageIndexes }: {
   cached?: boolean;
   editorLeases?: Pick<OrdinaryEditorLeases, 'acquire'>;
   readInitial?: (resource: ResourceRef) => ResourceSnapshot | undefined;
+  storageIndexes?: Parameters<typeof installStorageHarness>[0];
   apply?: (command: DataCommand, current: ResourceSnapshot) => CommandResult | Promise<CommandResult>;
 } = {}) {
-  const storage = installStorageHarness();
+  const storage = installStorageHarness(storageIndexes);
   let sequence = 0;
   // Old fixtures own one shared slot. Multi-document fixtures distinguish exact resource addresses.
   const address = (resource: ResourceRef) => readInitial ? JSON.stringify([resource.collection, resource.id]) : '';
