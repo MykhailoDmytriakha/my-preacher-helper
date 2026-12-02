@@ -4,7 +4,7 @@ import { pendingAutosaveReceipts } from '../automaticDraftResume';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { CommitQueue } from '../commits';
 import { createIndexedDbCommitStore } from '../commits.client';
-import { manualScopeIdentity, retirableEditorIdentity, retirableManualScopeIdentity } from '../editorIdentity';
+import { editorIdentity, manualScopeIdentity, retirableEditorIdentity, retirableManualScopeIdentity } from '../editorIdentity';
 import { GROUP_MEETING_SLOT } from '../groupMeetingAutosave';
 import { reconcileManualCaptures, recoverManualScopeRecord } from '../manualScope';
 import { createIndexedDbManualScopes } from '../manualScopes.client';
@@ -35,7 +35,7 @@ const opening: ResourceSnapshot = {
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 function boot(serverCopy: ResourceSnapshot, held: boolean | null = false, serviceOrderReserveStorage?: ServiceOrderReserveStorage) {
-  installStorageHarness();
+  const storage = installStorageHarness();
   const checkpoints = createIndexedDbCheckpoints();
   const commits = createIndexedDbCommitStore(), forms = createIndexedDbManualScopes();
   let server = copy(serverCopy);
@@ -88,7 +88,7 @@ function boot(serverCopy: ResourceSnapshot, held: boolean | null = false, servic
   };
   const queue = new CommitQueue({ store: commits, runtime, operationId: () => 'prepared-' + ++sequence, readConfirmed: transport.read });
   queue.setOwner(owner);
-  return { engine, checkpoints, commits, forms, queue, transport, start, leaveDraft, stored: () => copy(server), cache: (snapshot: ResourceSnapshot) => { saved = copy(snapshot); } };
+  return { engine, checkpoints, commits, forms, queue, storage, transport, start, leaveDraft, stored: () => copy(server), cache: (snapshot: ResourceSnapshot) => { saved = copy(snapshot); } };
 }
 
 const meeting = { id: 'meeting', date: '2026-11-23', location: 'Main hall', createdAt: '2026-11-20T12:00:00.000Z' };
@@ -230,6 +230,53 @@ describe('starting again after a meeting edit was saved on the device', () => {
 
     expect(device.stored().value).toMatchObject({ title: 'New title', meetingDates: [{ ...meeting, location: 'Later hall' }] });
     expect(device.transport.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('admits the retained meeting without loading the bodies of other documents’ forms', async () => {
+    const id = retirableManualScopeIdentity(parentEditorId, GROUP_MEETING_SLOT);
+    const location = 'Closed meeting words';
+    await leaveMeeting(location, 1, id);
+    const source = await device.forms.read(owner, id);
+    if (!source?.record) throw new Error('Expected the retained meeting');
+    const version = (await device.forms.pinRecovery!(source))!;
+    for (let index = 0; index < 1000; index++) {
+      const otherGroup = { collection: 'groups', id: 'other-group-' + index };
+      const otherParent = editorIdentity('closed-tab', otherGroup, 'group-detail', 'prior');
+      const otherId = manualScopeIdentity(otherParent, GROUP_MEETING_SLOT);
+      const record = { ...source.record, scopeId: otherId, resource: otherGroup,
+        baseline: { ...source.record.baseline, resource: otherGroup } };
+      device.storage.rows.set(JSON.stringify(['manual', owner, otherId]), { ...source, parentEditorId: otherParent, scopeId: otherId, record });
+    }
+    let fullRows = 0;
+    device.storage.onFullRead = (kind, mode, count) => { if (kind === 'manual' && mode === 'readwrite') fullRows += count; };
+
+    const request = await queueChange(id, meetingStage(location), {
+      resumeMeetingVersion: version, groupMeetingFieldCaptures: locationProof(location, 10),
+    });
+
+    expect(request).toMatchObject({ editorId: id, value: { meetingDates: [{ ...meeting, location }] } });
+    expect(await device.forms.read(owner, id)).toMatchObject({ record: { active: false, predecessor: { id: request!.id } } });
+    expect(fullRows).toBe(0);
+  });
+
+  it.each([false, true])('leaves an earlier recovery fork in charge, opaque key: %s', async opaque => {
+    const id = retirableManualScopeIdentity(parentEditorId, GROUP_MEETING_SLOT);
+    const location = 'Closed meeting words';
+    await leaveMeeting(location, 1, id);
+    const source = await device.forms.read(owner, id);
+    if (!source?.record) throw new Error('Expected the retained meeting');
+    const version = (await device.forms.pinRecovery!(source))!;
+    const target = opaque ? 'older-opaque-fork' : manualScopeIdentity(parentEditorId, GROUP_MEETING_SLOT, 'recovered');
+    const origin = { id, version };
+    const fork = { ...source, scopeId: target, record: recoverManualScopeRecord(source.record, target, origin) };
+    await device.forms.create(fork, origin);
+    const before = await device.forms.read(owner, target);
+    expect(before?.record?.recoveryOrigins).toEqual([origin]);
+
+    await expect(queueChange(id, meetingStage(location), { resumeMeetingVersion: version,
+      groupMeetingFieldCaptures: locationProof(location, 10) })).rejects.toMatchObject({ code: 'commit-changed' });
+    expect(await device.forms.read(owner, target)).toEqual(before);
+    expect(await device.commits.list(owner)).toEqual([]);
   });
 
   it('cannot fork a recovered meeting draft after the automatic save has claimed its source version', async () => {

@@ -51,6 +51,15 @@ function resourceFromScope(scopeId: string): ResourceRef | undefined {
   const scope = readManualScopeIdentity(scopeId);
   return scope ? editorResourceFromIdentity(scope.parentEditorId) : undefined;
 }
+/** Keep opaque legacy addresses in the search until their contents identify their document. */
+export function readDocumentManualScopes(store: IDBObjectStore, read: StorageRead, owner: string, resource: ResourceRef,
+  done: (entries: Array<[IDBValidKey, ManualStorageRecord]>) => void): void {
+  readMatchingStoreEntries<ManualStorageRecord>(store, engineOwnerRange('manual', owner), read, done, key => {
+    const scopeId = scopeIdFromKey(owner, key);
+    const address = scopeId === undefined ? undefined : resourceFromScope(scopeId);
+    return !address || sameDocument(address, resource);
+  });
+}
 function validate(value: ManualStorageRecord, owner = value.owner, scopeId = value.scopeId): ManualStorageRecord {
   if (value.recoveryVersion !== undefined && (typeof value.recoveryVersion !== 'string' || !value.recoveryVersion)) throw new Error('Invalid manual storage version');
   if (!value.record) {
@@ -212,7 +221,8 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
       });
       if (!origin) { writeCurrent(); return; }
       read(store.get(key(frozen.owner, origin.id)), (source: ManualStorageRecord | undefined) => {
-        if (!source?.record || source.recoveryVersion !== origin.version) throw changedRecoveryChoice();
+        if (!source?.record || source.recoveryVersion !== origin.version
+          || !sameDocument(source.record.resource, frozen.record.resource)) throw changedRecoveryChoice();
         writeCurrent();
       });
     });
@@ -227,13 +237,8 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
         done(resource ? valid.filter(value => sameDocument(value.record.resource, resource)) : valid);
       };
       if (!resource) { read(store.getAll(range), values => select(values)); return; }
-      // Old or opaque identities still require the record to tell us which document they belong to.
-      readMatchingStoreEntries<ManualStorageRecord>(store, range, read, entries => {
+      readDocumentManualScopes(store, read, owner, resource, entries => {
         select(entries.map(([, value]) => value), entries.map(([key]) => scopeIdFromKey(owner, key)));
-      }, key => {
-        const scopeId = scopeIdFromKey(owner, key);
-        const address = scopeId === undefined ? undefined : resourceFromScope(scopeId);
-        return !address || sameDocument(address, resource);
       });
     }),
     listMeetingDrafts: owner => transaction('readonly', (store, read, done) => {

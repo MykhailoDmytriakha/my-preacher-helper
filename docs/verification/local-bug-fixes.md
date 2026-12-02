@@ -12863,3 +12863,13 @@ The native regression began with 1,001 bodies, including one historical meeting 
 After authorized release, open a disposable group with a meeting, interrupt a location edit after it is written locally and before it is sent, then reopen. Verify the exact location returns and only one change is recorded for that meeting. Keep the large queue fixture on the emulator.
 
 Local case evidence is in artifacts/dec02-group-meeting-startup-scan/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope the admission of a resumed meeting Save
+
+Admission reads forms that may belong to the same group. It keeps the existing atomic checks on source version, the shown meeting and waiting commands. A verified earlier recovery fork for the exact source still prevents a background Save. Old opaque form keys remain candidates, and a new fork must match the source document.
+
+The native regression previously loaded a range of 1,001 bodies. Hidden Chrome read three instead of 1,003 at Save admission with 1,000 unrelated forms, including 100 from other groups. Both runs showed the exact location and sent one Save to the original meeting. The screenshot bytes match. All 490 scoped tests, TypeScript, lint without new warnings, production compilation and independent source review passed.
+
+After authorized release, interrupt a location edit in a disposable group before sending, then reopen. Verify the location is applied once. An already-open recovery fork of the exact draft should continue to own its choice. Keep the oversized fixtures local.
+
+Local case evidence is in artifacts/dec02-group-meeting-admission/README.md.

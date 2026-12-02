@@ -13,7 +13,7 @@ import { GROUP_MEETING_SLOT, readyMeetingAutosave } from './groupMeetingAutosave
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { isolateLegacyHardQuestionRequests } from './hardQuestionRequestStorage.client';
 import { reconcileManualCaptures } from './manualScope';
-import { writeManualChoiceRecoveries, type ManualStorageRecord } from './manualScopes.client';
+import { readDocumentManualScopes, writeManualChoiceRecoveries, type ManualStorageRecord } from './manualScopes.client';
 import { admitsGuardedCreationCapture, type MembershipScopeRecord } from './membershipScope';
 import { isGuardedCreationScope, membershipStageChanged, membershipStageKey, usesGuardedCreationStage } from './membershipStageKey';
 import { readOrdinaryEditorLease } from './ordinaryEditorLeases.client';
@@ -473,9 +473,9 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
           if (!source || !input || source.slot !== GROUP_MEETING_SLOT || source.recoveryVersion !== version
             || input.owner !== frozen.owner || input.scopeId !== frozen.editorId
             || input.generation !== frozen.editGeneration) throw changed();
-          read(store.getAll(engineOwnerRange('manual', frozen.owner)), (scopes: ManualStorageRecord[]) => {
-            // A chosen recovery fork or a newer on-device record has its own authority.
-            if (scopes.some(scope => scope.record?.recoveryOrigins?.some(origin =>
+          readDocumentManualScopes(store, read, frozen.owner, frozen.baseline.resource, scopes => {
+            // A chosen recovery fork of this meeting has its own authority.
+            if (scopes.some(([, scope]) => scope.record?.recoveryOrigins?.some(origin =>
               origin.id === source.scopeId && origin.version === version))) throw changed();
             readCommitRows(store, read, frozen.owner, requests => {
               const waiting = requests.filter(item => equalValues(item.baseline.resource, frozen.baseline.resource)

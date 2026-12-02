@@ -83,6 +83,21 @@ describe('durable manual stages', () => {
       .rejects.toThrow('Manual storage resource identity mismatch');
   });
 
+  it('cannot create a recovery fork under a different document', async () => {
+    const stages = createIndexedDbManualScopes();
+    await stages.create(envelope());
+    const [source] = await stages.list('owner', resource);
+    const other = { ...resource, id: 'another' };
+    const parentEditorId = editorIdentity('test-tab', other, 'default', 'opening');
+    const scopeId = manualScopeIdentity(parentEditorId, source.slot);
+    const origin = { id: source.scopeId, version: source.recoveryVersion! };
+    await expect(stages.create({ ...source, scopeId, parentEditorId, record: { ...source.record, scopeId, resource: other,
+      baseline: { ...baseline, resource: other }, recoveryOrigins: [origin] } }, origin))
+      .rejects.toMatchObject({ code: 'decision-changed' });
+    expect(await stages.read('owner', scopeId)).toBeUndefined();
+    expect(await stages.read('owner', source.scopeId)).toEqual(source);
+  });
+
   it('finds retained meeting stages without loading addressed forms from other slots', async () => {
     const stages = createIndexedDbManualScopes();
     for (let index = 0; index < 1000; index++) {
