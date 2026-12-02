@@ -90,3 +90,57 @@ it('still offers to delete an unsent action whose page went away', async () => {
     await waitFor(() => expect(panel.getByRole('button', { name: 'dataSync.discardRecovery' })).toBeEnabled());
   } finally { view.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
 });
+
+// BUG-20261202-settled-series-action-still-offered: the owner's iPad kept «Изменения в сериях не сохранились»
+// for an add the server had refused, after he made the same add on his computer. The panel now reads the
+// series from the server, says it is already there, and keeps the server's version in one press.
+it('says a refused add is already on the server and keeps the server version in one press', async () => {
+  const { harness, view } = seriesWorkspace();
+  let again: ReturnType<typeof render> | undefined;
+  try {
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' })); await act(async () => { await settleEngine(); });
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+    await screen.findByRole('heading', { name: 'Another page' });
+    await act(async () => { await settleEngine(); });
+    await waitFor(() => expect(harness.transport.send).toHaveBeenCalled());
+    expect(await jest.mocked(harness.transport.send).mock.results[0].value).toMatchObject({ kind: 'refused' });
+    await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+    expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+    // Another device adds the same meeting; the app opens again on this one.
+    harness.replace({ resource: { collection: 'series', id: 's' }, metadata: null, value: { userId: 'owner', title: 'Series',
+      items: [{ id: 'group-g', type: 'group', refId: 'g', position: 1 }], sermonIds: [], seriesKind: 'group' } });
+    view.unmount();
+    again = render(<DataEngineProvider><SeriesMembershipRecovery /></DataEngineProvider>);
+    const heading = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecoveryOnServer' });
+    const panel = within(heading.parentElement!);
+    expect(panel.getByText('dataSync.serverAlreadyHolds')).toBeInTheDocument();
+    const sent = jest.mocked(harness.transport.send).mock.calls.length;
+    fireEvent.click(panel.getByRole('button', { name: 'dataSync.keepServerVersion' }));
+    await act(async () => { await settleEngine(); });
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /workspaces\.series\.membershipRecovery/ })).not.toBeInTheDocument());
+    expect(await harness.engine.listMembershipRecovery()).toEqual([]);
+    expect(harness.transport.send).toHaveBeenCalledTimes(sent);
+  } finally { again?.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
+});
+
+// Codex round 4: the server check joins the panel later; a slow or hung read never holds the panel back.
+it('shows a refused add at once while the server check is still on its way', async () => {
+  const { harness, view } = seriesWorkspace();
+  let again: ReturnType<typeof render> | undefined;
+  try {
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' })); await act(async () => { await settleEngine(); });
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+    await screen.findByRole('heading', { name: 'Another page' });
+    await act(async () => { await settleEngine(); });
+    await waitFor(() => expect(harness.transport.send).toHaveBeenCalled());
+    harness.replace({ resource: { collection: 'series', id: 's' }, metadata: null, value: { userId: 'owner', title: 'Series',
+      items: [{ id: 'group-g', type: 'group', refId: 'g', position: 1 }], sermonIds: [], seriesKind: 'group' } });
+    view.unmount();
+    jest.mocked(harness.transport.read).mockImplementation(() => new Promise(() => undefined));
+    again = render(<DataEngineProvider><SeriesMembershipRecovery /></DataEngineProvider>);
+    const heading = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+    const panel = within(heading.parentElement!);
+    await waitFor(() => expect(panel.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled());
+    expect(panel.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+  } finally { again?.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
+});

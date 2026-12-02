@@ -48,7 +48,7 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { describeActionDelivery, describeMembershipDelivery, type MembershipDelivery } from './membershipDelivery';
+import { describeActionDelivery, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, settlesOnTargetAlone, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { CREATION_SCOPE_PREFIX, MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { continueRefusedNote, reviewRefusedNote, type NoteBodyContinuation } from './noteRefusalContinuation';
@@ -301,6 +301,8 @@ const hasFormWork = (owner: string, resource: ResourceRef, requests: readonly Co
 const reviewedFormSaves = (roots: readonly CommitRequest[], requests: readonly CommitRequest[], sources?: ManualChoiceSources) =>
   new Set(roots.flatMap(root => ordinaryAnswerChoice(root, requests, sources)?.manual.map(request => request.id) ?? []));
 const SERVER_SNAPSHOT_IDENTITY_MISMATCH = 'Server snapshot identity mismatch';
+/** How long the press «Оставить как на сервере» waits for its proof before it answers no. */
+const KEEP_SERVER_PROOF_MS = 15_000;
 const CACHED_IDENTITY_MISMATCH = 'Cached snapshot identity mismatch';
 /** An opening may continue once this tab can read: initially unreachable, or interrupted in transit. */
 const NEEDS_CONNECTION = 'needs-connection';
@@ -1017,6 +1019,71 @@ export class DataEngine {
     const owner = this.requireOwner(), generation = this.generation;
     const records = await this.listMembershipRecovery({ closedOnly: true });
     return this.recoveryChoices(owner, generation, 'membership', records, record => record.scopeId);
+  }
+
+  /**
+   * Whether the server, read now, already holds what this refused or conflicting «add to series»
+   * wanted — the owner did it again on another device — so the panel can say so and offer to keep
+   * the server's version (BUG-20261202-settled-series-action-still-offered). Only for an add of
+   * members that were in no series (one read of one series proves it), with no later Save built
+   * on it, online and visible. Any doubt answers «no», and the leftover is offered as before.
+   *
+   * It never cancels anything by itself: one read shows the server at that moment, not the order
+   * of the owner's actions — an older delivery from another device can pass through that state
+   * (Codex review 2026-12-02, round 3). The owner's press decides (`keepServerMembership`).
+   */
+  async membershipServerHolds(scopeId: string): Promise<boolean> {
+    const owner = this.requireOwner(), generation = this.generation;
+    try {
+      const record = await this.options.membershipScopes?.read(owner, scopeId);
+      this.assertCurrent(owner, generation);
+      if (!record || record.phase !== 'submitted' || !record.requestIds.length || !settlesOnTargetAlone(record)
+        || record.action?.kind !== 'assign' || !this.online || !this.visible) return false;
+      const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
+      this.assertCurrent(owner, generation);
+      const delivery = describeMembershipDelivery(record, requests, journal);
+      if ((delivery.phase !== 'refused' && delivery.phase !== 'conflict') || !delivery.canDiscard
+        || !membershipActionStandsAlone(record, requests)) return false;
+      const resource = { collection: 'series', id: record.action.targetId };
+      const server = await this.options.transport.read(owner, resource, { fresh: true });
+      this.assertCurrent(owner, generation);
+      if (!sameResource(server.resource, resource) || !snapshotBelongsToOwner(owner, server)) throw new Error(SERVER_SNAPSHOT_IDENTITY_MISMATCH);
+      if (!membershipAssignmentFulfilled(record, () => server)) return false;
+      // The answer must also stand against everything this device knows: a newer copy that arrived
+      // meanwhile, or an accepted write, that disagrees wins (Codex review 2026-12-02, round 4). A copy
+      // that cannot be stored proves nothing: after the press the device would show the old list offline.
+      await this.persistSnapshot(owner, generation, server);
+      this.assertCurrent(owner, generation);
+      // Read the shared queue first: another tab's accepted write may not be in this tab's memory yet.
+      const known = await this.knownSnapshot(owner, generation, resource);
+      this.assertCurrent(owner, generation);
+      return Boolean(known) && membershipAssignmentFulfilled(record, () => known);
+    } catch (error) {
+      if (this.current(owner, generation) && !isConnectionFailure(error)) this.reportFailure(error, { collection: 'series' });
+      return false;
+    }
+  }
+
+  /**
+   * «Оставить как на сервере»: the owner's choice for a leftover the server already holds. Proved
+   * again at the press, then opened as the window opens it and cancelled like «Отменить это
+   * действие» — only its own requests, so a Save built on it meanwhile makes the queue refuse.
+   */
+  async keepServerMembership(scopeId: string): Promise<boolean> {
+    const owner = this.requireOwner(), generation = this.generation;
+    // No longer so on the server, or no answer in time (silent device storage must not hold the panel):
+    // nothing is cancelled, and the panel offers the ordinary choice again.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), KEEP_SERVER_PROOF_MS); });
+    const proved = await Promise.race([this.membershipServerHolds(scopeId), late]).finally(() => clearTimeout(timer));
+    if (!proved) return false;
+    this.assertCurrent(owner, generation);
+    await this.recoverMembership(scopeId, { exclusive: true });
+    try {
+      this.assertCurrent(owner, generation);
+      await this.discardMembership(scopeId, true);
+      return true;
+    } catch (error) { if (this.current(owner, generation)) this.releaseMembership(scopeId); throw error; }
   }
 
   /** Unsent membership drafts use the same exact-copy boundary as other recovery lists. */

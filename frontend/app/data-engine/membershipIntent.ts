@@ -22,7 +22,7 @@ export type SeriesMembershipCapture = {
   reorderQueueId?: string;
 };
 
-const memberKey = ({ type, refId }: MembershipRef) => `${type}:${refId}`;
+export const memberKey = ({ type, refId }: MembershipRef) => `${type}:${refId}`;
 
 export function captureSeriesMembership(before: DocumentData, after: DocumentData, time: ActionTime | null, observedRevision: number, observedCatalogVersion?: number): SeriesMembershipCapture {
   const opening = membershipItems(before), intended = membershipItems(after);

@@ -1244,6 +1244,9 @@ export function useDataMembership() {
     listRecoverable: (options?: { closedOnly?: boolean }) => run(() => active().listMembershipRecovery(options)),
     listRecoveryChoices: () => run(() => active().listMembershipRecoveryChoices()),
     discardRecovery: (source: MembershipScopeRecord) => run(() => active().discardMembershipRecovery(source)),
+    /** Whether the server already holds this leftover; a doubt answers no (BUG-20261202-settled-series-action-still-offered). */
+    serverHolds: (scopeId: string) => active().membershipServerHolds(scopeId),
+    keepServer: (scopeId: string) => run(() => active().keepServerMembership(scopeId)),
   };
 }
 

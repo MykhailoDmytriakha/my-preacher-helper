@@ -1,6 +1,6 @@
 import { cancellationScope, canCancelSavedIntent } from './atomicCommits';
 import { equalValues } from './fieldValues';
-import { membershipItems } from './membershipIntent';
+import { memberKey, membershipItems, type MembershipRef } from './membershipIntent';
 import { reviewedSeriesReorder } from './seriesReorder';
 import { shownDeliveryState } from './unanswered';
 
@@ -8,7 +8,7 @@ import type { CommitRequest } from './commits';
 import type { MembershipScopeRecord } from './membershipScope';
 import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { SeriesReorderComparison } from './seriesReorder';
-import type { JournalEntry } from './types';
+import type { DocumentData, JournalEntry, ResourceSnapshot } from './types';
 
 export interface MembershipDelivery {
   phase: 'editing' | 'saving' | 'queued' | 'sending' | 'unknown' | 'blocked' | 'conflict' | 'refused' | 'acknowledged' | 'cancelled' | 'unavailable';
@@ -68,4 +68,72 @@ export function describeActionDelivery(owner: string, requestIds: readonly strin
   const comparisons = refused?.kind === 'refused' ? refused.seriesMembershipComparisons : undefined;
   const canChooseExact = result.canDiscard && chain.every(request => requestIds.includes(request.id));
   return comparisons?.length ? { ...result, comparisons, canChooseExact } : result;
+}
+
+const opening = (pin: MembershipScopeRecord['pins'][number]) => pin.predecessor?.value ?? pin.baseline.value;
+const holds = (value: DocumentData | null | undefined, refs: readonly MembershipRef[]) => {
+  const members = new Set(value ? membershipItems(value).map(memberKey) : []);
+  return refs.filter(ref => members.has(memberKey(ref)));
+};
+
+/**
+ * The series an assignment changes: its target, and every series pinned at the opening that held
+ * one of its members then (the move takes it out of them). Empty for any other kind of action.
+ */
+export function assignmentSeries(record: MembershipScopeRecord): string[] {
+  const action = record.action;
+  if (action?.kind !== 'assign') return [];
+  const sources = record.pins.filter(pin => pin.baseline.resource.id !== action.targetId && holds(opening(pin), action.refs).length);
+  return [action.targetId, ...sources.map(pin => pin.baseline.resource.id)];
+}
+
+/**
+ * Whether the server already holds what a refused or conflicting «add to series» wanted: the target
+ * is the same live series it was pinned as, has every member, and no series the members were moved
+ * out of still has them. Such an action has nothing left to save — the owner did it again on another
+ * device — so its leftover may settle instead of asking him to choose between two equal results
+ * (BUG-20261202-settled-series-action-still-offered).
+ *
+ * Judged from the action and the series pinned when it opened, not from the requests' per-series
+ * deltas: a target kept with no change of its own must still be alive (Codex review 2026-12-02).
+ * «Remove from series» and a reorder need the whole catalog to judge and are never settled here.
+ * `server` is the copy to judge by; a series it lacks leaves the action unproven.
+ */
+export function membershipAssignmentFulfilled(record: MembershipScopeRecord,
+  server: (seriesId: string) => ResourceSnapshot | undefined): boolean {
+  const action = record.action;
+  // A creation also owns a new sermon or group; an authored place in the list is more than membership.
+  if (record.phase !== 'submitted' || record.creation || action?.kind !== 'assign' || !action.refs.length
+    || action.position !== undefined) return false;
+  const pin = record.pins.find(row => row.baseline.resource.id === action.targetId);
+  const target = server(action.targetId);
+  if (!pin || !target?.value || target.metadata?.deleted) return false;
+  // A legacy series got its generation when the engine first wrote it; a pinned one must not have been replaced.
+  const pinned = pin.baseline.metadata?.generation;
+  if (pinned && target.metadata?.generation !== pinned) return false;
+  if (holds(target.value, action.refs).length !== new Set(action.refs.map(memberKey)).size) return false;
+  return assignmentSeries(record).slice(1).every(id => {
+    const source = server(id);
+    return Boolean(source) && (source!.metadata?.deleted || !source!.value || holds(source!.value, action.refs).length === 0);
+  });
+}
+
+/**
+ * An «add to series» whose members were in no series when it opened: it changes its target alone,
+ * so one read of that series proves it — no reads of several series to stitch together (Codex
+ * review 2026-12-02, round 2). The owner's case: a sermon with no series added to «Похороны».
+ */
+export function settlesOnTargetAlone(record: MembershipScopeRecord): boolean {
+  const action = record.action;
+  // One request, opened on confirmed copies only: a queued predecessor's projection can hide series
+  // that still hold the member, and its removal witnesses add requests (Codex review 2026-12-02, round 4).
+  return action?.kind === 'assign' && !record.creation && action.position === undefined && record.requestIds.length === 1
+    && record.pins.every(pin => !pin.predecessor && !pin.predecessorRemovals?.length && !pin.predecessorReorderQueueId)
+    && assignmentSeries(record).length === 1;
+}
+
+/** Cancelling this action stops only its own requests: no later Save was built on it. */
+export function membershipActionStandsAlone(record: MembershipScopeRecord, requests: readonly CommitRequest[]): boolean {
+  const owned = requests.filter(request => request.owner === record.owner);
+  return cancellationScope(owned, '', record.requestIds).every(request => record.requestIds.includes(request.id));
 }

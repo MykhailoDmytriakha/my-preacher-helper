@@ -1,4 +1,4 @@
-when: pending linked create · source ACK · referenced-document-deleted before source create · documentReferences · linked offline creation · создание связанных документов офлайн · link two entities · relationship between documents · one-way link · reverse side · seriesId · seriesPosition · series.items · sermonIds · badge shows series but series page is empty · add sermon to series · series membership · useSeriesMembership · commitSeriesBatch · replayMembershipOutbox · getSeriesForRef · useDataMembership · relation-command-required · sourceNoteIds · useSourceNoteLink · useSermonsBuiltOnNote · applySourceNoteLinkPatch · remove the last link does nothing · first link always refused · updatedAt bumped on siblings · связь двух сущностей · связь между документами · обратная сторона связи · проповедь в серии · добавить проповедь в серию · членство в серии · страница серии пустая · заметка и проповедь · односторонняя связь · studyMaterials.noteIds · material-notes · relation owner · server-derived links · связь материала и заметки · владелец связи · команда отношения · series frozen · missing member · referenced-document-deleted on add to series · серия не принимает проповедь · пропавший участник · ссылка на удалённую проповедь
+when: pending linked create · source ACK · referenced-document-deleted before source create · documentReferences · linked offline creation · создание связанных документов офлайн · link two entities · relationship between documents · one-way link · reverse side · seriesId · seriesPosition · series.items · sermonIds · badge shows series but series page is empty · add sermon to series · series membership · useSeriesMembership · commitSeriesBatch · replayMembershipOutbox · getSeriesForRef · useDataMembership · relation-command-required · sourceNoteIds · useSourceNoteLink · useSermonsBuiltOnNote · applySourceNoteLinkPatch · remove the last link does nothing · first link always refused · updatedAt bumped on siblings · связь двух сущностей · связь между документами · обратная сторона связи · проповедь в серии · добавить проповедь в серию · членство в серии · страница серии пустая · заметка и проповедь · односторонняя связь · studyMaterials.noteIds · material-notes · relation owner · server-derived links · связь материала и заметки · владелец связи · команда отношения · series frozen · missing member · referenced-document-deleted on add to series · серия не принимает проповедь · пропавший участник · ссылка на удалённую проповедь · leftover series action · settled elsewhere · panel Изменения в сериях не сохранились after adding on another device · плашка после добавления с компьютера · хвост отклонённой правки серии · membershipServerHolds · keepServerMembership · Оставить как на сервере · keep the server version
 
 # Link two entities
 
@@ -43,6 +43,36 @@ the series; `linkMaterial` skips a note the material already listed when that no
 as sermon provenance (`sermonSourceReferences`: only newly assigned notes must be live). Checking the
 whole list refused every later change to the series with `referenced-document-deleted`
 (BUG-20261201-series-frozen-by-missing-member: 2 of the owner's 12 series on 2026-12-01).
+
+## A refused «add to series» the server already holds: offer the server version, never settle silently
+
+A series action the server refused (or answered with a conflict) stays on the device as a leftover
+(«Изменения в сериях не сохранились»). When the owner made the same add on another device, there is nothing
+left to save, and the panel says so: heading «Правка серии уже есть на сервере», the note «На сервере уже так:
+сохранять нечего» and one press, «Оставить как на сервере» (`RecoveryChoice.keepServer`, any recovery panel can
+offer it). `SeriesMembershipRecovery` asks `DataEngine.membershipServerHolds` per leftover; the press calls
+`keepServerMembership`. Rules (`membershipDelivery.ts`):
+
+- `settlesOnTargetAlone`: an add of members that were in no series to one series — one request, opened on confirmed
+  copies only (no queued predecessor), no move, no authored place, no creation — so one read of that series proves
+  it. Anything else keeps the ordinary panel.
+- `membershipActionStandsAlone`: no later Save was built on it (checked before asking the server).
+- `membershipAssignmentFulfilled` on the server's raw answer, read now (`{ fresh: true }`, online, tab visible): the
+  target is the same live series it was pinned as (a legacy pin with no generation accepts the one the engine gave
+  it later) and has every member. The answer must be stored on the device and must also stand against the newest
+  copy the device then knows (cache plus accepted writes): a newer copy that disagrees wins, a failed store answers no.
+- The panel shows the leftovers at once and asks the server once per leftover while it lives; a slow or hung read
+  never holds it back. A press that finds the server changed answers `false`: the button goes, nothing is cancelled.
+- The press proves it again, opens the leftover as the window does (`recoverMembership(…, { exclusive: true })`)
+  and cancels only its own requests (`discardMembership(…, true)`): a Save built on it meanwhile makes the queue
+  refuse (`membership-stage-changed`).
+
+Never settle it without the press. One read shows the server at that moment, not the order of the owner's
+actions: an older delivery from another device can pass through the same state (move into the series, then
+clear), and a silent cancel would erase his newest Save. Device clocks cannot order it. Timestamps do not
+resolve this either: there is one action and a refusal, not two versions to order
+(BUG-20261202-settled-series-action-still-offered: the owner's iPad, 2026-12-02; three Codex rounds turned
+«settles itself» into «offers the server version»).
 
 ## Search the complete atomic relation scope
 

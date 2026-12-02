@@ -1,4 +1,4 @@
-import { describeMembershipDelivery } from '../membershipDelivery';
+import { assignmentSeries, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, settlesOnTargetAlone } from '../membershipDelivery';
 import { UNANSWERED_SAID_AFTER_ATTEMPTS } from '../unanswered';
 import type { CommitRequest } from '../commits';
 import type { MembershipScopeRecord } from '../membershipScope';
@@ -57,4 +57,71 @@ it('presents both actual orders from a recoverable reorder without granting a de
   const later = { ...request('later'), atomic: undefined, predecessor: answered.id };
   expect(describeMembershipDelivery(scope, [answered, later], [])).toMatchObject({ reorderComparison, canChooseReorder: false });
   expect(describeMembershipDelivery(scope, [{ ...answered, owner: 'other' }], [])).not.toHaveProperty('reorderComparison');
+});
+
+// BUG-20261202-settled-series-action-still-offered
+describe('membershipAssignmentFulfilled', () => {
+  const x = { type: 'sermon' as const, refId: 'x' };
+  const row = (refId: string, position: number) => ({ id: `sermon-${refId}`, type: 'sermon' as const, refId, position });
+  const copy = (id: string, items: ReturnType<typeof row>[], meta: { generation?: string | null; deleted?: boolean } = {}) => ({
+    resource: { collection: 'series', id }, value: meta.deleted ? null : { userId: 'owner', title: id, items },
+    metadata: meta.generation === null ? null : { protocol: 1 as const, generation: meta.generation ?? `gen-${id}`, revision: 2, deleted: Boolean(meta.deleted) } });
+  const pin = (id: string, items: ReturnType<typeof row>[], generation?: string | null) => ({ baseline: copy(id, items, { generation }), predecessor: null });
+  // «Add x to T» opened with x in S; U never held it.
+  const add: MembershipScopeRecord = { ...record, requestIds: ['a'], action: { kind: 'assign', targetId: 'T', refs: [x] },
+    pins: [pin('T', [row('y', 1)]), pin('S', [row('x', 1)]), pin('U', [])] };
+  const server = (copies: ReturnType<typeof copy>[]) => (id: string) => copies.find(entry => entry.resource.id === id);
+
+  it('names the target and the series the members leave', () => {
+    expect(assignmentSeries(add)).toEqual(['T', 'S']);
+    expect(assignmentSeries({ ...add, action: { kind: 'remove', refs: [x] } })).toEqual([]);
+  });
+  it('holds when the live target has every member and no source still has one', () => {
+    expect(membershipAssignmentFulfilled(add, server([copy('T', [row('y', 1), row('x', 2)]), copy('S', [])]))).toBe(true);
+    expect(membershipAssignmentFulfilled(add, server([copy('T', [row('x', 1)]), copy('S', [], { deleted: true })]))).toBe(true);
+    expect(membershipAssignmentFulfilled(add, server([copy('T', [row('y', 1)]), copy('S', [])]))).toBe(false);
+    expect(membershipAssignmentFulfilled(add, server([copy('T', [row('x', 1)]), copy('S', [row('x', 1)])]))).toBe(false);
+    expect(membershipAssignmentFulfilled(add, server([copy('T', [row('x', 1)])]))).toBe(false);
+  });
+  it('needs the same live target it was pinned as', () => {
+    expect(membershipAssignmentFulfilled(add, server([copy('T', [], { deleted: true }), copy('S', [])]))).toBe(false);
+    expect(membershipAssignmentFulfilled(add, server([copy('T', [row('x', 1)], { generation: 'recreated' }), copy('S', [])]))).toBe(false);
+    // A legacy series the engine adopted later: pinned without a generation, read with one.
+    const legacy = { ...add, pins: [pin('T', [row('y', 1)], null), pin('S', [row('x', 1)])] };
+    expect(membershipAssignmentFulfilled(legacy, server([copy('T', [row('x', 1)], { generation: 'adopted' }), copy('S', [])]))).toBe(true);
+  });
+  it('reads the opening through a pinned predecessor', () => {
+    const chained = { ...add, pins: [pin('T', []), { ...pin('S', []), predecessor: { value: { userId: 'owner', items: [row('x', 1)] } } as never }] };
+    expect(assignmentSeries(chained)).toEqual(['T', 'S']);
+    expect(membershipAssignmentFulfilled(chained, server([copy('T', [row('x', 1)]), copy('S', [row('x', 1)])]))).toBe(false);
+  });
+  it('never settles an authored place or a creation: they are more than membership', () => {
+    const all = server([copy('T', [row('x', 1)]), copy('S', [])]);
+    expect(membershipAssignmentFulfilled({ ...add, action: { kind: 'assign', targetId: 'T', refs: [x], position: 0 } }, all)).toBe(false);
+    expect(membershipAssignmentFulfilled({ ...add, creation: { resource: { collection: 'sermons', id: 'x' }, value: {}, seriesOpened: true } }, all)).toBe(false);
+  });
+  it('lets only an add of members that were in no series be proved by its target alone', () => {
+    expect(settlesOnTargetAlone(add)).toBe(false);
+    const fresh = { ...add, pins: [pin('T', [row('y', 1)]), pin('U', [])] };
+    expect(settlesOnTargetAlone(fresh)).toBe(true);
+    expect(settlesOnTargetAlone({ ...fresh, action: { kind: 'assign', targetId: 'T', refs: [x], position: 0 } })).toBe(false);
+    expect(settlesOnTargetAlone({ ...fresh, action: { kind: 'remove', refs: [x] } })).toBe(false);
+    // A queued predecessor's projection can hide series that still hold the member, and adds requests.
+    expect(settlesOnTargetAlone({ ...fresh, pins: [{ ...pin('T', []), predecessor: { value: { userId: 'owner', items: [] } } as never }, pin('U', [])] })).toBe(false);
+    expect(settlesOnTargetAlone({ ...fresh, pins: [{ ...pin('T', []), predecessorRemovals: [x] }, pin('U', [])] })).toBe(false);
+    expect(settlesOnTargetAlone({ ...fresh, requestIds: ['a', 'b'] })).toBe(false);
+  });
+  it('never settles a removal, a reorder, or an unsent stage', () => {
+    const all = server([copy('T', [row('x', 1)]), copy('S', []), copy('U', [])]);
+    expect(membershipAssignmentFulfilled({ ...add, action: { kind: 'remove', refs: [x] } }, all)).toBe(false);
+    expect(membershipAssignmentFulfilled({ ...add, action: { kind: 'reorder', seriesId: 'T', itemIds: ['sermon-x'] } }, all)).toBe(false);
+    expect(membershipAssignmentFulfilled({ ...add, phase: 'editing', requestIds: [] }, all)).toBe(false);
+  });
+  it('stands alone only while no later Save was built on it', () => {
+    const own = { ...request('a'), atomic: undefined, state: 'refused' as const };
+    expect(membershipActionStandsAlone(add, [own])).toBe(true);
+    const later = { ...request('later'), atomic: undefined, predecessor: 'a' };
+    expect(membershipActionStandsAlone(add, [own, later])).toBe(false);
+    expect(membershipActionStandsAlone(add, [own, { ...later, owner: 'other' }])).toBe(true);
+  });
 });

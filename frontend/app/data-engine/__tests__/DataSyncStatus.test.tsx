@@ -393,6 +393,24 @@ describe('DataSyncStatus', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not read another draft');
   });
 
+  // BUG-20261202-settled-series-action-still-offered: the owner, 02.12 — «если у нас есть правильная
+  // версия на сервере, почему iPad не предлагает выбрать правильную версию сервера».
+  it('offers the server version in one press only for a copy the server already holds', async () => {
+    const keepServer = jest.fn(async () => undefined);
+    const { rerender } = render(<DataSyncStatus subject="series" status={null} selectSingleChoice onRecover={jest.fn()}
+      recoveryChoices={[{ id: 'funerals', title: 'Funerals', preview: 'Adding items to a series', keepServer }]} />);
+    expect(screen.getByText(en.dataSync.serverAlreadyHolds)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: en.dataSync.keepServerVersion }));
+    await act(async () => { await Promise.resolve(); });
+    expect(keepServer).toHaveBeenCalledTimes(1);
+    rerender(<DataSyncStatus subject="series" status={null} selectSingleChoice onRecover={jest.fn()}
+      recoveryChoices={[{ id: 'funerals', title: 'Funerals', preview: 'Adding items to a series' }]} />);
+    expect(screen.queryByText(en.dataSync.serverAlreadyHolds)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.dataSync.keepServerVersion })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.dataSync.recover })).toBeEnabled();
+    expect(ru.dataSync.keepServerVersion).toBe('Оставить как на сервере'); expect(uk.dataSync.keepServerVersion).toBeTruthy();
+  });
+
   /*
    * Drafts are discovered by `useRecoveryDiscovery` when a screen opens, so a "Find saved drafts"
    * button only repeated that search and sat on every engine screen as an unexplained control
