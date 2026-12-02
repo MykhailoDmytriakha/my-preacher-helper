@@ -129,6 +129,31 @@ describe('starting again after a meeting edit was saved on the device', () => {
     }
   };
 
+  it('also delivers a Save recorded by another queue during empty draft discovery', async () => {
+    const scanning = deferred<void>(), resume = deferred<void>();
+    const findMeetingDrafts = device.forms.listMeetingDrafts!;
+    jest.spyOn(device.forms, 'listMeetingDrafts').mockImplementationOnce(async uid => {
+      scanning.resolve();
+      await resume.promise;
+      return findMeetingDrafts(uid);
+    });
+    const retry = jest.spyOn(device.engine, 'retry');
+
+    device.engine.setOwner(owner);
+    await scanning.promise;
+    try {
+      const editorId = retirableEditorIdentity('other-tab', resource, 'group-detail', 'other');
+      await device.commits.activateOrdinaryEditor!(owner, editorId);
+      await queueChange(editorId, { ...meetingOpening.value, description: 'Saved from the other tab' });
+    } finally {
+      resume.resolve();
+    }
+    await retry.mock.results[0].value;
+
+    expect(device.transport.send).toHaveBeenCalledTimes(1);
+    expect(device.stored().value?.description).toBe('Saved from the other tab');
+  });
+
   it('reads only the groups queue when startup is recovering a fresh meeting', async () => {
     const id = retirableManualScopeIdentity(parentEditorId, GROUP_MEETING_SLOT);
     const location = 'Recovered location';
