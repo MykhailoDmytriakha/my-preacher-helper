@@ -12626,3 +12626,13 @@ Two browser regressions failed on the original build. With a mouse the invisible
 After authorized release, open a disposable group's agenda. Check the step menu on a wide touch device, then open it with a mouse and move the pointer away. Other surfaces and decisions in the tracker remain open.
 
 Local case evidence is in artifacts/dec02-group-agenda-hover/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Read only the current document's remembered confirmations
+
+The cached document reader uses the existing request bucket for the selected owner and document. The original ownership, snapshot identity and revision checks still determine the visible confirmed version.
+
+The red test read the latest note offline but visited 1,000 unrelated requests in memory. The same test then passed with zero unrelated visits. Hidden Chrome opened a group from the Groups list, with the same 1,000 retained requests in a different collection, and a temporary counter measured 1,000 visits before and zero after. The saved group matched and the browser sent no command. All 428 related tests, TypeScript, production compilation and independent review passed. Scoped lint reported zero errors.
+
+After authorized release, open a recently confirmed test note and verify its latest words can still be reopened offline. The broader queue scans remain tracked.
+
+Local case evidence is in artifacts/dec02-cached-document-acknowledgement/README.md.

@@ -94,6 +94,53 @@ it.each([0, 100, 1000])('publishes only the requested collection with %i unrelat
   } finally { stop(); visit.mockRestore(); browser.dispose(); }
 });
 
+it.each([0, 1000])('reads the note receipt without visiting %i unrelated remembered Saves', async size => {
+  const baseline = request().baseline;
+  const revision = { protocol: 1 as const, generation: 'note-generation', deleted: false };
+  const original = { ...baseline, metadata: { ...revision, revision: 1 } };
+  const acknowledged = { ...original, value: { ...original.value, content: 'Latest saved words' },
+    metadata: { ...revision, revision: 2 } };
+  const h = documentEngineHarness(original);
+  const browser = h.createBrowser(), engine = browser.engine;
+  for (let index = 0; index < size; index++) {
+    const saved = request('unrelated-' + index, 'unrelated-editor-' + index);
+    const other = { ...baseline, resource: index % 2
+      ? { collection: 'groups', id: baseline.resource.id }
+      : { collection: baseline.resource.collection, id: saved.id } };
+    seedRequest(h.storage, { ...saved, baseline: other, working: other, state: 'refused' });
+  }
+  engine.setOnline(false);
+  engine.setOwner('owner');
+  try {
+    const remembered = (engine as unknown as { commitRecords: Map<string, CommitRequest> }).commitRecords;
+    engine.setVisible(true);
+    for (let attempt = 0; remembered.size !== size && attempt < 10; attempt++) await settleEngine();
+    expect(remembered.size).toBe(size);
+
+    const save = request('accepted-note-save', 'receipt-editor');
+    seedRequest(h.storage, { ...save, baseline: original, working: acknowledged,
+      value: acknowledged.value, intended: acknowledged.value, state: 'acknowledged',
+      result: { kind: 'acknowledged', operationId: save.id, snapshot: acknowledged } });
+
+    let otherVisits = 0;
+    const values = remembered.values.bind(remembered);
+    const visit = jest.spyOn(remembered, 'values').mockImplementation(function* (): Generator<CommitRequest, undefined> {
+      for (const saved of values()) {
+        const { collection, id } = saved.baseline.resource;
+        if (collection !== original.resource.collection || id !== original.resource.id) otherVisits++;
+        yield saved;
+      }
+      return undefined;
+    });
+    try {
+      expect(await engine.read(original.resource)).toEqual(acknowledged);
+      expect(h.transport.read).not.toHaveBeenCalled();
+      expect(h.transport.send).not.toHaveBeenCalled();
+      expect(otherVisits).toBe(0);
+    } finally { visit.mockRestore(); }
+  } finally { browser.dispose(); }
+});
+
 it('retains all participants and dependent requests required for a choice across documents', () => {
   const answered = { ...request('answered'), state: 'refused' as const };
   const atomic = { id: 'atomic-root', participants: ['atomic-root', 'atomic-other'], kind: 'analysis-reshape' as const };

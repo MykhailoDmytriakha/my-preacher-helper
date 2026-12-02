@@ -2842,7 +2842,7 @@ export class DataEngine {
   private async cachedSnapshotWithAcknowledgements(owner: string, generation: number, resource: ResourceRef): Promise<ResourceSnapshot | undefined> {
     let snapshot = await this.options.snapshots.read(owner, resource); this.assertCurrent(owner, generation);
     if (snapshot && !sameResource(snapshot.resource, resource)) throw new Error(CACHED_IDENTITY_MISMATCH);
-    for (const request of this.commitRecords.values()) {
+    for (const request of this.editorRequests.forResource(owner, resource).values()) {
       if (request.owner !== owner || request.state !== 'acknowledged' || request.result?.kind !== 'acknowledged') continue;
       const accepted = request.result.snapshot;
       if (sameResource(accepted.resource, resource) && snapshotBelongsToOwner(owner, accepted)
