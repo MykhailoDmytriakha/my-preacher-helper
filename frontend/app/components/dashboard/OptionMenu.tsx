@@ -5,6 +5,7 @@ import { useState, useEffect, useRef } from "react";
 import { EnginePreachDateModal } from '@/components/calendar/EnginePreachDateModal';
 import { SeriesMembershipDialog } from '@/components/series/SeriesMembershipDialog';
 import { EngineEditSermonModal } from '@/components/sermon/EngineEditSermonModal';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useDocumentActions } from '@/data-engine/react.client';
 import { useConfirm } from '@/hooks/useConfirm';
 import {
@@ -29,6 +30,8 @@ interface OptionMenuProps {
   onUpdate?: (updatedSermon: Sermon) => void;
   /** When provided, the menu also offers series actions (add / move / remove). */
   series?: Series[];
+  /** A repeated card reveals its own closed menu with the shared action style. */
+  revealOnCardHover?: boolean;
 }
 
 
@@ -37,6 +40,7 @@ export default function OptionMenu({
   onDelete,
   onUpdate,
   series,
+  revealOnCardHover = false,
 }: OptionMenuProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -189,7 +193,7 @@ export default function OptionMenu({
       <button
         ref={triggerRef}
         onClick={handleToggle}
-        className="p-1.5 focus:outline-none hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors duration-200"
+        className={`p-1.5 focus:outline-none hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors duration-200 ${revealOnCardHover && !open ? hoverActions.actions : ''}`}
         aria-label={t('optionMenu.options')}
         aria-expanded={open}
         aria-haspopup="menu"

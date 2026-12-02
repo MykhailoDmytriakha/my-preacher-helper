@@ -12726,3 +12726,13 @@ The red check held the full queue's completion and counted 2,002 records read in
 After an authorized release, open Studies after a retained note on an existing test profile and confirm the visible saved words. Full startup payload delivery and unclassified cold keys remain in the tracker.
 
 Local case evidence is in artifacts/dec02-legacy-cache-completion/README.md.
+
+### BUG-20261126-item-edit-delete-always-visible · Reveal each sermon list card's own options
+
+In Sermons, a closed card menu follows the shared input-aware reveal rule. A mouse reveals the options for the hovered card. Keyboard focus reveals the same button. Touch shows it immediately. An opened menu can be used after the pointer leaves its card. The menu in the header of the open sermon remains visible.
+
+The mounted card test went red to green. Hidden Chrome compared the two card menus at rest, with each card hovered, with keyboard focus and with the popup already open. A 1200 px touch screen could open the action directly. Cancel in the delete confirmation preserved both sermons and sent no command. The open sermon's header menu remained visible. All 79 related tests, TypeScript, production compilation and independent review passed. Scoped ESLint reported zero errors.
+
+After an authorized release, open the Sermons list with several disposable cards on desktop and a touch screen. Track hover, keyboard focus, the open menu and Cancel. Open a sermon and verify its header menu remains visible.
+
+Local case evidence is in artifacts/dec02-sermon-card-options/README.md.

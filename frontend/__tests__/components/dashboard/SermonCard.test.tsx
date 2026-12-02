@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 
 import SermonCard from '@/components/dashboard/SermonCard';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { Sermon, Series } from '@/models/models';
 import '@testing-library/jest-dom';
 
@@ -84,6 +85,20 @@ describe('SermonCard Component', () => {
     expect(screen.getByText('Created')).toBeInTheDocument();
     // No preached/planned date → status badge is hidden
     expect(screen.queryByText('Preached')).not.toBeInTheDocument();
+  });
+
+  it('reveals only the closed card menu with the shared action rule', () => {
+    render(<SermonCard sermon={baseSermon} />);
+    const card = screen.getByTestId('sermon-card-' + baseSermon.id);
+    const trigger = screen.getByRole('button', { name: 'optionMenu.options' });
+    expect(card).toHaveClass(hoverActions.row);
+    expect(trigger).toHaveClass(hoverActions.actions);
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(trigger).not.toHaveClass(hoverActions.actions);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveClass(hoverActions.actions);
   });
 
   // The list is for choosing, not reading (BUG-20260911-collapsed-card-renders-unbounded-search-snippets):

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import OptionMenu from "@/components/dashboard/OptionMenu";
 import { SermonStatusChip, getSermonStatusDateTexts } from "@/components/sermon/SermonStatusChip";
 import { Chip } from "@/components/ui/Chip";
+import hoverActions from "@/components/ui/HoverActions.module.css";
 import { Sermon, Series } from "@/models/models";
 import { getExportContent } from "@/utils/exportContent";
 import {
@@ -110,6 +111,7 @@ function SermonCardHeader({
         <OptionMenu
           sermon={sermon}
           series={series}
+          revealOnCardHover
         />
       </div>
     </div>
@@ -308,6 +310,7 @@ export default function SermonCard({
     rounded-xl shadow-sm hover:shadow-md transition-all duration-300
     border border-gray-200 dark:border-gray-700
     h-full relative overflow-visible
+    ${hoverActions.row}
   `;
 
   return (
