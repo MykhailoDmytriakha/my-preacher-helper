@@ -2,6 +2,7 @@
 
 import { ClockIcon, XMarkIcon } from '@heroicons/react/24/outline';
 
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -88,7 +89,7 @@ export function SearchHistory({ rows, selected, touch, cleared, example, onPick,
             {group.rows.map((row) => {
               const isSelected = row.index === selected;
               return (
-                <li key={`${row.entry.at}-${row.entry.line}`} className={`group flex items-center rounded-lg ${isSelected ? SELECTED_ROW : HOVER_ROW}`}>
+                <li key={`${row.entry.at}-${row.entry.line}`} className={`flex items-center rounded-lg ${hoverActions.row} ${isSelected ? SELECTED_ROW : HOVER_ROW}`}>
                   <button
                     type="button"
                     aria-current={isSelected ? 'true' : undefined}
@@ -110,7 +111,7 @@ export function SearchHistory({ rows, selected, touch, cleared, example, onPick,
                     onClick={() => onRemove(row.entry)}
                     aria-label={t('bible.search.historyRemove', { line: row.entry.line })}
                     title={t('bible.search.historyRemove', { line: row.entry.line })}
-                    className={`mr-1 inline-flex shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:bg-gray-800 ${touch ? 'h-11 w-11' : 'h-8 w-8 opacity-0 group-hover:opacity-100'}`}
+                    className={`mr-1 inline-flex shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:bg-gray-800 ${hoverActions.actions} ${touch ? 'h-11 w-11' : 'h-8 w-8'}`}
                   >
                     <XMarkIcon className="h-4 w-4" aria-hidden="true" />
                   </button>

@@ -12646,3 +12646,13 @@ The red mounted test measured 1,000 unrelated visits. Hidden Chrome also counted
 After authorized release, reopen a disposable series form with a retained draft and verify its saved and unsaved fields. The full durable delivery scan remains open in the tracker.
 
 Local case evidence is in artifacts/dec02-manual-opening-evidence/README.md.
+
+### BUG-20261126-item-edit-delete-always-visible · Apply the shared rule to Bible search history removal
+
+In Bible → Search history, the row cross appears on mouse hover or keyboard focus. Touch keeps each cross visible. The history's separate Clear button keeps its existing place.
+
+The old invisible cross accepted pointer input in the red browser test. Hidden Chrome at 1180 px verified hover, focus and Enter. At 1200 px with touch emulation, both crosses were visible and the chosen one worked on a tap. The neighboring search and entries in other Bible translations survived after reload. All 86 related tests, scoped lint, TypeScript, production compilation and independent review passed.
+
+After authorized release, open search history on a desktop and a touch device with a disposable entry, then verify that removing it keeps its neighbors.
+
+Local case evidence is in artifacts/dec02-bible-search-history-hover/README.md.
