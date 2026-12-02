@@ -12786,3 +12786,9 @@ The red test returned 1,000 unrelated request bodies in read-only opening transa
 After authorized release, open and cancel a disposable series edit, and confirm the new request proof still follows the actual series at the moment its editor opens. Keep the volume fixture on the emulator.
 
 Local case evidence is in artifacts/dec02-manual-opening-queue/README.md.
+
+### Test stability · Wait for comment recovery before exercising the Move button
+
+The full Jest run on `535298d6b` exposed one failure in the Bible reader cross-book comment test. The dialog text already existed while checking for drafts still disabled Move. The old test lost its first click. A controlled delay reproduces the failure. The test now waits for the enabled button and still checks the singular write and preserved text. All 15 focused tests, TypeScript and scoped lint passed. The application code for comment moves is unchanged.
+
+Hidden Chrome on the local emulators refused a crossing move, accepted the valid move once, and reopened the same words at Romans 1:10–12 after reload. Local evidence is in artifacts/dec02-comment-move-test-readiness/README.md.

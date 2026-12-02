@@ -63,20 +63,29 @@ function Window({ existing = [reference('Romans', 1, 5, 8)], source = reference(
     bookId="Ruth" bible={readerBible} locale="en" passageOf={() => passagesIn(source, readerBible)[0]}
     onClose={jest.fn()} copy={copy} wide {...paragraphs} />;
 }
-async function openWindow(props: Props = {}) {
+async function openWindow(props: Props = {}, recoveryReady?: Promise<void>) {
   const { id, ...stored } = mockEngine.notes[0];
   const harness = documentEngineHarness({
     resource: { collection: 'studyNotes', id }, value: stored as unknown as DocumentData,
     metadata: { protocol: 1, generation: 'original', revision: 4, deleted: false },
   });
   mockBrowser = harness.createBrowser();
+  if (recoveryReady) {
+    const listChoices = mockBrowser.engine.listRecoveryChoices.bind(mockBrowser.engine);
+    jest.spyOn(mockBrowser.engine, 'listRecoveryChoices').mockImplementationOnce(async (...args) => {
+      await recoveryReady;
+      return listChoices(...args);
+    });
+  }
   render(<DataEngineProvider><Window {...props} /></DataEngineProvider>);
   await screen.findByLabelText('comment-editor');
   return harness;
 }
 
 async function moveAndSave() {
-  fireEvent.click(screen.getByRole('button', { name: 'comment.move' }));
+  const move = screen.getByRole('button', { name: 'comment.move' });
+  await waitFor(() => expect(move).toBeEnabled());
+  fireEvent.click(move);
   fireEvent.click(screen.getByRole('button', { name: 'comment.moveElsewhere' }));
   fireEvent.click(screen.getByRole('button', { name: 'Choose target place' }));
   fireEvent.click(screen.getByRole('button', { name: 'common.done' }));
@@ -126,16 +135,23 @@ it('keeps the existing same-book rule', async () => {
   expect(toast.error).toHaveBeenCalledWith('comment.pick.cross: My preserved comment words');
   expect(harness.transport.send).not.toHaveBeenCalled();
 });
-it('allows a noncrossing paragraph in another book', async () => {
+it('allows a noncrossing paragraph in another book after checking for drafts', async () => {
   mockTarget.verse = 10;
-  const harness = await openWindow();
-  await moveAndSave();
-  await waitFor(() => expect(harness.server.value?.scriptureRefs).toEqual([
-    expect.objectContaining({ book: mockTarget.book, chapter: mockTarget.chapter, fromVerse: mockTarget.verse }),
-  ]));
-  expect(harness.transport.send).toHaveBeenCalledTimes(1);
-  expect(harness.server.value?.content).toBe(originalWords);
-  expect(toast.error).not.toHaveBeenCalled();
+  let releaseRecovery!: () => void;
+  const recoveryReady = new Promise<void>(resolve => { releaseRecovery = resolve; });
+  try {
+    const harness = await openWindow({}, recoveryReady);
+    expect(screen.getByRole('button', { name: 'comment.move' })).toBeDisabled();
+    const saving = moveAndSave();
+    releaseRecovery();
+    await saving;
+    await waitFor(() => expect(harness.server.value?.scriptureRefs).toEqual([
+      expect.objectContaining({ book: mockTarget.book, chapter: mockTarget.chapter, fromVerse: mockTarget.verse }),
+    ]));
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    expect(harness.server.value?.content).toBe(originalWords);
+    expect(toast.error).not.toHaveBeenCalled();
+  } finally { releaseRecovery(); }
 });
 it('excludes every destination piece owned by the comment being moved', async () => {
   const harness = await openWindow({ owner: 'moving' });
