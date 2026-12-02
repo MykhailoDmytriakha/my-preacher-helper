@@ -12802,3 +12802,13 @@ The red test measured 1,000 request rows in the read-write form-opening transact
 After authorized release, open a clean series editor, type in a disposable record, and confirm the draft can still be reopened after leaving. Keep volume fixtures on the emulator.
 
 Local case evidence is in artifacts/dec02-manual-opening-fresh-retention/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Keep active manual typing independent of unrelated receipts
+
+An active ordinary form can store its next stage without collecting the rest of the owner's queue when all previous references stay in place. Meeting stages can carry implicit references while their own receipts are missing, and keep the established path. Releasing a reference, closing a form, or storing a recovery acknowledgement still performs retention.
+
+Two updates read 2,000 request bodies on the original storage test and zero after the fix. The same test verified the exact durable words, and a control showed that dropping the last reference still collects a completed request. Hidden Chrome measured the same read count while editing a series. After reload, Open the change restored the last title without modifying the server record. All 632 related tests, lint, TypeScript, local production compilation and independent review passed.
+
+After authorized release, edit a disposable series title without submitting, reload and use Open the change. Verify the latest title is back in the field and the series still has its previous title until explicitly saved. Keep all large queue fixtures on the emulator.
+
+Local case evidence is in artifacts/dec02-manual-form-typing-retention/README.md.

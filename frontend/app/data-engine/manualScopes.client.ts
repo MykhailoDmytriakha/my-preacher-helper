@@ -180,15 +180,21 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
         if (existing && (existing.parentEditorId !== frozen.parentEditorId || existing.slot !== frozen.slot
           || JSON.stringify(existing.record ? existing.record.selection : existing.watermark.selection) !== JSON.stringify(frozen.record.selection))) throw new Error('Manual storage identity changed');
         validateCommitReferences(store, read, frozen.owner, frozen.commitReferences, () => {
+          const previous = existing?.record ? validate(existing) as StoredManualScope : null;
+          // Active meeting stages can protect a request even before recording its explicit reference.
+          const keepsReferences = previous?.record.active && frozen.record.active
+            && !previous.record.autosaveGroupMeeting && !frozen.record.autosaveGroupMeeting
+            && !previous.record.recoverySavedRequestId
+            && previous.commitReferences.every(id => frozen.commitReferences.includes(id));
           const writeTarget = () => {
             store.put(versionRecoveryRecord(frozen), key(frozen.owner, frozen.scopeId));
-            // Opening a new stage can only add references, unless it already proves a recovered Save.
-            if (create && !frozen.record.recoverySavedRequestId) { done(undefined); return; }
+            // An opening or an active update that only adds references has nothing to collect.
+            if ((create || keepsReferences) && !frozen.record.recoverySavedRequestId) { done(undefined); return; }
             retireManualRecoverySources(store, read, frozen, validate, () => collect(store, read, frozen.owner, done));
           };
           // A follow/restart may drop an acknowledged predecessor. Settle its existing proof
           // before replacing that row and releasing the reference that proves the ACK.
-          if (existing?.record) retireManualRecoverySources(store, read, validate(existing) as StoredManualScope, validate, writeTarget);
+          if (previous) retireManualRecoverySources(store, read, previous, validate, writeTarget);
           else writeTarget();
         });
       });

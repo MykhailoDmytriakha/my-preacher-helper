@@ -210,6 +210,39 @@ it.each(['readonly', 'readwrite'] as const)('opens a manual form without loading
   } finally { browser.dispose(); }
 });
 
+it('keeps manual form typing durable without collecting unrelated Saves', async () => {
+  const resource = { collection: 'series', id: 'series' };
+  const original = { resource, value: { userId: 'owner', title: 'Saved series title' },
+    metadata: { protocol: 1 as const, generation: 'series-generation', revision: 1, deleted: false } };
+  const h = documentEngineHarness(original);
+  const browser = h.createBrowser(), engine = browser.engine;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+
+  try {
+    const editor = await engine.openEditor(resource, browser.editorId(resource));
+    const form = editor.form('series-metadata', [['title']]);
+    await form.begin();
+    await settleEngine();
+    for (let index = 0; index < 1000; index++) {
+      const otherResource = { collection: 'groups', id: 'group-' + index };
+      const saved = request('group-save-' + index, browser.editorId(otherResource));
+      const other = { ...saved.baseline, resource: otherResource };
+      seedRequest(h.storage, { ...saved, baseline: other, working: other, state: 'refused' });
+    }
+    let requestRows = 0;
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readwrite') requestRows += count; };
+
+    await form.update(value => ({ ...value, title: 'New series title' }));
+    await form.update(value => ({ ...value, title: 'New series title, continued' }));
+    const state = form.getState()!;
+    expect(state).toMatchObject({ durable: true, dirty: true, value: { title: 'New series title, continued' } });
+    expect((await createIndexedDbManualScopes().read('owner', state.record.scopeId))?.record).toEqual(state.record);
+    expect(h.transport.send).not.toHaveBeenCalled();
+    expect(requestRows).toBe(0);
+  } finally { browser.dispose(); }
+});
+
 it.each([false, true])('discovers manual recovery without reading unrelated Saves (unsaved draft: %s)', async hasDraft => {
   const resource = { collection: 'series', id: 'series' };
   const original = { resource, value: { userId: 'owner', title: 'Saved series title' },

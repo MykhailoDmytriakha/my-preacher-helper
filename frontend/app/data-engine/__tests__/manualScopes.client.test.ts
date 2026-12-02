@@ -76,6 +76,26 @@ describe('durable manual stages', () => {
     result: { kind: 'acknowledged', operationId: queued.id, snapshot: { ...baseline, value: queued.value } } });
   const generationKey = JSON.stringify(['generation', 'owner', modernScope]);
 
+  it('collects a confirmed Save when an active manual stage releases its reference', async () => {
+    const stages = createIndexedDbManualScopes(), commits = createIndexedDbCommitStore();
+    const queued = await commits.create(request());
+    const previous = envelope();
+    previous.record.predecessor = { id: queued.id, owner: previous.owner, resource, value: queued.value!, predecessorId: null };
+    previous.record.savedSelection = previous.record.stage;
+    previous.record.savedGeneration = 1;
+    previous.commitReferences = [queued.id];
+    await stages.create(previous);
+    await commits.compareAndSet(queued, accepted(queued));
+    await commits.releaseProjection!('owner', [queued.id]);
+    expect(await commits.readByIds!('owner', [queued.id])).toEqual([expect.objectContaining({ state: 'acknowledged' })]);
+
+    const updated = envelope();
+    updated.record.generation = 2;
+    await stages.put(updated);
+    expect((await stages.read('owner', updated.scopeId))?.record).toEqual(updated.record);
+    expect(await commits.readByIds!('owner', [queued.id])).toEqual([]);
+  });
+
   it('removes a terminal manual scope and its generation only after its parent closes', async () => {
     const stages = createIndexedDbManualScopes(), commits = createIndexedDbCommitStore();
     await commits.activateOrdinaryEditor!('owner', parent);
