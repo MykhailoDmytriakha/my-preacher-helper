@@ -215,6 +215,44 @@ it.each([false, true])('opens a study note with the right saved work (has pendin
   } finally { browser.dispose(); }
 });
 
+it.each([false, true])('offers an unsent note draft when a later Save was captured: %s', async captured => {
+  const resource = { collection: 'studyNotes', id: 'note' };
+  const original = { resource, value: { userId: 'owner', type: 'note', title: 'Saved note', content: 'Current words.',
+    tags: [], scriptureRefs: [], isDraft: false, createdAt: '2026-12-01', updatedAt: '2026-12-01' },
+    metadata: { protocol: 1 as const, generation: 'note-generation', revision: 1, deleted: false } };
+  const h = documentEngineHarness(original);
+  const browser = h.createBrowser(), engine = browser.engine;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+
+  try {
+    await settleEngine();
+    const draftEditor = browser.editorId(resource, 'study-note');
+    const draftWords = { ...original.value, content: 'Unsent words from the previous opening.' };
+    const draft = new DataSession(original);
+    draft.edit(draftWords);
+    await h.checkpoints.create({ owner: 'owner', editorId: draftEditor, checkpoint: draft.checkpoint(), prepared: null, unfinalized: [] });
+    await settleEngine();
+    for (let index = 0; index < 1000; index++) {
+      const unrelated = { collection: 'groups', id: 'group-' + index };
+      const saved = request('group-save-' + index, browser.editorId(unrelated));
+      const other = { ...saved.baseline, resource: unrelated };
+      seedRequest(h.storage, { ...saved, baseline: other, working: other, state: 'refused' });
+    }
+    const later = request('note-save-after-checkpoint', draftEditor);
+    if (captured) seedRequest(h.storage, { ...later, baseline: original, working: original, value: draftWords, intended: draftWords });
+    let requestRows = 0;
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') requestRows += count; };
+
+    const choices = await engine.listRecoveryChoices(resource);
+    expect(choices).toHaveLength(1);
+    expect(choices[0].record.checkpoint).toMatchObject({ confirmed: original, draft: draftWords });
+    expect(Object.keys(choices[0].record.checkpoint.pending)).toEqual(captured ? [later.id] : []);
+    expect(h.transport.send).not.toHaveBeenCalled();
+    if (!captured) expect(requestRows).toBe(0);
+  } finally { browser.dispose(); }
+});
+
 it.each(['readonly', 'readwrite'] as const)('opens a manual form without loading unrelated Saves in %s transactions', async openingMode => {
   const resource = { collection: 'series', id: 'series' };
   const original = { resource, value: { userId: 'owner', title: 'Saved series title' },

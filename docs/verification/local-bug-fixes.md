@@ -12842,3 +12842,13 @@ The native red test read 1,002 bodies. The fixed query reads the two usable reco
 After authorized release, open a disposable note with an earlier unsent draft, choose its preview, and confirm the exact saved and draft words remain separate. Keep the large and damaged-record fixtures on the emulator.
 
 Local case evidence is in artifacts/dec02-document-recovery-checkpoint-scope/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Check the current queue when previewing an unsent note draft
+
+A normal unsent draft of an existing note now checks its collection. If the local queue contains unfinished work for that exact note, the underlying choice still checks its full dependency scope. Recovery involving a stored pending request, prepared Save, explicit decision or other document type retains the previous full path.
+
+The native red test read 1,000 unrelated requests. The fixed test reads zero, and a separate control verifies a Save captured after the checkpoint still appears as pending. The matched hidden Chrome runs measured 200 to zero while displaying the same older draft beside the saved note. TypeScript, scoped lint, local production compilation, independent review and 575 related tests passed.
+
+After authorized release, open a disposable note with a previous unsent edit and verify its preview. If there is already an outstanding Save, compare it with the known queued text. Keep all large fixtures on the emulator.
+
+Local case evidence is in artifacts/dec02-study-note-draft-queue/README.md.

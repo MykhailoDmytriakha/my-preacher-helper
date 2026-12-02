@@ -3,6 +3,7 @@ import { v5 as uuidV5 } from 'uuid';
 
 import { isConnectionFailure } from '@/utils/connectionFailure';
 import { noteCaptureWriter } from '@/utils/draftCaptureRecovery.client';
+import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
 import { needsAccountPreferenceReview, readAccountPreferenceComparison, readAccountPreferenceReview, type AccountPreferenceResolution } from './accountPreference';
 import { analysisCreationScope } from './analysisCreation';
@@ -300,6 +301,8 @@ const about = <T,>(resource: FailureAddress, work: Promise<T>): Promise<T> =>
 const aboutEditor = <T,>(controller: EditorController, work: Promise<T>): Promise<T> =>
   about(controller.getState().checkpoint.confirmed.resource, work);
 const sameResource = (a: ResourceRef, b: ResourceRef) => a.collection === b.collection && a.id === b.id;
+const hasUnfinishedDocumentRequest = (resource: ResourceRef, requests: readonly CommitRequest[]) => requests.some(request =>
+  sameResource(request.baseline.resource, resource) && request.state !== 'acknowledged' && request.state !== 'cancelled');
 const hasFormWork = (owner: string, resource: ResourceRef, requests: readonly CommitRequest[], retained?: ReadonlySet<string>) => requests.some(request => request.owner === owner
   && sameResource(request.baseline.resource, resource) && !['acknowledged', 'cancelled'].includes(request.state)
   && editorSlot(request.editorId) === null && !retained?.has(request.id));
@@ -1486,7 +1489,19 @@ export class DataEngine {
     this.assertCurrent(owner, generation);
     const records = stored.filter(({ record }) => !this.editors.has(record.editorId) && (!matches || matches(record)));
     if (!records.length) return [];
-    const requests = await this.commits.list();
+    let scopedRequests: CommitRequest[] | undefined;
+    if (forRecoveryChoices && resource?.collection === 'studyNotes' && records.every(({ record }) => {
+      const { checkpoint } = record;
+      return isOrdinaryStudyNote(checkpoint.confirmed.value) && !checkpoint.confirmed.metadata?.deleted
+        && !record.prepared && !record.unfinalized.length && !record.retainedManualChoice && !Object.keys(checkpoint.pending).length
+        && !checkpoint.conflicts.length && !checkpoint.remoteCandidate;
+    })) {
+      const candidates = await this.commits.listForCollection(resource.collection);
+      this.assertCurrent(owner, generation);
+      // A native Save may be newer than its checkpoint. Keep its full action scope if it exists.
+      if (!hasUnfinishedDocumentRequest(resource, candidates)) scopedRequests = candidates;
+    }
+    const requests = scopedRequests ?? await this.commits.list();
     this.assertCurrent(owner, generation);
     const fieldAnswers = singleFieldAnswerScopes(requests);
     const removingCreations = forRecoveryChoices ? creationsAwaitingRemoval(requests) : undefined;
@@ -2960,8 +2975,7 @@ export class DataEngine {
           requests = await this.commits.listForCollection(frozen.collection);
           assertOpening();
           // Choosing an unfinished chain can require its complete cancellation and atomic scope.
-          scopedOpening = !requests.some(request => sameResource(request.baseline.resource, frozen)
-            && request.state !== 'acknowledged' && request.state !== 'cancelled');
+          scopedOpening = !hasUnfinishedDocumentRequest(frozen, requests);
         }
         if (!scopedOpening) requests = await this.commits.list();
       }
