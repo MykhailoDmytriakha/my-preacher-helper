@@ -12903,3 +12903,11 @@ The normal-engine red test requested the full queue immediately after discoverin
 After authorized release, reopen a disposable group whose meeting location was written on the device just before interruption. Verify the exact location returns once, and separately confirm that another section's pending Save is delivered normally. Keep the large queue fixture local.
 
 Local case evidence is in artifacts/dec02-group-meeting-recovery-queue/README.md.
+
+### BUG-20261201-own-edit-conflict-one-device · Recheck a single sermon page around Save acknowledgement
+
+The saved report puts the successful previous acknowledgement 2,179 ms before the conflicted edit entered the queue. Both happened on the sermon detail page. That older diagnostic recorded the collection and outcome without the changed field. The current report includes the field name on a future conflict.
+
+Hidden Chrome on the reported revision `7b9abd52c` and current `a118c82be` exercised the Introduction sidebar using one page and a synthetic sermon. A point rename and the next subpoint persisted when entered before sending, while its server reply was held, and after acknowledgement. Every case reloaded the exact text. The before-send pair shared one command. Current WebKit on Mac saved and reloaded the same words in all three cases. It recorded background local-emulator access-control errors, so the whole-browser gate remains incomplete for WebKit.
+
+The original conflict is still open. A repeated report naming the field will narrow the path. Application code remains unchanged for this recheck. Local evidence is in artifacts/dec02-same-device-sermon-conflict/README.md.
