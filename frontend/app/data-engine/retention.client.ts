@@ -86,12 +86,22 @@ export const commitCaptureKey = (owner: string, scopeId: string, id: string): ID
 export const commitDependencyKey = (owner: string, id: string): IDBValidKey => ['reference', owner, 'dependency', id];
 
 /** Each capability has its own range so older bundles cannot prepare unsupported participants. */
-export function readCommitRows(store: IDBObjectStore, read: StorageRead, owner: string, done: (requests: CommitRequest[]) => void): void {
-  const rows: CommitRequest[] = [];
+export function readCommitRows(store: IDBObjectStore, read: StorageRead, owner: string, done: (requests: CommitRequest[]) => void,
+  remember?: (key: IDBValidKey, request: CommitRequest) => void): void {
+  const batches: CommitRequest[][] = [];
   let remaining = COMMIT_ROW_KINDS.length;
-  for (const kind of COMMIT_ROW_KINDS) read(store.getAll(engineOwnerRange(kind, owner)), values => {
-    rows.push(...values as CommitRequest[]);
-    if (!--remaining) done(rows);
+  COMMIT_ROW_KINDS.forEach((kind, position) => {
+    const range = engineOwnerRange(kind, owner);
+    read(store.getAll(range), (values: CommitRequest[]) => {
+      batches[position] = values;
+      const finish = () => { if (!--remaining) done(batches.flat()); };
+      if (!remember || !values.length) { finish(); return; }
+      read(store.getAllKeys(range), keys => {
+        // Both arrays use the native key order in this transaction.
+        if (keys.length === values.length) keys.forEach((key, index) => remember(key, values[index]));
+        finish();
+      });
+    });
   });
 }
 

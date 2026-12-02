@@ -12576,3 +12576,13 @@ The old version lost a second-only note under Any and included a first-only note
 After authorized release, open a disposable note from a two-tag overview and press Back for both match modes. Confirm the saved note and the returned list remain consistent.
 
 Local case evidence is in artifacts/dec02-tag-return/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Reuse proven keys from the initial legacy queue read
+
+A full queue read on a database without the native index can now establish the collection of opaque keys. The next list still enumerates keys and rereads fresh matching and unknown values. A malformed address cannot enter the classification. Reads using the native index and legacy-schema compatibility remain available.
+
+In hidden Chrome on a version 1 database, Settings completed a full queue read and then its scoped read decoded 1,001 already seen values. With the fix the scoped read decoded none. Studies opened immediately afterward on the same profile, read the two current note requests and rendered the same saved note. No data command left the client. The automated red test reproduced 1,002 repeated values and passed with two point reads. All 323 related tests, TypeScript, scoped ESLint, production compilation and independent review passed.
+
+Scope reads that run before classification and the full delivery scan remain in the tracker. After authorized release, open Settings and Studies in an existing profile and verify both a saved note and a recoverable local note.
+
+Local case evidence is in artifacts/dec02-legacy-queue/README.md.

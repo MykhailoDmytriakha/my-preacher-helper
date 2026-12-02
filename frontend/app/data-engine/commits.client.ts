@@ -186,8 +186,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
   const scopedAdmissions = new Map<string, Promise<unknown>>();
   const leaseKey = (owner: string, editorId: string) => JSON.stringify([owner, editorId]);
   const transaction = createEngineStorageTransaction();
-  const collections = createCollectionCommitReads(transaction);
-  const list = (owner: string) => transaction<CommitRequest[]>('readonly', (store, read, done) => readCommitRows(store, read, owner, done));
+  const { listAll: list, listForCollection } = createCollectionCommitReads(transaction);
   const createRecord = (store: IDBObjectStore, read: StorageRead, frozen: CommitRequest,
     done: (record: CommitRequest) => void, admission: CaptureAdmission = 'ordinary') =>
     createStoredRecord(store, read, frozen, done, admission, heldLeases.get(leaseKey(frozen.owner, frozen.editorId))?.id);
@@ -336,7 +335,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
       const requests = await list(owner);
       return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
     },
-    listForCollection: collections,
+    listForCollection,
     listForAnalysisRecovery: owner => transaction('readonly', (store, read, done) => {
       read(store.getAllKeys(engineOwnerRange('analysis-reshape-request', owner)), keys => {
         if (!keys.length) { done([]); return; }

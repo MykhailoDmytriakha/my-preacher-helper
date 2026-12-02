@@ -4,7 +4,7 @@ import { answerWithin } from '@/utils/deviceStorage';
 
 import { COLLECTION_COMMIT_INDEX } from './collectionCommitIndex';
 import { editorResourceFromIdentity } from './editorIdentity';
-import { COMMIT_ROW_KINDS } from './retention.client';
+import { COMMIT_ROW_KINDS, readCommitRows } from './retention.client';
 import { engineOwnerRange, readIndexEntries } from './storage.client';
 
 import type { CommitRequest } from './commits';
@@ -15,12 +15,15 @@ import type { StorageTransaction } from '@/utils/storageTransaction';
 type CollectionsByKey = ReadonlyMap<string, string>;
 type CollectionRead = { rows: CommitRequest[]; collections?: CollectionsByKey };
 
-function collectionOf(owner: string, key: IDBValidKey, request: CommitRequest | undefined): string {
+function matchingCollection(owner: string, key: IDBValidKey, request: CommitRequest | undefined): string | undefined {
   const collection = request?.baseline?.resource?.collection;
-  if (!request || request.owner !== owner || !Array.isArray(key) || key.length !== 4 || key[1] !== owner
-    || key[2] !== request.editorId || key[3] !== request.editGeneration || typeof collection !== 'string') {
-    throw new Error('Stored request identity changed');
-  }
+  if (request?.owner === owner && Array.isArray(key) && key.length === 4 && key[1] === owner
+    && key[2] === request.editorId && key[3] === request.editGeneration && typeof collection === 'string') return collection;
+}
+
+function collectionOf(owner: string, key: IDBValidKey, request: CommitRequest | undefined): string {
+  const collection = matchingCollection(owner, key, request);
+  if (collection === undefined) throw new Error('Stored request identity changed');
   return collection;
 }
 
@@ -107,7 +110,30 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
   let previous: { owner: string; collections: CollectionsByKey } | undefined;
   let hasIndex = false;
   const coldReads = new Map<string, Promise<void>>();
-  return async (owner: string, collection: string): Promise<CommitRequest[]> => {
+  const fullReadClassifications = new Set<string>();
+
+  async function listAll(owner: string): Promise<CommitRequest[]> {
+    const classify = !hasIndex && previous?.owner !== owner && !coldReads.has(owner) && !fullReadClassifications.has(owner);
+    if (classify) fullReadClassifications.add(owner);
+    try {
+      const result = await transaction<CollectionRead>('readonly', (store, read, done) => {
+        hasIndex = store.indexNames?.contains(COLLECTION_COMMIT_INDEX) === true;
+        if (!classify || hasIndex) { readCommitRows(store, read, owner, rows => done({ rows })); return; }
+        const collections = new Map<string, string>();
+        readCommitRows(store, read, owner, rows => done({ rows, collections }), (key, row) => {
+          // Addressed keys already disclose their collection and will be checked on selected reads.
+          const scope = matchingCollection(owner, key, row);
+          if (scope !== undefined && !resourceFromRequestKey(owner, key)) collections.set(JSON.stringify(key), scope);
+        });
+      });
+      if (result.collections && previous?.owner !== owner) previous = { owner, collections: result.collections };
+      return result.rows;
+    } finally {
+      if (classify) fullReadClassifications.delete(owner);
+    }
+  }
+
+  async function listForCollection(owner: string, collection: string): Promise<CommitRequest[]> {
     const pending = coldReads.get(owner);
     // A page can miss an old completion even while fresh storage calls already work.
     if (pending && previous?.owner !== owner) {
@@ -141,5 +167,7 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
       // Other readers reuse only immutable key classifications. Each still rereads its own values.
       finishClassification();
     }
-  };
+  }
+
+  return { listAll, listForCollection };
 }

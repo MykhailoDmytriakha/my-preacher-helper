@@ -93,6 +93,25 @@ it.each(['cold', 'warm'])('keeps one bulk read on a %s open when the full legacy
   expect(storage.counts.gets).toBe(0);
 });
 
+it('reuses exact legacy request keys from a full queue read while the first list rereads its own values', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('old-study');
+  seedRequest(storage, note);
+  for (let index = 0; index < 1000; index++) seedRequest(storage, localRequest('old-other-' + index, 'groups'));
+  expect(await store.list('owner')).toHaveLength(1001);
+
+  const later = { ...note, revision: 1 };
+  seedRequest(storage, later);
+  const newNote = localRequest('old-tab-new-study');
+  seedRequest(storage, newNote);
+  const bulkValues: number[] = [];
+  storage.onEnumeration = (keys, count) => { if (!keys) bulkValues.push(count); };
+  storage.resetCounts();
+  expect(await store.listForCollection!('owner', selected)).toEqual([later, newNote]);
+  expect(bulkValues.reduce((total, count) => total + count, 0)).toBe(0);
+  expect(storage.counts.gets).toBe(2);
+});
+
 it('materializes the legacy request payloads once when the same screen opens several collections together', async () => {
   const storage = installStorageHarness(), store = createIndexedDbCommitStore();
   const note = localRequest('visible-study');
@@ -210,11 +229,32 @@ it('uses the native key kind for classification and refuses an unreadable stored
 });
 
 
+it('does not classify a malformed legacy row using the editor identity it claims', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('known-study');
+  const invalid = localRequest('different-claimed-editor', 'groups');
+  seedRequest(storage, note);
+  storage.rows.set(JSON.stringify(['request', 'owner', 'wrong-stored-editor', 1]), invalid);
+
+  expect(await store.list('owner')).toEqual([note, invalid]);
+  await expect(store.listForCollection!('owner', selected)).rejects.toThrow('Stored request identity changed');
+});
+
 const indexedCommitHarness = () => installStorageHarness({
   [COLLECTION_COMMIT_INDEX]: value => {
     const row = value as Partial<CommitRequest>;
     return row?.owner && row.baseline?.resource?.collection ? [row.owner, row.baseline.resource.collection] : undefined;
   },
+});
+
+it('does not enumerate primary keys when the full queue already has a native collection index', async () => {
+  const storage = indexedCommitHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('saved-indexed-study');
+  seedRequest(storage, note);
+  const keyReads: number[] = [];
+  storage.onEnumeration = (keys, count) => { if (keys) keyReads.push(count); };
+  expect(await store.list('owner')).toEqual([note]);
+  expect(keyReads).toEqual([]);
 });
 
 it('reads only indexed keys and values on new and repeated opens, with a live legacy-writer update', async () => {
