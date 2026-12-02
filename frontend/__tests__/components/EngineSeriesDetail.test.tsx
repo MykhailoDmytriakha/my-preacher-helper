@@ -69,6 +69,20 @@ it('projects a queued atomic move immediately, recovers its status after restart
   await waitFor(() => expect(harness.read(series('b').resource).value!.items).toEqual([member]));
   expect(harness.read(series('a').resource).value!.items).toEqual([]); expect(harness.transport.send).toHaveBeenCalledTimes(1); restored.unmount();
 });
+it('closes the series deletion confirmation through Cancel without capturing a request', async () => {
+  const { harness } = setup();
+  await screen.findByRole('heading', { name: 'b', level: 1 });
+  const original = harness.read(series('b').resource);
+  fireEvent.click(screen.getByRole('button', { name: 'workspaces.series.deleteSeries' }));
+  const dialog = await screen.findByRole('dialog', { name: 'workspaces.series.deleteSeries' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'workspaces.series.actions.cancel' }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(harness.read(series('b').resource)).toEqual(original);
+  expect(await harness.commits.list('owner')).toEqual([]);
+  expect(harness.transport.send).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
+});
+
 it('captures deletion through the engine and navigates only after local persistence', async () => {
   const { harness, view } = setup(); await screen.findByRole('heading', { name: 'b', level: 1 });
   act(() => harness.engine.setOnline(false));

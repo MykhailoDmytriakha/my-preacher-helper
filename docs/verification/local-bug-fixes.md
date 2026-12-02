@@ -12586,3 +12586,13 @@ In hidden Chrome on a version 1 database, Settings completed a full queue read a
 Scope reads that run before classification and the full delivery scan remain in the tracker. After authorized release, open Settings and Studies in an existing profile and verify both a saved note and a recoverable local note.
 
 Local case evidence is in artifacts/dec02-legacy-queue/README.md.
+
+### BUG-20261202-series-delete-missing-cancel · Add an explicit safe exit from series deletion
+
+The series deletion confirmation offers Cancel next to the red confirmation. Cancel closes the dialog without capturing a write. Confirm still captures the same deletion and returns to the list.
+
+The mounted regression failed before the button was added. In hidden Chrome at 1180 and 390 px, cancellation kept the test series and sent no command. Confirmation later sent one command. Its exact request and checkpoint survived until acknowledgement, then were collected after navigation and reload. The neighboring series remained unchanged. All 99 related tests, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized release, cancel the deletion of a disposable series and verify it remains in the list. Open its confirmation again to verify the separate delete action.
+
+Local case evidence is in artifacts/dec02-series-delete-cancel/README.md.
