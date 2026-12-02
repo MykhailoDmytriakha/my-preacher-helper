@@ -12546,3 +12546,13 @@ Four regressions failed before the fix. Afterward, 188 focused tests, independen
 After an authorized release, verify a normal assignment on a disposable sermon and, where available, the recovery of a retained refused test action. The actual invalid-document trigger from the owner's iPad is still open as BUG-20261201-series-assignment-second-refusal.
 
 Local case evidence is in artifacts/dec01-series-refusal/README.md.
+
+### BUG-20261201-item-buttons-narrow-body-text · Give the council, series and prayer text the card body
+
+At 368 px the council decision widened from 116 to 240 px, the series item preview from 160 to 260 px, and the prayer text from 234 to 270 px. The controls now use the header or a row below the complete text. Card and dialog actions retain their existing behavior.
+
+Three regressions failed before the change and all 42 related tests passed afterward. Independent review, TypeScript, production compilation and scoped ESLint with zero errors passed. Hidden Chrome on the emulator checked all three widths and verified prayer navigation, cancelling the outcome form, and discarding the series removal. No mutation command was sent, the saved records matched, and the 368 px page stayed within the viewport.
+
+After an authorized release, check three disposable cards with long bodies at a 368 px viewport. Open their action menus or edit windows and verify the text still uses the full body while the controls work.
+
+Local case evidence is in artifacts/dec01-card-body-width/README.md.

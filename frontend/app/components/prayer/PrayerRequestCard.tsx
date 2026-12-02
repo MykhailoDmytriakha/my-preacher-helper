@@ -84,27 +84,29 @@ export default function PrayerRequestCard({
         ? 'border-green-200 dark:border-green-800/50 hover:border-green-400 dark:hover:border-green-700'
         : 'border-gray-200 dark:border-gray-700 hover:border-rose-300 dark:hover:border-rose-700'
     }`}>
-      <div className="flex items-start gap-3">
+      <div className="relative">
         <Link
           href={detailHref}
-          className="group block flex-1 min-w-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-800"
+          className="group block min-w-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-800"
         >
-          <div className="flex items-center gap-2 flex-wrap mb-1">
-            <PrayerStatusBadge status={prayer.status} />
-            {prayer.tags && prayer.tags.length > 0 && (
-              <div className="flex min-w-0 max-w-full flex-wrap gap-1">
-                {prayer.tags.map((tag) => (
-                  <Chip key={tag} tone="neutral" size="sm" wrapLabel>
-                    <HighlightedText text={tag} searchQuery={searchQuery} />
-                  </Chip>
-                ))}
-              </div>
-            )}
-          </div>
+          <div className="pr-9">
+            <div className="flex items-center gap-2 flex-wrap mb-1">
+              <PrayerStatusBadge status={prayer.status} />
+              {prayer.tags && prayer.tags.length > 0 && (
+                <div className="flex min-w-0 max-w-full flex-wrap gap-1">
+                  {prayer.tags.map((tag) => (
+                    <Chip key={tag} tone="neutral" size="sm" wrapLabel>
+                      <HighlightedText text={tag} searchQuery={searchQuery} />
+                    </Chip>
+                  ))}
+                </div>
+              )}
+            </div>
 
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-100 leading-snug line-clamp-2 transition-colors group-hover:text-rose-600 dark:group-hover:text-rose-400">
-            <HighlightedText text={prayer.title} searchQuery={searchQuery} />
-          </p>
+            <p className="text-sm font-medium text-gray-900 dark:text-gray-100 leading-snug line-clamp-2 transition-colors group-hover:text-rose-600 dark:group-hover:text-rose-400">
+              <HighlightedText text={prayer.title} searchQuery={searchQuery} />
+            </p>
+          </div>
 
           {prayer.description && (
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 line-clamp-2">
@@ -151,7 +153,7 @@ export default function PrayerRequestCard({
         </Link>
 
         {/* Actions */}
-        <div className="relative flex-shrink-0">
+        <div className="absolute right-0 top-0">
           <button
             onClick={() => { setMenuOpen(!menuOpen); setConfirming(false); }}
             className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded"

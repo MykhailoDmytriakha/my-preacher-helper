@@ -72,6 +72,11 @@ describe('PrayerRequestCard', () => {
     expect(screen.getByText('Health and peace')).toBeInTheDocument();
     expect(screen.getByText('Latest note')).toBeInTheDocument();
     expect(screen.getByText('family')).toBeInTheDocument();
+    const contentLink = screen.getByRole('link', { name: /Pray for family/ });
+    const actions = screen.getByRole('button', { name: 'common.actions' });
+    expect(actions.parentElement).toHaveClass('absolute');
+    expect(contentLink).toContainElement(screen.getByText('Health and peace'));
+    expect(contentLink).not.toContainElement(actions);
     expect(screen.getByText('2 updates')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'common.actions' }));

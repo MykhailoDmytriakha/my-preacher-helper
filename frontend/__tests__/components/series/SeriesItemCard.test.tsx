@@ -57,6 +57,8 @@ describe('SeriesItemCard', () => {
 
     const remove = screen.getByTitle('workspaces.series.actions.removeFromSeries');
     expect(screen.getByText('Faith Sermon').closest('.' + hoverActions.row)).toContainElement(remove);
+    expect(remove.parentElement).toContainElement(screen.getByRole('heading', { name: 'Faith Sermon' }));
+    expect(remove.parentElement).not.toContainElement(screen.getByText('One sentence thesis'));
     expect(remove).toHaveClass(hoverActions.actions);
     fireEvent.click(remove);
     expect(onRemove).toHaveBeenCalledWith('sermon', 'sermon-1');

@@ -81,6 +81,21 @@ async function deliverCouncilChanges(harness: ReturnType<typeof documentEngineHa
   });
 }
 
+it('puts held-council outcome controls in a wrapping row under the full decision and history', async () => {
+  const decision = 'Keep the original decision and its complete explanation on one line where it fits.';
+  const prior = 'Earlier wording';
+  const harness = documentEngineHarness({ ...revless, value: { ...revless.value, status: 'held',
+    topics: asJson([{ ...topic, discussed: true, decision, changes: [{ at: '2026-11-30', from: prior, to: decision }] }]) } });
+  jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
+  render(<DataEngineProvider><CouncilDetailPage /></DataEngineProvider>);
+  const item = await screen.findByTestId('council-topic-topic-1');
+  const outcome = within(item).getAllByText(decision, { exact: true })[0];
+  const edit = within(item).getByRole('button', { name: 'council.topic.editOutcome' });
+  expect(outcome.parentElement).toContainElement(within(item).getByText(prior, { exact: true }));
+  expect(outcome.parentElement?.nextElementSibling).toBe(edit.parentElement);
+  expect(edit.parentElement).toHaveClass('flex-wrap');
+});
+
 it('delivers a new title for a council written before it had a version counter', async () => {
   const harness = documentEngineHarness(revless);
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);

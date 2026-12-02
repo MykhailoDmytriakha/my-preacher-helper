@@ -923,8 +923,8 @@ function TopicCard({
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-[1_1_6rem]">
+                    <div className="space-y-3">
+                      <div className="min-w-0">
                         <p className={labelClass}>{t('council.topic.atCouncil')}</p>
                         <p className="mt-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
                           {outcomeLine(topic, outcome) || (
@@ -945,7 +945,7 @@ function TopicCard({
                           </ul>
                         )}
                       </div>
-                      {!readOnly && <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-1">
+                      {!readOnly && <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
                         <button type="button" onClick={startOutcomeEdit} className={`${buttonText} ${hoverActions.actions}`}>
                           <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
                           {t('council.topic.editOutcome')}

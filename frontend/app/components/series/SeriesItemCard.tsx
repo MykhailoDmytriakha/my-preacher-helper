@@ -69,50 +69,66 @@ export default function SeriesItemCard({
     <div
       ref={setNodeRef}
       style={style}
-      className={`relative flex gap-4 rounded-xl border border-gray-200 bg-white/90 p-4 shadow-sm ring-1 ring-gray-100 dark:border-gray-700 dark:bg-gray-900/70 dark:ring-gray-800 ${hoverActions.row} ${isDragging ? 'shadow-lg ring-2 ring-blue-500/40' : 'hover:shadow-md'
+      className={`relative rounded-xl border border-gray-200 bg-white/90 p-4 shadow-sm ring-1 ring-gray-100 dark:border-gray-700 dark:bg-gray-900/70 dark:ring-gray-800 ${hoverActions.row} ${isDragging ? 'shadow-lg ring-2 ring-blue-500/40' : 'hover:shadow-md'
         }`}
     >
-      <div className="flex flex-col items-center gap-2">
-        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-50 text-sm font-semibold text-blue-700 ring-1 ring-blue-100 dark:bg-blue-900/40 dark:text-blue-200 dark:ring-blue-800/70">
-          {position}
-        </div>
-        {sortable && <div
-          {...attributes}
-          {...listeners}
-          className="cursor-grab text-gray-400 hover:text-gray-600 active:cursor-grabbing dark:text-gray-500 dark:hover:text-gray-300 touch-none outline-none"
-          title={t('workspaces.series.detail.dragToReorder')}
-        >
-          <Bars3Icon className="h-4 w-4" />
-        </div>}
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <div className="mb-1 flex flex-wrap items-center gap-2">
-          <Chip
-            tone={isSermon ? 'blue' : 'emerald'}
-            size="sm"
-            icon={isSermon ? <BookOpenIcon className="h-3.5 w-3.5" /> : <UserGroupIcon className="h-3.5 w-3.5" />}
+      <div className="mb-1 flex items-start gap-4">
+        <div className="flex shrink-0 flex-col items-center gap-2">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-50 text-sm font-semibold text-blue-700 ring-1 ring-blue-100 dark:bg-blue-900/40 dark:text-blue-200 dark:ring-blue-800/70">
+            {position}
+          </div>
+          {sortable && <div
+            {...attributes}
+            {...listeners}
+            className="cursor-grab text-gray-400 hover:text-gray-600 active:cursor-grabbing dark:text-gray-500 dark:hover:text-gray-300 touch-none outline-none"
+            title={t('workspaces.series.detail.dragToReorder')}
           >
-            {isSermon ? t('navigation.sermons', { defaultValue: 'Sermons' }) : t('navigation.groups', { defaultValue: 'Groups' })}
-          </Chip>
-          {isSermon && sermonIsPreached && (
-            <Chip tone="emerald" size="sm">
-              {t('dashboard.preached')}
-            </Chip>
-          )}
-          {!isSermon && (group?.meetingDates || []).length > 0 && (
-            <Chip tone="amber" size="sm">
-              {t('workspaces.groups.itemsLabel.meetings', { defaultValue: 'Meetings' })}: {(group?.meetingDates || []).length}
-            </Chip>
-          )}
+            <Bars3Icon className="h-4 w-4" />
+          </div>}
         </div>
 
-        <Link href={href} className="block">
-          <h3 className="text-lg font-semibold text-gray-900 transition-colors hover:text-blue-600 dark:text-gray-50 dark:hover:text-blue-400">
-            {title || t('common.unknown', { defaultValue: 'Unknown item' })}
-          </h3>
-        </Link>
+        <div className="flex-1 min-w-0">
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <Chip
+              tone={isSermon ? 'blue' : 'emerald'}
+              size="sm"
+              icon={isSermon ? <BookOpenIcon className="h-3.5 w-3.5" /> : <UserGroupIcon className="h-3.5 w-3.5" />}
+            >
+              {isSermon ? t('navigation.sermons', { defaultValue: 'Sermons' }) : t('navigation.groups', { defaultValue: 'Groups' })}
+            </Chip>
+            {isSermon && sermonIsPreached && (
+              <Chip tone="emerald" size="sm">
+                {t('dashboard.preached')}
+              </Chip>
+            )}
+            {!isSermon && (group?.meetingDates || []).length > 0 && (
+              <Chip tone="amber" size="sm">
+                {t('workspaces.groups.itemsLabel.meetings', { defaultValue: 'Meetings' })}: {(group?.meetingDates || []).length}
+              </Chip>
+            )}
+          </div>
 
+          <Link href={href} className="block">
+            <h3 className="text-lg font-semibold text-gray-900 transition-colors hover:text-blue-600 dark:text-gray-50 dark:hover:text-blue-400">
+              {title || t('common.unknown', { defaultValue: 'Unknown item' })}
+            </h3>
+          </Link>
+        </div>
+        {onRemove && (
+          <button
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onRemove(item.type, item.refId);
+            }}
+            className={`self-start rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600 dark:text-gray-500 dark:hover:bg-red-900/30 dark:hover:text-red-300 ${hoverActions.actions}`}
+            title={t('workspaces.series.actions.removeFromSeries')}
+          >
+            <XMarkIcon className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+      <div className="min-w-0">
         {subtitle && (
           <div className="line-clamp-1 text-sm italic text-gray-600 dark:text-gray-400">
             <MarkdownDisplay content={subtitle} compact className="!text-sm !italic prose-p:my-0" />
@@ -143,20 +159,6 @@ export default function SeriesItemCard({
           </div>
         )}
       </div>
-
-      {onRemove && (
-        <button
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRemove(item.type, item.refId);
-          }}
-          className={`self-start rounded-lg p-2 text-gray-400 transition hover:bg-red-50 hover:text-red-600 dark:text-gray-500 dark:hover:bg-red-900/30 dark:hover:text-red-300 ${hoverActions.actions}`}
-          title={t('workspaces.series.actions.removeFromSeries')}
-        >
-          <XMarkIcon className="h-4 w-4" />
-        </button>
-      )}
     </div>
   );
 }
