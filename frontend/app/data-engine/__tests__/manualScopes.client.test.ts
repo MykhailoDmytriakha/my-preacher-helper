@@ -83,6 +83,44 @@ describe('durable manual stages', () => {
       .rejects.toThrow('Manual storage resource identity mismatch');
   });
 
+  it('finds retained meeting stages without loading addressed forms from other slots', async () => {
+    const stages = createIndexedDbManualScopes();
+    for (let index = 0; index < 1000; index++) {
+      const parentEditorId = editorIdentity('test-tab', resource, 'default', 'unrelated-' + index);
+      const value = envelope();
+      const scopeId = manualScopeIdentity(parentEditorId, value.slot);
+      storage.rows.set(JSON.stringify(['manual', value.owner, scopeId]), { ...value, parentEditorId, scopeId,
+        record: { ...value.record, scopeId } });
+    }
+    const group = { collection: 'groups', id: 'group' };
+    const original = { resource: group, value: { userId: 'owner', title: 'Meeting group', meetingDates: [] }, metadata: null };
+    const dates = [{ id: 'later-meeting', date: '2026-12-04' }];
+    const scopeId = 'opaque-legacy-meeting';
+    const legacy: StoredManualScope = {
+      owner: 'owner', scopeId, parentEditorId: 'unaddressed-legacy-group', slot: 'group-meeting', commitReferences: [],
+      record: { kind: 'manual', version: 1, owner: 'owner', scopeId, resource: group, selection: [['meetingDates']],
+        baseline: original, predecessor: null, generation: 1, savedGeneration: null, active: true, autosaveGroupMeeting: true,
+        stage: [{ exists: true, value: dates }], savedSelection: [{ exists: true, value: [] }] },
+    };
+    storage.rows.set(JSON.stringify(['manual', 'owner', scopeId]), legacy);
+    storage.resetCounts();
+    let fullRows = 0;
+    storage.onFullRead = (kind, mode, count) => { if (kind === 'manual' && mode === 'readonly') fullRows += count; };
+
+    expect(await stages.listMeetingDrafts!('owner')).toEqual([legacy]);
+    expect(fullRows).toBe(0);
+    expect(storage.counts.gets).toBe(1);
+  });
+
+  it('rejects a new stage whose slot differs from its structured key', async () => {
+    const stages = createIndexedDbManualScopes();
+    const value = envelope();
+    const parentEditorId = editorIdentity('test-tab', resource, 'default', 'opening');
+    const scopeId = manualScopeIdentity(parentEditorId, 'different-slot');
+    await expect(stages.create({ ...value, parentEditorId, scopeId, record: { ...value.record, scopeId } }))
+      .rejects.toThrow('Manual storage slot identity mismatch');
+  });
+
   it('validates references atomically and never writes a dangling saved predecessor', async () => {
     const stages = createIndexedDbManualScopes(); const value = envelope();
     value.record.predecessor = { id: 'request', owner: 'owner', resource, value: { ...baseline.value, title: 'B' }, predecessorId: null };

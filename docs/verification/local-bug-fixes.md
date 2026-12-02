@@ -12852,3 +12852,14 @@ The native red test read 1,000 unrelated requests. The fixed test reads zero, an
 After authorized release, open a disposable note with a previous unsent edit and verify its preview. If there is already an outstanding Save, compare it with the known queued text. Keep all large fixtures on the emulator.
 
 Local case evidence is in artifacts/dec02-study-note-draft-queue/README.md.
+
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope startup discovery of group meeting drafts
+
+When the app searches for meeting edits from a closed group, it reads the primary keys first. Addressed forms from unrelated slots are skipped. Historical or opaque keys still get checked, and candidates retain the existing draft and acknowledged Save checks. A new structured form cannot be stored under a different slot in its key.
+
+The native regression began with 1,001 bodies, including one historical meeting draft. It now reads just the meeting draft. Hidden Chrome, starting again on the group page, read two bodies rather than 1,002 in the search transaction, showed the same recovered location, and sent exactly one Save. The screenshots have identical bytes. The separate Save admission and retention passes keep their previous scope. All 456 related tests, scoped lint, TypeScript, production compilation and independent review passed.
+
+After authorized release, open a disposable group with a meeting, interrupt a location edit after it is written locally and before it is sent, then reopen. Verify the exact location returns and only one change is recorded for that meeting. Keep the large queue fixture on the emulator.
+
+Local case evidence is in artifacts/dec02-group-meeting-startup-scan/README.md.

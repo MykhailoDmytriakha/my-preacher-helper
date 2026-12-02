@@ -44,6 +44,9 @@ export interface ManualScopeStore {
 }
 const copy = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const sameDocument = (left: ResourceRef, right: ResourceRef) => left.collection === right.collection && left.id === right.id;
+function scopeIdFromKey(owner: string, key: IDBValidKey): string | undefined {
+  if (Array.isArray(key) && key[0] === 'manual' && key[1] === owner && key.length === 3 && typeof key[2] === 'string') return key[2];
+}
 function resourceFromScope(scopeId: string): ResourceRef | undefined {
   const scope = readManualScopeIdentity(scopeId);
   return scope ? editorResourceFromIdentity(scope.parentEditorId) : undefined;
@@ -178,7 +181,9 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
   const transaction = createEngineStorageTransaction();
   const write = async (value: StoredManualScope, create: boolean, origin?: RecoveryOrigin) => {
     const frozen = validate(value) as StoredManualScope;
-    const address = resourceFromScope(frozen.scopeId);
+    const identity = readManualScopeIdentity(frozen.scopeId);
+    if (identity && identity.slot !== frozen.slot) throw new Error('Manual storage slot identity mismatch');
+    const address = identity && editorResourceFromIdentity(identity.parentEditorId);
     if (address && !sameDocument(address, frozen.record.resource)) throw new Error('Manual storage resource identity mismatch');
     return transaction<void>('readwrite', (store, read, done) => {
       const writeCurrent = () => read(store.get(key(frozen.owner, frozen.scopeId)), (existing: ManualStorageRecord | undefined) => {
@@ -216,8 +221,6 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
     read: (owner, scopeId) => transaction('readonly', (store, read, done) => { read(store.get(key(owner, scopeId)), value => done(value ? validate(value, owner, scopeId) : undefined)); }),
     list: (owner, resource) => transaction('readonly', (store, read, done) => {
       const range = engineOwnerRange('manual', owner);
-      const scopeFromKey = (key: IDBValidKey): string | undefined => Array.isArray(key) && key[0] === 'manual' && key[1] === owner
-        && key.length === 3 && typeof key[2] === 'string' ? key[2] : undefined;
       const select = (values: ManualStorageRecord[], scopeIds?: (string | undefined)[]) => {
         const valid = values.map((value, index) => validate(value, owner, scopeIds?.[index]))
           .filter((value): value is StoredManualScope => Boolean(value.record));
@@ -226,19 +229,28 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
       if (!resource) { read(store.getAll(range), values => select(values)); return; }
       // Old or opaque identities still require the record to tell us which document they belong to.
       readMatchingStoreEntries<ManualStorageRecord>(store, range, read, entries => {
-        select(entries.map(([, value]) => value), entries.map(([key]) => scopeFromKey(key)));
+        select(entries.map(([, value]) => value), entries.map(([key]) => scopeIdFromKey(owner, key)));
       }, key => {
-        const scopeId = scopeFromKey(key);
+        const scopeId = scopeIdFromKey(owner, key);
         const address = scopeId === undefined ? undefined : resourceFromScope(scopeId);
         return !address || sameDocument(address, resource);
       });
     }),
     listMeetingDrafts: owner => transaction('readonly', (store, read, done) => {
-      read(store.getAll(engineOwnerRange('manual', owner)), (values: ManualStorageRecord[]) => {
-        const meetings = values.filter((value): value is StoredManualScope =>
-          value?.slot === GROUP_MEETING_SLOT && Boolean(value.record && (hasMeetingDraft(value.record)
-            || (retirableManualParent(value.scopeId) && hasRecordedMeetingSave(value.record)))));
-        done(meetings.map(value => validate(value, owner) as StoredManualScope));
+      readMatchingStoreEntries<ManualStorageRecord>(store, engineOwnerRange('manual', owner), read, entries => {
+        const meetings = entries.flatMap(([key, value]) => {
+          if (value?.slot !== GROUP_MEETING_SLOT || !value.record
+            || (!hasMeetingDraft(value.record) && !(retirableManualParent(value.scopeId) && hasRecordedMeetingSave(value.record)))) return [];
+          return [validate(value, owner, scopeIdFromKey(owner, key)) as StoredManualScope];
+        });
+        done(meetings);
+      }, key => {
+        const scopeId = scopeIdFromKey(owner, key);
+        const identity = scopeId === undefined ? null : readManualScopeIdentity(scopeId);
+        if (!identity) return true; // Older opaque rows can still contain a meeting.
+        if (identity.slot !== GROUP_MEETING_SLOT) return false;
+        const address = editorResourceFromIdentity(identity.parentEditorId);
+        return !address || address.collection === 'groups';
       });
     }),
     discardRecovery: (value, isCurrent) => discardRecoveryRecord<StoredManualScope>(transaction, {
