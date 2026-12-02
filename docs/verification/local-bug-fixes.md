@@ -12766,3 +12766,13 @@ Two red storage tests each read 1,000 unrelated records. Both read zero after th
 After an authorized release, open a disposable series in Edit, then reopen it after an unfinished offline edit and verify the draft is offered and Cancel leaves the saved series untouched. Keep the volume fixture on the emulator.
 
 Local case evidence is in artifacts/dec02-manual-recovery-discovery/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Read the saved draft's own request by identity
+
+When a manual stage contains no extra unsaved words, its recovery choice depends on the current status of its earlier Save. The queue now looks up only the requested owner and IDs, observes the matching receipts, and falls back to its full list if the index cannot account for each ID.
+
+Three red native-storage tests read 1,001 request rows for the queued, acknowledged and cancelled cases. The fixed path reads zero full ranges. The draft appears for the queued case and stays hidden after acknowledgment or cancellation. Legacy and adapter controls preserve the full-list fallback. Hidden Chrome saw the former draft's preview in the series form and each read went from 1,001 requests to one indexed match. Cancel left the server document unchanged and sent no command. All 493 related tests, scoped lint, TypeScript, production compilation and independent review passed.
+
+After authorized release, reopen a disposable series with a prior unfinished Save and verify its preview. After the Save is confirmed, reopen and verify no duplicate draft is offered. Keep volume fixtures on the emulator.
+
+Local case evidence is in artifacts/dec02-manual-recovery-predecessor/README.md.

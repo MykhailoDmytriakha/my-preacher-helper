@@ -693,6 +693,24 @@ export class CommitQueue {
     return orderCommitRequests(records);
   }
 
+  /** Read exact saved requests while tolerating stores without a complete identity index. */
+  async listByIds(ids: ReadonlySet<string>): Promise<CommitRequest[]> {
+    const owner = this.owner, generation = this.generation;
+    if (!owner || !ids.size) return [];
+    const indexed = await this.options.store.readByIds?.(owner, [...ids]);
+    if (!this.current(owner, generation)) return [];
+    const matching = new Map<string, CommitRequest>();
+    for (const request of indexed ?? []) {
+      if (request.owner === owner && ids.has(request.id)) matching.set(request.id, request);
+    }
+    if (matching.size !== ids.size) {
+      return (await this.list()).filter(request => ids.has(request.id));
+    }
+    const records = [...matching.values()];
+    records.forEach(request => this.receipts.observe(request));
+    return records;
+  }
+
   /** Collection presentation can use its own snapshot of native request rows. */
   async listForCollection(collection: string): Promise<CommitRequest[]> {
     const owner = this.owner, generation = this.generation;

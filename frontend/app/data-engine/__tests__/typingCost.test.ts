@@ -1,6 +1,7 @@
 import { cancellationScope } from '../atomicCommits';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { protectSermonRecoveryEditor } from '../editorIdentity';
+import { createIndexedDbManualScopes } from '../manualScopes.client';
 import { OpenEditorJournal, OpenEditorRequests } from '../openEditorRequests';
 import { recoveryCheckpointId } from '../recovery.client';
 import { DataSession } from '../session';
@@ -216,6 +217,66 @@ it.each([false, true])('discovers manual recovery without reading unrelated Save
     expect(recoverable.map(value => value.scopeId)).toEqual(scopeId ? [scopeId] : []);
     expect(h.transport.send).not.toHaveBeenCalled();
     expect(requestRows).toBe(0);
+  } finally { browser.dispose(); }
+});
+
+it.each([
+  { state: 'queued', lookup: 'identity', recoverable: true, fullRows: 0 },
+  { state: 'acknowledged', lookup: 'identity', recoverable: false, fullRows: 0 },
+  { state: 'cancelled', lookup: 'identity', recoverable: false, fullRows: 0 },
+  { state: 'acknowledged', lookup: 'legacy', recoverable: false, fullRows: 1001 },
+  { state: 'queued', lookup: 'custom', recoverable: true, fullRows: 1001 },
+  { state: 'cancelled', lookup: 'wrong index row', recoverable: false, fullRows: 1001 },
+] as const)('finds a $state manual draft with $lookup request lookup', async ({ state, lookup, recoverable, fullRows }) => {
+  const resource = { collection: 'series', id: 'series' };
+  const original = { resource, value: { userId: 'owner', title: 'Saved series title' },
+    metadata: { protocol: 1 as const, generation: 'series-generation', revision: 1, deleted: false } };
+  const h = documentEngineHarness(original);
+  const browser = h.createBrowser(), engine = browser.engine;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+
+  try {
+    const editor = await engine.openEditor(resource, browser.editorId(resource));
+    const form = editor.form('series-metadata', [['title']]);
+    await form.begin();
+    await settleEngine();
+
+    const scopeId = 'earlier-series-scope';
+    const queued = request('earlier-series-save', scopeId);
+    const value = { ...original.value, title: 'Earlier submitted series title' };
+    const saved = { ...queued, baseline: original, working: original, value, intended: value };
+    seedRequest(h.storage, saved);
+    const field = [{ exists: true as const, value: value.title }];
+    await createIndexedDbManualScopes().create({
+      owner: 'owner', scopeId, parentEditorId: 'earlier-series-editor', slot: 'series-metadata', commitReferences: [saved.id],
+      record: { kind: 'manual', version: 1, owner: 'owner', resource, scopeId, selection: [['title']], baseline: original,
+        predecessor: { id: saved.id, owner: 'owner', resource, value, predecessorId: null },
+        stage: field, savedSelection: field, generation: 1, savedGeneration: 1, active: false },
+    });
+
+    if (state === 'acknowledged') {
+      const snapshot = { ...original, value };
+      seedRequest(h.storage, { ...saved, state, result: { kind: 'acknowledged', operationId: saved.id, snapshot } });
+    } else if (state === 'cancelled') {
+      seedRequest(h.storage, { ...saved, state });
+    }
+    if (lookup === 'legacy') h.storage.rows.delete(JSON.stringify(['identity', 'owner', saved.id]));
+    if (lookup === 'custom') delete h.commits.readByIds;
+    if (lookup === 'wrong index row') h.commits.readByIds = async () => [request('wrong-id')];
+
+    for (let index = 0; index < 1000; index++) {
+      const unrelated = request('unrelated-' + index, 'unrelated-editor-' + index);
+      const other = { ...unrelated.baseline, resource: { collection: 'groups', id: unrelated.id } };
+      seedRequest(h.storage, { ...unrelated, baseline: other, working: other, state: 'refused' });
+    }
+    let requestRows = 0;
+    h.storage.onFullRead = (kind, _mode, count) => { if (kind === 'request') requestRows += count; };
+
+    const choices = await form.listRecoverable();
+    expect(choices.map(choice => choice.scopeId)).toEqual(recoverable ? [scopeId] : []);
+    expect(h.transport.send).not.toHaveBeenCalled();
+    expect(requestRows).toBe(fullRows);
   } finally { browser.dispose(); }
 });
 

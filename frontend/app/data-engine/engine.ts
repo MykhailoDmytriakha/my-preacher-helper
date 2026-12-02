@@ -4508,15 +4508,19 @@ export class DataEngine {
         const repairing = this.localWriteback.retry(owner, address => address.kind === 'manual' && Boolean(address.resource && sameResource(address.resource, resource)));
         if (repairing) await repairing; active();
         const values = await store.list(owner, resource); active();
+        const requestIds = new Set<string>();
         const scopes = values.flatMap<{ value: StoredManualScope; predecessorId?: string }>(value => {
           const record = value.record;
           if (value.scopeId === state.scopeId || (recovery !== 'same-selection' && value.slot !== slot)
             || !equalValues(record.selection, selection)) return [];
           if (!equalValues(record.stage, record.savedSelection)) return [{ value }];
-          return record.predecessor ? [{ value, predecessorId: record.predecessor.id }] : [];
+          if (!record.predecessor) return [];
+          const predecessorId = record.predecessor.id;
+          requestIds.add(predecessorId);
+          return [{ value, predecessorId }];
         });
         // Unsaved edits are recoverable on their own. Only saved stages need the previous Save's status.
-        const requests = scopes.some(scope => scope.predecessorId !== undefined) ? await this.commits.list() : [];
+        const requests = await this.commits.listByIds(requestIds);
         active();
         const byId = new Map(requests.map(request => [request.id, request]));
         const candidates = scopes.filter(({ value, predecessorId }) => {
