@@ -18,6 +18,7 @@ import { DataEngineRuntime } from '../runtime';
 import { DataSession } from '../session';
 import { createEngineStorageTransaction, engineOwnerRange } from '../storage.client';
 import { installStorageHarness } from './storageHarness';
+import type { RecoveryPresencePort } from '../recoveryPresence';
 import type { DocumentData, ResourceSnapshot } from '../types';
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -697,13 +698,15 @@ describe('membership opening capture', () => {
 });
 
 describe('DataEngine membership ownership', () => {
-  function engineFixture(onError?: (error: unknown, about?: unknown) => void) {
+  function engineFixture(onError?: (error: unknown, about?: unknown) => void,
+    { server = new Map<string, ResourceSnapshot>(), recoveryPresence }: { server?: Map<string, ResourceSnapshot>; recoveryPresence?: RecoveryPresencePort } = {}) {
     const t = fixture();
     const cache = new Map(pins().map(pin => [pin.baseline.resource.id, pin.baseline]));
     const snapshots = { read: async (_owner: string, resource: { id: string }) => clone(cache.get(resource.id)),
       put: async (_owner: string, value: ResourceSnapshot) => { cache.set(value.resource.id, clone(value)); },
       list: async () => clone([...cache.values()]) };
-    const transport = { read: async (_owner: string, resource: { id: string }) => snapshot(resource.id), send: t.send };
+    const read = jest.fn(async (_owner: string, resource: { id: string }) => clone(server.get(resource.id) ?? snapshot(resource.id)));
+    const transport = { read, send: t.send };
     const observer = new ResourceObserver({ transport, source: { listen: () => () => undefined } });
     const collections = new CollectionReader({ observer, snapshots,
       transport: { list: jest.fn(), changes: jest.fn() } as never,
@@ -711,9 +714,9 @@ describe('DataEngine membership ownership', () => {
     let id = 0;
     const runtime = new DataEngineRuntime({ transport, journal: { list: async () => [], put: async () => undefined, remove: async () => undefined } });
     const engine = new DataEngine({ runtime, observer, transport, snapshots, collections, checkpoints: createIndexedDbCheckpoints(),
-      commits: t.commits, membershipScopes: t.scopes, operationId: () => `engine-${++id}`, onError });
+      commits: t.commits, membershipScopes: t.scopes, operationId: () => `engine-${++id}`, onError, recoveryPresence });
     engine.setOnline(false); engine.setOwner('owner');
-    return { ...t, engine, cache, collections, runtime };
+    return { ...t, engine, cache, collections, runtime, server, read };
   }
   it.each(['assignment', 'creation'] as const)('reads only series requests when pinning the %s catalog', async mode => {
     const t = engineFixture();
@@ -870,6 +873,149 @@ describe('DataEngine membership ownership', () => {
     t.engine.setOwner('other'); await expect(t.engine.discardMembership(scopeId)).rejects.toThrow('pending Save');
     t.engine.dispose();
   });
+  // BUG-20261202-settled-series-action-still-offered: the owner's iPad kept «Изменения в сериях не
+  // сохранились» for an add the server had refused, after he made the same add on his computer.
+  describe('a refused add the server already holds', () => {
+    // The owner's case: a sermon in no series, added to one.
+    const loose = { type: 'sermon' as const, refId: 'loose' };
+    const looseRow = { id: 'sermon-loose', ...loose, position: 1 };
+    const add = { kind: 'assign' as const, targetId: 'b', refs: [loose] };
+    const copy = (id: string, items: unknown[], revision = 2, deleted = false) => ({ ...snapshot(id), value: deleted ? null : { ...snapshot(id).value!, items },
+      metadata: { ...snapshot(id).metadata!, revision, deleted } }) as ResourceSnapshot;
+    const settle = async () => { for (let turn = 0; turn < 100; turn += 1) await Promise.resolve(); };
+    async function refuse(t: ReturnType<typeof engineFixture>, scopeId: string, only?: string[]) {
+      for (const request of await t.commits.list('owner')) if (!only || only.includes(request.id)) await t.commits.compareAndSet(request, {
+        ...request, state: 'refused', command: null, result: { kind: 'refused', operationId: request.id, code: 'referenced-document-deleted' },
+      });
+      t.engine.releaseMembership(scopeId); await settle();
+    }
+    async function refused(t: ReturnType<typeof engineFixture>, action: typeof add | typeof move = add) {
+      const scope = await t.engine.beginMembership(); await scope.update(action); await scope.save();
+      const scopeId = scope.getState().record.scopeId;
+      await refuse(t, scopeId);
+      return scopeId;
+    }
+    const online = (t: ReturnType<typeof engineFixture>) => { t.engine.setOnline(true); };
+
+    it('says so from a fresh server read, never settles by itself, and keeps the server version on the press', async () => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.server.set('b', copy('b', [looseRow]));
+      online(t);
+      expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+      expect(t.read).toHaveBeenCalledWith('owner', { collection: 'series', id: 'b' }, { fresh: true });
+      expect(await t.engine.listMembershipRecoveryChoices()).toHaveLength(1);
+      expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+      expect(await t.engine.keepServerMembership(scopeId)).toBe(true);
+      expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'cancelled' });
+      expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+      expect(t.cache.get('b')?.value?.items).toEqual([looseRow]);
+      expect(t.send).not.toHaveBeenCalled(); t.engine.dispose();
+    });
+    it('answers no when only the cached copy shows it, and the press changes nothing', async () => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.cache.set('b', copy('b', [looseRow]));
+      t.server.set('b', copy('b', [], 3));
+      online(t);
+      expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+      expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+      expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused', canDiscard: true });
+      t.engine.dispose();
+    });
+    // Codex round 4: the answer was read at revision 2, but the device already holds revision 3 without the sermon.
+    it('answers no when a newer copy the device already holds disagrees with the answer', async () => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.cache.set('b', copy('b', [], 3));
+      t.server.set('b', copy('b', [looseRow], 2));
+      online(t);
+      expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+      expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+      expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+      t.engine.dispose();
+    });
+    // Codex round 5: another tab's accepted write lies in the shared queue, newer than the answer, without the sermon.
+    it('answers no when the shared queue holds a newer accepted copy that disagrees', async () => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.server.set('b', copy('b', [looseRow], 4));
+      const baseline = snapshot('b');
+      const otherTab = createIndexedDbCommitStore();
+      const created = await otherTab.create({ id: 'other-tab', owner: 'owner', editorId: 'other-editor', editGeneration: 1, revision: 0,
+        baseline, value: baseline.value, working: baseline, intended: baseline.value, predecessor: null, initialized: false,
+        command: null, submitted: null, sequence: 0, state: 'queued', result: null, unfinalized: [] });
+      await otherTab.compareAndSet(created, { ...created, state: 'acknowledged', command: null,
+        result: { kind: 'acknowledged', operationId: 'other-tab', snapshot: copy('b', [], 5) } });
+      online(t);
+      expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+      expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+      expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+      t.engine.dispose();
+    });
+    it('answers no when the proof does not come in time, and cancels nothing', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+      try {
+        const t = engineFixture(), scopeId = await refused(t);
+        online(t);
+        t.read.mockImplementation(() => new Promise(() => undefined));
+        const pressed = t.engine.keepServerMembership(scopeId);
+        await settle(); jest.advanceTimersByTime(15_000);
+        expect(await pressed).toBe(false);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+        t.engine.dispose();
+      } finally { jest.useRealTimers(); }
+    });
+    it('answers no when the answer cannot be stored on the device', async () => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.cache.set('b', copy('b', [looseRow], 3));
+      t.server.set('b', copy('b', [looseRow], 4));
+      online(t);
+      jest.spyOn(t.cache, 'set').mockImplementationOnce(() => { throw new Error('storage full'); });
+      expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+      t.engine.dispose();
+    });
+    it('answers no when the series is gone on the server', async () => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.server.set('b', copy('b', [], 3, true));
+      online(t);
+      expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+      t.engine.dispose();
+    });
+    it('answers no offline, and for a move between series: one read cannot prove it', async () => {
+      const offline = engineFixture(), offlineId = await refused(offline);
+      offline.server.set('b', copy('b', [looseRow]));
+      expect(await offline.engine.membershipServerHolds(offlineId)).toBe(false);
+      expect(offline.read).not.toHaveBeenCalled(); offline.engine.dispose();
+      const t = engineFixture(), scopeId = await refused(t, move);
+      t.server.set('a', copy('a', [])); t.server.set('b', copy('b', [member]));
+      online(t);
+      expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+      expect(t.read).not.toHaveBeenCalled(); t.engine.dispose();
+    });
+    it('refuses the press while another tab has it open', async () => {
+      const elsewhere: RecoveryPresencePort = { hold: () => () => undefined, held: async () => true };
+      const t = engineFixture(undefined, { recoveryPresence: elsewhere }), scopeId = await refused(t);
+      t.server.set('b', copy('b', [looseRow]));
+      online(t);
+      await expect(t.engine.keepServerMembership(scopeId)).rejects.toThrow('open in another tab');
+      expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+      t.engine.dispose();
+    });
+    it('answers no when a later Save was built on it', async () => {
+      const failed = jest.fn(), t = engineFixture(failed);
+      const first = await t.engine.beginMembership(); await first.update(add); const firstIds = await first.save();
+      const firstId = first.getState().record.scopeId; t.engine.releaseMembership(firstId);
+      const later = await t.engine.beginMembership(); await later.update({ kind: 'remove', refs: [loose] }); await later.save();
+      const laterId = later.getState().record.scopeId;
+      await refuse(t, firstId, [...firstIds]);
+      t.engine.releaseMembership(laterId); await settle();
+      t.server.set('b', copy('b', [looseRow]));
+      online(t);
+      expect(await t.engine.membershipServerHolds(firstId)).toBe(false);
+      expect(await t.engine.keepServerMembership(firstId)).toBe(false);
+      expect((await t.commits.list('owner')).filter(request => request.state === 'cancelled')).toEqual([]);
+      expect(t.read).not.toHaveBeenCalled(); expect(failed).not.toHaveBeenCalled();
+      t.engine.dispose();
+    });
+  });
+
   it.each(['saving', 'submitted'])('retries %s persistence without inventing new Save identities', async phase => {
     const t = engineFixture(), scope = await t.engine.beginMembership(); await scope.update(move);
     const scopeId = scope.getState().record.scopeId, actual = t.scopes.persist;

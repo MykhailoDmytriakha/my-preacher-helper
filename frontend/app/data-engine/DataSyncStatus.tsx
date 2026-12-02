@@ -36,6 +36,11 @@ export interface RecoveryChoice {
   preview?: string;
   /** Closes over the exact listed copy; only its engine owns removal authority. */
   discard?: () => Promise<void>;
+  /**
+   * The server, read just now, already holds what this copy wanted: one press keeps the server's
+   * version instead of opening the copy (BUG-20261202-settled-series-action-still-offered).
+   */
+  keepServer?: () => Promise<void>;
 }
 export type ApplyOutlineReview = (placement: 'local' | 'remote', titles: readonly OutlineTitleDecision[]) => void | Promise<void>;
 
@@ -343,11 +348,14 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
         </select>
       </label>}
       {selected?.preview && <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-gray-600 dark:text-gray-300">{selected.preview}</p>}
+      {selected?.keepServer && <p className="text-gray-700 dark:text-gray-200">{t('dataSync.serverAlreadyHolds')}</p>}
       <p className="text-xs text-gray-500 dark:text-gray-400">{t('dataSync.recoveryHint')}
         {onDiscardRecovery && recoveryChoices.some(choice => choice.discard) && <> {t('dataSync.recoveryDiscardHint')}</>}</p>
       <div className="flex flex-wrap gap-2">
         {reviewable && !review && onRecover && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
           onClick={() => run(() => onRecover(reviewable.id))}>{t('dataSync.reviewSavedChange')}</button>}
+        {selected?.keepServer && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
+          onClick={() => run(() => selected.keepServer!())}>{t('dataSync.keepServerVersion')}</button>}
         {onRecover && <button type="button" className={buttonClass} disabled={!selected || busy || recoveryLoading} onClick={() => { if (selected) run(() => onRecover(selected.id)); }}>{t(review ? 'dataSync.reviewSavedChange' : 'dataSync.recover')}</button>}
         {selected?.discard && onDiscardRecovery && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
           onClick={() => run(() => askBeforeDiscard(true, () => onDiscardRecovery(selected.discard!),
