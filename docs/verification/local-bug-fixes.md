@@ -12923,3 +12923,11 @@ After authorized release, open a confirmed disposable group on a fresh profile a
 ### BUG-20261112-collection-open-rescans-whole-cache · Preserve delivery when a Save arrives during startup discovery
 
 An empty draft scan alone cannot eliminate the next delivery pass. While one tab awaits the scan, a second queue can write a durable Save and leave before sending. In the normal-engine regression the shortcut sent zero commands. Restoring the existing pass sent one command and saved the exact group description before the first tab completed startup. All 51 automatic recovery tests passed. Application behavior is unchanged, and the general delivery pass remains open in the tracker. Local evidence is in artifacts/dec02-empty-startup-delivery/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope closed-copy settlement to one collection
+
+Startup settlement uses the existing collection reader when all waiting closed copies come from one section. With mixed sections or cancelled action replay it uses the full owner queue, preserving rollback order and the exact-version storage check.
+
+The red test loaded 1,001 request bodies while settling one answered note. The fix reads at most one and still retires the settled copy. A cancellation control kept the full queue. Hidden Chrome reloaded the confirmed note, opened the same retained draft, and measured 1,000 unrelated request bodies per observed settlement pass on the dev baseline and zero per pass on the compiled fix. Both screenshots show the same saved and draft text and a local storage warning under the synthetic load. No Save was sent. The combined 680 tests, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized release, finish a disposable note Save after a reload and check that a draft in another section stays available. Keep the large fixture on the emulator. Local evidence is in artifacts/dec02-closed-checkpoint-settlement/README.md.

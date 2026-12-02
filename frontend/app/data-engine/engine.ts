@@ -2352,7 +2352,16 @@ export class DataEngine {
       const stored = (await store.listRecoverable!(owner)).filter(({ record }) => !this.editors.has(record.editorId));
       this.assertCurrent(owner, generation);
       if (!stored.length) return;
-      const requests = await this.commits.list(); this.assertCurrent(owner, generation);
+      // Reconciliation only applies requests belonging to the copy's document.
+      const collection = stored[0].record.checkpoint.confirmed.resource.collection;
+      const oneCollection = stored.every(({ record }) => record.checkpoint.confirmed.resource.collection === collection);
+      let requests = await (oneCollection ? this.commits.listForCollection(collection) : this.commits.list());
+      this.assertCurrent(owner, generation);
+      if (oneCollection && requests.some(request => request.state === 'cancelled' && request.cancelledByAction)) {
+        // The rollback replay orders cancelled actions across the whole queue.
+        requests = await this.commits.list();
+        this.assertCurrent(owner, generation);
+      }
       const answered = stored.map(({ id, record }) => ({ id, stored: record, settled: reconcileRecoveryRecord(record, requests) }))
         .filter(entry => closedCopySettlement(entry.stored, entry.settled) !== null);
       if (!answered.length) return;

@@ -1,6 +1,9 @@
+import { request as storedRequest, seedRequest } from '@test-utils/checkpointFixtures';
+
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { CommitQueue } from '../commits';
 import { createIndexedDbCommitStore } from '../commits.client';
+import { editorIdentity } from '../editorIdentity';
 import { DataEngine } from '../engine';
 import { createIndexedDbManualScopes } from '../manualScopes.client';
 import { ResourceObserver } from '../observer';
@@ -9,6 +12,7 @@ import { DataEngineRuntime } from '../runtime';
 import { DataSession } from '../session';
 import { installStorageHarness } from './storageHarness';
 
+import type { CommitRequest } from '../commits';
 import type { EditorRecord } from '../controller';
 import type { CommandResult, DataCommand, JournalEntry, ResourceRef, ResourceSnapshot } from '../types';
 
@@ -87,6 +91,45 @@ const rowsOf = async (s: Device) => (await s.commits.list(owner)).map(item => it
 const pass = async (s: Device) => { s.engine.setOwner(owner); await s.engine.retry().catch(() => undefined); };
 
 describe('a closed editor\'s copy after its Saves were answered', () => {
+  it('checks the closed note without reading bodies of refused Saves in other sections', async () => {
+    const s = await closedEditorWithAnsweredSave(false, { cache: 'fails' });
+    try {
+      await pass(s);
+      expect(await s.checkpoints.read(owner, s.editorId)).toBeDefined();
+      await s.commits.releaseProjection!(owner, [s.request.id]);
+      for (let n = 0; n < 1000; n += 1) {
+        const other = { collection: 'groups', id: 'other-group-' + n };
+        const request = storedRequest(other.id, editorIdentity('other-tab', other, 'detail', 'earlier'));
+        const baseline = { ...request.baseline, resource: other };
+        seedRequest(s.storage, { ...request, baseline, working: baseline, state: 'refused' });
+      }
+      let requestRows = 0;
+      s.storage.onFullRead = (kind, mode, count) => {
+        if (kind === 'request' && mode === 'readonly') requestRows += count;
+      };
+
+      await s.engine['settleClosedEditors'](owner, s.engine['generation']);
+
+      expect(await s.checkpoints.read(owner, s.editorId)).toBeUndefined();
+      expect(requestRows).toBeLessThanOrEqual(1);
+    } finally { s.engine.dispose(); }
+  });
+
+  it('uses full ordering when a closed copy may replay a cancelled action', async () => {
+    const s = await closedEditorWithAnsweredSave(false, { cache: 'fails' });
+    try {
+      await pass(s);
+      const key = rowKey('request', owner, s.editorId, s.request.editGeneration);
+      const row = s.storage.rows.get(key) as CommitRequest;
+      s.storage.rows.set(key, { ...row, state: 'cancelled', result: null, cancelledByAction: true });
+      const full = jest.spyOn(s.commits, 'list');
+
+      await s.engine['settleClosedEditors'](owner, s.engine['generation']);
+
+      expect(full).toHaveBeenCalledWith(owner);
+    } finally { s.engine.dispose(); }
+  });
+
   it('is removed with its answered rows once no tab holds the editor', async () => {
     const s = await closedEditorWithAnsweredSave(false);
     expect(await s.checkpoints.read(owner, s.editorId)).toBeDefined();
