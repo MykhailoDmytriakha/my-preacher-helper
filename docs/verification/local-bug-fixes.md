@@ -12686,3 +12686,13 @@ Three regression tests initially refused a valid operation. Hidden Chrome reprod
 After an authorized release, verify two sequential test assignments and a confirmed deletion on disposable records. The original iPad report remains open until its conditions are recovered. Confirm malformed historical fixtures only on an isolated emulator.
 
 Local case evidence is in artifacts/dec02-unrelated-legacy-series/README.md.
+
+### BUG-20261202-legacy-series-witness-dropped · Keep the selected series when repairing an old duplicate assignment
+
+In Sermons → Options → Move to Another Series, selecting a series that already holds the sermon removes its stray copy from the other series. An unchanged historical `sermonIds` list now gives the server the same before and after rows. A deliberate selection of No series still clears membership. If another device removes the sermon from the selected series while this request waits, the server refuses to remove the remaining assignment. The recoverable action explains how to choose again.
+
+The old client sent two opening rows and zero closing rows while reporting zero removals. Four queue/server regression cases went red to green. Two additional tests caught a delayed choice removing the only saved assignment and now confirm it stays intact. Hidden Chrome tested the normal selection at desktop and wide touch sizes, and a delayed request after a separate authenticated save. The selected series retained both sermons after reload in the normal flow. The delayed request left both server snapshots unchanged and displayed the reason with an enabled discard action. All 1,289 related tests, TypeScript, production compilation and independent review passed. Scoped lint reported zero errors.
+
+After an authorized release, verify a normal test move from the sermon card. Reproduce historical duplicate and delayed-write cases on the isolated emulator. The owner's specific iPad refusal remains open.
+
+Local case evidence is in artifacts/dec02-legacy-series-witness/README.md.

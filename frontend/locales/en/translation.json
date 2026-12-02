@@ -4052,6 +4052,7 @@
         "dependent": "A later pending change uses this order. Review that change first."
       },
       "membershipFailure": {
+        "selectionChanged": "The selected series no longer contains this item. Cancel this change and choose the series again.",
         "invalidDocument": "The app could not validate this change. Check the current series and item before trying again.",
         "missingItem": "A series or item involved in this change is no longer available. Open the current list and choose again.",
         "earlierChange": "An earlier change to this series needs your attention first. Open that change to resolve it."

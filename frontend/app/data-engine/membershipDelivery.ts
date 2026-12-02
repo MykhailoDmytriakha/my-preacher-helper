@@ -23,6 +23,7 @@ export interface MembershipDelivery {
 
 const SERIES_REFUSAL_WORDS = new Map([
   ['invalid-document', 'workspaces.series.membershipFailure.invalidDocument'],
+  ['decision-changed', 'workspaces.series.membershipFailure.selectionChanged'],
   ['referenced-document-deleted', 'workspaces.series.membershipFailure.missingItem'],
   ['atomic-predecessor-conflict', 'workspaces.series.membershipFailure.earlierChange'],
 ]);

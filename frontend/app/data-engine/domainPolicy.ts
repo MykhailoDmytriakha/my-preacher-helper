@@ -223,8 +223,14 @@ export function prepareAtomicSeriesCommand(owner: string, operationId: string, p
     if (confirmed.resource.collection !== 'series' || !confirmed.value || confirmed.metadata?.deleted || !draft) return failure('Live series participants are required', REFERENCED_DOCUMENT_DELETED);
     if (confirmed.value.userId !== owner || draft.userId !== owner) return failure('Series belongs to another owner', PERMISSION_DENIED);
     if (diffFields(confirmed.value, draft).some(change => !['items', 'sermonIds', 'seriesKind'].includes(change.path[0]))) return failure('Save ordinary fields separately from a series move', 'atomic-membership-only');
+    const opening = captured?.opening ?? confirmed.value;
+    const authored = captured?.authored ?? draft;
+    const beforeItems = items(opening);
+    // A retained series can represent the same membership with only sermonIds.
+    // Keep its witness intact while reading explicit items for actual membership edits.
+    const retained = captured && equalValues(opening.items, authored.items) && equalValues(opening.sermonIds, authored.sermonIds);
     return { resource: copy(confirmed.resource), generation: confirmed.metadata?.generation ?? null,
-      beforeItems: copy(items(captured?.opening ?? confirmed.value)), afterItems: copy(items(captured?.authored ?? draft, false)),
+      beforeItems: copy(beforeItems), afterItems: copy(retained ? beforeItems : items(authored, false)),
       ...(captured && { membership: copy(captured.membership) }) };
   });
   if (creation) return validateCommand({ protocol: 1, owner, operationId, resource: copy(creation.confirmed.resource), generation: null,

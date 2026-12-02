@@ -337,10 +337,13 @@ it('finds a sermon to add by its verse or a thought, through the shared sermon s
   expect(screen.queryByRole('checkbox', { name: 'Opening' })).not.toBeInTheDocument();
   mockSermons.mockReturnValue([]);
 });
-it('keeps a refused assignment recoverable and explains why it did not change the series', async () => {
+it.each([
+  ['invalid-document', 'invalidDocument'],
+  ['decision-changed', 'selectionChanged'],
+])('keeps a refused assignment recoverable and explains the reason (%s)', async (code, reason) => {
   const { harness, Workspace, view, onClose } = setup();
   jest.mocked(harness.transport.send).mockImplementation(async command =>
-    ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+    ({ kind: 'refused', operationId: command.operationId, code }));
   const choice = await screen.findByRole('checkbox', { name: 'Meeting' });
   fireEvent.click(choice);
   const save = screen.getByRole('button', { name: 'common.save' });
@@ -351,10 +354,10 @@ it('keeps a refused assignment recoverable and explains why it did not change th
   expect(harness.read(series('a').resource).value!.items).toEqual([member]);
   expect(harness.read(series('b').resource).value!.items).toEqual([]);
   const [left] = await harness.engine.listMembershipRecovery();
-  expect(await harness.engine.membershipDelivery(left.scopeId)).toMatchObject({ phase: 'refused', canDiscard: true, code: 'invalid-document' });
+  expect(await harness.engine.membershipDelivery(left.scopeId)).toMatchObject({ phase: 'refused', canDiscard: true, code });
   view.unmount();
   const recovered = render(<Workspace recoveryId={left.scopeId} />);
-  expect(await screen.findByText('workspaces.series.membershipFailure.invalidDocument')).toBeInTheDocument();
+  expect(await screen.findByText(`workspaces.series.membershipFailure.${reason}`)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'dataSync.retry' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'dataSync.discardAction' })).toBeEnabled();
   recovered.unmount();

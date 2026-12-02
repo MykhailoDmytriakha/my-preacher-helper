@@ -3,13 +3,14 @@ import { settleEngine } from '@test-utils/documentEngineHarness';
 
 import { collectCommitRows, commitGenerationKey, commitProjectionKey } from '../retention.client';
 import { DataEngine } from '../engine';
+import { prepareAtomicSeriesCommand } from '../domainPolicy';
 import { CollectionReader } from '../collections';
 import { ResourceObserver } from '../observer';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { captureMembershipPins } from '../membershipCapture';
 import { CommitQueue, type CommitRequest } from '../commits';
 import { createIndexedDbCommitStore } from '../commits.client';
-import { projectMembershipAction } from '../membershipIntent';
+import { projectMembershipAction, seriesCommandParticipant } from '../membershipIntent';
 import { MembershipScope, validateMembershipScope, type MembershipPin, type MembershipScopePort, type MembershipScopeRecord } from '../membershipScope';
 import { createIndexedDbMembershipScopes } from '../membershipScopes.client';
 import { GUARDED_CREATION_SCOPE_PREFIX } from '../membershipStageKey';
@@ -993,4 +994,27 @@ it('keeps an already-satisfied target in the atomic move so its deletion can ref
   const requests = await t.commits.list('owner'); expect(requests).toHaveLength(2);
   expect(requests[1].value).toEqual(requests[1].baseline.value);
   expect(requests[0].atomic!.participants).toEqual(requests.map(request => request.id));
+});
+
+it.each([false, true])('retains a selected legacy series in a timed duplicate repair (empty items: %s)', async empty => {
+  const t = fixture();
+  const sermonRef = { type: 'sermon' as const, refId: 'legacy-sermon' };
+  const row = { id: 'sermon-legacy-sermon', ...sermonRef, position: 1 };
+  const source = snapshot('a'), target = snapshot('b');
+  source.value = { ...source.value!, items: [row], sermonIds: [sermonRef.refId] };
+  target.value = { ...target.value!, sermonIds: [sermonRef.refId] };
+  if (!empty) delete target.value.items;
+  const scope = t.begin('legacy-duplicate', [source, target].map(baseline => ({ baseline, predecessor: null })));
+  await scope.update({ kind: 'assign', targetId: target.resource.id, refs: [sermonRef] });
+  expect(await scope.save(null)).toHaveLength(2);
+  const requests = await t.commits.list('owner');
+  expect(requests.find(request => request.baseline.resource.id === target.resource.id)?.value).toEqual(target.value);
+  const command = prepareAtomicSeriesCommand('owner', 'repair-legacy-duplicate', requests.map(seriesCommandParticipant));
+  if (command.kind !== 'relation' || command.relation !== 'series-membership') throw new Error('Expected a series membership command');
+  expect(command.edits).toEqual(expect.arrayContaining([
+    expect.objectContaining({ resource: source.resource, beforeItems: [row], afterItems: [],
+      membership: expect.objectContaining({ added: [], removed: [sermonRef] }) }),
+    expect.objectContaining({ resource: target.resource, beforeItems: [row], afterItems: [row],
+      membership: expect.objectContaining({ added: [], removed: [] }) }),
+  ]));
 });

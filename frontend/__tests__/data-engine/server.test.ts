@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto';
 
 import { adminDb } from '@/config/firebaseAdminConfig';
 import { isCollectionServed } from '@/data-engine/activation';
-import { prepareDomainCommand } from '@/data-engine/domainPolicy';
+import { prepareAtomicSeriesCommand, prepareDomainCommand } from '@/data-engine/domainPolicy';
 import { readField, writeField } from '@/data-engine/fieldValues';
+import { captureSeriesMembership, projectMembershipAction, type MembershipAction } from '@/data-engine/membershipIntent';
 import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
 import { DataEngineServerError, listAccountPreferenceHistory, listBibleMarkHistory, listCommentKindHistory, listExegeticalPointHistory, listCouncilMetadataHistory, listCouncilOutcomeHistory, listDocumentTagHistory, listDocuments, listGroupMeetingFieldHistory, listGroupStatusHistory, listGroupTitleHistory, listHomileticPlanHistory, listMeetingDateHistory, listOutlinePointPlacementHistory, listOutlineTitleHistory, listPlanTemplateNameHistory, listPlanTemplatePointPlacementHistory, listPreachDateFieldHistory, listPreachDateHistory, listPreachStatusHistory, listPrayerStatusHistory, listPrayerTitleHistory, listSermonChurchHistory, listSermonGoalTypeHistory, listSermonPlanModeHistory, listSermonPreparationConfirmationHistory, listSermonSourceNoteLinkHistory, listSermonTitleHistory, listSermonVerseHistory, listSeriesMembershipHistory, listSeriesMetadataHistory, listServiceOrderFlagHistory, listServiceOrderPlacementHistory, listServiceOrderStepPlacementHistory, listServiceOrderStepTitleHistory, listServiceOrderTitleHistory, listStudyNoteReferenceHistory, listStudyNoteTitleHistory, listTagColorHistory, listThoughtLockHistory, listThoughtPlacementHistory, listThoughtTagHistory, MAX_COMMAND_BYTES, processCommand, readCollectionChanges, readCommandBody, readDocument, recordSharedNoteView, serverErrorResponse } from '@/data-engine/server';
 import { collectionHeadId, HEADS_COLLECTION, sequenceId } from '@/data-engine/serverFeed';
@@ -1000,6 +1001,53 @@ describe('relation scope with unrelated owner documents', () => {
       ] })).toMatchObject({ kind: 'acknowledged' });
       expect(documents.get('series/alpha')?.items).toEqual([]);
       expect(documents.get('series/beta')?.items).toEqual(alreadyInBeta);
+    });
+
+    const duplicateRef = { type: 'sermon' as const, refId: sermon.refId };
+    const chooseBeta = { kind: 'assign' as const, targetId: 'beta', refs: [duplicateRef] };
+    const capturedDuplicateAction = (action: MembershipAction) => {
+      const resources = [seriesA, seriesB];
+      const values = new Map(resources.map(resource => [resource.id, documents.get('series/' + resource.id) as DocumentData]));
+      const changed = projectMembershipAction(values, action);
+      return prepareAtomicSeriesCommand(owner, 'repair-duplicate', resources.map(resource => {
+        const opening = values.get(resource.id)!, authored = changed.get(resource.id)!;
+        return { confirmed: { resource, value: opening, metadata: null }, draft: authored,
+          captured: { opening, authored, membership: captureSeriesMembership(opening, authored, later, 0) } };
+      }));
+    };
+
+    it.each([false, true])('repairs duplicate assignment through a selected historical destination (empty items: %s)', async empty => {
+      putSeries('alpha', [sermon]);
+      documents.set('series/beta', { userId: owner, title: 'Keep historical title', sermonIds: ['keep', 'g'],
+        ...(empty && { items: [] }) });
+      expect(await processCommand(owner, capturedDuplicateAction(chooseBeta))).toMatchObject({ kind: 'acknowledged' });
+      expect(documents.get('series/alpha')).toMatchObject({ items: [], sermonIds: [] });
+      expect(documents.get('series/beta')).toMatchObject({ title: 'Keep historical title', sermonIds: ['keep', 'g'],
+        items: [{ refId: 'keep', position: 1 }, { refId: 'g', position: 2 }] });
+      expect(documents.get('sermons/g')?.title).toBe('Keep sermon words');
+    });
+
+    it.each(['legacy', 'modern'])('preserves the saved source when a delayed choice loses its %s destination membership', async format => {
+      putSeries('alpha', [sermon]);
+      putSeries('beta', [unrelated, { ...sermon, position: 2 }]);
+      if (format === 'legacy') delete documents.get('series/beta')!.items;
+      const delayed = capturedDuplicateAction(chooseBeta);
+      putSeries('beta', [unrelated]);
+      const savedSource = structuredClone(documents.get('series/alpha'));
+      const savedTarget = structuredClone(documents.get('series/beta'));
+      expect(await processCommand(owner, delayed)).toMatchObject({ kind: 'refused', code: 'decision-changed' });
+      expect(documents.get('series/alpha')).toEqual(savedSource);
+      expect(documents.get('series/beta')).toEqual(savedTarget);
+      expect(documents.get('sermons/g/_seriesMembershipOrder/head')).toBeUndefined();
+    });
+
+    it('still clears every historical duplicate when the user chooses No series', async () => {
+      putSeries('alpha', [sermon]);
+      documents.set('series/beta', { userId: owner, title: 'Keep historical title', sermonIds: ['keep', 'g'] });
+      expect(await processCommand(owner, capturedDuplicateAction({ kind: 'remove', refs: [duplicateRef] })))
+        .toMatchObject({ kind: 'acknowledged' });
+      expect(documents.get('series/alpha')?.sermonIds).toEqual([]);
+      expect(documents.get('series/beta')?.sermonIds).toEqual(['keep']);
     });
 
     it.each([true, false])('reconciles a legacy retained destination before trusting the head (third membership: %s)', async thirdMembership => {

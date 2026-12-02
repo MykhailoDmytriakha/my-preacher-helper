@@ -46,7 +46,8 @@ const sameLocation = (left: MembershipLocation | null, right: MembershipLocation
   left?.id === right?.id && left?.generation === right?.generation;
 
 /** Evidence must describe the exact member delta in the original command, not any other row in the series. */
-export function readSeriesMembershipMoves(edits: readonly SeriesEdit[], serverMs: number): Map<string, SeriesMembershipMove> | 'legacy-repair' | null {
+export function readSeriesMembershipMoves(edits: readonly SeriesEdit[], serverMs: number): Map<string, SeriesMembershipMove>
+  | { retained: ReadonlyMap<string, ReadonlySet<string>> } | null {
   const moves = new Map<string, SeriesMembershipMove>();
   let repairsDuplicate = false;
   for (const edit of edits) {
@@ -69,12 +70,18 @@ export function readSeriesMembershipMoves(edits: readonly SeriesEdit[], serverMs
   }
   // An unchanged declared destination holding a removed member identifies a
   // historical duplicate repair. It is not an orderable removal to no series.
+  const retained = new Map<string, Set<string>>();
   for (const [identity, move] of moves) {
-    if (move.from && !move.to && edits.some(edit => edit !== move.from
-      && edit.beforeItems.some(item => membershipKey(item) === identity)
-      && edit.afterItems.some(item => membershipKey(item) === identity))) repairsDuplicate = true;
+    if (!move.from || move.to) continue;
+    for (const edit of edits) {
+      if (edit === move.from || !edit.beforeItems.some(item => membershipKey(item) === identity)
+        || !edit.afterItems.some(item => membershipKey(item) === identity)) continue;
+      const members = retained.get(edit.resource.id) ?? new Set<string>();
+      members.add(identity);
+      retained.set(edit.resource.id, members);
+    }
   }
-  return repairsDuplicate ? 'legacy-repair' : moves;
+  return repairsDuplicate || retained.size ? { retained } : moves;
 }
 
 function matchingHead(raw: unknown, owner: string, member: ResourceSnapshot, current: MembershipLocation | null): SeriesMembershipHead | undefined {

@@ -381,21 +381,27 @@ class RelationPlanner {
         return { kind: 'refused', operationId: command.operationId, code: 'series-reorder-needs-review' };
       }
     }
+    let retainedMemberships: ReadonlyMap<string, ReadonlySet<string>> | undefined;
     if (command.edits[0].membership && order) {
       const moves = readSeriesMembershipMoves(command.edits, order.serverMs);
       if (!moves) return fail(INVALID_DOCUMENT);
       const observed = command.edits[0].membership.observedCatalogVersion;
       if (observed !== undefined && observed > await order.catalogVersion()) return fail(INVALID_DOCUMENT);
-      if (moves !== 'legacy-repair' && moves.size) return this.orderedSeriesRelation(command, moves, order);
+      if ('retained' in moves) retainedMemberships = moves.retained;
+      else if (moves.size) return this.orderedSeriesRelation(command, moves, order);
     }
     const added = new Map<string, ResourceRef>(), removed = new Map<string, ResourceRef>();
     for (const edit of command.edits) {
       const series = await this.get(edit.resource);
       const value = this.live(series, edit.generation);
-      const merged = mergeFields({ exists: true, value: edit.beforeItems }, { exists: true, value: edit.afterItems }, { exists: true, value: currentItems(value) }, ['items']);
+      const opening = currentItems(value), before = new Set(opening.map(membershipKey));
+      const retained = retainedMemberships?.get(edit.resource.id);
+      // If the selected series lost its member after capture, removing a duplicate
+      // from the source would now leave the member in neither series.
+      if (retained && [...retained].some(identity => !before.has(identity))) return fail('decision-changed');
+      const merged = mergeFields({ exists: true, value: edit.beforeItems }, { exists: true, value: edit.afterItems }, { exists: true, value: opening }, ['items']);
       if (merged.conflicts.length) return this.conflict(merged.conflicts.map(item => ({ ...item, path: [edit.resource.id, ...item.path] })));
       const fields = seriesFields(merged.value.value as DocumentData[]);
-      const opening = currentItems(value), before = new Set(opening.map(membershipKey));
       const after = new Set((fields.items as DocumentData[]).map(membershipKey));
       for (const member of opening) if (!after.has(membershipKey(member))) removed.set(membershipKey(member), seriesMemberResources([member])[0]);
       for (const member of fields.items as DocumentData[]) {
