@@ -182,6 +182,8 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
         validateCommitReferences(store, read, frozen.owner, frozen.commitReferences, () => {
           const writeTarget = () => {
             store.put(versionRecoveryRecord(frozen), key(frozen.owner, frozen.scopeId));
+            // Opening a new stage can only add references, unless it already proves a recovered Save.
+            if (create && !frozen.record.recoverySavedRequestId) { done(undefined); return; }
             retireManualRecoverySources(store, read, frozen, validate, () => collect(store, read, frozen.owner, done));
           };
           // A follow/restart may drop an acknowledged predecessor. Settle its existing proof

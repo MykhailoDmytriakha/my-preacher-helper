@@ -181,7 +181,7 @@ it.each([0, 1000])('opens a manual form without copying %i unrelated remembered 
   } finally { browser.dispose(); }
 });
 
-it('opens a manual form without loading request bodies from other collections', async () => {
+it.each(['readonly', 'readwrite'] as const)('opens a manual form without loading unrelated Saves in %s transactions', async openingMode => {
   const resource = { collection: 'series', id: 'series' };
   const original = { resource, value: { userId: 'owner', title: 'Saved series title' },
     metadata: { protocol: 1 as const, generation: 'series-generation', revision: 1, deleted: false } };
@@ -200,7 +200,7 @@ it('opens a manual form without loading request bodies from other collections', 
       seedRequest(h.storage, { ...saved, baseline: other, working: other, state: 'refused' });
     }
     let requestRows = 0;
-    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') requestRows += count; };
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === openingMode) requestRows += count; };
 
     const form = editor.form('series-metadata', [['title']]);
     await form.begin();

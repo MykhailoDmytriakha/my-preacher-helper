@@ -12792,3 +12792,13 @@ Local case evidence is in artifacts/dec02-manual-opening-queue/README.md.
 The full Jest run on `535298d6b` exposed one failure in the Bible reader cross-book comment test. The dialog text already existed while checking for drafts still disabled Move. The old test lost its first click. A controlled delay reproduces the failure. The test now waits for the enabled button and still checks the singular write and preserved text. All 15 focused tests, TypeScript and scoped lint passed. The application code for comment moves is unchanged.
 
 Hidden Chrome on the local emulators refused a crossing move, accepted the valid move once, and reopened the same words at Romans 1:10–12 after reload. Local evidence is in artifacts/dec02-comment-move-test-readiness/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Skip unrelated retention scans when creating a fresh manual stage
+
+A new stage without proof of an acknowledged recovered Save only adds durable references. Its original identity, origin and predecessor validation stay inside the write transaction. Cleanup still runs where an existing stage or a recovered Save can release references and during normal commit delivery.
+
+The red test measured 1,000 request rows in the read-write form-opening transaction. The fixed test measured zero, and the existing read-only check still passed. Hidden Chrome measured the same result on Edit Series, rendered the identical frame and left the saved series unchanged after Cancel. All 630 related tests, lint, TypeScript, production compilation and independent review passed.
+
+After authorized release, open a clean series editor, type in a disposable record, and confirm the draft can still be reopened after leaving. Keep volume fixtures on the emulator.
+
+Local case evidence is in artifacts/dec02-manual-opening-fresh-retention/README.md.
