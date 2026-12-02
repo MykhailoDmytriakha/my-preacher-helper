@@ -1609,7 +1609,8 @@ export class DataEngine {
         || !Object.keys(record.checkpoint.pending).some(id => ['acknowledged', 'cancelled'].includes(this.commitRecords.get(id)?.state ?? ''))) return [source];
       // Another editor may already have answered this request. Until closed-checkpoint
       // maintenance retires the old row, its stale version must not ask the question again.
-      const reconciled = reconcileRecoveryRecord(record, [...this.commitRecords.values()]);
+      const requests = this.editorRequests.forResource(owner, record.checkpoint.confirmed.resource);
+      const reconciled = reconcileRecoveryRecord(record, [...requests.values()]);
       return isRecoverableCheckpoint(reconciled) ? [{ ...source, record: reconciled, discardRecord: record }] : [];
     });
     return this.recoveryChoices(owner, generation, 'checkpoint', current, record => record.id);

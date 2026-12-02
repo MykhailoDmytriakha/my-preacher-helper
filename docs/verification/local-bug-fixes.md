@@ -12656,3 +12656,13 @@ The old invisible cross accepted pointer input in the red browser test. Hidden C
 After authorized release, open search history on a desktop and a touch device with a disposable entry, then verify that removing it keeps its neighbors.
 
 Local case evidence is in artifacts/dec02-bible-search-history-hover/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Check the current sermon's receipts when listing sketch drafts
+
+When a choice still points to an already completed sketch action, the list reconciles it with that sermon's remembered confirmation. The original checkpoint stays in storage until normal cleanup. An independent draft remains available.
+
+The mounted regression visited 1,000 unrelated requests before the change and zero after. Hidden Chrome used a confirmed deletion, a stale checkpoint and an independent guarded draft on a disposable sermon. The real recovery-list method considered 1,001 requests before and one after. It returned only the independent draft, left the saved sketch visible and sent no mutation. All 497 related tests, TypeScript, production compilation and independent review passed. Full ESLint reported zero errors.
+
+After authorized release, reload a disposable sermon after a sketch deletion and check that the removed sketch stays out of the recovery list while an independent draft remains. Startup delivery and legacy classification remain in the tracker.
+
+Local case evidence is in artifacts/dec02-recovery-list-receipts/README.md.

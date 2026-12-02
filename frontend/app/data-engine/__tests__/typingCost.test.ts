@@ -1,7 +1,9 @@
 import { cancellationScope } from '../atomicCommits';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
+import { protectSermonRecoveryEditor } from '../editorIdentity';
 import { OpenEditorJournal, OpenEditorRequests } from '../openEditorRequests';
 import { recoveryCheckpointId } from '../recovery.client';
+import { DataSession } from '../session';
 import { acknowledge, record, request, seedHistory, seedRequest } from '@test-utils/checkpointFixtures';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 import { installStorageHarness } from './storageHarness';
@@ -172,6 +174,62 @@ it.each([0, 1000])('opens a manual form without copying %i unrelated remembered 
       const form = editor.form('group-title', [['title']]);
       await form.begin();
       expect(form.getState()?.value).toEqual(original.value);
+      expect(h.transport.send).not.toHaveBeenCalled();
+      expect(otherVisits).toBe(0);
+    } finally { visit.mockRestore(); }
+  } finally { browser.dispose(); }
+});
+
+it('keeps the recovery list from visiting unrelated requests when a sketch removal has been accepted', async () => {
+  const resource = { collection: 'sermons', id: 'sermon' };
+  const sketch = { id: 'sketch', text: 'An earlier sketch', createdAt: '2026-11-30T00:00:00Z' };
+  const original = { resource, value: { userId: 'owner', title: 'Sermon', scratch: [sketch] },
+    metadata: { protocol: 1 as const, generation: 'sermon-generation', revision: 1, deleted: false } };
+  const h = documentEngineHarness(original);
+  const browser = h.createBrowser(), engine = browser.engine;
+  for (let index = 0; index < 1000; index++) {
+    const saved = request('unrelated-' + index, 'unrelated-editor-' + index);
+    const other = { ...saved.baseline, resource: { collection: 'studyNotes', id: saved.id } };
+    seedRequest(h.storage, { ...saved, baseline: other, working: other, state: 'refused' });
+  }
+  engine.setOnline(false);
+  engine.setOwner('owner');
+  try {
+    await engine.openEditor(resource, browser.editorId(resource));
+    await settleEngine();
+    const oldIdentity = protectSermonRecoveryEditor(browser.editorId(resource), 'sermon-scratch-removal');
+    const deleted = { ...original.value, scratch: [] };
+    const accepted = { ...original, value: deleted, metadata: { ...original.metadata, revision: 2 } };
+    const save = request('accepted-sketch-removal', oldIdentity);
+    seedRequest(h.storage, { ...save, baseline: original, working: accepted,
+      value: deleted, intended: deleted, state: 'acknowledged',
+      result: { kind: 'acknowledged', operationId: save.id, snapshot: accepted } });
+    expect(await engine.read(resource)).toEqual(accepted);
+    const stale = new DataSession(original);
+    stale.edit(deleted);
+    stale.registerCommit(save.id, 1, deleted);
+    await h.checkpoints.put({ owner: 'owner', editorId: oldIdentity, checkpoint: stale.checkpoint(), prepared: null, unfinalized: [] });
+    const keptIdentity = protectSermonRecoveryEditor(browser.editorId(resource), 'sermon-scratch-text');
+    const kept = new DataSession(accepted);
+    kept.edit({ ...deleted, scratch: [{ ...sketch, id: 'independent', text: 'Other unsaved words' }] });
+    await h.checkpoints.put({ owner: 'owner', editorId: keptIdentity, checkpoint: kept.checkpoint(), prepared: null, unfinalized: [] });
+
+    const remembered = (engine as unknown as { commitRecords: Map<string, CommitRequest> }).commitRecords;
+    expect(remembered.size).toBe(1001);
+    let otherVisits = 0;
+    const values = remembered.values.bind(remembered);
+    const visit = jest.spyOn(remembered, 'values').mockImplementation(function* (): Generator<CommitRequest, undefined> {
+      for (const saved of values()) {
+        if (saved.baseline.resource.collection !== resource.collection) otherVisits++;
+        yield saved;
+      }
+      return undefined;
+    });
+    try {
+      const recovery = await engine.listRecoveryChoices(resource, true);
+      expect(recovery.map(({ record }) => record.editorId)).toEqual([keptIdentity]);
+      expect(recovery[0].record.checkpoint.draft?.scratch).toEqual(kept.checkpoint().draft?.scratch);
+      expect((await h.checkpoints.read('owner', oldIdentity))?.checkpoint.pending[save.id]).toBeDefined();
       expect(h.transport.send).not.toHaveBeenCalled();
       expect(otherVisits).toBe(0);
     } finally { visit.mockRestore(); }
