@@ -120,6 +120,15 @@ describe('starting again after a meeting edit was saved on the device', () => {
     return device.queue.save(identity, session.checkpoint(), options);
   };
 
+  const seedUnrelatedNoteRequests = () => {
+    for (let index = 0; index < 1000; index++) {
+      const other = { collection: 'studyNotes', id: 'unrelated-note-' + index };
+      const row = storedRequest(other.id, editorIdentity('test-tab', other, 'draft', 'earlier'));
+      const baseline = { ...row.baseline, resource: other };
+      seedRequest(device.storage, { ...row, baseline, working: baseline });
+    }
+  };
+
   it.each(['Later hall', meeting.location])('sends %s after an earlier Save survived without its form receipt', async location => {
     await leaveMeeting(location, 2);
     await queueChange(scopeId, meetingStage('First hall'), { groupMeetingFieldCaptures: locationProof('First hall', 0) });
@@ -267,12 +276,7 @@ describe('starting again after a meeting edit was saved on the device', () => {
     const source = await device.forms.read(owner, id);
     if (!source?.record) throw new Error('Expected the retained meeting');
     const version = (await device.forms.pinRecovery!(source))!;
-    for (let index = 0; index < 1000; index++) {
-      const other = { collection: 'studyNotes', id: 'unrelated-note-' + index };
-      const row = storedRequest(other.id, editorIdentity('test-tab', other, 'draft', 'earlier'));
-      const baseline = { ...row.baseline, resource: other };
-      seedRequest(device.storage, { ...row, baseline, working: baseline });
-    }
+    seedUnrelatedNoteRequests();
     let fullRows = 0;
     device.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readwrite') fullRows += count; };
 
@@ -281,6 +285,27 @@ describe('starting again after a meeting edit was saved on the device', () => {
     });
 
     expect(saved).toMatchObject({ editorId: id, value: { meetingDates: [{ ...meeting, location }] } });
+    expect((await device.forms.read(owner, id))?.record).toMatchObject({ active: false, predecessor: { id: saved!.id } });
+    expect(fullRows).toBe(0);
+  });
+
+  it('prepares a fresh recovered meeting Save without reading other collections or duplicating its capture', async () => {
+    const id = retirableManualScopeIdentity(parentEditorId, GROUP_MEETING_SLOT);
+    const location = 'Closed meeting words';
+    await leaveMeeting(location, 1, id);
+    const source = await device.forms.read(owner, id);
+    if (!source?.record) throw new Error('Expected the retained meeting');
+    const version = (await device.forms.pinRecovery!(source))!;
+    seedUnrelatedNoteRequests();
+    let fullRows = 0;
+    device.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') fullRows += count; };
+
+    const options = { predecessorId: null, resumeMeetingVersion: version, groupMeetingFieldCaptures: locationProof(location, 10) };
+    const saved = await queueChange(id, meetingStage(location), options);
+    const repeated = await queueChange(id, meetingStage(location), options);
+
+    expect(saved).toMatchObject({ editorId: id, groupMeetingFieldActions: { location: { after: location, time: time(10) } } });
+    expect(repeated?.id).toBe(saved?.id);
     expect((await device.forms.read(owner, id))?.record).toMatchObject({ active: false, predecessor: { id: saved!.id } });
     expect(fullRows).toBe(0);
   });

@@ -817,7 +817,11 @@ export class CommitQueue {
     const capture = async (record: CommitRequest): Promise<CaptureTransferResult> => frozenOptions?.transfer
       ? this.options.store.createWithTransfer!(record, frozenOptions.checkpoint!, frozenOptions.transfer.sources)
       : { request: await this.captureRequest(record, frozenOptions?.checkpoint, frozenOptions?.deferRetention, frozenOptions?.resumeVersion, frozenOptions?.resumeMeetingVersion, frozenOptions?.serviceOrderInput), retired: [] };
-    const records = await this.options.store.list(owner);
+    const freshMeeting = frozenOptions?.resumeMeetingVersion && intent.confirmed.resource.collection === 'groups'
+      && frozenOptions.predecessorId === null && !frozenOptions.predecessorIds && !frozenOptions.action
+      && !frozenOptions.transfer && !Object.keys(intent.pending).length;
+    const records = await (freshMeeting && this.options.store.listForCollection
+      ? this.options.store.listForCollection(owner, 'groups') : this.options.store.list(owner));
     check();
     const existing = records.find(record => record.editorId === editorId && record.editGeneration === intent.editGeneration);
     let predecessor = selectSavePredecessor(records, owner, editorId, intent.confirmed.resource, frozenOptions);

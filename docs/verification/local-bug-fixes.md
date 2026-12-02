@@ -12883,3 +12883,13 @@ The native regression and hidden Chrome measured 1,000 unrelated request bodies 
 After authorized release, interrupt a disposable group's location Save and reopen. The location should return once. Repeat with a competing queued change for the same group and verify neither captured action is bypassed. Keep the load fixture local.
 
 Local case evidence is in artifacts/dec02-group-meeting-queue/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope preparation of a recovered meeting Save
+
+The queue prepares a fresh recovered group meeting from its collection if there is explicitly no predecessor and no pending projection. Continued histories and stores without a scoped reader still use the full list. This change scopes preparation before the atomic admission checks.
+
+A native regression performs the same capture twice with 1,000 unrelated commands. The full-range body count fell from 2,001 to zero, with the same request ID and authored action time. Hidden Chrome measured 1,000 to zero for one preparation, showed the same recovered location and sent one update. All 725 related tests, TypeScript, local production compilation and independent review passed. Scoped lint reported zero errors and the same existing warning locations.
+
+After authorized release, leave a location edit in a disposable group before it is sent and reopen. Compare the location and its history with the original action. Keep the large fixture on the emulator.
+
+Local case evidence is in artifacts/dec02-group-meeting-preparation/README.md.
