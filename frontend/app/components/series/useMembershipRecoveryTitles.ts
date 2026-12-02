@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { memberKey } from '@/data-engine/membershipIntent';
-import { useDataEngine } from '@/data-engine/react.client';
+import { memberKey, useDataEngine } from '@/data-engine/react.client';
 
 import type { MembershipRef } from '@/data-engine/membershipIntent';
 import type { ResourceSnapshot } from '@/data-engine/types';

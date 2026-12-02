@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from 'react';
 
 import { SyncNotice } from '@/components/common/SyncNoticeDock';
 import { DataSyncStatus, type RecoveryChoice } from '@/data-engine/DataSyncStatus';
-import { memberKey, membershipItems, type MembershipRef } from '@/data-engine/membershipIntent';
-import { membershipStageErasable, useDataMembership, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { memberKey, membershipItems, membershipStageErasable, useDataMembership, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useTranslation } from '@locales/useTranslation';
 
 import { useMembershipRecoveryTitles } from './useMembershipRecoveryTitles';
 
+import type { MembershipRef } from '@/data-engine/membershipIntent';
 import type { MembershipScopeRecord } from '@/data-engine/membershipScope';
 
 const SeriesMembershipDialog = dynamic(() => import('./SeriesMembershipDialog').then(module => module.SeriesMembershipDialog), { ssr: false });

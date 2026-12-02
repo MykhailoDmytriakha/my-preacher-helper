@@ -59,6 +59,7 @@ import { ARCHIVED_COLLECTIONS, isEngineOwnedLegacyMutation, isEngineOwnedLegacyQ
 import { discoverLegacyRecovery as discoverLegacyOriginals, exportLegacyRecovery as exportLegacyOriginal, type LegacyRecoverySource } from './legacyRecovery.client';
 import { manualOpeningObservation } from './manualScope';
 import { seriesMembershipRefusalReason, type MembershipDelivery } from './membershipDelivery';
+import { memberKey as seriesMemberKey, membershipItems as seriesMembershipItems } from './membershipIntent';
 import { membershipStageErasable as erasableMembershipStage } from './membershipScopes.client';
 import { occasionPlaceDeletionOpening, OCCASION_TOPIC_PLACES_CHANGED } from './occasionTopicDeletion';
 import { councilRefusalHeldOpen as refusalHeldOpen, recoveryHeldOpen as heldOpen, type OpenDocumentAnswer } from './openDocumentAnswers';
@@ -286,6 +287,9 @@ export function isLiveCollectionDocument<T extends CollectionPresentationRow>(ro
 export function knownCollectionRemovals(state?: CollectionState | null): ReadonlySet<string> {
   return collectionRemovals(state);
 }
+export function memberKey(member: MembershipRef): string { return seriesMemberKey(member); }
+export function membershipItems(value: DocumentData) { return seriesMembershipItems(value); }
+
 export type { RecoveryChoiceScope } from './recoveryChoice';
 export type { ServiceOrderInput } from './serviceOrderInput';
 
