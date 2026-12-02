@@ -12518,3 +12518,11 @@ Headless Chrome kept an unindexed database open, added retained history and navi
 After authorized deployment, reopen Studies in an existing profile and confirm the same note list. Keep the direct request-history fixture on the emulator.
 
 Local case evidence is in artifacts/warm-legacy-bulk-20261130/README.md.
+
+### 2026-12-01 · Intake eight commits from main
+
+Integrated main d306d00a9 into local b49ee4e09. The series picker keeps the framed rows and pinned No series choice from main. The two differently labelled inputs in recovery and the Enter guard remain. The tracker preserves the seven new records and prior local closures. Independent review checked the three conflict resolutions, server relations and plan cell handling. All 106 focused tests passed.
+
+The merged snapshot passed 19,061 tests in the full run and the remaining gRPC test on the same code with its localhost listener allowed. Thirty-one tests were skipped. TypeScript, production compilation and ESLint with zero errors passed. Four hidden Chrome scenarios on the emulator verified the series chooser and recovered search, navigation to the second quoted passage, and the existing plan display and exports. The screenshot review and bounded stand cleanup passed. The four punctuation shapes observed during the browser check are tracked separately.
+
+Local case evidence is in artifacts/dec01-main-intake/README.md.

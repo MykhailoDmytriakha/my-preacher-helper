@@ -9,9 +9,10 @@ type PlanWords = Readonly<Record<string, string>>;
 type AcceptedResult = { id: string; cells: PlanWords };
 type Waiting = { scope: PlanInboxScope; items: AcceptedResult[] };
 
+/** An empty cell and a cell never written read the same on screen — a laid-out answer may empty the point's own. */
 export function showsPlanWords(visible: PlanWords, expected: PlanWords): boolean {
   const cells = Object.entries(expected);
-  return cells.length > 0 && cells.every(([cell, words]) => visible[cell] === words);
+  return cells.length > 0 && cells.every(([cell, words]) => (visible[cell] ?? '') === words);
 }
 
 const aggregate = (mode: PlanResultMode) => 'plan-result-confirmation-' + mode;

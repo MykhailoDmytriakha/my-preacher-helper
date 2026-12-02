@@ -63,6 +63,32 @@ export function pointHasContent(
 }
 
 /**
+ * What every cell of one point holds — its own and each sub-point's, empty where nothing is written. A generated
+ * point is laid into all of them, so this is what a generation must find unchanged before its answer goes in.
+ */
+export function pointCellText(
+  outlinePoint: SermonPoint,
+  contentByNodeId: Record<string, string>
+): Record<string, string> {
+  return Object.fromEntries(planNodesForPoint(outlinePoint).map((node) => [node.id, contentByNodeId[node.id] ?? ""]));
+}
+
+/**
+ * The cells an answer's opening fingerprint may stand for: all of the point's — and, when every sub-point cell the
+ * answer writes is empty, the point's own cell alone, the only one an app before 2026-12-01 fingerprinted. Nothing
+ * written there can be replaced, so such an answer still goes in after the update.
+ */
+export function answerOpenings(
+  outlinePoint: SermonPoint,
+  contentByNodeId: Record<string, string>,
+  written: Record<string, string>
+): Record<string, string>[] {
+  const all = pointCellText(outlinePoint, contentByNodeId);
+  const ownOnly = Object.keys(written).every((nodeId) => nodeId === outlinePoint.id || !all[nodeId]?.trim());
+  return ownOnly && Object.keys(all).length > 1 ? [all, { [outlinePoint.id]: all[outlinePoint.id] }] : [all];
+}
+
+/**
  * Every cell's name as the preacher sees it — "2 · Point" for a point, "2.1 · Sub-point" for a
  * sub-point — so text offered back from a draft can say which card it belongs to.
  */

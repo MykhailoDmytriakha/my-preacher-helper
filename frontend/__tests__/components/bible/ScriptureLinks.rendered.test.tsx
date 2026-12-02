@@ -9,7 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { SCRIPTURE_LINK_MARK, ScriptureText, ScriptureLinks, ScriptureWrittenIn, WithoutScriptureLinks } from '@/components/bible/ScriptureLinks';
 import ScriptureOpening from '@/components/common/ScriptureOpening';
-import { leadingReference } from '@/utils/bibleLink';
+import { verseReferences } from '@/utils/bibleLink';
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import PlanMarkdown from '@/components/plan/PlanMarkdown';
 
@@ -217,7 +217,7 @@ describe('ScriptureLinks — a document inside another', () => {
 
   it('marks a sermon\'s opening verse as a reference link, so a copy of the plan turns it back into words', () => {
     const text = 'Пс 22:1 — «Господь — Пастырь мой»';
-    render(<ScriptureOpening text={text} reference={leadingReference(text, { locale: 'ru' })} onOpen={jest.fn()} />);
+    render(<ScriptureOpening text={text} places={verseReferences(text, { locale: 'ru' })} onOpen={jest.fn()} />);
     expect(screen.getByRole('button', { name: 'Пс 22:1' })).toHaveAttribute(SCRIPTURE_LINK_MARK);
   });
 
@@ -234,11 +234,22 @@ describe('ScriptureLinks — a document inside another', () => {
 
     const verse = 'Притч. 1:23; 3:11–12 — обличение и наставление';
     const open = jest.fn();
-    render(<ScriptureOpening text={verse} reference={leadingReference(verse, { locale: 'ru' })} onOpen={open} />);
+    render(<ScriptureOpening text={verse} places={verseReferences(verse, { locale: 'ru' })} onOpen={open} />);
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Притч. 1:23', '3:11–12']);
     expect(screen.getByRole('button', { name: '3:11–12' }).parentElement).toHaveTextContent(verse);
     fireEvent.click(screen.getByRole('button', { name: '3:11–12' }));
     expect(open).toHaveBeenCalledWith(expect.stringContaining('at=3%3A11'), expect.anything());
+  });
+
+  // Feedback 2026-12-01, «Текст не подсвечивается для открытия в библии»: a sermon's verse linked its opening alone.
+  it('links every passage a sermon\'s verse names, the quotes between them staying words', () => {
+    const verse = 'Евр 9:27: "И как человекам положено однажды умереть, а потом суд,";\n1Кор 15:53: "Ибо тленному сему надлежит облечься в нетление."';
+    const open = jest.fn();
+    render(<ScriptureOpening text={verse} places={verseReferences(verse, { locale: 'ru' })} onOpen={open} />);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Евр 9:27', '1Кор 15:53']);
+    expect(screen.getByRole('button', { name: '1Кор 15:53' }).parentElement).toHaveTextContent(verse.replace('\n', ' '));
+    fireEvent.click(screen.getByRole('button', { name: '1Кор 15:53' }));
+    expect(open).toHaveBeenCalledWith(expect.stringContaining('at=15%3A53'), expect.objectContaining({ reference: expect.objectContaining({ book: '1 Corinthians' }) }));
   });
 });
 

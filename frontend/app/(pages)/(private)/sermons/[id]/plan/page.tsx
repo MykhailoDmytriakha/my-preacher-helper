@@ -547,6 +547,12 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
    * editor's cells are merged over time and would keep text a newer copy no longer has.
    */
   const storedText = useMemo(() => readPlanText(sermon), [sermon]);
+  /**
+   * What the server holds for each cell, read as the screen reads it: a cell never moved to `planText` still shows its
+   * older stored text, so an answer that empties it is not confirmed until the server holds the empty cell.
+   */
+  const confirmedSermon = source.document.confirmed?.value as unknown as Sermon | undefined;
+  const confirmedPlanText = useMemo(() => confirmedSermon && readPlanText(confirmedSermon), [confirmedSermon]);
   const shownContent = readOnly ? storedText : generatedContent;
 
   // Update section outline deterministically from ordered points + point-content map.
@@ -565,22 +571,20 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     _section: SermonSectionKey
   ) => undefined, []);
 
+  /** The answer arrives laid into the point's own cell and its sub-points' cells; each one is now unsaved. */
   const handlePlanPointGenerated = (params: {
     outlinePointId: string;
-    content: string;
+    cells: Record<string, string>;
     section: SermonSectionKey;
   }) => {
-    const { outlinePointId, content, section } = params;
+    const { outlinePointId, cells, section } = params;
 
-    setGeneratedContent((prev) => ({
-      ...prev,
-      [outlinePointId]: content,
-    }));
+    setGeneratedContent((prev) => ({ ...prev, ...cells }));
     setModifiedContent((prev) => ({
       ...prev,
-      [outlinePointId]: true,
+      ...Object.fromEntries(Object.keys(cells).map((nodeId) => [nodeId, true])),
     }));
-    updateCombinedPlan(outlinePointId, content, section);
+    Object.entries(cells).forEach(([nodeId, text]) => updateCombinedPlan(nodeId, text, section));
     syncPairHeights(section, outlinePointId);
   };
 
@@ -631,7 +635,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     planStyle,
     outlineLookup,
     generatedContent,
-    confirmedPlanText: (source.document.confirmed?.value as unknown as Sermon | undefined)?.planText,
+    confirmedPlanText,
     t,
     setGeneratingIds,
     cellAuthoringVersion: planDraft.cellAuthoringVersion,

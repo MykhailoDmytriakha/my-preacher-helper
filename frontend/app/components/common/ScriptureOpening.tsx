@@ -4,28 +4,28 @@ import { Fragment, type ReactNode } from 'react';
 
 import { SCRIPTURE_LINK_CLASSES, SCRIPTURE_LINK_MARK, useScriptureLinks, WrittenInMark } from '@/components/bible/ScriptureLinks';
 
-import type { LeadingReference } from '@/utils/bibleLink';
+import type { LinkedReference } from '@/utils/bibleLink';
 
 interface ScriptureOpeningProps {
   /** The verse as the person wrote it. */
   text: string;
-  /** The reference the text opens with (`leadingReference`), or null when it names none. */
-  reference?: LeadingReference | null;
-  /** Where the screen opens references nowhere (no `ScriptureLinks` around): the address into the Bible, and the reference itself. */
-  onOpen?: (href: string, opening: LeadingReference) => void;
+  /** Every place the verse names, in order (`verseReferences`); none when it names none. */
+  places?: readonly LinkedReference[];
+  /** Where the screen opens references nowhere (no `ScriptureLinks` around): the address into the Bible, and the place itself. */
+  onOpen?: (href: string, place: LinkedReference) => void;
 }
 
 /**
- * A sermon's verse as words, its opening reference a link: "1 Пар. 4:9–10" opens the way every
- * reference on the screen opens (`ScriptureLinks` — over the page, or over a meeting), else through
- * `onOpen`; the words after it stay words, except the places of the list it opens ("Притч. 1:23;
- * 3:11–12"), which are links too. Plain text when there is no reference or no way to open it. The
- * sermon header, the plan header and the preaching view show the verse through this one piece.
+ * A sermon's verse as words, every place it names a link: "Евр 9:27: "…";\n1Кор 15:53: "…"" opens
+ * either passage the way every reference on the screen opens (`ScriptureLinks` — over the page, or over
+ * a meeting), else through `onOpen`; the quotes between them stay words. Plain text when it names no
+ * place or there is no way to open one. The sermon header, the plan header and the preaching view show
+ * the verse through this one piece.
  */
-export default function ScriptureOpening({ text, reference = null, onOpen }: ScriptureOpeningProps) {
+export default function ScriptureOpening({ text, places = [], onOpen }: ScriptureOpeningProps) {
   const links = useScriptureLinks();
-  if (!reference || (!links && !onOpen)) return <>{text}</>;
-  const link = (place: LeadingReference, words: string) => (
+  if (places.length === 0 || (!links && !onOpen)) return <>{text}</>;
+  const link = (place: LinkedReference) => (
     <>
       <button
         type="button"
@@ -36,22 +36,18 @@ export default function ScriptureOpening({ text, reference = null, onOpen }: Scr
         className={SCRIPTURE_LINK_CLASSES}
         {...{ [SCRIPTURE_LINK_MARK]: '' }}
       >
-        {words}
+        {text.slice(place.start, place.end)}
       </button>
       {place.writtenIn ? <WrittenInMark bible={place.writtenIn} /> : null}
     </>
   );
   const parts: ReactNode[] = [];
-  let at = reference.end;
-  for (const place of reference.rest ?? []) {
-    parts.push(<Fragment key={`text-${at}`}>{text.slice(at, place.start)}</Fragment>, <Fragment key={place.start}>{link(place, place.raw)}</Fragment>);
+  let at = 0;
+  for (const place of places) {
+    if (place.start > at) parts.push(<Fragment key={`text-${at}`}>{text.slice(at, place.start)}</Fragment>);
+    parts.push(<Fragment key={place.start}>{link(place)}</Fragment>);
     at = place.end;
   }
-  return (
-    <>
-      {link(reference, text.slice(0, reference.end))}
-      {parts}
-      {text.slice(at)}
-    </>
-  );
+  if (at < text.length) parts.push(<Fragment key={`text-${at}`}>{text.slice(at)}</Fragment>);
+  return <>{parts}</>;
 }

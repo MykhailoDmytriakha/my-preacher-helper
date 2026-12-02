@@ -134,6 +134,9 @@ function materialHasNote(value: DocumentData, noteId: string): boolean {
 }
 
 /** Owns a single read-only planning pass; persistence starts only after it finishes. */
+/** A referenced document whose record is gone: never written, or deleted. */
+const isGone = (snapshot: ResourceSnapshot) => !snapshot.value || Boolean(snapshot.metadata?.deleted);
+
 class RelationPlanner {
   private readonly cached = new Map<string, ResourceSnapshot>();
   private readonly writes = new Map<string, ResourceSnapshot>();
@@ -206,8 +209,15 @@ class RelationPlanner {
     return { kind: 'conflict', operationId: this.command.operationId, snapshot: this.primary, conflicts };
   }
 
-  private async checkSeriesTargets(items: DocumentData[]): Promise<void> {
-    for (const resource of seriesMemberResources(items)) {
+  /**
+   * Members this write brings into the series must be live. A member the series already listed is
+   * not this write's claim: a series that still names a sermon whose document is gone (left by the
+   * delete path before the engine) must stay editable, not refuse every later change
+   * (BUG-20261201-series-frozen-by-missing-member).
+   */
+  private async checkSeriesTargets(items: DocumentData[], opening: readonly DocumentData[] = []): Promise<void> {
+    const listed = new Set(opening.map(membershipKey));
+    for (const resource of seriesMemberResources(items.filter(item => !listed.has(membershipKey(item))))) {
       // A delete must contend on the target even though only the series is written.
       this.live(this.writes.get(key(resource)) ?? await this.get(resource));
     }
@@ -265,6 +275,10 @@ class RelationPlanner {
     for (const noteId of materialNoteIds(before, after)) {
       if (generations && !generations.has(noteId)) fail('missing-target-generation');
       const note = await this.get({ collection: 'studyNotes', id: noteId });
+      // Only a note this change links must be live. A note the material already listed may be gone
+      // (left by the delete path before the engine): it has no reverse link to keep or drop
+      // (BUG-20261201-series-frozen-by-missing-member, the same rule for materials).
+      if (before.includes(noteId) && isGone(note)) continue;
       const value = this.live(note, generations?.get(noteId));
       const materialIds = ids(value.materialIds);
       const next = after.includes(noteId) ? [...new Set([...materialIds, material.resource.id])]
@@ -335,7 +349,7 @@ class RelationPlanner {
       if ('code' in planned) return fail(planned.code);
       if ('conflict' in planned) return this.conflict([planned.conflict]);
       const fields = seriesFields(planned.items);
-      await this.checkSeriesTargets(fields.items as DocumentData[]);
+      await this.checkSeriesTargets(fields.items as DocumentData[], currentItems(value));
       this.stage(series, fields);
       this.seriesItemPlacement = planned.writes;
       return;
@@ -372,7 +386,7 @@ class RelationPlanner {
         const identity = membershipKey(member);
         if (!before.has(identity)) added.set(identity, seriesMemberResources([member])[0]);
       }
-      await this.checkSeriesTargets(fields.items as DocumentData[]);
+      await this.checkSeriesTargets(fields.items as DocumentData[], opening);
       this.stage(series, fields);
       // Explicit participants must each have committed evidence, including a side
       // already satisfied by another writer. Receipt replay never re-plans this.
@@ -382,6 +396,8 @@ class RelationPlanner {
     // A Clear in an older client still advances what a subsequent action must
     // have observed. Do not scan the whole catalog for an untimed removal.
     for (const [identity, member] of removed) if (!added.has(identity)) {
+      // A gone member only leaves; nothing is written under its missing document.
+      if (isGone(await this.get(member))) continue;
       const retained = [...this.writes.values()].find(snapshot => snapshot.resource.collection === 'series' && snapshot.value
         && currentItems(snapshot.value).some(item => membershipKey(item) === identity));
       this.recordUnclockedMembership(member, retained);
@@ -394,7 +410,9 @@ class RelationPlanner {
     const members = new Map<string, { member: ResourceSnapshot; rawHead: unknown; indexed: MembershipLocation | null | undefined }>();
     for (const [identity, move] of moves) {
       const member = await this.get(memberResource(move.ref));
-      this.live(member);
+      // A member going INTO a series must be live. One only leaving it may be gone (left by deletes
+      // before the engine): removing that entry must stay possible (BUG-20261201-series-frozen-by-missing-member).
+      if (move.to || !isGone(member)) this.live(member);
       const rawHead = await order.read(member.resource);
       const indexed = indexedSeriesMembership(rawHead, this.command.owner, member);
       members.set(identity, { member, rawHead, indexed });
@@ -459,7 +477,8 @@ class RelationPlanner {
         comparisons.push({ ref: move.ref, label: typeof member.value?.title === 'string' ? member.value.title : '', proposed, stored: location });
         continue;
       }
-      if (decision.write) this.seriesMembershipWrites.push(decision.write);
+      // A gone member has no document to carry a membership head: nothing is written under it.
+      if (decision.write && !isGone(member)) this.seriesMembershipWrites.push(decision.write);
       if (decision.incoming && stored) participants.set(stored.series.resource.id, stored.series);
       const keepsStored = stored && (!decision.incoming || stored.series.resource.id === intended?.resource.id);
       const placement = keepsStored ? { id: stored.series.resource.id, item: stored.item, order: stored.items }
@@ -479,7 +498,7 @@ class RelationPlanner {
       const projected = mergeOrderedSeriesItems(currentItems(value), edit, moves, placements.get(id) ?? []);
       if (projected.conflicts.length) return this.conflict(projected.conflicts.map(conflict => ({ ...conflict, path: [id, ...conflict.path] })));
       const fields = seriesFields(projected.items);
-      await this.checkSeriesTargets(fields.items as DocumentData[]);
+      await this.checkSeriesTargets(fields.items as DocumentData[], currentItems(value));
       this.stage(series, fields);
       if (edit && !this.writes.has(key(series.resource))) this.writes.set(key(series.resource), advanceResourceSnapshot(series, value, command.operationId, []));
     }

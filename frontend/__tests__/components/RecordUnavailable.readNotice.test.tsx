@@ -89,6 +89,38 @@ it('keeps recovery choices, recovery failures and a newly refused recovery actio
   expect(region.getByText('Retained draft recovery refused')).toBeVisible();
 });
 
+// BUG-20261201-recovery-panel-hides-its-way-out: one left change sat behind «Выбери черновик»; its «Удалить»
+// appeared only after choosing it, so the owner could not see how to close the panel.
+it('offers the one left change at once: its preview, open and delete need no choosing', async () => {
+  const recover = jest.fn(async () => undefined);
+  const discard = jest.fn(async () => undefined);
+  const onDiscard = jest.fn(async (action: () => Promise<void>) => action());
+  render(<DataSyncStatus subject="record" status={saved} onRecover={recover} onDiscardRecovery={onDiscard} selectSingleChoice
+    recoveryChoices={[{ id: 'only', title: 'Похороны', preview: 'Add to the series', discard }]} />);
+  settle();
+  expect(screen.getByText('Add to the series')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'dataSync.discardRecovery' })).toBeEnabled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'dataSync.recover' })); });
+  expect(recover).toHaveBeenCalledWith('only');
+});
+
+it("keeps a document's single retained copy unselected until the owner decides its presentation", () => {
+  render(<DataSyncStatus subject="record" status={saved} onRecover={jest.fn()} onDiscardRecovery={jest.fn()}
+    recoveryChoices={[{ id: 'only', title: 'Later words', discard: jest.fn() }]} />);
+  settle();
+  expect(screen.getByRole('button', { name: 'dataSync.recover' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'dataSync.discardRecovery' })).not.toBeInTheDocument();
+});
+
+it('still asks which change to open when several are left', () => {
+  render(<DataSyncStatus subject="record" status={saved} onRecover={jest.fn()} onDiscardRecovery={jest.fn()} selectSingleChoice
+    recoveryChoices={[{ id: 'one', title: 'First', discard: jest.fn() }, { id: 'two', title: 'Second', discard: jest.fn() }]} />);
+  settle();
+  expect(screen.getByRole('button', { name: 'dataSync.recover' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'dataSync.discardRecovery' })).not.toBeInTheDocument();
+});
+
 it('keeps an unclassified raw error instead of guessing that it was a read', () => {
   render(unavailable(<DataSyncStatus subject="unknown" status={null} error="Unclassified failure" onRetry={jest.fn()} />));
   expect(screen.getByRole('alert')).toHaveTextContent('Unclassified failure');

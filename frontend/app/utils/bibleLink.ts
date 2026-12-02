@@ -241,6 +241,32 @@ export function leadingReference(text: string, options: BibleLinkOptions): Leadi
   return withRestOfList(text, found, options, written);
 }
 
+/** A place a text names, with the address it opens in the Bible. */
+export type LinkedReference = ReferenceInText & { href: string };
+
+/**
+ * EVERY PLACE A SERMON'S VERSE NAMES, in order, each with its address. "Евр 9:27: "…";\n1Кор 15:53: "…""
+ * names two and both are links (the owner, 2026-12-01: «Текст не подсвечивается для открытия в библии» —
+ * the verse linked its opening alone, and a second passage on its own line stayed words). The opening and
+ * the list it starts are read as `leadingReference` reads them; the words after them as a plan's text is
+ * read (`referencesInText`), so the verse links what every other text of the sermon links.
+ */
+export function verseReferences(text: string, options: BibleLinkOptions): LinkedReference[] {
+  const opening = leadingReference(text, options);
+  const places: LinkedReference[] = opening ? [
+    { start: 0, end: opening.end, raw: text.slice(0, opening.end), reference: opening.reference, href: opening.href,
+      ...(opening.writtenIn ? { writtenIn: opening.writtenIn } : {}) },
+    ...(opening.rest ?? []),
+  ] : [];
+  const after = places.length ? places[places.length - 1].end : 0;
+  for (const found of referencesInText(text, options.locale, options.written ?? textLanguage(text))) {
+    if (found.start < after) continue;
+    const href = bibleHref(found.reference, options);
+    if (href) places.push({ ...found, href });
+  }
+  return places;
+}
+
 /**
  * A text up to its first list mark — a semicolon after a number, or a comma after a verse: a list's
  * first place ends there. "Притч. 29:15, 17" is 29:15 and 29:17 (`restOfList`), never 29:15–17; a comma

@@ -9,13 +9,13 @@ import { useTranslation } from '@locales/useTranslation';
 import ScriptureOpening from './ScriptureOpening';
 
 import type { ManualTextBinding } from './manualTextBinding';
-import type { LeadingReference } from '@/utils/bibleLink';
+import type { LinkedReference } from '@/utils/bibleLink';
 
 interface EditableVerseProps {
   initialVerse: string;
   onSave: (newVerse: string) => Promise<void>;
-  /** The reference the verse opens with (`leadingReference`): a link that opens the way the page opens references (`ScriptureOpening`). */
-  openingReference?: LeadingReference | null;
+  /** Every place the verse names (`verseReferences`): links that open the way the page opens references (`ScriptureOpening`). */
+  verseReferences?: readonly LinkedReference[];
   onOpenReference?: (href: string) => void;
   disabled?: boolean;
   manual?: ManualTextBinding;
@@ -29,7 +29,7 @@ interface EditableVerseProps {
 const EditableVerse: React.FC<EditableVerseProps> = ({
   initialVerse,
   onSave,
-  openingReference = null,
+  verseReferences = [],
   onOpenReference,
   disabled = false,
   manual,
@@ -197,7 +197,7 @@ const EditableVerse: React.FC<EditableVerseProps> = ({
       ) : (
         <div className="flex items-center gap-2 group min-w-0">
           <p className={`${textSizeClass} text-gray-600 dark:text-gray-300 font-medium whitespace-pre-line break-words flex-grow`}>
-            <ScriptureOpening text={initialVerse} reference={openingReference} onOpen={onOpenReference} />
+            <ScriptureOpening text={initialVerse} places={verseReferences} onOpen={onOpenReference} />
           </p>
           <button
             onClick={handleEditClick}

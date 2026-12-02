@@ -113,3 +113,42 @@ it('keeps the code the server refused an edit with', () => {
   ]);
   stop();
 });
+
+// BUG-20261201-own-edit-conflict-one-device: a conflict on one iPad said only «conflict», and the field it
+// was about could not be told afterwards. Only fields the command itself changes may be named — never a
+// document id (even one of letters only) or the words.
+it('names the fields a conflict is about, never a document id or its words', () => {
+  const engine = fakeEngine();
+  const stop = watchEditQueue(engine);
+  const conflicted = (operationId: string, command: Record<string, unknown>, conflicts: unknown, collection = 'sermons') => ({
+    ...entry(operationId, 'conflict', collection),
+    command: { operationId, resource: { collection, id: 'privateDocumentId' }, ...command },
+    result: { kind: 'conflict', conflicts },
+  }) as unknown as JournalEntry;
+  const changes = (...fields: string[]) => fields.map(field => ({ path: [field], before: { exists: false }, after: { exists: true, value: 'My private words' } }));
+  engine.set([entry('a', 'queued', 'sermons')]);
+  engine.set([conflicted('a', { kind: 'update', changes: changes('outline', 'verse', 'title') },
+    [{ path: ['outline', 'introduction'], mine: { exists: true, value: 'My private words' } }, { path: ['verse'] }, { path: ['outline', 'main'] }])]);
+  engine.set([entry('b', 'queued', 'series')]);
+  engine.set([conflicted('b', { kind: 'relation', relation: 'series-membership' }, [{ path: ['topics', 'items'] }], 'series')]);
+  engine.set([entry('c', 'queued', 'series')]);
+  engine.set([conflicted('c', { kind: 'relation', relation: 'series-membership' }, [{ path: ['items', 'id:item-a', 'position'] }], 'series')]);
+  engine.set([entry('d', 'queued', 'councils')]);
+  engine.set([conflicted('d', { kind: 'relation', relation: 'council-carry' }, [{ path: ['lettersOnlyId', 'topics'] }, { path: ['lettersOnlyId'] }], 'councils')]);
+  engine.set([entry('e', 'queued', 'sermons')]);
+  engine.set([conflicted('e', { kind: 'update', changes: changes('title') }, 'not a list')]);
+  expect(jest.mocked(recordDiagnostic).mock.calls).toEqual([
+    ['edit', { collection: 'sermons', result: 'queued' }],
+    ['edit', { collection: 'sermons', result: 'conflict', source: 'outline-verse', elapsedMs: expect.any(Number) }],
+    ['edit', { collection: 'series', result: 'queued' }],
+    ['edit', { collection: 'series', result: 'conflict', source: 'items', elapsedMs: expect.any(Number) }],
+    ['edit', { collection: 'series', result: 'queued' }],
+    ['edit', { collection: 'series', result: 'conflict', source: 'items', elapsedMs: expect.any(Number) }],
+    ['edit', { collection: 'councils', result: 'queued' }],
+    ['edit', { collection: 'councils', result: 'conflict', source: 'topics', elapsedMs: expect.any(Number) }],
+    ['edit', { collection: 'sermons', result: 'queued' }],
+    ['edit', { collection: 'sermons', result: 'conflict', elapsedMs: expect.any(Number) }],
+  ]);
+  expect(JSON.stringify(jest.mocked(recordDiagnostic).mock.calls)).not.toMatch(/private|lettersOnlyId|item-a/i);
+  stop();
+});

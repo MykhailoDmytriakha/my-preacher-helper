@@ -87,6 +87,8 @@ export interface DataSyncStatusProps {
   onDiscardRecovery?: (action: () => Promise<void>) => Promise<void>;
   recoveryLoading?: boolean;
   recoveryError?: string | null;
+  /** The one left choice is selected at once (a panel of actions that did not happen). */
+  selectSingleChoice?: boolean;
   /** Names what this status is about when it stands apart from its screen (e.g. the settings). */
   title?: string;
   /** A real status in the workspace’s shared save-notice disclosure. */
@@ -176,7 +178,7 @@ function OutlineVersionChoices({ comparison, busy, localAllowed, remoteAllowed, 
 const GONE = Symbol('gone');
 
 /** Present the engine's decisions; conflict detection and merge policy stay in the engine. */
-export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal, onAcceptRemote, onRetry, recoveryChoices = [], reviewRecoveryId, onRecover, onDiscardRecovery, recoveryLoading = false, recoveryError, title, comparison, fieldReview, conflictCopy, workspaceNotice = false, className = '' }: DataSyncStatusProps) {
+export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal, onAcceptRemote, onRetry, recoveryChoices = [], reviewRecoveryId, onRecover, onDiscardRecovery, recoveryLoading = false, recoveryError, selectSingleChoice = false, title, comparison, fieldReview, conflictCopy, workspaceNotice = false, className = '' }: DataSyncStatusProps) {
   const { t } = useTranslation();
   const outlet = useSyncOutlet(subject);
   const sayNotice = useFailureNotice();
@@ -228,7 +230,11 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
   const readTrouble = useLasting(Boolean(status?.readFailed)) && !serverNoticeShown && !claimedRead;
   const reviewable = recoveryChoices.find(choice => choice.id === reviewRecoveryId);
   const review = recoveryChoices.length === 1 ? reviewable : undefined;
-  const selected = review ?? recoveryChoices.find(choice => choice.id === selectedId);
+  // A panel of actions that did not happen offers its one left action at once — its preview and its way
+  // out (BUG-20261201-recovery-panel-hides-its-way-out). A document's single retained copy keeps the
+  // choice until the owner decides how «keep mine» shows later words (SYNC-20261117-keep-mine-moves-later-words-to-saved-drafts).
+  const selected = review ?? recoveryChoices.find(choice => choice.id === selectedId)
+    ?? (selectSingleChoice && recoveryChoices.length === 1 ? recoveryChoices[0] : undefined);
   const selectedCopy = useRef(selected);
   useLayoutEffect(() => {
     selectedCopy.current = selected;
@@ -337,7 +343,8 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
         </select>
       </label>}
       {selected?.preview && <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-gray-600 dark:text-gray-300">{selected.preview}</p>}
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t('dataSync.recoveryHint')}</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">{t('dataSync.recoveryHint')}
+        {onDiscardRecovery && recoveryChoices.some(choice => choice.discard) && <> {t('dataSync.recoveryDiscardHint')}</>}</p>
       <div className="flex flex-wrap gap-2">
         {reviewable && !review && onRecover && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
           onClick={() => run(() => onRecover(reviewable.id))}>{t('dataSync.reviewSavedChange')}</button>}

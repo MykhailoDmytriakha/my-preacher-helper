@@ -679,6 +679,12 @@ describe('relation scope with unrelated owner documents', () => {
         actionTime: clock(0), winnerActionTime: clock(2000) }] });
     });
 
+    it('reorders a series that still lists a member whose document is gone', async () => {
+      documents.delete('sermons/e');
+      expect(await apply(command('up', 1, ids, [move('b', 0)], clock(0)))).toMatchObject({ kind: 'acknowledged' });
+      expect(stored()).toEqual(['b', 'a', 'c', 'd', 'e']);
+    });
+
     it('applies the later move arriving from an older opening and leaves untouched words alone', async () => {
       expect(await apply(command('up', 1, ids, [move('b', 0)], clock(0)))).toMatchObject({ kind: 'acknowledged' });
       const later = command('down', 1, ids, [move('b', 2)], clock(1000));
@@ -1037,6 +1043,38 @@ describe('relation scope with unrelated owner documents', () => {
       expect(await processCommand(owner, alpha(earlier))).toEqual(refusal);
       expect(documents.get('series/alpha')?.items).toEqual([]);
       expect(documents.get('series/beta')?.items).toEqual([unrelated, { ...sermon, position: 2 }]);
+    });
+
+    // BUG-20261201-series-frozen-by-missing-member: a series that still lists a sermon whose document
+    // is gone (left by the old delete path) refused every later assignment as referenced-document-deleted.
+    it('adds a sermon to a series that still lists a member whose document is gone', async () => {
+      documents.delete('sermons/keep');
+      expect(await processCommand(owner, beta(later))).toMatchObject({ kind: 'acknowledged' });
+      expect(documents.get('series/beta')?.items).toEqual([unrelated, { ...sermon, position: 2 }]);
+    });
+
+    it('removes from a series a member whose document is gone, without writing under that missing document', async () => {
+      documents.delete('sermons/keep');
+      expect(await processCommand(owner, { ...beta(later), operationId: 'remove-gone-member', edits: [{ resource: seriesB, generation: null,
+        beforeItems: [unrelated], afterItems: [],
+        membership: { time: later, observedRevision: 0, added: [], removed: [{ type: 'sermon', refId: 'keep' }] } }] }))
+        .toMatchObject({ kind: 'acknowledged' });
+      expect(documents.get('series/beta')?.items).toEqual([]);
+      expect([...documents.keys()].filter(path => path.startsWith('sermons/keep'))).toEqual([]);
+    });
+
+    it('removes a gone member through an untimed (older client) save without writing under that missing document', async () => {
+      documents.delete('sermons/keep');
+      expect(await processCommand(owner, { ...beta(later), operationId: 'remove-gone-untimed', edits: [{ resource: seriesB, generation: null,
+        beforeItems: [unrelated], afterItems: [] }] })).toMatchObject({ kind: 'acknowledged' });
+      expect(documents.get('series/beta')?.items).toEqual([]);
+      expect([...documents.keys()].filter(path => path.startsWith('sermons/keep'))).toEqual([]);
+    });
+
+    it('still refuses to add a sermon whose own document is gone', async () => {
+      documents.delete('sermons/g');
+      expect(await processCommand(owner, beta(later))).toMatchObject({ kind: 'refused', code: 'referenced-document-deleted' });
+      expect(documents.get('series/beta')?.items).toEqual([unrelated]);
     });
   });
 

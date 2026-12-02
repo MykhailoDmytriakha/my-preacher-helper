@@ -8,7 +8,7 @@ import ExportButtons from "@/components/ExportButtons";
 import ViewPlanMenu from "@/components/plan/ViewPlanMenu";
 import SourceNoteChips from "@/components/sermon/SourceNoteChips";
 import { useOpenInBible } from "@/hooks/useOpenInBible";
-import { leadingReference } from "@/utils/bibleLink";
+import { verseReferences } from "@/utils/bibleLink";
 import { sermonLanguage } from "@/utils/documentLanguage";
 import { getExportContent as exportSermonContent } from "@/utils/exportContent";
 import { normalizePlanArrows } from "@/utils/markdownUtils";
@@ -190,7 +190,7 @@ export default function PlanPageHeader({
             <p className="whitespace-pre-line text-lg italic text-gray-700 dark:text-gray-300">
               <ScriptureOpening
                 text={sermon.verse}
-                reference={leadingReference(sermon.verse, { locale, from: here, written: sermonLanguage(sermon) })}
+                places={verseReferences(sermon.verse, { locale, from: here, written: sermonLanguage(sermon) })}
                 onOpen={(href) => openInBible(href)}
               />
             </p>

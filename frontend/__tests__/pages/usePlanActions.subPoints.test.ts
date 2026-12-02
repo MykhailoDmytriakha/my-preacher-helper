@@ -1,0 +1,249 @@
+import { createHash } from "node:crypto";
+import { TextEncoder as NodeTextEncoder } from "node:util";
+
+import React from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
+
+import usePlanActions from "@/(pages)/(private)/sermons/[id]/plan/usePlanActions";
+import { generatePlanPointContent } from "@/(pages)/(private)/sermons/[id]/plan/planApi";
+import { listPlanResultInbox } from "@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client";
+import { PlanWriterContext } from "@/(pages)/(private)/sermons/[id]/plan/planWriter";
+import { planPointResultKey, retainPlanPointResult } from "@/(pages)/(private)/sermons/[id]/plan/planPointResult.client";
+import { serializeContent } from "@/utils/contentFingerprint";
+import { findDraftCopies } from "@/utils/durableDraft";
+import { notePlanContextKey } from "@/utils/notePlan";
+
+import type { PlanOutlineLookup } from "@/(pages)/(private)/sermons/[id]/plan/planOutlineLookup";
+import type { PlanWriter } from "@/(pages)/(private)/sermons/[id]/plan/planWriter";
+import type { Sermon } from "@/models/models";
+import type { PlanInboxItem } from "@/utils/planResultOrigin";
+
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
+jest.mock("@/(pages)/(private)/sermons/[id]/plan/planApi", () => ({ generatePlanPointContent: jest.fn() }));
+jest.mock("@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client", () => ({
+  ...jest.requireActual("@/(pages)/(private)/sermons/[id]/plan/planResultInbox.client"),
+  listPlanResultInbox: jest.fn(),
+}));
+
+/**
+ * BUG-20261201-plan-subpoints-empty-beside-generated-point: a point with sub-points was generated whole into the
+ * point's own cell, while each sub-point's cell said «Пока нет содержания». The answer is laid into the cells.
+ */
+const point = {
+  id: "p1",
+  text: "Testimonies",
+  subPoints: [{ id: "s1", text: "First", position: 1 }, { id: "s2", text: "Second", position: 2 }],
+};
+const other = { id: "p2", text: "Other point" };
+const sermon = {
+  id: "sermon-1", title: "Sermon", verse: "John 3:16", date: "2026-12-01", userId: "user-1",
+  thoughts: [
+    { id: "th1", text: "Thought on the first", tags: [], date: "2026-12-01", outlinePointId: "p1", subPointId: "s1" },
+    { id: "th2", text: "Thought on the other", tags: [], date: "2026-12-01", outlinePointId: "p2" },
+  ],
+  outline: { introduction: [point, other], main: [], conclusion: [] },
+} as unknown as Sermon;
+const outlineLookup = {
+  byPointId: {
+    p1: { section: "introduction", outlinePoint: point },
+    p2: { section: "introduction", outlinePoint: other },
+  },
+  pointIdsBySection: { introduction: ["p1", "p2"], main: [], conclusion: [] },
+  pointsBySection: { introduction: [point, other], main: [], conclusion: [] },
+} as unknown as PlanOutlineLookup;
+
+const generated = "**→ the route**\n\n### First\n- first cue\n\n### Second\n- second cue";
+const laidOut = { p1: "**→ the route**", s1: "- first cue", s2: "- second cue" };
+
+const writer: PlanWriter = {
+  savePlanText: jest.fn().mockResolvedValue(undefined),
+  stagePlanText: jest.fn().mockResolvedValue(undefined),
+  savePlanMode: jest.fn().mockResolvedValue(undefined),
+  initializePlanMode: jest.fn().mockResolvedValue(undefined),
+  preparePlanMode: jest.fn(() => async () => undefined),
+  updateThought: jest.fn(),
+  captureOutlineUpdate: jest.fn().mockResolvedValue(undefined),
+  removeSubPoint: jest.fn(),
+  updateSermonOutline: jest.fn(),
+};
+const wrapper = ({ children }: { children: React.ReactNode }) =>
+  React.createElement(PlanWriterContext.Provider, { value: writer }, children);
+const mockGenerate = generatePlanPointContent as jest.MockedFunction<typeof generatePlanPointContent>;
+const mockInbox = listPlanResultInbox as jest.MockedFunction<typeof listPlanResultInbox>;
+
+const ready = (id: string, pointId: string, content: string): PlanInboxItem => ({
+  id, startedAtMs: 1, state: "ready",
+  value: { sermonId: sermon.id, mode: "thoughts", pointId, style: "memory", openingKey: "a".repeat(64), contextKey: "b".repeat(64), content },
+});
+
+type Props = { generatedContent: Record<string, string>; outlineLookup?: PlanOutlineLookup };
+function open(generatedContent: Record<string, string>, onGenerated = jest.fn()) {
+  return renderHook((props: Props) => usePlanActions({
+    sermon, planStyle: "memory", outlineLookup: props.outlineLookup ?? outlineLookup, generatedContent: props.generatedContent,
+    t: (key: string) => key, setGeneratingIds: jest.fn(), onGenerated, onSaved: jest.fn(),
+  }), { wrapper, initialProps: { generatedContent } as Props });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  localStorage.clear();
+  mockInbox.mockResolvedValue({ items: [], closed: [] });
+});
+
+it("lays a generated point into its own cell and each sub-point's cell, guarding every one of them", async () => {
+  mockGenerate.mockResolvedValue({ content: generated });
+  const onGenerated = jest.fn();
+  const view = open({ p1: "An older generated text" }, onGenerated);
+
+  await act(async () => { await view.result.current.generateSermonPointContent("p1"); });
+
+  expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" }, expect.any(Function));
+  expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells: laidOut, section: "introduction" });
+});
+
+it("does not lay the answer over a sub-point written while it was being generated", async () => {
+  let answer!: (value: { content: string }) => void;
+  mockGenerate.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  const onGenerated = jest.fn();
+  const view = open({ p1: "" }, onGenerated);
+  let request!: Promise<void>;
+  act(() => { request = view.result.current.generateSermonPointContent("p1"); });
+  await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
+
+  view.rerender({ generatedContent: { p1: "", s2: "Typed while waiting" } });
+  await act(async () => { answer({ content: generated }); await request; });
+
+  expect(toast.info).toHaveBeenCalledWith("plan.generationTextChanged");
+  expect(writer.stagePlanText).not.toHaveBeenCalled();
+  expect(onGenerated).not.toHaveBeenCalled();
+});
+
+it("treats a laid-out answer on screen as taken: no second offer, and the next generation is not held back", async () => {
+  mockInbox.mockResolvedValue({ items: [ready("taken", "p1", generated), ready("waiting", "p2", "Words for the other")], closed: [] });
+  mockGenerate.mockResolvedValue({ content: generated });
+  const view = open(laidOut);
+
+  await waitFor(() => expect(view.result.current.recoveredResults.p2).toMatchObject({ kind: "ready" }));
+  expect(view.result.current.recoveredResults.p1).toBeUndefined();
+
+  await act(async () => { await view.result.current.generateSermonPointContent("p1"); });
+  expect(mockGenerate).toHaveBeenCalledTimes(1);
+});
+
+it("closes the server copy of a saved laid-out answer only once every one of its cells is confirmed", async () => {
+  mockInbox.mockResolvedValue({ items: [ready("taken", "p1", generated)], closed: [] });
+  const view = open(laidOut);
+  await waitFor(() => expect(mockInbox).toHaveBeenCalled());
+  await act(async () => { await Promise.resolve(); });
+
+  await act(async () => { await view.result.current.saveSermonPoint("p1", laidOut, "introduction"); });
+
+  expect(writer.savePlanText).toHaveBeenCalledWith(sermon.id, laidOut, [], expect.anything());
+  expect(findDraftCopies(sermon.userId, sermon.id, "plan-result-confirmation-thoughts").map(copy => copy.value))
+    .toEqual([{ id: "taken", cells: laidOut }]);
+});
+
+it("does not lay the answer over words typed while the saved answers were still loading", async () => {
+  const list = deferred<{ items: PlanInboxItem[]; closed: string[] }>();
+  mockInbox.mockReturnValueOnce(list.promise);
+  mockGenerate.mockResolvedValue({ content: generated });
+  const onGenerated = jest.fn();
+  const view = open({ p1: "" }, onGenerated);
+  let request!: Promise<void>;
+  act(() => { request = view.result.current.generateSermonPointContent("p1"); });
+
+  view.rerender({ generatedContent: { p1: "", s1: "Typed after asking" } });
+  await act(async () => { list.resolve({ items: [], closed: [] }); await request; });
+
+  expect(toast.info).toHaveBeenCalledWith("plan.generationTextChanged");
+  expect(writer.stagePlanText).not.toHaveBeenCalled();
+  expect(onGenerated).not.toHaveBeenCalled();
+});
+
+it("is not held back by typing in a sub-point the answer does not write", async () => {
+  let answer!: (value: { content: string }) => void;
+  mockGenerate.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  const onGenerated = jest.fn();
+  const view = open({ p1: "" }, onGenerated);
+  let request!: Promise<void>;
+  act(() => { request = view.result.current.generateSermonPointContent("p1"); });
+  await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
+
+  view.rerender({ generatedContent: { p1: "", s2: "My own second" } });
+  await act(async () => { answer({ content: "**→ the route**\n\n### First\n- first cue" }); await request; });
+
+  const cells = { p1: "**→ the route**", s1: "- first cue" };
+  expect(writer.stagePlanText).toHaveBeenCalledWith(cells, { p1: "", s1: "", s2: "" }, expect.any(Function));
+  expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells, section: "introduction" });
+});
+
+it("lays reworded groups by the order the model was shown, though the sub-points were reordered meanwhile", async () => {
+  let answer!: (value: { content: string }) => void;
+  mockGenerate.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  const onGenerated = jest.fn();
+  const view = open({ p1: "" }, onGenerated);
+  let request!: Promise<void>;
+  act(() => { request = view.result.current.generateSermonPointContent("p1"); });
+  await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
+
+  const reordered = { ...point, subPoints: [{ ...point.subPoints[0], position: 3 }, point.subPoints[1]] };
+  const lookup = { ...outlineLookup, byPointId: { ...outlineLookup.byPointId, p1: { section: "introduction", outlinePoint: reordered } } };
+  view.rerender({ generatedContent: { p1: "" }, outlineLookup: lookup as unknown as PlanOutlineLookup });
+  await act(async () => { answer({ content: "### Trust\n- about the first\n\n### Waiting\n- about the second" }); await request; });
+
+  expect(onGenerated).toHaveBeenCalledWith({
+    outlinePointId: "p1", cells: { p1: "", s1: "- about the first", s2: "- about the second" }, section: "introduction",
+  });
+});
+
+it("takes an answer the previous app version fingerprinted over the point's own cell alone", async () => {
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+  const previousSubtle = Object.getOwnPropertyDescriptor(globalThis.crypto, "subtle");
+  Object.defineProperty(globalThis.crypto, "subtle", {
+    configurable: true,
+    value: { digest: async (_algorithm: unknown, value: Uint8Array) => createHash("sha256").update(value).digest() },
+  });
+  // jsdom has no TextEncoder of its own: without one the fingerprint is never taken and every answer reads as changed.
+  const previousEncoder = globalThis.TextEncoder;
+  globalThis.TextEncoder = NodeTextEncoder as unknown as typeof TextEncoder;
+  try {
+    retainPlanPointResult(planPointResultKey(sermon.userId, sermon.id, "p1"), {
+      id: "before-the-update", kind: "ready", style: "memory", content: generated,
+      openingKey: digest(serializeContent({ p1: "An older generated text" })),
+      contextKey: digest(notePlanContextKey(sermon, "p1")),
+    });
+    const onGenerated = jest.fn();
+    const view = open({ p1: "An older generated text" }, onGenerated);
+    await waitFor(() => expect(view.result.current.recoveredResults.p1).toMatchObject({ kind: "ready" }));
+    await waitFor(() => expect(view.result.current.recoveredResults.p1.kind === "ready"
+      && view.result.current.recoveredResults.p1.basisCheck).toBeUndefined());
+
+    await act(async () => { await view.result.current.applyPointResult("p1", view.result.current.recoveredResults.p1); });
+    expect(writer.stagePlanText).toHaveBeenCalledWith(laidOut, { p1: "An older generated text", s1: "", s2: "" }, expect.any(Function));
+    expect(onGenerated).toHaveBeenCalledWith({ outlinePointId: "p1", cells: laidOut, section: "introduction" });
+  } finally {
+    if (previousSubtle) Object.defineProperty(globalThis.crypto, "subtle", previousSubtle);
+    else Reflect.deleteProperty(globalThis.crypto, "subtle");
+    globalThis.TextEncoder = previousEncoder;
+  }
+});
+
+it("treats an answer the previous version left whole in the point as on screen, and closes it by that shape", async () => {
+  mockInbox.mockResolvedValue({ items: [ready("before-the-update", "p1", generated), ready("waiting", "p2", "Words for the other")], closed: [] });
+  mockGenerate.mockResolvedValue({ content: generated });
+  const view = open({ p1: generated });
+
+  await waitFor(() => expect(view.result.current.recoveredResults.p2).toMatchObject({ kind: "ready" }));
+  expect(view.result.current.recoveredResults.p1).toBeUndefined();
+
+  await act(async () => { await view.result.current.saveSermonPoint("p1", { p1: generated }, "introduction"); });
+  expect(findDraftCopies(sermon.userId, sermon.id, "plan-result-confirmation-thoughts").map(copy => copy.value))
+    .toEqual([{ id: "before-the-update", cells: { p1: generated } }]);
+});
