@@ -22,7 +22,7 @@ it('protects an invisible comment from Backspace at the next paragraph', () => {
 
 it('retains the HTML table shape when a cell has a multiline comment and an image', () => {
   const comment = '<!-- first line\nsecond line -->';
-  const image = '<img src="/image with spaces.png" alt="Example">';
+  const image = '<img src="/image with spaces.png" alt="Example" width="218" height="109">';
   const source = '<table><tbody><tr><th><p>Notes</p></th></tr><tr><td><p>Text ' + comment + ' ' + image + '</p></td></tr></tbody></table>';
   const editor = open(source);
   try {
@@ -45,6 +45,23 @@ it('keeps an image with a spaced address round-trippable and its editing HTML in
     expect(editor.view.dom.querySelector('img')).toBeNull();
     expect(editor.getHTML()).not.toContain('<img');
     const saved = markdown(editor);
+    expect(saved).toContain(image);
+    const reopened = open(saved);
+    try { expect(reopened.state.doc.toJSON()).toEqual(editor.state.doc.toJSON()); }
+    finally { reopened.destroy(); }
+  } finally {
+    editor.destroy();
+  }
+});
+
+it('keeps authored image dimensions after editing the surrounding words', () => {
+  const image = '<img src="/diagram.png" alt="Diagram" title="Keep layout" width="320" height="180">';
+  const editor = open('Before ' + image + ' after.');
+  try {
+    expect(editor.view.dom.querySelector('img')).toBeNull();
+    editor.view.dispatch(editor.state.tr.insertText('Edited ', 1));
+    const saved = markdown(editor);
+    expect(saved).toContain('Edited Before');
     expect(saved).toContain(image);
     const reopened = open(saved);
     try { expect(reopened.state.doc.toJSON()).toEqual(editor.state.doc.toJSON()); }

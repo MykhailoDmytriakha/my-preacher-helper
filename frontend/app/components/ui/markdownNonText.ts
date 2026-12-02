@@ -16,6 +16,7 @@ interface MarkdownWriter {
 
 const COMMENT_ATTRIBUTE = 'data-markdown-comment';
 const IMAGE_SOURCE = 'data-markdown-image-src';
+const OPTIONAL_IMAGE_ATTRIBUTES = ['title', 'width', 'height'] as const;
 const BLOCK_PARENTS = new Set(['BLOCKQUOTE', 'LI', 'TD', 'TH']);
 
 function retainComments(root: HTMLElement): void {
@@ -88,11 +89,14 @@ function visibleImageSource(source: string): string | null {
 
 function htmlImage(inert: Document, node: DocumentNode) {
     const image = inert.createElement('img');
-    const { src, alt, title } = node.attrs;
+    const { src, alt } = node.attrs;
     const visible = visibleImageSource(src);
     image.setAttribute(visible ? 'src' : IMAGE_SOURCE, visible ?? src);
     image.setAttribute('alt', alt ?? '');
-    if (title != null) image.setAttribute('title', title);
+    for (const attribute of OPTIONAL_IMAGE_ATTRIBUTES) {
+        const value = node.attrs[attribute];
+        if (value != null) image.setAttribute(attribute, value);
+    }
     return image;
 }
 
@@ -129,7 +133,7 @@ function preserveMarkdownImages(markdown: MarkdownRenderer): void {
         for (const image of images) {
             const span = template.content.ownerDocument.createElement('span');
             span.setAttribute(IMAGE_SOURCE, image.getAttribute(IMAGE_SOURCE) ?? image.getAttribute('src') ?? '');
-            for (const attribute of ['alt', 'title']) {
+            for (const attribute of ['alt', ...OPTIONAL_IMAGE_ATTRIBUTES]) {
                 const value = image.getAttribute(attribute);
                 if (value !== null) span.setAttribute(attribute, value);
             }
@@ -151,17 +155,20 @@ export const MarkdownImage = Node.create({
             src: { default: '', parseHTML: element => element.getAttribute(IMAGE_SOURCE) ?? element.getAttribute('src') ?? '' },
             alt: { default: '' },
             title: { default: null },
+            width: { default: null, parseHTML: element => element.getAttribute('width') },
+            height: { default: null, parseHTML: element => element.getAttribute('height') },
         };
     },
     parseHTML() { return [{ tag: 'img[src]' }, { tag: `img[${IMAGE_SOURCE}]` }, { tag: `span[${IMAGE_SOURCE}]` }]; },
     renderHTML({ node }) {
-        const { src, alt, title } = node.attrs;
-        return ['span', { [IMAGE_SOURCE]: src, alt, title, hidden: 'hidden', 'aria-hidden': 'true' }];
+        const { src, alt, title, width, height } = node.attrs;
+        return ['span', { [IMAGE_SOURCE]: src, alt, title, width, height, hidden: 'hidden', 'aria-hidden': 'true' }];
     },
     addStorage() {
         return { markdown: { parse: { setup: preserveMarkdownImages }, serialize(state: MarkdownWriter, node: DocumentNode) {
-            const { src, alt, title } = node.attrs;
-            if (!visibleImageSource(src) || /[\s<>&]/.test(src) || /[\r\n&]/.test(alt ?? '') || /[\r\n&]/.test(title ?? '')) {
+            const { src, alt, title, width, height } = node.attrs;
+            // Markdown's image syntax has no size fields.
+            if (width != null || height != null || !visibleImageSource(src) || /[\s<>&]/.test(src) || /[\r\n&]/.test(alt ?? '') || /[\r\n&]/.test(title ?? '')) {
                 state.write(htmlImage(document.implementation.createHTMLDocument(), node).outerHTML);
                 return;
             }

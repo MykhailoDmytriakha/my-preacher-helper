@@ -12696,3 +12696,13 @@ The old client sent two opening rows and zero closing rows while reporting zero 
 After an authorized release, verify a normal test move from the sermon card. Reproduce historical duplicate and delayed-write cases on the isolated emulator. The owner's specific iPad refusal remains open.
 
 Local case evidence is in artifacts/dec02-legacy-series-witness/README.md.
+
+### BUG-20261114-editor-drops-unshown-markdown-on-edit · Preserve authored image dimensions
+
+The shared Markdown editor retains width and height on an image in prose or in an HTML table. The editor represents the image with the existing hidden placeholder. Reading mode still uses the saved image source, size, alternative text and title.
+
+The old unit checks lost width and height in edited prose and a serialized table. The corrected editor preserved both sets of attributes and reopened the same document. In hidden Chrome, Study note → Edit → Done → Reload saved the added sentence and the image layout in desktop and touch runs. The old Chrome run saved the sentence but lost both authored dimensions. The editing surface requested no image. All 196 related tests, TypeScript, production compilation and independent review passed. Scoped ESLint reported zero errors and warnings.
+
+After an authorized release, edit one sentence in a disposable note that contains an image with width and height, then compare the image in reading mode after reload. Unsupported HTML beyond the currently preserved types and the general presentation decision are still tracked.
+
+Local case evidence is in artifacts/dec02-markdown-image-layout/README.md.
