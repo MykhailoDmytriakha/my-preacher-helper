@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Chip } from '@/components/ui/Chip';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { Group, Series } from '@/models/models';
 import { getContrastColor } from '@/utils/color';
 import { formatDateForLocale } from '@/utils/dateFormatter';
@@ -135,11 +136,11 @@ export default function GroupCard({ group, series = [], onDelete }: GroupCardPro
 
   return (
     <article
-      className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-[1px] hover:shadow-md dark:border-gray-700 dark:bg-gray-800"
+      className={`group relative flex h-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-[1px] hover:shadow-md dark:border-gray-700 dark:bg-gray-800 ${hoverActions.row}`}
     >
       {/* Three-dot menu */}
       {onDelete && (
-        <div ref={menuRef} className="absolute right-2 top-2 z-10">
+        <div ref={menuRef} className={`absolute right-2 top-2 z-10 ${hoverActions.actions}`}>
           <button
             type="button"
             onClick={(event) => {

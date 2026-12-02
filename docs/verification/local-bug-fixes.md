@@ -12606,3 +12606,13 @@ The mounted regression failed on the missing Cancel button. In hidden Chrome at 
 After authorized release, cancel the deletion of a disposable group from its card. Confirm the delete separately and verify the neighboring cards remain.
 
 Local case evidence is in artifacts/dec02-group-delete-cancel/README.md.
+
+### BUG-20261126-item-edit-delete-always-visible · Reveal a group card's delete menu by input
+
+In Groups, a card's More options menu follows the shared rule for repeated actions. Mouse hover or keyboard focus shows that card's menu. Touch keeps the menu visible.
+
+The old desktop button was visible and accepted pointer input at rest. Hidden Chrome at 1180 px verified that the updated menus are hidden and ignore pointer input at rest, and only the hovered or focused card reveals its menu. At 1200 px with touch emulation, both menus were visible and taps opened the correct confirmation. Cancel kept both groups and sent no group command. All 29 related tests, scoped lint, TypeScript, production compilation and independent review passed.
+
+After authorized release, check the menu on two cards with a mouse, with Tab, and on a touch device. The other surfaces and decisions in the tracker remain open.
+
+Local case evidence is in artifacts/dec02-group-card-hover/README.md.
