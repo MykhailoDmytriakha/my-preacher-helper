@@ -12822,3 +12822,13 @@ The red test read 1,002 draft bodies. The fixed reader reads the two bodies for 
 After authorized release, open a series with a retained draft and confirm its title preview and deliberate restoration. Existing old-browser data should still be found. Keep the 1,000-draft volume fixture local.
 
 Local case evidence is in artifacts/dec02-manual-resource-drafts/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope the opening reads of a confirmed study note
+
+A normal existing study-note opening first checks the note's collection. An unfinished Save for that exact record keeps the full dependency proof. A fresh controller without a restored or submitted checkpoint also scopes its later replay, with its ownership and request identity checks intact.
+
+The native-style red test read 2,000 unrelated request bodies. The fixed test reads zero and a pending Save still opens with its exact unsent words alongside the unchanged confirmed version. Hidden Chrome measured 1,000 to zero in each of the two opening reads, and initial header and text were identical. The open operation left the saved note unchanged and sent no command. All 339 related tests, lint, TypeScript, local production compilation and independent review passed.
+
+After authorized release, open a confirmed note from Studies and check its title and text. Then open a disposable note with an unfinished local Save and confirm its pending title or words remain visible. Preserve the oversized queue fixture on the emulator.
+
+Local case evidence is in artifacts/dec02-study-note-opening-queue/README.md.

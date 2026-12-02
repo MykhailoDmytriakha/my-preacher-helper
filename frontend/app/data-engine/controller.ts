@@ -218,6 +218,8 @@ interface ControllerOptions {
   /** A clean legacy checkpoint can be collected, so cache the proof before retiring its reply. */
   persistConfirmedDeletion?: (snapshot: ResourceSnapshot) => Promise<void>;
   commits?: CommitQueue;
+  /** A clean opening can replay its collection unless a stored checkpoint has pending work. */
+  scopedOpening?: boolean;
   planCellEmergency?: PlanCellEmergency;
   serviceOrderInputReserve?: ServiceOrderInputReserve;
   retainRemovedPlanCell?: RetainRemovedPlanCell;
@@ -346,7 +348,10 @@ export class EditorController {
       if (controller.prepared) await controller.resumePrepared(controller.prepared);
       await controller.finishAcknowledgements();
       if (options.commits) {
-        for (const request of orderActionProjections(await options.commits.list())) {
+        const scoped = options.scopedOpening && !saved && !options.submittedCheckpoint;
+        const requests = await (scoped ? options.commits.listForCollection(options.snapshot.resource.collection) : options.commits.list());
+        controller.assertCurrent();
+        for (const request of orderActionProjections(requests)) {
           if (request.editorId === options.editorId || controller.session.checkpoint().pending[request.id]) await controller.applyCommit(request);
         }
       }

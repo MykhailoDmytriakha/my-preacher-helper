@@ -181,6 +181,40 @@ it.each([0, 1000])('opens a manual form without copying %i unrelated remembered 
   } finally { browser.dispose(); }
 });
 
+it.each([false, true])('opens a study note with the right saved work (has pending Save: %s)', async pending => {
+  const resource = { collection: 'studyNotes', id: 'note' };
+  const original = { resource, value: { userId: 'owner', title: 'Existing study note', content: 'The saved study words.',
+    tags: [], scriptureRefs: [], isDraft: false, createdAt: '2026-12-01', updatedAt: '2026-12-01' },
+    metadata: { protocol: 1 as const, generation: 'note-generation', revision: 1, deleted: false } };
+  const h = documentEngineHarness(original);
+  const browser = h.createBrowser(), engine = browser.engine;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+
+  try {
+    await settleEngine();
+    for (let index = 0; index < 1000; index++) {
+      const unrelated = { collection: 'groups', id: 'group-' + index };
+      const saved = request('group-save-' + index, browser.editorId(unrelated));
+      const other = { ...saved.baseline, resource: unrelated };
+      seedRequest(h.storage, { ...saved, baseline: other, working: other, state: 'refused' });
+    }
+    const previous = request('pending-note-save', browser.editorId(resource, 'study-note'));
+    const savedWords = { ...original.value, content: 'The still-pending words.' };
+    if (pending) seedRequest(h.storage, { ...previous, baseline: original, working: original, value: savedWords, intended: savedWords });
+    let requestRows = 0;
+    h.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') requestRows += count; };
+
+    const note = await engine.openEditor(resource, browser.editorId(resource, 'study-note'));
+    const checkpoint = note.getState().checkpoint;
+    expect(checkpoint.confirmed).toEqual(original);
+    expect(checkpoint.draft).toEqual(pending ? savedWords : original.value);
+    expect(Object.keys(checkpoint.pending)).toEqual(pending ? [previous.id] : []);
+    expect(h.transport.send).not.toHaveBeenCalled();
+    if (!pending) expect(requestRows).toBe(0);
+  } finally { browser.dispose(); }
+});
+
 it.each(['readonly', 'readwrite'] as const)('opens a manual form without loading unrelated Saves in %s transactions', async openingMode => {
   const resource = { collection: 'series', id: 'series' };
   const original = { resource, value: { userId: 'owner', title: 'Saved series title' },

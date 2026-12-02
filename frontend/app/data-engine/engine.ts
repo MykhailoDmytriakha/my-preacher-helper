@@ -2952,7 +2952,19 @@ export class DataEngine {
       }
       const reservedNote = creating && frozen.collection === 'studyNotes'
         && (editorSlot(editorId) === 'study-note' || (recovering && isNewCommentEditor(editorId)));
-      const requests = creating && !reservedNote ? [] : await this.commits.list();
+      let requests: CommitRequest[] = [];
+      let scopedOpening = false;
+      if (!creating || reservedNote) {
+        if (!creating && !recovering && !options?.shownRecovery && frozen.collection === 'studyNotes'
+          && isDocumentEditorSlot(editorId, frozen, 'study-note')) {
+          requests = await this.commits.listForCollection(frozen.collection);
+          assertOpening();
+          // Choosing an unfinished chain can require its complete cancellation and atomic scope.
+          scopedOpening = !requests.some(request => sameResource(request.baseline.resource, frozen)
+            && request.state !== 'acknowledged' && request.state !== 'cancelled');
+        }
+        if (!scopedOpening) requests = await this.commits.list();
+      }
       assertOpening();
       requests.forEach(request => this.rememberCommit(request));
       let submittedCheckpoint = submittedEditorCheckpoint(owner, frozen, requests);
@@ -3007,7 +3019,7 @@ export class DataEngine {
           const cached = await this.persistSnapshot(owner, generation, snapshot);
           if (!canReplaceSnapshot(snapshot, cached)) throw new Error('Confirmed deletion was not stored');
         },
-        commits: this.commits, autoSaveOnResume: entry.autoSaveOnResume, planCellEmergency: entry.planCellEmergency,
+        commits: this.commits, scopedOpening, autoSaveOnResume: entry.autoSaveOnResume, planCellEmergency: entry.planCellEmergency,
         serviceOrderInputReserve: entry.serviceOrderInputReserve,
         retainRemovedPlanCell: frozen.collection === 'sermons' ? async (basis, nodeId, draft) => {
           const reserve = entry.planCellEmergency?.hold(frozen.id, nodeId, draft.text);
