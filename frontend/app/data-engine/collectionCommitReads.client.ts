@@ -120,18 +120,21 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
     const classify = !hasIndex && previous?.owner !== owner && !coldReads.has(owner) && !fullReadClassifications.has(owner);
     if (classify) fullReadClassifications.add(owner);
     try {
-      const result = await transaction<CollectionRead>('readonly', (store, read, done) => {
+      return await transaction<CommitRequest[]>('readonly', (store, read, done) => {
         hasIndex = store.indexNames?.contains(COLLECTION_COMMIT_INDEX) === true;
-        if (!classify || hasIndex) { readCommitRows(store, read, owner, rows => done({ rows })); return; }
+        if (!classify || hasIndex) { readCommitRows(store, read, owner, done); return; }
         const collections = new Map<string, string>();
-        readCommitRows(store, read, owner, rows => done({ rows, collections }), (key, row) => {
+        readCommitRows(store, read, owner, rows => {
+          // The read paired immutable keys with their rows. The full queue result
+          // still waits for transaction completion; a list can use the key facts now.
+          if (!knownFor(owner)) previous = { owner, collections };
+          done(rows);
+        }, (key, row) => {
           // Addressed keys already disclose their collection and will be checked on selected reads.
           const scope = matchingCollection(owner, key, row);
           if (scope !== undefined && !resourceFromRequestKey(owner, key)) collections.set(JSON.stringify(key), scope);
         });
       });
-      if (result.collections && previous?.owner !== owner) previous = { owner, collections: result.collections };
-      return result.rows;
     } finally {
       if (classify) fullReadClassifications.delete(owner);
     }

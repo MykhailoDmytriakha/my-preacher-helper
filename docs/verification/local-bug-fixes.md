@@ -12716,3 +12716,13 @@ The red regression counted 2,002 full records in two overlapping reads of a 1,00
 After an authorized release, open Studies with a retained note on a test profile and verify the latest saved work. Full startup delivery and cold keys with no classification remain open in BUGS.md.
 
 Local case evidence is in artifacts/dec02-legacy-cache-overlap/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Use read-only key facts when the completion signal is late
+
+After the full queue read pairs each returned body with its immutable native key, its collection is known. The list can use this information right away. The full queue still waits for its own transaction result, and the list still obtains each selected body through a fresh native read.
+
+The red check held the full queue's completion and counted 2,002 records read in bulk. With the fix, the two reads used one batch of 1,001 records and one selected read. Hidden Chrome used real IndexedDB in the old database format. The test delayed only delivery of the first completion to the app. The list returned the chosen row at revision 2 before the full queue returned its original revision 1. The Studies screen matched the baseline. No save command was sent. All 638 related tests, TypeScript, production compilation and independent review passed. Scoped lint reported zero errors.
+
+After an authorized release, open Studies after a retained note on an existing test profile and confirm the visible saved words. Full startup payload delivery and unclassified cold keys remain in the tracker.
+
+Local case evidence is in artifacts/dec02-legacy-cache-completion/README.md.

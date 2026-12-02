@@ -128,6 +128,36 @@ it('does not decode the legacy queue twice when a full read completes during the
   expect(storage.counts.gets).toBe(1);
 });
 
+it('identifies old keys once even when the full read completion has not reached the app', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('visible-study');
+  seedRequest(storage, note);
+  for (let index = 0; index < 1000; index++) seedRequest(storage, localRequest('unfinished-signal-' + index, 'groups'));
+  const payloads: number[] = [];
+  storage.onEnumeration = (keys, count) => { if (!keys) payloads.push(count); };
+  let releaseRead!: () => void;
+  const completedNativeRead = new Promise<void>(resolve => { releaseRead = resolve; });
+  storage.holdCompletionAfterCommit = () => {
+    storage.holdCompletionAfterCommit = undefined;
+    releaseRead();
+    return true;
+  };
+  let fullReadReturned = false;
+  const fullQueue = store.list('owner').then(rows => { fullReadReturned = true; return rows; });
+  try {
+    await completedNativeRead;
+    const fresh = { ...note, revision: 2 };
+    seedRequest(storage, fresh);
+    expect(await store.listForCollection!('owner', selected)).toEqual([fresh]);
+    expect(fullReadReturned).toBe(false);
+    expect(payloads.reduce((sum, count) => sum + count, 0)).toBe(1001);
+    expect(storage.counts.gets).toBe(1);
+  } finally {
+    storage.finishCompletion();
+    expect(await fullQueue).toContainEqual(note);
+  }
+});
+
 it('materializes the legacy request payloads once when the same screen opens several collections together', async () => {
   const storage = installStorageHarness(), store = createIndexedDbCommitStore();
   const note = localRequest('visible-study');
