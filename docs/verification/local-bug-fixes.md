@@ -12676,3 +12676,13 @@ Hidden Chrome reproduced the invisible point action on a 1200 px touch screen an
 After authorized release, add a disposable sketch to a point and a subpoint on a touch device and with the keyboard. Check each attachment after reload.
 
 Local case evidence is in artifacts/dec02-outline-add-sketch/README.md.
+
+### BUG-20261202-unrelated-legacy-series-blocks-assignment · Keep unrelated historical series out of membership validation
+
+The server checks typed member references across the catalog. It validates the full rows when the series might contain the member. This covers ordered assignment, older untimed operations and explicit sermon or group deletion. An unrelated series with readable references stays untouched. A matching malformed row or an unreadable reference still refuses the operation before any write.
+
+Three regression tests initially refused a valid operation. Hidden Chrome reproduced `invalid-document` on Series → Add Sermon → Save with an unrelated series that had duplicate internal item IDs. The corrected app saved two separate assignments and showed both after reload on 1180 px desktop and 1200 px emulated touch. A separate Group → Delete confirmation removed the test group and its link from its own series. The unrelated Firestore document stayed unchanged. All 1,281 related tests, TypeScript, production compilation and independent review passed. Scoped lint reported zero errors.
+
+After an authorized release, verify two sequential test assignments and a confirmed deletion on disposable records. The original iPad report remains open until its conditions are recovered. Confirm malformed historical fixtures only on an isolated emulator.
+
+Local case evidence is in artifacts/dec02-unrelated-legacy-series/README.md.

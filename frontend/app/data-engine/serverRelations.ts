@@ -89,6 +89,22 @@ function currentItems(value: DocumentData): DocumentData[] {
 }
 
 /**
+ * A catalog lookup needs the member's identity. Validate all fields only in possible matches,
+ * including rows whose identity is unclear and historical series represented by sermonIds.
+ */
+function mayContainSeriesMember(value: DocumentData, targets: Pick<ReadonlySet<string>, 'has'>): boolean {
+  if (!Array.isArray(value.items) || value.items.length === 0) {
+    return currentItems(value).some(item => targets.has(membershipKey(item)));
+  }
+  return value.items.some(item => {
+    if (!ownObject(item) || (item.type !== 'sermon' && item.type !== 'group') || typeof item.refId !== 'string' || item.refId.length === 0) {
+      return true;
+    }
+    return targets.has(membershipKey(item));
+  });
+}
+
+/**
  * Which sections claim to have been carried, and where.
  *
  * Only sections that actually carry the mark count. Comparing the whole array instead made
@@ -312,7 +328,7 @@ class RelationPlanner {
   private async exclusiveSeriesMembers(added: Map<string, ResourceRef>): Promise<void> {
     if (!added.size) return;
     const series = new Map((await this.list('series', undefined, snapshot => Boolean(snapshot.value && !snapshot.metadata?.deleted
-      && currentItems(snapshot.value).some(member => added.has(`${member.type}:${member.refId}`))))).map(snapshot => [key(snapshot.resource), snapshot]));
+      && mayContainSeriesMember(snapshot.value, added)))).map(snapshot => [key(snapshot.resource), snapshot]));
     for (const snapshot of this.writes.values()) {
       if (snapshot.resource.collection === 'series') series.set(key(snapshot.resource), snapshot);
     }
@@ -445,7 +461,7 @@ class RelationPlanner {
     }
     if (legacy.size) {
       for (const series of await this.list('series', undefined, snapshot => Boolean(snapshot.value && !snapshot.metadata?.deleted
-        && currentItems(snapshot.value).some(item => legacy.has(membershipKey(item)))))) collect(series, legacy);
+        && mayContainSeriesMember(snapshot.value, legacy)))) collect(series, legacy);
     }
     return { current, members };
   }
@@ -675,13 +691,15 @@ class RelationPlanner {
 
   private async detachSeriesMember(): Promise<void> {
     const type = this.primary.resource.collection === 'sermons' ? 'sermon' : 'group';
+    const target = membershipKey({ type, refId: this.primary.resource.id });
+    const targets = new Set([target]);
     // Nested and historical memberships have no complete flat index. Only matching
     // participants consume the atomic scope; the reader still checks every owner page.
     for (const series of await this.list('series', undefined, snapshot => Boolean(snapshot.value && !snapshot.metadata?.deleted
-      && currentItems(snapshot.value).some(item => item.type === type && item.refId === this.primary.resource.id)))) {
+      && mayContainSeriesMember(snapshot.value, targets)))) {
       if (!series.value || series.metadata?.deleted) continue;
       const before = currentItems(series.value);
-      const after = before.filter(item => !(item.type === type && item.refId === this.primary.resource.id));
+      const after = before.filter(item => membershipKey(item) !== target);
       if (before.length !== after.length) this.stage(series, seriesFields(after));
     }
   }

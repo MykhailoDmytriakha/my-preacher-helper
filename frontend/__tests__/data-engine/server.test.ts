@@ -830,6 +830,14 @@ describe('relation scope with unrelated owner documents', () => {
       putSeries(seriesB.id, [unrelated]);
     });
 
+    it('accepts an unindexed assignment when an unrelated series has duplicate legacy item IDs', async () => {
+      putSeries('untouched', [member('old-first'), { ...member('old-second'), id: member('old-first').id, position: 2 }]);
+      const unchanged = structuredClone(documents.get('series/untouched'));
+      expect(await processCommand(owner, alpha(later))).toMatchObject({ kind: 'acknowledged' });
+      expect(documents.get('series/alpha')?.items).toEqual([sermon]);
+      expect(documents.get('series/untouched')).toEqual(unchanged);
+    });
+
     it.each([
       { phone: later, desktop: earlier, expectedAlpha: true },
       { phone: earlier, desktop: later, expectedAlpha: false },

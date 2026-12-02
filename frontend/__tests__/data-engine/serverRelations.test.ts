@@ -169,6 +169,16 @@ describe('registered transactional relation planning', () => {
     expect(plan.writes.some(write => write.resource.id === 'foreign')).toBe(false);
   });
 
+  it('deletes a sermon from its known series while preserving an unrelated malformed series', async () => {
+    const primary = put('sermons', 'target', { title: 'Delete me' });
+    put('series', 'matching', { title: 'Legacy membership', sermonIds: ['target', 'keep'] });
+    const unrelated = series('old-group-series', [item('target', { type: 'group', position: null })]);
+    const plan = await planDataCommand(remove(primary), primary, reader);
+    expect(plan.result).toMatchObject({ kind: 'acknowledged', snapshot: { value: null } });
+    expect(changed(plan.writes, 'series', 'matching').value?.sermonIds).toEqual(['keep']);
+    expect(plan.writes.some(write => write.resource.id === unrelated.resource.id)).toBe(false);
+  });
+
   it('removes a deleted note from root and section memberships without changing section text', async () => {
     const primary = put('studyNotes', 'n', { content: 'Delete' });
     put('studyMaterials', 'm', { noteIds: ['n', 'keep'], sections: [{ id: 's', title: 'Keep words', noteIds: ['n', 'keep'] }] });
@@ -596,6 +606,35 @@ describe('exclusive series membership across documents', () => {
     const target = series('target', []);
     expect((await planDataCommand(attach(target), target, reader)).result.kind).toBe('acknowledged');
   });
+  it('attaches a group when a stored item of a different type has invalid ordering fields', async () => {
+    put('groups', 'group', {});
+    const unrelated = series('old-sermons', [item('group', { plannedDate: null })]);
+    const target = series('target', []);
+    const plan = await planDataCommand(attach(target), target, reader);
+    expect(plan.result).toMatchObject({ kind: 'acknowledged' });
+    expect(changed(plan.writes, 'series', 'target').value?.items).toEqual([item('group', { type: 'group' })]);
+    expect(plan.writes.some(write => write.resource.id === unrelated.resource.id)).toBe(false);
+  });
+
+  it('does not count stored but unreachable references as possible matches', async () => {
+    put('groups', 'group', {});
+    for (let index = 0; index < 102; index++) series(`external-${index}`, [item('external', { refId: `old/${index}` })]);
+    const target = series('target', []);
+    expect(await planDataCommand(attach(target), target, reader)).toMatchObject({ result: { kind: 'acknowledged' } });
+  });
+
+  it.each([
+    item('group', { type: 'group', plannedDate: null }),
+    item('other', { type: 'group', refId: '' }),
+  ])('refuses ambiguous or matching malformed legacy membership without writing (%j)', async storedItem => {
+    put('groups', 'group', {});
+    series('old-groups', [storedItem]);
+    const target = series('target', []);
+    expect(await planDataCommand(attach(target), target, reader)).toMatchObject({
+      result: { kind: 'refused', code: 'invalid-document' }, writes: [],
+    });
+  });
+
   it('allows removing a legacy duplicate without an unrelated ownership sweep', async () => {
     const target = series('first', [item()]); series('second', [item()]);
     const command: DataCommand = { ...commandBase(target), kind: 'relation', relation: 'series-membership', edits: [
