@@ -58,8 +58,25 @@ const mockQueryState: Record<string, string> = {};
 jest.mock('nuqs', () => {
   const React = require('react');
   return {
+    parseAsNativeArrayOf: jest.fn(),
+    parseAsStringLiteral: jest.fn(),
+    useQueryStates: () => {
+      const query = new URLSearchParams(window.location.search);
+      const [state, setState] = React.useState({ tag: query.getAll('tag'), tagMatch: query.get('tagMatch') });
+      return [state, (next: { tag: string[]; tagMatch: string | null } | null) => {
+        const current = new URLSearchParams(window.location.search);
+        current.delete('tag');
+        current.delete('tagMatch');
+        next?.tag.forEach(tag => current.append('tag', tag));
+        if (next?.tagMatch) current.set('tagMatch', next.tagMatch);
+        const search = current.toString();
+        window.history.replaceState(null, '', window.location.pathname + (search ? '?' + search : ''));
+        setState(next ?? { tag: [], tagMatch: null });
+        return Promise.resolve(current);
+      }];
+    },
     useQueryState: jest.fn((key: string, options: any) => {
-      const initial = mockQueryState[key] ?? options?.defaultValue ?? '';
+      const initial = mockQueryState[key] ?? new URLSearchParams(window.location.search).get(key) ?? options?.defaultValue ?? '';
       const [state, setState] = React.useState(initial);
       return [
         state,
@@ -763,6 +780,41 @@ describe('StudiesPage', () => {
         view.unmount();
         tabs.restore();
       }
+    });
+
+    it.each(['any', 'all'] as const)('restores the complete %s tag selection from the note address', match => {
+      const query = new URLSearchParams([['tag', 'Faith'], ['tag', 'Hope'], ['search', 'study']]);
+      if (match === 'any') query.set('tagMatch', match);
+      window.history.replaceState(null, '', '/studies?' + query.toString());
+      mockUseStudyNotes.mockReturnValue({ ...baseUseStudyNotesValue(), notes: [
+        createMockNote({ id: 'faith', title: 'Faith alone', content: 'Words for a study.', tags: ['Faith'] }),
+        createMockNote({ id: 'hope', title: 'Hope alone', content: 'Words for a study.', tags: ['Hope'] }),
+        createMockNote({ id: 'both', title: 'Faith with hope', content: 'Words for a study.', tags: ['Faith', 'Hope'] }),
+        createMockNote({ id: 'unrelated', title: 'Another note', content: 'Words for a study.', tags: ['Other'] }),
+      ] });
+      try {
+        render(<StudiesPage />);
+        expect(screen.getByRole('heading', { name: 'Faith with hope' })).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Another note' })).not.toBeInTheDocument();
+        const faithOnly = screen.queryByRole('heading', { name: 'Faith alone' });
+        const hopeOnly = screen.queryByRole('heading', { name: 'Hope alone' });
+        if (match === 'any') {
+          expect(faithOnly).toBeInTheDocument();
+          expect(hopeOnly).toBeInTheDocument();
+          const filter = screen.getByRole('combobox', { name: 'studiesWorkspace.filterByTag' });
+          const option = screen.getByRole('option', { name: 'Hope' }) as HTMLOptionElement;
+          fireEvent.change(filter, { target: { value: option.value } });
+          const next = new URLSearchParams(window.location.search);
+          expect(next.getAll('tag')).toEqual(['Hope']);
+          expect(next.has('tagMatch')).toBe(false);
+          expect(next.get('search')).toBe('study');
+          expect(screen.queryByRole('heading', { name: 'Faith alone' })).not.toBeInTheDocument();
+          expect(screen.getByRole('heading', { name: 'Hope alone' })).toBeInTheDocument();
+        } else {
+          expect(faithOnly).not.toBeInTheDocument();
+          expect(hopeOnly).not.toBeInTheDocument();
+        }
+      } finally { window.history.replaceState(null, '', '/'); }
     });
 
     it('filters to show only notes when Notes tab is clicked', () => {

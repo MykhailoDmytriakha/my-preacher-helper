@@ -30,7 +30,12 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('nuqs', () => {
   const React = require('react');
-  return { useQueryState: (_key: string, options?: { defaultValue?: string }) => React.useState(options?.defaultValue ?? '') };
+  return {
+    parseAsNativeArrayOf: jest.fn(),
+    parseAsStringLiteral: jest.fn(),
+    useQueryStates: () => React.useState({ tag: [], tagMatch: null }),
+    useQueryState: (_key: string, options?: { defaultValue?: string }) => React.useState(options?.defaultValue ?? ''),
+  };
 });
 
 jest.mock('@/hooks/useStudyNotes', () => ({ useStudyNotes: jest.fn() }));

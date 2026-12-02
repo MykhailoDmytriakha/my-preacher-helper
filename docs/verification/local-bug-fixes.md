@@ -12566,3 +12566,13 @@ The red controller probe retained just the generated sibling after the first wri
 After authorized release, apply a two-cell answer to a disposable sermon, save, reopen and compare both cells. Use the emulator for the device refusal check.
 
 Local case evidence is in artifacts/dec02-plan-atomic/README.md.
+
+### BUG-20261130-tag-overview-edges · Restore the full tag selection when leaving a study note
+
+Back from a note carries all selected tags into Studies. The list uses the same rule as the overview and shows the combined filter. Selecting one tag replaces that combination without clearing an independent search.
+
+The old version lost a second-only note under Any and included a first-only note under All. Two regression tests and live Chrome checks reproduced those differences. The fixed list showed four matching notes under Any at 1260 px and two under All at 390 px. Choosing one tag and clearing it updated the address and results. All 348 related tests, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized release, open a disposable note from a two-tag overview and press Back for both match modes. Confirm the saved note and the returned list remain consistent.
+
+Local case evidence is in artifacts/dec02-tag-return/README.md.

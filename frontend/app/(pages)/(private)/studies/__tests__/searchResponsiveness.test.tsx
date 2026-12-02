@@ -32,6 +32,9 @@ const mockQueryState: Record<string, string> = {};
 jest.mock('nuqs', () => {
   const React = require('react');
   return {
+    parseAsNativeArrayOf: jest.fn(),
+    parseAsStringLiteral: jest.fn(),
+    useQueryStates: () => React.useState({ tag: [], tagMatch: null }),
     useQueryState: jest.fn((key: string, options: any) => {
       const initial = mockQueryState[key] ?? options?.defaultValue ?? '';
       const [state, setState] = React.useState(initial);

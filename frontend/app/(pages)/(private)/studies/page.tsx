@@ -12,7 +12,7 @@ import {
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQueryState } from 'nuqs';
+import { parseAsNativeArrayOf, parseAsString, parseAsStringLiteral, useQueryState, useQueryStates } from 'nuqs';
 import { useDeferredValue, useEffect, useMemo, useState, useCallback } from 'react';
 import { toast } from 'sonner';
 import '@locales/i18n';
@@ -37,6 +37,7 @@ import { newClientId } from '@/utils/clientId';
 import { isKnownOffline } from '@/utils/connectivity';
 import { studyNoteLanguage } from '@/utils/documentLanguage';
 import { listReadState } from '@/utils/listReadState';
+import { carriesTags, TAG_LENS_PARAM, TAG_MATCH_PARAM } from '@/utils/noteTagUsage';
 import { formatScriptureReference, scriptureReferenceSearchText, studyNoteSearchText } from '@/utils/scriptureReference';
 import { inStudyNoteTab, STUDY_NOTE_TABS, type StudyNoteTab } from '@/utils/studyNoteTabs';
 import { STUDIES_ACTION } from '@/utils/themeColors';
@@ -53,6 +54,12 @@ import type { AppLocale } from '@/utils/appLocale';
 
 /** The main button's word in a tab that makes something else than a note. */
 const ADD_BUTTON_WORD: Partial<Record<StudyNoteTab, string>> = { comments: 'newComment', analyses: 'newAnalysis' };
+const TAG_FILTERS = {
+  [TAG_LENS_PARAM]: parseAsNativeArrayOf(parseAsString),
+  [TAG_MATCH_PARAM]: parseAsStringLiteral(['any'] as const),
+};
+const TAG_OPTION_PREFIX = 'tag:';
+const COMBINED_TAG_OPTION = 'combined';
 
 export default function StudiesPage() {
   const { t, language: interfaceLanguage } = useTranslation();
@@ -87,7 +94,8 @@ export default function StudiesPage() {
 
   // Query persistence and instant clear/input behavior are shared with the sermon list.
   const { value: search, setValue: setSearch, inputRef: searchInputRef } = useSearchInputQuery('search');
-  const [tagFilter, setTagFilter] = useQueryState('tag', { defaultValue: '' });
+  const [{ tag: chosenTags, tagMatch }, setTagFilters] = useQueryStates(TAG_FILTERS);
+  const tagFilters = useMemo(() => [...new Set(chosenTags.filter(Boolean))], [chosenTags]);
   const [bookFilter, setBookFilter] = useQueryState('book', { defaultValue: '' });
 
   // Type tabs
@@ -116,7 +124,9 @@ export default function StudiesPage() {
   const analysis = useStudyAnalysisOpening(notes, notesLoading);
   const applySearch = (value: string) => analysis.leaveForList(() => setSearch(value));
   const applyBook = (value: string) => analysis.leaveForList(() => { void setBookFilter(value); });
-  const applyTag = (value: string) => analysis.leaveForList(() => { void setTagFilter(value); });
+  const applyTag = (value: string) => analysis.leaveForList(() => {
+    void setTagFilters({ tag: value ? [value] : [], tagMatch: null });
+  });
   // Opened at an analysis from the Bible («Все разборы»): its card in sight, lit for a moment.
   const arrivedAt = useListArrival(notes);
   const tabRow = useSlidingRow<HTMLDivElement>();
@@ -135,10 +145,10 @@ export default function StudiesPage() {
   const tagOptions = useMemo(() => {
     const fromNotes = new Set<string>();
     notes.forEach((n) => n.tags.forEach((tag) => fromNotes.add(tag)));
-    return Array.from(new Set([...(availableTags || []), ...Array.from(fromNotes)])).sort((a, b) =>
+    return Array.from(new Set([...availableTags, ...fromNotes, ...tagFilters])).sort((a, b) =>
       a.localeCompare(b)
     );
-  }, [availableTags, notes]);
+  }, [availableTags, notes, tagFilters]);
 
   /**
    * The field answers the keystroke at once; the list follows when the browser is free
@@ -191,7 +201,7 @@ export default function StudiesPage() {
     return notes
       // Tab filter
       .filter((note) => inStudyNoteTab(note, activeTab))
-      .filter((note) => (tagFilter ? note.tags.includes(tagFilter) : true))
+      .filter((note) => carriesTags(note.tags, tagFilters, tagMatch ?? 'all'))
       .filter((note) =>
         bookFilter
           ? note.scriptureRefs.some((ref) => ref.book.toLowerCase() === bookFilter.toLowerCase())
@@ -204,7 +214,7 @@ export default function StudiesPage() {
         return searchTokens.every((token) => haystack.includes(token));
       })
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [notes, activeTab, tagFilter, bookFilter, searchTokens, bibleLocale]);
+  }, [notes, activeTab, tagFilters, tagMatch, bookFilter, searchTokens, bibleLocale]);
 
   const visibleNotes = useMemo(
     () => filteredNotes.filter((note) => matchesSearchTokens(note)),
@@ -308,11 +318,12 @@ export default function StudiesPage() {
 
   const clearFilters = () => analysis.leaveForList(() => {
     setSearch('');
-    void setTagFilter('');
+    void setTagFilters(null);
     void setBookFilter('');
   });
 
-  const hasActiveFilters = search || tagFilter || bookFilter;
+  const hasActiveFilters = Boolean(search || tagFilters.length || bookFilter);
+  const tagSelection = tagFilters.length > 1 ? COMBINED_TAG_OPTION : tagFilters.length ? TAG_OPTION_PREFIX + tagFilters[0] : '';
 
   return (
     // A reference in a note opens over the list; each note's own words say the Bible its references were written in.
@@ -472,14 +483,20 @@ export default function StudiesPage() {
             <Select
               size="md"
               accent="emerald"
-              value={tagFilter || ''}
-              onChange={(e) => applyTag(e.target.value)}
+              value={tagSelection}
+              onChange={(e) => applyTag(e.target.value.slice(TAG_OPTION_PREFIX.length))}
               wrapperClassName="w-full sm:w-52"
               aria-label={t('studiesWorkspace.filterByTag')}
             >
               <option value="">{t('studiesWorkspace.filterByTag')}</option>
+              {tagFilters.length > 1 && (
+                <option value={COMBINED_TAG_OPTION} disabled>
+                  {tagFilters.map(tag => t('studiesWorkspace.tagOverview.quoted', { tag }))
+                    .join(` ${t(tagMatch === 'any' ? 'studiesWorkspace.tagOverview.joinAny' : 'studiesWorkspace.tagOverview.joinAll')} `)}
+                </option>
+              )}
               {tagOptions.map((tag) => (
-                <option key={tag} value={tag}>
+                <option key={tag} value={TAG_OPTION_PREFIX + tag}>
                   {tag}
                 </option>
               ))}
