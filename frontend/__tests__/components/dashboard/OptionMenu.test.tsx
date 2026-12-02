@@ -236,6 +236,36 @@ describe('OptionMenu Component', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('listens for document clicks only while this options menu is open', () => {
+    const add = jest.spyOn(document, 'addEventListener');
+    const remove = jest.spyOn(document, 'removeEventListener');
+    try {
+      const view = render(<><span>Outside click target</span><OptionMenu {...defaultProps} /><OptionMenu {...defaultProps} /></>);
+      expect(add.mock.calls.filter(([type]) => type === 'click')).toHaveLength(0);
+      const [first, second] = screen.getAllByRole('button', { name: 'Options' });
+
+      fireEvent.click(first);
+      const clickListeners = add.mock.calls.filter(([type]) => type === 'click');
+      expect(clickListeners).toHaveLength(1);
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByText('Outside click target'));
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(remove).toHaveBeenCalledWith('click', clickListeners[0][1]);
+
+      fireEvent.click(second);
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      const reopenedListeners = add.mock.calls.filter(([type]) => type === 'click');
+      expect(reopenedListeners).toHaveLength(2);
+      expect(remove).not.toHaveBeenCalledWith('click', reopenedListeners[1][1]);
+      view.unmount();
+      expect(remove).toHaveBeenCalledWith('click', reopenedListeners[1][1]);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
   it('hides menu when clicked outside', () => {
     render(
       <div>

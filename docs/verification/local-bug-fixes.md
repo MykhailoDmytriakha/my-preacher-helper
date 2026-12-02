@@ -12746,3 +12746,13 @@ Two keyboard unit checks went red to green. Independent review found a click wit
 After an authorized release, use Escape from a focused option on a test card. Confirm the cursor returns to Options and the address stays put. Cancel a disposable delete confirmation without submitting any change.
 
 Local case evidence is in artifacts/dec02-sermon-options-escape/README.md.
+
+### BUG-20261202-closed-sermon-menus-observe-document-clicks · Listen for outside clicks only while a sermon menu is open
+
+The options menu registers its outside-click handler while the popup is open. Closing it or leaving its card removes the same handler. The outside-click behavior and Escape remain available.
+
+The mounted regression found two document click listeners with both menus closed. It now observes zero on mount, one when opened, and correct cleanup on closing and unmounting. Hidden Chrome measured 24 matching handlers on the old Sermons list. The corrected list had zero at rest, one with the menu open and zero after closing by either an outside click or Escape. The saved record and screen behavior stayed the same. All 83 related tests, TypeScript, production compilation and independent review passed. Scoped lint reported zero errors.
+
+After an authorized release, open and close the options menu from a test card using a click outside and Escape. For a performance comparison, count the registrations on a controlled list. The recorded result is a listener count.
+
+Local case evidence is in artifacts/dec02-sermon-menu-listeners/README.md.

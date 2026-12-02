@@ -90,6 +90,7 @@ export default function OptionMenu({
   const currentSeries = getSeriesForRef(sermon.id, series);
 
   useEffect(() => {
+    if (!open) return;
     const handleClickOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setOpen(false);
@@ -99,7 +100,7 @@ export default function OptionMenu({
     return () => {
       document.removeEventListener("click", handleClickOutside);
     };
-  }, []);
+  }, [open]);
 
   const handleToggle = (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
     e.preventDefault();
