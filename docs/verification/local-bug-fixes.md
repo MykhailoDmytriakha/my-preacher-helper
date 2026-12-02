@@ -12893,3 +12893,13 @@ A native regression performs the same capture twice with 1,000 unrelated command
 After authorized release, leave a location edit in a disposable group before it is sent and reopen. Compare the location and its history with the original action. Keep the large fixture on the emulator.
 
 Local case evidence is in artifacts/dec02-group-meeting-preparation/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope the queue lookup after discovering only fresh meeting drafts
+
+After discovering fresh meeting drafts with no earlier Save, startup now checks the group queue when there are no other draft types to recover. An interrupted form receipt, recorded predecessor, other checkpoint or service-order reserve retains the complete read. The general delivery pass still processes every collection.
+
+The normal-engine red test requested the full queue immediately after discovering a meeting. The fixed test requests groups and still verifies one update, exact words and form retirement. Hidden Chrome measured 1,000 unrelated request bodies to zero at this lookup, with identical screenshots and one update. All 726 related tests, TypeScript, local production compilation and independent review passed. Scoped lint had zero errors and the same warning count.
+
+After authorized release, reopen a disposable group whose meeting location was written on the device just before interruption. Verify the exact location returns once, and separately confirm that another section's pending Save is delivered normally. Keep the large queue fixture local.
+
+Local case evidence is in artifacts/dec02-group-meeting-recovery-queue/README.md.

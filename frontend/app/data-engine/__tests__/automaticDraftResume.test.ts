@@ -129,6 +129,40 @@ describe('starting again after a meeting edit was saved on the device', () => {
     }
   };
 
+  it('reads only the groups queue when startup is recovering a fresh meeting', async () => {
+    const id = retirableManualScopeIdentity(parentEditorId, GROUP_MEETING_SLOT);
+    const location = 'Recovered location';
+    await leaveMeeting(location, 1, id);
+    let awaitingQueue = false;
+    const reads: string[] = [];
+    const scan = device.forms.listMeetingDrafts!;
+    const full = device.commits.list;
+    const scoped = device.commits.listForCollection!;
+    const mark = (scope: string) => {
+      if (!awaitingQueue) return;
+      awaitingQueue = false;
+      reads.push(scope);
+    };
+    jest.spyOn(device.forms, 'listMeetingDrafts').mockImplementation(async uid => {
+      const drafts = await scan(uid);
+      awaitingQueue = drafts.length > 0;
+      return drafts;
+    });
+    jest.spyOn(device.commits, 'list').mockImplementation(uid => { mark('all'); return full(uid); });
+    jest.spyOn(device.commits, 'listForCollection').mockImplementation((uid, collection) => {
+      mark(collection);
+      return scoped(uid, collection);
+    });
+
+    await device.start();
+    await device.engine.retry();
+
+    expect(device.transport.send).toHaveBeenCalledTimes(1);
+    expect(device.stored().value?.meetingDates).toEqual([{ ...meeting, location }]);
+    expect(await device.forms.read(owner, id)).toBeUndefined();
+    expect(reads).toEqual(['groups']);
+  });
+
   it.each(['Later hall', meeting.location])('sends %s after an earlier Save survived without its form receipt', async location => {
     await leaveMeeting(location, 2);
     await queueChange(scopeId, meetingStage('First hall'), { groupMeetingFieldCaptures: locationProof('First hall', 0) });

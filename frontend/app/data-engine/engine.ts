@@ -47,7 +47,7 @@ import { LocalWriteback, type LocalWriteHandoff } from './localWriteback';
 import { exactManualRequest, exactManualWords, recoverManualChoiceCopy } from './manualChoice';
 import { assertDurableManualChoice, assertManualChoiceInput, assertManualComparison, manualComparison, type ManualComparison } from './manualComparison';
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
-import { ManualScope, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
+import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
 import { describeActionDelivery, describeMembershipDelivery, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
@@ -2333,8 +2333,20 @@ export class DataEngine {
       active();
       const reserveIds = new Set(this.options.serviceOrderReserveStorage?.listServices(owner).map(source => source.id));
       if (!copies.length && !meetingDrafts.length && !reserveIds.size) { state.waiting.clear(); return; }
-      const requests = await this.commits.list();
+      const onlyFreshMeetings = !copies.length && !reserveIds.size && meetingDrafts.every(({ record }) => !record.predecessor);
+      let requests = await (onlyFreshMeetings ? this.commits.listForCollection('groups') : this.commits.list());
       active();
+      if (onlyFreshMeetings) {
+        const byScope = new Map(meetingDrafts.map(({ scopeId, record }) => [scopeId, record]));
+        // A Save that outlived its form receipt still needs full ancestry proof before resuming.
+        if (requests.some(request => {
+          const record = byScope.get(request.editorId);
+          return record && awaitingManualReceipt(record, request);
+        })) {
+          requests = await this.commits.list();
+          active();
+        }
+      }
       requests.forEach(request => this.rememberCommit(request));
       state.waiting.clear();
       for (const { source, receipts } of pendingAutosaveReceipts(copies, requests)) {
