@@ -12939,3 +12939,11 @@ The mounted recovery panel defers its optional proof while disconnected and chec
 A normal-engine test failed to show “Keep the server version” after an offline opening. A second red test showed a late answer clearing the new button. Hidden Chrome on local emulators at 1,180 px and with touch at 1,200 px showed the button after reconnecting, then kept exactly one server member and sent no additional Save. The baseline showed only the ordinary recovery door. All 237 related tests, TypeScript, scoped lint, production compilation and independent review passed.
 
 After authorized release, verify the same panel remains open through a brief disconnect on a disposable series. Confirm the choice becomes available and leaves the member once. Local evidence is in artifacts/dec02-series-recovery-reconnect/README.md.
+
+### BUG-20261202-settled-series-removal-still-offered · Check an add when its refusal becomes durable
+
+A pending membership request did not yet qualify for a fresh server read, but the open panel already remembered checking it. The optional check now follows the exact refused request revision observed by the engine. It can start while the same panel stays open and the connection remains up. The authoritative proof and the explicit choice follow the existing engine path.
+
+The normal-engine integration test held delivery until the ordinary panel was visible. The red base kept that heading after refusal. Hidden Chrome on production builds with local emulators measured zero fresh reads before refusal on both versions, then zero on the baseline and one on the fix. Both desktop and touch runs displayed “Keep the server version” and left one saved member with no additional Save. All 331 related tests, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized release, verify a disposable pending add reports a same-result server copy on the original open panel when it becomes refused. Local evidence is in artifacts/dec02-series-recovery-refusal/README.md.

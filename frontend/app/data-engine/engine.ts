@@ -1061,6 +1061,14 @@ export class DataEngine {
     return this.recoveryChoices(owner, generation, 'membership', records, record => record.scopeId);
   }
 
+  /** Defer the optional server check until this exact Save has a durable local refusal. */
+  membershipServerCheckKey(record: MembershipScopeRecord): string | undefined {
+    if (record.owner !== this.owner || record.phase !== 'submitted' || !settlesOnTargetAlone(record)) return;
+    const request = this.commitRecords.get(record.requestIds[0]);
+    if (request?.owner === record.owner && request.retentionScope === record.scopeId
+      && (request.state === 'refused' || request.state === 'conflict')) return JSON.stringify([request.id, request.revision]);
+  }
+
   /**
    * Whether the server, read now, already holds what this refused or conflicting «add to series»
    * wanted — the owner did it again on another device — so the panel can say so and offer to keep

@@ -158,6 +158,40 @@ it.each(['an online opening', 'reconnect without reopening', 'a previous choice 
   }
 });
 
+it('checks the server when an in-flight add becomes a refusal while the panel stays open', async () => {
+  const { harness, view } = seriesWorkspace();
+  const answer = deferred<void>();
+  const freshSeriesReads = () => jest.mocked(harness.transport.read).mock.calls
+    .filter(([, resource, options]) => resource.collection === 'series' && resource.id === 's' && options?.fresh);
+  jest.mocked(harness.transport.send).mockImplementationOnce(async command => {
+    await answer.promise;
+    return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
+  });
+  try {
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' }));
+    await act(async () => { await settleEngine(); });
+    fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+    await screen.findByRole('heading', { name: 'Another page' });
+    await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
+    await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+    await act(async () => { await settleEngine(); });
+    expect(freshSeriesReads()).toHaveLength(0);
+    harness.replace({ resource: { collection: 'series', id: 's' }, metadata: null, value: { userId: 'owner', title: 'Series',
+      items: [{ id: 'group-g', type: 'group', refId: 'g', position: 1 }], sermonIds: [], seriesKind: 'group' } });
+
+    await act(async () => { answer.resolve(); await settleEngine(); });
+
+    await screen.findByRole('heading', { name: 'workspaces.series.membershipRecoveryOnServer' });
+    expect(freshSeriesReads()).toHaveLength(1);
+    expect(await harness.engine.listMembershipRecovery()).toHaveLength(1);
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+  } finally {
+    answer.resolve();
+    view.unmount();
+    delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS;
+  }
+});
+
 // Codex round 4: the server check joins the panel later; a slow or hung read never holds the panel back.
 it('shows a refused add at once while the server check is still on its way', async () => {
   const { harness, view } = seriesWorkspace();

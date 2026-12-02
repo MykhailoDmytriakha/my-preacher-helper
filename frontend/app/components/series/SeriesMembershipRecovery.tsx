@@ -11,7 +11,7 @@ import { useTranslation } from '@locales/useTranslation';
 
 const SeriesMembershipDialog = dynamic(() => import('./SeriesMembershipDialog').then(module => module.SeriesMembershipDialog), { ssr: false });
 
-type ServerChecks = { identity: object; ids: Set<string> };
+type ServerChecks = { identity: object; keys: Set<string> };
 
 /** One recovery owner per workspace, including after the originating page unmounts. */
 export function SeriesMembershipRecovery() {
@@ -29,6 +29,7 @@ export function SeriesMembershipRecovery() {
       const targetId = action?.kind === 'assign' ? action.targetId : action?.kind === 'reorder' ? action.seriesId : null;
       const target = targetId ? record.pins.find(pin => pin.baseline.resource.id === targetId) : null;
       return { id: record.scopeId, title: String(target?.predecessor?.value?.title ?? target?.baseline.value?.title ?? t('navigation.series')),
+        serverCheckKey: actions.serverCheckKey(record),
         preview: t(action?.kind === 'reorder' ? 'workspaces.series.actions.reorder'
           : action?.kind === 'remove' ? 'workspaces.series.actions.removeFromSeries' : 'workspaces.series.membershipAssignment'),
         // A sent action is cancelled from its window («Отменить это действие»); offering «Удалить» here
@@ -40,14 +41,14 @@ export function SeriesMembershipRecovery() {
       if (!record) throw Object.assign(new Error('This draft is no longer available'), { code: 'draft-gone' });
       setSelected({ identity: actions.recoveryIdentity, id });
     } });
-  // The ordinary choices are available immediately. Check the server once per leftover in each
-  // connected period, so a panel opened offline can show the saved version when the server returns.
-  const listed = recovery.choices.map(choice => choice.id).join('\n');
+  // The ordinary choices are available immediately. A pending Save can become checkable
+  // after its refusal lands, so the optional read follows the exact refused request revision.
+  const recoveryChoices = recovery.choices;
   const serverHolds = useRef(actions.serverHolds);
   useEffect(() => { serverHolds.current = actions.serverHolds; });
   const asked = useRef<ServerChecks | null>(null);
   useEffect(() => () => { asked.current = null; }, []);
-  const [onServer, setOnServer] = useState<{ checks: ServerChecks; ids: ReadonlySet<string> } | null>(null);
+  const [onServer, setOnServer] = useState<{ checks: ServerChecks; keys: ReadonlySet<string> } | null>(null);
   const identity = actions.recoveryIdentity, ready = actions.ready;
   useEffect(() => {
     if (!online) {
@@ -55,27 +56,32 @@ export function SeriesMembershipRecovery() {
       setOnServer(null);
       return;
     }
-    if (!ready || !listed) return;
-    if (asked.current?.identity !== identity) asked.current = { identity, ids: new Set() };
+    if (!ready || !recoveryChoices.length) return;
+    if (asked.current?.identity !== identity) asked.current = { identity, keys: new Set() };
     const checks = asked.current;
     const checkServer = serverHolds.current;
-    for (const scopeId of listed.split('\n').filter(scopeId => !checks.ids.has(scopeId))) {
-      checks.ids.add(scopeId);
+    for (const { id: scopeId, serverCheckKey: key } of recoveryChoices) {
+      if (!key || checks.keys.has(key)) continue;
+      checks.keys.add(key);
       void Promise.resolve().then(() => asked.current === checks && checkServer(scopeId)).then(holds => {
         if (holds && asked.current === checks) {
-          setOnServer(previous => ({ checks, ids: new Set([...(previous?.checks === checks ? previous.ids : []), scopeId]) }));
+          setOnServer(previous => ({ checks, keys: new Set([...(previous?.checks === checks ? previous.keys : []), key]) }));
         }
       }).catch(() => undefined);
     }
-  }, [listed, ready, identity, online]);
+  }, [recoveryChoices, ready, identity, online]);
   const proven = online && onServer?.checks.identity === identity ? onServer : null;
-  const choices: RecoveryChoice[] = recovery.choices.map(choice => !proven?.ids.has(choice.id) ? choice : { ...choice, keepServer: async () => {
-    if (!await actions.keepServer(choice.id)) {
-      // An earlier press may finish after another connection has checked the same action.
-      setOnServer(previous => previous?.checks === proven.checks
-        ? { ...previous, ids: new Set([...previous.ids].filter(other => other !== choice.id)) } : previous);
-    }
-  } });
+  const choices: RecoveryChoice[] = recoveryChoices.map(choice => {
+    const key = choice.serverCheckKey;
+    if (!key || !proven?.keys.has(key)) return choice;
+    return { ...choice, keepServer: async () => {
+      if (!await actions.keepServer(choice.id)) {
+        // An earlier press may finish after another connection has checked the same action.
+        setOnServer(previous => previous?.checks === proven.checks
+          ? { ...previous, keys: new Set([...previous.keys].filter(other => other !== key)) } : previous);
+      }
+    } };
+  });
   return <>
     {!id && (recovery.choices.length > 0 || recovery.error) && <SyncNotice><section className="mb-4 space-y-2 rounded-lg border border-amber-200 p-3 dark:border-amber-700">
       <h2 className="font-semibold">{t(choices.length > 0 && choices.every(choice => choice.keepServer)
