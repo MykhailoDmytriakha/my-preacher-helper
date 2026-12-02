@@ -12706,3 +12706,13 @@ The old unit checks lost width and height in edited prose and a serialized table
 After an authorized release, edit one sentence in a disposable note that contains an image with width and height, then compare the image in reading mode after reload. Unsupported HTML beyond the currently preserved types and the general presentation decision are still tracked.
 
 Local case evidence is in artifacts/dec02-markdown-image-layout/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Reuse classifications completed during a list open
+
+A list open checks what is known when storage returns its keys. If startup finished identifying the same old keys in the meantime, the list reads only the records that can belong to the chosen section. Each selected record still comes from the list's own native transaction. The change introduces no wait for startup.
+
+The red regression counted 2,002 full records in two overlapping reads of a 1,001-record queue. It now counts one 1,001-record startup read and one individual record for Studies. Hidden Chrome used real IndexedDB on a legacy database without the collection index and controlled the transaction order. A newer version of the note's retained local request was written between the two transactions. Both versions of the app read that new revision, and the fixed version skipped all 1,000 Groups bodies in the second read. The Studies screenshots matched byte for byte. All 637 related tests, TypeScript, production compilation and independent review passed. Scoped lint reported zero errors.
+
+After an authorized release, open Studies with a retained note on a test profile and verify the latest saved work. Full startup delivery and cold keys with no classification remain open in BUGS.md.
+
+Local case evidence is in artifacts/dec02-legacy-cache-overlap/README.md.

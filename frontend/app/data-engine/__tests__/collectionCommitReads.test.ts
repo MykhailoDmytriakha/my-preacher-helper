@@ -112,6 +112,22 @@ it('reuses exact legacy request keys from a full queue read while the first list
   expect(storage.counts.gets).toBe(2);
 });
 
+it('does not decode the legacy queue twice when a full read completes during the selected open', async () => {
+  const storage = installStorageHarness(), store = createIndexedDbCommitStore();
+  const note = localRequest('visible-study');
+  seedRequest(storage, note);
+  for (let index = 0; index < 1000; index++) seedRequest(storage, localRequest('legacy-unrelated-' + index, 'groups'));
+  const payloads: number[] = [];
+  storage.onEnumeration = (keys, count) => { if (!keys) payloads.push(count); };
+  const fullQueue = store.list('owner');
+  const noteList = store.listForCollection!('owner', selected);
+
+  expect(await fullQueue).toHaveLength(1001);
+  expect(await noteList).toEqual([note]);
+  expect(payloads.reduce((sum, count) => sum + count, 0)).toBe(1001);
+  expect(storage.counts.gets).toBe(1);
+});
+
 it('materializes the legacy request payloads once when the same screen opens several collections together', async () => {
   const storage = installStorageHarness(), store = createIndexedDbCommitStore();
   const note = localRequest('visible-study');

@@ -52,7 +52,7 @@ function resourceFromRequestKey(owner: string, key: IDBValidKey) {
 }
 
 /** Preserve the same native kind and key order as a full queue read. */
-function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: string, collection: string, known: CollectionsByKey | undefined,
+function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: string, collection: string, readKnown: () => CollectionsByKey | undefined,
   done: (result: CollectionRead) => void): void {
   const batches: (CommitRequest | undefined)[][] = [];
   const collections = new Map<string, string>();
@@ -61,6 +61,9 @@ function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: strin
   COMMIT_ROW_KINDS.forEach((kind, index) => {
     const range = engineOwnerRange(kind, owner);
     read(store.getAllKeys(range), keys => {
+      // Startup can finish classifying these same keys while this native read is queued.
+      // Values still come from this transaction's own view.
+      const known = readKnown();
       const batch: (CommitRequest | undefined)[] = batches[index] = [];
       const scoped = keys.map(key => {
         const encoded = JSON.stringify(key);
@@ -108,6 +111,7 @@ function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: strin
  * cannot change under its key, and collection of that key permanently retires its generation. */
 export function createCollectionCommitReads(transaction: StorageTransaction) {
   let previous: { owner: string; collections: CollectionsByKey } | undefined;
+  const knownFor = (owner: string) => previous?.owner === owner ? previous.collections : undefined;
   let hasIndex = false;
   const coldReads = new Map<string, Promise<void>>();
   const fullReadClassifications = new Set<string>();
@@ -140,9 +144,8 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
       const completion = await answerWithin(pending);
       if (!completion.answered && coldReads.get(owner) === pending) coldReads.delete(owner);
     }
-    const known = previous?.owner === owner ? previous.collections : undefined;
     let release: (() => void) | undefined;
-    const classification = !known && !hasIndex && !coldReads.has(owner)
+    const classification = !knownFor(owner) && !hasIndex && !coldReads.has(owner)
       ? new Promise<void>(resolve => { release = resolve; })
       : undefined;
     if (classification) coldReads.set(owner, classification);
@@ -159,7 +162,7 @@ export function createCollectionCommitReads(transaction: StorageTransaction) {
           // Indexed reads have independent native ranges. They can proceed without the initial scan.
           finishClassification();
           readIndexedRows(store.index(COLLECTION_COMMIT_INDEX), read, owner, collection, done);
-        } else readMatchingRows(store, read, owner, collection, known, done);
+        } else readMatchingRows(store, read, owner, collection, () => knownFor(owner), done);
       });
       previous = current.collections ? { owner, collections: current.collections } : undefined;
       return current.rows;
