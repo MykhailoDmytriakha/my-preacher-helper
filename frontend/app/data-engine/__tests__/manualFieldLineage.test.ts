@@ -290,7 +290,7 @@ it('does not start a fresh field on a request retired while its capture waited',
   const started = new Promise<void>(resolve => { entered = resolve; });
   try {
     const list = s.h.commits.list.bind(s.h.commits), before = await list('owner');
-    jest.spyOn(s.h.commits, 'list').mockImplementationOnce(async () => { entered(); await held; return before; });
+    jest.spyOn(s.h.commits, 'listForCollection').mockImplementationOnce(async () => { entered(); await held; return before; });
     const fresh = s.editor.form('fresh-field', [['preparation', 'mainIdea', 'contextIdea']]);
     const opening = fresh.begin(); void opening.catch(() => undefined); await started;
     await s.editor.acceptRemote(); release();

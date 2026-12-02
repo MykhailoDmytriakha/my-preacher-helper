@@ -4154,7 +4154,7 @@ export class DataEngine {
         state.presence = presence;
         const repairing = this.localWriteback.retry(owner, address => address.kind === 'manual' && (address.id === state.scopeId || address.id === sourceScopeId));
         if (repairing) await repairing; active();
-        const records = await this.commits.list(); active();
+        const records = await this.commits.listForCollection(resource.collection); active();
         records.forEach(request => this.rememberCommit(request));
         const { existing, targetId, source, sourceVersion } = await readRecord(records); active();
         if (existing?.record?.predecessor) { await this.observeManualChoice(parent, owner, generation, existing.record.predecessor.id); active(); }

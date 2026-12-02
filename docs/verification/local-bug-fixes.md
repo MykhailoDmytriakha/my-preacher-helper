@@ -12776,3 +12776,13 @@ Three red native-storage tests read 1,001 request rows for the queued, acknowled
 After authorized release, reopen a disposable series with a prior unfinished Save and verify its preview. After the Save is confirmed, reopen and verify no duplicate draft is offered. Keep volume fixtures on the emulator.
 
 Local case evidence is in artifacts/dec02-manual-recovery-predecessor/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Load the current collection's request evidence when a form opens
+
+Manual form opening now loads request evidence through the existing collection reader. It still reconciles saved ancestors and receipts when the form is restored or a delivery finishes during opening. The timing tests hold the scoped read, then check what the user had actually opened across ordinary, cancelled and newly created records.
+
+The red test returned 1,000 unrelated request bodies in read-only opening transactions. It now returns zero. Hidden Chrome measured the same scope on Edit Series, rendered the same dialog image, and preserved the document when Cancel was pressed. All 524 related tests, scoped lint, TypeScript and production compilation passed. The native write used for retention still has a separate broad read.
+
+After authorized release, open and cancel a disposable series edit, and confirm the new request proof still follows the actual series at the moment its editor opens. Keep the volume fixture on the emulator.
+
+Local case evidence is in artifacts/dec02-manual-opening-queue/README.md.

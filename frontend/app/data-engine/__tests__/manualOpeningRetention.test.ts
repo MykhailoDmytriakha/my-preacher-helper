@@ -27,7 +27,7 @@ const hold = async (s: Fixture, boundary: Boundary) => {
   let release!: () => void, entered = false;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const list = s.h.commits.list.bind(s.h.commits), earlier = await list('owner');
-  if (boundary === 'request list') jest.spyOn(s.h.commits, 'list').mockImplementationOnce(async () => { entered = true; await gate; return earlier; });
+  if (boundary === 'request list') jest.spyOn(s.h.commits, 'listForCollection').mockImplementationOnce(async () => { entered = true; await gate; return earlier; });
   else if (boundary === 'scope read') {
     const read = s.store.read.bind(s.store);
     jest.spyOn(s.store, 'read').mockImplementationOnce(async (...args) => { const value = await read(...args); entered = true; await gate; return value; });

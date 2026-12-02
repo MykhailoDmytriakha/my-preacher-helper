@@ -213,7 +213,7 @@ it('opens the captured creation when its ACK arrives during the manual opening r
   try {
     const list = s.h.commits.list.bind(s.h.commits); const requests = await list('owner');
     let entered = false;
-    jest.spyOn(s.h.commits, 'list').mockImplementationOnce(async () => { entered = true; await held; return requests; });
+    jest.spyOn(s.h.commits, 'listForCollection').mockImplementationOnce(async () => { entered = true; await held; return requests; });
     const form = s.detail.form('prep-mainIdea-contextIdea', [prepPath]); const opening = form.begin(); void opening.catch(() => undefined);
     await settleEngine(); expect(entered).toBe(true);
     s.browser.engine.setOnline(true); await s.browser.engine.retry(); await settleEngine();
