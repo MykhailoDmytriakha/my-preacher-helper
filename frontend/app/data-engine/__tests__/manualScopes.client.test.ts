@@ -1,6 +1,6 @@
 import { createIndexedDbManualScopes } from '../manualScopes.client';
 import { createIndexedDbCommitStore } from '../commits.client';
-import { manualScopeIdentity, retirableEditorIdentity } from '../editorIdentity';
+import { editorIdentity, manualScopeIdentity, retirableEditorIdentity } from '../editorIdentity';
 import { installStorageHarness } from './storageHarness';
 
 import type { StoredManualScope } from '../manualScopes.client';
@@ -31,6 +31,56 @@ describe('durable manual stages', () => {
     await expect(second.create(envelope())).rejects.toThrow('exists');
     await expect(second.put({ ...envelope(), slot: 'different' })).rejects.toThrow('identity changed');
     await expect(second.put({ ...envelope(), scopeId: 'absent', record: { ...envelope().record, scopeId: 'absent' } })).rejects.toThrow('no longer');
+  });
+
+  it('reads only the selected document and opaque legacy stage payloads', async () => {
+    const stages = createIndexedDbManualScopes();
+    const seed = (subject: typeof resource, parentEditorId: string, suffix?: string) => {
+      const value = envelope();
+      const scopeId = manualScopeIdentity(parentEditorId, value.slot, suffix);
+      storage.rows.set(JSON.stringify(['manual', value.owner, scopeId]), { ...value, scopeId, parentEditorId,
+        record: { ...value.record, scopeId, resource: subject, baseline: { ...baseline, resource: subject } } });
+      return scopeId;
+    };
+    for (let index = 0; index < 1000; index++) {
+      const unrelated = { collection: 'groups', id: 'group-' + index };
+      seed(unrelated, editorIdentity('test-tab', unrelated, 'default', String(index)));
+    }
+    const matching = seed(resource, editorIdentity('test-tab', resource, 'default', 'current'));
+    const legacyParent = JSON.stringify(['old-tab', resource.collection, resource.id, 'default']);
+    const legacy = seed(resource, legacyParent, 'old-recovery');
+    storage.resetCounts();
+    let fullRows = 0;
+    storage.onFullRead = (kind, mode, count) => { if (kind === 'manual' && mode === 'readonly') fullRows += count; };
+
+    const choices = await stages.list('owner', resource);
+    expect(choices.map(choice => choice.scopeId)).toEqual([matching, legacy]);
+    expect(fullRows).toBe(0);
+    expect(storage.counts.gets).toBe(2);
+  });
+
+  it.each([false, true])('rejects a mismatched physical scope key when a different document is present: %s', async mixed => {
+    const stages = createIndexedDbManualScopes();
+    if (mixed) {
+      const other = { ...resource, id: 'other' };
+      const parent = editorIdentity('test-tab', other, 'default', 'other-opening');
+      const scopeId = manualScopeIdentity(parent, 'title');
+      const value = envelope();
+      await stages.create({ ...value, scopeId, parentEditorId: parent,
+        record: { ...value.record, scopeId, resource: other, baseline: { ...baseline, resource: other } } });
+    }
+    const requestedScope = manualScopeIdentity(editorIdentity('test-tab', resource, 'default', 'expected-opening'), 'title');
+    storage.rows.set(JSON.stringify(['manual', 'owner', requestedScope]), envelope());
+    await expect(stages.list('owner', resource)).rejects.toThrow('Manual storage identity mismatch');
+  });
+
+  it('rejects a new stage whose document differs from its addressed key', async () => {
+    const stages = createIndexedDbManualScopes();
+    const value = envelope();
+    const parentEditorId = editorIdentity('test-tab', { ...resource, id: 'another' }, 'default', 'opening');
+    const scopeId = manualScopeIdentity(parentEditorId, value.slot);
+    await expect(stages.create({ ...value, scopeId, parentEditorId, record: { ...value.record, scopeId } }))
+      .rejects.toThrow('Manual storage resource identity mismatch');
   });
 
   it('validates references atomically and never writes a dangling saved predecessor', async () => {

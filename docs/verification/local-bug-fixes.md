@@ -12812,3 +12812,13 @@ Two updates read 2,000 request bodies on the original storage test and zero afte
 After authorized release, edit a disposable series title without submitting, reload and use Open the change. Verify the latest title is back in the field and the series still has its previous title until explicitly saved. Keep all large queue fixtures on the emulator.
 
 Local case evidence is in artifacts/dec02-manual-form-typing-retention/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Read only manual draft records that can belong to the selected document
+
+A document-scoped draft listing reads the owner range of keys. It can skip a draft if its canonical manual parent identifies a different document. Opaque historical keys still receive a value read. New writes and scoped reads check the document and physical key invariants, and the selection preserves native key order.
+
+The red test read 1,002 draft bodies. The fixed reader reads the two bodies for the selected document, including the retained record with a four-element parent key. Hidden Chrome showed the same legacy preview in Edit Series. Each native read removed 1,000 unrelated records. Cancel sent no command and kept the saved series unchanged. All 640 related tests, lint, TypeScript, local production compilation and independent review passed.
+
+After authorized release, open a series with a retained draft and confirm its title preview and deliberate restoration. Existing old-browser data should still be found. Keep the 1,000-draft volume fixture local.
+
+Local case evidence is in artifacts/dec02-manual-resource-drafts/README.md.
