@@ -7,7 +7,7 @@ import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { RecordUnavailable } from '@/components/RecordUnavailable';
 import { EngineCreateSermonModal } from '@/components/sermon/EngineCreateSermonModal';
 import { SeriesDetailSkeleton } from '@/components/skeletons/SeriesDetailSkeleton';
-import FormDialog, { FormButton } from '@/components/ui/FormDialog';
+import FormDialog, { DeleteConfirmationActions } from '@/components/ui/FormDialog';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { DataDocumentProvider, knownCollectionRemovals, readDocumentTextComparison, useDataDocument, useDataForm, useRecoveryDiscovery } from '@/data-engine/react.client';
@@ -144,11 +144,13 @@ function DeleteSeries({ seriesId, onClose, onDeleted }: { seriesId: string; onCl
     <div className="space-y-4"><p>{t('workspaces.series.deleteSeriesConfirm')}</p>
       <DataSyncStatus subject={document.recoveryIdentity} status={document.status} error={document.error} errorWords={document.errorWords} onRetry={document.retry}
         onAcceptRemote={document.acceptRemote} onKeepLocal={() => saveKeptSeries(document)} />
-      <div className="flex flex-wrap justify-end gap-3">
-        <FormButton variant="secondary" onClick={onClose}>{t('workspaces.series.actions.cancel')}</FormButton>
-        <button type="button" disabled={busy || !document.status?.canRemove} className="rounded-lg bg-red-600 px-4 py-2 text-white disabled:opacity-50"
-          onClick={() => { void remove(); }}>{t('workspaces.series.deleteSeries')}</button>
-      </div>
+      <DeleteConfirmationActions
+        onCancel={onClose}
+        cancelLabel={t('workspaces.series.actions.cancel')}
+        onConfirm={() => { void remove(); }}
+        confirmLabel={t('workspaces.series.deleteSeries')}
+        confirmDisabled={busy || !document.status?.canRemove}
+      />
     </div>
   </FormDialog>;
 }

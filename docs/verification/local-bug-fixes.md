@@ -12596,3 +12596,13 @@ The mounted regression failed before the button was added. In hidden Chrome at 1
 After authorized release, cancel the deletion of a disposable series and verify it remains in the list. Open its confirmation again to verify the separate delete action.
 
 Local case evidence is in artifacts/dec02-series-delete-cancel/README.md.
+
+### BUG-20261202-group-list-delete-missing-cancel · Add Cancel to the group card's deletion confirmation
+
+Open Groups and choose Delete from a card's More options menu. Cancel beside the red action closes the window and preserves the group. The group and series windows share the same confirmation buttons.
+
+The mounted regression failed on the missing Cancel button. In hidden Chrome at 1180 and 390 px, Cancel sent no command and kept both groups. Separate confirmation sent one delete command, and the emulator confirmed only the selected group was deleted. All 42 related tests, scoped lint, TypeScript, production compilation and independent review passed.
+
+After authorized release, cancel the deletion of a disposable group from its card. Confirm the delete separately and verify the neighboring cards remain.
+
+Local case evidence is in artifacts/dec02-group-delete-cancel/README.md.

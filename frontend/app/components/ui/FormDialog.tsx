@@ -169,6 +169,28 @@ export function FormButton({ tone = 'blue', variant = 'primary', className = '',
   return <button type="button" className={`inline-flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold transition ${appearance} ${className}`} {...props} />;
 }
 
+interface DeleteConfirmationActionsProps {
+  onCancel: () => void;
+  cancelLabel: string;
+  onConfirm: () => void;
+  confirmLabel: string;
+  confirmDisabled: boolean;
+}
+
+export function DeleteConfirmationActions({
+  onCancel, cancelLabel, onConfirm, confirmLabel, confirmDisabled,
+}: DeleteConfirmationActionsProps) {
+  return (
+    <div className="flex flex-wrap justify-end gap-3">
+      <FormButton variant="secondary" onClick={onCancel}>{cancelLabel}</FormButton>
+      <button type="button" disabled={confirmDisabled}
+        className="rounded-lg bg-red-600 px-4 py-2 text-white disabled:opacity-50" onClick={onConfirm}>
+        {confirmLabel}
+      </button>
+    </div>
+  );
+}
+
 interface FormActionsProps {
   onCancel: () => void;
   cancelLabel: string;

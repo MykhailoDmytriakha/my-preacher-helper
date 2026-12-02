@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-import FormDialog from '@/components/ui/FormDialog';
+import FormDialog, { DeleteConfirmationActions } from '@/components/ui/FormDialog';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { useGroupDataDocument } from '@/hooks/useGroupDataDocument';
 import { useTranslation } from '@locales/useTranslation';
@@ -25,10 +25,13 @@ export function EngineDeleteGroupModal({ groupId, onClose, onDeleted }: {
       <p>{t('workspaces.groups.actions.deleteConfirm')} {data.group?.title}</p>
       <DataSyncStatus subject={data.document.recoveryIdentity} status={data.status} error={data.error} errorWords={data.errorWords} onRetry={data.refresh}
         onAcceptRemote={data.acceptRemote} onKeepLocal={data.keepLocal} />
-      <button type="button" disabled={busy || data.loading || !data.status?.canRemove}
-        className="rounded-lg bg-red-600 px-4 py-2 text-white disabled:opacity-50" onClick={() => { void remove(); }}>
-        {t('workspaces.groups.actions.delete')}
-      </button>
+      <DeleteConfirmationActions
+        onCancel={onClose}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => { void remove(); }}
+        confirmLabel={t('workspaces.groups.actions.delete')}
+        confirmDisabled={busy || data.loading || !data.status?.canRemove}
+      />
     </div>
   </FormDialog>;
 }
