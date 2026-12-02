@@ -12556,3 +12556,13 @@ Three regressions failed before the change and all 42 related tests passed after
 After an authorized release, check three disposable cards with long bodies at a 368 px viewport. Open their action menus or edit windows and verify the text still uses the full body while the controls work.
 
 Local case evidence is in artifacts/dec01-card-body-width/README.md.
+
+### BUG-20261201-plan-multi-cell-answer-half-written-on-storage-failure · Apply all cells as one checkpoint
+
+One action applies a complete plan answer. The engine writes and verifies the selected cells in the native device checkpoint before updating the working plan. When storage refuses the operation, the previous words stay on screen and the source remains available for another attempt. After a successful stage, From note sends the exact reviewed words and leaves later typing in its own draft. The editor keeps Cmd+Z for the selected text.
+
+The red controller probe retained just the generated sibling after the first write failed. Hidden Chrome on the original version also reproduced an error followed by a changed working plan. On the corrected production build, four local Chrome scenarios exercised recovery in both editors, generation from thoughts and an accepted note proposal. The last scenario sent one update after retry and verified the saved words and Cmd+Z. TypeScript, scoped ESLint and independent Codex review passed.
+
+After authorized release, apply a two-cell answer to a disposable sermon, save, reopen and compare both cells. Use the emulator for the device refusal check.
+
+Local case evidence is in artifacts/dec02-plan-atomic/README.md.

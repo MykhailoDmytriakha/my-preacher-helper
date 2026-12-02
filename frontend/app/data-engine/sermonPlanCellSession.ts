@@ -26,6 +26,18 @@ export type PlanCellDraft = PlanCellVersion & {
   unverified?: true;
 };
 
+export type PlanCellEdit = { opening: PlanCellOpening; text: string };
+export type StagedPlanCells = { checkpoint: SessionCheckpoint; published: Record<string, string> };
+
+export function canStagePlanCell(checkpoint: SessionCheckpoint, opening: PlanCellOpening): boolean {
+  const { confirmed, draft, remoteCandidate } = checkpoint;
+  if (confirmed.resource.id !== opening.sermonId || !planCellOpening(checkpoint, opening.nodeId, opening.text)
+    || !matchesPlanCellVersion(confirmed, opening)
+    || (remoteCandidate && !matchesPlanCellVersion(remoteCandidate, opening))) return false;
+  const contains = (value: DocumentData | null) => liveNodeIds((value as unknown as Sermon | null)?.outline).has(opening.nodeId);
+  return contains(draft) && (!remoteCandidate || contains(remoteCandidate.value));
+}
+
 export type PlanCellAlternative = { kind: 'plan-cell'; nodeId: string; text: string };
 
 const field = (value: string) => ({ exists: true, value } as const);

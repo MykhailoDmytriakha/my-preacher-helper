@@ -10,9 +10,9 @@ import { findOutlinePointLocation } from '@/utils/subPoints';
 
 import { createEngineStructureWriter, editEngineSermon, useEngineStructureWriter } from '../structure/useEngineStructureWriter';
 
-import type { IsPlanTextSourceStored, PlanMode, PlanTextContext, PlanWriter, SubpointTextTransfer } from './planWriter';
+import type { PlanMode, PlanTextContext, PlanWriter, SubpointTextTransfer } from './planWriter';
 import type { StructureWriter } from '@/components/sermon/structureWriter';
-import type { PlanCellDraft } from '@/data-engine/sermonPlanCellSession';
+import type { PlanCellDraft, PlanCellEdit } from '@/data-engine/sermonPlanCellSession';
 import type { DocumentData, ResourceSnapshot } from '@/data-engine/types';
 import type { Sermon } from '@/models/models';
 
@@ -29,15 +29,14 @@ type CellSave = {
   save: SermonDocument['savePlanCells'];
 };
 
-function stagePlanCells(document: SermonDocument, cells: Record<string, string>, before: Record<string, string>,
-  isSourceStored?: IsPlanTextSourceStored): Promise<void> {
-  const edits = Object.entries(cells).map(([id, text]) => ({ id, text, seen: document.capturePlanCellOpening(id, before[id] ?? '') }));
-  if (edits.some(edit => !edit.seen)) {
-    throw Object.assign(new Error('The shown plan text changed'), { code: 'decision-changed' });
+function capturePlanEdits(document: SermonDocument, cells: Record<string, string>, before: Record<string, string>) {
+  const edits: PlanCellEdit[] = [];
+  for (const [id, text] of Object.entries(cells)) {
+    const opening = document.capturePlanCellOpening(id, before[id] ?? '');
+    if (!opening) return null;
+    edits.push({ opening, text });
   }
-  return Promise.all(edits.map(({ id, seen, text }) =>
-    document.editPlanCell(seen!, text, undefined, isSourceStored && (() => isSourceStored(id, text)))))
-    .then(() => document.assertPlanCellsStored(cells));
+  return edits;
 }
 
 function continueTransfer(transfer: SubpointTextTransfer, pointId: string, subPointId: string, staged: ReadonlyMap<string, StagedCell>): SubpointTextTransfer {
@@ -203,7 +202,13 @@ export function useEnginePlanWriter(sermonId: string, owner: string | null) {
   const writer = useMemo(() => createEnginePlanWriter(writeTarget, owner, structure, {
     drafts: () => opening.document.state?.checkpoint.planCellDrafts,
     confirmed: () => opening.document.confirmed,
-    stage: (cells, before, isSourceStored) => stagePlanCells(opening.document, cells, before, isSourceStored),
+    stage: async (cells, before, show) => {
+      const current = opening.document;
+      const edits = capturePlanEdits(current, cells, before);
+      if (!edits) throw Object.assign(new Error('The shown plan text changed'), { code: 'decision-changed' });
+      const { published } = await current.stagePlanCells(edits);
+      show?.(published);
+    },
     discard: async ids => {
       const current = opening.document;
       const checkpoint = current.state?.checkpoint;
@@ -215,20 +220,20 @@ export function useEnginePlanWriter(sermonId: string, owner: string | null) {
         return shown ? current.editPlanCell(shown, saved[id] ?? '') : [];
       }));
     },
-    applyProposal: (cells, before, isSourceStored) => {
+    applyProposal: (cells, before, show) => {
       const current = opening.document;
-      const edits = Object.entries(cells).map(([id, text]) => ({
-        id, text, seen: current.capturePlanCellOpening(id, before[id] ?? ''),
-      }));
-      if (edits.some(edit => !edit.seen)) return null;
+      const edits = capturePlanEdits(current, cells, before);
+      if (!edits) return null;
       if (!edits.length) return Promise.resolve(true);
-      const staging = Promise.all(edits.map(({ id, seen, text }) =>
-        current.editPlanCell(seen!, text, undefined, isSourceStored && (() => isSourceStored(id, text)))));
-      const saving = current.savePlanCells(edits.map(({ id }) => id)).then(() => true, error => {
-        if (failureCode(error) === 'resolve-version-first') return false;
-        throw error;
+      const ids = edits.map(({ opening: cell }) => cell.nodeId);
+      return current.stagePlanCells(edits).then(({ checkpoint, published }) => {
+        show?.(published);
+        if (checkpoint.conflicts.some(({ path }) => path[0] === 'planText' && path.length === 2 && ids.includes(path[1]))) return false;
+        return current.savePlanCells(ids, checkpoint).then(() => true, error => {
+          if (failureCode(error) === 'resolve-version-first') return false;
+          throw error;
+        });
       });
-      return Promise.all([staging, saving]).then(([, saved]) => saved);
     },
     owns: changes => {
       const drafts = opening.document.state?.checkpoint.planCellDrafts;

@@ -1401,7 +1401,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       const editor = mountedEditor(view.container);
       const before = markdown(editor);
       fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-      expect(markdown(editor)).not.toBe(before);
+      await waitFor(() => expect(markdown(editor)).not.toBe(before));
       expect(undo(editor)).toBe(true);
       expect(markdown(editor)).toBe(before);
       view.unmount();
@@ -1427,7 +1427,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
       } else {
         expect(restore).toBeEnabled();
         fireEvent.click(restore);
-        expect(within(screen.getByTestId('plan-main-right-section')).getByText('Second draft.')).toBeInTheDocument();
+        expect(await within(screen.getByTestId('plan-main-right-section')).findByText('Second draft.')).toBeInTheDocument();
       }
       await act(async () => {
         answer.resolve({ ok: true, status: 200, json: async () => ({ content: 'AI replacement.' }) } as Response);
@@ -1438,7 +1438,7 @@ describe('Sermon Plan Page UI Smoke Test', () => {
         fireEvent.click(restore);
         expect(await within(screen.getByTestId('plan-introduction-right-section')).findByText('Second draft.')).toBeInTheDocument();
       } else {
-        expect(within(screen.getByTestId('plan-main-right-section')).getByText('Second draft.')).toBeInTheDocument();
+        expect(await within(screen.getByTestId('plan-main-right-section')).findByText('Second draft.')).toBeInTheDocument();
       }
     } finally {
       view.unmount();

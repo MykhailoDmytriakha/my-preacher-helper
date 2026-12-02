@@ -36,10 +36,9 @@ const DRAFT_STORAGE_ERROR = 'draftStorage.title';
 const POINT_CHANGED = 'plan.generationTextChanged';
 
 /** The answer laid into the point's cells (`planPointContentCells`), each staged against what the screen showed. */
-function stagePointResult(writer: PlanWriter, key: string, cells: Record<string, string>, result: Extract<PlanPointResult, { kind: 'ready' }>,
-  opening: Record<string, string>, stillOffered = () => isPlanPointResultStored(key, result)): Promise<void> {
+function stagePointResult(writer: PlanWriter, cells: Record<string, string>, opening: Record<string, string>): Promise<void> {
   if (!writer.stagePlanText) return Promise.reject(new Error('Plan draft storage is unavailable'));
-  return writer.stagePlanText(cells, opening, (nodeId, text) => cells[nodeId] === text && stillOffered());
+  return writer.stagePlanText(cells, opening);
 }
 
 type CellOpening = { point: SermonPoint; cells: Record<string, string>; authoring: Record<string, number | undefined> };
@@ -253,7 +252,7 @@ export default function usePlanActions({
         return;
       }
       try {
-        await stagePointResult(planWriter, key, cells, result, opening.cells);
+        await stagePointResult(planWriter, cells, opening.cells);
       } catch (error) {
         if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(
           failureCode(error) === 'decision-changed' ? POINT_CHANGED : DRAFT_STORAGE_ERROR));
@@ -379,7 +378,7 @@ export default function usePlanActions({
       }
     }
     try {
-      await stagePointResult(planWriter, key, cells, result, opening.cells, boundOpening ? () => Boolean(stillOffered()) : undefined);
+      await stagePointResult(planWriter, cells, opening.cells);
     } catch (error) {
       if (mounted.current && currentGeneration.current.scope === scope) toast.info(t(
         failureCode(error) === 'decision-changed' ? POINT_CHANGED : DRAFT_STORAGE_ERROR));

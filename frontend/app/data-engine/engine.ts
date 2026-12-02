@@ -74,7 +74,7 @@ import { comparableSermonFields, earlierSermonDateProof, earlierSermonMetadataPr
 import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { matchesStoredSketchAppend, readPlacedSketchComparison, rebaseRecoveredPlacedSketches } from './sermonPlacedSketchRecovery';
-import { planCellOpening, readPlanCellText, type PlanCellAlternative, type PlanCellOpening } from './sermonPlanCellSession';
+import { planCellOpening, readPlanCellText, type PlanCellAlternative, type PlanCellEdit, type PlanCellOpening, type StagedPlanCells } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
 import { changedPreparationChecks } from './sermonPreparationCheckRecovery';
 import { exactAmendedScratchAppend } from './sermonScratchFrame';
@@ -202,11 +202,12 @@ export interface ManagedEditor {
   edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp): Promise<void>;
   importLegacyStudyNote(edits: LegacyStudyNoteImport): Promise<void>;
   editPlanCell(opening: PlanCellOpening, text: string, previous?: string, isSourceStored?: () => boolean): Promise<void>;
+  stagePlanCells(edits: readonly PlanCellEdit[]): Promise<StagedPlanCells>;
   editUnverifiedPlanCell?(nodeId: string, text: string, previous: string): Promise<void>;
   backsUpPlanCell?(nodeId: string, text: string): boolean;
   bindPlanCellBackups?(cells: Readonly<Record<string, string>>): PlanDraftBinding[];
   assertPlanCellsStored(cells: Readonly<Record<string, string>>): Promise<void>;
-  savePlanCells(nodeIds: readonly string[]): Promise<void>;
+  savePlanCells(nodeIds: readonly string[], staged?: SessionCheckpoint): Promise<void>;
   stageServiceOrderInput(value: DocumentData | null, shown: ShownCopy | undefined, input: ServiceOrderInput): Promise<void>;
   flushServiceOrderInputs(filter?: ServiceOrderInputFilter): Promise<void>;
   saveServiceOrderInput(input: ServiceOrderInput, compared?: ServiceOrderInputComparison): Promise<void>;
@@ -3708,6 +3709,7 @@ export class DataEngine {
           active();
           return controller.editPlanCell(opening, text, previous, isSourceStored);
         },
+        stagePlanCells: edits => { active(); return controller.stagePlanCells(edits); },
         editUnverifiedPlanCell: (nodeId, text, previous) => {
           active();
           return controller.editUnverifiedPlanCell(nodeId, text, previous);
@@ -3740,9 +3742,9 @@ export class DataEngine {
         commitWithReceipt: (updater, options) => withReceipt(captured => commit(updater, captured, options?.captureScope, options?.action, options?.noteContent)),
         removeWithReceipt: options => withReceipt(captured => remove(captured, options?.captureScope)),
         save: async () => { active(); await controller.save(); active(); this.backgroundDrain(); this.prepareCommitsInBackground(); active(); },
-        savePlanCells: async nodeIds => {
+        savePlanCells: async (nodeIds, staged) => {
           active();
-          const checkpoint = controller.captureFieldSave();
+          const checkpoint = staged ?? controller.captureFieldSave();
           const planCellSaveIds = [...nodeIds];
           const saving = controller.save({ ...checkpoint, planCellSaveIds });
           pendingActionSaves.set(checkpoint.editGeneration, [{ checkpoint, planCellSaveIds }]);
@@ -3788,8 +3790,9 @@ export class DataEngine {
           if (entry.closed) return;
           const current = this.current(owner, generation);
           if (current) void entry.serviceOrderAutosave?.flush().catch(() => undefined);
-          const leaving = flush && current ? this.leavingIntent(controller) : null;
           const actions = current ? [...pendingActionSaves.values()].flat().filter(intent => flush || intent.serviceOrderInput) : [];
+          const stage = current ? controller.closingPlanCellStage(actions.length > 0) : undefined;
+          const leaving = flush && current && !stage ? this.leavingIntent(controller) : null;
           const record = leaving || actions.length ? this.closingRecord(controller) : null;
           const closingRequests: CommitRequest[] = [];
           // Register before closing. The local handoff outlives the controller and gates only
@@ -3798,9 +3801,9 @@ export class DataEngine {
             ? this.keepClosingActionSaves(owner, generation, editorId, controller.settled(), actions, record, closingRequests, leaving?.checkpoint)
             : leaving ? this.keepClosingSave(owner, generation, editorId, controller.settled(), leaving.checkpoint, record, closingRequests, leaving.predecessorId) : undefined;
           // With no request taking the last words along, retain the unwritten checkpoint.
-          const unwritten = current && !leaving ? this.unwrittenRecord(controller) : null;
+          const unwritten = stage ? this.closingRecord(controller) : current && !leaving ? this.unwrittenRecord(controller) : null;
           const keeping = unwritten ? this.keepUnwritten(unwritten, owner, generation,
-            Promise.allSettled([controller.settled(), saving]), frozen, closingRequests, entry.planCellEmergency) : undefined;
+            Promise.allSettled([controller.settled(), saving]), frozen, closingRequests, entry.planCellEmergency, stage) : undefined;
           const writing = saving && keeping ? Promise.all([saving, keeping]) : keeping ?? saving;
           this.close(entry, writing);
           if (this.editors.get(editorId) === entry) this.editors.delete(editorId);
@@ -3908,14 +3911,15 @@ export class DataEngine {
     void entry.serviceOrderAutosave?.flush().catch(() => undefined);
     const actions = [...entry.pendingActionSaves.values()].flat().filter(intent =>
       intent.action?.kind === 'sermon-plan-text' || intent.planCellSaveIds || intent.serviceOrderInput);
-    const unwritten = this.unwrittenRecord(controller);
+    const stage = controller.closingPlanCellStage(actions.length > 0);
+    const unwritten = stage ? this.closingRecord(controller) : this.unwrittenRecord(controller);
     if (!actions.length && !unwritten) return undefined;
     const settled = controller.settled(), requests: CommitRequest[] = [];
     const saving = actions.length
       ? this.keepClosingActionSaves(owner, generation, editorId, settled, actions, this.closingRecord(controller), requests)
       : undefined;
     const keeping = unwritten ? this.keepUnwritten(unwritten, owner, generation,
-      saving ? Promise.allSettled([settled, saving]) : settled, undefined, requests, entry.planCellEmergency) : undefined;
+      saving ? Promise.allSettled([settled, saving]) : settled, undefined, requests, entry.planCellEmergency, stage) : undefined;
     return saving && keeping ? Promise.all([saving, keeping]) : saving ?? keeping;
   }
 
@@ -3926,11 +3930,14 @@ export class DataEngine {
 
   /** The old queue finishes before its immutable last checkpoint can repair the same identity. */
   private keepUnwritten(record: EditorRecord, owner: string, generation: number, pending: Promise<unknown>, about?: FailureAddress,
-    closingRequests: readonly CommitRequest[] = [], planCellEmergency?: PlanCellEmergency): Promise<void> {
+    closingRequests: readonly CommitRequest[] = [], planCellEmergency?: PlanCellEmergency,
+    stage?: Promise<EditorRecord | null>): Promise<void> {
     return this.retainLocal({ address: { owner, kind: 'checkpoint', id: record.editorId, resource: record.checkpoint.confirmed.resource },
       persist: async () => {
         await pending.catch(() => undefined);
-        const next = closingRequests.length ? reconcileRecoveryRecord(record, closingRequests) : record;
+        const unwritten = stage ? await stage : record;
+        if (!unwritten) return;
+        const next = closingRequests.length ? reconcileRecoveryRecord(unwritten, closingRequests) : unwritten;
         await this.options.checkpoints.put(next);
         planCellEmergency?.stored(next.checkpoint);
       } }, generation, about);

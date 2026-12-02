@@ -148,15 +148,13 @@ export function useNotePlanGeneration(options: Options) {
     || Boolean(proposal.sourceKey && (latest.current.sourceMissing
       || latest.current.sourceKey && latest.current.sourceKey !== proposal.sourceKey));
 
-  const storedProposal = (proposal: Proposal, nodeId?: string, text?: string) => {
+  const storedProposal = (proposal: Proposal) => {
     if (closedItems?.has(proposal.id)) return false;
     if (proposal.inbox) {
       const item = inboxItems.current?.find(candidate => candidate.id === proposal.id);
-      return item?.state === 'ready' && item.value.mode === 'note'
-        && (nodeId === undefined || item.value.proposal.contentByNodeId[nodeId] === text);
+      return item?.state === 'ready' && item.value.mode === 'note';
     }
-    const stored = readProposal(scope, proposal.id);
-    return stored?.state === 'ready' && (nodeId === undefined || stored.result.contentByNodeId[nodeId] === text);
+    return readProposal(scope, proposal.id)?.state === 'ready';
   };
 
   const closeReady = (proposal: ReadyProposal & { inbox?: true }) => {
@@ -196,7 +194,7 @@ export function useNotePlanGeneration(options: Options) {
       });
       if (!requiresConfirmation) closeReady(proposal);
     };
-    const applying = conspectus.applyProposal?.(cells, proposal.before, (nodeId, text) => storedProposal(proposal, nodeId, text));
+    const applying = conspectus.applyProposal?.(cells, proposal.before);
     if (!applying) {
       setErrors(previous => ({ ...previous, [id]: applying === null ? 'contextChanged' : 'draftStorage' }));
       return false;
@@ -205,7 +203,15 @@ export function useNotePlanGeneration(options: Options) {
     void applying.then(saved => {
       if (!saved) return;
       if (requiresConfirmation) closeAfterConfirmation(proposal.id, cells);
-      if (isHere()) finish();
+      if (isHere()) {
+        setErrors(previous => {
+          if (previous[id] !== 'draftStorage') return previous;
+          const next = { ...previous };
+          delete next[id];
+          return next;
+        });
+        finish();
+      }
     }, () => {
       if (isHere()) setErrors(previous => ({ ...previous, [id]: 'draftStorage' }));
     }).finally(() => trackApplication(proposal.id));

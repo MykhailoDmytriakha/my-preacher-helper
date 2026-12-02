@@ -10,7 +10,7 @@ import React from 'react';
 
 import '@testing-library/jest-dom';
 import ManualConspectusPage from '@/(pages)/(private)/sermons/[id]/plan/manual/page';
-import { planCellOpening } from '@/data-engine/sermonPlanCellSession';
+import { planCellOpening, type PlanCellEdit } from '@/data-engine/sermonPlanCellSession';
 import { DataSession } from '@/data-engine/session';
 import { draftKey, findDraftCopies } from '@/utils/durableDraft';
 import AiPlanPage from '@/(pages)/(private)/sermons/[id]/plan/page';
@@ -68,6 +68,11 @@ jest.mock('@/data-engine/react.client', () => ({
     capturePlanCellOpening: (nodeId: string, text: string) =>
       planCellOpening(mockReadOnly ? undefined : mockPlanEditor?.getState().checkpoint ?? mockDurableCheckpoint(), nodeId, text),
     editPlanCell: mockReadOnly ? refuse('editPlanCell') : mockPlanEditor?.editPlanCell ?? jest.fn().mockResolvedValue(undefined),
+    stagePlanCells: mockReadOnly ? refuse('stagePlanCells') : mockPlanEditor?.stagePlanCells ?? (async (edits: readonly PlanCellEdit[]) => {
+      const session = DataSession.restore(mockDurableCheckpoint());
+      session.editPlanCells(edits);
+      return { checkpoint: session.checkpoint(), published: Object.fromEntries(edits.map(({ opening, text }) => [opening.nodeId, text])) };
+    }),
     editUnverifiedPlanCell: mockPlanEditor?.editUnverifiedPlanCell,
     backsUpPlanCell: mockPlanEditor?.backsUpPlanCell,
     savePlanCells: mockReadOnly ? refuse('savePlanCells') : jest.fn().mockResolvedValue(undefined),

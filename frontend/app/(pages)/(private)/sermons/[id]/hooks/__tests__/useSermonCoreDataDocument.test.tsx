@@ -25,7 +25,7 @@ function setup(value: DocumentData | null = { userId: 'owner', title: 'Original'
     state: null, status: null, loading: false, error: null,
     commit: jest.fn(),
     importLegacyStudyNote: jest.fn(), holdDraftAlternative: jest.fn(), holdPlanCellAlternative: jest.fn(),
-    capturePlanCellOpening: jest.fn(), editPlanCell: jest.fn(),
+    capturePlanCellOpening: jest.fn(), editPlanCell: jest.fn(), stagePlanCells: jest.fn(),
     editUnverifiedPlanCell: jest.fn(), assertPlanCellsStored: jest.fn(), retainPlanCellAlternative: jest.fn(), savePlanCells: jest.fn(), restored: false, flushServiceOrderInputs: jest.fn(),
     saveServiceOrderInput: jest.fn(), useStoredServiceOrderInput: jest.fn(),
     backsUpPlanCell: jest.fn(), bindPlanCellBackups: jest.fn(),

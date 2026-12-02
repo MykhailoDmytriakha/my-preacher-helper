@@ -61,7 +61,7 @@ import { isReturnedSeriesField } from './seriesFieldAction';
 import { keepUncontestedSermonFields, readSermonSettingComparison } from './sermonFieldChoice';
 import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, guardedScratchTextSubmission, pendingGuardedScratchTextReview } from './sermonGuardedScratchText';
 import { matchesStoredSketchAppend } from './sermonPlacedSketchRecovery';
-import { planCellOpening, readPlanCellText, removedConflictingPlanCells, settledPlanCellView, type PlanCellDraft, type PlanCellOpening } from './sermonPlanCellSession';
+import { canStagePlanCell, planCellOpening, readPlanCellText, removedConflictingPlanCells, settledPlanCellView, type PlanCellDraft, type PlanCellEdit, type PlanCellOpening, type StagedPlanCells } from './sermonPlanCellSession';
 import { pendingScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
 import { readSermonTextDraftComparison, retryForSermonTextChoice } from './sermonTextRecovery';
 import { unresolvedThoughtLock } from './sermonThoughtLockRecovery';
@@ -285,6 +285,8 @@ export class EditorController {
   private prepared: DataCommand | null = null;
   private unfinalized: string[] = [];
   private durable = true;
+  private queuedPlanCellStages = 0;
+  private planCellStage?: { superseded: Set<string>; stored: Promise<StagedPlanCells> };
   private error: string | null = null;
   private errorCode: string | null = null;
   /** Requests a manual form handed to this editor (`adoptManualCommit`): resolved by the form, not here. */
@@ -454,6 +456,7 @@ export class EditorController {
     this.assertCurrent();
     const before = isSourceStored?.() ? this.session.checkpoint() : undefined;
     this.session.editPlanCell(opening, text);
+    this.planCellStage?.superseded.add(opening.nodeId);
     const attempted = before && this.session.checkpoint();
     const emergency = this.options.planCellEmergency;
     const reserved = emergency?.admit(opening, text, previous, isSourceStored);
@@ -474,6 +477,69 @@ export class EditorController {
         throw error;
       }
     });
+  }
+
+  /** Write one entire proposal before any of its cells can appear in the live editor. */
+  stagePlanCells(edits: readonly PlanCellEdit[]): Promise<StagedPlanCells> {
+    this.assertCurrent();
+    this.queuedPlanCellStages += 1;
+    return this.enqueue(async () => {
+      const source = this.session.checkpoint();
+      if (!edits.length) return { checkpoint: source, published: {} };
+      // Other saves can be registered behind this stage; only a failed earlier capture blocks it.
+      if (this.pendingCaptures.failed || this.prepared) throw Object.assign(
+        new Error('Finish the previous save before applying a plan proposal'), { code: PENDING_DELIVERY_FIRST });
+      if (edits.some(({ opening }) => !canStagePlanCell(source, opening))) throw Object.assign(
+        new Error('The shown plan cells changed'), { code: 'decision-changed' });
+
+      const projected = DataSession.restore(source);
+      const generation = this.session.reserveEditGeneration();
+      projected.editPlanCells(edits, generation);
+      const checkpoint = projected.checkpoint();
+      const record = { ...this.record(), checkpoint };
+      const superseded = new Set<string>();
+      const verifyWrite = async () => {
+        await this.options.store.put(record);
+        const saved = settledPlanCellView(checkpoint);
+        if (edits.every(({ opening, text }) => planCellOpening(saved, opening.nodeId, text))) return;
+        const written = (await this.options.store.read(record.owner, record.editorId))?.checkpoint;
+        if (written?.editGeneration !== generation || edits.some(({ opening, text }) => !planCellOpening(written, opening.nodeId, text))) {
+          throw Object.assign(new Error('The selected plan words have not reached the device checkpoint'), { code: 'decision-changed' });
+        }
+      };
+      const stored = Promise.resolve().then(verifyWrite).then(() => {
+        const live = this.session.checkpoint();
+        const laterTyping = live.editGeneration !== source.editGeneration;
+        // Edits made while the transaction was open have their own durable path.
+        const applicable = laterTyping
+          ? edits.filter(({ opening }) => !superseded.has(opening.nodeId) && canStagePlanCell(live, opening)) : edits;
+        if (laterTyping) {
+          this.session.editPlanCells(applicable);
+        } else {
+          this.session = projected;
+        }
+        this.held = shouldRetainCheckpoint(record);
+        this.clearedCommits = record.completedCommits!.length;
+        this.durable = !laterTyping;
+        if (this.durable) this.options.planCellEmergency?.stored(checkpoint);
+        this.error = null;
+        this.errorCode = null;
+        this.emit();
+        return { checkpoint, published: Object.fromEntries(applicable.map(({ opening, text }) => [opening.nodeId, text])) };
+      });
+      this.planCellStage = { superseded, stored };
+      try { return await stored; }
+      finally { this.planCellStage = undefined; }
+    }).finally(() => { this.queuedPlanCellStages -= 1; });
+  }
+
+  /** A close during IndexedDB commit must use its result before writing a final checkpoint. */
+  closingPlanCellStage(hasClosingSaves: boolean): Promise<EditorRecord | null> | undefined {
+    const staging = this.planCellStage;
+    if (staging) {
+      const unwritten = () => this.durable ? null : this.record();
+      return staging.stored.then(() => hasClosingSaves ? this.record() : unwritten(), unwritten);
+    }
   }
 
   /** The handoff of an independent source needs the actual stored words, not a completed edit callback. */
@@ -511,6 +577,7 @@ export class EditorController {
 
   captureFieldSave(): SessionCheckpoint {
     this.assertCurrent();
+    this.assertNoPlanCellStaging();
     if (!this.options.commits) throw new Error('Saving a field requires the commit queue');
     return this.session.pinFieldSave();
   }
@@ -653,6 +720,8 @@ export class EditorController {
     this.assertCurrent();
     const capturedAction = action && JSON.parse(JSON.stringify(action)) as EditorCommitAction;
     const capturedContent = noteContent && JSON.parse(JSON.stringify(noteContent)) as StudyNoteContentCapture;
+    // An explicitly captured plan Save owns a checkpoint that already reached the device.
+    if (!capturedIntent?.planCellSaveIds) this.assertNoPlanCellStaging();
     // Never freeze a Save against a choice whose durable baseline is still unsettled.
     if (this.choices > 0) return Promise.reject(Object.assign(
       new Error('Finish the current version choice before saving'), { code: PENDING_DELIVERY_FIRST }));
@@ -682,7 +751,11 @@ export class EditorController {
           .filter(([, request]) => request.generation <= captured.editGeneration);
         const record = this.record();
         const projectCheckpoint = (request: CommitRequest): EditorRecord => {
-          const session = DataSession.restore({ ...captured, pending: Object.fromEntries(pending) });
+          // The request carries the selected plan words; its local checkpoint also keeps any
+          // typing and other proposals completed after the person chose those words.
+          const checkpoint = planCellSaveIds && record.checkpoint.editGeneration > captured.editGeneration
+            ? record.checkpoint : { ...captured, pending: Object.fromEntries(pending) };
+          const session = DataSession.restore(checkpoint);
           const completed = [...(record.completedCommits ?? [])];
           if (session.applyCommit(request) && !completed.includes(request.id)) completed.push(request.id);
           return { ...record, checkpoint: session.checkpoint(), completedCommits: completed };
@@ -2160,6 +2233,11 @@ export class EditorController {
     });
     this.queue = next;
     return next;
+  }
+
+  private assertNoPlanCellStaging(): void {
+    if (this.queuedPlanCellStages) throw Object.assign(
+      new Error('Finish applying the plan proposal before capturing a new Save'), { code: PENDING_DELIVERY_FIRST });
   }
 
   private assertCurrent(): void {

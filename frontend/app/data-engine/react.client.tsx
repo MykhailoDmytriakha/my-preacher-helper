@@ -83,7 +83,7 @@ import { readSermonPlanModeComparison as sermonPlanModeComparison, readSermonSet
 import { guardedScratchTextReview as scratchTextReview } from './sermonGuardedScratchText';
 import { readSermonOutlineReview as sermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { readPlacedSketchComparison as placedSketchComparison, sermonSketchRecovery as sketchRecovery } from './sermonPlacedSketchRecovery';
-import { planCellOpening, type PlanCellOpening } from './sermonPlanCellSession';
+import { planCellOpening, type PlanCellEdit, type PlanCellOpening } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove as hasPrivatePointMove, readSermonPointMoveRecovery as pointMoveRecovery } from './sermonPointMoveRecovery';
 import { sermonPreparationCheckDraft as preparationCheckDraft } from './sermonPreparationCheckRecovery';
 import { pendingScratchRemoval as pendingSketchRemoval, recoveredScratchRemoval as recoveredSketchRemoval } from './sermonScratchRemovalRecovery';
@@ -1749,6 +1749,10 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
       cancelScheduledSave();
       return editing;
     }),
+    stagePlanCells: (edits: readonly PlanCellEdit[]) => run(editor => {
+      cancelScheduledSave();
+      return editor.stagePlanCells(edits);
+    }),
     editUnverifiedPlanCell: (nodeId: string, text: string, previous: string) => run(editor => {
       if (!editor.editUnverifiedPlanCell) throw new Error(EDITOR_CHANGED);
       const editing = editor.editUnverifiedPlanCell(nodeId, text, previous);
@@ -1762,9 +1766,9 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     saveServiceOrderInput: (input: ServiceOrderInput, compared?: ServiceOrderInputComparison) => run(editor => editor.saveServiceOrderInput(input, compared)),
     useStoredServiceOrderInput: (input: ServiceOrderInput, compared: ServiceOrderInputComparison) => run(editor => editor.useStoredServiceOrderInput(input, compared)),
     assertPlanCellsStored: (cells: Readonly<Record<string, string>>) => run(editor => editor.assertPlanCellsStored(cells)),
-    savePlanCells: (nodeIds: readonly string[]) => run(editor => {
+    savePlanCells: (nodeIds: readonly string[], staged?: SessionCheckpoint) => run(editor => {
       cancelScheduledSave();
-      return editor.savePlanCells(nodeIds);
+      return editor.savePlanCells(nodeIds, staged);
     }),
     captureTemplateTitle: (opening: OutlineTitleOpening) => {
       const shown = current?.state.checkpoint;

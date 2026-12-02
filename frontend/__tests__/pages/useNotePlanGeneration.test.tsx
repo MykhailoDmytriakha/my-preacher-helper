@@ -374,9 +374,14 @@ it('keeps the full proposal if the editor cannot back up every accepted cell', a
   view.applyProposal.mockRejectedValueOnce(new Error('The device did not accept these cells'));
   await act(async () => { await view.result.current.generate(point); });
   await act(async () => { expect(view.result.current.accept('p')).toBe(true); });
-  expect(view.applyProposal).toHaveBeenCalledWith(generated.contentByNodeId, { p: 'Existing point', sub: 'Existing child' }, expect.any(Function));
+  expect(view.applyProposal).toHaveBeenCalledWith(generated.contentByNodeId, { p: 'Existing point', sub: 'Existing child' });
   expect(view.result.current.proposals.p.contentByNodeId).toEqual(generated.contentByNodeId);
   expect(view.restoreCells).not.toHaveBeenCalled();
+  expect(view.result.current.errors.p).toBe('draftStorage');
+
+  await act(async () => { expect(view.result.current.accept('p')).toBe(true); });
+  expect(view.cells).toEqual(generated.contentByNodeId);
+  expect(view.result.current.errors.p).toBeUndefined();
 });
 
 it('keeps the proposal when the editing session already accepted a different opening', async () => {
@@ -385,7 +390,7 @@ it('keeps the proposal when the editing session already accepted a different ope
   Object.assign(view.options.conspectus, { applyProposal });
   await act(async () => { await view.result.current.generate(point); });
   await act(async () => { expect(view.result.current.accept('p')).toBe(false); });
-  expect(applyProposal).toHaveBeenCalledWith(generated.contentByNodeId, { p: 'Existing point', sub: 'Existing child' }, expect.any(Function));
+  expect(applyProposal).toHaveBeenCalledWith(generated.contentByNodeId, { p: 'Existing point', sub: 'Existing child' });
   expect(view.result.current.proposals.p.contentByNodeId).toEqual(generated.contentByNodeId);
   expect(view.restoreCells).not.toHaveBeenCalled();
   expect(view.saveCells).not.toHaveBeenCalled();
@@ -399,7 +404,7 @@ it('keeps the proposal when the editing session requires a version decision befo
 
   await act(async () => { expect(view.result.current.accept('p')).toBe(true); });
 
-  expect(applyProposal).toHaveBeenCalledWith(generated.contentByNodeId, { p: 'Existing point', sub: 'Existing child' }, expect.any(Function));
+  expect(applyProposal).toHaveBeenCalledWith(generated.contentByNodeId, { p: 'Existing point', sub: 'Existing child' });
   expect(view.result.current.proposals.p?.contentByNodeId).toEqual(generated.contentByNodeId);
   expect(view.restoreCells).not.toHaveBeenCalled();
 });

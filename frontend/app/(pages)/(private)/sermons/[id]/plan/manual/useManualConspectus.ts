@@ -17,7 +17,7 @@ import { writeFailureTranslationKey } from "@/utils/writeRecovery";
 import { orphanedCells } from "../OrphanedPlanText";
 import { showDirtyPlanCells, showPlanCellDrafts } from "../planDraftCheckpoint";
 import { usePlanTextBaseline } from "../planTextBaseline";
-import { usePlanWriter, type IsPlanTextSourceStored } from "../planWriter";
+import { usePlanWriter } from "../planWriter";
 import { usePendingPlanCells } from "../usePendingPlanCells";
 import usePlanTextDraft, { type PlanCellBackupAuthority } from "../usePlanTextDraft";
 import { useSettledPlanCells } from '../useSettledPlanCells';
@@ -73,8 +73,7 @@ export interface ManualConspectus {
   /** Put recovered cells back into the editor, marked unsaved so they will be written. */
   restoreCells: (cells: Record<string, string>) => boolean;
   restoreLegacyCells: (cells: Record<string, string>, before: Record<string, string>) => Promise<boolean>;
-  applyProposal: (cells: Record<string, string>, before: Record<string, string>,
-    isSourceStored?: IsPlanTextSourceStored) => Promise<boolean> | null | undefined;
+  applyProposal: (cells: Record<string, string>, before: Record<string, string>) => Promise<boolean> | null | undefined;
   /** Drop unsaved cells the person chose to let go (their node is gone and they have seen the text). */
   discardCells: (nodeIds: string[]) => void;
   savePoint: (pointId: string, section: SermonSectionKey, nodeIds: string[]) => Promise<void>;
@@ -833,12 +832,18 @@ export function useManualConspectus({
    * confirmed, so the screen must keep saying so until a save actually succeeds.
    */
   const restoreCells = changeOwnCells;
+  const showAfterStaging = (cells: Record<string, string>) => {
+    const versions = new Map(Object.keys(cells).map(id => [id, draft.cellAuthoringVersion(id)]));
+    return (published: Record<string, string>) => {
+      if (!mounted.current) return;
+      const visible = Object.entries(published).filter(([id]) => draft.cellAuthoringVersion(id) === versions.get(id) && !busyNodes.current.has(id));
+      if (visible.length) changeOwnCells(Object.fromEntries(visible));
+    };
+  };
   const restoreLegacyCells = async (cells: Record<string, string>, before: Record<string, string>) => {
     if (!planWriter.stagePlanText || Object.keys(cells).some(id => busyNodes.current.has(id))) return false;
     try {
-      const staging = planWriter.stagePlanText(cells, before);
-      changeOwnCells(cells);
-      await staging;
+      await planWriter.stagePlanText(cells, before, showAfterStaging(cells));
       return true;
     } catch (error) {
       if (mounted.current) toast.error(t(writeFailureTranslationKey(error, SAVE_POINT_ERROR_KEY)));
@@ -846,11 +851,10 @@ export function useManualConspectus({
     }
   };
 
-  const applyProposal: ManualConspectus['applyProposal'] = (cells, before, isSourceStored) => {
+  const applyProposal: ManualConspectus['applyProposal'] = (cells, before) => {
     if (Object.keys(cells).some(id => busyNodes.current.has(id))) return null;
-    const applying = planWriter.applyPlanProposal?.(cells, before, isSourceStored);
+    const applying = planWriter.applyPlanProposal?.(cells, before, showAfterStaging(cells));
     if (!applying) return applying;
-    changeOwnCells(cells);
     return applying.then(saved => {
       if (!saved || !mounted.current) return saved;
       settle(cells);

@@ -54,7 +54,7 @@ function setup(initial: DocumentData | null = { userId: 'owner', title: 'Keep ti
     remote: null, state, status: { phase } as SyncStatus,
     loading: false, error, edit: jest.fn(), update, save, commit, ...actions,
     importLegacyStudyNote: jest.fn(), holdDraftAlternative: jest.fn(), holdPlanCellAlternative: jest.fn(),
-    capturePlanCellOpening: jest.fn(), editPlanCell: jest.fn(),
+    capturePlanCellOpening: jest.fn(), editPlanCell: jest.fn(), stagePlanCells: jest.fn(),
     editUnverifiedPlanCell: jest.fn(), assertPlanCellsStored: jest.fn(), retainPlanCellAlternative: jest.fn(), savePlanCells: jest.fn(), restored: false, flushServiceOrderInputs: jest.fn(),
     saveServiceOrderInput: jest.fn(), useStoredServiceOrderInput: jest.fn(),
     backsUpPlanCell: jest.fn(), bindPlanCellBackups: jest.fn(),

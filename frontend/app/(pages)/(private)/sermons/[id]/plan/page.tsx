@@ -250,19 +250,23 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
   }, [planWriter, setGeneratedContent, t]);
   /** Unsaved text whose card is gone — typed here, or left by an earlier session — kept in sight. */
   const planOrphans = mergeOrphans(orphanedCells(generatedContent, modifiedContent, livePlanNodes), [...planDraft.orphaned, ...recovery.orphaned]);
+  const { cellAuthoringVersion } = planDraft;
   const restorePlanCells = useCallback(async (cells: Record<string, string>, before: Record<string, string>) => {
     if (!planWriter.stagePlanText) return false;
     try {
-      const staging = planWriter.stagePlanText(cells, before);
-      setGeneratedContent(prev => ({ ...prev, ...cells }));
-      setModifiedContent(prev => ({ ...prev, ...Object.fromEntries(Object.keys(cells).map(id => [id, true])) }));
-      await staging;
+      const versions = new Map(Object.keys(cells).map(id => [id, cellAuthoringVersion(id)]));
+      await planWriter.stagePlanText(cells, before, published => {
+        const current = Object.entries(published).filter(([id]) => cellAuthoringVersion(id) === versions.get(id));
+        if (!current.length) return;
+        setGeneratedContent(prev => ({ ...prev, ...Object.fromEntries(current) }));
+        setModifiedContent(prev => ({ ...prev, ...Object.fromEntries(current.map(([id]) => [id, true])) }));
+      });
       return true;
     } catch (error) {
       toast.error(t(writeFailureTranslationKey(error, 'errors.failedToSavePoint')));
       return false;
     }
-  }, [planWriter, setGeneratedContent, t]);
+  }, [planWriter, cellAuthoringVersion, setGeneratedContent, t]);
 
   // Add state to track which outline points are in edit mode
   const [editModePoints, setEditModePoints] = useState<Record<string, boolean>>({});

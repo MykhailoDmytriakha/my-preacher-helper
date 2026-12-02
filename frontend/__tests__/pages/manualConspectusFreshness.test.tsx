@@ -373,7 +373,7 @@ it('regression pin: keeps a second requested manual draft replacement undoable i
   const editor = mountedEditor(view.container);
   const before = markdown(editor);
   fireEvent.click(await screen.findByRole('button', { name: 'plan.draftRecoveryRestore' }));
-  expect(markdown(editor)).not.toBe(before);
+  await waitFor(() => expect(markdown(editor)).not.toBe(before));
   expect(mountedEditor(view.container)).toBe(editor);
   expect(undo(editor)).toBe(true);
   expect(markdown(editor)).toBe(before);
@@ -814,7 +814,7 @@ it('regression pin: keeps an explicitly applied note-plan AI replacement undoabl
     fireEvent.click(screen.getByRole('button', { name: 'plan.refine.presets.rewrite' }));
     fireEvent.click(screen.getByRole('button', { name: 'plan.refine.submit' }));
     fireEvent.click(await screen.findByRole('button', { name: 'plan.fromNote.apply' }));
-    expect(markdown(editor)).toBe('Requested AI text.');
+    await waitFor(() => expect(markdown(editor)).toBe('Requested AI text.'));
     expect(mountedEditor(view.container)).toBe(editor);
     expect(undo(editor)).toBe(true);
     expect(markdown(editor)).toBe('Original manual paragraph.');
@@ -1919,7 +1919,7 @@ describe('manual deletion locks', () => {
       await act(async () => { gate.reject(new Error('Injected text refusal')); });
       await waitFor(() => expect(apply).toBeEnabled());
       fireEvent.click(apply);
-      expect(mockConspectus.contentByNodeId[nodeId]).toBe('Requested AI words.');
+      await waitFor(() => expect(mockConspectus.contentByNodeId[nodeId]).toBe('Requested AI words.'));
       await waitFor(() => expect(mockGeneration.proposals[nodeId]).toBeUndefined());
       expect(parent.isEditable).toBe(true);
     } finally { mockNoteMode = false; }
@@ -1946,7 +1946,7 @@ describe('manual deletion locks', () => {
       await act(async () => { gate.reject(new Error('Injected text refusal')); });
       await waitFor(() => expect(apply).toBeEnabled());
       fireEvent.click(apply);
-      expect(mockConspectus.contentByNodeId.p1).toBe('Arriving AI.');
+      await waitFor(() => expect(mockConspectus.contentByNodeId.p1).toBe('Arriving AI.'));
     } finally { mockNoteMode = false; }
   });
 
@@ -2080,7 +2080,7 @@ describe('manual deletion locks', () => {
     } else {
       expect(restore).toBeEnabled();
       fireEvent.click(restore);
-      expect(mockConspectus.contentByNodeId.other).toBe('Second draft.');
+      await waitFor(() => expect(mockConspectus.contentByNodeId.other).toBe('Second draft.'));
     }
     await act(async () => { gate.resolve(); });
     await waitFor(() => expect(screen.queryByTitle('plan.deleteSubPoint')).not.toBeInTheDocument());

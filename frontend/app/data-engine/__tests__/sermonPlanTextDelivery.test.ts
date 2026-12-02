@@ -202,3 +202,120 @@ it('replays a selected plan version after reopening behind an earlier in-flight 
     initial.dispose();
   }
 });
+
+function proposalHarness() {
+  const resource = { collection: 'sermons', id: 'two-cell-proposal' };
+  const value: DocumentData = { userId: 'owner', title: 'Sermon', verse: 'John 1:1', date: '2026-12-01',
+    thoughts: [], outline: { introduction: [], main: [{ id: 'first', text: 'First point' }, { id: 'second', text: 'Second point' }], conclusion: [] },
+    planText: { first: 'First opening', second: 'Second opening' } };
+  const proposal = { first: 'Generated first', second: 'Generated second' };
+  const harness = documentEngineHarness({ resource, value,
+    metadata: { protocol: 1, generation: 'sermon-generation', revision: 1, deleted: false } });
+  const browser = harness.createBrowser();
+  browser.engine.setOwner('owner');
+  browser.engine.setOnline(false);
+
+  async function open() {
+    const editor = await browser.engine.openEditor(resource, 'plan-before-close', { autoSaveOnResume: false });
+    const checkpoint = editor.getState().checkpoint;
+    const edits = [
+      { opening: planCellOpening(checkpoint, 'first', 'First opening')!, text: proposal.first },
+      { opening: planCellOpening(checkpoint, 'second', 'Second opening')!, text: proposal.second },
+    ];
+    return { editor, edits };
+  }
+
+  return { harness, browser, resource, proposal, value, open };
+}
+
+it('exposes no part of a proposal after the device rejects its single checkpoint and allows the same offer to be retried', async () => {
+  const { harness, browser, proposal, value, open } = proposalHarness();
+  try {
+    const { editor, edits } = await open();
+    const writes: unknown[] = [];
+    harness.storage.writeFailureFor = (key, stored) => {
+      const words = (stored as { checkpoint?: { draft?: DocumentData } })?.checkpoint?.draft?.planText;
+      if (!Array.isArray(key) || !words) return false;
+      writes.push(words);
+      return true;
+    };
+    await expect(editor.stagePlanCells(edits)).rejects.toThrow('disk full');
+    expect(writes).toEqual([proposal]);
+    expect(editor.getState().checkpoint).toMatchObject({ draft: { planText: value.planText }, dirty: false });
+    expect(editor.getState().checkpoint.planCellDrafts).toBeUndefined();
+    expect(await harness.commits.list('owner')).toEqual([]);
+
+    harness.storage.writeFailureFor = undefined;
+    const staged = await editor.stagePlanCells(edits);
+    expect(editor.getState().checkpoint.draft?.planText).toEqual(proposal);
+    expect(editor.getState().durable).toBe(true);
+    await editor.savePlanCells(['first', 'second'], staged.checkpoint);
+    expect((await harness.commits.list('owner')).map(request => request.value?.planText)).toEqual([proposal]);
+  } finally { browser.dispose(); }
+});
+
+it('keeps later keyboard input but saves the exact proposal reviewed during the held write', async () => {
+  const { harness, browser, proposal, value, open } = proposalHarness();
+  try {
+    const { editor, edits } = await open();
+    harness.storage.holdCompletionAfterCommit = (_rows, mode) => mode === 'readwrite';
+    const stage = editor.stagePlanCells(edits);
+    await settleEngine();
+    expect(editor.getState().checkpoint.draft?.planText).toEqual(value.planText);
+    const typing = editor.editPlanCell(edits[0].opening, 'Later keyboard words');
+    harness.storage.holdCompletionAfterCommit = undefined;
+    harness.storage.finishCompletion();
+    const staged = await stage;
+    expect(staged.published).toEqual({ second: proposal.second });
+    await editor.savePlanCells(['first', 'second'], staged.checkpoint);
+    await typing;
+
+    expect((await harness.commits.list('owner')).map(request => request.value?.planText)).toEqual([proposal]);
+    expect(editor.getState().checkpoint.draft?.planText).toEqual({ ...proposal, first: 'Later keyboard words' });
+  } finally { browser.dispose(); }
+});
+
+it('recovers the complete proposal and later keyboard input after exit during the native receipt', async () => {
+  const { harness, browser, resource, proposal, open } = proposalHarness();
+  try {
+    const { editor, edits } = await open();
+    harness.storage.holdCompletionAfterCommit = (_rows, mode) => mode === 'readwrite';
+    const stage = editor.stagePlanCells(edits);
+    await settleEngine();
+    const typing = editor.editPlanCell(edits[0].opening, 'Exit keyboard words');
+    editor.close({ flush: true });
+    harness.storage.holdCompletionAfterCommit = undefined;
+    harness.storage.finishCompletion();
+    await stage;
+    await typing.catch(() => undefined);
+    await settleEngine();
+
+    const reopened = await browser.engine.openEditor(resource, 'plan-after-close', { autoSaveOnResume: false });
+    const recoverable = await browser.engine.listRecoverable(resource);
+    expect(recoverable.map(choice => choice.record.checkpoint.draft?.planText)).toEqual([
+      { ...proposal, first: 'Exit keyboard words' },
+    ]);
+    expect(reopened.getState().checkpoint.draft?.planText).not.toEqual(proposal);
+    expect(await harness.commits.list('owner')).toEqual([]);
+  } finally { browser.dispose(); }
+});
+
+it('saves both proposals when a second point is chosen while the first checkpoint is finishing', async () => {
+  const { harness, browser, proposal, open } = proposalHarness();
+  try {
+    const { editor, edits } = await open();
+    harness.storage.holdCompletionAfterCommit = (_rows, mode) => mode === 'readwrite';
+    const first = editor.stagePlanCells([edits[0]]).then(staged => editor.savePlanCells(['first'], staged.checkpoint));
+    await settleEngine();
+    const second = editor.stagePlanCells([edits[1]]).then(staged => editor.savePlanCells(['second'], staged.checkpoint));
+    harness.storage.holdCompletionAfterCommit = undefined;
+    harness.storage.finishCompletion();
+    await Promise.all([first, second]);
+    expect(await harness.commits.list('owner')).toHaveLength(2);
+
+    browser.engine.setOnline(true);
+    await browser.engine.retry();
+    await settleEngine();
+    expect(harness.server.value?.planText).toEqual(proposal);
+  } finally { browser.dispose(); }
+});

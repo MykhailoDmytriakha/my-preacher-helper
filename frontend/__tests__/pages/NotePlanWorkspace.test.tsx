@@ -65,7 +65,7 @@ it('shows the placed reminder and the review before accepting a replacement', as
   expect(conspectus.applyProposal).not.toHaveBeenCalled();
   fireEvent.click(within(screen.getByTestId('cell-sub')).getByRole('button', { name: 'plan.fromNote.apply' }));
   expect(conspectus.applyProposal).toHaveBeenCalledWith({ p: '- Extracted people' },
-    { p: 'Original words', sub: '' }, expect.any(Function));
+    { p: 'Original words', sub: '' });
 });
 
 it('writes an empty point straight in — no review, no "Generating…" box beside the spinning button', async () => {
@@ -82,7 +82,7 @@ it('writes an empty point straight in — no review, no "Generating…" box besi
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   resolve({ contentByNodeId: { p: '- Written', sub: '- Child' }, missingMaterial: {} });
   await waitFor(() => expect(empty.applyProposal).toHaveBeenCalledWith({ p: '- Written', sub: '- Child' },
-    { p: '', sub: '' }, expect.any(Function)));
+    { p: '', sub: '' }));
   expect(screen.queryByRole('button', { name: 'plan.fromNote.apply' })).not.toBeInTheDocument();
   expect(screen.queryByText('plan.fromNote.current')).not.toBeInTheDocument();
 });
@@ -234,7 +234,7 @@ it('reviews a targeted proposal inside its child and applies only that child', a
   expect(within(screen.getByTestId('parent-actions')).queryByText('plan.fromNote.suggested')).not.toBeInTheDocument();
   expect(generateNotePlanContent).toHaveBeenCalledWith(expect.objectContaining({ targetNodeId: 'sub' }), undefined, expect.objectContaining({ operationId: expect.any(String) }));
   fireEvent.click(within(screen.getByTestId('child-actions')).getByRole('button', { name: 'plan.fromNote.apply' }));
-  expect(conspectus.applyProposal).toHaveBeenCalledWith({ sub: '- Selected child' }, { sub: 'Child words' }, expect.any(Function));
+  expect(conspectus.applyProposal).toHaveBeenCalledWith({ sub: '- Selected child' }, { sub: 'Child words' });
 });
 
 it('moves a version whose every written cell was removed to its own card, where it can still be read and dismissed', async () => {

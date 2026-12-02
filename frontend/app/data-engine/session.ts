@@ -75,7 +75,7 @@ import type { GroupMeetingReview } from './groupMeetingReview';
 import type { GroupTextDecision } from './groupTextReview';
 import type { PreachStatusAction } from './preachStatusAction';
 import type { AutosaveRowFieldActions, RowFieldDrafts } from './rowFieldAutosave';
-import type { PlanCellDraft, PlanCellOpening } from './sermonPlanCellSession';
+import type { PlanCellDraft, PlanCellEdit, PlanCellOpening } from './sermonPlanCellSession';
 import type { SourceNoteLinkCapture } from './sourceNoteLinkCapture';
 import type { CommandResult, ConflictDetail, CouncilTopicPlacementCapture, DataCommand, DocumentData, ResourceSnapshot, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture, ServiceOrderPlacementCapture, ServiceOrderPlacementComparison, ServiceOrderStepPlacementCapture } from './types';
 import type { OutlineTitleOpening, SermonNoteOpening } from '@/utils/sermonNoteText';
@@ -412,11 +412,21 @@ export class DataSession {
   }
 
   editPlanCell(opening: PlanCellOpening, text: string): void {
-    const staged = stagePlanCell(this.state, opening, text);
-    this.state.planCellDrafts = staged.proofs;
+    this.editPlanCells([{ opening, text }]);
+  }
+
+  editPlanCells(edits: readonly PlanCellEdit[], generation = this.reserveEditGeneration()): void {
+    if (!edits.length) return;
+    let staged = this.state;
+    for (const { opening, text } of edits) {
+      const next = stagePlanCell(staged, opening, text);
+      staged = { ...staged, draft: next.draft, planCellDrafts: next.proofs,
+        remoteCandidate: next.remoteCandidate, conflicts: next.conflicts };
+    }
+    this.state.planCellDrafts = staged.planCellDrafts;
     this.state.remoteCandidate = copy(staged.remoteCandidate);
     this.state.conflicts = copy(staged.conflicts);
-    this.edit(staged.draft);
+    this.applyEdit(staged.draft, generation);
   }
 
   /** Restore only the attempted cell and its opening. Other edits remain in the session. */
