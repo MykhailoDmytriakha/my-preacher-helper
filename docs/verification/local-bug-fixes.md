@@ -12736,3 +12736,13 @@ The mounted card test went red to green. Hidden Chrome compared the two card men
 After an authorized release, open the Sermons list with several disposable cards on desktop and a touch screen. Track hover, keyboard focus, the open menu and Cancel. Open a sermon and verify its header menu remains visible.
 
 Local case evidence is in artifacts/dec02-sermon-card-options/README.md.
+
+### BUG-20261202-sermon-menu-escape-ignored · Close the active sermon menu with Escape
+
+In the sermon card's Options menu and the open sermon's header, Escape closes the menu from the button or one of its items and returns focus to the button. Opening the menu gives its button focus even when the browser's pointer click provides none. The keyboard handling belongs only to the menu and its trigger. The confirmation window keeps its own Escape behavior.
+
+Two keyboard unit checks went red to green. Independent review found a click without native focus, and a third red test covered it. Hidden Chrome verified the list card, the detail header and a click whose native focusing was suppressed. It also cancelled the delete confirmation with Escape without changing the saved sermon or navigation. All 82 related tests, TypeScript, production compilation and independent review passed. Scoped lint reported zero errors.
+
+After an authorized release, use Escape from a focused option on a test card. Confirm the cursor returns to Options and the address stays put. Cancel a disposable delete confirmation without submitting any change.
+
+Local case evidence is in artifacts/dec02-sermon-options-escape/README.md.

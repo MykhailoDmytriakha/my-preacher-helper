@@ -208,6 +208,34 @@ describe('OptionMenu Component', () => {
     expect(screen.getByText('Delete')).toBeInTheDocument();
   });
   
+  it.each(['trigger', 'menu item'])('closes its options on Escape from the %s and returns focus', from => {
+    render(<OptionMenu {...defaultProps} />);
+    const trigger = screen.getByRole('button', { name: 'Options' });
+    fireEvent.click(trigger);
+    const target = from === 'trigger' ? trigger : screen.getByRole('menuitem', { name: 'Edit' });
+    target.focus();
+
+    fireEvent.keyDown(target, { key: 'Escape' });
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(defaultProps.onDelete).not.toHaveBeenCalled();
+    expect(defaultProps.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('accepts Escape immediately after a click that did not focus the trigger natively', () => {
+    render(<><input aria-label="Outside control" /><OptionMenu {...defaultProps} /></>);
+    const outside = screen.getByRole('textbox', { name: 'Outside control' });
+    const trigger = screen.getByRole('button', { name: 'Options' });
+    outside.focus();
+    fireEvent.click(trigger);
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('hides menu when clicked outside', () => {
     render(
       <div>

@@ -104,6 +104,7 @@ export default function OptionMenu({
   const handleToggle = (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!open) e.currentTarget.focus({ preventScroll: true });
     setOpen(!open);
   };
 
@@ -141,6 +142,14 @@ export default function OptionMenu({
 
   const closeMenu = () => {
     setOpen(false);
+  };
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent) => {
+    if (!open || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+    triggerRef.current?.focus();
   };
 
   const handleTogglePreached = (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
@@ -193,6 +202,7 @@ export default function OptionMenu({
       <button
         ref={triggerRef}
         onClick={handleToggle}
+        onKeyDown={handleMenuKeyDown}
         className={`p-1.5 focus:outline-none hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors duration-200 ${revealOnCardHover && !open ? hoverActions.actions : ''}`}
         aria-label={t('optionMenu.options')}
         aria-expanded={open}
@@ -203,7 +213,7 @@ export default function OptionMenu({
 
       {open && (
         <div className={`absolute right-0 mt-1 w-48 rounded-md shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 z-50`}>
-          <div className="py-1" role="menu" aria-orientation="vertical" aria-label={t('optionMenu.options')}>
+          <div className="py-1" role="menu" aria-orientation="vertical" aria-label={t('optionMenu.options')} onKeyDown={handleMenuKeyDown}>
             <button
               onClick={handleEdit}
               className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between items-center"
