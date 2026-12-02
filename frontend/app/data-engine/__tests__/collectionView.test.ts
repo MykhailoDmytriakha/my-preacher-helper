@@ -169,3 +169,36 @@ it('presents journal-owned capability ACKs and secondary aliases without alterin
   expect(collectionDocumentViews('owner', 'studyNoteShareLinks', [tombstone], [], journal).find(row => row.resource.id === 'link')?.value).toBeNull();
   expect(collectionDocumentViews('owner', 'studyNoteShareLinks', [], [], [{ ...journal[0], state: 'unknown', result: undefined }])).toEqual([]);
 });
+it.each(['timed', 'legacy', 'linked creation'] as const)('returns to saved series membership on refusal while retaining later title words (%s)', scenario => {
+  const target = { collection: 'series', id: 's' };
+  const originalItem = { id: 'group-g', type: 'group', refId: 'g', position: 1 };
+  const addedItem = { id: 'sermon-n', type: 'sermon', refId: 'n', position: 2 };
+  const confirmed = { ...snapshot(), resource: target, value: { userId: 'owner', title: 'Confirmed',
+    items: [originalItem], sermonIds: [], seriesKind: 'group' } };
+  const proposed = { ...confirmed.value, items: [originalItem, addedItem], sermonIds: ['n'], seriesKind: 'mixed' };
+  const membership: CommitRequest = { ...request('membership'), baseline: confirmed, working: confirmed,
+    retentionScope: 'scope', value: proposed, intended: proposed, initialized: true,
+    ...(scenario === 'legacy' && { editorId: JSON.stringify(['scope', 'membership', 's']) }),
+    ...(scenario === 'timed' && { seriesMembership: { time: null, observedRevision: 1,
+      added: [{ type: 'sermon', refId: 'n' }], removed: [] } }),
+    ...(scenario === 'linked creation' && { atomic: { id: 'new', participants: ['new', 'membership'], kind: 'create-member' as const } }),
+  };
+  const later: CommitRequest = { ...request('later-title'), baseline: confirmed, working: confirmed,
+    predecessor: membership.id, value: { ...proposed, title: 'Later words' }, intended: { ...proposed, title: 'Later words' } };
+  const read = (base: ResourceSnapshot, first: CommitRequest, after = later) =>
+    collectionDocumentViews('owner', 'series', [base], [first, after])[0];
+  expect(read(confirmed, membership)).toMatchObject({ value: { ...proposed, title: 'Later words' }, needsAttention: false });
+
+  const refusal: CommitRequest = { ...membership, state: 'refused',
+    result: { kind: 'refused', operationId: membership.id, code: 'invalid-document' } };
+  expect(read(confirmed, refusal)).toMatchObject({ value: { ...confirmed.value, title: 'Later words' }, needsAttention: true, pending: true });
+  expect(refusal.value).toEqual(proposed);
+  expect(later.value?.title).toBe('Later words');
+
+  const newerItem = { ...originalItem, id: 'group-elsewhere', refId: 'elsewhere' };
+  const newer = { ...confirmed, metadata: { ...confirmed.metadata!, revision: 2 },
+    value: { ...confirmed.value, items: [newerItem] } };
+  expect(read(newer, refusal).value).toMatchObject({ items: [newerItem], title: 'Later words' });
+  const tombstone = { ...newer, value: null, metadata: { ...newer.metadata, revision: 3, deleted: true } };
+  expect(read(tombstone, refusal)).toMatchObject({ value: null, pending: true, needsAttention: true });
+});

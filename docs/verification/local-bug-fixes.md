@@ -12536,3 +12536,13 @@ Six regressions failed on the merged baseline. All 204 focused tests passed, inc
 After an authorized release, put the four shapes in a disposable sermon and a plan cell. Open both passages by the dash and check the target verses. Check that the time and the quotation remain plain text and the return link leads back to the same screen.
 
 Local case evidence is in artifacts/dec01-reference-detector/README.md.
+
+### BUG-20261201-refused-series-action-shown-as-applied · Keep saved membership visible after refusal
+
+A failed series command remains available as a recoverable action. The common list restores the saved membership, including its count and the sermon menu, while retaining later text in the same generation. The recovery shows a translated explanation for supported refusal codes. A standalone creation without a series keeps its own refusal language.
+
+Four regressions failed before the fix. Afterward, 188 focused tests, independent review, TypeScript, the local production-mode build and scoped ESLint with zero errors passed. Hidden Chrome at 390 and 1050 px observed the proposed card during delivery and the restored series composition after a controlled refusal. The badge disappeared and the menu offered Add to Series. The recovery showed the explanation and discarded the action without a repeated write. The server revision was unchanged and all owned ports were released.
+
+After an authorized release, verify a normal assignment on a disposable sermon and, where available, the recovery of a retained refused test action. The actual invalid-document trigger from the owner's iPad is still open as BUG-20261201-series-assignment-second-refusal.
+
+Local case evidence is in artifacts/dec01-series-refusal/README.md.

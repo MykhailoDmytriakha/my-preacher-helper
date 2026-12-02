@@ -44,6 +44,12 @@ as sermon provenance (`sermonSourceReferences`: only newly assigned notes must b
 whole list refused every later change to the series with `referenced-document-deleted`
 (BUG-20261201-series-frozen-by-missing-member: 2 of the owner's 12 series on 2026-12-01).
 
+## Show the saved series after a firm refusal
+
+`collectionView.ts` uses the newest confirmed copy for the three membership fields once a membership request is refused or has a conflict. The title and other pending words keep their normal draft projection within the same document generation. A confirmed deletion or another generation carries its own saved value. The membership action remains available in recovery until the person decides. Pending delivery continues to show its submitted membership, and an acknowledgement uses the usual revision proof.
+
+`useDataMembership` supplies the localized reason for supported refusal codes only while a series action exists. `DataMembershipStatus` reads that reason alongside the refusal and uses the engine's existing discard permission.
+
 ## Search the complete atomic relation scope
 
 - `serverRelations.ts` owns semantic selection. The server reader in `server.ts` applies it before the selected-participant quota, reading owner-scoped pages ordered by document ID inside the same Firestore transaction. Continue past pages with no matches; stop only at exhaustion or the requested matching limit (including the planner sentinel).

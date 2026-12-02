@@ -1,7 +1,7 @@
 import { boundedActionTime, type ActionTime } from './actionClock';
 import { prepareDomainCommand } from './domainPolicy';
 import { retireLocalWrite, type LocalWriteHandoff } from './localWriteback';
-import { captureSeriesMembership, membershipItems, projectMembershipAction, type MembershipAction, type MembershipRef } from './membershipIntent';
+import { captureSeriesMembership, membershipEditorId, membershipItems, projectMembershipAction, type MembershipAction, type MembershipRef } from './membershipIntent';
 import { CREATION_SCOPE_PREFIX } from './membershipStageKey';
 import { equalValues, isValidIdentifier } from './protocol';
 import { validateResourceDocument } from './resourceSchemas';
@@ -70,7 +70,7 @@ function captureMembershipRequests(record: MembershipScopeRecord): AtomicCapture
     const clearWitness = time !== undefined && assignment && pin.predecessorRemovals?.some(removed =>
       assignment.refs.some(ref => ref.type === removed.type && ref.refId === removed.refId));
     if (!target && !clearWitness && !orderTrace && equalValues(opening, draft)) return [];
-    return [{ editorId: JSON.stringify([record.scopeId, 'membership', id]), predecessorId: pin.predecessor?.id ?? null, retentionScope: record.scopeId,
+    return [{ editorId: membershipEditorId(record.scopeId, id), predecessorId: pin.predecessor?.id ?? null, retentionScope: record.scopeId,
       ...(time !== undefined ? { seriesMembership: {
         ...captureSeriesMembership(opening, draft, time, pin.baseline.metadata?.revision ?? 0, record.seriesCatalogVersion),
         ...(orderTrace && { reorder: orderTrace, reorderQueueId: pin.predecessorReorderQueueId ?? record.scopeId }),

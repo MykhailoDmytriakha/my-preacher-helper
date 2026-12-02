@@ -21,6 +21,16 @@ export interface MembershipDelivery {
   canReviewReorder?: boolean;
 }
 
+const SERIES_REFUSAL_WORDS = new Map([
+  ['invalid-document', 'workspaces.series.membershipFailure.invalidDocument'],
+  ['referenced-document-deleted', 'workspaces.series.membershipFailure.missingItem'],
+  ['atomic-predecessor-conflict', 'workspaces.series.membershipFailure.earlierChange'],
+]);
+
+export function seriesMembershipRefusalReason(delivery: MembershipDelivery | null): string | undefined {
+  return delivery?.phase === 'refused' && delivery.code ? SERIES_REFUSAL_WORDS.get(delivery.code) : undefined;
+}
+
 /** Delivery is confirmed only when every durable participant has its own proof. */
 export function describeMembershipDelivery(record: MembershipScopeRecord, requests: readonly CommitRequest[], journal: readonly JournalEntry[]): MembershipDelivery {
   if (record.phase === 'submitted' && record.requestIds.some(id => !requests.some(request => request.id === id

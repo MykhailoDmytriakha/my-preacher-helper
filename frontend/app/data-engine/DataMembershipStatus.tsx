@@ -11,7 +11,7 @@ import type { useDataMembership } from './react.client';
 import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 
 type Membership = Pick<ReturnType<typeof useDataMembership>, 'durable' | 'error' | 'phase' | 'delivery' | 'retry' | 'discard'>
-  & Partial<Pick<ReturnType<typeof useDataMembership>, 'errorWords'>>;
+  & Partial<Pick<ReturnType<typeof useDataMembership>, 'errorWords' | 'refusalReasonKey'>>;
 const phaseKey = (action: Membership): string => {
   if (!action.durable) return action.error ? 'dataSync.phase.localFailure' : 'dataSync.phase.savingLocally';
   const phase = action.delivery?.phase ?? action.phase;
@@ -51,7 +51,9 @@ export function DataMembershipStatus({ action, onDiscarded, onReview, onKeep }: 
   const exact = action.delivery?.canChooseExact && compared?.length && onKeep;
   if (!trouble && !action.error && !action.delivery?.canDiscard) return null;
   return <div className="space-y-2 text-sm">
-    {trouble && <p role="status" aria-live="polite" className="text-gray-600 dark:text-gray-300">{t(trouble)}</p>}
+    {trouble && <p role="status" aria-live="polite" className="text-gray-600 dark:text-gray-300">
+      {t(trouble)}{trouble === 'dataSync.phase.refused' && action.refusalReasonKey && <span> {t(action.refusalReasonKey)}</span>}
+    </p>}
     {action.error && <p role="alert" className="text-rose-700 dark:text-rose-300">{action.error}</p>}
     {/* A refusal on a tab older than the server: the way out is a reload (BUG-20261107-outdated-tab-refusal-unexplained). */}
     <OutdatedTabNotice refused={action.delivery?.phase === 'refused'} />

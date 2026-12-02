@@ -85,6 +85,24 @@ it('exposes creation typing before optional series opening and sends only throug
   expect(result.current.phase).toBe('submitted');
 });
 
+it('keeps a standalone creation refusal separate from series membership reasons', async () => {
+  const t = fixture();
+  const scope = MembershipScope.beginCreation('owner', 'creation:scope', { collection: 'sermons', id: 'new' },
+    { userId: 'owner', title: 'New sermon', verse: 'Romans 1', date: 'now', thoughts: [] },
+    { isCurrent: () => true, persist: async (record, revision) => ({ ...record, revision: (revision ?? -1) + 1 }),
+      readSaveReceipt: async () => null, save: async () => [{ id: 'create' }] });
+  Object.assign(t.engine, { beginMemberCreation: async () => scope });
+  const { result } = renderHook(useDataMembership, { wrapper: Wrapper });
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  await act(async () => { await result.current.beginCreate('sermons', scope.getState().record.creation!.value); });
+  await act(async () => { await result.current.save(); });
+  t.engine.membershipDelivery.mockResolvedValue({ phase: 'refused', canDiscard: true, code: 'invalid-document' });
+  act(() => { t.notify(); });
+  await waitFor(() => expect(result.current.delivery?.phase).toBe('refused'));
+  expect(result.current.action).toBeNull();
+  expect(result.current.refusalReasonKey).toBeUndefined();
+});
+
 it('exposes engine delivery and discards only through the complete action owner', async () => {
   const t = fixture(), { result } = renderHook(useDataMembership, { wrapper: Wrapper });
   await waitFor(() => expect(result.current.ready).toBe(true));

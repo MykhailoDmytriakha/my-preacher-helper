@@ -6,6 +6,8 @@ import { submittedPrayerTagBasis } from './documentTagCapture';
 import { HARD_QUESTION_GROUP_CREATE } from './hardQuestionGroupCreation';
 import { hardQuestionGroupTitleOpenings } from './hardQuestionGroupTitleAction';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
+import { projectManualSelection } from './manualScope';
+import { isSeriesMembershipRequest, SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
 import { isOccasionTopicDeletion, occasionDeletionSnapshots, occasionDeletionState } from './occasionTopicDeletion';
 import { DataSession } from './session';
 import { canReplaceSnapshot } from './snapshotFreshness';
@@ -58,6 +60,21 @@ function refusedCommentView(requests: readonly CommitRequest[], confirmed: Resou
     if (canReplaceSnapshot(readable, request.working)) readable = request.working;
   }
   return refused ? readable : undefined;
+}
+
+/** Only membership returns to the confirmed copy. Dependent text remains the author's work. */
+function refusedSeriesView(requests: readonly CommitRequest[], confirmed: ResourceSnapshot | undefined,
+  opening: ResourceSnapshot | undefined, draft: DocumentData | null): DocumentData | null | undefined {
+  const refused = requests.filter(request => isSeriesMembershipRequest(request) && ['refused', 'conflict'].includes(request.state));
+  if (!refused.length) return undefined;
+  let stored = confirmed;
+  for (const request of refused) {
+    if (canReplaceSnapshot(stored, request.working)) stored = request.working;
+    if (request.result?.kind === 'conflict' && canReplaceSnapshot(stored, request.result.snapshot)) stored = request.result.snapshot;
+  }
+  if (!stored?.value) return null;
+  if (!draft || stored.metadata?.generation !== opening?.metadata?.generation) return stored.value;
+  return projectManualSelection(draft, stored.value, SERIES_MEMBERSHIP_FIELDS.map(field => [field]));
 }
 
 export function collectionDocumentViews(owner: string, collection: string, snapshots: readonly ResourceSnapshot[], requests: readonly CommitRequest[], journal: readonly JournalEntry[] = []): CollectionDocumentView[] {
@@ -134,7 +151,9 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
       && (saved.metadata?.generation ?? null) !== pendingRemovalGeneration(pendingRemoval))));
     // Keep a pending deletion addressable until its acknowledgement.
     const readable = refusedComment ?? saved ?? rejectedAction?.working;
-    const value = showSavedDocument ? readable?.value ?? null : checkpoint?.draft ?? saved?.value ?? checkpoint?.confirmed.value ?? null;
+    const projected = showSavedDocument ? readable?.value ?? null : checkpoint?.draft ?? saved?.value ?? checkpoint?.confirmed.value ?? null;
+    const storedMembership = collection === 'series' ? refusedSeriesView(unsettled, saved, checkpoint?.confirmed, projected) : undefined;
+    const value = storedMembership === undefined ? projected : storedMembership;
     const groupTitleOpenings = collection === 'hardQuestionThemes'
       ? hardQuestionGroupTitleOpenings(value, saved ?? checkpoint?.confirmed, needsAttention ? undefined : checkpoint ?? undefined, documentRequests) : undefined;
     views.set(id, { resource, value, ...(groupTitleOpenings && { groupTitleOpenings }),

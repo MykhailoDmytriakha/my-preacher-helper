@@ -11,6 +11,16 @@ import type { SeriesReorderStep } from './seriesReorder';
 import type { DocumentData, Json } from './types';
 import type { SeriesItem } from '@/models/models';
 
+export const membershipEditorId = (scopeId: string, seriesId: string): string => JSON.stringify([scopeId, 'membership', seriesId]);
+export const SERIES_MEMBERSHIP_FIELDS = ['items', 'sermonIds', 'seriesKind'] as const;
+
+export function isSeriesMembershipRequest(request: CommitRequest): boolean {
+  const { collection, id } = request.baseline.resource;
+  const scope = request.retentionScope;
+  return collection === 'series' && (Boolean(request.seriesMembership) || request.atomic?.kind === 'create-member'
+    || (!!scope && request.editorId === membershipEditorId(scope, id)));
+}
+
 export type MembershipRef = { type: 'sermon' | 'group'; refId: string };
 export type SeriesMembershipCapture = {
   time: ActionTime | null;

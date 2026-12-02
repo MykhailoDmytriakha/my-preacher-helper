@@ -1,5 +1,6 @@
 import { collectionDocumentViews } from './collectionView';
 import { sameManualSelection } from './manualScope';
+import { SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
 import { DataSession } from './session';
 import { canReplaceSnapshot } from './snapshotFreshness';
 import { submittedWorkCheckpoint } from './submittedWork';
@@ -30,7 +31,7 @@ export function captureMembershipPins(owner: string, state: CollectionState, req
     const predecessors = new Set(pending.map(request => request.predecessor));
     const tips = pending.filter(request => !predecessors.has(request.id));
     const tip = tips.length === 1 ? tips[0] : null;
-    if (!tip?.value || !['items', 'sermonIds', 'seriesKind'].every(field => sameManualSelection(tip.value, checkpoint.draft, [field]))) {
+    if (!tip?.value || !SERIES_MEMBERSHIP_FIELDS.every(field => sameManualSelection(tip.value, checkpoint.draft, [field]))) {
       throw new Error('Membership display does not have one saved predecessor');
     }
     return [{ baseline: tip.baseline, predecessor: { id: tip.id, owner, resource: tip.baseline.resource, value: tip.value, predecessorId: tip.predecessor },

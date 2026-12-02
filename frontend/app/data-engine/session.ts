@@ -28,6 +28,7 @@ import { carryAnchoredDraftChronology, groupPlacementMergeFrame, mergeEditsAfter
 import { preserveHardQuestionPlacementComparison, readHardQuestionPlacementConflict } from './hardQuestionPlacement';
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { projectManualSelection } from './manualScope';
+import { SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
 import { keepLocalOccasionPassages } from './occasionPlaceChoice';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
 import { outlinePlacementField } from './outlinePlacementResource';
@@ -703,7 +704,7 @@ export class DataSession {
     // is still the person's work, just like later unsent typing. Rebase those
     // fields against the actual confirmed ancestor, not the cancelled request.
     if (request.baseline.resource.collection === 'series' && this.state.draft && rebased.value.exists) {
-      const fields = ['items', 'sermonIds', 'seriesKind'];
+      const fields: readonly string[] = SERIES_MEMBERSHIP_FIELDS;
       const ordinary = mergeDocumentFields(this.state.confirmed.value, this.state.draft, accepted.value);
       if (ordinary.value.exists) {
         rebased.value = { exists: true, value: projectManualSelection(ordinary.value.value as DocumentData, rebased.value.value as DocumentData, fields.map(field => [field])) };

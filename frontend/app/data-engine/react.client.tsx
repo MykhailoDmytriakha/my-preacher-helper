@@ -58,6 +58,7 @@ import { LegacyQueryCopies, LegacyQueryMigrationGate } from './LegacyQueryRecove
 import { ARCHIVED_COLLECTIONS, isEngineOwnedLegacyMutation, isEngineOwnedLegacyQuery, legacyCacheMayBeOverwritten } from './legacyQueryRecovery.client';
 import { discoverLegacyRecovery as discoverLegacyOriginals, exportLegacyRecovery as exportLegacyOriginal, type LegacyRecoverySource } from './legacyRecovery.client';
 import { manualOpeningObservation } from './manualScope';
+import { seriesMembershipRefusalReason, type MembershipDelivery } from './membershipDelivery';
 import { membershipStageErasable as erasableMembershipStage } from './membershipScopes.client';
 import { occasionPlaceDeletionOpening, OCCASION_TOPIC_PLACES_CHANGED } from './occasionTopicDeletion';
 import { councilRefusalHeldOpen as refusalHeldOpen, recoveryHeldOpen as heldOpen, type OpenDocumentAnswer } from './openDocumentAnswers';
@@ -118,7 +119,6 @@ import type { HardQuestionGroupIntent } from './hardQuestionGroupCreation';
 import type { HardQuestionRankChange, HardQuestionRankCollection, HardQuestionRankScope, HardQuestionRankWitness } from './hardQuestionRankOrder';
 import type { ManualFieldInput, ManualObservedFollow, ManualPath, ManualDocumentMetadataSave } from './manualScope';
 import type { StoredManualScope } from './manualScopes.client';
-import type { MembershipDelivery } from './membershipDelivery';
 import type { MembershipAction, MembershipRef } from './membershipIntent';
 import type { MembershipScope, MembershipScopeRecord } from './membershipScope';
 import type { NoteBodyContinuation } from './noteRefusalContinuation';
@@ -1284,13 +1284,15 @@ export function useDataMembership() {
   });
   const state = stored?.identity === identity ? stored.state : null;
   const errorWords = failure?.identity === identity ? failure.words : null;
+  const currentDelivery = delivery?.identity === identity && delivery.scopeId === state?.record.scopeId ? delivery.state : null;
   return {
     ready: Boolean(browser && owner), error: errorWords ? say(errorWords) : null, errorWords,
+    refusalReasonKey: state?.record.action ? seriesMembershipRefusalReason(currentDelivery) : undefined,
     values: state?.values ?? [], phase: state?.record.phase ?? null, durable: state?.durable ?? false,
     action: state?.record.action ?? null, scopeId: state?.record.scopeId ?? null,
     creation: state?.record.creation ?? null,
     recoveryIdentity: identity as object, recoveryVersion,
-    delivery: delivery?.identity === identity && delivery.scopeId === state?.record.scopeId ? delivery.state : null,
+    delivery: currentDelivery,
     begin: () => begin(), recover: (scopeId: string) => begin(scopeId), dismiss,
     beginCreate: (collection: 'sermons' | 'groups', value: DocumentData, requestedSeriesId?: string) => begin(undefined, { collection, value, requestedSeriesId }),
     openSeries: () => run(() => active().openCreationSeries(required().getState().record.scopeId)),
