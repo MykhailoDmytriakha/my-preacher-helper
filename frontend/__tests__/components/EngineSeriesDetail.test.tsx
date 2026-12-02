@@ -59,7 +59,8 @@ it('projects a queued atomic move immediately, recovers its status after restart
   await screen.findByRole('heading', { name: 'Meeting' });
   const recovery = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
   const panel = recovery.parentElement!;
-  fireEvent.change(within(panel).getByRole('combobox'), { target: { value: within(panel).getByRole('option', { name: 'b' }).getAttribute('value') } });
+  const recoveredMove = await within(panel).findByRole('option', { name: 'Meeting · b' });
+  fireEvent.change(within(panel).getByRole('combobox'), { target: { value: recoveredMove.getAttribute('value') } });
   fireEvent.click(within(panel).getByRole('button', { name: 'dataSync.recover' }));
   await act(async () => { await settleEngine(); });
   // The recovered move waits in the queue silently (isSyncTrouble); delivery below proves it was recovered.

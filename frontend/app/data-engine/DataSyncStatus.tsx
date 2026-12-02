@@ -240,11 +240,13 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
   // choice until the owner decides how «keep mine» shows later words (SYNC-20261117-keep-mine-moves-later-words-to-saved-drafts).
   const selected = review ?? recoveryChoices.find(choice => choice.id === selectedId)
     ?? (selectSingleChoice && recoveryChoices.length === 1 ? recoveryChoices[0] : undefined);
-  const selectedCopy = useRef(selected);
+  const discard = selected?.discard, discardId = discard ? selected.id : undefined;
+  const selectedDiscard = useRef({ id: discardId, discard });
   useLayoutEffect(() => {
-    selectedCopy.current = selected;
+    // The callback owns the captured copy. Updating the label does not replace that copy.
+    selectedDiscard.current = { id: discardId, discard };
     return withdraw;
-  }, [selected, withdraw]);
+  }, [discard, discardId, withdraw]);
   const busy = busyFor.has(subject);
   // `error` arrives already in words: the engine hooks translate where they catch
   // (BUG-20261003-engine-error-sentence-on-screen); a failed choice here is said the same way.
@@ -357,9 +359,10 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
         {selected?.keepServer && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
           onClick={() => run(() => selected.keepServer!())}>{t('dataSync.keepServerVersion')}</button>}
         {onRecover && <button type="button" className={buttonClass} disabled={!selected || busy || recoveryLoading} onClick={() => { if (selected) run(() => onRecover(selected.id)); }}>{t(review ? 'dataSync.reviewSavedChange' : 'dataSync.recover')}</button>}
-        {selected?.discard && onDiscardRecovery && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
-          onClick={() => run(() => askBeforeDiscard(true, () => onDiscardRecovery(selected.discard!),
-            () => currentSubject.current === subject && selectedCopy.current === selected))}>{t('dataSync.discardRecovery')}</button>}
+        {discard && onDiscardRecovery && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
+          onClick={() => run(() => askBeforeDiscard(true, () => onDiscardRecovery(discard),
+            () => currentSubject.current === subject && selectedDiscard.current.id === discardId
+              && selectedDiscard.current.discard === discard))}>{t('dataSync.discardRecovery')}</button>}
       </div>
     </div>}
   </div>

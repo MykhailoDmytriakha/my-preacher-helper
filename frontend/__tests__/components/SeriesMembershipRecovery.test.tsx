@@ -16,6 +16,13 @@ jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 jest.mock('@/hooks/useGroupsRead', () => ({ useGroupsRead: () => ({ groups: [{ id: 'g', title: 'Meeting' }], loading: false, error: null }) }));
 jest.mock('@/hooks/useDashboardSermons', () => ({ useDashboardSermons: () => ({ sermons: [], loading: false, error: null }) }));
 
+it('leaves the workspace usable when the engine provider is disabled', () => {
+  const view = render(<><h1>Private workspace</h1><SeriesMembershipRecovery /></>);
+  expect(screen.getByRole('heading', { name: 'Private workspace' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /membershipRecovery/ })).not.toBeInTheDocument();
+  view.unmount();
+});
+
 function seriesWorkspace() {
   process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'series';
   const harness = membershipEngineHarness([{ resource: { collection: 'series', id: 's' }, metadata: null,
@@ -79,6 +86,75 @@ it('offers a refused action to open, not a delete the engine would refuse', asyn
     const panel = within(heading.parentElement!);
     await waitFor(() => expect(panel.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled());
     expect(panel.queryByRole('button', { name: 'dataSync.discardRecovery' })).not.toBeInTheDocument();
+  } finally { view.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
+});
+
+it.each(['both names cached', 'one name missing from cache', 'both sermons named the same'] as const)(
+  'distinguishes two refused adds and opens only the selected sermon with %s', async scenario => {
+  process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'series,sermons';
+  const firstTitle = 'First sermon';
+  const secondTitle = scenario === 'both sermons named the same' ? firstTitle : 'Second sermon';
+  const sermons = [['first', firstTitle], ['second', secondTitle]] as const;
+  const harness = membershipEngineHarness([
+    { resource: { collection: 'series', id: 's' }, metadata: null,
+      value: { userId: 'owner', title: 'Series', items: [], sermonIds: [], seriesKind: 'sermon' } },
+    ...sermons.map(([id, title]) => ({ resource: { collection: 'sermons', id }, metadata: null,
+      value: { userId: 'owner', title } })),
+  ]);
+  jest.mocked(harness.transport.send).mockImplementation(async command => (
+    { kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+  jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
+  const view = render(<DataEngineProvider><SeriesMembershipRecovery /></DataEngineProvider>);
+  try {
+    await waitFor(() => expect(harness.engine).toBeDefined());
+    const missing = deferred<undefined>();
+    if (scenario === 'one name missing from cache') {
+      const cached = harness.engine.peekCached.bind(harness.engine);
+      jest.spyOn(harness.engine, 'peekCached').mockImplementation(resource => (
+        resource.collection === 'sermons' && resource.id === 'second' ? missing.promise : cached(resource)));
+    }
+    const selectedScopes = new Map<string, string>();
+    await act(async () => {
+      const originals = await Promise.all(sermons.map(() => harness.engine.beginMembership()));
+      const operations: string[] = [];
+      for (let index = 0; index < sermons.length; index++) {
+        const [refId] = sermons[index], scope = originals[index];
+        const scopeId = scope.getState().record.scopeId;
+        selectedScopes.set(refId, scopeId);
+        await scope.update({ kind: 'assign', targetId: 's', refs: [{ type: 'sermon', refId }] });
+        const [operationId] = await scope.save();
+        operations.push(operationId);
+        harness.engine.releaseMembership(scopeId);
+      }
+      await settleEngine();
+      expect((await harness.commits.list('owner')).filter(row => operations.includes(row.id)).map(row => row.state))
+        .toEqual(['refused', 'refused']);
+    });
+    if (scenario === 'one name missing from cache') {
+      act(() => harness.engine.setVisible(false));
+      await act(async () => { missing.resolve(undefined); await settleEngine(); });
+      expect(jest.mocked(harness.transport.read).mock.calls.some(([, resource]) => resource.collection === 'sermons')).toBe(false);
+      act(() => harness.engine.setVisible(true));
+    }
+    const heading = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+    const panel = within(heading.parentElement!);
+    await waitFor(() => {
+      const options = panel.getAllByRole('option', { name: /sermon.*Series/ });
+      const choice = (refId: string) => options.find(option => option.getAttribute('value') === selectedScopes.get(refId));
+      expect(choice('first')).toHaveTextContent(firstTitle);
+      expect(choice('second')).toHaveTextContent(secondTitle);
+      expect(choice('first')?.textContent).not.toBe(choice('second')?.textContent);
+    });
+    const directReads = jest.mocked(harness.transport.read).mock.calls
+      .filter(([, resource]) => resource.collection === 'sermons').map(([, resource]) => resource.id);
+    expect(directReads).toEqual(scenario === 'one name missing from cache' ? ['second'] : []);
+    const reopen = jest.spyOn(harness.engine, 'recoverMembership');
+    fireEvent.change(panel.getByRole('combobox'), { target: { value: selectedScopes.get('second') } });
+    expect(panel.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled();
+    fireEvent.click(panel.getByRole('button', { name: 'dataSync.recover' }));
+    await waitFor(() => expect(reopen).toHaveBeenCalledWith(selectedScopes.get('second'), { exclusive: true }));
+    expect(reopen).toHaveBeenCalledTimes(1);
+    expect(harness.transport.send).toHaveBeenCalledTimes(2);
   } finally { view.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; }
 });
 

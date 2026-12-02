@@ -98,6 +98,20 @@ describe('selected recovery copy discard', () => {
     expect(replacementDiscard).not.toHaveBeenCalled();
   });
 
+  it('keeps the question open when the same exact copy receives a clearer label', async () => {
+    const discard = jest.fn().mockResolvedValue(undefined);
+    const { rerender } = viewFor({ id: 'copy-1', title: 'Series', discard });
+    chooseCopy();
+    await openDiscardQuestion();
+
+    rerender(<DataSyncStatus subject="document-1" status={status('draft')}
+      recoveryChoices={[{ id: 'copy-1', title: 'First sermon · Series', discard }]} onDiscardRecovery={async action => action()} />);
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: confirmName }));
+    await waitFor(() => expect(discard).toHaveBeenCalledTimes(1));
+  });
+
   it('withdraws the question when its subject changes before confirmation', async () => {
     const discard = jest.fn().mockResolvedValue(undefined);
     const { rerender } = viewFor({ id: 'copy-1', title: 'Saved sermon', discard });

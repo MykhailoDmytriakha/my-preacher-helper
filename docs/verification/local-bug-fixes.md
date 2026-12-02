@@ -12955,3 +12955,11 @@ Open the sermon and select its returned title under Unsaved changes. The optiona
 The red test lacked the button. A separate red case cancelled a refused Save after the title changed while the recovered editor opened. The fix preserves it. Hidden Chrome on local emulators showed the ordinary three-step choice on the baseline and the new single action on the compiled fix. Both kept the same authoritative record and issued no additional Save. All 544 related tests, TypeScript, scoped lint, local production compilation and independent source review passed.
 
 After authorized release, confirm the shorter path with a disposable sermon. Keep controlled network refusals on the local emulator. Other document forms remain in the tracker. Local evidence is in artifacts/dec02-sermon-refusal-equality/README.md.
+
+### BUG-20261202-settled-series-removal-still-offered · Identify each returned action in the same series
+
+The recovery selector puts the affected sermon or group ahead of the series title. A cached title needs no network read. A missing title may be looked up once for that exact item when the engine is reachable. Identical labels remain separately selectable. A label update preserves the current discard question while the scope, captured action and account still match.
+
+A normal-engine regression produced two indistinguishable options on the base. A second red proved that improving a label closed the open confirmation. Hidden Chrome with local emulators reproduced two refusals after switching between two existing forms. The fixed production build showed each name at 1,180 and 390 CSS pixels. Discarding the selected second action left the first action alone, produced no new Save and used no document read for the cached labels. All 447 related tests, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized release, check the displayed options in a disposable series with two already retained actions. Keep controlled refusals on the emulator. Local evidence is in artifacts/dec02-series-recovery-choice-titles/README.md.

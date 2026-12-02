@@ -606,10 +606,10 @@ export function DataEngineProvider({ children }: { children: ReactNode }) {
   return <EngineContext.Provider value={value}>{children}</EngineContext.Provider>;
 }
 
-export function useDataEngine(): EngineContextValue {
+export function useDataEngine({ optional = false } = {}): EngineContextValue {
   const context = useContext(EngineContext);
-  if (!context) throw new Error('Mount DataEngineProvider before using data');
-  return context;
+  if (!context && !optional) throw new Error('Mount DataEngineProvider before using data');
+  return context ?? idleEngine;
 }
 
 const NO_OPEN_ANSWERS: readonly ResourceRef[] = Object.freeze([]);
