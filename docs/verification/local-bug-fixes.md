@@ -13213,3 +13213,11 @@ In Series → open the destination → Add Sermon, one selection can now be reco
 The prior build displayed both sermons in the destination but offered only Open the change. The corrected build in hidden Chrome offered Keep the server version at desktop and touch widths. Both runs made one proof request to offer the choice and one on the press. They sent no new Save and left the three series and two sermon snapshots identical. When only the first sermon had moved, the recovery notice stayed. Regression tests reproduced the missing choice, repeated queue reads, and oversized response before the fixes. All 1,310 related tests, TypeScript, scoped lint, production compilation, visual inspection, and independent review passed.
 
 After authorized release, check two disposable sermons from different source series on a disposable destination. Verify the destination shows both rows after choosing the already saved result, and each source no longer includes its moved row. Controlled refusals and the partial move stay on the local emulator. Evidence is in artifacts/dec03-series-move-multiple-origins/README.md.
+
+### BUG-20261202-settled-series-removal-still-offered · Verify a move combined with an unassigned sermon
+
+In Series → open the destination → Add Sermon, the picker can select one sermon from another series and one that has no series. The opening identifies which series need their saved copies checked. The catalog proof still has to include every selected sermon in the destination. The same explicit choice clears the local refusal when they are both already saved.
+
+Both regression variants failed on `82eb80ac7` and passed with the existing shared proof. All 159 related tests passed. In hidden Chrome the prior build kept offering recovery even after both sermons were saved. The corrected production-mode build showed the direct choice at desktop and touch widths, kept the full saved copies and sent no new Save. When only the transferred sermon was saved, the notice stayed. Visual inspection, TypeScript, scoped lint and production compilation passed.
+
+After authorized release, exercise a disposable pair of sermons with only one already in a series. Verify that both are in the destination after choosing the saved result. Controlled refusal stays on the emulator. Evidence is in artifacts/dec03-series-mixed-add/README.md.

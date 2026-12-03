@@ -190,7 +190,8 @@ export function catalogMembershipTarget(record: MembershipScopeRecord) {
     moved.push(...members.map(memberKey));
   }
   const participants = sources.length + (destination ? 1 : 0);
-  if (!sources.length || moved.length !== action.refs.length || new Set(moved).size !== moved.length
+  // The opening identifies the changed series. The proof still checks the whole selection, including unassigned members.
+  if (!sources.length || new Set(moved).size !== moved.length
     || record.requestIds.length !== participants || participants + action.refs.length > MAX_RELATION_RESOURCES) return;
   return { refs: action.refs, sources, destination, members: action.refs.map(ref => ({ collection: ref.type === 'sermon' ? 'sermons' : 'groups', id: ref.refId })) };
 }

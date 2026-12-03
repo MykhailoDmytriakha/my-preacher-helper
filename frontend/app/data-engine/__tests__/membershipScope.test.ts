@@ -1098,11 +1098,16 @@ describe('DataEngine membership ownership', () => {
       } finally { t.engine.dispose(); }
     });
 
-    it.each([true, false])('can keep a refused move of two members from the same series; whole catalog proof = %s', async complete => {
+    it.each([
+      { opening: 'both in the source series', assigned: true, complete: true },
+      { opening: 'both in the source series', assigned: true, complete: false },
+      { opening: 'one in the source series and one unassigned', assigned: false, complete: true },
+      { opening: 'one in the source series and one unassigned', assigned: false, complete: false },
+    ])('can keep a refused batch from $opening; whole catalog proof = $complete', async ({ assigned, complete }) => {
       const t = engineFixture();
       try {
         const second = { ...looseRow, position: 2 };
-        t.cache.set('a', copy('a', [member, second], 1));
+        if (assigned) t.cache.set('a', copy('a', [member, second], 1));
         const scopeId = await refused(t, { ...move, refs: [ref, loose] });
         const source = copy('a', [], 2), destination = copy('b', [member, second], 2);
         const chosen = [{ collection: 'groups', id: ref.refId }, { collection: 'sermons', id: loose.refId }];
