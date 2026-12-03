@@ -49,7 +49,7 @@ import { LocalWriteback, type LocalWriteHandoff } from './localWriteback';
 import { exactManualRequest, exactManualWords, recoverManualChoiceCopy } from './manualChoice';
 import { assertDurableManualChoice, assertManualChoiceInput, assertManualComparison, manualComparison, type ManualComparison } from './manualComparison';
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
-import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
+import { ManualScope, awaitingManualReceipt, queuedManualSelectionMatches, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
 import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, catalogSeries, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, matchesReorderCapture, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
@@ -67,7 +67,7 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { getResourcePolicy, equalValues, isValidIdentifier, MAX_RELATION_RESOURCES, readField } from './protocol';
 import { documentRecordPresence, type RecordPresence } from './recordPresence';
-import { forkCheckpoint, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
+import { forkCheckpoint, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
 import { readPlanTemplateNameConflict, readTagColorConflict } from './rowConflictDetails';
@@ -1730,6 +1730,8 @@ export class DataEngine {
     forRecoveryChoices = false): RecoveryCheckpoint[] {
     const fieldAnswers = singleFieldAnswerScopes(requests);
     const removingCreations = forRecoveryChoices ? creationsAwaitingRemoval(requests) : undefined;
+    const queued = forRecoveryChoices ? new Map(requests.filter(request => request.state === 'queued' || request.state === 'prepared')
+      .map(request => [request.id, request])) : undefined;
     const candidates = records.filter(({ record }) => !this.editors.has(record.editorId)
       && (!removingCreations?.size || !isOnlyRemovedCreationCopy(record, removingCreations)));
     return reconcileRecoveryRecords(candidates, requests)
@@ -1744,7 +1746,8 @@ export class DataEngine {
           ...(fieldAnswer?.kind === 'source-notes' && { sourceNoteChoiceEditorId: fieldAnswer.editorId }),
           ...(fieldAnswer?.kind === 'comment-place' && { commentPlaceChoiceEditorId: fieldAnswer.editorId }) };
       })
-      .filter(({ record }) => isRecoverableCheckpoint(record) && !isPassiveManualContinuation(record));
+      .filter(({ record, answer, actionResolutionRequired }) => isRecoverableCheckpoint(record) && !isPassiveManualContinuation(record)
+        && (!queued?.size || answer || actionResolutionRequired || !isOnlyQueuedCreationCopy(record, queued)));
   }
 
   /** Import only a closed writer's exact reserve. A live writer still owns its in-flight checkpoint. */
@@ -4873,7 +4876,7 @@ export class DataEngine {
           if (predecessorId === undefined) return true;
           const record = value.record;
           const request = byId.get(predecessorId);
-          if (request && ['acknowledged', 'cancelled'].includes(request.state)) return false;
+          if (request && (['acknowledged', 'cancelled'].includes(request.state) || queuedManualSelectionMatches(record, request))) return false;
           const source = request && readManualScopeIdentity(request.editorId);
           return record.savedGeneration !== null || Boolean(record.recoverySources?.length) || !source
             || !areDifferentTabManualParents(source.parentEditorId, value.parentEditorId, resource);

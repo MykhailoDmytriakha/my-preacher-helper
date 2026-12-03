@@ -1087,6 +1087,53 @@ describe('DataEngine composition', () => {
     expect(s.onError).not.toHaveBeenCalled(); s.engine.dispose();
   });
 
+  it.each([false, true])('only offers a closed manual form when it has words outside its queued Save: %s', async laterWords => {
+    const s = setup({ online: false, nativeChoice: true });
+    try {
+      const editor = await s.engine.openEditor(resource, 'manual-offline');
+      const form = editor.form('title', [['title']]);
+      await form.begin();
+      await form.save(value => ({ ...value, title: 'Queued title' }));
+      if (laterWords) {
+        await form.begin();
+        await form.update(value => ({ ...value, title: 'Words entered after Save' }));
+      }
+      editor.close({ flush: false });
+      await drainMicrotasks();
+
+      expect(await s.commits.list('owner')).toMatchObject([{ state: 'prepared', value: { title: 'Queued title' } }]);
+      const reopened = await s.engine.openEditor(resource, 'manual-reopened');
+      const recovery = reopened.form('title', [['title']]);
+      const choices = await recovery.listRecoverable();
+      expect(choices.map(({ record }) => record.stage)).toEqual(laterWords ? [[{ exists: true, value: 'Words entered after Save' }]] : []);
+      expect((await s.commits.list('owner')).map(request => request.state)).toEqual(['prepared']);
+    } finally { s.engine.dispose(); }
+  });
+
+  it('does not offer the closed meeting form when it only reflects the queued group creation', async () => {
+    const s = setup({ online: false, nativeChoice: true });
+    const ref = { collection: 'groups', id: 'group-with-pending-creation' };
+    try {
+      const creator = await s.engine.createEditor(ref, 'create-group', { autoSaveOnResume: false });
+      await creator.edit({ userId: 'owner', title: 'My group', status: 'draft', createdAt: '2026-12-03', updatedAt: '2026-12-03',
+        templates: [], flow: [], meetingDates: [] });
+      await creator.save();
+      creator.close({ flush: false });
+      await drainMicrotasks();
+
+      const group = await s.engine.openEditor(ref, 'group-detail');
+      const meeting = group.form('group-meeting', [['meetingDates']]);
+      await meeting.begin();
+      expect(meeting.getState()).toMatchObject({ dirty: false, record: { predecessor: { value: { title: 'My group' } } } });
+      group.close({ flush: false });
+      await drainMicrotasks();
+
+      const reopened = await s.engine.openEditor(ref, 'group-reopened');
+      expect(await reopened.form('group-meeting', [['meetingDates']]).listRecoverable()).toEqual([]);
+      expect(await s.engine.listPending()).toMatchObject([{ command: { kind: 'create', resource: ref } }]);
+    } finally { s.engine.dispose(); }
+  });
+
   it('requires the same action slot for both recovery discovery and direct recovery', async () => {
     const s = setup(); const editor = await s.engine.openEditor(resource, 'old');
     const source = editor.form('mark', [['title']]); await source.begin();
@@ -4230,6 +4277,52 @@ describe('DataEngine composition', () => {
     expect(s.server.get(keyOf('owner', ref))?.value?.content).toBe('created');
     s.engine.dispose();
   });
+
+  it.each([['groups', 'queued'], ['groups', 'later words'], ['groups', 'refused'], ['series', 'queued'], ['councils', 'queued']] as const)(
+    'offers an offline creation from %s only when recovery has work to do: %s', async (collection, scenario) => {
+      const s = setup({ online: false, nativeChoice: true });
+      const ref = { collection, id: 'offline-creation' };
+      const editor = await s.engine.createEditor(ref, `${collection}-create`, { autoSaveOnResume: false });
+      const fields = {
+        groups: { description: 'Original words', status: 'draft', templates: [], flow: [], meetingDates: [] },
+        series: { theme: 'Theme', bookOrTopic: 'Ruth', status: 'draft', sermonIds: [], items: [] },
+        councils: { status: 'preparing', topics: [] },
+      };
+      const draft = { userId: 'owner', title: 'Saved words', createdAt: '2026-12-03', updatedAt: '2026-12-03', ...fields[collection] };
+      try {
+        await editor.edit(draft);
+        await editor.save();
+        if (scenario === 'later words') await editor.edit({ ...draft, description: 'More words after Create' });
+        editor.close();
+        await drainMicrotasks();
+
+        const pending = await s.engine.listPending();
+        expect(pending).toMatchObject([{ command: { kind: 'create', resource: ref, value: draft } }]);
+        expect(await s.engine.listRecoverable(ref)).toHaveLength(1);
+        const drafts = scenario === 'later words' ? [{ record: { checkpoint: { draft: { description: 'More words after Create' } } } }] : [];
+        expect(await s.engine.listRecoveryChoices(ref)).toMatchObject(drafts);
+        expect(await s.engine.listRecoveryChoices()).toMatchObject(drafts);
+        expect(s.transport.send).not.toHaveBeenCalled();
+
+        if (scenario === 'refused') {
+          jest.mocked(s.transport.send).mockResolvedValueOnce({ kind: 'refused', operationId: pending[0].command.operationId, code: 'invalid-document' });
+        }
+        s.engine.setOnline(true);
+        await s.engine.retry();
+        if (scenario === 'queued') {
+          expect(s.server.get(keyOf('owner', ref))?.value).toMatchObject(draft);
+          expect(await s.engine.listRecoveryChoices()).toEqual([]);
+        }
+        if (scenario === 'later words') {
+          expect(s.server.get(keyOf('owner', ref))?.value?.description).toBe('Original words');
+          expect(await s.engine.listRecoveryChoices(ref)).toMatchObject(drafts);
+        }
+        if (scenario === 'refused') {
+          expect(s.server.has(keyOf('owner', ref))).toBe(false);
+          expect(await s.engine.listRecoveryChoices(ref)).toMatchObject([{ record: { checkpoint: { draft } } }]);
+        }
+      } finally { s.engine.dispose(); }
+    });
 
   it('does not let a create collision become an update of existing server data', async () => {
     const s = setup(); const editor = await s.engine.createEditor(resource, 'new');

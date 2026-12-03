@@ -734,6 +734,19 @@ export function isOnlyRemovedCreationCopy(record: EditorRecord, creations: Reado
     && !record.retainedManualChoice && isOnlySubmittedCopy(record, id => creations.has(id));
 }
 
+/** These creation forms recover only words outside their still-delivering Save requests. */
+export function isOnlyQueuedCreationCopy(record: EditorRecord, queued: ReadonlyMap<string, CommitRequest>): boolean {
+  const { checkpoint, retainedManualChoice } = record;
+  const { confirmed, conflicts, remoteCandidate, pending } = checkpoint;
+  if (!['groups', 'series', 'councils'].includes(confirmed.resource.collection) || confirmed.value !== null || confirmed.metadata
+    || conflicts.length || remoteCandidate || retainedManualChoice || checkpoint.groupMeetingReview || checkpoint.groupTextReview) return false;
+  return isOnlySubmittedCopy(record, id => {
+    const request = queued.get(id);
+    return Boolean(request && request.owner === record.owner && sameResource(request.baseline.resource, confirmed.resource)
+      && request.value !== null && equalValues(request.value, pending[id].value));
+  });
+}
+
 /** A saved projection still pins its receipts, but offers no competing recovery copy. */
 export function isPassiveManualContinuation(record: EditorRecord): boolean {
   return isOnlySubmittedCopy(record, id => Boolean(record.checkpoint.pending[id].borrowedManualScope));

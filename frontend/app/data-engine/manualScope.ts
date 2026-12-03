@@ -2,7 +2,7 @@ import { isEmptyGroupMeetingDefault } from '@/utils/groupMeeting';
 
 import { CaptureContinuations } from './captureContinuations';
 import { datedRowTarget, stagedMeetingDate, stageMeetingDate } from './datedRowAction';
-import { groupMeetingForm, normalizeGroupMeetingDraft, readyMeetingAutosave } from './groupMeetingAutosave';
+import { groupMeetingForm, hasMeetingDraft, normalizeGroupMeetingDraft, readyMeetingAutosave } from './groupMeetingAutosave';
 import { stageMeetingFieldCaptures } from './groupMeetingFieldAction';
 import { MAX_HOMILETIC_MOVES, stageHomileticMove } from './homileticPlanMoves';
 import { retireLocalWrite, type LocalWriteHandoff } from './localWriteback';
@@ -710,4 +710,15 @@ export function projectManualSelection(base: DocumentData, selected: DocumentDat
 }
 export function sameManualSelection(a: DocumentData | null, b: DocumentData | null, path: ManualPath): boolean {
   return equalValues(readSelection(a, path), readSelection(b, path));
+}
+
+/** A retained form can show a Save already in the queue without owning extra input. */
+export function queuedManualSelectionMatches(record: ManualScopeRecord, request: CommitRequest): boolean {
+  const { resource, predecessor, stage, selection } = record;
+  const saved = request.baseline.resource;
+  if ((request.state !== 'queued' && request.state !== 'prepared') || request.result || !request.value
+    || request.id !== predecessor?.id || request.owner !== record.owner || saved.collection !== resource.collection || saved.id !== resource.id
+    || hasMeetingDraft(record) || record.meetingDateCapture || record.groupMeetingFieldCaptures
+    || record.outlineSubpointMoves?.length || record.homileticMoves?.length || record.preachDateFieldDraft) return false;
+  return stage.every((field, index) => equalValues(field, readSelection(request.value, selection[index])));
 }

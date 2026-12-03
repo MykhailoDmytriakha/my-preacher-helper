@@ -13221,3 +13221,13 @@ In Series → open the destination → Add Sermon, the picker can select one ser
 Both regression variants failed on `82eb80ac7` and passed with the existing shared proof. All 159 related tests passed. In hidden Chrome the prior build kept offering recovery even after both sermons were saved. The corrected production-mode build showed the direct choice at desktop and touch widths, kept the full saved copies and sent no new Save. When only the transferred sermon was saved, the notice stayed. Visual inspection, TypeScript, scoped lint and production compilation passed.
 
 After authorized release, exercise a disposable pair of sermons with only one already in a series. Verify that both are in the destination after choosing the saved result. Controlled refusal stays on the emulator. Evidence is in artifacts/dec03-series-mixed-add/README.md.
+
+### BUG-20261203-saved-work-offered-as-unsaved · Keep queued creation and form copies out of recovery
+
+In Groups, Series, and Brothers’ council, a closed editor can retain the exact words already queued by Create. The document recovery list now leaves that copy in storage without offering to reopen it. Closed manual forms use the same rule for their exact queued selections. The lookup still offers later typing and actual failures. It preserves a deliberate return to the previous meeting value while a newer Save's receipt is outstanding.
+
+The red tests covered an offline creation, a closed manual Save, a meeting form borrowing a queued creation, and a later return to the same meeting fields. All 528 related tests passed. The series regression also verified a late refusal becomes recoverable on the same mounted page. TypeScript, scoped lint with zero errors, production compilation, visual acceptance, and independent review passed for this scope.
+
+In hidden Chrome using a service worker and an actual local network cut, create and rename passed for Groups, Brothers’ council, and a Hard questions theme. The Groups list stayed clear during reconnection on the same mounted page. In Series, the creation and metadata options disappeared. Adding a sermon during the same offline session still produced a separate membership recovery option, which remains in the tracker. The emulator received no command during the network cut and held the authored values after reconnection.
+
+After authorized release, verify create and rename on disposable records and confirm Groups stays clear when reconnecting in the same list. Leave a private draft before Save and check that it is still offered. Evidence is in artifacts/dec03-offline-create-recovery/README.md.

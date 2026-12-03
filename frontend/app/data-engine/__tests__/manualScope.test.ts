@@ -1,5 +1,7 @@
+import { request as storedRequest } from '@test-utils/checkpointFixtures';
+
 import { prepareDomainCommand } from '../domainPolicy';
-import { ManualScope, manualOpeningObservation, type ManualCapture, type ManualPath, type ManualSavedIntent, type ManualScopePort, type ManualScopeRecord } from '../manualScope';
+import { ManualScope, manualOpeningObservation, queuedManualSelectionMatches, type ManualCapture, type ManualPath, type ManualSavedIntent, type ManualScopePort, type ManualScopeRecord } from '../manualScope';
 import { applyCommand, mergeFields } from '../protocol';
 import { DataSession } from '../session';
 
@@ -62,6 +64,20 @@ describe('manual form scope', () => {
     await scope.save();
     expect(test.save).toHaveBeenCalledTimes(1);
     expect(test.save.mock.calls[0][1].draft).toMatchObject({ description: 'Stored words', meetingDates: [meeting] });
+  });
+
+  it('keeps a later return to the saved meeting selection while a newer capture may still need its receipt', () => {
+    const ref = { collection: 'groups', id: 'group' };
+    const value = { userId: 'owner', title: 'Group', status: 'draft', templates: [], flow: [], meetingDates: [
+      { id: 'first', date: '2026-12-24', location: 'Opening hall', createdAt: '2026-11-25' },
+    ] };
+    const opening = { ...snapshot(), resource: ref, value };
+    const scope = ManualScope.begin(fixture([['meetingDates']], opening).options);
+    const predecessor = { ...saved('older-save', value), resource: ref };
+    const queued = { ...storedRequest(predecessor.id), baseline: opening, value };
+    const record: ManualScopeRecord = { ...scope.getState().record, predecessor, autosaveGroupMeeting: true, savedGeneration: 1, generation: 2 };
+    expect(queuedManualSelectionMatches(record, queued)).toBe(false);
+    expect(queuedManualSelectionMatches({ ...record, generation: 1 }, queued)).toBe(true);
   });
 
   it('still refuses a meeting form if the document editor owns a changed meeting list', () => {

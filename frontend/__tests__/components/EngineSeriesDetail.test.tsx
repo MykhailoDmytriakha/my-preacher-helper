@@ -276,15 +276,17 @@ it.each(['both fields match', 'status and color also match', 'color differs', 't
       }));
       mounted = render(<Workspace />);
 
+      if (lateRefusal) {
+        await screen.findByRole('heading', { name: 'b', level: 1 });
+        await act(async () => { await settleEngine(); });
+        expect(screen.queryByRole('heading', { name: 'workspaces.series.metadataRecovery' })).not.toBeInTheDocument();
+        await act(async () => { refusal.resolve(); await settleEngine(); });
+      }
       const heading = await screen.findByRole('heading', { name: 'workspaces.series.metadataRecovery' });
       const panel = within(heading.parentElement!);
       const copy = await panel.findByRole('option', { name: 'b' });
       fireEvent.change(panel.getByRole('combobox'), { target: { value: copy.getAttribute('value') } });
       const direct = () => panel.queryByRole('button', { name: 'dataSync.keepServerVersion' });
-      if (lateRefusal) {
-        expect(direct()).not.toBeInTheDocument();
-        await act(async () => { refusal.resolve(); await settleEngine(); });
-      }
       if (partialMatch) {
         await act(async () => { await settleEngine(); });
         expect(direct()).not.toBeInTheDocument();
