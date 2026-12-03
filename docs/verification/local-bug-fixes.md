@@ -13177,3 +13177,11 @@ The native transaction checks the closed draft's exact proof and looks in the se
 The red tests counted 1,001 bodies from the full queue in that transaction. Both passed after it reused the collection reader. The 294 related tests passed. Hidden Chrome measured one body for the same check, both with the current index and with a version-1 database created without indexes. The emulator confirmed the title and step text, and all three reopened screens matched pixel for pixel. TypeScript, production compilation and scoped lint passed with zero errors.
 
 After authorized release, follow the service-order scenario above and confirm that a separately saved title and the restored step are both visible. Evidence is in artifacts/dec03-service-draft-admission/README.md.
+
+The full gate on `d91c91f6e` passed 1,335 suites and 19,344 tests. Three suites and 31 tests were skipped. TypeScript and ESLint passed with zero errors. The sermon preparation fixture and the architecture guard passed in that revision.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Prepare a closed service field from its own queue
+
+Preparing a retained service field with an empty predecessor now uses the service-order collection reader. A manual comparison or a capture with a pending dependency takes the existing full lookup path. The read runs before the atomic check described above.
+
+The red regression read 1,000 other requests while preparing the step. After the fix all 260 related tests passed. Hidden Chrome read one instead of 1,001 when a title Save arrived before preparation. The old version-1 database without collection indexes also read one. The emulator saved the two fields independently and each reopened screen matched. TypeScript, production compilation and scoped lint passed with zero errors. Evidence is in artifacts/dec03-service-draft-preparation/README.md.

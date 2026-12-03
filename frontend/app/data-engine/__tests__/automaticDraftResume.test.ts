@@ -962,6 +962,34 @@ describe('startup ownership of service field drafts', () => {
     return { reading, continueRead };
   }
 
+  it('prepares a closed service field without reading Saves from other sections', async () => {
+    const editorId = await leaveDraft('prepared');
+    const source = await device.checkpoints.read(owner, editorId);
+    if (!source) throw new Error('Expected the retained service draft');
+    const version = (await device.checkpoints.pinRecovery!(source))!;
+    for (let index = 0; index < 1000; index++) {
+      const row = storedRequest(`earlier-note-${index}`, `earlier-editor-${index}`);
+      seedRequest(device.storage, row);
+    }
+    await device.commits.list(owner);
+    let fullRows = 0;
+    device.storage.onFullRead = (kind, mode, count) => { if (kind === 'request' && mode === 'readonly') fullRows += count; };
+
+    const intent = DataSession.restore(source.checkpoint).pinFieldSave();
+    const saved = await device.queue.save(editorId, intent, {
+      resumeVersion: version, serviceOrderInput: input, predecessorId: null,
+      checkpoint: request => {
+        const session = DataSession.restore(intent);
+        session.applyCommit(request);
+        return { ...source, checkpoint: session.checkpoint() };
+      },
+    });
+
+    expect(saved).toMatchObject({ editorId, predecessor: null, value: { steps: [{ ...firstStep, body: input.value }] } });
+    expect((await device.checkpoints.read(owner, editorId))?.checkpoint.pending).toHaveProperty([saved!.id]);
+    expect(fullRows).toBe(0);
+  });
+
   it.each([false, true])('rereads only the receipt that won the startup capture race when indexed; legacy fallback = %s', async legacy => {
     await leaveDraft('first');
     for (let index = 0; index < 1000; index++) {
