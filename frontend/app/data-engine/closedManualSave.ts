@@ -1,5 +1,6 @@
 import { readManualScopeIdentity } from './editorIdentity';
 import { diffFields, equalValues, readField } from './protocol';
+import { SERIES_FIELD_TARGETS } from './seriesFieldAction';
 import { canReplaceSnapshot } from './snapshotFreshness';
 
 import type { CommitRequest } from './commits';
@@ -8,7 +9,7 @@ import type { StoredManualScope } from './manualScopes.client';
 import type { FieldChange, ResourceRef, ResourceSnapshot } from './types';
 
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
-const SERIES_TEXT_COMMAND_KEYS = new Set(['protocol', 'kind', 'operationId', 'owner', 'resource',
+const SERIES_UPDATE_COMMAND_KEYS = new Set(['protocol', 'kind', 'operationId', 'owner', 'resource',
   'generation', 'dependsOn', 'changes', 'seriesFieldActions']);
 
 export function canCheckClosedManualSave(resource: ResourceRef, slot: string, selection: readonly ManualPath[]): boolean {
@@ -17,6 +18,14 @@ export function canCheckClosedManualSave(resource: ResourceRef, slot: string, se
   }
   return resource.collection === 'series' && slot === 'series-metadata'
     && SERIES_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])));
+}
+
+function matchesSeriesMetadataField(change: FieldChange, pairedTitle: boolean): boolean {
+  const field = change.path[0];
+  if (field === 'theme') return pairedTitle;
+  if (field === 'title' && !pairedTitle) return false;
+  const policy = SERIES_FIELD_TARGETS.find(target => target.field === field);
+  return !!policy && (change.after.exists ? policy.accepts(change.after.value) : 'optional' in policy);
 }
 
 /** Prove only the fields written by the same closed Save, without any later input or separate action. */
@@ -39,25 +48,31 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   if (command?.kind !== 'update' || command.owner !== source.owner || command.generation !== generation
     || command.operationId !== request.id || command.dependsOn.length || !equalValues(command.resource, record.resource)) return;
   const series = record.resource.collection === 'series';
-  const allowed = series ? SERIES_TEXT_FIELDS : [source.slot];
   const authored = ({ path }: FieldChange) => !equalValues(path, ['updatedAt']);
   const changes = diffFields(request.baseline.value, request.value).filter(authored);
   const submitted = command.changes.filter(authored);
   const reaches = (paths: readonly FieldChange[], path: readonly string[]) => paths.filter(change => equalValues(change.path, path));
+  const title = reaches(changes, ['title'])[0], theme = reaches(changes, ['theme'])[0];
+  // The form can rename a series whose legacy theme already holds the new title.
+  const savedTheme = theme?.after ?? readField(request.baseline.value, ['theme']);
+  const pairedTitle = Boolean(title?.after.exists && equalValues(title.after, savedTheme));
   const exact = changes.every(change => {
     const [field] = change.path;
     const selected = record.selection.findIndex(path => equalValues(path, change.path));
     const sent = reaches(submitted, change.path);
-    return change.path.length === 1 && allowed.includes(field) && selected >= 0
+    return change.path.length === 1 && selected >= 0
       && equalValues(record.stage[selected], change.after)
-      && (change.after.exists ? typeof change.after.value === 'string' : series && field === 'description')
+      && (series ? matchesSeriesMetadataField(change, pairedTitle)
+        : field === source.slot && change.after.exists && typeof change.after.value === 'string')
       && sent.length === 1 && equalValues(sent[0].after, change.after);
   });
   if (!changes.length || changes.length !== submitted.length || !exact
-    || (series && (Object.entries(command).some(([key, value]) => value !== undefined && !SERIES_TEXT_COMMAND_KEYS.has(key))
-      || Object.keys(command.seriesFieldActions ?? {}).some(field => reaches(changes, [field]).length !== 1)))
+    || (series && (Object.entries(command).some(([key, value]) => value !== undefined && !SERIES_UPDATE_COMMAND_KEYS.has(key))
+      || Object.keys(command.seriesFieldActions ?? {}).some(field =>
+        !SERIES_FIELD_TARGETS.some(target => target.field === field) || reaches(changes, [field]).length !== 1)))
     || (request.result.kind === 'conflict' && !request.result.conflicts.every(item => reaches(changes, item.path).length === 1))) return;
-  return { request, changes, generation, value: request.value };
+  const compared = series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;
+  return { request, compared, generation, value: request.value };
 }
 
 type Proof = NonNullable<ReturnType<typeof closedManualSave>>;
@@ -68,7 +83,7 @@ export function serverMatchesClosedManualSave(source: StoredManualScope, proof: 
   return Boolean(snapshot?.metadata && !snapshot.metadata.deleted && snapshot.metadata.generation === proof.generation
     && snapshot.metadata.revision >= (proof.request.baseline.metadata?.revision ?? 0)
     && equalValues(snapshot.resource, source.record.resource) && value?.userId === source.owner
-    && proof.changes.every(change => equalValues(readField(value, change.path), change.after)));
+    && proof.compared.every(change => equalValues(readField(value, change.path), change.after)));
 }
 
 export function latestMatchingManualSave(source: StoredManualScope, proof: Proof,
@@ -78,7 +93,7 @@ export function latestMatchingManualSave(source: StoredManualScope, proof: Proof
     if (!candidate?.metadata) continue;
     if (candidate.metadata.generation !== proof.generation) return;
     if (!canReplaceSnapshot(newest, candidate)) continue;
-    if (candidate.metadata.revision === newest.metadata?.revision && proof.changes.some(({ path }) =>
+    if (candidate.metadata.revision === newest.metadata?.revision && proof.compared.some(({ path }) =>
       !equalValues(readField(candidate.value ?? {}, path), readField(newest.value ?? {}, path)))) return;
     newest = candidate;
   }

@@ -13151,3 +13151,11 @@ As soon as the newer comparison is saved in localStorage with its IndexedDB reti
 The controlled exit found two choices on a3835f12e. The fixed test sees exactly one and can settle it without restoring the older choice. All 172 related tests passed. On desktop and touch-size hidden Chrome, the Structure editor interrupted the cleanup callback after the transaction committed, closed the editing tab, and reopened to the newest comparison alone. Choosing the saved structure removed the comparison across another reload and sent zero server commands. The separate unsubmitted title remained available. Production compilation, TypeScript, scoped lint, visual inspection and independent source review passed.
 
 After authorized release, use a disposable outline to verify that a resolved comparison does not reappear after reopening. Keep the synthetic browser interruption on the emulator. Evidence is in artifacts/dec02-comparison-exit/README.md.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Recognize an already saved series status, color and title
+
+The retained Save must still own the exact series form and match every submitted field. Status and color use the existing metadata rules. For a rename the fresh snapshot must agree on both the title and its older mirror, including a mirror that did not need a write. The open panel watches that value as part of the same proof. Other form slots and independent membership actions retain their existing recovery paths.
+
+The mixed metadata and rename regressions failed before the change. All 91 tests in five related suites passed, including the independent sermon title and verse paths. Headless Chrome on local emulators checked the exact match on desktop and touch, a different saved color and an already populated older name. Accepting the saved version made no second write. TypeScript, production compilation, scoped lint and independent review passed.
+
+After authorized release, reopen a disposable series with a refused edit whose metadata already agrees with the saved version. The recovery should offer the saved version once and keep ordinary recovery if any selected metadata differs. Evidence is in artifacts/dec03-series-metadata-proof/README.md.

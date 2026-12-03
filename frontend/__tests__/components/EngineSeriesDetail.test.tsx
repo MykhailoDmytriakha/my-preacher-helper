@@ -184,19 +184,27 @@ it('asks before ✕ takes unsent metadata, and offers a form left open after res
 });
 
 
-it.each(['both fields match', 'separate unfinished work', 'metadata choices are loading', 'only one field matches', 'refusal explains the save limit', 'saved fields change after proof', 'typing while proof waits', 'refusal after reopening'] as const)(
+it.each(['both fields match', 'status and color also match', 'color differs', 'title and its mirror match', 'title mirror differs', 'title mirror already matched at opening', 'previously matching title mirror changed', 'separate unfinished work', 'metadata choices are loading', 'only one field matches', 'refusal explains the save limit', 'saved fields change after proof', 'typing while proof waits', 'refusal after reopening'] as const)(
   'offers one direct choice for a refused series edit only with a full match (%s)', async mode => {
+    const newTitle = 'Renamed series';
+    const mirrorWasAlreadySet = mode === 'title mirror already matched at opening' || mode === 'previously matching title mirror changed';
+    const mirrorDiffers = mode === 'title mirror differs' || mode === 'previously matching title mirror changed';
     const opening = series('b');
-    opening.value = { ...opening.value, description: 'Original description' };
+    opening.value = { ...opening.value, description: 'Original description', ...(mirrorWasAlreadySet && { theme: newTitle }) };
     const separate = mode === 'separate unfinished work';
     const neighbor = series('neighbor');
     const { harness, view, Workspace } = setup('b', separate ? [opening, neighbor] : [opening]);
     let mounted = view;
     const refusal = deferred<void>();
-    const edited = { bookOrTopic: 'Ruth', description: 'A new series description' };
+    const changesStatusAndColor = mode === 'status and color also match' || mode === 'color differs';
+    const changesTitle = mode === 'title and its mirror match' || mirrorDiffers || mirrorWasAlreadySet;
+    const edited = { bookOrTopic: 'Ruth', description: 'A new series description',
+      ...(changesStatusAndColor && { status: 'active', color: '#10B981' }),
+      ...(changesTitle && { title: newTitle, theme: newTitle }) };
     const lateRefusal = mode === 'refusal after reopening';
     const tooLarge = mode === 'refusal explains the save limit';
-    const partialMatch = mode === 'only one field matches' || tooLarge;
+    const descriptionDiffers = mode === 'only one field matches' || tooLarge;
+    const partialMatch = descriptionDiffers || mode === 'color differs' || mirrorDiffers;
     const send = jest.mocked(harness.transport.send);
     const decline: typeof harness.transport.send = async command => {
       await refusal.promise;
@@ -211,20 +219,30 @@ it.each(['both fields match', 'separate unfinished work', 'metadata choices are 
       await waitFor(() => expect(book).toBeEnabled());
       fireEvent.change(book, { target: { value: edited.bookOrTopic } });
       fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), { target: { value: edited.description } });
+      if (changesTitle) fireEvent.change(within(screen.getByRole('dialog')).getByDisplayValue('b'), { target: { value: newTitle } });
+      if (changesStatusAndColor) {
+        fireEvent.change(screen.getByRole('combobox', { name: 'workspaces.series.form.status' }), { target: { value: edited.status } });
+        fireEvent.click(screen.getByRole('button', { name: edited.color }));
+      }
       await act(async () => { await settleEngine(); });
       fireEvent.click(screen.getByRole('button', { name: 'workspaces.series.actions.saveChanges' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
 
-      expect(jest.mocked(harness.transport.send).mock.calls[0][0]).toMatchObject({ kind: 'update',
-        changes: expect.arrayContaining([
-          expect.objectContaining({ path: ['bookOrTopic'], after: { exists: true, value: edited.bookOrTopic } }),
-          expect.objectContaining({ path: ['description'], after: { exists: true, value: edited.description } }),
-        ]),
+      const sentFields = Object.entries(edited).filter(([field]) => field !== 'theme' || !mirrorWasAlreadySet);
+      expect(send.mock.calls[0][0]).toMatchObject({ kind: 'update',
+        changes: expect.arrayContaining(sentFields.map(([field, value]) =>
+          expect.objectContaining({ path: [field], after: { exists: true, value } }))),
       });
+      const command = send.mock.calls[0][0];
+      if (mirrorWasAlreadySet && command.kind === 'update') {
+        expect(command.changes.some(change => change.path[0] === 'theme')).toBe(false);
+      }
       const saved = { ...opening, metadata: { ...opening.metadata!, revision: 2 },
-        value: { ...opening.value, ...edited, color: '#42516a',
-          ...(partialMatch && { description: 'Different words on the server' }) } };
+        value: { ...opening.value, color: '#42516a', ...edited,
+          ...(descriptionDiffers && { description: 'Different words on the server' }),
+          ...(mode === 'color differs' && { color: '#42516a' }),
+          ...(mirrorDiffers && { theme: 'A separate saved theme' }) } };
       if (!lateRefusal) {
         await act(async () => { refusal.resolve(); await settleEngine(); });
         await screen.findByText('dataSync.phase.refused');

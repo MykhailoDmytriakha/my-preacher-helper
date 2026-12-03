@@ -18,12 +18,17 @@ const captureKey = (save?: ClosedManualSave) => save?.source.recoveryVersion
   ? JSON.stringify([save.source.scopeId, save.source.recoveryVersion, save.revision]) : undefined;
 
 function fieldObservation(snapshot: ResourceSnapshot | null, source: StoredManualScope) {
-  const { baseline, selection, stage } = source.record;
+  const { baseline, resource, selection, stage } = source.record;
+  const titleIndex = selection.findIndex(path => path.length === 1 && path[0] === 'title');
+  const newTitle = stage[titleIndex];
+  const renamingSeries = resource.collection === 'series' && newTitle?.exists
+    && !equalValues(newTitle, readField(baseline.value ?? {}, ['title']));
   const fields = selection.flatMap((path, index) => {
     const [field] = path;
     if (path.length !== 1 || typeof field !== 'string') return [];
     const intended = stage[index];
-    if (!intended || equalValues(intended, readField(baseline.value ?? {}, [field]))) return [];
+    if (!intended || (!(field === 'theme' && renamingSeries)
+      && equalValues(intended, readField(baseline.value ?? {}, [field])))) return [];
     return [{ intended, current: readField(snapshot?.value ?? {}, [field]) }];
   });
   const matches = Boolean(snapshot?.value && !snapshot.metadata?.deleted && fields.length
