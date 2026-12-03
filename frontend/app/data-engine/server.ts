@@ -1484,7 +1484,7 @@ export async function readSeriesCatalogProof(owner: string, sources: readonly Re
   destination?: ResourceRef): Promise<SeriesCatalogProof | null> {
   checkOwner(owner);
   const series = destination ? [...sources, destination] : sources;
-  if (!sources.length || !members.length || series.length + members.length > MAX_RELATION_RESOURCES
+  if (!series.length || !members.length || series.length + members.length > MAX_RELATION_RESOURCES
     || series.some(resource => resource.collection !== 'series' || !validSegment(resource.id))
     || new Set(series.map(resource => resource.id)).size !== series.length
     || members.some(member => !validSegment(member.id) || (member.collection !== 'sermons' && member.collection !== 'groups'))

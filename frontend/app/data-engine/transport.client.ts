@@ -10,7 +10,7 @@ import { ACTION_CLOCK_HEADER, isClockTime, readsDocumentActionClock, usesActionC
 import { actionClock } from './actionClock.client';
 import { hardQuestionCommandCapability } from './hardQuestionEvidence';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
-import { equalValues, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES, MAX_SERIES_TRANSFER_MEMBERS } from './protocol';
+import { equalValues, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES } from './protocol';
 import { coversCommittedEffect } from './snapshotFreshness';
 import { validStudyNoteReferenceAliases } from './studyNoteReferenceMerge';
 
@@ -211,15 +211,16 @@ export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin
     async readSeriesCatalogProof(owner, sources, members, destination) {
       assertOwner(owner);
       const [source, ...otherSources] = sources;
-      const endpoint = `/api/data-engine/documents/${encodeURIComponent(source.collection)}/${encodeURIComponent(source.id)}/series-removal-proof`;
+      const route = source ?? destination;
+      const endpoint = `/api/data-engine/documents/${encodeURIComponent(route.collection)}/${encodeURIComponent(route.id)}/series-removal-proof`;
       const { value, status } = await requestOwnerJson<unknown>(endpoint, {
-        method: 'POST', payload: { members, destination: destination.id,
+        method: 'POST', payload: { members, ...(source && { destination: destination.id }),
           ...(otherSources.length && { otherSources: otherSources.map(resource => resource.id) }) }, answerStatuses: [404, 405], messages,
       });
       assertOwner(owner);
       if (value === null || status === 404 || status === 405) return null;
-      const proof = parse(z.object({ sources: z.array(snapshotSchema).min(1).max(MAX_SERIES_TRANSFER_MEMBERS), destination: snapshotSchema,
-        members: z.array(resourceSchema).min(2).max(MAX_SERIES_TRANSFER_MEMBERS), catalogVersion: version }), value);
+      const proof = parse(z.object({ sources: z.array(snapshotSchema).length(sources.length), destination: snapshotSchema,
+        members: z.array(resourceSchema).length(members.length), catalogVersion: version }), value);
       if (!equalValues(proof.members, members) || !equalValues(proof.sources.map(snapshot => snapshot.resource), sources)
         || !equalValues(proof.destination.resource, destination)) {
         throw Object.assign(new Error('Mismatched series membership proof'), { code: 'data-loss' });

@@ -30,6 +30,20 @@ describe('HTTP engine transport', () => {
     await expect(read('owner', sources, members, destination)).resolves.toBeNull();
   });
 
+  it('requests the catalog proof at the destination when the addition has no source series', async () => {
+    const destination = { collection: 'series', id: 'destination' }, members = [{ collection: 'sermons', id: 'sermon' }];
+    const proof = { sources: [], destination: { ...snapshot, resource: destination }, members, catalogVersion: 3 };
+    const http = jest.mocked(requestOwnerJson).mockClear();
+    const read = createHttpEngineTransport().readSeriesCatalogProof!;
+    http.mockResolvedValueOnce({ status: 200, value: proof });
+    await expect(read('owner', [], members, destination)).resolves.toEqual(proof);
+    expect(http).toHaveBeenCalledWith('/api/data-engine/documents/series/destination/series-removal-proof',
+      expect.objectContaining({ method: 'POST', payload: { members } }));
+
+    http.mockResolvedValueOnce({ status: 200, value: { ...proof, destination: { ...proof.destination, resource: { ...destination, id: 'other' } } } });
+    await expect(read('owner', [], members, destination)).rejects.toMatchObject({ code: 'data-loss' });
+  });
+
   it('pairs the existing sermon list read with a fresh clock challenge and discards cached echoes', async () => {
     const receive = jest.fn();
     const clock = { begin: () => ({ challenge: 'challenge', receive }) };

@@ -898,6 +898,31 @@ describe('relation scope with unrelated owner documents', () => {
       expect(transactionWrites).toHaveLength(before);
     });
 
+    it('proves a saved addition without sources only while the verified catalog locates the member in the destination', async () => {
+      const resource = { collection: 'sermons', id: 'g' };
+      const memberPath = 'sermons/g';
+      documents.set(memberPath, { ...documents.get(memberPath), _dataEngine: {
+        protocol: 1, generation: 'known-member', revision: 1, deleted: false,
+      } });
+      expect(await processCommand(owner, beta(later))).toMatchObject({ kind: 'acknowledged' });
+      const catalog = `${HEADS_COLLECTION}/${collectionHeadId(owner, 'series')}`;
+      const head = 'sermons/g/_seriesMembershipOrder/head';
+      const writes = transactionWrites.length;
+      const read = () => readSeriesCatalogProof(owner, [], [resource], seriesB);
+      expect(await read()).toMatchObject({ sources: [], members: [resource], catalogVersion: documents.get(catalog)!.version,
+        destination: { resource: seriesB, value: { items: [unrelated, { ...sermon, position: 2 }] } } });
+      expect(transactionReadBatches.at(-1)).toEqual([catalog, 'series/beta', memberPath, head]);
+      expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
+
+      const saved = documents.get(head)!;
+      documents.set(head, { ...saved, catalogVerified: false });
+      expect(await read()).toBeNull();
+      documents.set(head, saved);
+      expect(await readSeriesCatalogProof('other-owner', [], [resource], seriesB)).toBeNull();
+      await expect(readSeriesCatalogProof(owner, [], [resource])).rejects.toMatchObject({ status: 400 });
+      expect(transactionWrites).toHaveLength(writes);
+    });
+
     it.each([false, true])('proves both members in one read-only catalog snapshot; separate source series = %s', async separate => {
       const second = { ...member('batch-second'), position: 2 };
       const otherSource = { collection: 'series', id: 'gamma' };

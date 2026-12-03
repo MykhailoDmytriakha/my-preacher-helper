@@ -1112,14 +1112,17 @@ export class DataEngine {
   private membershipCatalogTarget(record: MembershipScopeRecord) {
     if (!this.options.collections) return;
     const target = catalogMembershipTarget(record);
-    if (target && (target.members.length === 1 ? this.options.transport.readSeriesRemovalProof : this.options.transport.readSeriesCatalogProof)) return target;
+    if (!target) return;
+    const { readSeriesRemovalProof, readSeriesCatalogProof } = this.options.transport;
+    if ((target.sources.length && target.members.length === 1) ? readSeriesRemovalProof : readSeriesCatalogProof) return target;
   }
 
   private async readMembershipCatalogProof(owner: string, target: MembershipCatalogTarget): Promise<SeriesCatalogProof | null> {
     const { sources, destination, members } = target;
     const transport = this.options.transport;
-    if (members.length === 1) {
-      const proof = await transport.readSeriesRemovalProof!(owner, sources[0].resource, members[0],
+    const [source] = sources;
+    if (source && members.length === 1) {
+      const proof = await transport.readSeriesRemovalProof!(owner, source.resource, members[0],
         ...(destination ? [destination.resource] as const : []));
       if (!proof) return null;
       const { member, stored, ...catalog } = proof;
@@ -1159,7 +1162,7 @@ export class DataEngine {
       this.assertCurrent(owner, generation);
       if (!record || record.phase !== 'submitted' || !this.online || !this.visible) return null;
       const target = this.membershipCatalogTarget(record);
-      const resource = target ? target.sources[0].resource : directMembershipProofTarget(record);
+      const resource = target ? (target.sources[0] ?? target.destination)?.resource : directMembershipProofTarget(record);
       if (!resource) return null;
       const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
       this.assertCurrent(owner, generation);

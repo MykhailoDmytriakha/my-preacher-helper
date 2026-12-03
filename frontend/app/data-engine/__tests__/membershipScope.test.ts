@@ -989,6 +989,59 @@ describe('DataEngine membership ownership', () => {
       expect(t.cache.get('b')?.value?.items).toEqual([looseRow]);
       expect(t.send).not.toHaveBeenCalled(); t.engine.dispose();
     });
+
+    it('keeps an already saved addition after an independent title Save without ignoring a contrary catalog', async () => {
+      const t = engineFixture();
+      try {
+        const other = t.cache.get('a')!;
+        const editor = await t.engine.openEditor(other.resource, 'other-series-title');
+        const title = 'Independent offline title';
+        await editor.edit({ ...other.value!, title });
+        await editor.save();
+        await editor.close({ flush: false });
+        const [earlier] = await t.commits.list('owner');
+        const addition = await t.engine.beginMembership();
+        await addition.update(add);
+        await addition.save();
+        const opening = addition.getState().record;
+        const { scopeId, pins, requestIds } = opening;
+        expect(pins.find(pin => pin.baseline.resource.id === 'a')?.predecessor?.id).toBe(earlier.id);
+        expect(requestIds).toHaveLength(1);
+        await settle();
+        await refuse(t, scopeId, requestIds);
+
+        const destination = copy('b', [looseRow]);
+        const members = [{ collection: 'sermons', id: loose.refId }];
+        t.server.set('b', destination);
+        expect(t.engine.membershipServerCheckKey(opening)).toBeUndefined();
+        expect(t.readSeriesCatalogProof).not.toHaveBeenCalled();
+
+        const otherStored = { ...other, value: { ...other.value!, title }, metadata: { ...other.metadata!, revision: 2 } };
+        const waiting = (await t.commits.list('owner')).find(row => row.id === earlier.id)!;
+        await t.commits.compareAndSet(waiting, {
+          ...waiting, state: 'acknowledged', result: { kind: 'acknowledged', operationId: earlier.id, snapshot: otherStored },
+        });
+        t.publishCache(otherStored);
+        await settle();
+        online(t);
+        t.readSeriesCatalogProof.mockResolvedValueOnce(null);
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+
+        const exact = { sources: [], destination, members, catalogVersion: 2 };
+        t.readSeriesCatalogProof.mockResolvedValueOnce(exact).mockResolvedValueOnce(null).mockResolvedValueOnce(exact);
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+        expect(t.readSeriesCatalogProof).toHaveBeenCalledTimes(2);
+        expect(t.readSeriesCatalogProof).toHaveBeenLastCalledWith('owner', [], members, destination.resource);
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(true);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'cancelled' });
+        expect(t.cache.get('a')).toEqual(otherStored);
+        expect(t.cache.get('b')).toEqual(destination);
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
+
     it('can keep a refused removal only after a coherent proof for the whole catalog', async () => {
       const t = engineFixture();
       try {

@@ -180,7 +180,7 @@ export function singleSeriesProofMatches(record: MembershipScopeRecord, snapshot
     && canReplaceSnapshot(reordered.baseline, snapshot) && equalValues(membershipItems(snapshot.value), reordered.ordered));
 }
 
-/** Members leaving a confirmed series need proof across the owner catalog. */
+/** Moves, removals, and additions opened beside a metadata Save need a catalog proof. */
 export function catalogMembershipTarget(record: MembershipScopeRecord) {
   const action = record.action;
   if (!action || action.kind === 'reorder' || !action.refs.length || action.refs.length > MAX_SERIES_TRANSFER_MEMBERS
@@ -189,12 +189,14 @@ export function catalogMembershipTarget(record: MembershipScopeRecord) {
   const destination = action.kind === 'assign' ? record.pins.find(pin => pin.baseline.resource.id === action.targetId)?.baseline : undefined;
   if (action.kind === 'assign' && (action.position !== undefined || !destination?.value || !destination.metadata?.generation)) return;
   const sources: ResourceSnapshot[] = [], moved: string[] = [];
+  let hasUnrelatedMetadataSave = false;
   for (const { baseline, predecessor } of record.pins) {
     const members = holds(baseline.value, action.refs);
     // A first metadata-only Save on an unrelated series leaves this opening's membership intact.
     if (predecessor && (members.length || baseline.resource.id === destination?.resource.id
       || !baseline.metadata?.generation || predecessor.predecessorId !== null
       || !SERIES_MEMBERSHIP_FIELDS.every(field => sameManualSelection(baseline.value, predecessor.value, [field])))) return;
+    if (predecessor) hasUnrelatedMetadataSave = true;
     if (!members.length) continue;
     if (!baseline.metadata?.generation || baseline.resource.id === destination?.resource.id) return;
     sources.push(baseline);
@@ -202,7 +204,7 @@ export function catalogMembershipTarget(record: MembershipScopeRecord) {
   }
   const participants = sources.length + (destination ? 1 : 0);
   // The opening identifies the changed series. The proof still checks the whole selection, including unassigned members.
-  if (!sources.length || new Set(moved).size !== moved.length
+  if ((!sources.length && !(destination && hasUnrelatedMetadataSave)) || new Set(moved).size !== moved.length
     || record.requestIds.length !== participants || participants + action.refs.length > MAX_RELATION_RESOURCES) return;
   return { refs: action.refs, sources, destination, members: action.refs.map(ref => ({ collection: ref.type === 'sermon' ? 'sermons' : 'groups', id: ref.refId })) };
 }

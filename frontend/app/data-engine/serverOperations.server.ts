@@ -50,11 +50,11 @@ export function readDocumentRowHistory(request: Request, context: RowHistoryCont
   return rowHistoryResponse(request, context, history);
 }
 
-const seriesTransferInput = z.object({
-  destination: z.string(),
+const seriesCatalogInput = z.object({
+  destination: z.string().optional(),
   otherSources: z.array(z.string()).max(MAX_SERIES_TRANSFER_MEMBERS).default([]),
-  members: z.array(z.object({ collection: z.enum(['sermons', 'groups']), id: z.string() })).min(2).max(MAX_SERIES_TRANSFER_MEMBERS),
-});
+  members: z.array(z.object({ collection: z.enum(['sermons', 'groups']), id: z.string() })).min(1).max(MAX_SERIES_TRANSFER_MEMBERS),
+}).refine(({ destination, otherSources, members }) => destination === undefined ? !otherSources.length : members.length >= 2);
 
 export async function readSeriesRemovalProof(request: Request, context: { params: Promise<{ collection: string; id: string }> }): Promise<Response> {
   const startedAt = performance.now();
@@ -65,12 +65,14 @@ export async function readSeriesRemovalProof(request: Request, context: { params
     assertDataEngineEnabled('series');
     if (request.method === 'POST') {
       if (member.collection !== 'series') return Response.json({ code: 'invalid-argument' }, { status: 400 });
-      const payload = seriesTransferInput.safeParse(await readCommandBody(request));
+      const payload = seriesCatalogInput.safeParse(await readCommandBody(request));
       if (!payload.success) return Response.json({ code: 'invalid-argument' }, { status: 400 });
       const { members, destination, otherSources } = payload.data;
       new Set(members.map(item => item.collection)).forEach(assertDataEngineEnabled);
-      const sources = [member, ...otherSources.map(id => ({ collection: 'series', id }))];
-      const proof = await withStore(() => readSeriesCatalogProof(owner, sources, members, { collection: 'series', id: destination }), { startedAt });
+      // With no source IDs, the route itself identifies the destination.
+      const sources = destination === undefined ? [] : [member, ...otherSources.map(id => ({ collection: 'series', id }))];
+      const target = { collection: 'series', id: destination ?? member.id };
+      const proof = await withStore(() => readSeriesCatalogProof(owner, sources, members, target), { startedAt });
       return Response.json(proof, { headers: { 'Cache-Control': 'no-store' } });
     }
     assertDataEngineEnabled(member.collection);
