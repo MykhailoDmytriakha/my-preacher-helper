@@ -13238,6 +13238,14 @@ In Series → open a series → Add Sermon, a saved membership change stays visi
 
 The native tests were red for both a one-request add and a two-request transfer. A separate test was red when the incomplete transfer prevented the whole list from opening. All 206 related tests passed, with zero scoped lint errors. Hidden Chrome showed the added sermon after reloading offline, showed the updated series on the same list after reconnecting, and reopened it with no recovery prompt. The emulator received no command during the network cut and confirmed creation, title and membership after reconnecting.
 
-The production-mode build used for the Chrome comparison included the queue filter. The subsequent guard for incomplete local records has native test coverage. Two exact cold build retries exceeded their time limits, and the dev-mode replay could not navigate to a newly created route without a network.
+The first production-mode Chrome comparison included the queue filter. The subsequent guard for incomplete local records has native test coverage. Two cold build retries exceeded their time limits, and the dev-mode replay could not navigate to a newly created route without a network. The next production-mode build passed TypeScript and repeated the full series flow with the guard included.
 
 After authorized release, use a disposable series and a disposable existing sermon. Add the sermon, reload the series and return to the Series list. Check that the sermon remains in place and the recovery panel stays clear. Exercise deliberate network cuts and refusals on the local emulator. Evidence is in artifacts/dec03-queued-membership-recovery/README.md.
+
+### BUG-20261203-saved-work-offered-as-unsaved · Keep queued template copies out of recovery
+
+In Settings → Structure templates, create a template, rename it from its row and add a point in the expanded outline. The earlier page offered to reopen the creation and rename even though the local queue already owned them. The common recovery filter now recognizes the exact document copies of those pending saves. It still offers later unsaved words and actual refusals.
+
+The template component test failed before the fix. Native tests cover the queued creation, independent later words and a late refusal. All 436 related tests passed. The production build completed with TypeScript validation, and scoped lint reported zero errors. In hidden Chrome, the corrected build showed the renamed template and point while offline, after reload, and after reconnecting with the row expanded. No recovery offer appeared. The emulator confirmed both values after reconnection and received no command during the cut. The same production build, which includes the series guard for an incomplete local transfer, passed the series reload and reconnection scenario again.
+
+After authorized release, verify a disposable template from Settings through creation, rename, point entry and reopen. Confirm both values and a clear recovery panel. Exercise the intentional network cut on the local emulator. Evidence is in artifacts/dec03-offline-template-recovery/README.md.

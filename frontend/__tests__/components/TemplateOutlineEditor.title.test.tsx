@@ -210,6 +210,11 @@ it.each([false, true])('renames a point opened on a pending template creation (A
     }
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); await settleEngine(); });
     expect(await screen.findByText('Title from the new template')).toBeVisible();
+    if (!acknowledged) {
+      expect(await h.engine.listRecoverable(resource)).not.toHaveLength(0);
+      expect(await h.engine.listRecoveryChoices(resource)).toEqual([]);
+      expect(screen.queryByRole('button', { name: /dataSync.recover|Open the change/ })).not.toBeInTheDocument();
+    }
     await act(async () => { h.engine.setOnline(true); await settleEngine(); });
     await waitFor(() => expect(JSON.stringify(h.server.value?.structure)).toContain('Title from the new template'));
   } finally { view.unmount(); await act(settleEngine); }

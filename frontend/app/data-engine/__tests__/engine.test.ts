@@ -4278,28 +4278,34 @@ describe('DataEngine composition', () => {
     s.engine.dispose();
   });
 
-  it.each([['groups', 'queued'], ['groups', 'later words'], ['groups', 'refused'], ['series', 'queued'], ['councils', 'queued']] as const)(
+  it.each([
+    ['groups', 'queued'], ['groups', 'later words'], ['groups', 'refused'], ['series', 'queued'], ['councils', 'queued'],
+    ['planTemplates', 'queued'], ['planTemplates', 'later words'], ['planTemplates', 'refused'],
+  ] as const)(
     'offers an offline creation from %s only when recovery has work to do: %s', async (collection, scenario) => {
       const s = setup({ online: false, nativeChoice: true });
       const ref = { collection, id: 'offline-creation' };
       const editor = await s.engine.createEditor(ref, `${collection}-create`, { autoSaveOnResume: false });
       const fields = {
-        groups: { description: 'Original words', status: 'draft', templates: [], flow: [], meetingDates: [] },
-        series: { theme: 'Theme', bookOrTopic: 'Ruth', status: 'draft', sermonIds: [], items: [] },
-        councils: { status: 'preparing', topics: [] },
+        groups: { title: 'Saved words', description: 'Original words', status: 'draft', templates: [], flow: [], meetingDates: [] },
+        series: { title: 'Saved words', theme: 'Theme', bookOrTopic: 'Ruth', status: 'draft', sermonIds: [], items: [] },
+        councils: { title: 'Saved words', status: 'preparing', topics: [] },
+        planTemplates: { name: 'Saved name', structure: { introduction: [], main: [], conclusion: [] } },
       };
-      const draft = { userId: 'owner', title: 'Saved words', createdAt: '2026-12-03', updatedAt: '2026-12-03', ...fields[collection] };
+      const draft = { userId: 'owner', createdAt: '2026-12-03', updatedAt: '2026-12-03', ...fields[collection] };
+      const textField = collection === 'planTemplates' ? 'name' : 'description';
+      const laterWords = { [textField]: 'More words after Create' };
       try {
         await editor.edit(draft);
         await editor.save();
-        if (scenario === 'later words') await editor.edit({ ...draft, description: 'More words after Create' });
+        if (scenario === 'later words') await editor.edit({ ...draft, ...laterWords });
         editor.close();
         await drainMicrotasks();
 
         const pending = await s.engine.listPending();
         expect(pending).toMatchObject([{ command: { kind: 'create', resource: ref, value: draft } }]);
         expect(await s.engine.listRecoverable(ref)).toHaveLength(1);
-        const drafts = scenario === 'later words' ? [{ record: { checkpoint: { draft: { description: 'More words after Create' } } } }] : [];
+        const drafts = scenario === 'later words' ? [{ record: { checkpoint: { draft: laterWords } } }] : [];
         expect(await s.engine.listRecoveryChoices(ref)).toMatchObject(drafts);
         expect(await s.engine.listRecoveryChoices()).toMatchObject(drafts);
         expect(s.transport.send).not.toHaveBeenCalled();
@@ -4314,7 +4320,7 @@ describe('DataEngine composition', () => {
           expect(await s.engine.listRecoveryChoices()).toEqual([]);
         }
         if (scenario === 'later words') {
-          expect(s.server.get(keyOf('owner', ref))?.value?.description).toBe('Original words');
+          expect(s.server.get(keyOf('owner', ref))?.value?.[textField]).toBe(collection === 'planTemplates' ? 'Saved name' : 'Original words');
           expect(await s.engine.listRecoveryChoices(ref)).toMatchObject(drafts);
         }
         if (scenario === 'refused') {

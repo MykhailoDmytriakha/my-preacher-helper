@@ -738,7 +738,7 @@ export function isOnlyRemovedCreationCopy(record: EditorRecord, creations: Reado
 export function isOnlyQueuedCreationCopy(record: EditorRecord, queued: ReadonlyMap<string, CommitRequest>): boolean {
   const { checkpoint, retainedManualChoice } = record;
   const { confirmed, conflicts, remoteCandidate, pending } = checkpoint;
-  if (!['groups', 'series', 'councils'].includes(confirmed.resource.collection) || confirmed.value !== null || confirmed.metadata
+  if (!['groups', 'series', 'councils', 'planTemplates'].includes(confirmed.resource.collection) || confirmed.value !== null || confirmed.metadata
     || conflicts.length || remoteCandidate || retainedManualChoice || checkpoint.groupMeetingReview || checkpoint.groupTextReview) return false;
   return isOnlySubmittedCopy(record, id => {
     const request = queued.get(id);
