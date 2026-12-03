@@ -1677,12 +1677,7 @@ export class DataEngine {
     const owner = this.requireOwner();
     if (resource) this.validateResource(resource, owner);
     const generation = this.generation;
-    const repairing = this.localWriteback.retry(owner, address => address.kind === 'checkpoint' && (!resource || Boolean(address.resource && sameResource(address.resource, resource))));
-    if (repairing) await repairing;
-    this.assertCurrent(owner, generation);
-    const stored = await this.recoveryStore().listRecoverable(owner, resource && copy(resource));
-    this.assertCurrent(owner, generation);
-    const records = stored.filter(({ record }) => !this.editors.has(record.editorId) && (!matches || matches(record)));
+    const records = await this.readRecoveryRecords(owner, generation, resource, matches);
     if (!records.length) return [];
     let scopedRequests: CommitRequest[] | undefined;
     if (forRecoveryChoices && resource?.collection === 'studyNotes' && records.every(({ record }) => {
@@ -1698,6 +1693,20 @@ export class DataEngine {
     }
     const requests = scopedRequests ?? await this.commits.list();
     this.assertCurrent(owner, generation);
+    return this.projectRecoverable(owner, records, requests, forRecoveryChoices);
+  }
+
+  private async readRecoveryRecords(owner: string, generation: number, resource?: ResourceRef, matches?: (record: EditorRecord) => boolean) {
+    const repairing = this.localWriteback.retry(owner, address => address.kind === 'checkpoint' && (!resource || Boolean(address.resource && sameResource(address.resource, resource))));
+    if (repairing) await repairing;
+    this.assertCurrent(owner, generation);
+    const stored = await this.recoveryStore().listRecoverable(owner, resource && copy(resource));
+    this.assertCurrent(owner, generation);
+    return stored.filter(({ record }) => !this.editors.has(record.editorId) && (!matches || matches(record)));
+  }
+
+  private projectRecoverable(owner: string, records: readonly RecoveryCheckpoint[], requests: CommitRequest[],
+    forRecoveryChoices = false): RecoveryCheckpoint[] {
     const fieldAnswers = singleFieldAnswerScopes(requests);
     const removingCreations = forRecoveryChoices ? creationsAwaitingRemoval(requests) : undefined;
     return records.filter(({ record }) => !this.editors.has(record.editorId)
@@ -1935,15 +1944,30 @@ export class DataEngine {
     return records.filter((_record, index) => held[index] !== true);
   }
 
-  /** Classify the routes of one recovery notice from a single durable queue reading. */
+  /** Discovery and routing for one workspace notice share its owner, journal and queue view. */
+  async readWorkspaceRecovery() {
+    const owner = this.requireOwner(), generation = this.generation;
+    const [stored, journal] = await Promise.all([this.readRecoveryRecords(owner, generation), this.listPending()]);
+    this.assertCurrent(owner, generation);
+    const requests = stored.length ? await this.commits.list() : undefined;
+    this.assertCurrent(owner, generation);
+    const records = requests ? this.projectRecoverable(owner, stored, requests) : [];
+    return { records, journal, routes: (resources: readonly ResourceRef[]) => this.recoveryRoutesFor(owner, generation, resources, requests) };
+  }
+
   async screenRecoveryRoutes(resources: readonly ResourceRef[]) {
     if (!resources.length) return [];
-    const owner = this.requireOwner(), generation = this.generation;
+    return this.recoveryRoutesFor(this.requireOwner(), this.generation, resources);
+  }
+
+  private async recoveryRoutesFor(owner: string, generation: number, resources: readonly ResourceRef[], queue?: CommitRequest[]) {
+    this.assertCurrent(owner, generation);
+    if (!resources.length) return [];
     const addresses = resources.map(resource => {
       this.validateResource(resource, owner);
       return copy(resource);
     });
-    const requests = await this.commits.list();
+    const requests = queue ?? await this.commits.list();
     this.assertCurrent(owner, generation);
     return Promise.all(addresses.map(async resource => {
       const formWork = hasFormWork(owner, resource, requests);

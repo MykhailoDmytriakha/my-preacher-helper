@@ -8,6 +8,7 @@ import { DataEngineProvider, isOneShotRecord, useDataDocument, useDocumentAction
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { editorIdentity } from '@/data-engine/editorIdentity';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
+import { deferred } from '@test-utils/deferred';
 import { knownRefusalCodes, refusalKey } from '@/utils/actionFailureMessage';
 
 import type { DocumentData } from '@/data-engine/types';
@@ -610,7 +611,10 @@ describe('a late conflict on a document no screen has open', () => {
       checkpoint: { ...checkpoint.record.checkpoint,
         draft: { ...checkpoint.record.checkpoint.draft!, content: 'A newer draft from another editor' } } } }];
     const resolve = jest.spyOn(actions!, 'resolve');
-    const readRecoverable = jest.spyOn(harness.engine, 'listRecoverable').mockResolvedValueOnce(latestRead);
+    const workspace = harness.engine.readWorkspaceRecovery.bind(harness.engine);
+    const readRecoverable = jest.spyOn(harness.engine, 'readWorkspaceRecovery').mockImplementationOnce(async () => ({
+      ...await workspace(), records: latestRead,
+    }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'dataSync.confirmStoredField.confirm' }));
@@ -832,7 +836,7 @@ describe('a late answer to a one-shot change of a sermon', () => {
     await act(async () => { await settleEngine(); });
   };
 
-  it('reads the persisted queue once to classify the routes for multiple retained screen edits', async () => {
+  it('reads the persisted queue once to discover and classify multiple retained screen edits', async () => {
     const second = { ...sermon, id: 'sermon-2' };
     const firstSnapshot = { resource: sermon, value: storedSermon,
       metadata: { protocol: 1 as const, generation: 'g1', revision: 1, deleted: false } };
@@ -860,11 +864,24 @@ describe('a late answer to a one-shot change of a sermon', () => {
     h.storage.onFullRead = (kind, mode, count) => {
       if (kind === 'request' && mode === 'readonly') reads.push(count);
     };
-    rendered.rerender(tree(true));
-    const first = await screen.findByRole('link', { name: 'dataSync.openToDecide' });
-    expect(first).toHaveAttribute('href', '/sermons/sermon-1');
-    expect(reads).toEqual([2, 2]);
-    expect(h.transport.send).toHaveBeenCalledTimes(2);
+    const journalStarted = deferred<void>(), resumeJournal = deferred<void>();
+    const listJournal = h.engine.listPending.bind(h.engine);
+    const journal = jest.spyOn(h.engine, 'listPending').mockImplementationOnce(async () => {
+      journalStarted.resolve();
+      await resumeJournal.promise;
+      return listJournal();
+    });
+    try {
+      rendered.rerender(tree(true));
+      await act(async () => { await journalStarted.promise; await settleEngine(); });
+      expect(reads).toEqual([]);
+
+      resumeJournal.resolve();
+      const first = await screen.findByRole('link', { name: 'dataSync.openToDecide' });
+      expect(first).toHaveAttribute('href', '/sermons/sermon-1');
+      expect(reads).toEqual([2]);
+      expect(h.transport.send).toHaveBeenCalledTimes(2);
+    } finally { resumeJournal.resolve(); journal.mockRestore(); }
   });
 
   it('decides a one-shot change here and leaves the screen\'s own words to that screen', async () => {
