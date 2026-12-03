@@ -10434,6 +10434,14 @@ describe('transactional DataEngine server', () => {
     });
   });
 
+  it('pairs a requested change feed sample with the read time of the feed head', async () => {
+    expect(await readCollectionChanges('owner-1', 'serviceOrders', 0, { actionClockChallenge: 'fresh' })).toMatchObject({
+      snapshots: [], actionClock: { challenge: 'fresh', serverMs: 1_800_000_000_123 },
+    });
+    expect(await readCollectionChanges('owner-1', 'serviceOrders', 0)).not.toHaveProperty('actionClock');
+    expect(await readCollectionChanges('owner-1', 'studyMaterials', 0, { actionClockChallenge: 'fresh' })).not.toHaveProperty('actionClock');
+  });
+
   it('writes a tombstone no legacy owner query can match, and still owns, replays and lists it', async () => {
     const created = await processCommand('owner-1', create());
     if (created.kind !== 'acknowledged') throw new Error('Expected acknowledgement');

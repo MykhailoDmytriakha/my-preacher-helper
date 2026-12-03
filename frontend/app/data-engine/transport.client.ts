@@ -225,10 +225,15 @@ export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin
       assertOwner(owner);
       const query = collectionQuery(collection, options);
       if (!Number.isSafeInteger(after) || after < 0) throw Object.assign(new Error('Invalid collection cursor'), { code: 'invalid-argument' });
-      const { value } = await requestOwnerJson<unknown>(`/api/data-engine/changes/${encodeURIComponent(collection)}?after=${after}${query ? `&${query}` : ''}`, { method: 'GET', answerStatuses: [], messages });
+      // The feed is the only read of a device that already holds its list: take the server-time sample here too.
+      const probe = usesActionClock(collection) ? clock.begin() : undefined;
+      const { value } = await requestOwnerJson<unknown>(`/api/data-engine/changes/${encodeURIComponent(collection)}?after=${after}${query ? `&${query}` : ''}`, { method: 'GET', answerStatuses: [], messages,
+        ...(probe && { headers: { [ACTION_CLOCK_HEADER]: probe.challenge } }),
+      });
       assertOwner(owner);
       const changes = parse(changesSchema, value);
       validateCollectionSnapshots(owner, collection, changes.snapshots);
+      receiveClock(probe, owner, value);
       return changes;
     },
   };
