@@ -2240,10 +2240,12 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
     },
     recover: (scopeId: string) => run(form => form.recover(scopeId)),
     discardRecovery: (source: StoredManualScope) => run(form => form.discardRecovery(source)),
-    checkStoredHeader: async (source: StoredManualScope) => current() && (await targetForm?.checkStoredHeader?.(source) ?? false),
-    keepStoredHeader: (source: StoredManualScope) => run(form => {
-      if (!form.keepStoredHeader) throw new Error('The matching saved header value is unavailable');
-      return form.keepStoredHeader(source);
+    matchingSavedCopyRevision: (source: StoredManualScope) => current() ? targetForm?.matchingSavedCopyRevision?.(source) : undefined,
+    checkMatchingSavedCopy: async (source: StoredManualScope, revision: number) =>
+      current() && (await targetForm?.checkMatchingSavedCopy?.(source, revision) ?? false),
+    keepMatchingSavedCopy: (source: StoredManualScope, revision: number) => run(form => {
+      if (!form.keepMatchingSavedCopy) throw new Error('The matching saved copy is unavailable');
+      return form.keepMatchingSavedCopy(source, revision);
     }),
   };
 }

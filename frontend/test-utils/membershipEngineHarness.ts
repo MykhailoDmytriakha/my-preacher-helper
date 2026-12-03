@@ -3,7 +3,7 @@ import { editorIdentity } from '@/data-engine/editorIdentity';
 import { createIndexedDbCheckpoints } from '@/data-engine/checkpoint.client';
 import { createIndexedDbCommitStore } from '@/data-engine/commits.client';
 import { CollectionReader, type CollectionCursor } from '@/data-engine/collections';
-import { DataEngine } from '@/data-engine/engine';
+import { DataEngine, type DataEngineOptions } from '@/data-engine/engine';
 import { createIndexedDbManualScopes } from '@/data-engine/manualScopes.client';
 import { createIndexedDbMembershipScopes } from '@/data-engine/membershipScopes.client';
 import { ResourceObserver } from '@/data-engine/observer';
@@ -13,6 +13,8 @@ import { planDataCommand } from '@/data-engine/serverRelations';
 import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
 
 import type { BrowserDataEngine } from '@/data-engine/browser.client';
+import type { ManualScopeStore } from '@/data-engine/manualScopes.client';
+import type { RecoveryPresencePort } from '@/data-engine/recoveryPresence';
 import type { CommandResult, EngineTransport, JournalEntry, ResourceRef, ResourceSnapshot } from '@/data-engine/types';
 
 const copy = <T,>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
@@ -58,7 +60,12 @@ export function membershipEngineHarness(initial: ResourceSnapshot[]) {
     list: jest.fn(async (owner: string, collection: string) => ({ snapshots: copy([...server.values()].filter(snapshot => snapshot.resource.collection === collection && owners.get(key(snapshot.resource)) === owner)), nextCursor: null, version, legacyOpen: true })),
     changes: jest.fn(async () => ({ snapshots: [], cursor: version, version, hasMore: false, legacyOpen: true })),
   };
-  const createBrowser = (): BrowserDataEngine => {
+  const createBrowser = (options?: {
+    onError?: DataEngineOptions['onError'];
+    recoveryPresence?: RecoveryPresencePort;
+    manualScopes?: ManualScopeStore;
+    beforeSnapshotRead?: () => Promise<void>;
+  }): BrowserDataEngine => {
     const runtime = new DataEngineRuntime({ transport, journal: {
       list: async owner => copy([...journal.values()].filter(entry => entry.command.owner === owner)),
       put: async entry => { journal.set(entry.command.operationId, copy(entry)); },
@@ -66,7 +73,10 @@ export function membershipEngineHarness(initial: ResourceSnapshot[]) {
     } });
     activeRuntime = runtime;
     const snapshots = {
-      read: async (_owner: string, resource: ResourceRef) => copy(cached.get(key(resource))),
+      read: async (_owner: string, resource: ResourceRef) => {
+        if (options?.beforeSnapshotRead) await options.beforeSnapshotRead();
+        return copy(cached.get(key(resource)));
+      },
       readMany: async (_owner: string, resources: readonly ResourceRef[]) => copy(resources.map(resource => cached.get(key(resource)))),
       put: async (_owner: string, snapshot: ResourceSnapshot) => { cached.set(key(snapshot.resource), copy(snapshot)); },
       withSeriesChoiceFence: async <T,>(owner: string, seriesId: string | null,
@@ -85,7 +95,8 @@ export function membershipEngineHarness(initial: ResourceSnapshot[]) {
       },
     }, transport: collectionTransport });
     engine = new DataEngine({ transport, runtime, snapshots, observer, collections, commits, checkpoints: createIndexedDbCheckpoints(),
-      membershipScopes: scopes, manualScopes: createIndexedDbManualScopes(), operationId: () => `operation-${++sequence}` });
+      membershipScopes: scopes, manualScopes: options?.manualScopes ?? createIndexedDbManualScopes(),
+      recoveryPresence: options?.recoveryPresence, onError: options?.onError, operationId: () => `operation-${++sequence}` });
     const instance = engine;
     return { engine: instance, dispose: () => instance.dispose(), editorId: (resource, slot = 'default') => editorIdentity('test-tab', resource, slot, String(++sequence)) };
   };

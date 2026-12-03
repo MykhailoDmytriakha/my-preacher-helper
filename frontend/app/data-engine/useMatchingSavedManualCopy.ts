@@ -2,31 +2,42 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
+import { equalValues, readField } from './fieldValues';
+
 import type { RecoveryChoice } from '@/data-engine/DataSyncStatus';
 import type { StoredManualScope } from '@/data-engine/manualScopes.client';
 import type { ResourceSnapshot } from '@/data-engine/types';
 
-type SermonRecoveryChoice = RecoveryChoice & { closedHeader?: StoredManualScope };
+type ClosedManualSave = { source: StoredManualScope; revision: number };
+type ManualRecoveryChoice = RecoveryChoice & { closedManual?: ClosedManualSave };
 type Attempt = { observation: string };
 type Checks = { identity: object; attempts: Map<string, Attempt> };
 type Matches = { checks: Checks; copies: ReadonlyMap<string, Attempt> };
 
-const captureKey = (source?: StoredManualScope) => source?.recoveryVersion ? JSON.stringify([source.scopeId, source.recoveryVersion]) : undefined;
+const captureKey = (save?: ClosedManualSave) => save?.source.recoveryVersion
+  ? JSON.stringify([save.source.scopeId, save.source.recoveryVersion, save.revision]) : undefined;
 
 function fieldObservation(snapshot: ResourceSnapshot | null, source: StoredManualScope) {
-  const value = snapshot?.value?.[source.slot];
-  const intended = source.record.stage[0];
-  const matches = !snapshot?.metadata?.deleted && intended?.exists && typeof intended.value === 'string' && value === intended.value;
+  const { baseline, selection, stage } = source.record;
+  const fields = selection.flatMap((path, index) => {
+    const [field] = path;
+    if (path.length !== 1 || typeof field !== 'string') return [];
+    const intended = stage[index];
+    if (!intended || equalValues(intended, readField(baseline.value ?? {}, [field]))) return [];
+    return [{ intended, current: readField(snapshot?.value ?? {}, [field]) }];
+  });
+  const matches = Boolean(snapshot?.value && !snapshot.metadata?.deleted && fields.length
+    && fields.every(({ intended, current }) => equalValues(intended, current)));
   // A newer differing observation can skip an intermediate match. The same differing text at an older revision cannot vouch for it.
-  const key = JSON.stringify([snapshot?.metadata?.generation, snapshot?.metadata?.deleted, typeof value === 'string' ? value : null,
+  const key = JSON.stringify([snapshot?.metadata?.generation, snapshot?.metadata?.deleted, fields.map(({ current }) => current),
     matches ? undefined : snapshot?.metadata?.revision]);
   return { key, matches };
 }
 
 /** A slow proof keeps ordinary recovery visible. Only a successful read adds the shortcut. */
-export function useSermonClosedHeaderProof(identity: object, choices: readonly SermonRecoveryChoice[],
+export function useMatchingSavedManualCopy(identity: object, choices: readonly ManualRecoveryChoice[],
   confirmed: ResourceSnapshot | null, remote: ResourceSnapshot | null,
-  check: (source: StoredManualScope) => Promise<boolean>, keep: (source: StoredManualScope) => Promise<void>): RecoveryChoice[] {
+  check: (source: StoredManualScope, revision: number) => Promise<boolean>, keep: (source: StoredManualScope, revision: number) => Promise<void>): RecoveryChoice[] {
   const online = useOnlineStatus();
   const checker = useRef(check);
   useEffect(() => { checker.current = check; }, [check]);
@@ -54,11 +65,11 @@ export function useSermonClosedHeaderProof(identity: object, choices: readonly S
     const checks = running.current;
     const active = new Set<string>();
     const read = checker.current;
-    for (const { closedHeader } of choices) {
-      const key = captureKey(closedHeader);
-      if (!closedHeader || !key) continue;
+    for (const { closedManual } of choices) {
+      const key = captureKey(closedManual);
+      if (!closedManual || !key) continue;
       active.add(key);
-      const { key: observation, matches } = fieldObservation(observed, closedHeader);
+      const { key: observation, matches } = fieldObservation(observed, closedManual.source);
       const previous = checks.attempts.get(key);
       if (previous?.observation === observation) continue;
       const attempt = { observation };
@@ -68,7 +79,7 @@ export function useSermonClosedHeaderProof(identity: object, choices: readonly S
         if (!matches) continue;
       }
       const current = () => running.current === checks && checks.attempts.get(key) === attempt;
-      void Promise.resolve().then(() => current() && read(closedHeader)).then(matches => {
+      void Promise.resolve().then(() => current() && read(closedManual.source, closedManual.revision)).then(matches => {
         if (matches && current()) setMatches(previous => ({ checks,
           copies: new Map([...(previous?.checks === checks ? previous.copies : []), [key, attempt]]) }));
       }).catch(() => undefined);
@@ -82,12 +93,12 @@ export function useSermonClosedHeaderProof(identity: object, choices: readonly S
 
   const current = online && matches?.checks.identity === identity ? matches : null;
   return choices.map(choice => {
-    const source = choice.closedHeader;
-    const key = captureKey(source);
+    const save = choice.closedManual;
+    const key = captureKey(save);
     const attempt = key ? current?.copies.get(key) : undefined;
-    if (!current || !source || !key || !attempt || attempt.observation !== fieldObservation(observed, source).key) return choice;
+    if (!current || !save || !key || !attempt || attempt.observation !== fieldObservation(observed, save.source).key) return choice;
     return { ...choice, keepServer: async () => {
-      try { await keep(source); }
+      try { await keep(save.source, save.revision); }
       catch (error) {
         forget(current.checks, key, attempt);
         throw error;

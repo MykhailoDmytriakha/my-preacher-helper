@@ -105,9 +105,9 @@ it('offers explicit title recovery on a fresh sermon page after a saved offline 
 
 it.each([
   ['title', 'refused', 'matches'], ['title', 'conflict', 'matches'], ['title', 'refused', 'server changes'],
-  ['title', 'refused', 'server changes during the opening'], ['title', 'refused', 'local source changes'],
+  ['title', 'refused', 'server changes during the choice'], ['title', 'refused', 'local source changes'],
   ['verse', 'refused', 'matches'], ['verse', 'conflict', 'matches'], ['verse', 'refused', 'server changes'],
-  ['verse', 'refused', 'server changes during the opening'], ['verse', 'refused', 'local source changes'],
+  ['verse', 'refused', 'server changes during the choice'], ['verse', 'refused', 'local source changes'],
 ] as const)('handles a closed %s Save with %s when %s', async (field, kind, condition) => {
   const words = field === 'title' ? 'Shared new sermon title' : 'Ruth 1:2';
   const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false },
@@ -132,7 +132,15 @@ it.each([
     harness.silentRemote({ [field]: words });
 
     const forms = createIndexedDbManualScopes();
+    const latestServerWords = field === 'title' ? 'A newer server title' : 'Ruth 1:4';
+    let changeDuringChoice = false;
     jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+      beforeSnapshotRead: async () => {
+        if (!changeDuringChoice) return;
+        changeDuringChoice = false;
+        harness.silentRemote({ [field]: latestServerWords });
+        await harness.refreshObservedResource();
+      },
       manualScopes: forms, recoveryPresence: { held: async () => false, hold: () => () => undefined },
     }));
     render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
@@ -144,18 +152,10 @@ it.each([
     fireEvent.change(picker, { target: { value: (old as HTMLOptionElement).value } });
     expect(within(picker.parentElement!.parentElement!).getByText(words)).toBeVisible();
     const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
-    const latestServerWords = field === 'title' ? 'A newer server title' : 'Ruth 1:4';
     let expectedSource: unknown;
     let sourceKey: string | undefined;
     if (condition === 'server changes') harness.silentRemote({ [field]: latestServerWords });
-    if (condition === 'server changes during the opening') {
-      const create = forms.create;
-      jest.spyOn(forms, 'create').mockImplementationOnce(async (value, origin) => {
-        harness.silentRemote({ [field]: latestServerWords });
-        await harness.refreshObservedResource();
-        return create(value, origin);
-      });
-    }
+    if (condition === 'server changes during the choice') changeDuringChoice = true;
     if (condition === 'local source changes') {
       const [source] = await (field === 'title' ? core!.titleForm : core!.verseForm).listRecoverable();
       sourceKey = JSON.stringify(['manual', 'owner', source.scopeId]);

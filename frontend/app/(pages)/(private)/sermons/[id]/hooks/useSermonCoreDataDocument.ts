@@ -2,11 +2,11 @@ import { manualFormDecision } from '@/components/common/manualTextBinding';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { useMatchingSavedManualCopy } from '@/data-engine/useMatchingSavedManualCopy';
 import { preparationConfirmationPaths, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
 import { useTranslation } from '@locales/useTranslation';
 
-import { useSermonClosedHeaderProof } from './useSermonClosedHeaderProof';
 import { useSermonPreparationFields } from './useSermonPreparationFields';
 
 import type { ManualTextBinding } from '@/components/common/manualTextBinding';
@@ -114,12 +114,12 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       const preserved = canOfferCoreDraft || canOfferAfterRefusal ? document.listRecoverable() : document.listRecoverable({ manualChoiceCopies: 'only' });
       const forms = recoveringHeader ? Object.values(headerForms).map(async form => {
         if (!form.borrowedRecoveryIds?.length) return [];
-        return (await form.listRecoverable()).filter(source => form.borrowedRecoveryIds.includes(source.scopeId)).map(source => ({
-          id: source.scopeId,
-          title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
-          preview: source.record.stage[0]?.exists ? String(source.record.stage[0].value ?? '') : '',
-          closedHeader: source,
-        }));
+        return (await form.listRecoverable()).filter(source => form.borrowedRecoveryIds.includes(source.scopeId)).map(source => {
+          const revision = form.matchingSavedCopyRevision(source);
+          return { id: source.scopeId, title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
+            preview: source.record.stage[0]?.exists ? String(source.record.stage[0].value ?? '') : '',
+            ...(revision === undefined ? {} : { closedManual: { source, revision } }) };
+        });
       }) : [];
       const [copies, ...records] = await Promise.all([preserved, ...forms]);
       return [...records.flat(), ...copies.flatMap(source => {
@@ -158,8 +158,9 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     },
   });
   const headerFormFor = (source: StoredManualScope) => source.slot === 'verse' ? verseForm : titleForm;
-  const recoveryChoices = useSermonClosedHeaderProof(document.recoveryIdentity, recovery.choices, document.confirmed, document.remote,
-    source => headerFormFor(source).checkStoredHeader(source), source => headerFormFor(source).keepStoredHeader(source));
+  const recoveryChoices = useMatchingSavedManualCopy(document.recoveryIdentity, recovery.choices, document.confirmed, document.remote,
+    (source, revision) => headerFormFor(source).checkMatchingSavedCopy(source, revision),
+    (source, revision) => headerFormFor(source).keepMatchingSavedCopy(source, revision));
   const recoveredDecision = (slot: 'title' | 'verse') => {
     const form = headerForms[slot];
     const comparison = form.active || form.exactChoice ? form.comparison : undefined;

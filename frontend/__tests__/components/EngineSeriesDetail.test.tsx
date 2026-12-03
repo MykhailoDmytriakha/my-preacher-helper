@@ -4,6 +4,7 @@ import { SeriesMembershipRecovery } from '@/components/series/SeriesMembershipRe
 import { SeriesMembershipCoverage } from '@/components/series/SeriesMembershipCoverage';
 import { EngineSeriesDetail } from '@/components/series/EngineSeriesDetail';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
+import { createIndexedDbManualScopes } from '@/data-engine/manualScopes.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { useDashboardSermons } from '@/hooks/useDashboardSermons';
 import { deferred } from '../../test-utils/deferred';
@@ -182,6 +183,129 @@ it('asks before ✕ takes unsent metadata, and offers a form left open after res
   await screen.findByDisplayValue('Unsent metadata'); expect(harness.transport.send).not.toHaveBeenCalled(); restored.unmount();
 });
 
+
+it.each(['both fields match', 'only one field matches', 'saved fields change after proof', 'typing while proof waits', 'refusal after reopening'] as const)(
+  'offers one direct choice for a refused series edit only with a full match (%s)', async mode => {
+    const opening = series('b');
+    opening.value = { ...opening.value, description: 'Original description' };
+    const { harness, view, Workspace } = setup('b', [opening]);
+    let mounted = view;
+    const refusal = deferred<void>();
+    const edited = { bookOrTopic: 'Ruth', description: 'A new series description' };
+    const lateRefusal = mode === 'refusal after reopening';
+    const send = jest.mocked(harness.transport.send);
+    const decline: typeof harness.transport.send = async command => {
+      await refusal.promise;
+      return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
+    };
+    if (lateRefusal) send.mockImplementation(decline);
+    else send.mockImplementationOnce(decline);
+    try {
+      await screen.findByRole('heading', { name: 'b', level: 1 });
+      fireEvent.click(screen.getByRole('button', { name: 'workspaces.series.editSeries' }));
+      const book = await screen.findByDisplayValue('Romans');
+      await waitFor(() => expect(book).toBeEnabled());
+      fireEvent.change(book, { target: { value: edited.bookOrTopic } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), { target: { value: edited.description } });
+      await act(async () => { await settleEngine(); });
+      fireEvent.click(screen.getByRole('button', { name: 'workspaces.series.actions.saveChanges' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
+
+      expect(jest.mocked(harness.transport.send).mock.calls[0][0]).toMatchObject({ kind: 'update',
+        changes: expect.arrayContaining([
+          expect.objectContaining({ path: ['bookOrTopic'], after: { exists: true, value: edited.bookOrTopic } }),
+          expect.objectContaining({ path: ['description'], after: { exists: true, value: edited.description } }),
+        ]),
+      });
+      const saved = { ...opening, metadata: { ...opening.metadata!, revision: 2 },
+        value: { ...opening.value, ...edited, color: '#42516a',
+          ...(mode === 'only one field matches' && { description: 'Different words on the server' }) } };
+      if (!lateRefusal) {
+        await act(async () => { refusal.resolve(); await settleEngine(); });
+        await screen.findByText('dataSync.phase.refused');
+      }
+      mounted.unmount();
+      harness.replace(saved);
+      const forms = createIndexedDbManualScopes();
+      const reading = deferred<void>(), releaseRead = deferred<void>();
+      let holdNextRead = false;
+      jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+        manualScopes: forms, recoveryPresence: { hold: () => () => undefined, held: async () => false },
+        beforeSnapshotRead: async () => {
+          if (!holdNextRead) return;
+          holdNextRead = false;
+          reading.resolve();
+          await releaseRead.promise;
+        },
+      }));
+      mounted = render(<Workspace />);
+
+      const heading = await screen.findByRole('heading', { name: 'workspaces.series.metadataRecovery' });
+      const panel = within(heading.parentElement!);
+      const copy = await panel.findByRole('option', { name: 'b' });
+      fireEvent.change(panel.getByRole('combobox'), { target: { value: copy.getAttribute('value') } });
+      const direct = () => panel.queryByRole('button', { name: 'dataSync.keepServerVersion' });
+      if (lateRefusal) {
+        expect(direct()).not.toBeInTheDocument();
+        await act(async () => { refusal.resolve(); await settleEngine(); });
+      }
+      if (mode === 'only one field matches') {
+        await act(async () => { await settleEngine(); });
+        expect(direct()).not.toBeInTheDocument();
+        expect(panel.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled();
+        expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'refused' })]));
+        expect(harness.read(opening.resource)).toEqual(saved);
+        expect(harness.transport.send).toHaveBeenCalledTimes(1);
+        return;
+      }
+
+      const keep = await panel.findByRole('button', { name: 'dataSync.keepServerVersion' });
+      if (mode === 'typing while proof waits') {
+        holdNextRead = true;
+        fireEvent.click(keep);
+        try {
+          await act(async () => { await reading.promise; });
+          fireEvent.click(screen.getByRole('button', { name: 'workspaces.series.editSeries' }));
+          const input = await screen.findByRole('textbox', { name: 'Description' });
+          await waitFor(() => expect(input).toBeEnabled());
+          fireEvent.change(input, { target: { value: 'New words typed while the check waited' } });
+          await act(async () => { await settleEngine(); });
+          expect(input).toHaveValue('New words typed while the check waited');
+        } finally {
+          await act(async () => { releaseRead.resolve(); await settleEngine(); });
+        }
+        expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('New words typed while the check waited');
+        expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'refused' })]));
+        expect(harness.read(opening.resource)).toEqual(saved);
+        expect(harness.transport.send).toHaveBeenCalledTimes(1);
+        return;
+      }
+
+      if (mode === 'saved fields change after proof') {
+        const newer = { ...saved, metadata: { ...saved.metadata, revision: 3 }, value: { ...saved.value, bookOrTopic: 'Luke' } };
+        harness.replace(newer);
+        fireEvent.click(keep);
+        await waitFor(() => expect(direct()).not.toBeInTheDocument());
+        expect(panel.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled();
+        expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'refused' })]));
+        expect(harness.read(opening.resource)).toEqual(newer);
+      } else {
+        const createFork = jest.spyOn(forms, 'create');
+        fireEvent.click(keep);
+        await waitFor(() => expect(screen.queryByRole('heading', { name: 'workspaces.series.metadataRecovery' })).not.toBeInTheDocument());
+        expect(createFork).not.toHaveBeenCalled();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(harness.read(opening.resource)).toEqual(saved);
+      }
+      const operations = new Set(send.mock.calls.map(([command]) => command.operationId));
+      expect(operations.size).toBe(1);
+      if (!lateRefusal) expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      refusal.resolve();
+      mounted.unmount();
+    }
+  });
 
 it('opens creation from the series picker with a durable preset and submits only one create-and-link command', async () => {
   process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'series,sermons';

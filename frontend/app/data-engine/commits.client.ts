@@ -5,7 +5,7 @@ import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
 import { isCapturedTransferReplay, planCaptureTransfer } from './captureTransfer';
 import { checkpointKey, withClosedActionComparison, writeCheckpointRecord, writeChoiceCheckpoints } from './checkpointStorage.client';
-import { closedSermonHeaderSave } from './closedSermonHeaderSave';
+import { closedManualSave } from './closedManualSave';
 import { createCollectionCommitReads } from './collectionCommitReads.client';
 import { assertCommitBatch, assertCommitCapture, assertCommitIdentities, orderCommitRequests, type ChoiceCheckpoint, type CommitRequest, type CommitStore } from './commits';
 import { captureDeleteOrder, replayDeleteOrder } from './deletionOrdering';
@@ -328,14 +328,14 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
               });
               return;
             }
-            const headerSource = 'closedHeaderSource' in projection ? projection.closedHeaderSource : undefined;
-            if (headerSource) {
+            const matchingSaveSource = 'closedManualSource' in projection ? projection.closedManualSource : undefined;
+            if (matchingSaveSource) {
               if (source || replacements.length || result.length !== 1 || choiceRequestIds?.length !== 1
                 || result[0].state !== 'cancelled' || !result[0].cancelledByChoice || checkpoints.length !== 1
-                || checkpoints[0].checkpoint.dirty || !closedSermonHeaderSave(headerSource, current)
+                || checkpoints[0].checkpoint.dirty || !closedManualSave(matchingSaveSource, current)
                 || ('manualRecoveries' in projection && projection.manualRecoveries.length)) throw changed();
-              read(store.get(manualStorageKey(headerSource.owner, headerSource.scopeId)), savedSource => {
-                if (!equalValues(savedSource, headerSource)) throw changed();
+              read(store.get(manualStorageKey(matchingSaveSource.owner, matchingSaveSource.scopeId)), savedSource => {
+                if (!equalValues(savedSource, matchingSaveSource)) throw changed();
                 captureNext(0);
               });
               return;
@@ -370,7 +370,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
     return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
   };
   return {
-    validatesClosedHeaderSource: true,
+    validatesClosedManualSource: true,
     validatesMembershipChoiceSource: true,
     list: owner => listWithLegacyRepair(owner, list(owner)),
     listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {

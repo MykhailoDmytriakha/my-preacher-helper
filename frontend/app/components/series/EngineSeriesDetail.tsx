@@ -11,6 +11,7 @@ import FormDialog, { DeleteConfirmationActions } from '@/components/ui/FormDialo
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { DataDocumentProvider, knownCollectionRemovals, readDocumentTextComparison, useDataDocument, useDataForm, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { useMatchingSavedManualCopy } from '@/data-engine/useMatchingSavedManualCopy';
 import { useDashboardSermons } from '@/hooks/useDashboardSermons';
 import { useGroupsRead } from '@/hooks/useGroupsRead';
 import { useSeriesDataCollection } from '@/hooks/useSeriesDataCollection';
@@ -61,11 +62,15 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
   const metadata = useDataForm({ collection: 'series', id: seriesId }, 'series-metadata', SERIES_METADATA_SELECTION);
   const metadataRecovery = useRecoveryDiscovery({ identity: metadata.recoveryIdentity, enabled: !metadata.loading && metadata.recoveryReady,
     version: JSON.stringify([editing, metadata.recoveryVersion, metadata.dirty]),
-    list: async () => (await metadata.listRecoverable()).map(source => ({ id: source.scopeId,
-      title: String(source.record.baseline.value?.title ?? t(SERIES_LABEL)),
-      preview: source.record.stage.filter(field => field.exists && typeof field.value === 'string').map(field => String(field.value)).join('\n').slice(0, 500),
-      discard: () => metadata.discardRecovery(source) })),
+    list: async () => (await metadata.listRecoverable()).map(source => {
+      const revision = metadata.matchingSavedCopyRevision(source);
+      return { id: source.scopeId, title: String(source.record.baseline.value?.title ?? t(SERIES_LABEL)),
+        preview: source.record.stage.filter(field => field.exists && typeof field.value === 'string').map(field => String(field.value)).join('\n').slice(0, 500),
+        ...(revision === undefined ? {} : { closedManual: { source, revision } }), discard: () => metadata.discardRecovery(source) };
+    }),
     recover: async id => { await metadata.recover(id); setEditing(true); } });
+  const metadataChoices = useMatchingSavedManualCopy(metadata.recoveryIdentity, metadataRecovery.choices, document.confirmed, document.remote,
+    metadata.checkMatchingSavedCopy, metadata.keepMatchingSavedCopy);
   const recovery = useRecoveryDiscovery({ identity: document.recoveryIdentity,
     enabled: !document.loading && document.status !== null,
     version: JSON.stringify([document.status?.phase, document.confirmed?.metadata?.revision, editing]),
@@ -92,7 +97,7 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
     onRecover={recovery.recover} onDiscardRecovery={recovery.discard} />;
   const retainedMetadata = unavailable && (metadata.active || metadata.dirty || metadataRecovery.choices.length > 0 || metadataRecovery.error) && <>
     <DataSyncStatus subject={metadata.recoveryIdentity} status={metadata.status} error={metadata.error} errorWords={metadata.errorWords}
-      recoveryChoices={metadataRecovery.choices} recoveryLoading={metadataRecovery.loading} recoveryError={metadataRecovery.error}
+      recoveryChoices={metadataChoices} recoveryLoading={metadataRecovery.loading} recoveryError={metadataRecovery.error}
       onRecover={metadataRecovery.recover} onRetry={metadata.retry} onDiscardRecovery={metadataRecovery.discard} />
     <RetainedSeriesMetadata value={metadata.data} />
   </>;
@@ -119,7 +124,7 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
       {!readOnly && !editing && (metadata.dirty || metadataRecovery.choices.length > 0 || metadataRecovery.error) && <section className="space-y-2 rounded-lg border p-3">
         <h2 className="font-semibold">{t('workspaces.series.metadataRecovery')}</h2>
         <DataSyncStatus subject={metadata.recoveryIdentity} status={metadata.dirty ? metadata.status : null} error={metadata.error} errorWords={metadata.errorWords}
-          recoveryChoices={metadataRecovery.choices} recoveryLoading={metadataRecovery.loading} recoveryError={metadataRecovery.error}
+          recoveryChoices={metadataChoices} recoveryLoading={metadataRecovery.loading} recoveryError={metadataRecovery.error}
           onRecover={metadataRecovery.recover} onDiscardRecovery={metadataRecovery.discard} />
         {metadata.dirty && <button type="button" className="underline" onClick={() => setEditing(true)}>{t('workspaces.series.editSeries')}</button>}
       </section>}
