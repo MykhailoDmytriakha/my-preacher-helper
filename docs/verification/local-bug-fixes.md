@@ -13159,3 +13159,5 @@ The retained Save must still own the exact series form and match every submitted
 The mixed metadata and rename regressions failed before the change. All 91 tests in five related suites passed, including the independent sermon title and verse paths. Headless Chrome on local emulators checked the exact match on desktop and touch, a different saved color and an already populated older name. Accepting the saved version made no second write. TypeScript, production compilation, scoped lint and independent review passed.
 
 After authorized release, reopen a disposable series with a refused edit whose metadata already agrees with the saved version. The recovery should offer the saved version once and keep ordinary recovery if any selected metadata differs. Evidence is in artifacts/dec03-series-metadata-proof/README.md.
+
+The full suite caught the series detail and sermon core reaching into the engine's internal matching hook. Both now use the public React interface. The architecture guard and the relevant series, sermon and matching-hook suites passed all 63 tests after the correction.

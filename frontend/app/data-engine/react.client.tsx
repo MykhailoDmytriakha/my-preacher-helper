@@ -106,6 +106,7 @@ import { restoreThoughtTag as restoreTagState } from './thoughtTagAction';
 import { readThoughtBirth as thoughtBirth } from './thoughtTextAction';
 import { shownDeliveryState } from './unanswered';
 import { hasPrivateServiceOrderPosition as hasServicePosition, hasTwoPrivateServiceOrderMoves as hasTwoServiceMoves, privateServiceOrderPosition as readServicePosition, waitsForServiceOrderPosition as waitsForServicePosition } from './unreadableDraftProof';
+import { useMatchingSavedManualCopy as useSavedManualCopy } from './useMatchingSavedManualCopy';
 import { useRecoveryDiscovery as useDiscovery, type RecoveryDiscoveryOptions } from './useRecoveryDiscovery';
 
 
@@ -310,6 +311,10 @@ export function isReturnedServiceOrderInput(checkpoint: SessionCheckpoint, input
 }
 export type { LegacyRecoverySource } from './legacyRecovery.client';
 export type { DocumentWriteReceipt } from './commitReceipt';
+
+export function useMatchingSavedManualCopy(...args: Parameters<typeof useSavedManualCopy>) {
+  return useSavedManualCopy(...args);
+}
 
 export type DocumentAction =
   | { kind: 'create'; value: DocumentData }
