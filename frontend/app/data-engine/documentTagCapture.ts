@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { changeTagMembership, documentTagCollection, DOCUMENT_TAG_FIELD, tagField, tagList, tagMembership } from './documentTagMembership';
 import { equalValues, object } from './fieldValues';
 import { isValidIdentifier } from './protocol';
@@ -66,7 +66,7 @@ export function validDocumentTagIntents(raw: unknown, requested: unknown): boole
   return Array.isArray(raw) && raw.length > 0
     && raw.every(intent => object(intent) && isTagMembershipName(intent.tag) && typeof intent.before === 'boolean' && typeof intent.after === 'boolean'
       && intent.before !== intent.after && tags.has(intent.tag) === intent.after && isValidIdentifier(intent.generation) && proofRevision(intent.revision)
-      && (intent.time === null || boundedActionTime(intent.time) !== undefined)
+      && (intent.time === null || boundedCapturedActionTime(intent.time) !== undefined)
       && (intent.predecessorRequestId === undefined || isValidIdentifier(intent.predecessorRequestId)))
     && new Set(raw.map(intent => intent.tag)).size === raw.length;
 }
@@ -95,7 +95,7 @@ export function captureDocumentTags(baseline: ResourceSnapshot, predecessor: Com
   for (const { tag } of intents) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   const tags = tagField(draft);
   const actions = intents.flatMap(({ generation, revision, tag, before, after, time: captured, predecessorRequestId }) => {
-    const time = captured === null ? null : boundedActionTime(captured);
+    const time = captured === null ? null : boundedCapturedActionTime(captured);
     if (!isTagMembershipName(tag) || counts.get(tag) !== 1 || generation !== metadata.generation || !proofRevision(revision)
       || revision > metadata.revision || typeof before !== 'boolean' || typeof after !== 'boolean'
       || before === after || tagMembership(tags, tag) !== after || time === undefined) return [];

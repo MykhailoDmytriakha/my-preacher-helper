@@ -4,6 +4,7 @@ import { preservesStudyAnalysisSource } from '@/utils/studyAnalysisSource';
 
 import { ANALYSIS_RESHAPE_FRAME, sameAnalysisFrame } from './analysisReshapeFields';
 import { firstBookMarksIntent } from './bibleMarksCreation';
+import { prepareCommandActionTimes } from './commandActionTimes';
 import { carriedCopy, validCouncilCarry } from './councilCarryContent';
 import { materialNoteIds } from './documentReferences';
 import { captureGroupFlowCommandProofs } from './groupFlowTopology';
@@ -233,10 +234,10 @@ export function prepareAtomicSeriesCommand(owner: string, operationId: string, p
       beforeItems: copy(beforeItems), afterItems: copy(retained ? beforeItems : items(authored, false)),
       ...(captured && { membership: copy(captured.membership) }) };
   });
-  if (creation) return validateCommand({ protocol: 1, owner, operationId, resource: copy(creation.confirmed.resource), generation: null,
-    dependsOn: [], kind: 'relation', relation: 'series-member-create', value: copy(creation.draft!), edit: edits[0] });
-  return validateCommand({ protocol: 1, owner, operationId, resource: edits[0].resource, generation: edits[0].generation,
-    dependsOn: [], kind: 'relation', relation: 'series-membership', edits });
+  if (creation) return prepareCommandActionTimes(validateCommand({ protocol: 1, owner, operationId, resource: copy(creation.confirmed.resource), generation: null,
+    dependsOn: [], kind: 'relation', relation: 'series-member-create', value: copy(creation.draft!), edit: edits[0] }));
+  return prepareCommandActionTimes(validateCommand({ protocol: 1, owner, operationId, resource: edits[0].resource, generation: edits[0].generation,
+    dependsOn: [], kind: 'relation', relation: 'series-membership', edits }));
 }
 
 

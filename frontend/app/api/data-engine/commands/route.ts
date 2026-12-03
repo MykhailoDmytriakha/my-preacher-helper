@@ -1,5 +1,5 @@
 import { getRequiredAuthenticatedUid } from '@/api/auth/requireAuthenticatedUid.server';
-import { assertDataEngineEnabled, commandCollection, processCommand, readCommandBody, serverErrorResponse } from '@/data-engine/server';
+import { assertDataEngineEnabled, clockAdmissionFromHeaders, commandCollection, processCommand, readCommandBody, serverErrorResponse } from '@/data-engine/server';
 import { withStore } from '@/services/storeAvailability.server';
 
 import type { CommandResult } from '@/data-engine/types';
@@ -21,13 +21,16 @@ function commandResponse(result: CommandResult): Response {
 
 export async function POST(request: Request): Promise<Response> {
   const startedAt = performance.now();
+  const receivedAtMs = Date.now();
   const owner = await getRequiredAuthenticatedUid(request);
   if (!owner) return Response.json({ code: 'unauthenticated' }, { status: 401 });
   try {
     assertDataEngineEnabled();
     const body = await readCommandBody(request);
     assertDataEngineEnabled(commandCollection(body));
-    const result = await withStore(() => processCommand(owner, body), { workload: 'queued-command', startedAt });
+    const clock = clockAdmissionFromHeaders(request.headers, receivedAtMs);
+    const result = await withStore(() => clock ? processCommand(owner, body, undefined, clock) : processCommand(owner, body),
+      { workload: 'queued-command', startedAt });
     // Old clients only project the link. The note effect still commits, enters the feed and
     // stays in the canonical receipt for clients that support caching both documents.
     const legacyRevoke = (body as { relation?: unknown } | null)?.relation === 'share-link-revoke'

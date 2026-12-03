@@ -1,7 +1,7 @@
 import { isDateOnlyKey, shownDayOf } from '@/utils/dateOnly';
 import { groupMeetingDay, isReadyGroupMeetingDate } from '@/utils/groupMeeting';
 
-import { boundedActionTime, isActionTime, type ActionTime } from './actionClock';
+import { boundedCapturedActionTime, isActionTime, type ActionTime } from './actionClock';
 import { object } from './fieldValues';
 import { firstMeetingProofChanges, withFirstMeetingOpening } from './groupFirstMeeting';
 import { MEETING_ROW_BIRTH } from './groupMeetingFieldAction';
@@ -69,12 +69,12 @@ export function stageMeetingDate(previous: MeetingDateCapture | undefined, curre
     || existingRowField(before?.meetingDates, row.id, MEETING_ROW_BIRTH) !== birth) return;
   const earlierDay = beforeRow.date.trim();
   if (input && earlierDay !== after) {
-    const time = input.meetingDate.time === null ? null : boundedActionTime(input.meetingDate.time);
+    const time = input.meetingDate.time === null ? null : boundedCapturedActionTime(input.meetingDate.time);
     return time !== undefined ? { rowId: row.id, rowCreatedAt: birth, after, time } : undefined;
   }
   // Normalization and edits to other fields may keep, but never replace, the date's clock.
   if (previous?.rowId === row.id && previous.rowCreatedAt === birth && previous.after === after
-    && earlierDay === after && (previous.time === null || boundedActionTime(previous.time))) return previous;
+    && earlierDay === after && (previous.time === null || boundedCapturedActionTime(previous.time))) return previous;
 }
 
 /** Only a still-changed, matching stage can attach its original evidence to a Save. */

@@ -4,9 +4,11 @@ import { z } from 'zod';
 
 import { requestOwnerJson } from '@/services/ownerHttpTransport.client';
 import { newClientId } from '@/utils/clientId';
+import { clockWitnessStartsAt, MAX_CLOCK_ROUND_TRIP_MS } from '@/utils/clockRoundTrip';
+import { knockNow } from '@/utils/connectivityKnock';
 import { resolveOwnerUid } from '@/utils/queryKeys';
 
-import { ACTION_CLOCK_HEADER, isClockTime, readsDocumentActionClock, usesActionClock } from './actionClock';
+import { ACTION_CLOCK_HEADER, CLOCK_WITNESS_HEADER, DEVICE_CLOCK_HEADER, isClockTime, provisionalCaptureWallMs, readsDocumentActionClock, usesActionClock } from './actionClock';
 import { actionClock } from './actionClock.client';
 import { hardQuestionCommandCapability } from './hardQuestionEvidence';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
@@ -151,16 +153,55 @@ function receiveClock(probe: ReturnType<typeof actionClock.begin> | undefined, o
     && 'serverMs' in echo && isClockTime(echo.serverMs)) probe.receive(owner, echo.serverMs);
 }
 
-export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin'> = actionClock): EngineTransport & CollectionTransport {
+export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin'> & Partial<Pick<typeof actionClock, 'deliveryWitness'>> = actionClock): EngineTransport & CollectionTransport {
+  let clockCheck: { wait: Promise<void>; capturedWallMs: number } | undefined;
+  function waitForClock(capturedWallMs: number, deadline: number, hasFreshWitness: () => boolean): Promise<void> {
+    if (clockCheck) {
+      const pending = clockCheck;
+      if (pending.capturedWallMs >= capturedWallMs) return pending.wait;
+      return pending.wait.then(() => {
+        if (clockCheck !== pending && performance.now() < deadline && !hasFreshWitness()) {
+          return waitForClock(capturedWallMs, deadline, hasFreshWitness);
+        }
+      });
+    }
+    const wait = new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, Math.max(0, deadline - performance.now()));
+      // Share the bounded wait while this probe is still in flight, even after the deadline.
+      void Promise.resolve().then(() => knockNow({ capturedWallMs, deadline })).catch(() => {}).finally(() => {
+        clearTimeout(timer);
+        clockCheck = undefined;
+        resolve();
+      });
+    });
+    clockCheck = { wait, capturedWallMs };
+    return wait;
+  }
   return {
     async send(command) {
       assertOwner(command.owner);
       const query = command.kind === 'relation' && command.relation === 'share-link-revoke' ? '?shareNoteReceipt=1' : '';
-      // Older servers cannot apply these proofs. A missing route leaves the original command pending.
+      const stamps = command.provisionalActionTimes;
+      const provisional = Boolean(stamps?.length);
+      const capturedWallMs = stamps?.reduce((latest, { stamp }) => Math.max(latest, provisionalCaptureWallMs(stamp)), 0) ?? 0;
+      const freshWitness = () => {
+        const witness = clock.deliveryWitness?.(command.owner);
+        // Admission compares against the start of the round trip, including its rounding margin.
+        if (witness && witness.wallMs > capturedWallMs && capturedWallMs <= clockWitnessStartsAt(witness)) return witness;
+      };
+      let witness = provisional ? freshWitness() : undefined;
+      if (provisional && !witness) {
+        await waitForClock(capturedWallMs, performance.now() + MAX_CLOCK_ROUND_TRIP_MS, () => Boolean(freshWitness()));
+        assertOwner(command.owner);
+        witness = freshWitness();
+      }
+      const headers = provisional ? { [DEVICE_CLOCK_HEADER]: String(Date.now()), ...(witness && {
+        [CLOCK_WITNESS_HEADER]: [witness.wallMs, witness.offsetMs, witness.marginMs].join(':'),
+      }) } : undefined;
       const capability = hardQuestionCommandCapability(command);
       const endpoint = capability ? `/api/data-engine/commands/${capability}` : '/api/data-engine/commands' + query;
       const { status, value } = await requestOwnerJson<unknown>(endpoint, {
-        method: 'POST', payload: command, messages, answerStatuses: [409, 413],
+        method: 'POST', payload: command, ...(headers && { headers }), messages, answerStatuses: [409, 413],
       });
       assertOwner(command.owner);
       // The command route rejects 413 before processing: no receipt or write is in doubt.

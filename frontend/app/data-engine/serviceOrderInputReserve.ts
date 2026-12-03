@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { equalValues } from './fieldValues';
 import { readServiceOrderInputValue, serviceOrderInputKey } from './serviceOrderInput';
 
@@ -59,7 +59,7 @@ export class ServiceOrderInputReserve {
     const { confirmed } = checkpoint;
     const key = serviceOrderInputKey(input);
     const payload = {
-      input: checkpoint.serviceOrderInputs?.[key] ?? { ...input, time: boundedActionTime(input.time) ?? null },
+      input: checkpoint.serviceOrderInputs?.[key] ?? { ...input, time: boundedCapturedActionTime(input.time) ?? null },
       generation: confirmed.metadata?.generation ?? null,
       editGeneration: checkpoint.editGeneration,
       ...(typeof confirmed.value?.title === 'string' && { title: confirmed.value.title }),

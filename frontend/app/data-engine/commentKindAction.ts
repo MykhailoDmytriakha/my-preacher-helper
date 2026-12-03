@@ -1,4 +1,4 @@
-import { boundedActionTime, type ActionTime } from './actionClock';
+import { boundedCapturedActionTime, type ActionTime } from './actionClock';
 import { confirmedCommentOpening, matchesCommentOpeningRequest, submittedCommentOpening } from './commentOpening';
 import { equalValues, readField } from './fieldValues';
 
@@ -58,7 +58,7 @@ export function captureCommentKind(baseline: ResourceSnapshot, value: DocumentDa
     || (!knownPredecessor && (!matchesCommentKindPlace(baseline.value, seen.reference)
       || (seen.requestId && !equalValues(readField(baseline.value ?? {}, ['paragraph']), seen.kind))))) return undefined;
   const before = seen.kind, after = readField(value, ['paragraph']);
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if ((before.exists && typeof before.value !== 'boolean') || equalValues(before, after) || time === undefined) return undefined;
   return { before, after, observedRevision: seen.revision, time, reference: seen.reference,
     ...((knownPredecessor || confirmedCommentOpening(baseline, seen, note => matchesKindOpening(note, seen.reference, seen.kind)))

@@ -1,29 +1,22 @@
 import { newClientId } from '@/utils/clientId';
+import { clockWitnessStartsAt, continuousElapsed, isClockTime, MAX_CLOCK_ROUND_TRIP_MS, measureClockOffset, readBrowserClock, recentClockOffset } from '@/utils/clockRoundTrip';
+import { reconnectClockOffset } from '@/utils/reconnectClock';
 
-import { type ActionTime, isClockTime } from './actionClock';
+import { boundedProvisionalActionTime, DEVICE_CLOCK_TOLERANCE_MS, type ActionTime } from './actionClock';
+import { browserClockStore, readCalibration, saveCalibration } from './actionClockStore.client';
 
-const MAX_ROUND_TRIP_MS = 1500;
+import type { ActionClockStore } from './actionClockStore.client';
+import type { ClockReading, ClockWitness } from '@/utils/clockRoundTrip';
+
 const MAX_SAMPLE_AGE_MS = 24 * 60 * 60 * 1000;
-const MAX_WALL_DISAGREEMENT_MS = 50;
+const MAX_CALIBRATION_AGE_MS = 7 * MAX_SAMPLE_AGE_MS;
 const DRIFT_FRACTION = 0.001;
 
-type Reading = { elapsedMs: number; wallMs: number; originMs: number };
-type Sample = { owner: string; start: Reading; end: Reading; serverMs: number };
+type Sample = { owner: string; start: ClockReading; end: ClockReading; serverMs: number };
 type ActionClockProbe = { challenge: string; receive(owner: string, serverMs: number): void };
 
-const readBrowser = (): Reading => ({
-  elapsedMs: performance.now(), wallMs: Date.now(), originMs: performance.timeOrigin,
-});
-
-function continuousElapsed(start: Reading, end: Reading): number | null {
-  const elapsed = end.elapsedMs - start.elapsedMs;
-  const disagreement = Math.abs(end.wallMs - start.wallMs - elapsed);
-  return Number.isFinite(elapsed) && elapsed >= 0 && end.originMs === start.originMs
-    && disagreement <= MAX_WALL_DISAGREEMENT_MS ? elapsed : null;
-}
-
 /** The server-time interval this sample gives at `now`, or null when it can no longer be trusted. */
-function estimate(sample: Sample, now: Reading): ActionTime | null {
+function estimate(sample: Sample, now: ClockReading): ActionTime | null {
   const sinceSend = continuousElapsed(sample.start, now);
   const sinceReceive = continuousElapsed(sample.end, now);
   if (sinceSend === null || sinceReceive === null || sinceSend > MAX_SAMPLE_AGE_MS) return null;
@@ -42,8 +35,9 @@ function estimate(sample: Sample, now: Reading): ActionTime | null {
 
 const width = (time: ActionTime) => time.latestMs - time.earliestMs;
 
-export function createActionClock(read = readBrowser, challengeId = newClientId) {
+export function createActionClock(read = readBrowserClock, challengeId = newClientId, store: ActionClockStore = browserClockStore) {
   let sample: Sample | undefined;
+  let deliverySample: (ClockWitness & { owner: string }) | undefined;
   return {
     begin(): ActionClockProbe {
       const start = read();
@@ -52,9 +46,19 @@ export function createActionClock(read = readBrowser, challengeId = newClientId)
         receive(owner, serverMs) {
           const end = read();
           const roundTrip = continuousElapsed(start, end);
-          if (!isClockTime(serverMs) || roundTrip === null || roundTrip > MAX_ROUND_TRIP_MS) return;
+          if (!isClockTime(serverMs) || roundTrip === null || roundTrip > MAX_CLOCK_ROUND_TRIP_MS) return;
           // A slower, earlier concurrent request must not replace a fresher sample.
           if (sample?.owner === owner && sample.end.originMs === start.originMs && sample.start.elapsedMs > start.elapsedMs) return;
+          const offset = measureClockOffset(start, end, serverMs);
+          if (offset) {
+            if (deliverySample?.owner !== owner || serverMs >= deliverySample.offset.wallMs + deliverySample.offset.offsetMs) {
+              deliverySample = { offset, end, owner };
+            }
+            const held = readCalibration(store, owner);
+            if (!held || serverMs >= held.wallMs + held.offsetMs) {
+              saveCalibration(store, owner, { ...offset, lastWallMs: end.wallMs });
+            }
+          }
           // Every read of the page feeds this one clock. A slower answer must not blur a tighter
           // estimate that still holds; it takes over once the held one has aged past it.
           const candidate = { owner, start, end, serverMs };
@@ -66,13 +70,27 @@ export function createActionClock(read = readBrowser, challengeId = newClientId)
       };
     },
     capture(owner: string): ActionTime | undefined {
-      if (!sample || sample.owner !== owner) return undefined;
-      const time = estimate(sample, read());
-      if (!time) {
+      const now = read();
+      if (sample?.owner === owner) {
+        const time = estimate(sample, now);
+        if (time) return time;
         sample = undefined;
-        return undefined;
       }
-      return time;
+      const calibration = readCalibration(store, owner);
+      if (!calibration || !isClockTime(now.wallMs) || now.wallMs < calibration.lastWallMs
+        || now.wallMs - calibration.wallMs > MAX_CALIBRATION_AGE_MS) return;
+      const center = now.wallMs + calibration.offsetMs;
+      const margin = DEVICE_CLOCK_TOLERANCE_MS + calibration.marginMs;
+      const time = boundedProvisionalActionTime({
+        earliestMs: center - margin, latestMs: center + margin, provisionalOffsetMs: calibration.offsetMs,
+      });
+      return time && saveCalibration(store, owner, { ...calibration, lastWallMs: now.wallMs }) ? time : undefined;
+    },
+    deliveryWitness(owner: string) {
+      const now = read();
+      const engine = recentClockOffset(deliverySample?.owner === owner ? deliverySample : undefined, now);
+      const reconnect = reconnectClockOffset(now);
+      return reconnect && (!engine || clockWitnessStartsAt(reconnect) >= clockWitnessStartsAt(engine)) ? reconnect : engine;
     },
   };
 }

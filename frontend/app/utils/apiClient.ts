@@ -20,6 +20,8 @@ export type RequestCategory = 'metadata' | 'detail' | 'crud' | 'ai' | 'audio' | 
 export interface ApiClientOptions extends RequestInit {
   category?: RequestCategory;
   timeout?: number;
+  /** Observe server headers before publishing the connectivity change. */
+  onHeaders?: (response: Response) => void;
   /**
    * The route reads or writes the person's data, so its success proves the store answers and takes
    * back "server unavailable" (`utils/serverAvailability`). A route that answers without the store
@@ -164,7 +166,7 @@ async function performApiRequest(
   options: ApiClientOptions,
   requestId: number
 ): Promise<Response> {
-  const { category = 'crud', timeout, answersFromStore = false, ...fetchOptions } = options;
+  const { category = 'crud', timeout, answersFromStore = false, onHeaders, ...fetchOptions } = options;
   const finalTimeout = timeout ?? TIMEOUT_BY_CATEGORY[category];
 
   try {
@@ -182,6 +184,7 @@ async function performApiRequest(
 
     // Any reply — 200 or 503 — reached our server: that is "yes" (owner's rule 2). Whether the
     // route succeeded is the caller's question, not the connection's.
+    onHeaders?.(response);
     reportServerReachable(requestId);
     // The store's refusal is the other half of that answer: reached, but the server could not give the
     // data — a 503 with Retry-After, which only the store guard sends. Only a success that went through

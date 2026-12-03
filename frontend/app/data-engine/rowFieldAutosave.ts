@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { COUNCIL_OUTCOME, COUNCIL_OUTCOME_POLICY, councilOutcomeRow } from './councilOutcomeAction';
 import { COUNCIL_TOPIC_KIND, councilTopicKindRow } from './councilTopicKindAction';
 import { COUNCIL_TOPIC_TEXT_POLICY } from './councilTopicTextAction';
@@ -261,7 +261,7 @@ function stageField(checkpoint: SessionCheckpoint, value: DocumentData | null, s
   if (target.action === 'councilOutcomeActions') staged.push(...carryReviewedCouncilDrafts(checkpoint, value, target));
   const metadata = checkpoint.confirmed.metadata;
   if (!metadata || metadata.deleted || stamp?.field !== target.stamp) return staged;
-  const time = stamp.time === null ? null : boundedActionTime(stamp.time);
+  const time = stamp.time === null ? null : boundedCapturedActionTime(stamp.time);
   if (time === undefined) return staged;
   const opening = target.stamp === 'outline-title' && 'titleOpening' in stamp ? stamp.titleOpening : undefined;
   if (opening && (opening.version?.generation !== metadata.generation || opening.version.observedRevision > metadata.revision)) return staged;
@@ -476,7 +476,7 @@ function manualRowActions(checkpoint: SessionCheckpoint, baseline: ResourceSnaps
   const selected = target.stamp === 'thought-placement' ? thoughtPlacementIds?.filter(boundedRowId)
     : target.stamp === 'thought-text' && boundedRowId(thoughtTextId) ? [thoughtTextId] : undefined;
   if ((!selectedByForm && !selected?.length) || captured === undefined || !baseline.metadata || baseline.metadata.deleted) return [];
-  const time = captured === null ? null : boundedActionTime(captured);
+  const time = captured === null ? null : boundedCapturedActionTime(captured);
   if (time === undefined) return [];
   const field = target.policy.target(target.field);
   const shown = existingRowFields(opening?.[field.field], field);

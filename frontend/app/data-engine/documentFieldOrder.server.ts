@@ -5,6 +5,7 @@ import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
 import { competingStringListEdits, isAuthoredStringList, singleStringListEdit } from './authoredStringList';
+import { hadProvisionalActionTime } from './commandActionTimes';
 import { matchesCommentKindPlace } from './commentKindAction';
 import { matchesCommentPlaceScope, placeOfCommentChange } from './commentPlaceAction';
 import { commentPlaceReview, nextCommentPlaceFrames } from './commentPlaceOrder.server';
@@ -143,7 +144,9 @@ function readAction(command: Extract<DataCommand, { kind: 'update' }>, change: F
     || (!confirmsItems && target.action !== 'sermonPlanModeAction' && target.action !== 'commentPlaceAction' && equalValues(before, after))
     || (!usesDigest(target) && (before.value !== action.before || after.value !== action.after))
     || !proofRevision(action.observedRevision) || action.observedRevision > revision) return undefined;
-  const time = target.causal && action.time === null ? null : boundedActionTime(action.time);
+  const timePath = action === command[target.action] ? [target.action, 'time'] : [target.action, target.field, 'time'];
+  const time = action.time === null && (target.causal || hadProvisionalActionTime(command, ...timePath))
+    ? null : boundedActionTime(action.time);
   if (time === undefined || (time && (!Number.isFinite(serverMs) || time.earliestMs > serverMs + 5))) return undefined;
   return { before, after, observedRevision: action.observedRevision, time,
     ...(target.causal && typeof action.predecessorOperationId === 'string' && { predecessorOperationId: action.predecessorOperationId }) };

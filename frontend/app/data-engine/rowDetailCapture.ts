@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
 import { matchesRowDetailBirth } from './rowDetailAction';
 import { boundedRowId, existingRowField, matchesRowAction, proofRevision } from './rowFieldAction';
@@ -44,7 +44,7 @@ export function captureRowDetailActions<Field extends string, Value extends RowV
     const capture = captures[field];
     if (!object(capture) || !boundedRowId(capture.rowId)) return [];
     const { rowId } = capture;
-    const time = capture.time === null && policy.allowUnclocked ? null : boundedActionTime(capture.time);
+    const time = capture.time === null && policy.allowUnclocked ? null : boundedCapturedActionTime(capture.time);
     const target = policy.target(field);
     const beforeRows = ancestor?.[target.field], afterRows = draft?.[target.field];
     const before = existingRowField(beforeRows, rowId, target), after = existingRowField(afterRows, rowId, target);
@@ -100,7 +100,7 @@ export function captureSeenRowDetail<Field extends string, Value extends RowValu
     || capture.observedRevision > baseline.metadata.revision || !acceptsRowId(capture.rowId)) return undefined;
   const { rowId, before, after, observedRevision } = capture;
   const target = policy.target(field);
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if (time === undefined || !target.accepts(before) || !target.accepts(after) || (!allowUnchanged && equalValues(before, after))) return undefined;
   const ancestor = predecessor ? predecessor.value : baseline.value;
   const born = existingRowField(ancestor?.[target.field], rowId, policy.birth);

@@ -2,6 +2,7 @@ import { encodeVerseLayer, isMarkColor, isPencilColor, readVerseLayerSpans } fro
 
 import { boundedActionTime, compareActionTime } from './actionClock';
 import { isVerseMarkKey, MARK_LAYERS, MAX_MARK_PREDECESSORS, markLayerKey, markRangesByLayer, readMarkLayer, writeMarkLayer, type DisplacedMark, type MarkAddress, type MarkRange } from './bibleMarkStroke';
+import { hadProvisionalActionTime } from './commandActionTimes';
 import { equalValues, object } from './fieldValues';
 import { isValidIdentifier } from './protocol';
 
@@ -25,7 +26,8 @@ type MarkOrder = {
 type StrokeFields = { before: unknown; after: unknown; change?: Extract<DataCommand, { kind: 'update' }>['changes'][number] };
 type Colour = string | undefined;
 type MarkTracking = { floor: number; reset: boolean };
-type StrokeClock = MarkTracking & { stroke?: BibleMarkStrokeStamp; revision: number; operationId: string };
+type ObservedStroke = Omit<BibleMarkStrokeStamp, 'time'> & { time: ActionTime | null };
+type StrokeClock = MarkTracking & { stroke?: ObservedStroke; revision: number; operationId: string };
 type SpanDecision = { previous?: Proof; stamp?: ActionTime | null; uncertain?: true; fold?: 'incoming' | 'stored'; displaced?: DisplacedMark };
 type LayerResult = { before: Colour; after: Colour; folded: boolean; uncertain: boolean; proofs: Proof[]; displaced: DisplacedMark[] };
 
@@ -89,10 +91,10 @@ function readPredecessors(value: unknown): BibleMarkPredecessor[] | undefined {
   return result;
 }
 
-function readStroke(input: unknown, revision: number, serverMs: number): BibleMarkStrokeStamp | undefined {
-  if (!object(input) || !isRevision(input.observedRevision, 0) || input.observedRevision > revision || !Number.isFinite(serverMs)) return undefined;
-  const time = boundedActionTime(input.time);
-  if (!time || time.earliestMs > serverMs + 5) return undefined;
+function readStroke(input: unknown, revision: number, serverMs: number, allowUnclocked: boolean): ObservedStroke | undefined {
+  if (!object(input) || !isRevision(input.observedRevision, 0) || input.observedRevision > revision) return undefined;
+  const time = input.time === undefined && allowUnclocked ? null : boundedActionTime(input.time);
+  if (time === undefined || (time && (!Number.isFinite(serverMs) || time.earliestMs > serverMs + 5))) return undefined;
   const predecessors = readPredecessors(input.predecessors);
   const predecessorOperationId = input.predecessors === undefined && isValidIdentifier(input.predecessorOperationId)
     ? input.predecessorOperationId : undefined;
@@ -118,9 +120,14 @@ function decideSpan(range: MarkRange, colours: [Colour, Colour, Colour], previou
   return decideUnobservedSpan(range, colours, previous, stroke.time);
 }
 
-function decideUnobservedSpan(range: MarkRange, [base, mine, stored]: [Colour, Colour, Colour], previous: Proof, time: ActionTime): SpanDecision {
+function decideUnobservedSpan(range: MarkRange, [base, mine, stored]: [Colour, Colour, Colour], previous: Proof, time: ActionTime | null): SpanDecision {
   const previousTime = previous.time;
-  if (!previousTime) return base === stored && mine !== stored ? { uncertain: true } : {};
+  if (!time || !previousTime) {
+    // Convergence on the stored colour keeps a proof, even with no time on one side: a stale
+    // stroke that arrives later must still meet it and cannot replace the mark silently.
+    if (mine === stored) return { stamp: null };
+    return base === stored ? { uncertain: true } : {};
+  }
   const order = compareActionTime(time, previousTime);
   if (mine === stored) return order < 0 ? { previous } : order > 0 ? { stamp: time } : { stamp: null };
   if (!order) return base === stored ? { uncertain: true } : {};
@@ -134,7 +141,7 @@ function decideUnobservedSpan(range: MarkRange, [base, mine, stored]: [Colour, C
 
 function acceptedSpanProof(range: MarkRange, mine: Colour, decision: SpanDecision, clock: StrokeClock): Proof | undefined {
   if (decision.stamp !== undefined) return { ...range, colour: mine ?? null, time: decision.stamp,
-    revision: clock.revision + 1, ...(decision.stamp && { operationId: clock.operationId }) };
+    revision: clock.revision + 1, ...((decision.stamp || clock.stroke?.time === null) && { operationId: clock.operationId }) };
   return decision.previous && { ...decision.previous, first: range.first, last: range.last };
 }
 
@@ -227,7 +234,7 @@ export function orderBibleMarks(command: DataCommand, current: ResourceSnapshot,
   if (!object(before) || !object(after) || !object(stored)) return { command, resetProofs: true };
 
   const revision = current.metadata?.revision ?? 0;
-  const stroke = readStroke(command.bibleMarkStroke, revision, serverMs);
+  const stroke = readStroke(command.bibleMarkStroke, revision, serverMs, hadProvisionalActionTime(command, 'bibleMarkStroke', 'time'));
   const proofs = verses.flatMap(verse => readProofs(verse, savedProofs.get(verse), current, tracking.floor || 1));
   const { nextProofs, displaced, uncertain, foldedBefore, foldedAfter } = reconcileLayers(before, after, stored, proofs, verses, { ...tracking, stroke, revision, operationId: command.operationId });
   if (uncertain.length) return { command, uncertain };

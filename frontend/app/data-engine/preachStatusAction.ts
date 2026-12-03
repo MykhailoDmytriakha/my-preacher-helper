@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { object } from './fieldValues';
 import { PREACH_ROW_BIRTH } from './preachDateFieldAction';
 import { matchesRowDetailBirth, replacedRowDetail } from './rowDetailAction';
@@ -46,7 +46,7 @@ export function capturePreachStatusOpening(openingRows: unknown, save: PreachSta
 export function capturePreachStatusActions(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined,
   draft: DocumentData | null, capture: PreachStatusCapture | undefined, records: readonly CommitRequest[]): PreachStatusAction[] | undefined {
   if (!capture || baseline.resource.collection !== 'sermons' || !baseline.metadata || baseline.metadata.deleted) return undefined;
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if (time === undefined) return undefined;
   const { revision: observedRevision } = baseline.metadata;
   const prior = (predecessor ? predecessor.value : baseline.value)?.preachDates;

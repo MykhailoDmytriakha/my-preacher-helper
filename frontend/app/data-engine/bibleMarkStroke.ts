@@ -1,6 +1,6 @@
 import { encodeVerseLayer, readVerseLayerSpans } from '@/utils/bibleMarkLayers';
 
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
 
 import type { CommitRequest } from './commits';
@@ -158,7 +158,7 @@ function compactMarkLineage(edits: MarkEdit[], proven: BibleMarkPredecessor[]):
 export function captureBibleMarkStroke(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined,
   after: DocumentData | null, capture: unknown, records: readonly CommitRequest[]): CapturedBibleMarkStroke | undefined {
   if (baseline.resource.collection !== 'bibleMarks' || !after || baseline.metadata?.deleted) return undefined;
-  const time = boundedActionTime(capture);
+  const time = boundedCapturedActionTime(capture);
   if (!time) return undefined;
   const before = predecessor ? predecessor.value : baseline.value;
   const edits = markEdits(before?.verses ?? {}, after.verses);

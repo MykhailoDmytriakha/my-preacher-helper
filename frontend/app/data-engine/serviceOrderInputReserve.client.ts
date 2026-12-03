@@ -9,6 +9,7 @@ import { isDocumentEditorSlot } from './editorIdentity';
 import { serviceOrderInputKey } from './serviceOrderInput';
 import { serviceOrderInputSchema } from './serviceOrderInputCodec';
 import { SERVICE_ORDER_INPUT_SLOT } from './serviceOrderInputReserve';
+import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 
 import type { ServiceOrderReserveCopy, ServiceOrderReservePayload, ServiceOrderReserveStorage } from './serviceOrderInputReserve';
 
@@ -18,7 +19,7 @@ const address = (owner: string, serviceId: string, editorId: string, payload: Se
 
 function copyFor(owner: string, serviceId: string, key: string, value: unknown, token?: string): ServiceOrderReserveCopy | undefined {
   if (!token) return;
-  const stored = schema.safeParse(value);
+  const stored = schema.safeParse(readDraftActionTimes(value, 'serviceOrderReserve'));
   if (!stored.success) return;
   const raw = readDraftAddress(key)?.writerId;
   if (!raw) return;
@@ -35,7 +36,7 @@ function copyFor(owner: string, serviceId: string, key: string, value: unknown, 
 export const localServiceOrderReserveStorage: ServiceOrderReserveStorage = {
   write: (owner, serviceId, editorId, payload) => {
     const key = address(owner, serviceId, editorId, payload);
-    if (!saveDraft(key, payload, undefined, 'renew')) return;
+    if (!saveDraft(key, storeDraftActionTimes(payload, 'serviceOrderReserve'), undefined, 'renew')) return;
     const record = readDraft(key);
     return copyFor(owner, serviceId, key, record?.value, record?.captureToken);
   },
@@ -48,5 +49,5 @@ export const localServiceOrderReserveStorage: ServiceOrderReserveStorage = {
     const copy = copyFor(owner, address.documentId, key, record?.value, record?.captureToken);
     return copy ? [{ id: address.documentId, title: copy.payload.title }] : [];
   }),
-  clearRefusal: (owner, serviceId, editorId, payload) => clearDraftStorageRefusal(address(owner, serviceId, editorId, payload), payload),
+  clearRefusal: (owner, serviceId, editorId, payload) => clearDraftStorageRefusal(address(owner, serviceId, editorId, payload), storeDraftActionTimes(payload, 'serviceOrderReserve')),
 };

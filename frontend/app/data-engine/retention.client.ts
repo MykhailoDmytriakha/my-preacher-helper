@@ -8,6 +8,7 @@ import { collectReleasedAtomicGenerations } from './leasedAtomicRetention.client
 import { awaitingManualReceipt, type ManualScopeRecord } from './manualScope';
 import { usesGuardedCreationStage } from './membershipStageKey';
 import { createEngineStorageTransaction, engineOwnerRange, type StorageRead } from './storage.client';
+import { readDraftActionTimes } from './storedActionTimes';
 
 import type { CommitRequest } from './commits';
 import type { EditorRecord } from './controller';
@@ -93,12 +94,13 @@ export function readCommitRows(store: IDBObjectStore, read: StorageRead, owner: 
   COMMIT_ROW_KINDS.forEach((kind, position) => {
     const range = engineOwnerRange(kind, owner);
     read(store.getAll(range), (values: CommitRequest[]) => {
-      batches[position] = values;
+      const decoded = values.map(value => readDraftActionTimes(value, 'commit'));
+      batches[position] = decoded;
       const finish = () => { if (!--remaining) done(batches.flat()); };
       if (!remember || !values.length) { finish(); return; }
       read(store.getAllKeys(range), keys => {
         // Both arrays use the native key order in this transaction.
-        if (keys.length === values.length) keys.forEach((key, index) => remember(key, values[index]));
+        if (keys.length === values.length) keys.forEach((key, index) => remember(key, decoded[index]));
         finish();
       });
     });
@@ -116,7 +118,7 @@ export function readCommitIdentities(store: IDBObjectStore, read: StorageRead, o
   for (const id of unique) read(store.get(['identity', owner, id]), (key: IDBValidKey | undefined) => {
     if (!key) { finish(); return; }
     read(store.get(key), (request: CommitRequest | undefined) => {
-      if (request?.owner === owner && request.id === id) requests.set(id, request);
+      if (request?.owner === owner && request.id === id) requests.set(id, readDraftActionTimes(request, 'commit'));
       finish();
     });
   });

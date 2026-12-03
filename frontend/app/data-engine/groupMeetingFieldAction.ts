@@ -1,6 +1,6 @@
 import { isOrderedMeetingFieldValue } from '@/utils/groupMeeting';
 
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { firstMeetingProofChanges, withFirstMeetingOpening } from './groupFirstMeeting';
 import { replacedRowDetail, type RowDetailActions, type RowDetailObservation, type RowDetailHistoryEntry, type RowDetailPolicy } from './rowDetailAction';
 import { captureRowDetailActions, matchingRowDetailActions, type RowDetailCaptures } from './rowDetailCapture';
@@ -45,7 +45,7 @@ export function stageMeetingFieldCaptures(previous: GroupMeetingFieldCaptures | 
   if (!previous && !input) return undefined;
   const opening = withFirstMeetingOpening(current, next);
   const captures = GROUP_MEETING_FIELDS.flatMap(field => {
-    const time = input?.field === field ? input.time === null ? null : boundedActionTime(input.time) : undefined;
+    const time = input?.field === field ? input.time === null ? null : boundedCapturedActionTime(input.time) : undefined;
     const existing = previous?.[field];
     const rowId = time !== undefined ? input!.rowId : existing?.rowId;
     if (!boundedRowId(rowId)) return [];

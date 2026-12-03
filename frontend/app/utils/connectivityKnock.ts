@@ -1,6 +1,7 @@
 import { apiClient } from '@/utils/apiClient';
 import { getConnectivityStatus, subscribeToConnectivity } from '@/utils/connectivity';
 import { debugLog } from '@/utils/debugMode';
+import { beginReconnectClock } from '@/utils/reconnectClock';
 
 /**
  * KNOCKING — HOW THE APP LEARNS THE CONNECTION IS BACK.
@@ -17,8 +18,8 @@ import { debugLog } from '@/utils/debugMode';
  *   - the schedule knocks when the gap has passed; the return to the page and any action of the
  *     person knock at once if it has (the moments the answer is most wanted); the phone's `online`
  *     event (hidden or not) and the "check again" button knock regardless — they are rare and asked;
- *   - never while the answer is "yes", never on schedule in a hidden tab, one knock in flight. The
- *     ceiling is per visible tab: a hidden one does not knock on its own.
+ *   - schedule only while the answer is "no" and the tab is visible, one knock in flight. An explicit
+ *     check can also supply a clock sample before a queued write.
  *
  * A knock that fails is just one more "no". The previous knock (2026-09-30) broke because of what
  * surrounded it, not because it asked: a late failure overruled a fresh success, it bypassed a
@@ -32,7 +33,7 @@ const LADDER_MS = [2000, 4000, 8000, 16000];
 const STEADY_MS = 30000;
 const ACTION_EVENTS = ['pointerdown', 'keydown'] as const;
 
-let inFlight: Promise<KnockOutcome> | null = null;
+let inFlight: { outcome: Promise<KnockOutcome>; startedAt: number; onlineClockCheck: boolean } | null = null;
 let users = 0;
 /** How many knocks this stretch of "no" has made — picks the gap before the next one. */
 let step = 0;
@@ -44,9 +45,13 @@ let stopListening: (() => void) | null = null;
 const gap = () => (step < LADDER_MS.length ? LADDER_MS[step] : STEADY_MS);
 const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
 
-const ask = (): Promise<KnockOutcome> => {
-  if (inFlight) return inFlight;
-  inFlight = apiClient('/api/health', {
+const ask = (onlineClockCheck = false): Promise<KnockOutcome> => {
+  if (inFlight) return inFlight.outcome;
+  const startedAt = Date.now();
+  const clock = beginReconnectClock();
+  const outcome = apiClient('/api/health', {
+    headers: clock.headers,
+    onHeaders: clock.receive,
     method: 'HEAD',
     category: 'health',
     // From the network every time: a stored answer would announce a connection that reached nothing.
@@ -54,8 +59,13 @@ const ask = (): Promise<KnockOutcome> => {
   })
     .then((response): KnockOutcome => (response.ok ? 'reached' : 'reached-with-error'))
     .catch((): KnockOutcome => 'unreachable')
-    .finally(() => { inFlight = null; });
-  return inFlight;
+    .finally(() => {
+      inFlight = null;
+      // A disconnect may have become due while this unbudgeted request held the slot.
+      if (onlineClockCheck) schedule();
+    });
+  inFlight = { outcome, startedAt, onlineClockCheck };
+  return outcome;
 };
 
 const clearTimer = () => {
@@ -65,7 +75,7 @@ const clearTimer = () => {
 
 /** Knock, count it against the budget, and put the next scheduled one on the clock. */
 const knock = (why: string): Promise<KnockOutcome> => {
-  if (inFlight) return inFlight;
+  if (inFlight) return inFlight.outcome;
   lastKnockAt = Date.now();
   step += 1;
   clearTimer();
@@ -95,8 +105,13 @@ const whenAllowed = (why: string) => {
  * with what the person can be told: reached, reached but the server answered with an error, or not
  * reached at all.
  */
-export function knockNow(): Promise<KnockOutcome> {
-  return users > 0 ? knock('asked') : ask();
+export function knockNow(clock?: { capturedWallMs: number; deadline: number }): Promise<KnockOutcome> {
+  if (!clock) return users > 0 ? knock('asked') : ask();
+  const measure = () => users > 0 && !getConnectivityStatus() ? knock('asked') : ask(true);
+  const pending = inFlight;
+  if (!pending || pending.startedAt >= clock.capturedWallMs) return measure();
+  // A round trip already under way at capture cannot attest to that edit.
+  return pending.outcome.then(outcome => performance.now() < clock.deadline ? measure() : outcome);
 }
 
 const onConnectivity = () => {
@@ -106,7 +121,7 @@ const onConnectivity = () => {
     return;
   }
   // A stretch of "no" starts with the request that just failed: the first knock comes a gap later.
-  if (step === 0 && !inFlight) lastKnockAt = Date.now();
+  if (step === 0 && (!inFlight || inFlight.onlineClockCheck)) lastKnockAt = Date.now();
   schedule();
 };
 

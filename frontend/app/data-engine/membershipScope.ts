@@ -1,4 +1,4 @@
-import { boundedActionTime, type ActionTime } from './actionClock';
+import { boundedCapturedActionTime, type ActionTime } from './actionClock';
 import { prepareDomainCommand } from './domainPolicy';
 import { retireLocalWrite, type LocalWriteHandoff } from './localWriteback';
 import { captureSeriesMembership, membershipEditorId, membershipItems, projectMembershipAction, type MembershipAction, type MembershipRef } from './membershipIntent';
@@ -111,7 +111,7 @@ export function validateMembershipScope(record: MembershipScopeRecord): void {
     || new Set(record.pins.map(pin => pin.baseline?.resource.id)).size !== record.pins.length
     || !Array.isArray(record.requestIds) || record.requestIds.some(id => !isValidIdentifier(id)) || new Set(record.requestIds).size !== record.requestIds.length
     || (record.seriesCatalogVersion !== undefined && (record.creation || !Number.isSafeInteger(record.seriesCatalogVersion) || record.seriesCatalogVersion < 0))
-    || (record.seriesMembershipTime !== undefined && ((record.seriesMembershipTime !== null && !boundedActionTime(record.seriesMembershipTime))
+    || (record.seriesMembershipTime !== undefined && ((record.seriesMembershipTime !== null && !boundedCapturedActionTime(record.seriesMembershipTime))
       || !['saving', 'submitted'].includes(record.phase) || record.creation
       || !capturesMembershipTime(record.action)))
     || (record.phase !== 'submitted' && record.requestIds.length > 0)) throw new Error('Invalid membership scope');
@@ -260,7 +260,7 @@ export class MembershipScope {
     if (this.record.phase === 'editing') {
       this.saveFromRevision = this.durable ? this.revision : null;
       if ((time !== undefined || this.record.action?.kind === 'reorder') && !this.record.creation && capturesMembershipTime(this.record.action)) {
-        this.record.seriesMembershipTime = boundedActionTime(time) ?? null;
+        this.record.seriesMembershipTime = boundedCapturedActionTime(time) ?? null;
       }
     }
     // Freeze before any await. No later selection can change an uncertain capture.

@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
 import { serviceOrderStepField } from './serviceOrderStepAction';
 
@@ -75,7 +75,7 @@ export function stageServiceOrderInput(checkpoint: SessionCheckpoint, draft: Doc
     && (equalValues(input.before, prior.before) || equalValues(input.before, prior.value));
   const opening = sameOpening ? prior : input;
   // Both openings address the same field part, so its before and value have the same type.
-  const time = sameOpening && equalValues(prior.value, input.value) ? prior.time : boundedActionTime(input.time) ?? null;
+  const time = sameOpening && equalValues(prior.value, input.value) ? prior.time : boundedCapturedActionTime(input.time) ?? null;
   const next = { ...input, before: opening.before, version: opening.version, time,
     ...(opening.followsCaptured && { followsCaptured: true }),
     ...(value === undefined && { retainedOnly: true }) } as ServiceOrderInput;
