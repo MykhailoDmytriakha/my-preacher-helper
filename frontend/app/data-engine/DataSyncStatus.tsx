@@ -303,15 +303,17 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
   const trouble = isSyncTrouble(delivery?.phase) && !(serverNoticeShown && delivery?.phase === 'unknown');
   const troublePhase = trouble && !quiet ? delivery?.phase : null;
   // Why the Save was refused — only a text too large for one save is explained here; other codes keep the phase alone.
-  const refusalReason = trouble && delivery?.phase === 'refused' && delivery.refusalCode && STATUS_REFUSAL_REASONS.has(delivery.refusalCode)
-    ? refusalKey(delivery.refusalCode) : undefined;
+  const refusalCode = status?.phase === 'refused' ? status.refusalCode : undefined;
+  const refusalReason = refusalCode && STATUS_REFUSAL_REASONS.has(refusalCode) ? refusalKey(refusalCode) : undefined;
   // What the person was shown goes into the technical report's path (owner, 2026-10-10).
   useEffect(() => { if (troublePhase) recordDiagnostic('sync-trouble', { code: troublePhase }); }, [troublePhase]);
   // Unfinished drafts from earlier sessions are a choice for the person, so they are announced.
   const pendingDeletion = Boolean(delivery?.deleting && !trouble);
   const showPhase = Boolean(delivery) && (trouble || recoveryChoices.length > 0);
+  // A scoped panel may cover the delivery actions without repeating this specific explanation.
+  const showRefusalReason = (showPhase || deliveryCovered) && refusalReason;
   const showRetry = Boolean(onRetry && (failure || readTrouble || (trouble && !fieldChoices && !outlineReview && !completeReview && !(comparison && conflictBanner))));
-  const said = [pendingDeletion, showPhase, showFreshness, readTrouble, failure, recoveryChoices.length, recoveryError, keep, accept, showRetry];
+  const said = [pendingDeletion, showPhase, showRefusalReason, showFreshness, readTrouble, failure, recoveryChoices.length, recoveryError, keep, accept, showRetry];
   const outdatedRefusal = <OutdatedTabNotice refused={status?.phase === 'refused'} />;
   if (quiet || !said.some(Boolean)) return <>{!quiet && deliveryCovered && outdatedRefusal}{discardDialog}{deleteDialog}</>;
   const buttonClass = 'rounded-lg border border-current px-3 py-1.5 text-sm disabled:opacity-50';
@@ -329,11 +331,11 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
       description={conflictPresentation?.description ?? (comparison ? t('dataSync.fieldVersionChanged') : undefined)}
       keepMineLabel={conflictPresentation?.actions?.local ?? (comparison?.valueKind ? t(comparison.valueKind === 'removed-row' ? 'dataSync.keepDraft' : 'dataSync.useLocalVersion') : undefined)}
       keepMineDisabled={comparison?.keepMineDisabled}
-      takeTheirsLabel={conflictPresentation?.actions?.stored ?? (comparison ? t('dataSync.useStoredVersion') : undefined)} onKeepMine={() => keepChecked(keep)} onTakeTheirs={() => run(() => chooseStored(accept))} busy={busy} /> : status && (pendingDeletion || showPhase || showFreshness || readTrouble) && <div role="status" aria-live="polite" className="text-gray-600 dark:text-gray-300">
+      takeTheirsLabel={conflictPresentation?.actions?.stored ?? (comparison ? t('dataSync.useStoredVersion') : undefined)} onKeepMine={() => keepChecked(keep)} onTakeTheirs={() => run(() => chooseStored(accept))} busy={busy} /> : status && (pendingDeletion || showPhase || showRefusalReason || showFreshness || readTrouble) && <div role="status" aria-live="polite" className="text-gray-600 dark:text-gray-300">
       {pendingDeletion && <p>{t('recordAvailability.deleting')}</p>}
       {showPhase && !pendingDeletion && <p>{t(deleting ? (status.phase === 'refused' ? 'dataSync.deleteRefusedTitle' : 'dataSync.deleteConflictTitle') : trouble ? `dataSync.phase.${status.phase}` : 'dataSync.unfinishedWork')}</p>}
       {showPhase && deleting && <p>{t(status.phase === 'refused' ? 'dataSync.deleteRefusedBody' : 'dataSync.deleteConflictBody')}</p>}
-      {showPhase && !pendingDeletion && !deleting && refusalReason && <p>{t(refusalReason)}</p>}
+      {!pendingDeletion && !deleting && showRefusalReason && <p>{t(showRefusalReason)}</p>}
       {showFreshness && <p className="mt-1 text-xs">{t(`dataSync.freshness.${status.freshness}`)}</p>}
       {readTrouble && <p className="mt-1 text-xs">{t('dataSync.readFailed')}</p>}
     </div>}

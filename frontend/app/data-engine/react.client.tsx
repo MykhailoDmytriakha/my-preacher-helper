@@ -489,6 +489,12 @@ export function isWorkspaceRecoveryCopy(record: EditorRecord, slots: readonly st
     && slots.some(slot => isDocumentEditorSlot(record.editorId, checkpoint.confirmed.resource, slot));
 }
 
+/** Request IDs cover a document recovery choice only when it contains just the submitted words. */
+export function submittedRecoveryRequestIds(record: EditorRecord): string[] {
+  return !record.retainedManualChoice && isOnlySubmittedCopy(record, () => true)
+    ? Object.keys(record.checkpoint.pending) : [];
+}
+
 /** Recovery previews for the sermon screens. The engine owns the saved versions and action proof. */
 export function sermonChurchDraft(checkpoint: SessionCheckpoint) { return churchDraft(checkpoint); }
 export function readPlacedSketchComparison(checkpoint: SessionCheckpoint) { return placedSketchComparison(checkpoint); }

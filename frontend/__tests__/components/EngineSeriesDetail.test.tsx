@@ -184,19 +184,23 @@ it('asks before ✕ takes unsent metadata, and offers a form left open after res
 });
 
 
-it.each(['both fields match', 'only one field matches', 'saved fields change after proof', 'typing while proof waits', 'refusal after reopening'] as const)(
+it.each(['both fields match', 'separate unfinished work', 'metadata choices are loading', 'only one field matches', 'refusal explains the save limit', 'saved fields change after proof', 'typing while proof waits', 'refusal after reopening'] as const)(
   'offers one direct choice for a refused series edit only with a full match (%s)', async mode => {
     const opening = series('b');
     opening.value = { ...opening.value, description: 'Original description' };
-    const { harness, view, Workspace } = setup('b', [opening]);
+    const separate = mode === 'separate unfinished work';
+    const neighbor = series('neighbor');
+    const { harness, view, Workspace } = setup('b', separate ? [opening, neighbor] : [opening]);
     let mounted = view;
     const refusal = deferred<void>();
     const edited = { bookOrTopic: 'Ruth', description: 'A new series description' };
     const lateRefusal = mode === 'refusal after reopening';
+    const tooLarge = mode === 'refusal explains the save limit';
+    const partialMatch = mode === 'only one field matches' || tooLarge;
     const send = jest.mocked(harness.transport.send);
     const decline: typeof harness.transport.send = async command => {
       await refusal.promise;
-      return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
+      return { kind: 'refused', operationId: command.operationId, code: tooLarge ? 'resource-exhausted' : 'invalid-document' };
     };
     if (lateRefusal) send.mockImplementation(decline);
     else send.mockImplementationOnce(decline);
@@ -220,10 +224,23 @@ it.each(['both fields match', 'only one field matches', 'saved fields change aft
       });
       const saved = { ...opening, metadata: { ...opening.metadata!, revision: 2 },
         value: { ...opening.value, ...edited, color: '#42516a',
-          ...(mode === 'only one field matches' && { description: 'Different words on the server' }) } };
+          ...(partialMatch && { description: 'Different words on the server' }) } };
       if (!lateRefusal) {
         await act(async () => { refusal.resolve(); await settleEngine(); });
         await screen.findByText('dataSync.phase.refused');
+      }
+      if (separate) {
+        send.mockImplementationOnce(async command => ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+        await act(async () => {
+          const neighborEditor = await harness.engine.openEditor(neighbor.resource, 'neighbor-series-title');
+          await neighborEditor.edit({ ...neighbor.value, title: 'An independent refused title' });
+          await neighborEditor.save();
+          neighborEditor.dispose();
+          const otherOpening = await harness.engine.openEditor(opening.resource, 'independent-series-opening');
+          await otherOpening.edit({ ...opening.value, title: 'A separate unsent series title' });
+          otherOpening.dispose();
+          await settleEngine();
+        });
       }
       mounted.unmount();
       harness.replace(saved);
@@ -250,10 +267,13 @@ it.each(['both fields match', 'only one field matches', 'saved fields change aft
         expect(direct()).not.toBeInTheDocument();
         await act(async () => { refusal.resolve(); await settleEngine(); });
       }
-      if (mode === 'only one field matches') {
+      if (partialMatch) {
         await act(async () => { await settleEngine(); });
         expect(direct()).not.toBeInTheDocument();
+        if (tooLarge) expect(screen.getByText('dataSync.failure.tooLargeToSave')).toBeInTheDocument();
         expect(panel.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled();
+        expect(screen.getAllByRole('combobox')).toEqual([panel.getByRole('combobox')]);
+        expect(screen.queryByText('dataSync.collectionAttention')).not.toBeInTheDocument();
         expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'refused' })]));
         expect(harness.read(opening.resource)).toEqual(saved);
         expect(harness.transport.send).toHaveBeenCalledTimes(1);
@@ -261,6 +281,40 @@ it.each(['both fields match', 'only one field matches', 'saved fields change aft
       }
 
       const keep = await panel.findByRole('button', { name: 'dataSync.keepServerVersion' });
+      if (mode === 'both fields match') {
+        expect(screen.getAllByRole('combobox')).toEqual([panel.getByRole('combobox')]);
+        expect(screen.queryByText('dataSync.phase.refused')).not.toBeInTheDocument();
+        expect(screen.queryByText('dataSync.collectionAttention')).not.toBeInTheDocument();
+      }
+      if (separate) {
+        expect(screen.getByRole('option', { name: 'A separate unsent series title' })).toBeInTheDocument();
+        expect(screen.getByText('dataSync.collectionAttention')).toBeInTheDocument();
+      }
+      if (mode === 'metadata choices are loading') {
+        fireEvent.click(screen.getByRole('button', { name: 'workspaces.series.editSeries' }));
+        const dialog = await screen.findByRole('dialog', { name: 'workspaces.series.editSeries' });
+        await waitFor(() => expect(within(dialog).getByRole('textbox', { name: 'Description' })).toBeEnabled());
+        const blockedList = deferred<void>();
+        const originalList = forms.list.bind(forms);
+        const list = jest.spyOn(forms, 'list').mockImplementation(async (...args) => {
+          await blockedList.promise;
+          return originalList(...args);
+        });
+        try {
+          fireEvent.click(within(dialog).getByRole('button', { name: 'workspaces.series.actions.cancel' }));
+          await waitFor(() => expect(dialog).not.toBeInTheDocument());
+          await waitFor(() => expect(list).toHaveBeenCalled());
+          expect(screen.getByText('dataSync.collectionAttention')).toBeInTheDocument();
+          expect(screen.getByText('dataSync.phase.refused')).toBeInTheDocument();
+        } finally {
+          await act(async () => { blockedList.resolve(); await settleEngine(); });
+          list.mockRestore();
+        }
+        await waitFor(() => expect(screen.queryByText('dataSync.collectionAttention')).not.toBeInTheDocument());
+        expect(screen.getAllByRole('combobox')).toHaveLength(1);
+        expect(harness.transport.send).toHaveBeenCalledTimes(1);
+        return;
+      }
       if (mode === 'typing while proof waits') {
         holdNextRead = true;
         fireEvent.click(keep);
@@ -298,9 +352,14 @@ it.each(['both fields match', 'only one field matches', 'saved fields change aft
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(harness.read(opening.resource)).toEqual(saved);
       }
+      if (separate) {
+        expect(screen.getByRole('option', { name: 'A separate unsent series title' })).toBeInTheDocument();
+        expect(screen.getByText('dataSync.collectionAttention')).toBeInTheDocument();
+      }
+      const expectedOperations = separate ? 2 : 1;
       const operations = new Set(send.mock.calls.map(([command]) => command.operationId));
-      expect(operations.size).toBe(1);
-      if (!lateRefusal) expect(send).toHaveBeenCalledTimes(1);
+      expect(operations.size).toBe(expectedOperations);
+      if (!lateRefusal) expect(send).toHaveBeenCalledTimes(expectedOperations);
     } finally {
       refusal.resolve();
       mounted.unmount();

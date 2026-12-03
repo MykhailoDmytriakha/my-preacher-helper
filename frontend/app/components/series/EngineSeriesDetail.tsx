@@ -10,7 +10,7 @@ import { SeriesDetailSkeleton } from '@/components/skeletons/SeriesDetailSkeleto
 import FormDialog, { DeleteConfirmationActions } from '@/components/ui/FormDialog';
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
-import { DataDocumentProvider, knownCollectionRemovals, readDocumentTextComparison, useDataDocument, useDataForm, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { DataDocumentProvider, knownCollectionRemovals, readDocumentTextComparison, submittedRecoveryRequestIds, useDataDocument, useDataForm, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useMatchingSavedManualCopy } from '@/data-engine/useMatchingSavedManualCopy';
 import { useDashboardSermons } from '@/hooks/useDashboardSermons';
 import { useGroupsRead } from '@/hooks/useGroupsRead';
@@ -50,7 +50,7 @@ export function EngineSeriesDetail({ seriesId }: { seriesId: string }) {
 function SeriesWorkspace({ seriesId }: { seriesId: string }) {
   const { t } = useTranslation(), router = useRouter(), { user } = useAuth();
   const document = useDataDocument({ collection: 'series', id: seriesId }, { autoSave: false });
-  const coveredRequests = useSeriesMembershipCoverage();
+  const membershipRequests = useSeriesMembershipCoverage();
   usePublishShellTitle('series', seriesId, document.data);
   const unavailable = document.presence?.kind === 'absent' || document.presence?.kind === 'deleting';
   const readOnly = document.readOnly || unavailable;
@@ -60,7 +60,8 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
   const [creatingSermon, setCreatingSermon] = useState(false);
   const [membership, setMembership] = useState<MembershipDialog | null>(null);
   const metadata = useDataForm({ collection: 'series', id: seriesId }, 'series-metadata', SERIES_METADATA_SELECTION);
-  const metadataRecovery = useRecoveryDiscovery({ identity: metadata.recoveryIdentity, enabled: !metadata.loading && metadata.recoveryReady,
+  const metadataReady = !metadata.loading && metadata.recoveryReady;
+  const metadataRecovery = useRecoveryDiscovery({ identity: metadata.recoveryIdentity, enabled: metadataReady,
     version: JSON.stringify([editing, metadata.recoveryVersion, metadata.dirty]),
     list: async () => (await metadata.listRecoverable()).map(source => {
       const revision = metadata.matchingSavedCopyRevision(source);
@@ -71,11 +72,18 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
     recover: async id => { await metadata.recover(id); setEditing(true); } });
   const metadataChoices = useMatchingSavedManualCopy(metadata.recoveryIdentity, metadataRecovery.choices, document.confirmed, document.remote,
     metadata.checkMatchingSavedCopy, metadata.keepMatchingSavedCopy);
+  // The metadata panel owns a closed Save only while it can actually offer that exact choice.
+  const metadataRequests = new Set(document.data && metadataReady && !readOnly && !editing
+    && !metadataRecovery.loading && !metadataRecovery.error
+    ? metadataRecovery.choices.flatMap(({ closedManual }) => closedManual?.source.commitReferences ?? []) : []);
+  const coveredRequests = metadataRequests.size
+    ? new Set([...(membershipRequests ?? []), ...metadataRequests]) : membershipRequests;
   const recovery = useRecoveryDiscovery({ identity: document.recoveryIdentity,
     enabled: !document.loading && document.status !== null,
     version: JSON.stringify([document.status?.phase, document.confirmed?.metadata?.revision, editing]),
     list: async () => (await document.listRecoverable()).map(source => ({ id: source.id,
       title: String(source.record.checkpoint.draft?.title ?? source.record.checkpoint.confirmed.value?.title ?? t(SERIES_LABEL)),
+      requestIds: submittedRecoveryRequestIds(source.record),
       discard: () => document.discardRecovery(source) })),
     recover: document.recover });
   const checkpoint = document.state?.checkpoint;
@@ -88,12 +96,13 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
   const compared = comparison ? checkpoint : undefined;
   const pendingIds = Object.keys(checkpoint?.pending ?? {});
   const operationId = document.state?.result?.operationId;
-  const handledMembership = !comparison && (document.status?.phase === 'refused' || document.status?.phase === 'conflict')
+  const documentChoices = recovery.choices.filter(({ requestIds }) => !requestIds.length || requestIds.some(id => !metadataRequests.has(id)));
+  const deliveryCovered = !comparison && (document.status?.phase === 'refused' || document.status?.phase === 'conflict')
     && operationId && coveredRequests?.has(operationId) && pendingIds.length > 0 && pendingIds.every(id => coveredRequests.has(id));
   const sync = <DataSyncStatus comparison={editing ? undefined : comparison} subject={document.recoveryIdentity}
-    status={document.status} deliveryCovered={Boolean(handledMembership)} error={document.error} errorWords={document.errorWords} onRetry={document.retry}
+    status={document.status} deliveryCovered={Boolean(deliveryCovered)} error={document.error} errorWords={document.errorWords} onRetry={document.retry}
     onKeepLocal={() => saveKeptSeries(document, compared)} onAcceptRemote={() => compared ? document.acceptRemote(compared) : document.acceptRemote()}
-    recoveryChoices={recovery.choices} recoveryLoading={recovery.loading} recoveryError={recovery.error}
+    recoveryChoices={documentChoices} recoveryLoading={recovery.loading} recoveryError={recovery.error}
     onRecover={recovery.recover} onDiscardRecovery={recovery.discard} />;
   const retainedMetadata = unavailable && (metadata.active || metadata.dirty || metadataRecovery.choices.length > 0 || metadataRecovery.error) && <>
     <DataSyncStatus subject={metadata.recoveryIdentity} status={metadata.status} error={metadata.error} errorWords={metadata.errorWords}
