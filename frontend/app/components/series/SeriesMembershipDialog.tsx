@@ -3,6 +3,7 @@
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { useEffect, useRef, useState } from 'react';
 
 import { ChoiceList, ChoiceRow } from '@/components/ui/ChoiceList';
@@ -18,6 +19,7 @@ import { hydrateSeries } from '@/utils/seriesDocument';
 import { matchesSermonQuery, tokenizeQuery } from '@/utils/sermonSearch';
 import { useTranslation } from '@locales/useTranslation';
 
+import { SeriesChoiceTiles } from './SeriesChoiceTiles';
 import { SeriesMembershipHistory } from './SeriesMembershipHistory';
 
 import type { SeriesMembershipComparison } from '@/data-engine/seriesMembershipHistory';
@@ -76,7 +78,8 @@ export function SeriesMembershipDialog({ seriesId, mode, member, recoveryId, onC
   };
   const title = t(dialogTitle(targetMember ? 'target' : mode, kind));
   // A press beside the window, the ✕ and Escape cancel as «Отмена» does: a closed window keeps no draft behind (the owner, 2026-10-31).
-  return <FormDialog title={title} eyebrow={series?.title} closeDisabled={resolvingOrder} onClose={() => { void cancel().catch(onClose); }} showCloseButton
+  // The series as tiles take the width of a wider window: three across instead of two.
+  return <FormDialog title={title} eyebrow={series?.title} size={targetMember ? 'standard' : undefined} closeDisabled={resolvingOrder} onClose={() => { void cancel().catch(onClose); }} showCloseButton
     onSubmit={event => { event.preventDefault(); void save(); }}
     footer={editing ? (
       <FormActions onCancel={() => { void cancel().catch(() => undefined); }} cancelLabel={t('common.cancel')}
@@ -226,13 +229,13 @@ function TargetChoices({ action, member, disabled }: { action: ReturnType<typeof
     : { kind: 'remove', refs: [member] }).catch(() => undefined); };
   const shown = rows.filter(row => [row.title, row.theme, row.bookOrTopic].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <fieldset disabled={disabled} className="space-y-3">
-    <input aria-label={t('common.search')} placeholder={t('common.search')} value={query} onChange={event => setQuery(event.target.value)} className={FORM_INPUT_CLASS} />
+    <div className="relative">
+      <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
+      <input aria-label={t('common.search')} placeholder={t('common.search')} value={query} onChange={event => setQuery(event.target.value)}
+        className={`${FORM_INPUT_CLASS} pl-11`} />
+    </div>
     {/* «Без серии» stays first whatever the search: it is the way out of every series. */}
-    <ChoiceList scrollable>
-      <ChoiceRow name="target-series" pinned checked={!targetId} onChange={() => change('')}>{t('addSermon.noSeriesOption')}</ChoiceRow>
-      {shown.map(row => <ChoiceRow key={row.id} name="target-series" checked={targetId === row.id} onChange={() => change(row.id)}>
-        {row.title || row.theme || t(UNKNOWN_LABEL)}</ChoiceRow>)}
-    </ChoiceList>
+    <SeriesChoiceTiles series={shown} selectedId={targetId} onSelect={change} />
     {owner && <SeriesMembershipHistory key={JSON.stringify([owner, member.type, member.refId])}
       owner={owner} member={member} action={action} currentSeriesId={targetId} disabled={disabled} />}
   </fieldset>;

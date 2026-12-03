@@ -4077,6 +4077,10 @@
         "groupCount_other": "{{count}} группы",
         "itemCount_other": "{{count}} элемента"
       },
+      "picker": {
+        "empty": "пока пусто",
+        "completed": "завершена"
+      },
       "filters": {
         "allSermons": "Все проповеди",
         "inSeries": "В сериях",

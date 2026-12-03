@@ -4077,6 +4077,10 @@
         "groupCount_other": "{{count}} групи",
         "itemCount_other": "{{count}} елемента"
       },
+      "picker": {
+        "empty": "поки порожньо",
+        "completed": "завершена"
+      },
       "filters": {
         "allSermons": "Всі проповіді",
         "inSeries": "У серіях",

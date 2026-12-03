@@ -4020,6 +4020,10 @@
         "removeSermonHint": "This sermon will be detached from the series.",
         "removeGroupHint": "This group will be detached from the series."
       },
+      "picker": {
+        "empty": "empty so far",
+        "completed": "completed"
+      },
       "filters": {
         "allSermons": "All Sermons",
         "inSeries": "In Series",
