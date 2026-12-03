@@ -540,8 +540,11 @@ export function canCancelSavedIntent(records: readonly CommitRequest[], journal:
 
 export async function cancelActionCommits(records: readonly CommitRequest[], roots: readonly string[], context: AtomicCommitContext,
   exact?: ExactMembershipChoice): Promise<void> {
-  if (exact && (records.length !== 1 || records[0].revision !== exact.requestRevision
-    || (records[0].state !== 'refused' && records[0].state !== 'conflict'))) throw membershipStageChanged();
+  if (exact) {
+    const revisions = new Map(exact.requestRevisions.map(({ id, revision }) => [id, revision]));
+    if (records.length !== revisions.size || records.some(record => revisions.get(record.id) !== record.revision
+      || (record.state !== 'refused' && record.state !== 'conflict'))) throw membershipStageChanged();
+  }
   if (!records.length) return;
   const changes = records.map(previous => ({
     previous, next: { ...previous, state: 'cancelled' as const, cancelledByAction: true as const, unfinalized: pendingCommitRetirement(previous) },
@@ -556,9 +559,9 @@ export async function cancelActionCommits(records: readonly CommitRequest[], roo
 function cancelProvedMembership(changes: readonly { previous: CommitRequest; next: CommitRequest }[], roots: readonly string[],
   context: AtomicCommitContext, exact: ExactMembershipChoice): Promise<CommitRequest[]> {
   if (!context.store.validatesMembershipChoiceSource || !context.store.compareAndSetWithCheckpoint) throw membershipStageChanged();
-  return exact.withConfirmedCopy((stored, signal) => context.store.compareAndSetWithCheckpoint!(changes, () => {
+  return exact.withConfirmedCopy((stored, signal, destination) => context.store.compareAndSetWithCheckpoint!(changes, () => {
     context.assertCurrent();
     exact.assertStillShown();
-    return { editorRecords: [], manualRecoveries: [], membershipSource: { source: exact.source, stored, removal: exact.removal } };
+    return { editorRecords: [], manualRecoveries: [], membershipSource: { source: exact.source, stored, proof: exact.proof, destination } };
   }, roots, signal));
 }

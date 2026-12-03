@@ -73,7 +73,7 @@ import { existingRowField, rowConflictPath, rowConflictValue } from './rowFieldA
 import { orderRowText, settledRowDetailComparisons } from './rowTextOrder.server';
 import { SERIES_METADATA_SETTLED, type SeriesMetadataHistoryPage } from './seriesFieldAction';
 import { metadataAfterSeriesItemPlacement, SERIES_ITEM_PLACEMENT_HISTORY } from './seriesItemPlacement.server';
-import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, hasVerifiedSeriesAbsence, seriesLocation, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
+import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, hasVerifiedSeriesLocation, seriesLocation, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
 import { compareReturnedSermonText, metadataAfterSermonText, preachingWithReaffirmations, reaffirmedSermonText } from './sermonTextOrder.server';
 import { assembleChangePage, collectionHeadId, HEADS_COLLECTION, parseChangePointer, planFeedWrites, readHeadVersion, sequenceId } from './serverFeed';
 import { planDataCommand, tagNameIsTaken, type RelationReader } from './serverRelations';
@@ -1474,25 +1474,39 @@ async function listHistoryEntries<T extends { id: string }>(owner: string, resou
   return { entries, nextCursor };
 }
 
-export async function readSeriesRemovalProof(owner: string, source: ResourceRef, member: ResourceRef) {
+export async function readSeriesRemovalProof(owner: string, source: ResourceRef, member: ResourceRef, destination?: ResourceRef) {
   checkOwner(owner);
   if (source.collection !== 'series' || !validSegment(source.id) || !validSegment(member.id)
-    || (member.collection !== 'sermons' && member.collection !== 'groups')) throw new DataEngineServerError(INVALID_ARGUMENT, 400);
+    || (member.collection !== 'sermons' && member.collection !== 'groups')
+    || (destination && (destination.collection !== 'series' || !validSegment(destination.id) || destination.id === source.id))) {
+    throw new DataEngineServerError(INVALID_ARGUMENT, 400);
+  }
   if (isLegacyOpen('series') || isLegacyOpen(member.collection)) return null;
-  const [memberDoc, sourceDoc, membershipHead, catalogHead] = await adminDb.runTransaction(transaction => transaction.getAll(
+  const [memberDoc, sourceDoc, membershipHead, catalogHead, destinationDoc] = await adminDb.runTransaction(transaction => transaction.getAll(
     adminDb.collection(member.collection).doc(member.id),
     adminDb.collection('series').doc(source.id),
     seriesMembershipHeadRef(member),
     adminDb.collection(HEADS_COLLECTION).doc(collectionHeadId(owner, 'series')),
+    ...(destination ? [adminDb.collection('series').doc(destination.id)] : []),
   ), { readOnly: true });
   const memberRaw = memberDoc.data(), sourceRaw = sourceDoc.data();
   if (!memberRaw || !sourceRaw || !owns(owner, member, memberRaw) || !owns(owner, source, sourceRaw)) return null;
   const stored = snapshotFromRaw(source, sourceRaw);
   const type = member.collection === 'sermons' ? 'sermon' : 'group';
-  if (!stored.value || stored.metadata?.deleted || membershipItems(stored.value).some(item => item.type === type && item.refId === member.id)) return null;
+  const memberRows = (item: ResourceSnapshot) => item.value && !item.metadata?.deleted
+    ? membershipItems(item.value).filter(row => row.type === type && row.refId === member.id).length : undefined;
+  if (memberRows(stored) !== 0) return null;
+  let target: ResourceSnapshot | undefined;
+  if (destination) {
+    const raw = destinationDoc?.data();
+    if (!raw || !owns(owner, destination, raw)) return null;
+    target = snapshotFromRaw(destination, raw);
+    if (memberRows(target) !== 1) return null;
+  }
   const catalogVersion = readHeadVersion(owner, 'series', catalogHead.data());
-  return hasVerifiedSeriesAbsence(membershipHead.data(), owner, snapshotFromRaw(member, memberRaw), catalogVersion)
-    ? { stored, member, catalogVersion } : null;
+  const location = target ? seriesLocation(target) : null;
+  return hasVerifiedSeriesLocation(membershipHead.data(), owner, snapshotFromRaw(member, memberRaw), catalogVersion, location)
+    ? { stored, member, catalogVersion, ...(target && { destination: target }) } : null;
 }
 
 export async function listSeriesMembershipHistory(owner: string, collection: 'sermons' | 'groups', memberId: string,

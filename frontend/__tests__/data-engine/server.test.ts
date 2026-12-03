@@ -868,6 +868,36 @@ describe('relation scope with unrelated owner documents', () => {
       expect(await read()).toBeNull();
     });
 
+    it('proves a verified transfer from five documents at one catalog version', async () => {
+      const resource = { collection: 'sermons', id: 'g' };
+      const memberPath = 'sermons/g';
+      documents.set(memberPath, { ...documents.get(memberPath), _dataEngine: {
+        protocol: 1, generation: 'known-member', revision: 1, deleted: false,
+      } });
+      expect(await processCommand(owner, alpha(earlier))).toMatchObject({ kind: 'acknowledged' });
+      expect(await processCommand(owner, beta(later))).toMatchObject({ kind: 'acknowledged' });
+      const headPath = 'sermons/g/_seriesMembershipOrder/head';
+      const catalogPath = `${HEADS_COLLECTION}/${collectionHeadId(owner, 'series')}`;
+      const before = transactionWrites.length;
+      const read = () => readSeriesRemovalProof(owner, seriesA, resource, seriesB);
+
+      expect(await read()).toMatchObject({ member: resource, catalogVersion: documents.get(catalogPath)!.version,
+        stored: { resource: seriesA, value: { items: [] } },
+        destination: { resource: seriesB, value: { items: [unrelated, { ...sermon, position: 2 }] } },
+      });
+      expect(transactionReadBatches.at(-1)).toEqual([memberPath, 'series/alpha', headPath, catalogPath, 'series/beta']);
+      expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
+      expect(transactionWrites).toHaveLength(before);
+
+      expect(await readSeriesRemovalProof(owner, seriesA, resource)).toBeNull();
+      putSeries('wrong-destination', [sermon]);
+      expect(await readSeriesRemovalProof(owner, seriesA, resource, { ...seriesB, id: 'wrong-destination' })).toBeNull();
+      const destination = documents.get('series/beta')!;
+      documents.set('series/beta', { ...destination, items: [unrelated] });
+      expect(await read()).toBeNull();
+      expect(transactionWrites).toHaveLength(before);
+    });
+
     it('accepts an unindexed assignment when an unrelated series has duplicate legacy item IDs', async () => {
       putSeries('untouched', [member('old-first'), { ...member('old-second'), id: member('old-first').id, position: 2 }]);
       const unchanged = structuredClone(documents.get('series/untouched'));

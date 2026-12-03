@@ -13029,3 +13029,11 @@ A refused reorder can offer Keep the server version when one authoritative read 
 The normal-engine regression was red on the missing choice. Hidden Chrome showed the original path on the baseline and the direct action on the compiled fix at desktop and narrow touch widths. A differing control left the previous order and the original refused action. The successful choice used one proof read on display and one on the press, preserved the complete saved series, and sent no new Save. All 141 related tests, TypeScript, scoped lint, production compilation, visual inspection and independent review passed.
 
 After authorized release, verify one disposable retained reorder whose saved order already matches. Keep controlled refusals on the local emulator. Local evidence is in artifacts/dec02-series-reorder-proof/README.md.
+
+### BUG-20261202-settled-series-removal-still-offered · Offer the saved result of a move between two series
+
+A refused move of one sermon or group from one confirmed series to another can offer Keep the server version. A single read-only transaction checks both saved series, the member and its verified location at the current catalog version. The explicit choice checks again and closes both original refusals in a single local transaction. A newer differing destination or a changed receipt keeps both refusals available.
+
+The normal-engine regression was red. Hidden Chrome at 1,180 and 390 CSS pixels used the Sermons menu to capture a real two-series Save. Once another client saved the move, the fixed build showed the direct action. The saved source, destination and sermon were identical before and after the press. One initial proof read and one confirmation read covered both series. The control with the original membership kept the warning and the usual recovery actions. All 1,393 related and architecture tests, TypeScript, scoped lint, production compilation, visual inspection and independent review passed.
+
+After authorized release, exercise a disposable retained move that is already saved in the chosen series. Verify the notice clears and check both series and the library. Keep controlled refusals on the local emulator. Evidence is in artifacts/dec02-series-move-proof/README.md.

@@ -55,8 +55,11 @@ export async function readSeriesRemovalProof(request: Request, context: { params
     const member = await context.params;
     assertDataEngineEnabled('series');
     assertDataEngineEnabled(member.collection);
-    const source = { collection: 'series', id: new URL(request.url).searchParams.get('source') ?? '' };
-    const proof = await withStore(() => readRemovalProof(owner, source, member), { startedAt });
+    const query = new URL(request.url).searchParams;
+    const source = { collection: 'series', id: query.get('source') ?? '' };
+    const destination = query.get('destination');
+    const proof = await withStore(() => readRemovalProof(owner, source, member,
+      destination === null ? undefined : { collection: 'series', id: destination }), { startedAt });
     return Response.json(proof, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return serverErrorResponse(error);

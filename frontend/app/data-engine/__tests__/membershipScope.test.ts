@@ -716,8 +716,9 @@ describe('DataEngine membership ownership', () => {
       },
       list: async () => clone([...cache.values()]) };
     const read = jest.fn(async (_owner: string, resource: { id: string }) => clone(server.get(resource.id) ?? snapshot(resource.id)));
-    const readSeriesRemovalProof = jest.fn<Promise<{ stored: ResourceSnapshot; member: ResourceSnapshot['resource']; catalogVersion: number } | null>,
-      [string, ResourceSnapshot['resource'], ResourceSnapshot['resource']]>(async () => null);
+    const readSeriesRemovalProof = jest.fn<Promise<{ stored: ResourceSnapshot; destination?: ResourceSnapshot;
+      member: ResourceSnapshot['resource']; catalogVersion: number } | null>,
+      [string, ResourceSnapshot['resource'], ResourceSnapshot['resource'], ResourceSnapshot['resource']?]>(async () => null);
     const transport = { read, send: t.send, readSeriesRemovalProof };
     const observer = new ResourceObserver({ transport, source: { listen: () => () => undefined } });
     const collections = new CollectionReader({ observer, snapshots,
@@ -1028,6 +1029,61 @@ describe('DataEngine membership ownership', () => {
         expect(t.send).not.toHaveBeenCalled();
       } finally { t.engine.dispose(); }
     });
+
+    it('can keep both sides of a refused move only from a coherent server proof', async () => {
+      const t = engineFixture();
+      try {
+        const scopeId = await refused(t, move);
+        const source = copy('a', [], 2), destination = copy('b', [member], 2);
+        const chosen = { collection: 'groups', id: ref.refId };
+        t.server.set('a', source);
+        t.server.set('b', destination);
+        online(t);
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+        expect((await t.commits.list('owner')).map(row => row.state)).toEqual(['refused', 'refused']);
+
+        t.readSeriesRemovalProof.mockResolvedValue({ stored: source, destination, member: chosen, catalogVersion: 2 });
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+        expect(t.readSeriesRemovalProof).toHaveBeenLastCalledWith('owner', source.resource, chosen, destination.resource);
+        expect((await t.commits.list('owner')).map(row => row.state)).toEqual(['refused', 'refused']);
+
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(true);
+        expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+        expect(t.cache.get('a')?.value?.items).toEqual([]);
+        expect(t.cache.get('b')?.value?.items).toEqual([member]);
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
+
+    it.each(['the destination receipt', 'the destination series'] as const)(
+      'keeps both move refusals when %s changes before native cancellation', async changed => {
+        const t = engineFixture();
+        try {
+          const scopeId = await refused(t, move);
+          const source = copy('a', [], 2), destination = copy('b', [member], 2);
+          t.readSeriesRemovalProof.mockResolvedValue({
+            stored: source, destination, member: { collection: 'groups', id: ref.refId }, catalogVersion: 2,
+          });
+          online(t);
+          expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+
+          const native = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+          const entering = jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+            if (changed === 'the destination series') t.publishCache(copy('b', [], 3));
+            else {
+              const receipt = (await t.commits.list('owner')).find(row => row.baseline.resource.id === 'b')!;
+              await t.commits.compareAndSet(receipt, receipt);
+            }
+            return native(...args);
+          });
+          expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+          expect(entering).toHaveBeenCalledTimes(1);
+          expect((await t.commits.list('owner')).map(row => row.state)).toEqual(['refused', 'refused']);
+          expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused', canDiscard: true });
+          expect(t.send).not.toHaveBeenCalled();
+        } finally { t.engine.dispose(); }
+      },
+    );
 
     it('answers no when only the cached copy shows it, and the press changes nothing', async () => {
       const t = engineFixture(), scopeId = await refused(t);

@@ -261,15 +261,15 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
   /** A closed action choice must still own the exact comparison it will retire. */
   closedAction?: EditorRecord;
   closedHeaderSource?: StoredManualScope;
-  membershipSource?: { source: MembershipScopeRecord; stored: ResourceSnapshot; removal?: SeriesRemovalProof };
+  membershipSource?: { source: MembershipScopeRecord; stored: ResourceSnapshot; proof?: SeriesRemovalProof; destination?: ResourceSnapshot };
 };
 
 export interface ExactMembershipChoice {
   source: MembershipScopeRecord;
-  requestRevision: number;
-  removal?: SeriesRemovalProof;
+  requestRevisions: readonly { id: string; revision: number }[];
+  proof?: SeriesRemovalProof;
   assertStillShown: () => void;
-  withConfirmedCopy: (retire: (stored: ResourceSnapshot, signal: AbortSignal) => Promise<CommitRequest[]>) => Promise<CommitRequest[]>;
+  withConfirmedCopy: (retire: (stored: ResourceSnapshot, signal: AbortSignal, destination?: ResourceSnapshot) => Promise<CommitRequest[]>) => Promise<CommitRequest[]>;
 }
 
 export interface CommitStore {

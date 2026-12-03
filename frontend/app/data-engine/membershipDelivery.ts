@@ -159,23 +159,32 @@ export function singleSeriesProofMatches(record: MembershipScopeRecord, snapshot
     && canReplaceSnapshot(reordered.baseline, snapshot) && equalValues(membershipItems(snapshot.value), reordered.ordered));
 }
 
-/** Removing one member from one confirmed source can use a catalog-wide absence proof. */
-export function singleRemovalTarget(record: MembershipScopeRecord) {
+/** One member leaving a confirmed source needs a proof from the owner catalog. */
+export function catalogMembershipTarget(record: MembershipScopeRecord) {
   const action = record.action;
-  if (action?.kind !== 'remove' || action.refs.length !== 1 || record.creation || record.requestIds.length !== 1
+  if (!action || action.kind === 'reorder' || action.refs.length !== 1 || record.creation
+    || record.requestIds.length !== (action.kind === 'remove' ? 1 : 2)
     || record.pins.some(pin => pin.predecessor || pin.predecessorRemovals?.length || pin.predecessorReorderQueueId)) return;
   const [ref] = action.refs;
   const sources = record.pins.filter(pin => holds(pin.baseline.value, [ref]).length);
   if (sources.length !== 1 || !sources[0].baseline.metadata?.generation) return;
-  return { ref, source: sources[0].baseline, member: { collection: ref.type === 'sermon' ? 'sermons' : 'groups', id: ref.refId } };
+  const source = sources[0].baseline;
+  const destination = action.kind === 'assign' ? record.pins.find(pin => pin.baseline.resource.id === action.targetId)?.baseline : undefined;
+  if (action.kind === 'assign' && (action.position !== undefined || !destination?.value || !destination.metadata?.generation
+    || destination.resource.id === source.resource.id)) return;
+  return { ref, source, destination, member: { collection: ref.type === 'sermon' ? 'sermons' : 'groups', id: ref.refId } };
 }
 
-export function seriesRemovalSnapshotMatches(record: MembershipScopeRecord, proof: SeriesRemovalProof, snapshot: ResourceSnapshot): boolean {
-  const target = singleRemovalTarget(record);
-  return Boolean(target && Number.isSafeInteger(proof.catalogVersion) && proof.catalogVersion > 0 && equalValues(proof.member, target.member) && equalValues(proof.stored.resource, target.source.resource)
-    && canReplaceSnapshot(target.source, proof.stored) && canReplaceSnapshot(proof.stored, snapshot)
-    && snapshot.value && !snapshot.metadata?.deleted && snapshotBelongsToOwner(record.owner, snapshot)
-    && !holds(snapshot.value, [target.ref]).length);
+export function catalogMembershipMatches(record: MembershipScopeRecord, proof: SeriesRemovalProof, stored: ResourceSnapshot,
+  destination?: ResourceSnapshot): boolean {
+  const target = catalogMembershipTarget(record);
+  if (!target || !Number.isSafeInteger(proof.catalogVersion) || proof.catalogVersion < 1 || !equalValues(proof.member, target.member)) return false;
+  const shows = (opening: ResourceSnapshot, confirmed: ResourceSnapshot, saved: ResourceSnapshot, count: number) =>
+    canReplaceSnapshot(opening, confirmed) && canReplaceSnapshot(confirmed, saved) && snapshotBelongsToOwner(record.owner, saved)
+    && Boolean(saved.value && !saved.metadata?.deleted && membershipItems(saved.value).filter(item => memberKey(item) === memberKey(target.ref)).length === count);
+  return shows(target.source, proof.stored, stored, 0) && (target.destination
+    ? Boolean(proof.destination && destination && shows(target.destination, proof.destination, destination, 1))
+    : !proof.destination && !destination);
 }
 
 function mayChangeChosenMembership(request: CommitRequest, targetId: string, chosen: readonly MembershipRef[]): boolean {
@@ -195,9 +204,9 @@ function mayChangeChosenMembership(request: CommitRequest, targetId: string, cho
 
 export function waitsForRelatedMembership(record: MembershipScopeRecord, requests: Iterable<CommitRequest>): boolean {
   const action = record.action;
-  const removal = singleRemovalTarget(record), reordered = confirmedReorder(record);
-  const targetId = action?.kind === 'assign' ? action.targetId : removal?.source.resource.id ?? reordered?.baseline.resource.id;
-  const refs = action?.kind === 'assign' ? action.refs : removal ? [removal.ref] : reordered?.ordered ?? [];
+  const catalog = catalogMembershipTarget(record), reordered = confirmedReorder(record);
+  const targetId = action?.kind === 'assign' ? action.targetId : catalog?.source.resource.id ?? reordered?.baseline.resource.id;
+  const refs = action?.kind === 'assign' ? action.refs : catalog ? [catalog.ref] : reordered?.ordered ?? [];
   if (!targetId) return false;
   for (const request of requests) {
     if (request.owner !== record.owner || (request.state !== 'queued' && request.state !== 'prepared')) continue;
@@ -205,49 +214,69 @@ export function waitsForRelatedMembership(record: MembershipScopeRecord, request
     // Both ordinary series Saves and member deletion cascades may hold a
     // newer series copy in the delivery journal before it reaches this store.
     const mayReturnSeries = collection === 'series' || (request.value === null && (collection === 'sermons' || collection === 'groups'));
-    if (((removal || reordered) && mayReturnSeries) || mayChangeChosenMembership(request, targetId, refs)) return true;
+    if (((catalog || reordered) && mayReturnSeries) || mayChangeChosenMembership(request, targetId, refs)) return true;
   }
   return false;
 }
 
-/** A related reply may precede its request projection and a request projection may precede its cache write. */
-export function membershipProofStillHolds(record: MembershipScopeRecord, stored: ResourceSnapshot, requests: readonly CommitRequest[],
-  removal?: SeriesRemovalProof): boolean {
-  const matches = (candidate: ResourceSnapshot) => removal
-    ? seriesRemovalSnapshotMatches(record, removal, candidate) : singleSeriesProofMatches(record, candidate);
-  const targetId = directMembershipProofTarget(record)?.id ?? singleRemovalTarget(record)?.source.resource.id;
-  if (stored.resource.collection !== 'series' || stored.resource.id !== targetId || !snapshotBelongsToOwner(record.owner, stored)
-    || (removal && !matches(stored)) || waitsForRelatedMembership(record, requests)) return false;
+function latestAcknowledgedSeries(owner: string, stored: ResourceSnapshot, requests: readonly CommitRequest[],
+  matches: (candidate: ResourceSnapshot) => boolean): ResourceSnapshot | undefined {
   let latest = stored;
   const effects: EngineMetadata[] = [];
   for (const request of requests) {
-    if (request.owner !== record.owner || request.state !== 'acknowledged' || request.result?.kind !== 'acknowledged') continue;
-    const snapshots = [request.result.snapshot, ...(request.result.relatedSnapshots ?? [])];
-    const affected = request.result.affected ?? [];
-    if (removal && record.action?.kind === 'remove') {
-      const { refs } = record.action;
-      // Even a title-only Save can acknowledge a series that acquired the member elsewhere.
-      // Missing affected copies leave its last known membership undecidable.
-      const otherSeries = ({ collection, id }: ResourceSnapshot['resource']) => collection === 'series' && id !== stored.resource.id;
-      if ((!equalValues(request.baseline.resource, stored.resource) && mayChangeChosenMembership(request, stored.resource.id, refs))
-        || snapshots.some(snapshot => otherSeries(snapshot.resource)
-          && (!snapshotBelongsToOwner(record.owner, snapshot) || holds(snapshot.value, refs).length))
-        || affected.some(effect => otherSeries(effect.resource)
-          && !snapshots.some(snapshot => coversCommittedEffect(snapshot, effect.resource, effect.metadata)))) return false;
-    }
-    for (const effect of affected) {
+    if (request.owner !== owner || request.state !== 'acknowledged' || request.result?.kind !== 'acknowledged') continue;
+    for (const effect of request.result.affected ?? []) {
       if (equalValues(effect.resource, stored.resource)) effects.push(effect.metadata);
     }
-    for (const candidate of snapshots) {
+    for (const candidate of [request.result.snapshot, ...(request.result.relatedSnapshots ?? [])]) {
       if (!equalValues(candidate.resource, stored.resource)) continue;
-      if (!snapshotBelongsToOwner(record.owner, candidate) || candidate.metadata?.generation !== stored.metadata?.generation) return false;
+      if (!snapshotBelongsToOwner(owner, candidate) || candidate.metadata?.generation !== stored.metadata?.generation) return;
       if (!canReplaceSnapshot(latest, candidate)) continue;
-      if (canReplaceSnapshot(candidate, latest) && matches(candidate) !== matches(latest)) return false;
+      if (canReplaceSnapshot(candidate, latest) && matches(candidate) !== matches(latest)) return;
       latest = candidate;
     }
   }
-  return effects.every(effect => coversCommittedEffect(latest, stored.resource, effect))
-    && matches(latest);
+  return effects.every(effect => coversCommittedEffect(latest, stored.resource, effect)) ? latest : undefined;
+}
+
+function acknowledgedOtherSeriesMatches(record: MembershipScopeRecord, stored: ResourceSnapshot, requests: readonly CommitRequest[],
+  destination?: ResourceSnapshot): boolean {
+  const target = catalogMembershipTarget(record);
+  if (!target) return false;
+  const refs = [target.ref], sourceId = stored.resource.id;
+  const otherSeries = ({ collection, id }: ResourceSnapshot['resource']) => collection === 'series' && id !== sourceId && id !== destination?.resource.id;
+  for (const request of requests) {
+    if (request.owner !== record.owner || request.state !== 'acknowledged' || request.result?.kind !== 'acknowledged') continue;
+    const snapshots = [request.result.snapshot, ...(request.result.relatedSnapshots ?? [])];
+    if ((!equalValues(request.baseline.resource, stored.resource) && !equalValues(request.baseline.resource, destination?.resource)
+        && mayChangeChosenMembership(request, sourceId, refs))
+      || snapshots.some(snapshot => otherSeries(snapshot.resource)
+        && (!snapshotBelongsToOwner(record.owner, snapshot) || holds(snapshot.value, refs).length))
+      || request.result.affected?.some(effect => otherSeries(effect.resource)
+        && !snapshots.some(snapshot => coversCommittedEffect(snapshot, effect.resource, effect.metadata)))) return false;
+  }
+  return true;
+}
+
+/** A related reply may be durable before the request projection or the shared cache sees it. */
+export function membershipProofStillHolds(record: MembershipScopeRecord, stored: ResourceSnapshot, requests: readonly CommitRequest[],
+  proof?: SeriesRemovalProof, destination?: ResourceSnapshot): boolean {
+  const targetId = proof ? catalogMembershipTarget(record)?.source.resource.id : directMembershipProofTarget(record)?.id;
+  if (stored.resource.collection !== 'series' || stored.resource.id !== targetId || !snapshotBelongsToOwner(record.owner, stored)
+    || waitsForRelatedMembership(record, requests)) return false;
+  if (!proof) {
+    const matches = (candidate: ResourceSnapshot) => singleSeriesProofMatches(record, candidate);
+    const latest = latestAcknowledgedSeries(record.owner, stored, requests, matches);
+    return Boolean(latest && matches(latest));
+  }
+  if (!catalogMembershipMatches(record, proof, stored, destination)
+    || !acknowledgedOtherSeriesMatches(record, stored, requests, destination)) return false;
+  const latest = latestAcknowledgedSeries(record.owner, stored, requests, candidate => catalogMembershipMatches(record, proof, candidate, destination));
+  if (!latest) return false;
+  if (!destination) return catalogMembershipMatches(record, proof, latest);
+  const latestDestination = latestAcknowledgedSeries(record.owner, destination, requests,
+    candidate => catalogMembershipMatches(record, proof, latest, candidate));
+  return Boolean(latestDestination && catalogMembershipMatches(record, proof, latest, latestDestination));
 }
 
 /**

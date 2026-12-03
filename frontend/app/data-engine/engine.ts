@@ -51,7 +51,7 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, membershipActionStandsAlone, membershipProofStillHolds, seriesRemovalSnapshotMatches, singleRemovalTarget, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
+import { catalogMembershipMatches, catalogMembershipTarget, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
@@ -138,7 +138,7 @@ export interface SnapshotStore {
     stillCurrent: () => boolean): Promise<ResourceSnapshot | undefined>;
 }
 
-type ProvedMembership = { source: MembershipScopeRecord; request: CommitRequest; stored: ResourceSnapshot; removal?: SeriesRemovalProof };
+type ProvedMembership = { source: MembershipScopeRecord; requests: CommitRequest[]; stored: ResourceSnapshot; proof?: SeriesRemovalProof };
 
 export interface DataEngineOptions {
   runtime: DataEngineRuntime;
@@ -1085,23 +1085,27 @@ export class DataEngine {
     return this.recoveryChoices(owner, generation, 'membership', records, record => record.scopeId);
   }
 
+  private refusedMembershipRequests(record: MembershipScopeRecord, find: (id: string) => CommitRequest | undefined) {
+    const requests = record.requestIds.map(find);
+    if (!requests.length || !requests.every((request): request is CommitRequest => Boolean(request?.owner === record.owner
+      && request.retentionScope === record.scopeId && (request.state === 'refused' || request.state === 'conflict')))) return;
+    return requests;
+  }
+
   /** Defer the optional server check until this exact Save has a durable local refusal. */
   membershipServerCheckKey(record: MembershipScopeRecord): string | undefined {
     if (!this.options.commits.validatesMembershipChoiceSource || !this.options.snapshots.withSeriesChoiceFence
       || record.owner !== this.owner || record.phase !== 'submitted'
-      || (!directMembershipProofTarget(record) && !(this.options.transport.readSeriesRemovalProof && this.options.collections && singleRemovalTarget(record)))
+      || (!directMembershipProofTarget(record) && !(this.options.transport.readSeriesRemovalProof && this.options.collections && catalogMembershipTarget(record)))
       || waitsForRelatedMembership(record, this.commitRecords.values())) return;
-    const request = this.commitRecords.get(record.requestIds[0]);
-    if (request?.owner === record.owner && request.retentionScope === record.scopeId
-      && (request.state === 'refused' || request.state === 'conflict')) {
-      return JSON.stringify([request.id, request.revision, this.deferredMembershipChecks.get(record.scopeId) ?? 0]);
-    }
+    const requests = this.refusedMembershipRequests(record, id => this.commitRecords.get(id));
+    if (requests) return JSON.stringify([requests.map(({ id, revision }) => [id, revision]), this.deferredMembershipChecks.get(record.scopeId) ?? 0]);
   }
 
   /**
    * Offer the saved result of a refused series action when a fresh proof covers its whole intent.
-   * A simple add or an exact reorder can be proved from one series. A single removal needs a
-   * coherent catalog proof. All three require the original request and no dependent Save.
+   * A simple add or an exact reorder can be proved from one series. A removal or move needs a
+   * coherent catalog proof. All choices require the original requests and no dependent Save.
    *
    * It never cancels anything by itself: one read shows the server at that moment, not the order
    * of the owner's actions — an older delivery from another device can pass through that state
@@ -1118,15 +1122,14 @@ export class DataEngine {
       const record = await this.options.membershipScopes?.read(owner, scopeId);
       this.assertCurrent(owner, generation);
       if (!record || record.phase !== 'submitted' || !this.online || !this.visible) return null;
-      const target = this.options.transport.readSeriesRemovalProof && this.options.collections && singleRemovalTarget(record);
+      const target = this.options.transport.readSeriesRemovalProof && this.options.collections && catalogMembershipTarget(record);
       const resource = target ? target.source.resource : directMembershipProofTarget(record);
       if (!resource) return null;
       const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
       this.assertCurrent(owner, generation);
       const delivery = describeMembershipDelivery(record, requests, journal);
-      const request = requests.find(row => row.id === record.requestIds[0] && row.retentionScope === record.scopeId);
-      if (!request || (request.state !== 'refused' && request.state !== 'conflict')
-        || (delivery.phase !== 'refused' && delivery.phase !== 'conflict')) return null;
+      const refused = this.refusedMembershipRequests(record, id => requests.find(row => row.id === id));
+      if (!refused || (delivery.phase !== 'refused' && delivery.phase !== 'conflict')) return null;
       if (waitsForRelatedMembership(record, requests)) {
         // A second tab can add the related request before discovery sees it. Rearm this proof even if the panel never renders that wait.
         requests.forEach(candidate => this.rememberCommit(candidate));
@@ -1135,36 +1138,36 @@ export class DataEngine {
         return null;
       }
       if (!delivery.canDiscard || !membershipActionStandsAlone(record, requests)) return null;
-      const removal = target ? await this.options.transport.readSeriesRemovalProof!(owner, resource, target.member) : null;
-      const server = target ? removal?.stored : await this.options.transport.read(owner, resource, { fresh: true });
+      const proof = target ? await this.options.transport.readSeriesRemovalProof!(owner, resource, target.member,
+        ...(target.destination ? [target.destination.resource] as const : [])) : undefined;
+      const server = target ? proof?.stored : await this.options.transport.read(owner, resource, { fresh: true });
       this.assertCurrent(owner, generation);
       if (!server) return null;
       if (!sameResource(server.resource, resource) || !snapshotBelongsToOwner(owner, server)) throw new Error(SERVER_SNAPSHOT_IDENTITY_MISMATCH);
-      if (removal ? !seriesRemovalSnapshotMatches(record, removal, server) : !singleSeriesProofMatches(record, server)) return null;
-      // The answer must also stand against everything this device knows: a newer copy that arrived
-      // meanwhile, or an accepted write, that disagrees wins (Codex review 2026-12-02, round 4). A copy
-      // that cannot be stored proves nothing: after the press the device would show the old list offline.
+      if (proof ? !catalogMembershipMatches(record, proof, server, proof.destination) : !singleSeriesProofMatches(record, server)) return null;
+      // The choice must leave its confirmed copies available offline.
       await this.persistSnapshot(owner, generation, server);
+      if (proof?.destination) await this.persistSnapshot(owner, generation, proof.destination);
       this.assertCurrent(owner, generation);
-      // Read the shared queue first: another tab's accepted write may not be in this tab's memory yet.
       const known = await this.knownSnapshot(owner, generation, resource);
+      const destination = proof?.destination && await this.knownSnapshot(owner, generation, proof.destination.resource);
       this.assertCurrent(owner, generation);
-      if (!known || !membershipProofStillHolds(record, known, requests, removal ?? undefined)
-        || (removal && !await this.storedSeriesStillAbsent(owner, generation, removal))) return null;
-      return { source: record, request, stored: known, ...(removal && { removal }) };
+      if (!known || !membershipProofStillHolds(record, known, requests, proof ?? undefined, destination)
+        || (proof && !await this.storedCatalogStillMatches(owner, generation, proof))) return null;
+      return { source: record, requests: refused, stored: known, ...(proof && { proof }) };
     } catch (error) {
       if (this.current(owner, generation) && !isConnectionFailure(error)) this.reportFailure(error, { collection: 'series' });
       return null;
     }
   }
 
-  private async storedSeriesStillAbsent(owner: string, generation: number, proof: SeriesRemovalProof): Promise<boolean> {
+  private async storedCatalogStillMatches(owner: string, generation: number, proof: SeriesRemovalProof): Promise<boolean> {
     const collections = this.collectionReader();
     const [version, rows] = await Promise.all([collections.knownVersion('series'), collections.peekCached('series')]);
     this.assertCurrent(owner, generation);
     if (version > proof.catalogVersion) return false;
     const type = proof.member.collection === 'sermons' ? 'sermon' : 'group';
-    return !rows.some(snapshot => snapshot.value && membershipItems(snapshot.value)
+    return !rows.some(snapshot => snapshot.resource.id !== proof.destination?.resource.id && snapshot.value && membershipItems(snapshot.value)
       .some(item => item.type === type && item.refId === proof.member.id));
   }
 
@@ -1180,12 +1183,12 @@ export class DataEngine {
     const proved = await boundedMembershipProof(this.proveStoredMembership(scopeId));
     if (!proved) return false;
     const resource = proved.stored.resource, key = cacheKey(owner, resource);
-    const removal = proved.removal;
-    const relatedCacheWrite = () => removal ? [...this.cacheWrites.values()].some(write => write.owner === owner
+    const proof = proved.proof;
+    const relatedCacheWrite = () => proof ? [...this.cacheWrites.values()].some(write => write.owner === owner
       && write.resource.collection === 'series') : this.cacheWrites.has(key);
     let snapshotChanges = 0, checked = -1, opening: MembershipScope | undefined;
     const stop = this.options.snapshots.subscribe?.(owner, changed => {
-      if (sameResource(resource, changed) || (removal && changed.collection === 'series')) snapshotChanges++;
+      if (sameResource(resource, changed) || (proof && changed.collection === 'series')) snapshotChanges++;
     });
     try {
       this.assertCurrent(owner, generation);
@@ -1195,7 +1198,7 @@ export class DataEngine {
       const assertStillShown = () => {
         this.assertCurrent(owner, generation);
         if (snapshotChanges !== checked || relatedCacheWrite()
-          || (removal && this.collectionReader().observedVersion('series') > removal.catalogVersion) || this.membershipForms.get(scopeId) !== opening
+          || (proof && this.collectionReader().observedVersion('series') > proof.catalogVersion) || this.membershipForms.get(scopeId) !== opening
           || !equalValues(opening?.getState().record, proved.source)) throw membershipStageChanged();
       };
       const withConfirmedCopy: ExactMembershipChoice['withConfirmedCopy'] = async retire => {
@@ -1204,16 +1207,18 @@ export class DataEngine {
         const saved = await withSeriesChoiceFence(owner, async () => {
           checked = snapshotChanges;
           const stored = await boundedMembershipProof(this.knownSnapshot(owner, generation, resource));
+          const destination = proof?.destination && await boundedMembershipProof(this.knownSnapshot(owner, generation, proof.destination.resource));
           if (!stored || !canReplaceSnapshot(proved.stored, stored)
-            || (removal ? !seriesRemovalSnapshotMatches(proved.source, removal, stored)
+            || (proof ? !catalogMembershipMatches(proved.source, proof, stored, destination ?? undefined)
               : !singleSeriesProofMatches(proved.source, stored))) throw membershipStageChanged();
-          if (removal && !await boundedMembershipProof(this.storedSeriesStillAbsent(owner, generation, removal))) throw membershipStageChanged();
+          if (proof && !await boundedMembershipProof(this.storedCatalogStillMatches(owner, generation, proof))) throw membershipStageChanged();
           assertStillShown();
-          // When the refusal disappears, the open list already knows the confirmed member.
+          // Publish the source first so an open list never displays the member twice.
           this.options.collections?.publishConfirmedRow(stored);
+          if (destination) this.options.collections?.publishConfirmedRow(destination);
           const cancelling = new AbortController();
           const timeout = setTimeout(() => cancelling.abort(membershipStageChanged()), KEEP_SERVER_PROOF_MS);
-          try { return await retire(stored, cancelling.signal); }
+          try { return await retire(stored, cancelling.signal, destination ?? undefined); }
           catch (error) {
             if (cancelling.signal.aborted && (error as { name?: string })?.name === 'AbortError') throw membershipStageChanged();
             throw error;
@@ -1223,7 +1228,7 @@ export class DataEngine {
         return saved;
       };
       await this.discardMembership(scopeId, true, {
-        source: proved.source, requestRevision: proved.request.revision, removal, assertStillShown, withConfirmedCopy,
+        source: proved.source, requestRevisions: proved.requests.map(({ id, revision }) => ({ id, revision })), proof, assertStillShown, withConfirmedCopy,
       });
       return true;
     } catch (error) {

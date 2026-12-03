@@ -111,10 +111,11 @@ export function indexedSeriesMembership(raw: unknown, owner: string, member: Res
   return head && (head.catalogVerified || head.applied || head.time) ? location : undefined;
 }
 
-/** A verified absence can be used only at the catalog version that the same transaction read. */
-export function hasVerifiedSeriesAbsence(raw: unknown, owner: string, member: ResourceSnapshot, catalogVersion: number): boolean {
+/** The location must be the one verified at the catalog version the same transaction read. */
+export function hasVerifiedSeriesLocation(raw: unknown, owner: string, member: ResourceSnapshot, catalogVersion: number,
+  location: MembershipLocation | null): boolean {
   const generation = member.metadata?.generation;
-  const head = matchingHead(raw, owner, member, null);
+  const head = matchingHead(raw, owner, member, location);
   return Boolean(member.value && !member.metadata?.deleted && generation && head?.memberGeneration === generation
     && head?.catalogVerified && head.catalogVersion === catalogVersion);
 }
