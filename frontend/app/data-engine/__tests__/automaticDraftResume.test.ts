@@ -975,13 +975,22 @@ describe('startup ownership of service field drafts', () => {
     const readQueue = device.commits.list;
     let waitingForRace = false;
     let winningId: string | undefined;
+    let captureFullReads: number | null = null;
+    const blockedCaptureReads: number[] = [];
     const reads: [scope: 'indexed' | 'queue', count: number][] = [];
+    device.storage.onFullRead = (kind, mode, count) => {
+      if (captureFullReads !== null && kind === 'request' && mode === 'readwrite') captureFullReads += count;
+    };
     jest.spyOn(device.commits, 'createWithCheckpoint').mockImplementation(async (...args) => {
+      captureFullReads = 0;
       try { return await capture(...args); }
       catch (error) {
-        if (error instanceof PendingStartupAutosave) waitingForRace = true;
+        if (error instanceof PendingStartupAutosave) {
+          waitingForRace = true;
+          blockedCaptureReads.push(captureFullReads);
+        }
         throw error;
-      }
+      } finally { captureFullReads = null; }
     });
     jest.spyOn(device.commits, 'readByIds').mockImplementation(async (uid, ids) => {
       if (!waitingForRace) return readExact(uid, ids);
@@ -1013,6 +1022,7 @@ describe('startup ownership of service field drafts', () => {
     expect(device.stored().value).toMatchObject({ title: 'Renamed during startup', steps: [{ ...firstStep, body: input.value }] });
     expect(device.transport.send).toHaveBeenCalledTimes(2);
     expect(reads).toEqual(legacy ? [['indexed', 0], ['queue', 1001]] : [['indexed', 1]]);
+    expect(blockedCaptureReads).toEqual([0]);
   });
 
   it('does not pick a copy if a competing closed source is persisted during the target read', async () => {

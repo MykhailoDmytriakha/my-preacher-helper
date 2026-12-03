@@ -13169,3 +13169,11 @@ When startup waits for a fresh document and another Save is captured first, the 
 The two regression cases failed against the old behavior. The normal path now loads one request instead of 1,001. A simulated missing identity still finds the competing Save through the full read. All 246 related tests passed. The hidden Chrome trace captured the native IndexedDB transaction stopping on one competing Save. The first read after that stop returned 1,001 bodies on the old build and one on the corrected build. With enough time for both writes to settle, each build showed the same new name and the closed draft's step text after reopening. The count covers one lookup, and the different wait windows do not establish a timing improvement. TypeScript, production compilation and scoped lint passed with zero errors.
 
 After authorized release, reopen a disposable service order with a retained step draft and an independently queued name change. Confirm that it shows both after the queue settles. The injected race and the 1,000 old rows stay on the isolated emulator. Evidence is in artifacts/dec03-startup-autosave-receipt/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Scope the service-order recovery admission to its collection
+
+The native transaction checks the closed draft's exact proof and looks in the service-order queue for work on that order. An independently captured title Save still makes recovery wait. When that receipt settles, the engine saves the authored step text as its own action.
+
+The red tests counted 1,001 bodies from the full queue in that transaction. Both passed after it reused the collection reader. The 294 related tests passed. Hidden Chrome measured one body for the same check, both with the current index and with a version-1 database created without indexes. The emulator confirmed the title and step text, and all three reopened screens matched pixel for pixel. TypeScript, production compilation and scoped lint passed with zero errors.
+
+After authorized release, follow the service-order scenario above and confirm that a separately saved title and the restored step are both visible. Evidence is in artifacts/dec03-service-draft-admission/README.md.

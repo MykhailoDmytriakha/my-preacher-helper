@@ -496,7 +496,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
               && record.recoveryOrigins.some((origin: { id?: string; version?: string }) => origin?.id === id && origin.version === version));
             if (forked) throw changed();
             if (!input) { capture('resume'); return; }
-            readCommitRows(store, read, frozen.owner, requests => {
+            readForCollectionInTransaction(store, read, frozen.owner, frozen.baseline.resource.collection, requests => {
               const competing = requests.filter(item => equalValues(item.baseline.resource, frozen.baseline.resource)
                 && !['acknowledged', 'cancelled'].includes(item.state));
               if (competing.some(item => item.state === 'conflict' || item.state === 'refused')) throw changed();
