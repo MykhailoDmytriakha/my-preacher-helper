@@ -1008,42 +1008,66 @@ describe('DataEngine membership ownership', () => {
         } finally { t.engine.dispose(); }
       });
 
-    it('one matching series order can retire a refused reorder and a reused item ID cannot', async () => {
+    it.each([{ format: 'traced', traced: true }, { format: 'legacy', traced: false }])(
+      'one exact order can retire a $format reorder and a reused item ID cannot', async ({ traced }) => {
+        const t = engineFixture();
+        try {
+          const second = { id: 'sermon-other', type: 'sermon', refId: 'other', position: 2 };
+          const starting = copy('a', [member, second], 1);
+          t.cache.set('a', starting);
+          t.server.set('a', starting);
+          const scope = await t.engine.beginMembership();
+          await scope.update({ kind: 'reorder', seriesId: 'a', itemIds: [second.id, member.id] }, traced ? second.id : undefined);
+          await scope.save();
+          const submitted = scope.getState().record;
+          expect(Boolean(submitted.action?.kind === 'reorder' && submitted.action.reorder)).toBe(traced);
+          const id = submitted.scopeId;
+          await refuse(t, id);
+          online(t);
+
+          const ordered = [{ ...second, position: 1 }, { ...member, position: 2 }];
+          t.server.set('a', copy('a', [{ ...ordered[0], refId: 'different-sermon' }, ordered[1]], 2));
+          expect(await t.engine.membershipServerHolds(id)).toBe(false);
+          t.server.set('a', copy('a', ordered, 3));
+          expect(await t.engine.membershipServerHolds(id)).toBe(true);
+          expect(t.read).toHaveBeenLastCalledWith('owner', starting.resource, { fresh: true });
+          expect(t.readSeriesRemovalProof).not.toHaveBeenCalled();
+          expect(await t.engine.membershipDelivery(id)).toMatchObject({ phase: 'refused' });
+
+          const compare = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+          jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+            t.publishCache(copy('a', [member, second], 4));
+            return compare(...args);
+          });
+          expect(await t.engine.keepServerMembership(id)).toBe(false);
+          expect(await t.engine.membershipDelivery(id)).toMatchObject({ phase: 'refused' });
+
+          t.server.set('a', copy('a', ordered, 5));
+          expect(await t.engine.keepServerMembership(id)).toBe(true);
+          expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+          expect(t.cache.get('a')?.value?.items).toEqual(ordered);
+          expect(t.send).not.toHaveBeenCalled();
+        } finally { t.engine.dispose(); }
+      },
+    );
+
+    it('preserves a legacy reorder that captured another change along with the same saved order', async () => {
       const t = engineFixture();
       try {
-        const second = { id: 'sermon-other', type: 'sermon', refId: 'other', position: 2 };
-        const starting = copy('a', [member, second], 1);
-        t.cache.set('a', starting);
-        t.server.set('a', starting);
-        const scope = await t.engine.beginMembership();
-        await scope.update({ kind: 'reorder', seriesId: 'a', itemIds: [second.id, member.id] }, second.id);
-        await scope.save();
-        const id = scope.getState().record.scopeId;
-        await refuse(t, id);
+        const second = { ...looseRow, position: 2 };
+        t.cache.set('a', copy('a', [member, second], 1));
+        const scopeId = await refused(t, { kind: 'reorder', seriesId: 'a', itemIds: [second.id, member.id] });
+        const [receipt] = await t.commits.list('owner');
+        seedRequest(t.disk, { ...receipt, value: { ...receipt.value, title: 'A title the server has not saved' } });
+        t.server.set('a', copy('a', [{ ...second, position: 1 }, { ...member, position: 2 }]));
         online(t);
+        t.read.mockClear();
 
-        const ordered = [{ ...second, position: 1 }, { ...member, position: 2 }];
-        t.server.set('a', copy('a', [{ ...ordered[0], refId: 'different-sermon' }, ordered[1]], 2));
-        expect(await t.engine.membershipServerHolds(id)).toBe(false);
-        t.server.set('a', copy('a', ordered, 3));
-        expect(await t.engine.membershipServerHolds(id)).toBe(true);
-        expect(t.read).toHaveBeenLastCalledWith('owner', starting.resource, { fresh: true });
-        expect(t.readSeriesRemovalProof).not.toHaveBeenCalled();
-        expect(await t.engine.membershipDelivery(id)).toMatchObject({ phase: 'refused' });
-
-        const compare = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
-        jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
-          t.publishCache(copy('a', [member, second], 4));
-          return compare(...args);
-        });
-        expect(await t.engine.keepServerMembership(id)).toBe(false);
-        expect(await t.engine.membershipDelivery(id)).toMatchObject({ phase: 'refused' });
-
-        t.server.set('a', copy('a', ordered, 5));
-        expect(await t.engine.keepServerMembership(id)).toBe(true);
-        expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
-        expect(t.cache.get('a')?.value?.items).toEqual(ordered);
-        expect(t.send).not.toHaveBeenCalled();
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+        expect(t.read).not.toHaveBeenCalled();
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+        expect((await t.commits.list('owner'))[0].value?.title).toBe('A title the server has not saved');
       } finally { t.engine.dispose(); }
     });
 

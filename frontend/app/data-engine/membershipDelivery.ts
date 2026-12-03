@@ -2,7 +2,7 @@ import { reorderSeriesItemsById } from '@/utils/seriesItems';
 
 import { cancellationScope, canCancelSavedIntent } from './atomicCommits';
 import { equalValues } from './fieldValues';
-import { memberKey, membershipItems, type MembershipRef } from './membershipIntent';
+import { memberKey, membershipItems, projectMembershipAction, type MembershipRef } from './membershipIntent';
 import { replaySeriesReorder, reviewedSeriesReorder } from './seriesReorder';
 import { canReplaceSnapshot, coversCommittedEffect } from './snapshotFreshness';
 import { snapshotBelongsToOwner } from './snapshotIdentity';
@@ -135,15 +135,28 @@ export function membershipAssignmentFulfilled(record: MembershipScopeRecord,
 
 function confirmedReorder(record: MembershipScopeRecord) {
   const action = record.action;
-  if (action?.kind !== 'reorder' || record.creation || record.requestIds.length !== 1 || !action.reorder) return;
+  if (action?.kind !== 'reorder' || record.creation || record.requestIds.length !== 1) return;
   const pin = record.pins.find(pin => pin.baseline.resource.id === action.seriesId);
   if (!pin?.baseline.value || !pin.baseline.metadata?.generation || pin.predecessor
     || pin.predecessorRemovals?.length || pin.predecessorReorderQueueId) return;
   const before = membershipItems(pin.baseline.value);
-  const ids = before.map(item => item.id);
-  if (ids.length < 2 || new Set(ids).size !== ids.length || equalValues(ids, action.itemIds)
-    || !equalValues(replaySeriesReorder(ids, action.reorder), action.itemIds)) return;
+  const ids = before.map(item => item.id), openingIds = new Set(ids);
+  if (ids.length < 2 || openingIds.size !== ids.length || equalValues(ids, action.itemIds)
+    || action.itemIds.length !== ids.length || new Set(action.itemIds).size !== ids.length
+    || action.itemIds.some(id => !openingIds.has(id))
+    || (action.reorder && !equalValues(replaySeriesReorder(ids, action.reorder), action.itemIds))) return;
   return { baseline: pin.baseline, ordered: reorderSeriesItemsById(before, action.itemIds) };
+}
+
+export function matchesReorderCapture(record: MembershipScopeRecord, request?: CommitRequest): boolean {
+  const action = record.action;
+  if (action?.kind !== 'reorder' || action.reorder) return true;
+  const opening = confirmedReorder(record)?.baseline;
+  if (!opening?.value || !request || request.id !== record.requestIds[0] || request.owner !== record.owner
+    || request.retentionScope !== record.scopeId || !equalValues(request.baseline, opening)) return false;
+  // Older Saves captured the full order. Its receipt must cover only that projected change.
+  const projected = projectMembershipAction(new Map([[opening.resource.id, opening.value]]), action);
+  return equalValues(request.value, projected.get(opening.resource.id));
 }
 
 export function directMembershipProofTarget(record: MembershipScopeRecord) {
@@ -271,6 +284,7 @@ export function membershipProofStillHolds(record: MembershipScopeRecord, stored:
   if (stored.resource.collection !== 'series' || stored.resource.id !== targetId || !snapshotBelongsToOwner(record.owner, stored)
     || waitsForRelatedMembership(record, requests)) return false;
   if (!proof) {
+    if (!matchesReorderCapture(record, requests.find(request => request.id === record.requestIds[0]))) return false;
     const matches = (candidate: ResourceSnapshot) => singleSeriesProofMatches(record, candidate);
     const latest = latestAcknowledgedSeries(record.owner, stored, requests, matches);
     return Boolean(latest && matches(latest));

@@ -51,7 +51,7 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
+import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, matchesReorderCapture, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
@@ -1090,7 +1090,8 @@ export class DataEngine {
   private refusedMembershipRequests(record: MembershipScopeRecord, find: (id: string) => CommitRequest | undefined) {
     const requests = record.requestIds.map(find);
     if (!requests.length || !requests.every((request): request is CommitRequest => Boolean(request?.owner === record.owner
-      && request.retentionScope === record.scopeId && (request.state === 'refused' || request.state === 'conflict')))) return;
+      && request.retentionScope === record.scopeId && (request.state === 'refused' || request.state === 'conflict')))
+      || !matchesReorderCapture(record, requests[0])) return;
     return requests;
   }
 
