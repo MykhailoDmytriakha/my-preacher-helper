@@ -2,7 +2,8 @@ import { reorderSeriesItemsById } from '@/utils/seriesItems';
 
 import { cancellationScope, canCancelSavedIntent, IncompleteAtomicOwnershipError } from './atomicCommits';
 import { equalValues } from './fieldValues';
-import { memberKey, membershipItems, projectMembershipAction, type MembershipRef } from './membershipIntent';
+import { sameManualSelection } from './manualScope';
+import { memberKey, membershipItems, projectMembershipAction, SERIES_MEMBERSHIP_FIELDS, type MembershipRef } from './membershipIntent';
 import { MAX_RELATION_RESOURCES, MAX_SERIES_TRANSFER_MEMBERS } from './protocol';
 import { replaySeriesReorder, reviewedSeriesReorder } from './seriesReorder';
 import { canReplaceSnapshot, coversCommittedEffect } from './snapshotFreshness';
@@ -184,12 +185,16 @@ export function catalogMembershipTarget(record: MembershipScopeRecord) {
   const action = record.action;
   if (!action || action.kind === 'reorder' || !action.refs.length || action.refs.length > MAX_SERIES_TRANSFER_MEMBERS
     || (action.kind === 'remove' && action.refs.length !== 1) || record.creation
-    || record.pins.some(pin => pin.predecessor || pin.predecessorRemovals?.length || pin.predecessorReorderQueueId)) return;
+    || record.pins.some(pin => pin.predecessorRemovals?.length || pin.predecessorReorderQueueId)) return;
   const destination = action.kind === 'assign' ? record.pins.find(pin => pin.baseline.resource.id === action.targetId)?.baseline : undefined;
   if (action.kind === 'assign' && (action.position !== undefined || !destination?.value || !destination.metadata?.generation)) return;
   const sources: ResourceSnapshot[] = [], moved: string[] = [];
-  for (const { baseline } of record.pins) {
+  for (const { baseline, predecessor } of record.pins) {
     const members = holds(baseline.value, action.refs);
+    // A first metadata-only Save on an unrelated series leaves this opening's membership intact.
+    if (predecessor && (members.length || baseline.resource.id === destination?.resource.id
+      || !baseline.metadata?.generation || predecessor.predecessorId !== null
+      || !SERIES_MEMBERSHIP_FIELDS.every(field => sameManualSelection(baseline.value, predecessor.value, [field])))) return;
     if (!members.length) continue;
     if (!baseline.metadata?.generation || baseline.resource.id === destination?.resource.id) return;
     sources.push(baseline);

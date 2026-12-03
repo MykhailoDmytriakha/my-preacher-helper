@@ -84,6 +84,25 @@ describe('membershipAssignmentFulfilled', () => {
     expect(catalogMembershipTarget(transfer(MAX_SERIES_TRANSFER_MEMBERS + 1))).toBeUndefined();
   });
 
+  it('ignores only a first metadata-only predecessor outside the captured removal', () => {
+    const source = pin('S', [row('x', 1)]);
+    const unrelated = pin('U', [row('y', 1)]);
+    const removed: MembershipScopeRecord = { ...record, requestIds: ['a'], action: { kind: 'remove', refs: [x] }, pins: [source, unrelated] };
+    const title = { id: 'title', owner: 'owner', resource: unrelated.baseline.resource, predecessorId: null,
+      value: { ...unrelated.baseline.value!, title: 'New title' } };
+    expect(catalogMembershipTarget({ ...removed, pins: [source, { ...unrelated, predecessor: title }] })?.members)
+      .toEqual([{ collection: 'sermons', id: 'x' }]);
+    expect(catalogMembershipTarget({ ...removed, pins: [source, { ...unrelated,
+      predecessor: { ...title, value: { ...title.value, items: [] } },
+    }] })).toBeUndefined();
+    expect(catalogMembershipTarget({ ...removed, pins: [source, { ...unrelated,
+      predecessor: { ...title, predecessorId: 'earlier' },
+    }] })).toBeUndefined();
+    expect(catalogMembershipTarget({ ...removed, pins: [{ ...source, predecessor: {
+      ...title, resource: source.baseline.resource, value: { ...source.baseline.value!, title: 'New source title' },
+    } }, unrelated] })).toBeUndefined();
+  });
+
   it('names the target and the series the members leave', () => {
     expect(assignmentSeries(add)).toEqual(['T', 'S']);
     expect(assignmentSeries({ ...add, action: { kind: 'remove', refs: [x] } })).toEqual([]);

@@ -1012,6 +1012,50 @@ describe('DataEngine membership ownership', () => {
       } finally { t.engine.dispose(); }
     });
 
+    it('can keep a refused removal after an earlier title Save in an unrelated series settles', async () => {
+      const t = engineFixture();
+      try {
+        const other = snapshot('b');
+        const editor = await t.engine.openEditor(other.resource, 'other-series-title');
+        const title = 'Independent offline title';
+        await editor.edit({ ...other.value!, title });
+        await editor.save();
+        await editor.close({ flush: false });
+        const [earlier] = await t.commits.list('owner');
+        expect(earlier.value?.title).toBe(title);
+        const removal = await t.engine.beginMembership();
+        await removal.update({ kind: 'remove', refs: [ref] });
+        await removal.save();
+        const { scopeId, requestIds, pins: opening } = removal.getState().record;
+        expect(opening.find(pin => pin.baseline.resource.id === 'b')?.predecessor?.id).toBe(earlier.id);
+        expect(requestIds).toHaveLength(1);
+        await refuse(t, scopeId, requestIds);
+
+        const otherStored = { ...copy('b', [], 2), value: { ...other.value!, title } };
+        const pendingTitle = (await t.commits.list('owner')).find(row => row.id === earlier.id)!;
+        await t.commits.compareAndSet(pendingTitle, {
+          ...pendingTitle, state: 'acknowledged', result: { kind: 'acknowledged', operationId: earlier.id, snapshot: otherStored },
+        });
+        t.publishCache(otherStored);
+        const stored = copy('a', [], 2);
+        const removed = { collection: 'groups', id: ref.refId };
+        t.readSeriesRemovalProof.mockResolvedValue({ stored, member: removed, catalogVersion: 2 });
+        t.server.set('a', stored);
+        online(t);
+
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+        expect(t.readSeriesRemovalProof).toHaveBeenLastCalledWith('owner', stored.resource, removed);
+        await settle();
+        const fence = jest.spyOn(t.snapshots, 'withSeriesChoiceFence');
+        const retire = jest.spyOn(t.commits, 'compareAndSetWithCheckpoint');
+        const kept = await t.engine.keepServerMembership(scopeId);
+        expect({ kept, fence: fence.mock.calls.length, retire: retire.mock.calls.length }).toEqual({ kept: true, fence: 1, retire: 1 });
+        expect(t.cache.get('b')?.value?.title).toBe(title);
+        expect(t.cache.get('a')?.value?.items).toEqual([]);
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
+
     it.each(['a newer catalog', 'a member in another device copy', 'another series in an accepted reply',
       'an accepted effect without its copy', 'a series title whose reply may still be in the journal',
       'another sermon deletion whose reply may contain a series'] as const)(

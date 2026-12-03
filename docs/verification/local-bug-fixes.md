@@ -13265,3 +13265,11 @@ In Sermons → open a sermon → Scratch, Add now captures the submitted words t
 The two red tests showed a missing immediate capture and a false success during review of another note. The related run passed all 497 tests, and the final capture checks passed 58 focused tests. Independent review found the optimistic card, the ambiguous acknowledgment and the retry ordering edge. The resulting tests cover those boundaries. TypeScript, scoped lint and production compilation passed.
 
 In hidden Chrome with a real local network cut, click Add, see the input clear and inspect its exact queued request. Reload immediately and see one note in the pool without a recovery offer. The browser sent zero commands during the network cut. After reconnection, an authenticated emulator read confirmed the title, thought and exactly one scratch note. After authorized release, use a disposable sermon, add a note from Scratch, reload and confirm it is still in the pool. Evidence is in artifacts/dec03-scratch-add-capture/README.md.
+
+### BUG-20261202-settled-series-removal-still-offered · Verify a removal after an independent series title save
+
+In Series → open a series → Remove from Series, a first Save that changes only metadata on a separate series previously stopped the app from checking the already saved removal. The new check can proceed after that title Save is confirmed. A predecessor on a participating series, a membership change, or an earlier chain still requires the original recovery path.
+
+The native reproduction failed before the fix. All 189 related tests, TypeScript, production compilation and independent review passed. Scoped lint reported zero errors. Hidden Chrome at desktop and touch widths offered Keep the server version after the browser received the refusal. One fresh proof read offered the choice and a second verified the press. The choice sent no new Save. The emulator kept the independent title and the sermon itself, and the sermon stayed out of the series.
+
+After authorized release, use a disposable sermon and two disposable series to check that changing the title of one and removing the sermon from the other preserves both outcomes. Use a naturally occurring matching refusal for a production check of the button. Controlled refusals stay on the emulator. Evidence is in artifacts/dec03-removal-after-series-title/README.md.
