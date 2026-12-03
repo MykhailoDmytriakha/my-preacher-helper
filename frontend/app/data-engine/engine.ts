@@ -67,7 +67,7 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { getResourcePolicy, equalValues, isValidIdentifier, MAX_RELATION_RESOURCES, readField } from './protocol';
 import { documentRecordPresence, type RecordPresence } from './recordPresence';
-import { forkCheckpoint, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
+import { forkCheckpoint, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
 import { readPlanTemplateNameConflict, readTagColorConflict } from './rowConflictDetails';
@@ -1709,10 +1709,10 @@ export class DataEngine {
     forRecoveryChoices = false): RecoveryCheckpoint[] {
     const fieldAnswers = singleFieldAnswerScopes(requests);
     const removingCreations = forRecoveryChoices ? creationsAwaitingRemoval(requests) : undefined;
-    return records.filter(({ record }) => !this.editors.has(record.editorId)
-      && (!removingCreations?.size || !isOnlyRemovedCreationCopy(record, removingCreations)))
-      .map(({ id, record }) => {
-        const reconciled = reconcileRecoveryRecord(record, requests);
+    const candidates = records.filter(({ record }) => !this.editors.has(record.editorId)
+      && (!removingCreations?.size || !isOnlyRemovedCreationCopy(record, removingCreations)));
+    return reconcileRecoveryRecords(candidates, requests)
+      .map(({ source: { id, record }, reconciled }) => {
         const pendingIds = Object.keys(reconciled.checkpoint.pending);
         const answer = Object.values(reconciled.checkpoint.pending).some(intent => intent.borrowedManualScope)
           ? null : savedDocumentAnswer(owner, reconciled.checkpoint.confirmed.resource, pendingIds, requests, this.pending);
@@ -2502,7 +2502,8 @@ export class DataEngine {
         requests = await this.commits.list();
         this.assertCurrent(owner, generation);
       }
-      const answered = stored.map(({ id, record }) => ({ id, stored: record, settled: reconcileRecoveryRecord(record, requests) }))
+      const answered = reconcileRecoveryRecords(stored, requests)
+        .map(({ source: { id, record }, reconciled }) => ({ id, stored: record, settled: reconciled }))
         .filter(entry => closedCopySettlement(entry.stored, entry.settled) !== null);
       if (!answered.length) return;
       const held = await Promise.all(answered.map(entry => this.recoveryPresence.held(owner, 'checkpoint', entry.id)));

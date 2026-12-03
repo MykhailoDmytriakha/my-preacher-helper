@@ -746,9 +746,36 @@ export function isPassiveManualContinuation(record: EditorRecord): boolean {
  * Requests must be in dependency order, as returned by CommitQueue.list().
  */
 export function reconcileRecoveryRecord(record: EditorRecord, requests: readonly CommitRequest[]): EditorRecord {
+  return projectRecoveryRecord(record, orderActionProjections(requests));
+}
+
+/** Project the same ordered queue into every closed editor without repeatedly scanning unrelated work. */
+export function reconcileRecoveryRecords(sources: readonly RecoveryCheckpoint[], requests: readonly CommitRequest[]) {
+  if (sources.length < 2) return sources.map(source => ({ source, reconciled: reconcileRecoveryRecord(source.record, requests) }));
+
+  const byCollection = new Map<string, Map<string, CommitRequest[]>>();
+  for (const { record } of sources) {
+    const { collection, id } = record.checkpoint.confirmed.resource;
+    let documents = byCollection.get(collection);
+    if (!documents) byCollection.set(collection, documents = new Map());
+    if (!documents.has(id)) documents.set(id, []);
+  }
+  // A whole-action cancellation can take the slot of another document's cancellation.
+  // Preserve the full order relative to acknowledgements before narrowing to each document.
+  for (const request of orderActionProjections(requests)) {
+    const { collection, id } = request.baseline.resource;
+    byCollection.get(collection)?.get(id)?.push(request);
+  }
+  return sources.map(source => {
+    const { collection, id } = source.record.checkpoint.confirmed.resource;
+    return { source, reconciled: projectRecoveryRecord(source.record, byCollection.get(collection)?.get(id) ?? []) };
+  });
+}
+
+function projectRecoveryRecord(record: EditorRecord, requests: readonly CommitRequest[]): EditorRecord {
   const session = DataSession.restore(record.checkpoint);
   const completed = new Set(record.completedCommits ?? []);
-  for (const request of orderActionProjections(requests)) {
+  for (const request of requests) {
     if (request.owner !== record.owner || !sameResource(request.baseline.resource, record.checkpoint.confirmed.resource)
       || completed.has(request.id)
       || (request.editorId !== record.editorId && !session.checkpoint().pending[request.id])) continue;

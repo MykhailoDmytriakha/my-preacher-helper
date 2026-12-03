@@ -1,3 +1,5 @@
+import { request as storedRequest } from '@test-utils/checkpointFixtures';
+
 import { DataEngine } from '../engine';
 import { createMemoryCommitStore } from '../commits';
 import { ResourceObserver } from '../observer';
@@ -87,6 +89,74 @@ describe('DataEngine explicit recovery', () => {
       const list = jest.spyOn(s.commits, 'list');
       await expect(s.engine.listRecoverable(resource)).resolves.toEqual([]);
       expect(list).not.toHaveBeenCalled();
+    } finally { s.engine.dispose(); }
+  });
+
+  it('reads each unrelated request address at most once while projecting several closed drafts', async () => {
+    const s = setup();
+    try {
+      await tick();
+      const second = { ...snapshot, resource: { ...resource, id: 'another-note' } };
+      for (let index = 0; index < 8; index += 1) {
+        const opening = index % 2 === 0 ? snapshot : second;
+        const session = new DataSession(opening);
+        session.edit({ userId: 'owner', content: 'Private draft ' + index });
+        const editorId = 'private-editor-' + index;
+        s.records.set(recoveryCheckpointId('owner', editorId),
+          { ...s.source, editorId, checkpoint: session.checkpoint() });
+      }
+      let addressReads = 0;
+      const unrelated = Array.from({ length: 1000 }, (_, index) => {
+        const ref = { collection: 'groups', id: 'unrelated-group-' + index };
+        const request = storedRequest('request-' + index, 'group-editor-' + index);
+        return { ...request, state: 'refused' as const, baseline: { ...request.baseline, get resource() {
+          addressReads += 1;
+          return ref;
+        } } };
+      });
+      jest.spyOn(s.commits, 'list').mockResolvedValue(unrelated);
+
+      const view = await s.engine.readWorkspaceRecovery();
+
+      expect(view.records.map(({ record }) => record.checkpoint.draft?.content))
+        .toEqual(['mine', ...Array.from({ length: 8 }, (_, index) => 'Private draft ' + index)]);
+      expect(addressReads).toBeLessThanOrEqual(unrelated.length);
+    } finally { s.engine.dispose(); }
+  });
+
+  it('projects a whole-action cancellation in queue order even when another document moves its slot', async () => {
+    const s = setup();
+    try {
+      await tick();
+      const second = { ...snapshot, resource: { ...resource, id: 'other-note' } };
+      const other = { ...storedRequest('other-cancelled', 'closed-other-editor'),
+        baseline: second, working: second, state: 'cancelled' as const, cancelledByAction: true };
+      const cancelled = { ...storedRequest('cancelled', s.source.editorId),
+        baseline: snapshot, working: snapshot, state: 'cancelled' as const, cancelledByAction: true };
+      const saved = { ...storedRequest('saved', s.source.editorId), baseline: snapshot, working: snapshot };
+      const updated = { ...snapshot, value: saved.value, metadata: { ...snapshot.metadata!, revision: 2 } };
+      const acknowledged = { ...saved, state: 'acknowledged' as const,
+        result: { kind: 'acknowledged' as const, operationId: saved.id, snapshot: updated } };
+      const editor = DataSession.restore(s.source.checkpoint);
+      editor.registerCommit(cancelled.id, cancelled.editGeneration, cancelled.value);
+      editor.registerCommit(saved.id, saved.editGeneration, saved.value);
+      editor.edit({ userId: 'owner', content: 'Independent note words' });
+      s.records.set(recoveryCheckpointId('owner', s.source.editorId), { ...s.source, checkpoint: editor.checkpoint() });
+
+      const otherEditor = new DataSession(second);
+      otherEditor.edit({ userId: 'owner', content: 'Other note words' });
+      otherEditor.registerCommit(other.id, other.editGeneration, other.value);
+      s.records.set(recoveryCheckpointId('owner', other.editorId),
+        { ...s.source, editorId: other.editorId, checkpoint: otherEditor.checkpoint() });
+      const foreign = { ...acknowledged, owner: 'other-owner', id: 'foreign-ack',
+        result: { ...acknowledged.result, operationId: 'foreign-ack' } };
+      jest.spyOn(s.commits, 'list').mockResolvedValue([cancelled, acknowledged, other, foreign]);
+
+      const { records } = await s.engine.readWorkspaceRecovery();
+
+      expect(records.map(({ record }) => record.completedCommits)).toEqual([[saved.id, cancelled.id], [other.id]]);
+      expect(records.map(({ record }) => record.checkpoint.draft?.content)).toEqual(['Independent note words', 'Other note words']);
+      expect(records[0].record.checkpoint.confirmed).toEqual(updated);
     } finally { s.engine.dispose(); }
   });
 
