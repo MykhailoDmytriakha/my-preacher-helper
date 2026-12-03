@@ -1,7 +1,7 @@
 import { request as storedRequest, seedRequest } from '@test-utils/checkpointFixtures';
 import { deferred } from '../../../test-utils/deferred';
 
-import { pendingAutosaveReceipts } from '../automaticDraftResume';
+import { pendingAutosaveReceipts, PendingStartupAutosave } from '../automaticDraftResume';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { CommitQueue } from '../commits';
 import { createIndexedDbCommitStore } from '../commits.client';
@@ -962,21 +962,57 @@ describe('startup ownership of service field drafts', () => {
     return { reading, continueRead };
   }
 
-  it('resumes after a different write is captured during the target read', async () => {
+  it.each([false, true])('rereads only the receipt that won the startup capture race when indexed; legacy fallback = %s', async legacy => {
     await leaveDraft('first');
+    for (let index = 0; index < 1000; index++) {
+      const row = storedRequest(`unrelated-${index}`, `unrelated-editor-${index}`);
+      seedRequest(device.storage, { ...row, state: 'refused', result: {
+        kind: 'refused', operationId: row.id, code: 'invalid-document',
+      } });
+    }
+    const capture = device.commits.createWithCheckpoint!;
+    const readExact = device.commits.readByIds!;
+    const readQueue = device.commits.list;
+    let waitingForRace = false;
+    let winningId: string | undefined;
+    const reads: [scope: 'indexed' | 'queue', count: number][] = [];
+    jest.spyOn(device.commits, 'createWithCheckpoint').mockImplementation(async (...args) => {
+      try { return await capture(...args); }
+      catch (error) {
+        if (error instanceof PendingStartupAutosave) waitingForRace = true;
+        throw error;
+      }
+    });
+    jest.spyOn(device.commits, 'readByIds').mockImplementation(async (uid, ids) => {
+      if (!waitingForRace) return readExact(uid, ids);
+      expect(ids).toEqual([winningId]);
+      const rows = legacy ? [] : await readExact(uid, ids);
+      reads.push(['indexed', rows.length]);
+      if (!legacy) waitingForRace = false;
+      return rows;
+    });
+    jest.spyOn(device.commits, 'list').mockImplementation(async uid => {
+      const countRead = waitingForRace;
+      waitingForRace = false;
+      const rows = await readQueue(uid);
+      if (countRead) reads.push(['queue', rows.length]);
+      return rows;
+    });
     const { reading, continueRead } = holdFreshRead();
     const started = device.start();
     await reading.promise;
     try {
       const session = new DataSession(orderOpening);
       session.edit({ ...orderOpening.value, title: 'Renamed during startup' });
-      expect(await device.queue.save('independent-title', session.checkpoint())).not.toBeNull();
+      winningId = (await device.queue.save('independent-title', session.checkpoint()))?.id;
+      expect(winningId).toBeDefined();
     } finally { continueRead.resolve(); }
     await started;
     await device.engine.retry();
     await device.engine.retry();
     expect(device.stored().value).toMatchObject({ title: 'Renamed during startup', steps: [{ ...firstStep, body: input.value }] });
     expect(device.transport.send).toHaveBeenCalledTimes(2);
+    expect(reads).toEqual(legacy ? [['indexed', 0], ['queue', 1001]] : [['indexed', 1]]);
   });
 
   it('does not pick a copy if a competing closed source is persisted during the target read', async () => {

@@ -2751,7 +2751,7 @@ export class DataEngine {
     stamp: string, error: PendingStartupAutosave): Promise<void> {
     scan.attempts.delete(stamp);
     for (const id of error.receipts) if (!scan.recheckedReceipts.has(id)) scan.waiting.add(id);
-    const requests = await this.commits.list();
+    const requests = await this.commits.listByIds(scan.waiting);
     this.assertCurrent(owner, generation);
     requests.forEach(request => this.rememberCommit(request));
   }

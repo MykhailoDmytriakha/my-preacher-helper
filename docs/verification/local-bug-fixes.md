@@ -13161,3 +13161,11 @@ The mixed metadata and rename regressions failed before the change. All 91 tests
 After authorized release, reopen a disposable series with a refused edit whose metadata already agrees with the saved version. The recovery should offer the saved version once and keep ordinary recovery if any selected metadata differs. Evidence is in artifacts/dec03-series-metadata-proof/README.md.
 
 The full suite caught the series detail and sermon core reaching into the engine's internal matching hook. Both now use the public React interface. The architecture guard and the relevant series, sermon and matching-hook suites passed all 63 tests after the correction.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Read the receipts named by a startup capture race
+
+When startup waits for a fresh document and another Save is captured first, the native transaction supplies the competing receipt IDs. The shared follow-up for service-order and group-meeting recovery now reads the waiting IDs through the existing identity lookup. It keeps the full owner queue as a fallback if a receipt has no usable identity entry. Initial discovery and atomic capture still use their existing checks.
+
+The two regression cases failed against the old behavior. The normal path now loads one request instead of 1,001. A simulated missing identity still finds the competing Save through the full read. All 246 related tests passed. The hidden Chrome trace captured the native IndexedDB transaction stopping on one competing Save. The first read after that stop returned 1,001 bodies on the old build and one on the corrected build. With enough time for both writes to settle, each build showed the same new name and the closed draft's step text after reopening. The count covers one lookup, and the different wait windows do not establish a timing improvement. TypeScript, production compilation and scoped lint passed with zero errors.
+
+After authorized release, reopen a disposable service order with a retained step draft and an independently queued name change. Confirm that it shows both after the queue settles. The injected race and the 1,000 old rows stay on the isolated emulator. Evidence is in artifacts/dec03-startup-autosave-receipt/README.md.
