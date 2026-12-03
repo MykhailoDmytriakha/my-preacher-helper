@@ -13105,3 +13105,11 @@ The pinned regression tests failed on the written chapter ranges and on related 
 The header uses the longest registered book spelling when looking for a complete reference at the start of the verse. This allows room for three more tokens when two chapter numbers are separated by a spaced dash. The existing bounds, list handling and prose checks still decide where the link stops.
 
 Three regressions on the first F1 commit linked only the first chapter. All three passed with 285 related parser and link tests after this change. In hidden Chrome at 390 and 1180 px, the entire `Song of Songs 2 - 3` link opened the scripture window for both chapters over the sermon. The note still linked all five tested forms. The checks used isolated local emulators. The shared production build and TypeScript passed. Evidence is in artifacts/main-intake-20261202/F1.
+
+### F2 · Preserve freshly recorded audio while the work lock is pending
+
+Completing a recording starts its scoped device write right away. Recognition still waits for the browser work lock, and under that lock it checks whether this exact recording was discarded, moved or already transcribed. An editor that has closed does not start recognition.
+
+A delayed-grant regression found zero saved takes on departure before the fix and the original Blob after it. It also verifies recovery visibility after the lock releases. The five related suites passed 66 tests, including the earlier work-lock safeguards. In hidden Chrome at desktop and touch widths, the study editor recorded synthetic microphone audio, stopped with the grant withheld, and closed the tab with one positive-size take and zero uploads. Reopening the note offered one take. Sending it made one local stub request and restored the words below the existing text. Visual inspection, production compilation, TypeScript and independent source review passed. Physical microphone acceptance remains in BUGS.md.
+
+After authorized release, use a disposable study note and verify a completed take remains usable after leaving the editor before recognition finishes. Keep artificially delayed lock schedules and provider stubs on the emulator. Evidence is in artifacts/main-intake-20261202/F2.

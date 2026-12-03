@@ -189,10 +189,21 @@ export function useTextDictation(options: TextDictationOptions) {
     let releaseWork: Awaited<ReturnType<typeof claimRecordingDraftWork>> = null;
     try {
       callbacks.current.onStart?.();
-      releaseWork = await claimRecordingDraftWork(held.id);
-      if (!releaseWork) return false;
+      const needsParking = Boolean(context && !held.persisted);
+      if (needsParking) {
+        ownership.held = held;
+        ownership.known.add(held.id);
+      }
+      // Start preserving raw audio immediately; the browser can delay the work lock.
+      const parking = needsParking ? prepareSource(held) : undefined;
+      const [work, saved] = await Promise.allSettled([claimRecordingDraftWork(held.id), parking]);
+      if (work.status === 'rejected') throw work.reason;
+      releaseWork = work.value;
+      if (saved.status === 'rejected') throw saved.reason;
+      if (!releaseWork || !live()) return false;
       ownership.held = held;
       ownership.known.add(held.id);
+      // Recheck the parked source under the lock in case another tab acted on it.
       if (!await prepareSource(held)) { ownership.held = null; return false; }
       if (!live()) return false;
       callbacks.current.onSourcePersisted?.(held.id);
