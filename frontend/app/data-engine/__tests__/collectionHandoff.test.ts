@@ -1,3 +1,5 @@
+import { request as storedRequest, seedRequest } from '@test-utils/checkpointFixtures';
+
 import { documentEngineHarness, settleEngine } from '../../../test-utils/documentEngineHarness';
 import type { CollectionState } from '../collections';
 
@@ -25,6 +27,42 @@ it('updates an already-open list when work is submitted offline, without changin
   await editor.commit(current => ({ ...current, title: 'Next' })); await settleEngine();
   expect(listener).toHaveBeenCalledTimes(count);
   engine.dispose();
+});
+
+it('publishes the complete group list once when a batch of stored refusals is replayed', async () => {
+  const harness = documentEngineHarness({ resource, value, metadata });
+  const browser = harness.createBrowser({ withCollections: true });
+  const { engine } = browser;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+  try {
+    await engine.retry();
+    const listener = jest.fn<void, [CollectionState]>();
+    const stop = engine.watchCollection('groups', listener);
+    try {
+      await settleEngine();
+      const original = listener.mock.calls.at(-1)?.[0];
+      expect(original?.documents?.[0].value?.title).toBe('Original');
+      listener.mockClear();
+
+      for (let index = 0; index < 40; index += 1) {
+        const address = { collection: 'groups', id: 'old-group-' + index };
+        const opening = { resource: address, value: { ...value, title: address.id }, metadata };
+        const request = storedRequest('refused-' + index, browser.editorId(address));
+        seedRequest(harness.storage, { ...request, baseline: opening, working: opening, value: { ...opening.value, title: 'Attempted title' },
+          state: 'refused', result: { kind: 'refused', operationId: request.id, code: 'invalid-document' } });
+      }
+
+      await engine.retry();
+      await settleEngine();
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      const { snapshots, documents } = listener.mock.calls[0][0];
+      expect(snapshots).toEqual(original?.snapshots);
+      expect(documents?.filter(row => row.needsAttention)).toHaveLength(40);
+      expect(harness.transport.send).not.toHaveBeenCalled();
+    } finally { stop(); }
+  } finally { browser.dispose(); }
 });
 
 it('restores queued creation in an incomplete offline list after restart and confirms it on reconnect', async () => {

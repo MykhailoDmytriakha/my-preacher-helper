@@ -755,9 +755,8 @@ export class DataEngine {
       listener(this.projectCollection(owner, collection, latest));
     };
     const stopRead = reader.watch(collection, state => { latest = state; emit(); });
-    const stopCommits = this.commits.subscribe(({ request }) => {
-      if (request.owner === owner && request.baseline.resource.collection === collection) emit();
-    });
+    const stopCommits = this.subscribeCommitViewChanges(emit, request =>
+      request.owner === owner && request.baseline.resource.collection === collection);
     this.background(this.commits.listForCollection(collection).then(requests => {
       if (!active || !this.current(owner, generation)) return;
       requests.forEach(request => this.rememberCommit(request));
@@ -3043,13 +3042,18 @@ export class DataEngine {
   /** Recovery and whole-action delivery depend on both journal rows and durable request answers. */
   subscribeSavedWork(listener: () => void): () => void {
     const stopPending = this.subscribePending(listener);
+    const stopCommits = this.subscribeCommitViewChanges(listener);
+    return () => { stopPending(); stopCommits(); };
+  }
+
+  private subscribeCommitViewChanges(listener: () => void, includes?: (request: CommitRequest) => boolean): () => void {
     let scheduled: number | undefined;
     const stopCommits = this.commits.subscribe(({ request }) => {
       const owner = request.owner, generation = this.generation;
-      if (!this.current(owner, generation) || scheduled === generation) return;
+      if (!this.current(owner, generation) || scheduled === generation || (includes && !includes(request))) return;
       scheduled = generation;
-      // Deliveries still reach document editors individually. Recovery readers reread
-      // the durable view, so a replay burst needs only one invalidation.
+      // Document editors still get each result. List and recovery readers use the
+      // current view, so one synchronous replay burst needs just one refresh.
       void Promise.resolve().then(() => {
         if (scheduled !== generation) return;
         scheduled = undefined;
@@ -3057,7 +3061,7 @@ export class DataEngine {
         try { listener(); } catch { /* Rendering never changes delivery state. */ }
       });
     });
-    return () => { scheduled = undefined; stopPending(); stopCommits(); };
+    return () => { scheduled = undefined; stopCommits(); };
   }
 
   dispose(): void {
