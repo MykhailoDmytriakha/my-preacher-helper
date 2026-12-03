@@ -99,7 +99,7 @@ import type { SermonChurchFill } from './sermonChurchFill';
 import type { SessionCheckpoint } from './session';
 import type { TagMembershipAction } from './tagMembershipOrder';
 import type { ThoughtTagAction } from './thoughtTagAction';
-import type { CommandResult, CouncilTopicPlacementCapture, DataCommand, DocumentData, EditorCommitAction, EngineMetadata, FieldChange, FieldValue, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture, OutlineSubpointMove, ResourceRef, ResourceSnapshot, SeriesRemovalProof, ServiceOrderPlacementCapture, ServiceOrderStepPlacementCapture, StudyNoteContentCapture, StudyNoteReferenceEvidence } from './types';
+import type { CommandResult, CouncilTopicPlacementCapture, DataCommand, DocumentData, EditorCommitAction, EngineMetadata, FieldChange, FieldValue, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture, OutlineSubpointMove, ResourceRef, ResourceSnapshot, SeriesCatalogProof, ServiceOrderPlacementCapture, ServiceOrderStepPlacementCapture, StudyNoteContentCapture, StudyNoteReferenceEvidence } from './types';
 
 export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservations, AutosaveRowFieldActions {
   id: string;
@@ -261,13 +261,13 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
   /** A closed action choice must still own the exact comparison it will retire. */
   closedAction?: EditorRecord;
   closedManualSource?: StoredManualScope;
-  membershipSource?: { source: MembershipScopeRecord; stored: ResourceSnapshot; proof?: SeriesRemovalProof; destination?: ResourceSnapshot };
+  membershipSource?: { source: MembershipScopeRecord; stored: ResourceSnapshot; proof?: SeriesCatalogProof; destination?: ResourceSnapshot };
 };
 
 export interface ExactMembershipChoice {
   source: MembershipScopeRecord;
   requestRevisions: readonly { id: string; revision: number }[];
-  proof?: SeriesRemovalProof;
+  proof?: SeriesCatalogProof;
   assertStillShown: () => void;
   withConfirmedCopy: (retire: (stored: ResourceSnapshot, signal: AbortSignal, destination?: ResourceSnapshot) => Promise<CommitRequest[]>) => Promise<CommitRequest[]>;
 }

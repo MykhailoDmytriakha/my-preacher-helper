@@ -7,7 +7,7 @@ import { prepareAtomicSeriesCommand, prepareDomainCommand } from '@/data-engine/
 import { readField, writeField } from '@/data-engine/fieldValues';
 import { captureSeriesMembership, projectMembershipAction, type MembershipAction } from '@/data-engine/membershipIntent';
 import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
-import { DataEngineServerError, listAccountPreferenceHistory, listBibleMarkHistory, listCommentKindHistory, listExegeticalPointHistory, listCouncilMetadataHistory, listCouncilOutcomeHistory, listDocumentTagHistory, listDocuments, listGroupMeetingFieldHistory, listGroupStatusHistory, listGroupTitleHistory, listHomileticPlanHistory, listMeetingDateHistory, listOutlinePointPlacementHistory, listOutlineTitleHistory, listPlanTemplateNameHistory, listPlanTemplatePointPlacementHistory, listPreachDateFieldHistory, listPreachDateHistory, listPreachStatusHistory, listPrayerStatusHistory, listPrayerTitleHistory, listSermonChurchHistory, listSermonGoalTypeHistory, listSermonPlanModeHistory, listSermonPreparationConfirmationHistory, listSermonSourceNoteLinkHistory, listSermonTitleHistory, listSermonVerseHistory, listSeriesMembershipHistory, listSeriesMetadataHistory, listServiceOrderFlagHistory, listServiceOrderPlacementHistory, listServiceOrderStepPlacementHistory, listServiceOrderStepTitleHistory, listServiceOrderTitleHistory, listStudyNoteReferenceHistory, listStudyNoteTitleHistory, listTagColorHistory, listThoughtLockHistory, listThoughtPlacementHistory, listThoughtTagHistory, MAX_COMMAND_BYTES, processCommand, readCollectionChanges, readCommandBody, readDocument, readSeriesRemovalProof, recordSharedNoteView, serverErrorResponse } from '@/data-engine/server';
+import { DataEngineServerError, listAccountPreferenceHistory, listBibleMarkHistory, listCommentKindHistory, listExegeticalPointHistory, listCouncilMetadataHistory, listCouncilOutcomeHistory, listDocumentTagHistory, listDocuments, listGroupMeetingFieldHistory, listGroupStatusHistory, listGroupTitleHistory, listHomileticPlanHistory, listMeetingDateHistory, listOutlinePointPlacementHistory, listOutlineTitleHistory, listPlanTemplateNameHistory, listPlanTemplatePointPlacementHistory, listPreachDateFieldHistory, listPreachDateHistory, listPreachStatusHistory, listPrayerStatusHistory, listPrayerTitleHistory, listSermonChurchHistory, listSermonGoalTypeHistory, listSermonPlanModeHistory, listSermonPreparationConfirmationHistory, listSermonSourceNoteLinkHistory, listSermonTitleHistory, listSermonVerseHistory, listSeriesMembershipHistory, listSeriesMetadataHistory, listServiceOrderFlagHistory, listServiceOrderPlacementHistory, listServiceOrderStepPlacementHistory, listServiceOrderStepTitleHistory, listServiceOrderTitleHistory, listStudyNoteReferenceHistory, listStudyNoteTitleHistory, listTagColorHistory, listThoughtLockHistory, listThoughtPlacementHistory, listThoughtTagHistory, MAX_COMMAND_BYTES, processCommand, readCollectionChanges, readCommandBody, readDocument, readSeriesCatalogProof, readSeriesRemovalProof, recordSharedNoteView, serverErrorResponse } from '@/data-engine/server';
 import { collectionHeadId, HEADS_COLLECTION, sequenceId } from '@/data-engine/serverFeed';
 import { replaySeriesReorder, type SeriesReorderStep } from '@/data-engine/seriesReorder';
 import { readSermonConflict } from '@/data-engine/rowConflictDetails';
@@ -851,7 +851,7 @@ describe('relation scope with unrelated owner documents', () => {
       const before = transactionWrites.length;
       expect(await read()).toMatchObject({ member: resource, catalogVersion: originalCatalog.version,
         stored: { resource: seriesA, value: { items: [] }, metadata: { generation } } });
-      expect(transactionReadBatches.at(-1)).toEqual([memberPath, 'series/alpha', headPath, catalogPath]);
+      expect(transactionReadBatches.at(-1)).toEqual(['series/alpha', catalogPath, memberPath, headPath]);
       expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
       expect(transactionWrites).toHaveLength(before);
 
@@ -885,7 +885,7 @@ describe('relation scope with unrelated owner documents', () => {
         stored: { resource: seriesA, value: { items: [] } },
         destination: { resource: seriesB, value: { items: [unrelated, { ...sermon, position: 2 }] } },
       });
-      expect(transactionReadBatches.at(-1)).toEqual([memberPath, 'series/alpha', headPath, catalogPath, 'series/beta']);
+      expect(transactionReadBatches.at(-1)).toEqual(['series/alpha', catalogPath, 'series/beta', memberPath, headPath]);
       expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
       expect(transactionWrites).toHaveLength(before);
 
@@ -896,6 +896,40 @@ describe('relation scope with unrelated owner documents', () => {
       documents.set('series/beta', { ...destination, items: [unrelated] });
       expect(await read()).toBeNull();
       expect(transactionWrites).toHaveLength(before);
+    });
+
+    it('proves both members of a transfer in one read-only catalog snapshot', async () => {
+      const second = { ...member('batch-second'), position: 2 };
+      const members = [sermon, second].map(item => ({ collection: 'sermons', id: item.refId }));
+      const added = members.map(item => ({ type: 'sermon' as const, refId: item.id }));
+      for (const item of members) documents.set(`sermons/${item.id}`, { userId: owner, title: item.id,
+        _dataEngine: { protocol: 1, generation: `${item.id}-generation`, revision: 1, deleted: false } });
+      const opening = alpha(earlier), transfer = beta(later);
+      expect(await processCommand(owner, { ...opening, edits: [{ ...opening.edits[0],
+        afterItems: [sermon, second], membership: { ...membership(earlier), added } }] })).toMatchObject({ kind: 'acknowledged' });
+      const destinationItems = [unrelated, { ...sermon, position: 2 }, { ...second, position: 3 }];
+      expect(await processCommand(owner, { ...transfer, edits: [{ ...transfer.edits[0],
+        afterItems: destinationItems, membership: { ...membership(later), added } }] })).toMatchObject({ kind: 'acknowledged' });
+
+      const catalog = `${HEADS_COLLECTION}/${collectionHeadId(owner, 'series')}`;
+      const head = 'sermons/batch-second/_seriesMembershipOrder/head';
+      const read = () => readSeriesCatalogProof(owner, seriesA, members, seriesB);
+      const writes = transactionWrites.length;
+      const calls = jest.mocked(adminDb.runTransaction).mock.calls.length;
+      expect(await read()).toMatchObject({ members, catalogVersion: documents.get(catalog)!.version,
+        stored: { resource: seriesA, value: { items: [] } }, destination: { resource: seriesB, value: { items: destinationItems } } });
+      expect(jest.mocked(adminDb.runTransaction)).toHaveBeenCalledTimes(calls + 1);
+      expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
+      expect(transactionReadBatches.at(-1)).toEqual(['series/alpha', catalog, 'series/beta',
+        'sermons/g', 'sermons/g/_seriesMembershipOrder/head', 'sermons/batch-second', head]);
+      const secondHead = documents.get(head)!;
+      documents.set(head, { ...secondHead, catalogVerified: false });
+      expect(await read()).toBeNull();
+      documents.set(head, secondHead);
+      const raw = documents.get('sermons/batch-second')!;
+      documents.set('sermons/batch-second', { ...raw, userId: 'other-owner' });
+      expect(await read()).toBeNull();
+      expect(transactionWrites).toHaveLength(writes);
     });
 
     it('accepts an unindexed assignment when an unrelated series has duplicate legacy item IDs', async () => {

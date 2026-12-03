@@ -1,4 +1,5 @@
-import { assignmentSeries, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, settlesOnTargetAlone } from '../membershipDelivery';
+import { assignmentSeries, catalogMembershipTarget, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, settlesOnTargetAlone } from '../membershipDelivery';
+import { MAX_SERIES_TRANSFER_MEMBERS } from '../protocol';
 import { UNANSWERED_SAID_AFTER_ATTEMPTS } from '../unanswered';
 import type { CommitRequest } from '../commits';
 import type { MembershipScopeRecord } from '../membershipScope';
@@ -71,6 +72,17 @@ describe('membershipAssignmentFulfilled', () => {
   const add: MembershipScopeRecord = { ...record, requestIds: ['a'], action: { kind: 'assign', targetId: 'T', refs: [x] },
     pins: [pin('T', [row('y', 1)]), pin('S', [row('x', 1)]), pin('U', [])] };
   const server = (copies: ReturnType<typeof copy>[]) => (id: string) => copies.find(entry => entry.resource.id === id);
+
+  it('checks a same-source transfer only within the relation participant limit', () => {
+    const transfer = (size: number): MembershipScopeRecord => {
+      const rows = Array.from({ length: size }, (_, index) => row(`member-${index}`, index + 1));
+      return { ...record, pins: [pin('T', []), pin('S', rows)], action: {
+        kind: 'assign', targetId: 'T', refs: rows.map(({ type, refId }) => ({ type, refId })),
+      } };
+    };
+    expect(catalogMembershipTarget(transfer(MAX_SERIES_TRANSFER_MEMBERS))?.members).toHaveLength(MAX_SERIES_TRANSFER_MEMBERS);
+    expect(catalogMembershipTarget(transfer(MAX_SERIES_TRANSFER_MEMBERS + 1))).toBeUndefined();
+  });
 
   it('names the target and the series the members leave', () => {
     expect(assignmentSeries(add)).toEqual(['T', 'S']);

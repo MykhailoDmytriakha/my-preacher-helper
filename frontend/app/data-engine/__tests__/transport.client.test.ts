@@ -8,6 +8,27 @@ const command: DataCommand = { protocol: 1, operationId: 'op', owner: 'owner', r
 // A server snapshot always names its owner (protocol: the server stamps userId).
 const snapshot: ResourceSnapshot = { resource: command.resource, value: { text: 'mine', userId: 'owner' }, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false } };
 describe('HTTP engine transport', () => {
+  it('uses one request for a series catalog proof and binds every returned member to the opening', async () => {
+    const source = { collection: 'series', id: 'source' }, destination = { collection: 'series', id: 'destination' };
+    const members = [{ collection: 'sermons', id: 'shared-id' }, { collection: 'groups', id: 'shared-id' }];
+    const proof = { stored: { ...snapshot, resource: source }, destination: { ...snapshot, resource: destination }, members, catalogVersion: 3 };
+    const http = jest.mocked(requestOwnerJson).mockClear();
+    const read = createHttpEngineTransport().readSeriesCatalogProof!;
+    http.mockResolvedValueOnce({ status: 200, value: proof });
+    await expect(read('owner', source, members, destination)).resolves.toEqual(proof);
+    expect(http).toHaveBeenCalledTimes(1);
+    expect(http).toHaveBeenCalledWith('/api/data-engine/documents/series/source/series-removal-proof',
+      expect.objectContaining({ method: 'POST', payload: { members, destination: destination.id } }));
+
+    for (const invalid of [{ ...proof, members: [members[0], members[0]] },
+      { ...proof, destination: { ...proof.destination, value: { userId: 'another-owner' } } }]) {
+      http.mockResolvedValueOnce({ status: 200, value: invalid });
+      await expect(read('owner', source, members, destination)).rejects.toMatchObject({ code: 'data-loss' });
+    }
+    http.mockResolvedValueOnce({ status: 405, value: null });
+    await expect(read('owner', source, members, destination)).resolves.toBeNull();
+  });
+
   it('pairs the existing sermon list read with a fresh clock challenge and discards cached echoes', async () => {
     const receive = jest.fn();
     const clock = { begin: () => ({ challenge: 'challenge', receive }) };

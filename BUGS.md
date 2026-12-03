@@ -313,8 +313,8 @@
 
 ### BUG-20261202-settled-series-removal-still-offered · После сложных правок серий может оставаться просьба восстановить уже сохранённое
 
-**P3.** Перенос из нескольких серий, добавление на выбранное место или при создании, снятие нескольких участников или снятие без полной сверки. Выход — «Открыть правку» → «Отменить это действие».
-**Якоря.** `membershipDelivery.ts` (`directMembershipProofTarget`, `catalogMembershipTarget`), `server.ts` (`readSeriesRemovalProof`).
+**P3.** Перенос участников из разных исходных серий, добавление на выбранное место или при создании, снятие нескольких участников или снятие без полной сверки. Выход — «Открыть правку» → «Отменить это действие».
+**Якоря.** `membershipDelivery.ts` (`directMembershipProofTarget`, `catalogMembershipTarget`), `server.ts` (`readSeriesCatalogProof`).
 
 ### BUG-20261122-series-and-groups-actions-off-dashboard-palette · Серии и Группы: главный CTA и метка раздела не совпадают с палитрой домашней страницы (и контраст других CTA)
 

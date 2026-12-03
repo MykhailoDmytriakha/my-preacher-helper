@@ -10,7 +10,7 @@ import { ACTION_CLOCK_HEADER, isClockTime, readsDocumentActionClock, usesActionC
 import { actionClock } from './actionClock.client';
 import { hardQuestionCommandCapability } from './hardQuestionEvidence';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
-import { getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES } from './protocol';
+import { equalValues, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES, MAX_SERIES_TRANSFER_MEMBERS } from './protocol';
 import { coversCommittedEffect } from './snapshotFreshness';
 import { validStudyNoteReferenceAliases } from './studyNoteReferenceMerge';
 
@@ -206,6 +206,23 @@ export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin
         throw Object.assign(new Error('Mismatched series membership proof'), { code: 'data-loss' });
       }
       validateCollectionSnapshots(owner, 'series', proof.destination ? [proof.stored, proof.destination] : [proof.stored]);
+      return proof;
+    },
+    async readSeriesCatalogProof(owner, source, members, destination) {
+      assertOwner(owner);
+      const endpoint = `/api/data-engine/documents/${encodeURIComponent(source.collection)}/${encodeURIComponent(source.id)}/series-removal-proof`;
+      const { value, status } = await requestOwnerJson<unknown>(endpoint, {
+        method: 'POST', payload: { members, destination: destination.id }, answerStatuses: [404, 405], messages,
+      });
+      assertOwner(owner);
+      if (value === null || status === 404 || status === 405) return null;
+      const proof = parse(z.object({ stored: snapshotSchema, destination: snapshotSchema,
+        members: z.array(resourceSchema).min(2).max(MAX_SERIES_TRANSFER_MEMBERS), catalogVersion: version }), value);
+      if (!equalValues(proof.members, members) || !equalValues(proof.stored.resource, source)
+        || !equalValues(proof.destination.resource, destination)) {
+        throw Object.assign(new Error('Mismatched series membership proof'), { code: 'data-loss' });
+      }
+      validateCollectionSnapshots(owner, 'series', [proof.stored, proof.destination]);
       return proof;
     },
     async list(owner, collection, options) {

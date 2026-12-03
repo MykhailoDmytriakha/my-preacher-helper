@@ -736,7 +736,10 @@ describe('DataEngine membership ownership', () => {
     const readSeriesRemovalProof = jest.fn<Promise<{ stored: ResourceSnapshot; destination?: ResourceSnapshot;
       member: ResourceSnapshot['resource']; catalogVersion: number } | null>,
       [string, ResourceSnapshot['resource'], ResourceSnapshot['resource'], ResourceSnapshot['resource']?]>(async () => null);
-    const transport = { read, send: t.send, readSeriesRemovalProof };
+    const readSeriesCatalogProof = jest.fn<Promise<{ stored: ResourceSnapshot; destination: ResourceSnapshot;
+      members: ResourceSnapshot['resource'][]; catalogVersion: number } | null>,
+    [string, ResourceSnapshot['resource'], readonly ResourceSnapshot['resource'][], ResourceSnapshot['resource']]>(async () => null);
+    const transport = { read, send: t.send, readSeriesRemovalProof, readSeriesCatalogProof };
     const observer = new ResourceObserver({ transport, source: { listen: () => () => undefined } });
     const collections = new CollectionReader({ observer, snapshots,
       transport: { list: jest.fn(), changes: jest.fn() } as never,
@@ -746,7 +749,7 @@ describe('DataEngine membership ownership', () => {
     const engine = new DataEngine({ runtime, observer, transport, snapshots, collections, checkpoints: createIndexedDbCheckpoints(),
       commits: t.commits, membershipScopes: t.scopes, operationId: () => `engine-${++id}`, onError, recoveryPresence });
     engine.setOnline(false); engine.setOwner('owner');
-    return { ...t, engine, cache, snapshots, readCached, publishCache, writeFromLegacyTab, collections, runtime, server, read, readSeriesRemovalProof };
+    return { ...t, engine, cache, snapshots, readCached, publishCache, writeFromLegacyTab, collections, runtime, server, read, readSeriesRemovalProof, readSeriesCatalogProof };
   }
   it.each(['assignment', 'creation'] as const)('reads only series requests when pinning the %s catalog', async mode => {
     const t = engineFixture();
@@ -1092,6 +1095,34 @@ describe('DataEngine membership ownership', () => {
         expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
         expect(t.cache.get('a')?.value?.items).toEqual([]);
         expect(t.cache.get('b')?.value?.items).toEqual([member]);
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
+
+    it.each([true, false])('can keep a refused move of two members from the same series; whole catalog proof = %s', async complete => {
+      const t = engineFixture();
+      try {
+        const second = { ...looseRow, position: 2 };
+        t.cache.set('a', copy('a', [member, second], 1));
+        const scopeId = await refused(t, { ...move, refs: [ref, loose] });
+        const source = copy('a', [], 2), destination = copy('b', [member, second], 2);
+        const chosen = [{ collection: 'groups', id: ref.refId }, { collection: 'sermons', id: loose.refId }];
+        t.server.set('a', source);
+        t.server.set('b', destination);
+        t.readSeriesCatalogProof.mockResolvedValue({ stored: source, destination, members: complete ? chosen : chosen.slice(0, 1), catalogVersion: 2 });
+        online(t);
+
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(complete);
+        expect(t.readSeriesCatalogProof).toHaveBeenCalledWith('owner', source.resource, chosen, destination.resource);
+        expect(t.readSeriesCatalogProof).toHaveBeenCalledTimes(1);
+        expect(t.readSeriesRemovalProof).not.toHaveBeenCalled();
+        expect((await t.commits.list('owner')).map(row => row.state)).toEqual(['refused', 'refused']);
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(complete);
+        if (complete) {
+          expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+          expect(t.cache.get('a')?.value?.items).toEqual([]);
+          expect(t.cache.get('b')?.value?.items).toEqual([member, second]);
+        } else expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
         expect(t.send).not.toHaveBeenCalled();
       } finally { t.engine.dispose(); }
     });

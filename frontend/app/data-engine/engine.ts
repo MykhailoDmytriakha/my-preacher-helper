@@ -115,7 +115,7 @@ import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { SessionCheckpoint, ShownCopy } from './session';
 import type { LegacyStudyNoteImport } from './studyNoteLegacyDraft';
 import type { EditorCommitAction, StudyNoteContentCapture } from './types';
-import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, JournalEntry, ResourceRef, ResourceSnapshot, SeriesRemovalProof } from './types';
+import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, JournalEntry, ResourceRef, ResourceSnapshot, SeriesCatalogProof } from './types';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BookText } from '@/utils/bibleText';
 import type { PlanDraftBinding } from '@/utils/planDraftCapture.client';
@@ -140,12 +140,13 @@ export interface SnapshotStore {
     stillCurrent: () => boolean): Promise<ResourceSnapshot | undefined>;
 }
 
-type ProvedMembership = { source: MembershipScopeRecord; requests: CommitRequest[]; stored: ResourceSnapshot; proof?: SeriesRemovalProof };
+type ProvedMembership = { source: MembershipScopeRecord; requests: CommitRequest[]; stored: ResourceSnapshot; proof?: SeriesCatalogProof };
+type MembershipCatalogTarget = NonNullable<ReturnType<typeof catalogMembershipTarget>>;
 
 export interface DataEngineOptions {
   runtime: DataEngineRuntime;
   observer: ResourceObserver;
-  transport: Pick<EngineTransport, 'read' | 'readSeriesRemovalProof'>;
+  transport: Pick<EngineTransport, 'read' | 'readSeriesRemovalProof' | 'readSeriesCatalogProof'>;
   checkpoints: CheckpointStore;
   snapshots: SnapshotStore;
   collections?: CollectionReader;
@@ -1095,11 +1096,30 @@ export class DataEngine {
     return requests;
   }
 
+  private membershipCatalogTarget(record: MembershipScopeRecord) {
+    if (!this.options.collections) return;
+    const target = catalogMembershipTarget(record);
+    if (target && (target.members.length === 1 ? this.options.transport.readSeriesRemovalProof : this.options.transport.readSeriesCatalogProof)) return target;
+  }
+
+  private async readMembershipCatalogProof(owner: string, target: MembershipCatalogTarget): Promise<SeriesCatalogProof | null> {
+    const { source, destination, members } = target;
+    const transport = this.options.transport;
+    if (members.length === 1) {
+      const proof = await transport.readSeriesRemovalProof!(owner, source.resource, members[0],
+        ...(destination ? [destination.resource] as const : []));
+      if (!proof) return null;
+      const { member, ...catalog } = proof;
+      return { ...catalog, members: [member] };
+    }
+    return destination ? transport.readSeriesCatalogProof!(owner, source.resource, members, destination.resource) : null;
+  }
+
   /** Defer the optional server check until this exact Save has a durable local refusal. */
   membershipServerCheckKey(record: MembershipScopeRecord): string | undefined {
     if (!this.options.commits.validatesMembershipChoiceSource || !this.options.snapshots.withSeriesChoiceFence
       || record.owner !== this.owner || record.phase !== 'submitted'
-      || (!directMembershipProofTarget(record) && !(this.options.transport.readSeriesRemovalProof && this.options.collections && catalogMembershipTarget(record)))
+      || (!directMembershipProofTarget(record) && !this.membershipCatalogTarget(record))
       || waitsForRelatedMembership(record, this.commitRecords.values())) return;
     const requests = this.refusedMembershipRequests(record, id => this.commitRecords.get(id));
     if (requests) return JSON.stringify([requests.map(({ id, revision }) => [id, revision]), this.deferredMembershipChecks.get(record.scopeId) ?? 0]);
@@ -1125,7 +1145,7 @@ export class DataEngine {
       const record = await this.options.membershipScopes?.read(owner, scopeId);
       this.assertCurrent(owner, generation);
       if (!record || record.phase !== 'submitted' || !this.online || !this.visible) return null;
-      const target = this.options.transport.readSeriesRemovalProof && this.options.collections && catalogMembershipTarget(record);
+      const target = this.membershipCatalogTarget(record);
       const resource = target ? target.source.resource : directMembershipProofTarget(record);
       if (!resource) return null;
       const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
@@ -1141,8 +1161,7 @@ export class DataEngine {
         return null;
       }
       if (!delivery.canDiscard || !membershipActionStandsAlone(record, requests)) return null;
-      const proof = target ? await this.options.transport.readSeriesRemovalProof!(owner, resource, target.member,
-        ...(target.destination ? [target.destination.resource] as const : [])) : undefined;
+      const proof = target ? await this.readMembershipCatalogProof(owner, target) : undefined;
       const server = target ? proof?.stored : await this.options.transport.read(owner, resource, { fresh: true });
       this.assertCurrent(owner, generation);
       if (!server) return null;
@@ -1164,7 +1183,7 @@ export class DataEngine {
     }
   }
 
-  private async storedCatalogStillMatches(owner: string, generation: number, proof: SeriesRemovalProof): Promise<boolean> {
+  private async storedCatalogStillMatches(owner: string, generation: number, proof: SeriesCatalogProof): Promise<boolean> {
     const collections = this.collectionReader();
     const [version, rows] = await Promise.all([collections.knownVersion('series'), collections.peekCached('series')]);
     this.assertCurrent(owner, generation);

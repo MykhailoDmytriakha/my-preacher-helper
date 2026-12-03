@@ -66,7 +66,7 @@ import { boundOutlineTitleMetadata, orderOutlineTitles, outlineTitleProofPolicy 
 import { PRAYER_STATUS_QUEUED, PRAYER_STATUS_REVIEW, PRAYER_STATUS_SETTLED } from './prayerStatusAction';
 import { expandPreachDateNotes, PREACH_DATE_DETAIL_QUEUED, PREACH_DATE_DETAIL_SETTLED, PREACH_DATE_FIELD_POLICY, PREACH_DATE_NOTE_QUEUED, PREACH_DATE_NOTE_SETTLED, preachDateFieldTarget, preachDateNoteConflictId, type PreachDateField, type PreachDateFieldHistoryPage, type PreachDateFieldValue } from './preachDateFieldAction';
 import { alignPreachStatusCommand, PREACH_STATUS_POLICY, type PreachStatusHistoryPage, type PreachStatusValue } from './preachStatusAction';
-import { mergeFields, advanceResourceSnapshot, commandFingerprint, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES, TOMBSTONE_OWNER_FIELD, validateCommand } from './protocol';
+import { mergeFields, advanceResourceSnapshot, commandFingerprint, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES, MAX_SERIES_TRANSFER_MEMBERS, TOMBSTONE_OWNER_FIELD, validateCommand } from './protocol';
 import { validateResourceDocument } from './resourceSchemas';
 import { metadataAfterRowDetails, orderRowDetails, type RowDetailOrder } from './rowDetailOrder.server';
 import { existingRowField, rowConflictPath, rowConflictValue } from './rowFieldAction';
@@ -112,7 +112,7 @@ import type { SeriesMembershipHistoryEntry, SeriesMembershipHistoryPage } from '
 import type { FeedWrite } from './serverFeed';
 import type { StepPlacementWrite } from './stepPlacement.server';
 import type { OutlinePointPlacementHistoryPage } from './types';
-import type { CouncilTopicPlacementHistoryPage, GroupFlowStepPlacementHistoryPage, SeriesItemPlacementHistoryPage, ServiceOrderPlacementHistoryPage, CollectionChanges, CollectionPage, CommandReceipt, CommandResult, ConflictDetail, DataCommand, DocumentData, EngineMetadata, EngineReadOptions, Json, ResourceRef, ResourceSnapshot } from './types';
+import type { CouncilTopicPlacementHistoryPage, GroupFlowStepPlacementHistoryPage, SeriesItemPlacementHistoryPage, ServiceOrderPlacementHistoryPage, CollectionChanges, CollectionPage, CommandReceipt, CommandResult, ConflictDetail, DataCommand, DocumentData, EngineMetadata, EngineReadOptions, Json, ResourceRef, ResourceSnapshot, SeriesCatalogProof, SeriesRemovalProof } from './types';
 import type { AiResultReceiptStore, ReceiptRecord } from '@/services/aiResultReceipt.server';
 import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 
@@ -1474,39 +1474,53 @@ async function listHistoryEntries<T extends { id: string }>(owner: string, resou
   return { entries, nextCursor };
 }
 
-export async function readSeriesRemovalProof(owner: string, source: ResourceRef, member: ResourceRef, destination?: ResourceRef) {
+export async function readSeriesRemovalProof(owner: string, source: ResourceRef, member: ResourceRef, destination?: ResourceRef): Promise<SeriesRemovalProof | null> {
+  const proof = await readSeriesCatalogProof(owner, source, [member], destination);
+  return proof && { stored: proof.stored, member, catalogVersion: proof.catalogVersion,
+    ...(proof.destination && { destination: proof.destination }) };
+}
+
+export async function readSeriesCatalogProof(owner: string, source: ResourceRef, members: readonly ResourceRef[],
+  destination?: ResourceRef): Promise<SeriesCatalogProof | null> {
   checkOwner(owner);
-  if (source.collection !== 'series' || !validSegment(source.id) || !validSegment(member.id)
-    || (member.collection !== 'sermons' && member.collection !== 'groups')
+  if (source.collection !== 'series' || !validSegment(source.id) || !members.length || members.length > MAX_SERIES_TRANSFER_MEMBERS
+    || members.some(member => !validSegment(member.id) || (member.collection !== 'sermons' && member.collection !== 'groups'))
+    || new Set(members.map(member => JSON.stringify([member.collection, member.id]))).size !== members.length
     || (destination && (destination.collection !== 'series' || !validSegment(destination.id) || destination.id === source.id))) {
     throw new DataEngineServerError(INVALID_ARGUMENT, 400);
   }
-  if (isLegacyOpen('series') || isLegacyOpen(member.collection)) return null;
-  const [memberDoc, sourceDoc, membershipHead, catalogHead, destinationDoc] = await adminDb.runTransaction(transaction => transaction.getAll(
-    adminDb.collection(member.collection).doc(member.id),
+  if (isLegacyOpen('series') || members.some(member => isLegacyOpen(member.collection))) return null;
+  const [sourceDoc, catalogHead, ...related] = await adminDb.runTransaction(transaction => transaction.getAll(
     adminDb.collection('series').doc(source.id),
-    seriesMembershipHeadRef(member),
     adminDb.collection(HEADS_COLLECTION).doc(collectionHeadId(owner, 'series')),
     ...(destination ? [adminDb.collection('series').doc(destination.id)] : []),
+    ...members.flatMap(member => [adminDb.collection(member.collection).doc(member.id), seriesMembershipHeadRef(member)]),
   ), { readOnly: true });
-  const memberRaw = memberDoc.data(), sourceRaw = sourceDoc.data();
-  if (!memberRaw || !sourceRaw || !owns(owner, member, memberRaw) || !owns(owner, source, sourceRaw)) return null;
+  const sourceRaw = sourceDoc.data();
+  if (!sourceRaw || !owns(owner, source, sourceRaw)) return null;
   const stored = snapshotFromRaw(source, sourceRaw);
-  const type = member.collection === 'sermons' ? 'sermon' : 'group';
-  const memberRows = (item: ResourceSnapshot) => item.value && !item.metadata?.deleted
-    ? membershipItems(item.value).filter(row => row.type === type && row.refId === member.id).length : undefined;
-  if (memberRows(stored) !== 0) return null;
+  if (!stored.value || stored.metadata?.deleted) return null;
   let target: ResourceSnapshot | undefined;
   if (destination) {
-    const raw = destinationDoc?.data();
+    const raw = related.shift()?.data();
     if (!raw || !owns(owner, destination, raw)) return null;
     target = snapshotFromRaw(destination, raw);
-    if (memberRows(target) !== 1) return null;
+    if (!target.value || target.metadata?.deleted) return null;
   }
   const catalogVersion = readHeadVersion(owner, 'series', catalogHead.data());
   const location = target ? seriesLocation(target) : null;
-  return hasVerifiedSeriesLocation(membershipHead.data(), owner, snapshotFromRaw(member, memberRaw), catalogVersion, location)
-    ? { stored, member, catalogVersion, ...(target && { destination: target }) } : null;
+  const sourceItems = membershipItems(stored.value);
+  const destinationItems = target?.value ? membershipItems(target.value) : [];
+  const verified = members.every((member, index) => {
+    const [memberDoc, membershipHead] = [related[index * 2], related[index * 2 + 1]];
+    const raw = memberDoc?.data();
+    const type = member.collection === 'sermons' ? 'sermon' : 'group';
+    const matches = (row: (typeof sourceItems)[number]) => row.type === type && row.refId === member.id;
+    return Boolean(raw && owns(owner, member, raw) && !sourceItems.some(matches)
+      && (!target || destinationItems.filter(matches).length === 1)
+      && hasVerifiedSeriesLocation(membershipHead?.data(), owner, snapshotFromRaw(member, raw), catalogVersion, location));
+  });
+  return verified ? { stored, members, catalogVersion, ...(target && { destination: target }) } : null;
 }
 
 export async function listSeriesMembershipHistory(owner: string, collection: 'sermons' | 'groups', memberId: string,

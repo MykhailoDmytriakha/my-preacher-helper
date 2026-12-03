@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { z } from 'zod';
+
 import { getRequiredAuthenticatedUid } from '@/api/auth/requireAuthenticatedUid.server';
 import { normalizeAiModelDefaults } from '@/services/aiModelDefaults.server';
 import { withStore } from '@/services/storeAvailability.server';
@@ -7,8 +9,9 @@ import { normalizeEntitlementWithModelPreferences } from '@/services/userEntitle
 import { formatAccountReadVersion } from '@/utils/accountReadVersion';
 
 import { acknowledgeAudioExport as acknowledge, beginAudioExportBatch as begin } from './audioExport.server';
+import { MAX_SERIES_TRANSFER_MEMBERS } from './protocol';
 import { rowHistoryResponse } from './rowHistoryHttp.server';
-import { assertDataEngineEnabled, createAudioExportStore, readAccountEntitlementSnapshot, readSeriesRemovalProof as readRemovalProof, recordSharedNoteView as recordView, serverErrorResponse } from './server';
+import { assertDataEngineEnabled, createAudioExportStore, readAccountEntitlementSnapshot, readCommandBody, readSeriesCatalogProof, readSeriesRemovalProof as readRemovalProof, recordSharedNoteView as recordView, serverErrorResponse } from './server';
 
 import type { BeginAudioExportInput } from './audioExport.server';
 import type { RowHistory, RowHistoryContext } from './rowHistoryHttp.server';
@@ -47,6 +50,11 @@ export function readDocumentRowHistory(request: Request, context: RowHistoryCont
   return rowHistoryResponse(request, context, history);
 }
 
+const seriesTransferInput = z.object({
+  destination: z.string(),
+  members: z.array(z.object({ collection: z.enum(['sermons', 'groups']), id: z.string() })).min(2).max(MAX_SERIES_TRANSFER_MEMBERS),
+});
+
 export async function readSeriesRemovalProof(request: Request, context: { params: Promise<{ collection: string; id: string }> }): Promise<Response> {
   const startedAt = performance.now();
   const owner = await getRequiredAuthenticatedUid(request);
@@ -54,6 +62,15 @@ export async function readSeriesRemovalProof(request: Request, context: { params
   try {
     const member = await context.params;
     assertDataEngineEnabled('series');
+    if (request.method === 'POST') {
+      if (member.collection !== 'series') return Response.json({ code: 'invalid-argument' }, { status: 400 });
+      const payload = seriesTransferInput.safeParse(await readCommandBody(request));
+      if (!payload.success) return Response.json({ code: 'invalid-argument' }, { status: 400 });
+      const { members, destination } = payload.data;
+      new Set(members.map(item => item.collection)).forEach(assertDataEngineEnabled);
+      const proof = await withStore(() => readSeriesCatalogProof(owner, member, members, { collection: 'series', id: destination }), { startedAt });
+      return Response.json(proof, { headers: { 'Cache-Control': 'no-store' } });
+    }
     assertDataEngineEnabled(member.collection);
     const query = new URL(request.url).searchParams;
     const source = { collection: 'series', id: query.get('source') ?? '' };

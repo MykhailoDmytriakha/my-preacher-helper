@@ -55,6 +55,7 @@ import type { ScriptureReference } from '@/models/models';
 export const TOMBSTONE_OWNER_FIELD = '_dataEngineOwner';
 /** Related effects, command participants and client ownership share this bound. */
 export const MAX_RELATION_RESOURCES = 100;
+export const MAX_SERIES_TRANSFER_MEMBERS = MAX_RELATION_RESOURCES - 2;
 
 const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const fail = (message: string): never => { throw Object.assign(new Error(message), { code: 'invalid-argument' }); };
