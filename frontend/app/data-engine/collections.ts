@@ -259,17 +259,23 @@ export class CollectionReader {
   }
 
   /** A caller read these confirmed rows together without consuming the collection feed. */
-  publishConfirmedRows(snapshots: readonly ResourceSnapshot[]): void {
+  publishConfirmedRows(snapshots: readonly ResourceSnapshot[],
+    acceptsOtherRows?: (rows: readonly ResourceSnapshot[]) => boolean): boolean {
     const first = snapshots[0];
-    if (!first) return;
+    if (!first) return false;
     const entry = this.entries.get(first.resource.collection);
-    if (!entry?.loaded || !entry.listeners.size) return;
+    if (!entry?.loaded || !entry.listeners.size) return true;
     this.validateSnapshots(entry, snapshots);
     const compared = snapshots.map(snapshot => ({ snapshot, shown: entry.state.snapshots.find(row => row.resource.id === snapshot.resource.id) }));
     // Updating half a move would mix versions. An unversioned absence also needs the collection feed.
-    if (compared.some(({ snapshot, shown }) => (shown?.value === null && !shown.metadata) || !canReplaceSnapshot(shown, snapshot))) return;
+    if (compared.some(({ snapshot, shown }) => (shown?.value === null && !shown.metadata) || !canReplaceSnapshot(shown, snapshot))) return false;
+    if (acceptsOtherRows) {
+      const replaced = new Set(snapshots.map(snapshot => snapshot.resource.id));
+      if (!acceptsOtherRows(entry.state.snapshots.filter(row => !replaced.has(row.resource.id)))) return false;
+    }
     const changed = compared.filter(({ snapshot, shown }) => storesNewCopy(shown, snapshot)).map(({ snapshot }) => snapshot);
     if (changed.length) this.publishPage(entry, changed);
+    return true;
   }
 
   /** Publish already persisted acknowledgements without spending a network read. */

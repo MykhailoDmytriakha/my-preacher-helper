@@ -13289,3 +13289,11 @@ The Series screen can now confirm an already saved addition, removal or transfer
 All three server regressions were red on the previous version. Seven related suites passed 1,341 tests. Six tests passed again after a review finding about malformed removal evidence was fixed. TypeScript and the production build passed. Scoped lint reported zero errors. In hidden Chrome, add at desktop and phone widths and remove at desktop passed with the membership saved at catalog version 3 and the unrelated title at version 4. Each choice did two reads and sent no extra Save. An unsaved comparison still showed Open the change. The exact server regression and the existing engine tests cover transfer.
 
 After authorized release, use two disposable series and two devices. Confirm membership on the first device and rename the other series on the second. Verify both persisted outcomes after reopening. For a naturally matching refusal, check the saved-version choice. Controlled refusals stay on the local emulator. Evidence is in artifacts/dec03-series-proof-after-title/README.md.
+
+### BUG-20261203-series-saved-result-shows-old-membership · Show the confirmed composition with the saved choice
+
+In Series → open a series → Add Sermon, the app could show an already saved notice above the earlier empty composition. With the background list delayed, the old browser still displayed zero after 2.5 seconds. The app now publishes the confirmed row and count by the time it offers the choice. For a move, it publishes all affected series together. The person still decides whether to keep the saved version, and the app checks it again on the press.
+
+Two native list regressions were red, and three late-copy conditions were red before the added guards. All 275 related tests, TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome at desktop and touch widths showed the correct composition before the choice. A removal, a move from two sources and the nonmatching control passed. The check adds no network requests. Evidence is in artifacts/dec03-series-publish-confirmed/README.md.
+
+After authorized release, use a disposable series and for a naturally matching refusal check that the count and composition match the notice. Choose the saved version and reopen the series. Use the emulator for controlled network delays and refusals.

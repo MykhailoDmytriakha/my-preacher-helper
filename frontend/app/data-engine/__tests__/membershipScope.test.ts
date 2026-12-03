@@ -990,6 +990,71 @@ describe('DataEngine membership ownership', () => {
       expect(t.send).not.toHaveBeenCalled(); t.engine.dispose();
     });
 
+    it.each(['addition', 'transfer'] as const)('shows the confirmed series composition before accepting a saved %s', async kind => {
+      const t = engineFixture();
+      const changes: ResourceSnapshot[][] = [];
+      const stop = t.engine.watchCollection('series', state => changes.push(state.snapshots));
+      try {
+        const transfer = kind === 'transfer';
+        const scopeId = await refused(t, transfer ? move : add);
+        const target = copy('b', transfer ? [member] : [looseRow]);
+        const source = copy('a', []);
+        t.server.set('b', target);
+        if (transfer) {
+          t.server.set('a', source);
+          t.readSeriesRemovalProof.mockResolvedValue({ stored: source, destination: target,
+            member: { collection: 'groups', id: ref.refId }, catalogVersion: 2 });
+        }
+        online(t);
+        await settle();
+        const opening = changes.at(-1)!;
+        expect(opening.find(row => row.resource.id === 'b')?.value?.items).toEqual([]);
+        const beforeProof = changes.length;
+
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+        expect(changes.at(-1)?.find(row => row.resource.id === 'b')?.value?.items).toEqual(transfer ? [member] : [looseRow]);
+        if (transfer) {
+          expect(changes.at(-1)?.find(row => row.resource.id === 'a')?.value?.items).toEqual([]);
+          const placements = changes.slice(beforeProof).map(rows => rows
+            .filter(row => Array.isArray(row.value?.items) && row.value.items.length)
+            .map(row => row.resource.id));
+          expect(placements).toContainEqual(['b']);
+          expect(placements).not.toContainEqual([]);
+          expect(placements).not.toContainEqual(['a', 'b']);
+        }
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { stop(); t.engine.dispose(); }
+    });
+
+    it.each(['a newer catalog', 'a changed destination on disk', 'the member visible in another series'] as const)(
+      'does not show a saved transfer when %s arrives during the final read', async change => {
+        const t = engineFixture(), scopeId = await refused(t, move);
+        const changes: ResourceSnapshot[][] = [];
+        const stop = t.engine.watchCollection('series', state => changes.push(state.snapshots));
+        try {
+          const source = copy('a', []), destination = copy('b', [member]);
+          t.server.set('a', source); t.server.set('b', destination);
+          t.readSeriesRemovalProof.mockResolvedValue({ stored: source, destination,
+            member: { collection: 'groups', id: ref.refId }, catalogVersion: 2 });
+          online(t);
+          await settle();
+          const peek = t.collections.peekCached.bind(t.collections);
+          jest.spyOn(t.collections, 'peekCached').mockImplementationOnce(async collection => {
+            if (change === 'a changed destination on disk') await t.writeFromLegacyTab(copy('b', [], 3));
+            const current = await peek(collection);
+            if (change === 'a newer catalog') jest.spyOn(t.collections, 'observedVersion').mockReturnValue(3);
+            if (change === 'the member visible in another series') t.collections.publishConfirmedRows([copy('c', [member], 3)]);
+            return current;
+          });
+
+          expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+          expect(changes.at(-1)?.find(row => row.resource.id === 'b')?.value?.items).toEqual([]);
+          expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+          expect(t.send).not.toHaveBeenCalled();
+        } finally { stop(); t.engine.dispose(); }
+      });
+
     it('keeps an already saved addition after an independent title Save without ignoring a contrary catalog', async () => {
       const t = engineFixture();
       try {

@@ -1151,7 +1151,15 @@ export class DataEngine {
    * (Codex review 2026-12-02, round 3). The owner's press decides (`keepServerMembership`).
    */
   async membershipServerHolds(scopeId: string): Promise<boolean> {
-    return Boolean(await this.proveStoredMembership(scopeId));
+    const generation = this.generation;
+    const proved = await this.proveStoredMembership(scopeId);
+    if (!proved || !this.current(proved.source.owner, generation)) return false;
+    const { collections } = this.options;
+    const { proof, stored } = proved;
+    // Show the confirmed composition together with the choice. Only the press retires the action.
+    if (!collections) return true;
+    if (proof && collections.observedVersion('series') > proof.catalogVersion) return false;
+    return collections.publishConfirmedRows(stored, proof ? rows => catalogCopiesAgree(proof, rows) : undefined);
   }
 
   private async proveStoredMembership(scopeId: string): Promise<ProvedMembership | null> {
@@ -1192,20 +1200,29 @@ export class DataEngine {
       this.assertCurrent(owner, generation);
       const known = await Promise.all(snapshots.map(snapshot => this.cachedSnapshotWithAcknowledgements(owner, generation, snapshot.resource)));
       this.assertCurrent(owner, generation);
-      if (!known.every((row): row is ResourceSnapshot => Boolean(row)) || !membershipProofStillHolds(record, known, requests, proof ?? undefined)
-        || (proof && !await this.storedCatalogStillMatches(owner, generation, proof))) return null;
-      return { source: record, requests: refused, stored: known, ...(proof && { proof }) };
+      if (!known.every((row): row is ResourceSnapshot => Boolean(row)) || !membershipProofStillHolds(record, known, requests, proof ?? undefined)) return null;
+      const stored = proof ? await this.matchingCachedCatalog(owner, generation, record, proof, known) : known;
+      return stored ? { source: record, requests: refused, stored, ...(proof && { proof }) } : null;
     } catch (error) {
       if (this.current(owner, generation) && !isConnectionFailure(error)) this.reportFailure(error, { collection: 'series' });
       return null;
     }
   }
 
-  private async storedCatalogStillMatches(owner: string, generation: number, proof: SeriesCatalogProof): Promise<boolean> {
+  private async matchingCachedCatalog(owner: string, generation: number, record: MembershipScopeRecord,
+    proof: SeriesCatalogProof, matched: readonly ResourceSnapshot[]): Promise<ResourceSnapshot[] | null> {
     const collections = this.collectionReader();
     const [version, rows] = await Promise.all([collections.knownVersion('series'), collections.peekCached('series')]);
     this.assertCurrent(owner, generation);
-    return version <= proof.catalogVersion && catalogCopiesAgree(proof, rows);
+    if (version > proof.catalogVersion || !catalogCopiesAgree(proof, rows)) return null;
+    const cached = new Map(rows.map(row => [row.resource.id, row]));
+    const current = matched.map(row => {
+      const stored = cached.get(row.resource.id);
+      if (!stored) return;
+      if (canReplaceSnapshot(row, stored)) return stored;
+      if (canReplaceSnapshot(stored, row)) return row;
+    });
+    return current.every((row): row is ResourceSnapshot => Boolean(row)) && catalogMembershipMatches(record, proof, current) ? current : null;
   }
 
   /**
