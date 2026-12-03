@@ -1244,6 +1244,50 @@ describe('DataEngine composition', () => {
     } finally { s.engine.dispose(); }
   });
 
+  it.each(['startup drain', 'return to the tab'] as const)('refreshes saved work once after replaying 1,000 refused Saves on %s', async reason => {
+    const s = setup({ online: false });
+    try {
+      await s.engine.retry();
+      const saved = Array.from({ length: 1000 }, (_, index) => {
+        const request = storedRequest('old-refusal-' + index, 'old-editor-' + index);
+        return { ...request, state: 'refused' as const,
+          result: { kind: 'refused' as const, operationId: request.id, code: 'invalid-document' } };
+      });
+      jest.spyOn(s.commits, 'list').mockResolvedValue(saved);
+      const listener = jest.fn();
+      const stop = s.engine.subscribeSavedWork(listener);
+
+      if (reason === 'startup drain') await s.engine.retry();
+      else s.engine.setVisible(true);
+      await drainMicrotasks();
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(s.transport.send).not.toHaveBeenCalled();
+      stop();
+    } finally { s.engine.dispose(); }
+  });
+
+  it('cancels a scheduled saved-work refresh when the reader unsubscribes during replay', async () => {
+    const s = setup({ online: false });
+    try {
+      await s.engine.retry();
+      const saved = storedRequest('old-refusal', 'old-editor');
+      const refused = { ...saved, state: 'refused' as const,
+        result: { kind: 'refused' as const, operationId: saved.id, code: 'invalid-document' } };
+      jest.spyOn(s.commits, 'list').mockResolvedValue([refused]);
+      const listener = jest.fn();
+      const stop = s.engine.subscribeSavedWork(listener);
+      const stopReplay = s.engine['commits'].subscribe(({ request }) => {
+        if (request.id === saved.id) stop();
+      });
+      await s.engine.retry();
+      await drainMicrotasks();
+
+      expect(listener).not.toHaveBeenCalled();
+      stopReplay();
+    } finally { s.engine.dispose(); }
+  });
+
   it('notifies saved-work readers after a durable request answer and stops after unsubscribe', async () => {
     const s = setup({ online: false, nativeChoice: true }); const editor = await s.engine.openEditor(resource, 'tab');
     await editor.edit({ ...editor.getState().checkpoint.draft, content: 'Retained words' }); await editor.save();

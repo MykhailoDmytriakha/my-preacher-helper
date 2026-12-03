@@ -3043,10 +3043,21 @@ export class DataEngine {
   /** Recovery and whole-action delivery depend on both journal rows and durable request answers. */
   subscribeSavedWork(listener: () => void): () => void {
     const stopPending = this.subscribePending(listener);
+    let scheduled: number | undefined;
     const stopCommits = this.commits.subscribe(({ request }) => {
-      if (!this.disposed && request.owner === this.owner) listener();
+      const owner = request.owner, generation = this.generation;
+      if (!this.current(owner, generation) || scheduled === generation) return;
+      scheduled = generation;
+      // Deliveries still reach document editors individually. Recovery readers reread
+      // the durable view, so a replay burst needs only one invalidation.
+      void Promise.resolve().then(() => {
+        if (scheduled !== generation) return;
+        scheduled = undefined;
+        if (!this.current(owner, generation)) return;
+        try { listener(); } catch { /* Rendering never changes delivery state. */ }
+      });
     });
-    return () => { stopPending(); stopCommits(); };
+    return () => { scheduled = undefined; stopPending(); stopCommits(); };
   }
 
   dispose(): void {
