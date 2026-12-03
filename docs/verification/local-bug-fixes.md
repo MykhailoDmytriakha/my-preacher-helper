@@ -13191,3 +13191,9 @@ The red regression read 1,000 other requests while preparing the step. After the
 When the startup scan finds service drafts or reserves alone, it reads the service-order queue to decide what to resume. Mixed drafts take the full queue path. The regular delivery pass handles requests that arrive while the recovery pass is starting.
 
 The red regression read 1,000 refused note requests in the service recovery pass. The fixed test read zero and saved the draft. All 552 related tests passed. In hidden Chrome the aggregate before the fresh service read was 7,000 stored request bodies on the baseline and 6,000 on the indexed candidate. The old version-1 database without collection indexes was also able to restore the exact step. The three reopened screens matched, and the emulator advanced one revision in each run. TypeScript, production compilation and scoped lint passed with zero errors. Evidence is in artifacts/dec03-service-draft-discovery/README.md.
+
+### BUG-20261113-generation-watermarks-never-collected · Recheck adding and removing service steps
+
+In Heart matters → Conducting services → Edit, hidden Chrome added an empty step and separately confirmed removal of a different test step. Cancelling the removal first preserved the document. After returning to the list while delivery waited, both runs kept exactly one original request and its checkpoint. Acknowledgement cleared both records and the generation watermark. The reopened service displayed the expected steps and preserved the neighboring text and Scripture. The scenarios used the Web Locks path and isolated emulators.
+
+The audited revision `0be8e99ad` passed 1,335 Jest suites and 19,346 tests, with 31 skipped. TypeScript, full lint and the production build ran successfully. Screenshots and native observations are in artifacts/dec03-service-step-retention/README.md.
