@@ -208,21 +208,23 @@ export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin
       validateCollectionSnapshots(owner, 'series', proof.destination ? [proof.stored, proof.destination] : [proof.stored]);
       return proof;
     },
-    async readSeriesCatalogProof(owner, source, members, destination) {
+    async readSeriesCatalogProof(owner, sources, members, destination) {
       assertOwner(owner);
+      const [source, ...otherSources] = sources;
       const endpoint = `/api/data-engine/documents/${encodeURIComponent(source.collection)}/${encodeURIComponent(source.id)}/series-removal-proof`;
       const { value, status } = await requestOwnerJson<unknown>(endpoint, {
-        method: 'POST', payload: { members, destination: destination.id }, answerStatuses: [404, 405], messages,
+        method: 'POST', payload: { members, destination: destination.id,
+          ...(otherSources.length && { otherSources: otherSources.map(resource => resource.id) }) }, answerStatuses: [404, 405], messages,
       });
       assertOwner(owner);
       if (value === null || status === 404 || status === 405) return null;
-      const proof = parse(z.object({ stored: snapshotSchema, destination: snapshotSchema,
+      const proof = parse(z.object({ sources: z.array(snapshotSchema).min(1).max(MAX_SERIES_TRANSFER_MEMBERS), destination: snapshotSchema,
         members: z.array(resourceSchema).min(2).max(MAX_SERIES_TRANSFER_MEMBERS), catalogVersion: version }), value);
-      if (!equalValues(proof.members, members) || !equalValues(proof.stored.resource, source)
+      if (!equalValues(proof.members, members) || !equalValues(proof.sources.map(snapshot => snapshot.resource), sources)
         || !equalValues(proof.destination.resource, destination)) {
         throw Object.assign(new Error('Mismatched series membership proof'), { code: 'data-loss' });
       }
-      validateCollectionSnapshots(owner, 'series', [proof.stored, proof.destination]);
+      validateCollectionSnapshots(owner, 'series', [...proof.sources, proof.destination]);
       return proof;
     },
     async list(owner, collection, options) {

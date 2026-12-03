@@ -462,13 +462,16 @@ export interface SeriesRemovalProof {
   catalogVersion: number;
 }
 
-export type SeriesCatalogProof = Omit<SeriesRemovalProof, 'member'> & { members: readonly ResourceRef[] };
+export type SeriesCatalogProof = Omit<SeriesRemovalProof, 'member' | 'stored'> & {
+  sources: readonly ResourceSnapshot[];
+  members: readonly ResourceRef[];
+};
 
 export interface EngineTransport {
   send(command: DataCommand): Promise<CommandResult>;
   read(owner: string, resource: ResourceRef, options?: EngineReadOptions): Promise<ResourceSnapshot>;
   readSeriesRemovalProof?(owner: string, source: ResourceRef, member: ResourceRef, destination?: ResourceRef): Promise<SeriesRemovalProof | null>;
-  readSeriesCatalogProof?(owner: string, source: ResourceRef, members: readonly ResourceRef[], destination: ResourceRef): Promise<SeriesCatalogProof | null>;
+  readSeriesCatalogProof?(owner: string, sources: readonly ResourceRef[], members: readonly ResourceRef[], destination: ResourceRef): Promise<SeriesCatalogProof | null>;
 }
 
 export interface CollectionPage {

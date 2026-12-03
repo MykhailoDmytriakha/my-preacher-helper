@@ -51,7 +51,7 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, matchesReorderCapture, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
+import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, catalogSeries, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, matchesReorderCapture, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
@@ -140,7 +140,7 @@ export interface SnapshotStore {
     stillCurrent: () => boolean): Promise<ResourceSnapshot | undefined>;
 }
 
-type ProvedMembership = { source: MembershipScopeRecord; requests: CommitRequest[]; stored: ResourceSnapshot; proof?: SeriesCatalogProof };
+type ProvedMembership = { source: MembershipScopeRecord; requests: CommitRequest[]; stored: readonly ResourceSnapshot[]; proof?: SeriesCatalogProof };
 type MembershipCatalogTarget = NonNullable<ReturnType<typeof catalogMembershipTarget>>;
 
 export interface DataEngineOptions {
@@ -1103,16 +1103,16 @@ export class DataEngine {
   }
 
   private async readMembershipCatalogProof(owner: string, target: MembershipCatalogTarget): Promise<SeriesCatalogProof | null> {
-    const { source, destination, members } = target;
+    const { sources, destination, members } = target;
     const transport = this.options.transport;
     if (members.length === 1) {
-      const proof = await transport.readSeriesRemovalProof!(owner, source.resource, members[0],
+      const proof = await transport.readSeriesRemovalProof!(owner, sources[0].resource, members[0],
         ...(destination ? [destination.resource] as const : []));
       if (!proof) return null;
-      const { member, ...catalog } = proof;
-      return { ...catalog, members: [member] };
+      const { member, stored, ...catalog } = proof;
+      return { ...catalog, sources: [stored], members: [member] };
     }
-    return destination ? transport.readSeriesCatalogProof!(owner, source.resource, members, destination.resource) : null;
+    return destination ? transport.readSeriesCatalogProof!(owner, sources.map(source => source.resource), members, destination.resource) : null;
   }
 
   /** Defer the optional server check until this exact Save has a durable local refusal. */
@@ -1146,7 +1146,7 @@ export class DataEngine {
       this.assertCurrent(owner, generation);
       if (!record || record.phase !== 'submitted' || !this.online || !this.visible) return null;
       const target = this.membershipCatalogTarget(record);
-      const resource = target ? target.source.resource : directMembershipProofTarget(record);
+      const resource = target ? target.sources[0].resource : directMembershipProofTarget(record);
       if (!resource) return null;
       const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
       this.assertCurrent(owner, generation);
@@ -1162,19 +1162,21 @@ export class DataEngine {
       }
       if (!delivery.canDiscard || !membershipActionStandsAlone(record, requests)) return null;
       const proof = target ? await this.readMembershipCatalogProof(owner, target) : undefined;
-      const server = target ? proof?.stored : await this.options.transport.read(owner, resource, { fresh: true });
+      if (target && !proof) return null;
+      const snapshots = proof ? catalogSeries(proof) : [await this.options.transport.read(owner, resource, { fresh: true })];
       this.assertCurrent(owner, generation);
+      const [server] = snapshots;
       if (!server) return null;
       if (!sameResource(server.resource, resource) || !snapshotBelongsToOwner(owner, server)) throw new Error(SERVER_SNAPSHOT_IDENTITY_MISMATCH);
-      if (proof ? !catalogMembershipMatches(record, proof, server, proof.destination) : !singleSeriesProofMatches(record, server)) return null;
+      if (proof ? !catalogMembershipMatches(record, proof, snapshots) : !singleSeriesProofMatches(record, server)) return null;
       // The choice must leave its confirmed copies available offline.
-      await this.persistSnapshot(owner, generation, server);
-      if (proof?.destination) await this.persistSnapshot(owner, generation, proof.destination);
+      await Promise.all(snapshots.map(snapshot => this.persistSnapshot(owner, generation, snapshot)));
       this.assertCurrent(owner, generation);
-      const known = await this.knownSnapshot(owner, generation, resource);
-      const destination = proof?.destination && await this.knownSnapshot(owner, generation, proof.destination.resource);
+      await this.refreshSnapshotAcknowledgements(owner, generation, 'series');
       this.assertCurrent(owner, generation);
-      if (!known || !membershipProofStillHolds(record, known, requests, proof ?? undefined, destination)
+      const known = await Promise.all(snapshots.map(snapshot => this.cachedSnapshotWithAcknowledgements(owner, generation, snapshot.resource)));
+      this.assertCurrent(owner, generation);
+      if (!known.every((row): row is ResourceSnapshot => Boolean(row)) || !membershipProofStillHolds(record, known, requests, proof ?? undefined)
         || (proof && !await this.storedCatalogStillMatches(owner, generation, proof))) return null;
       return { source: record, requests: refused, stored: known, ...(proof && { proof }) };
     } catch (error) {
@@ -1201,7 +1203,7 @@ export class DataEngine {
     if (!withSeriesChoiceFence) return false;
     const proved = await boundedMembershipProof(this.proveStoredMembership(scopeId));
     if (!proved) return false;
-    const resource = proved.stored.resource, key = cacheKey(owner, resource);
+    const resource = proved.stored[0].resource, key = cacheKey(owner, resource);
     const proof = proved.proof;
     const relatedCacheWrite = () => proof ? [...this.cacheWrites.values()].some(write => write.owner === owner
       && write.resource.collection === 'series') : this.cacheWrites.has(key);
@@ -1229,14 +1231,14 @@ export class DataEngine {
           if (version === null || version > proof.catalogVersion) throw membershipStageChanged();
         }
         const saved = await withSeriesChoiceFence(owner, proof ? null : resource.id, async (rows, signal) => {
-          const stored = rows.find(row => sameResource(row.resource, resource));
-          const target = proof?.destination?.resource;
-          const destination = target && rows.find(row => sameResource(row.resource, target));
-          if (!stored || !canReplaceSnapshot(proved.stored, stored)
-            || (proof ? !catalogMembershipMatches(proved.source, proof, stored, destination) || !catalogCopiesAgree(proof, rows)
-              : !singleSeriesProofMatches(proved.source, stored))) throw membershipStageChanged();
+          const indexed = new Map(rows.map(row => [row.resource.id, row]));
+          const confirmed = proved.stored.map(row => indexed.get(row.resource.id));
+          if (!confirmed.every((row): row is ResourceSnapshot => Boolean(row))
+            || !confirmed.every((row, index) => canReplaceSnapshot(proved.stored[index], row))
+            || (proof ? !catalogMembershipMatches(proved.source, proof, confirmed) || !catalogCopiesAgree(proof, rows)
+              : !singleSeriesProofMatches(proved.source, confirmed[0]))) throw membershipStageChanged();
           assertStillShown();
-          try { return { result: await retire(stored, signal, destination), stored, destination }; }
+          try { return { result: await retire(confirmed, signal), confirmed }; }
           catch (error) {
             if (signal.aborted && (error as { name?: string })?.name === 'AbortError') throw membershipStageChanged();
             throw error;
@@ -1245,8 +1247,8 @@ export class DataEngine {
         if (!saved) throw membershipStageChanged();
         const collections = this.options.collections;
         if (this.current(owner, generation) && collections) {
-          const confirmed = saved.destination ? [saved.stored, saved.destination] : [saved.stored];
-          const latest = saved.destination
+          const { confirmed } = saved;
+          const latest = confirmed.length > 1
             ? this.options.snapshots.readMany?.(owner, confirmed.map(row => row.resource))
             : this.options.snapshots.read(owner, resource).then(row => [row]);
           if (latest) this.background(latest.then(rows => {
@@ -3118,9 +3120,15 @@ export class DataEngine {
 
   /** Read requests first: collected ACKs must already have their durable cache copy. */
   private async knownSnapshot(owner: string, generation: number, resource: ResourceRef): Promise<ResourceSnapshot | undefined> {
-    const requests = await this.commits.listForCollection(resource.collection); this.assertCurrent(owner, generation);
-    requests.forEach(request => this.rememberCommit(request));
+    await this.refreshSnapshotAcknowledgements(owner, generation, resource.collection);
+    this.assertCurrent(owner, generation);
     return this.cachedSnapshotWithAcknowledgements(owner, generation, resource);
+  }
+
+  private async refreshSnapshotAcknowledgements(owner: string, generation: number, collection: string): Promise<void> {
+    const requests = await this.commits.listForCollection(collection);
+    this.assertCurrent(owner, generation);
+    requests.forEach(request => this.rememberCommit(request));
   }
 
   private async cachedSnapshotWithAcknowledgements(owner: string, generation: number, resource: ResourceRef): Promise<ResourceSnapshot | undefined> {

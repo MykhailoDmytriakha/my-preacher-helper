@@ -898,30 +898,53 @@ describe('relation scope with unrelated owner documents', () => {
       expect(transactionWrites).toHaveLength(before);
     });
 
-    it('proves both members of a transfer in one read-only catalog snapshot', async () => {
+    it.each([false, true])('proves both members in one read-only catalog snapshot; separate source series = %s', async separate => {
       const second = { ...member('batch-second'), position: 2 };
+      const otherSource = { collection: 'series', id: 'gamma' };
       const members = [sermon, second].map(item => ({ collection: 'sermons', id: item.refId }));
       const added = members.map(item => ({ type: 'sermon' as const, refId: item.id }));
       for (const item of members) documents.set(`sermons/${item.id}`, { userId: owner, title: item.id,
         _dataEngine: { protocol: 1, generation: `${item.id}-generation`, revision: 1, deleted: false } });
       const opening = alpha(earlier), transfer = beta(later);
       expect(await processCommand(owner, { ...opening, edits: [{ ...opening.edits[0],
-        afterItems: [sermon, second], membership: { ...membership(earlier), added } }] })).toMatchObject({ kind: 'acknowledged' });
+        afterItems: separate ? [sermon] : [sermon, second],
+        membership: { ...membership(earlier), added: separate ? added.slice(0, 1) : added } }] })).toMatchObject({ kind: 'acknowledged' });
+      if (separate) {
+        putSeries(otherSource.id);
+        expect(await processCommand(owner, { ...opening, resource: otherSource, operationId: 'phone-save-other-source', edits: [{
+          ...opening.edits[0], resource: otherSource, afterItems: [{ ...second, position: 1 }],
+          membership: { ...membership(earlier), added: added.slice(1) },
+        }] })).toMatchObject({ kind: 'acknowledged' });
+      }
       const destinationItems = [unrelated, { ...sermon, position: 2 }, { ...second, position: 3 }];
       expect(await processCommand(owner, { ...transfer, edits: [{ ...transfer.edits[0],
         afterItems: destinationItems, membership: { ...membership(later), added } }] })).toMatchObject({ kind: 'acknowledged' });
 
       const catalog = `${HEADS_COLLECTION}/${collectionHeadId(owner, 'series')}`;
       const head = 'sermons/batch-second/_seriesMembershipOrder/head';
-      const read = () => readSeriesCatalogProof(owner, seriesA, members, seriesB);
+      const sources = separate ? [seriesA, otherSource] : [seriesA];
+      const read = () => readSeriesCatalogProof(owner, sources, members, seriesB);
       const writes = transactionWrites.length;
       const calls = jest.mocked(adminDb.runTransaction).mock.calls.length;
       expect(await read()).toMatchObject({ members, catalogVersion: documents.get(catalog)!.version,
-        stored: { resource: seriesA, value: { items: [] } }, destination: { resource: seriesB, value: { items: destinationItems } } });
+        sources: sources.map(resource => ({ resource, value: { items: [] } })), destination: { resource: seriesB, value: { items: destinationItems } } });
       expect(jest.mocked(adminDb.runTransaction)).toHaveBeenCalledTimes(calls + 1);
       expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
-      expect(transactionReadBatches.at(-1)).toEqual(['series/alpha', catalog, 'series/beta',
+      expect(transactionReadBatches.at(-1)).toEqual([...sources.map(source => `series/${source.id}`), catalog, 'series/beta',
         'sermons/g', 'sermons/g/_seriesMembershipOrder/head', 'sermons/batch-second', head]);
+      if (separate) {
+        // Each Firestore document is within its own limit, but JSON escapes the descriptions.
+        const description = '\\'.repeat(850_000);
+        const copies = [seriesA, otherSource, seriesB].map(resource => [`series/${resource.id}`, documents.get(`series/${resource.id}`)!] as const);
+        for (const [path, raw] of copies) documents.set(path, { ...raw, description });
+        expect(await read() === null).toBe(true);
+        for (const [path, raw] of copies) documents.set(path, raw);
+
+        const rawSource = documents.get('series/gamma')!;
+        documents.set('series/gamma', { ...rawSource, userId: 'other-owner' });
+        expect(await read()).toBeNull();
+        documents.set('series/gamma', rawSource);
+      }
       const secondHead = documents.get(head)!;
       documents.set(head, { ...secondHead, catalogVerified: false });
       expect(await read()).toBeNull();

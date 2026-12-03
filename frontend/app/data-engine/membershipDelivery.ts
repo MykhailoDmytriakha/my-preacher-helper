@@ -3,7 +3,7 @@ import { reorderSeriesItemsById } from '@/utils/seriesItems';
 import { cancellationScope, canCancelSavedIntent } from './atomicCommits';
 import { equalValues } from './fieldValues';
 import { memberKey, membershipItems, projectMembershipAction, type MembershipRef } from './membershipIntent';
-import { MAX_SERIES_TRANSFER_MEMBERS } from './protocol';
+import { MAX_RELATION_RESOURCES, MAX_SERIES_TRANSFER_MEMBERS } from './protocol';
 import { replaySeriesReorder, reviewedSeriesReorder } from './seriesReorder';
 import { canReplaceSnapshot, coversCommittedEffect } from './snapshotFreshness';
 import { snapshotBelongsToOwner } from './snapshotIdentity';
@@ -173,40 +173,56 @@ export function singleSeriesProofMatches(record: MembershipScopeRecord, snapshot
     && canReplaceSnapshot(reordered.baseline, snapshot) && equalValues(membershipItems(snapshot.value), reordered.ordered));
 }
 
-/** Members leaving the same confirmed source need proof from the owner catalog. */
+/** Members leaving a confirmed series need proof across the owner catalog. */
 export function catalogMembershipTarget(record: MembershipScopeRecord) {
   const action = record.action;
   if (!action || action.kind === 'reorder' || !action.refs.length || action.refs.length > MAX_SERIES_TRANSFER_MEMBERS
     || (action.kind === 'remove' && action.refs.length !== 1) || record.creation
-    || record.requestIds.length !== (action.kind === 'remove' ? 1 : 2)
     || record.pins.some(pin => pin.predecessor || pin.predecessorRemovals?.length || pin.predecessorReorderQueueId)) return;
-  const sources = record.pins.filter(pin => holds(pin.baseline.value, action.refs).length);
-  if (sources.length !== 1 || !sources[0].baseline.metadata?.generation
-    || holds(sources[0].baseline.value, action.refs).length !== action.refs.length) return;
-  const source = sources[0].baseline;
   const destination = action.kind === 'assign' ? record.pins.find(pin => pin.baseline.resource.id === action.targetId)?.baseline : undefined;
-  if (action.kind === 'assign' && (action.position !== undefined || !destination?.value || !destination.metadata?.generation
-    || destination.resource.id === source.resource.id)) return;
-  return { refs: action.refs, source, destination, members: action.refs.map(ref => ({ collection: ref.type === 'sermon' ? 'sermons' : 'groups', id: ref.refId })) };
+  if (action.kind === 'assign' && (action.position !== undefined || !destination?.value || !destination.metadata?.generation)) return;
+  const sources: ResourceSnapshot[] = [], moved: string[] = [];
+  for (const { baseline } of record.pins) {
+    const members = holds(baseline.value, action.refs);
+    if (!members.length) continue;
+    if (!baseline.metadata?.generation || baseline.resource.id === destination?.resource.id) return;
+    sources.push(baseline);
+    moved.push(...members.map(memberKey));
+  }
+  const participants = sources.length + (destination ? 1 : 0);
+  if (!sources.length || moved.length !== action.refs.length || new Set(moved).size !== moved.length
+    || record.requestIds.length !== participants || participants + action.refs.length > MAX_RELATION_RESOURCES) return;
+  return { refs: action.refs, sources, destination, members: action.refs.map(ref => ({ collection: ref.type === 'sermon' ? 'sermons' : 'groups', id: ref.refId })) };
 }
 
-export function catalogMembershipMatches(record: MembershipScopeRecord, proof: SeriesCatalogProof, stored: ResourceSnapshot,
-  destination?: ResourceSnapshot): boolean {
+export function catalogSeries(proof: Pick<SeriesCatalogProof, 'sources' | 'destination'>): readonly ResourceSnapshot[] {
+  return proof.destination ? [...proof.sources, proof.destination] : proof.sources;
+}
+
+const catalogMemberKeys = (proof: SeriesCatalogProof) => new Set(proof.members.map(member =>
+  memberKey({ type: member.collection === 'sermons' ? 'sermon' : 'group', refId: member.id })));
+
+function catalogPlacement(snapshot: ResourceSnapshot, members: ReadonlySet<string>, isDestination: boolean): boolean {
+  if (!snapshot.value || snapshot.metadata?.deleted) return false;
+  const present = membershipItems(snapshot.value).map(memberKey).filter(key => members.has(key));
+  return isDestination ? present.length === members.size && new Set(present).size === members.size : !present.length;
+}
+
+export function catalogMembershipMatches(record: MembershipScopeRecord, proof: SeriesCatalogProof, stored: readonly ResourceSnapshot[]): boolean {
   const target = catalogMembershipTarget(record);
-  if (!target || !Number.isSafeInteger(proof.catalogVersion) || proof.catalogVersion < 1 || !equalValues(proof.members, target.members)) return false;
-  const shows = (opening: ResourceSnapshot, confirmed: ResourceSnapshot, saved: ResourceSnapshot, count: number) => {
-    if (!canReplaceSnapshot(opening, confirmed) || !canReplaceSnapshot(confirmed, saved) || !snapshotBelongsToOwner(record.owner, saved)
-      || !saved.value || saved.metadata?.deleted) return false;
-    const items = membershipItems(saved.value);
-    return target.refs.every(ref => items.filter(item => memberKey(item) === memberKey(ref)).length === count);
-  };
-  return shows(target.source, proof.stored, stored, 0) && (target.destination
-    ? Boolean(proof.destination && destination && shows(target.destination, proof.destination, destination, 1))
-    : !proof.destination && !destination);
+  if (!target || !Number.isSafeInteger(proof.catalogVersion) || proof.catalogVersion < 1 || !equalValues(proof.members, target.members)
+    || proof.sources.length !== target.sources.length || Boolean(proof.destination) !== Boolean(target.destination)) return false;
+  const opening = catalogSeries(target), confirmed = catalogSeries(proof), members = catalogMemberKeys(proof);
+  return stored.length === opening.length && opening.every((pin, index) => {
+    const known = confirmed[index], saved = stored[index];
+    return equalValues(pin.resource, known.resource) && equalValues(pin.resource, saved.resource)
+      && canReplaceSnapshot(pin, known) && canReplaceSnapshot(known, saved) && snapshotBelongsToOwner(record.owner, saved)
+      && catalogPlacement(saved, members, pin.resource.id === target.destination?.resource.id);
+  });
 }
 
 export function catalogCopiesAgree(proof: SeriesCatalogProof, rows: readonly ResourceSnapshot[]): boolean {
-  const chosen = new Set(proof.members.map(member => memberKey({ type: member.collection === 'sermons' ? 'sermon' : 'group', refId: member.id })));
+  const chosen = catalogMemberKeys(proof);
   return !rows.some(snapshot => snapshot.resource.id !== proof.destination?.resource.id && snapshot.value && membershipItems(snapshot.value)
     .some(item => chosen.has(memberKey(item))));
 }
@@ -229,7 +245,7 @@ function mayChangeChosenMembership(request: CommitRequest, targetId: string, cho
 export function waitsForRelatedMembership(record: MembershipScopeRecord, requests: Iterable<CommitRequest>): boolean {
   const action = record.action;
   const catalog = catalogMembershipTarget(record), reordered = confirmedReorder(record);
-  const targetId = action?.kind === 'assign' ? action.targetId : catalog?.source.resource.id ?? reordered?.baseline.resource.id;
+  const targetId = action?.kind === 'assign' ? action.targetId : catalog?.sources[0].resource.id ?? reordered?.baseline.resource.id;
   const refs = action?.kind === 'assign' ? action.refs : catalog?.refs ?? reordered?.ordered ?? [];
   if (!targetId) return false;
   for (const request of requests) {
@@ -263,17 +279,16 @@ function latestAcknowledgedSeries(owner: string, stored: ResourceSnapshot, reque
   return effects.every(effect => coversCommittedEffect(latest, stored.resource, effect)) ? latest : undefined;
 }
 
-function acknowledgedOtherSeriesMatches(record: MembershipScopeRecord, stored: ResourceSnapshot, requests: readonly CommitRequest[],
-  destination?: ResourceSnapshot): boolean {
+function acknowledgedOtherSeriesMatches(record: MembershipScopeRecord, stored: readonly ResourceSnapshot[], requests: readonly CommitRequest[]): boolean {
   const target = catalogMembershipTarget(record);
   if (!target) return false;
-  const refs = target.refs, sourceId = stored.resource.id;
-  const otherSeries = ({ collection, id }: ResourceSnapshot['resource']) => collection === 'series' && id !== sourceId && id !== destination?.resource.id;
+  const participants = new Set(stored.map(snapshot => snapshot.resource.id));
+  const otherSeries = ({ collection, id }: ResourceSnapshot['resource']) => collection === 'series' && !participants.has(id);
+  const refs = target.refs, chosenSeries = target.destination?.resource.id ?? target.sources[0].resource.id;
   for (const request of requests) {
     if (request.owner !== record.owner || request.state !== 'acknowledged' || request.result?.kind !== 'acknowledged') continue;
     const snapshots = [request.result.snapshot, ...(request.result.relatedSnapshots ?? [])];
-    if ((!equalValues(request.baseline.resource, stored.resource) && !equalValues(request.baseline.resource, destination?.resource)
-        && mayChangeChosenMembership(request, sourceId, refs))
+    if ((!stored.some(row => equalValues(request.baseline.resource, row.resource)) && mayChangeChosenMembership(request, chosenSeries, refs))
       || snapshots.some(snapshot => otherSeries(snapshot.resource)
         && (!snapshotBelongsToOwner(record.owner, snapshot) || holds(snapshot.value, refs).length))
       || request.result.affected?.some(effect => otherSeries(effect.resource)
@@ -283,25 +298,22 @@ function acknowledgedOtherSeriesMatches(record: MembershipScopeRecord, stored: R
 }
 
 /** A related reply may be durable before the request projection or the shared cache sees it. */
-export function membershipProofStillHolds(record: MembershipScopeRecord, stored: ResourceSnapshot, requests: readonly CommitRequest[],
-  proof?: SeriesCatalogProof, destination?: ResourceSnapshot): boolean {
-  const targetId = proof ? catalogMembershipTarget(record)?.source.resource.id : directMembershipProofTarget(record)?.id;
-  if (stored.resource.collection !== 'series' || stored.resource.id !== targetId || !snapshotBelongsToOwner(record.owner, stored)
-    || waitsForRelatedMembership(record, requests)) return false;
+export function membershipProofStillHolds(record: MembershipScopeRecord, stored: readonly ResourceSnapshot[], requests: readonly CommitRequest[],
+  proof?: SeriesCatalogProof): boolean {
+  if (waitsForRelatedMembership(record, requests)) return false;
   if (!proof) {
-    if (!matchesReorderCapture(record, requests.find(request => request.id === record.requestIds[0]))) return false;
+    const [snapshot] = stored;
+    if (stored.length !== 1 || !equalValues(snapshot.resource, directMembershipProofTarget(record)) || !snapshotBelongsToOwner(record.owner, snapshot)
+      || !matchesReorderCapture(record, requests.find(request => request.id === record.requestIds[0]))) return false;
     const matches = (candidate: ResourceSnapshot) => singleSeriesProofMatches(record, candidate);
-    const latest = latestAcknowledgedSeries(record.owner, stored, requests, matches);
+    const latest = latestAcknowledgedSeries(record.owner, snapshot, requests, matches);
     return Boolean(latest && matches(latest));
   }
-  if (!catalogMembershipMatches(record, proof, stored, destination)
-    || !acknowledgedOtherSeriesMatches(record, stored, requests, destination)) return false;
-  const latest = latestAcknowledgedSeries(record.owner, stored, requests, candidate => catalogMembershipMatches(record, proof, candidate, destination));
-  if (!latest) return false;
-  if (!destination) return catalogMembershipMatches(record, proof, latest);
-  const latestDestination = latestAcknowledgedSeries(record.owner, destination, requests,
-    candidate => catalogMembershipMatches(record, proof, latest, candidate));
-  return Boolean(latestDestination && catalogMembershipMatches(record, proof, latest, latestDestination));
+  if (!catalogMembershipMatches(record, proof, stored) || !acknowledgedOtherSeriesMatches(record, stored, requests)) return false;
+  const members = catalogMemberKeys(proof);
+  const latest = stored.map(snapshot => latestAcknowledgedSeries(record.owner, snapshot, requests,
+    candidate => catalogPlacement(candidate, members, snapshot.resource.id === proof.destination?.resource.id)));
+  return latest.every((row): row is ResourceSnapshot => Boolean(row)) && catalogMembershipMatches(record, proof, latest);
 }
 
 /**

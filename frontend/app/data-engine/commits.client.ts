@@ -312,15 +312,15 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             };
             const membershipSource = 'membershipSource' in projection ? projection.membershipSource : undefined;
             if (membershipSource) {
-              const { source: membership, stored, proof, destination } = membershipSource;
-              const participants = [stored.resource, ...(destination ? [destination.resource] : [])];
+              const { source: membership, stored, proof } = membershipSource;
+              const participants = stored.map(row => row.resource);
               if (checkpoints.length || source || replacements.length || result.length !== participants.length
                 || !equalValues(membership.requestIds, choiceRequestIds) || membership.phase !== 'submitted'
                 || result.some(row => !row.cancelledByAction || row.state !== 'cancelled' || row.retentionScope !== membership.scopeId || row.owner !== membership.owner)
                 || participants.some(resource => result.filter(row => equalValues(row.baseline.resource, resource)).length !== 1)
-                || (destination && (!result[0].atomic || result.some(row => !equalValues(row.atomic, result[0].atomic))
+                || (participants.length > 1 && (!result[0].atomic || result.some(row => !equalValues(row.atomic, result[0].atomic))
                   || !equalValues(result[0].atomic.participants, membership.requestIds)))
-                || !membershipProofStillHolds(membership, stored, before, proof, destination)
+                || !membershipProofStillHolds(membership, stored, before, proof)
                 || ('manualRecoveries' in projection && projection.manualRecoveries.length)) throw membershipStageChanged();
               read(store.get(membershipStageKey(membership.owner, membership.scopeId)), raw => {
                 if (!matchesDurableMembershipStage(raw, membership)) throw membershipStageChanged();

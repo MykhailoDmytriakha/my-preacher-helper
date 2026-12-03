@@ -559,9 +559,9 @@ export async function cancelActionCommits(records: readonly CommitRequest[], roo
 function cancelProvedMembership(changes: readonly { previous: CommitRequest; next: CommitRequest }[], roots: readonly string[],
   context: AtomicCommitContext, exact: ExactMembershipChoice): Promise<CommitRequest[]> {
   if (!context.store.validatesMembershipChoiceSource || !context.store.compareAndSetWithCheckpoint) throw membershipStageChanged();
-  return exact.withConfirmedCopy((stored, signal, destination) => context.store.compareAndSetWithCheckpoint!(changes, () => {
+  return exact.withConfirmedCopy((stored, signal) => context.store.compareAndSetWithCheckpoint!(changes, () => {
     context.assertCurrent();
     exact.assertStillShown();
-    return { editorRecords: [], manualRecoveries: [], membershipSource: { source: exact.source, stored, proof: exact.proof, destination } };
+    return { editorRecords: [], manualRecoveries: [], membershipSource: { source: exact.source, stored, proof: exact.proof } };
   }, roots, signal));
 }

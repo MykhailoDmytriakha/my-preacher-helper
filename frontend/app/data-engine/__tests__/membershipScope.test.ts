@@ -19,7 +19,7 @@ import { DataSession } from '../session';
 import { createEngineStorageTransaction, engineOwnerRange } from '../storage.client';
 import { installStorageHarness } from './storageHarness';
 import type { RecoveryPresencePort } from '../recoveryPresence';
-import type { DocumentData, ResourceSnapshot } from '../types';
+import type { DocumentData, ResourceSnapshot, SeriesCatalogProof } from '../types';
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const ref = { type: 'group' as const, refId: 'group' };
@@ -736,9 +736,8 @@ describe('DataEngine membership ownership', () => {
     const readSeriesRemovalProof = jest.fn<Promise<{ stored: ResourceSnapshot; destination?: ResourceSnapshot;
       member: ResourceSnapshot['resource']; catalogVersion: number } | null>,
       [string, ResourceSnapshot['resource'], ResourceSnapshot['resource'], ResourceSnapshot['resource']?]>(async () => null);
-    const readSeriesCatalogProof = jest.fn<Promise<{ stored: ResourceSnapshot; destination: ResourceSnapshot;
-      members: ResourceSnapshot['resource'][]; catalogVersion: number } | null>,
-    [string, ResourceSnapshot['resource'], readonly ResourceSnapshot['resource'][], ResourceSnapshot['resource']]>(async () => null);
+    const readSeriesCatalogProof = jest.fn<Promise<SeriesCatalogProof | null>,
+      [string, readonly ResourceSnapshot['resource'][], readonly ResourceSnapshot['resource'][], ResourceSnapshot['resource']]>(async () => null);
     const transport = { read, send: t.send, readSeriesRemovalProof, readSeriesCatalogProof };
     const observer = new ResourceObserver({ transport, source: { listen: () => () => undefined } });
     const collections = new CollectionReader({ observer, snapshots,
@@ -1109,11 +1108,11 @@ describe('DataEngine membership ownership', () => {
         const chosen = [{ collection: 'groups', id: ref.refId }, { collection: 'sermons', id: loose.refId }];
         t.server.set('a', source);
         t.server.set('b', destination);
-        t.readSeriesCatalogProof.mockResolvedValue({ stored: source, destination, members: complete ? chosen : chosen.slice(0, 1), catalogVersion: 2 });
+        t.readSeriesCatalogProof.mockResolvedValue({ sources: [source], destination, members: complete ? chosen : chosen.slice(0, 1), catalogVersion: 2 });
         online(t);
 
         expect(await t.engine.membershipServerHolds(scopeId)).toBe(complete);
-        expect(t.readSeriesCatalogProof).toHaveBeenCalledWith('owner', source.resource, chosen, destination.resource);
+        expect(t.readSeriesCatalogProof).toHaveBeenCalledWith('owner', [source.resource], chosen, destination.resource);
         expect(t.readSeriesCatalogProof).toHaveBeenCalledTimes(1);
         expect(t.readSeriesRemovalProof).not.toHaveBeenCalled();
         expect((await t.commits.list('owner')).map(row => row.state)).toEqual(['refused', 'refused']);
@@ -1126,6 +1125,61 @@ describe('DataEngine membership ownership', () => {
         expect(t.send).not.toHaveBeenCalled();
       } finally { t.engine.dispose(); }
     });
+
+    it.each(['both saved', 'one source missing', 'one source changes before the choice', 'a later source answer reaches the queue'] as const)(
+      'keeps a refused move from two source series only with both confirmed copies: %s', async scenario => {
+        const t = engineFixture();
+        try {
+          t.cache.set('c', copy('c', [looseRow], 1));
+          const scopeId = await refused(t, { ...move, refs: [ref, loose] });
+          const moved = { ...looseRow, position: 2 };
+          const first = copy('a', [], 2), second = copy('c', [], 2), destination = copy('b', [member, moved], 2);
+          const members = [{ collection: 'groups', id: ref.refId }, { collection: 'sermons', id: loose.refId }];
+          const complete = scenario !== 'one source missing';
+          const proof = { sources: complete ? [first, second] : [first], destination, members, catalogVersion: 2 };
+          t.readSeriesCatalogProof.mockResolvedValue(proof);
+          online(t);
+          await settle();
+          const readQueue = jest.spyOn(t.commits, 'listForCollection');
+
+          expect(await t.engine.membershipServerHolds(scopeId)).toBe(complete);
+          expect(readQueue.mock.calls).toEqual(complete ? [['owner', 'series']] : []);
+          expect(t.readSeriesCatalogProof).toHaveBeenCalledTimes(1);
+          expect(t.readSeriesCatalogProof).toHaveBeenCalledWith('owner', [first.resource, second.resource], members, destination.resource);
+          expect(t.readSeriesRemovalProof).not.toHaveBeenCalled();
+          expect((await t.commits.list('owner')).map(row => row.state)).toEqual(['refused', 'refused', 'refused']);
+          if (scenario === 'one source changes before the choice') {
+            const fence = t.snapshots.withSeriesChoiceFence;
+            const changeSource: typeof fence = (owner, seriesId, decide) => {
+              t.publishCache(copy('c', [looseRow], 3));
+              return fence(owner, seriesId, decide);
+            };
+            jest.spyOn(t.snapshots, 'withSeriesChoiceFence').mockImplementationOnce(changeSource);
+          }
+          if (scenario === 'a later source answer reaches the queue') {
+            const native = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+            jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+              const fresh = copy('c', [looseRow], 3), queued = request('later-ack', 'other-editor');
+              seedRequest(t.disk, { ...queued, baseline: second, value: fresh.value, state: 'acknowledged',
+                result: { kind: 'acknowledged', operationId: queued.id, snapshot: fresh } });
+              return native(...args);
+            });
+          }
+          const keep = scenario === 'both saved';
+          expect(await t.engine.keepServerMembership(scopeId)).toBe(keep);
+          if (keep) {
+            expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+            expect(t.cache.get('a')?.value?.items).toEqual([]);
+            expect(t.cache.get('c')?.value?.items).toEqual([]);
+            expect(t.cache.get('b')?.value?.items).toEqual([member, moved]);
+          } else {
+            expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+            const current = (await t.commits.list('owner')).filter(row => row.retentionScope === scopeId);
+            expect(current.map(row => row.state)).toEqual(['refused', 'refused', 'refused']);
+          }
+          expect(t.send).not.toHaveBeenCalled();
+        } finally { t.engine.dispose(); }
+      });
 
     it.each(['the destination receipt', 'the destination series'] as const)(
       'keeps both move refusals when %s changes before native cancellation', async changed => {

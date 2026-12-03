@@ -54,7 +54,7 @@ import { metadataAfterHardQuestionPlacement, orderHardQuestionPlacement } from '
 import { retainedHomileticMoveHistory } from './homileticPlacement.server';
 import { homileticComparisonList, homileticHistoryCollection, homileticLists, homileticTitlePolicy, HOMILETIC_POSITION_PROJECTION, HOMILETIC_POSITION_REVIEW, type HomileticHistoryChange, type HomileticHistoryPage, type HomileticList } from './homileticPlan';
 import { boundHomileticMetadata, homileticTitleSnapshot, metadataAfterHomileticPlans, orderHomileticPlans } from './homileticPlanOrder.server';
-import { membershipItems } from './membershipIntent';
+import { memberKey, membershipItems } from './membershipIntent';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
 import { metadataAfterOutlineMoves } from './outlineMoveProof.server';
 import { hasOutlineParentChoice } from './outlineParentChoice';
@@ -66,7 +66,7 @@ import { boundOutlineTitleMetadata, orderOutlineTitles, outlineTitleProofPolicy 
 import { PRAYER_STATUS_QUEUED, PRAYER_STATUS_REVIEW, PRAYER_STATUS_SETTLED } from './prayerStatusAction';
 import { expandPreachDateNotes, PREACH_DATE_DETAIL_QUEUED, PREACH_DATE_DETAIL_SETTLED, PREACH_DATE_FIELD_POLICY, PREACH_DATE_NOTE_QUEUED, PREACH_DATE_NOTE_SETTLED, preachDateFieldTarget, preachDateNoteConflictId, type PreachDateField, type PreachDateFieldHistoryPage, type PreachDateFieldValue } from './preachDateFieldAction';
 import { alignPreachStatusCommand, PREACH_STATUS_POLICY, type PreachStatusHistoryPage, type PreachStatusValue } from './preachStatusAction';
-import { mergeFields, advanceResourceSnapshot, commandFingerprint, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES, MAX_SERIES_TRANSFER_MEMBERS, TOMBSTONE_OWNER_FIELD, validateCommand } from './protocol';
+import { mergeFields, advanceResourceSnapshot, commandFingerprint, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES, TOMBSTONE_OWNER_FIELD, validateCommand } from './protocol';
 import { validateResourceDocument } from './resourceSchemas';
 import { metadataAfterRowDetails, orderRowDetails, type RowDetailOrder } from './rowDetailOrder.server';
 import { existingRowField, rowConflictPath, rowConflictValue } from './rowFieldAction';
@@ -127,7 +127,7 @@ export { MAX_COMMAND_BYTES } from './commandSize';
 const MAX_RECEIPT_BYTES = 1_000_000;
 const MAX_EXACT_RECEIPT_PARTS = 20;
 const MAX_EFFECT_BYTES = 8 * 1024 * 1024;
-const MAX_LIST_BYTES = 4 * 1024 * 1024;
+const MAX_READ_RESPONSE_BYTES = 4 * 1024 * 1024;
 const RECEIPTS = '_dataEngineReceipts';
 const INVALID_ARGUMENT = 'invalid-argument';
 const PERMISSION_DENIED = 'permission-denied';
@@ -1459,7 +1459,7 @@ async function readHistoryEntries<T extends { id: string }>(owner: string, resou
       const entry = project ? await project(transaction, history.doc(item.id), data) : data as T;
       if (project) {
         const size = Buffer.byteLength(JSON.stringify(entry)) + 1;
-        if (entries.length && bytes + size > MAX_LIST_BYTES) break;
+        if (entries.length && bytes + size > MAX_READ_RESPONSE_BYTES) break;
         bytes += size;
       }
       entries.push(entry);
@@ -1475,31 +1475,40 @@ async function listHistoryEntries<T extends { id: string }>(owner: string, resou
 }
 
 export async function readSeriesRemovalProof(owner: string, source: ResourceRef, member: ResourceRef, destination?: ResourceRef): Promise<SeriesRemovalProof | null> {
-  const proof = await readSeriesCatalogProof(owner, source, [member], destination);
-  return proof && { stored: proof.stored, member, catalogVersion: proof.catalogVersion,
+  const proof = await readSeriesCatalogProof(owner, [source], [member], destination);
+  return proof && { stored: proof.sources[0], member, catalogVersion: proof.catalogVersion,
     ...(proof.destination && { destination: proof.destination }) };
 }
 
-export async function readSeriesCatalogProof(owner: string, source: ResourceRef, members: readonly ResourceRef[],
+export async function readSeriesCatalogProof(owner: string, sources: readonly ResourceRef[], members: readonly ResourceRef[],
   destination?: ResourceRef): Promise<SeriesCatalogProof | null> {
   checkOwner(owner);
-  if (source.collection !== 'series' || !validSegment(source.id) || !members.length || members.length > MAX_SERIES_TRANSFER_MEMBERS
+  const series = destination ? [...sources, destination] : sources;
+  if (!sources.length || !members.length || series.length + members.length > MAX_RELATION_RESOURCES
+    || series.some(resource => resource.collection !== 'series' || !validSegment(resource.id))
+    || new Set(series.map(resource => resource.id)).size !== series.length
     || members.some(member => !validSegment(member.id) || (member.collection !== 'sermons' && member.collection !== 'groups'))
-    || new Set(members.map(member => JSON.stringify([member.collection, member.id]))).size !== members.length
-    || (destination && (destination.collection !== 'series' || !validSegment(destination.id) || destination.id === source.id))) {
+    || new Set(members.map(member => JSON.stringify([member.collection, member.id]))).size !== members.length) {
     throw new DataEngineServerError(INVALID_ARGUMENT, 400);
   }
   if (isLegacyOpen('series') || members.some(member => isLegacyOpen(member.collection))) return null;
-  const [sourceDoc, catalogHead, ...related] = await adminDb.runTransaction(transaction => transaction.getAll(
-    adminDb.collection('series').doc(source.id),
+  const documents = await adminDb.runTransaction(transaction => transaction.getAll(
+    ...sources.map(resource => adminDb.collection('series').doc(resource.id)),
     adminDb.collection(HEADS_COLLECTION).doc(collectionHeadId(owner, 'series')),
     ...(destination ? [adminDb.collection('series').doc(destination.id)] : []),
     ...members.flatMap(member => [adminDb.collection(member.collection).doc(member.id), seriesMembershipHeadRef(member)]),
   ), { readOnly: true });
-  const sourceRaw = sourceDoc.data();
-  if (!sourceRaw || !owns(owner, source, sourceRaw)) return null;
-  const stored = snapshotFromRaw(source, sourceRaw);
-  if (!stored.value || stored.metadata?.deleted) return null;
+  const stored: ResourceSnapshot[] = [];
+  const sourceMembers = new Set<string>();
+  for (const [index, source] of sources.entries()) {
+    const raw = documents[index].data();
+    if (!raw || !owns(owner, source, raw)) return null;
+    const snapshot = snapshotFromRaw(source, raw);
+    if (!snapshot.value || snapshot.metadata?.deleted) return null;
+    stored.push(snapshot);
+    for (const item of membershipItems(snapshot.value)) sourceMembers.add(memberKey(item));
+  }
+  const [catalogHead, ...related] = documents.slice(sources.length);
   let target: ResourceSnapshot | undefined;
   if (destination) {
     const raw = related.shift()?.data();
@@ -1509,18 +1518,28 @@ export async function readSeriesCatalogProof(owner: string, source: ResourceRef,
   }
   const catalogVersion = readHeadVersion(owner, 'series', catalogHead.data());
   const location = target ? seriesLocation(target) : null;
-  const sourceItems = membershipItems(stored.value);
-  const destinationItems = target?.value ? membershipItems(target.value) : [];
+  const destinationCounts = new Map<string, number>();
+  if (target?.value) for (const item of membershipItems(target.value)) {
+    const key = memberKey(item);
+    destinationCounts.set(key, (destinationCounts.get(key) ?? 0) + 1);
+  }
   const verified = members.every((member, index) => {
     const [memberDoc, membershipHead] = [related[index * 2], related[index * 2 + 1]];
     const raw = memberDoc?.data();
-    const type = member.collection === 'sermons' ? 'sermon' : 'group';
-    const matches = (row: (typeof sourceItems)[number]) => row.type === type && row.refId === member.id;
-    return Boolean(raw && owns(owner, member, raw) && !sourceItems.some(matches)
-      && (!target || destinationItems.filter(matches).length === 1)
+    const key = memberKey({ type: member.collection === 'sermons' ? 'sermon' : 'group', refId: member.id });
+    return Boolean(raw && owns(owner, member, raw) && !sourceMembers.has(key)
+      && (!target || destinationCounts.get(key) === 1)
       && hasVerifiedSeriesLocation(membershipHead?.data(), owner, snapshotFromRaw(member, raw), catalogVersion, location));
   });
-  return verified ? { stored, members, catalogVersion, ...(target && { destination: target }) } : null;
+  if (!verified) return null;
+  // A choice needs every copy. Count each serialized document separately so a large proof can stop early.
+  const envelope = { sources: [], members, catalogVersion, ...(target && { destination: null }) };
+  let bytes = Buffer.byteLength(JSON.stringify(envelope));
+  for (const snapshot of target ? [...stored, target] : stored) {
+    bytes += Buffer.byteLength(JSON.stringify(snapshot)) + 1;
+    if (bytes > MAX_READ_RESPONSE_BYTES) return null;
+  }
+  return { sources: stored, members, catalogVersion, ...(target && { destination: target }) };
 }
 
 export async function listSeriesMembershipHistory(owner: string, collection: 'sermons' | 'groups', memberId: string,
@@ -1929,7 +1948,7 @@ export async function listDocuments(owner: string, collection: string, options: 
       if (!owns(owner, resource, raw)) throw new DataEngineServerError(PERMISSION_DENIED, 403);
       const snapshot = snapshotFromRaw(resource, raw);
       bytes += Buffer.byteLength(JSON.stringify(snapshot));
-      if (bytes > MAX_LIST_BYTES && snapshots.length > 0) break;
+      if (bytes > MAX_READ_RESPONSE_BYTES && snapshots.length > 0) break;
       snapshots.push(snapshot);
     }
     const actionClock = usesActionClock(collection) && options.actionClockChallenge && page.readTime

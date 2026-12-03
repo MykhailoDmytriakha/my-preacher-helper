@@ -52,6 +52,7 @@ export function readDocumentRowHistory(request: Request, context: RowHistoryCont
 
 const seriesTransferInput = z.object({
   destination: z.string(),
+  otherSources: z.array(z.string()).max(MAX_SERIES_TRANSFER_MEMBERS).default([]),
   members: z.array(z.object({ collection: z.enum(['sermons', 'groups']), id: z.string() })).min(2).max(MAX_SERIES_TRANSFER_MEMBERS),
 });
 
@@ -66,9 +67,10 @@ export async function readSeriesRemovalProof(request: Request, context: { params
       if (member.collection !== 'series') return Response.json({ code: 'invalid-argument' }, { status: 400 });
       const payload = seriesTransferInput.safeParse(await readCommandBody(request));
       if (!payload.success) return Response.json({ code: 'invalid-argument' }, { status: 400 });
-      const { members, destination } = payload.data;
+      const { members, destination, otherSources } = payload.data;
       new Set(members.map(item => item.collection)).forEach(assertDataEngineEnabled);
-      const proof = await withStore(() => readSeriesCatalogProof(owner, member, members, { collection: 'series', id: destination }), { startedAt });
+      const sources = [member, ...otherSources.map(id => ({ collection: 'series', id }))];
+      const proof = await withStore(() => readSeriesCatalogProof(owner, sources, members, { collection: 'series', id: destination }), { startedAt });
       return Response.json(proof, { headers: { 'Cache-Control': 'no-store' } });
     }
     assertDataEngineEnabled(member.collection);
