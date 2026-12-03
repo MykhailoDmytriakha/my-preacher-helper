@@ -4021,6 +4021,7 @@
         "removeGroupHint": "This group will be detached from the series."
       },
       "picker": {
+        "choose": "Choose",
         "empty": "empty so far",
         "completed": "completed"
       },

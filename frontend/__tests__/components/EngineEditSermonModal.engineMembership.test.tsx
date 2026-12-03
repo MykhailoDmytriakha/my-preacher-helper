@@ -5,6 +5,7 @@ import { SeriesMembershipRecovery } from '@/components/series/SeriesMembershipRe
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { settleEngine } from '../../test-utils/documentEngineHarness';
+import { chooseSeries, expectShownSeries, findSeriesField } from '../../test-utils/seriesField';
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
 
 import type { ResourceSnapshot } from '@/data-engine/types';
@@ -34,10 +35,10 @@ afterEach(() => { delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; });
 
 it('pins the series field when the editor opens and captures one move only after Save', async () => {
   const { harness, onClose, view } = setup();
-  const field = await screen.findByLabelText('addSermon.seriesLabel');
-  expect(field).toHaveValue('Source');
-  fireEvent.change(field, { target: { value: 'Target' } }); await act(async () => { await settleEngine(); });
-  expect(field).toHaveValue('Target'); expect(harness.transport.send).not.toHaveBeenCalled();
+  const field = await findSeriesField();
+  expectShownSeries(field, 'Source');
+  await chooseSeries('Target'); await act(async () => { await settleEngine(); });
+  expectShownSeries(field, 'Target'); expect(harness.transport.send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'buttons.save' })); await waitFor(() => expect(onClose).toHaveBeenCalled());
   await act(async () => { await harness.engine.retry(); await settleEngine(); });
   expect(harness.transport.send).toHaveBeenCalledTimes(1);
@@ -48,12 +49,11 @@ it('pins the series field when the editor opens and captures one move only after
 
 it('keeps the pinned target when a remote deletion arrives, and refuses the complete move', async () => {
   const { harness, onClose, view } = setup();
-  const field = await screen.findByLabelText('addSermon.seriesLabel');
+  await findSeriesField();
   harness.replace({ resource: { collection: 'series', id: 'Target' }, value: null,
     metadata: { protocol: 1, generation: 'deleted', revision: 1, deleted: true } });
   await act(async () => { await harness.engine.refreshCollection('series'); await settleEngine(); });
-  expect(screen.getByRole('option', { name: 'Target' })).toBeInTheDocument();
-  fireEvent.change(field, { target: { value: 'Target' } }); await act(async () => { await settleEngine(); });
+  await chooseSeries('Target'); await act(async () => { await settleEngine(); });
   fireEvent.click(screen.getByRole('button', { name: 'buttons.save' })); await waitFor(() => expect(onClose).toHaveBeenCalled());
   await act(async () => { await harness.engine.retry(); await settleEngine(); });
   expect(harness.read({ collection: 'series', id: 'Source' }).value?.items).toEqual([member]);
@@ -62,7 +62,7 @@ it('keeps the pinned target when a remote deletion arrives, and refuses the comp
 
 it('cancels staged membership without sending and supports an empty complete series list', async () => {
   const first = setup();
-  fireEvent.change(await screen.findByLabelText('addSermon.seriesLabel'), { target: { value: 'Target' } });
+  await chooseSeries('Target');
   await act(async () => { await settleEngine(); });
   fireEvent.click(screen.getByRole('button', { name: 'addSermon.cancel' }));
   fireEvent.click(await screen.findByRole('button', { name: 'common.discardChanges.confirm' }));
@@ -70,7 +70,7 @@ it('cancels staged membership without sending and supports an empty complete ser
   expect(await first.harness.engine.listMembershipRecovery()).toEqual([]);
   expect(first.harness.transport.send).not.toHaveBeenCalled(); first.view.unmount();
   const empty = setup([]);
-  expect(await screen.findByLabelText('addSermon.seriesLabel')).toHaveValue('');
+  expectShownSeries(await findSeriesField(), 'addSermon.noSeriesOption');
   const title = screen.getByLabelText('addSermon.titleLabel'); await waitFor(() => expect(title).toBeEnabled());
   fireEvent.change(title, { target: { value: 'New title' } }); await act(async () => { await settleEngine(); });
   fireEvent.click(screen.getByRole('button', { name: 'buttons.save' }));

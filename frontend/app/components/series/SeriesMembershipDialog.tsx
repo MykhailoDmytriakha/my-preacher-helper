@@ -3,7 +3,6 @@
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { useEffect, useRef, useState } from 'react';
 
 import { ChoiceList, ChoiceRow } from '@/components/ui/ChoiceList';
@@ -19,7 +18,7 @@ import { hydrateSeries } from '@/utils/seriesDocument';
 import { matchesSermonQuery, tokenizeQuery } from '@/utils/sermonSearch';
 import { useTranslation } from '@locales/useTranslation';
 
-import { SeriesChoiceTiles } from './SeriesChoiceTiles';
+import { SeriesChoices } from './SeriesChoiceTiles';
 import { SeriesMembershipHistory } from './SeriesMembershipHistory';
 
 import type { SeriesMembershipComparison } from '@/data-engine/seriesMembershipHistory';
@@ -220,22 +219,14 @@ function ReorderRow({ id, index, title, count, disabled, move }: {
 }
 
 function TargetChoices({ action, member, disabled }: { action: ReturnType<typeof useDataMembership>; member: Member; disabled: boolean }) {
-  const { t } = useTranslation(), [query, setQuery] = useState('');
-  const { owner } = useDataEngine();
+  const { owner } = useDataEngine(), [query, setQuery] = useState('');
   const rows = action.values.map(row => hydrateSeries({ ...row.value, id: row.id } as unknown as Series));
   const targetId = action.action?.kind === 'assign' ? action.action.targetId : action.action?.kind === 'remove' ? ''
     : rows.find(row => row.items?.some(item => same(item, member)))?.id ?? '';
   const change = (target: string) => { void action.update(target ? { kind: 'assign', targetId: target, refs: [member] }
     : { kind: 'remove', refs: [member] }).catch(() => undefined); };
-  const shown = rows.filter(row => [row.title, row.theme, row.bookOrTopic].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <fieldset disabled={disabled} className="space-y-3">
-    <div className="relative">
-      <MagnifyingGlassIcon aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
-      <input aria-label={t('common.search')} placeholder={t('common.search')} value={query} onChange={event => setQuery(event.target.value)}
-        className={`${FORM_INPUT_CLASS} pl-11`} />
-    </div>
-    {/* «Без серии» stays first whatever the search: it is the way out of every series. */}
-    <SeriesChoiceTiles series={shown} selectedId={targetId} onSelect={change} />
+    <SeriesChoices query={query} onQueryChange={setQuery} series={rows} selectedId={targetId} onSelect={change} />
     {owner && <SeriesMembershipHistory key={JSON.stringify([owner, member.type, member.refId])}
       owner={owner} member={member} action={action} currentSeriesId={targetId} disabled={disabled} />}
   </fieldset>;

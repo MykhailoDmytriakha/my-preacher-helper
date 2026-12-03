@@ -61,8 +61,7 @@ export function EngineCreateSermonModal({ recoveryId, preSelectedSeriesId, allow
   useEffect(() => (openScope ? holdWhileOpen(creationLock(openScope)) : undefined), [openScope]);
   const dates = (value.preachDates ?? []) as unknown as PreachDate[];
   const seriesId = action.action?.kind === 'assign' ? action.action.targetId : '';
-  const options = action.values.map(row => hydrateSeries({ ...row.value, id: row.id } as unknown as Series))
-    .map(row => ({ id: row.id, label: row.title || row.theme }));
+  const options = action.values.map(row => hydrateSeries({ ...row.value, id: row.id } as unknown as Series));
   const seriesAttempt = useRef<string | null>(null);
   // The catalog that did not come: the row gives way to the shared status and a button to ask again.
   const [seriesFailed, setSeriesFailed] = useState(false);

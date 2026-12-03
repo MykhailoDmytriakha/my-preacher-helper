@@ -123,10 +123,13 @@ describe('the series field says when it does not know yet', () => {
     expect(screen.getByText('workspaces.series.loadingSeries')).toBeInTheDocument();
   });
 
-  it('offers the series once they arrive', () => {
-    renderForm({}, { seriesOptions: [{ id: 's1', label: '11N' }], seriesLoading: false });
+  it('offers the series once they arrive, as tiles in a window over the form', () => {
+    const series = { id: 's1', userId: 'u', title: '11N', theme: '', bookOrTopic: '', sermonIds: [], items: [], status: 'draft' as const,
+      createdAt: 'now', updatedAt: 'now' };
+    renderForm({}, { seriesOptions: [series], seriesLoading: false });
 
-    expect(screen.getByRole('option', { name: '11N' })).toBeInTheDocument();
     expect(screen.queryByText('workspaces.series.loadingSeries')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'addSermon.seriesLabel addSermon.noSeriesOption' }));
+    expect(screen.getByRole('radio', { name: '11N' })).toBeInTheDocument();
   });
 });

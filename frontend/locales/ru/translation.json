@@ -4078,6 +4078,7 @@
         "itemCount_other": "{{count}} элемента"
       },
       "picker": {
+        "choose": "Выбрать",
         "empty": "пока пусто",
         "completed": "завершена"
       },

@@ -4,9 +4,9 @@ import React from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 
 import ChurchField from '@/components/church/ChurchField';
+import { SeriesPickerField } from '@/components/series/SeriesPickerField';
 import { FIELD_INPUT, FIELD_LABEL, FIELD_ROW, GROUP_CARD, GROUP_HINT, GROUP_TITLE } from '@/components/ui/formCardClasses';
 import FormDialog from '@/components/ui/FormDialog';
-import Select from '@/components/ui/Select';
 import { useDiscardQuestion } from '@/hooks/useConfirm';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import DatePickerField from '@components/ui/DatePickerField';
@@ -14,7 +14,7 @@ import { useTranslation } from '@locales/useTranslation';
 
 import { SermonScripturePicker } from './SermonScripturePicker';
 
-import type { Church } from '@/models/models';
+import type { Church, Series } from '@/models/models';
 
 /**
  * THE ONE WINDOW FOR A SERMON'S OWN FACTS — used by "New sermon" and by "Edit sermon".
@@ -39,11 +39,6 @@ export interface SermonFormValues {
   seriesId: string;
 }
 
-export interface SermonSeriesOption {
-  id: string;
-  label: string;
-}
-
 interface SermonFormDialogProps {
   heading: string;
   values: SermonFormValues;
@@ -63,11 +58,11 @@ interface SermonFormDialogProps {
   /** Offline: everything is readable, nothing is changeable. */
   readOnly?: boolean;
   error?: string;
-  /** Given → the series row is offered. Omitted → the door does not manage series. */
-  seriesOptions?: SermonSeriesOption[];
+  /** Given → the series row is offered, each series as its tile shows it (colour, what it holds). Omitted → the door does not manage series. */
+  seriesOptions?: readonly Series[];
   /**
    * The series list has not arrived yet. "I do not know the series" and "there are no
-   * series" look identical in an empty dropdown, and on a slow phone the person reads the
+   * series" look identical in an empty list, and on a slow phone the person reads the
    * first as the second, picks "no series" because it is the only entry, and files the
    * sermon outside the series they wanted.
    */
@@ -314,11 +309,11 @@ export default function SermonFormDialog({
 
           {seriesOptions && (
             <div className={FIELD_ROW}>
-              <label htmlFor={fieldId('series')} className={FIELD_LABEL}>
+              <label id={fieldId('series-label')} htmlFor={fieldId('series')} className={FIELD_LABEL}>
                 {t('addSermon.seriesLabel')}
               </label>
               {seriesLoading ? (
-                /* Not an empty dropdown: an empty one claims there are no series. */
+                /* Not an empty list: an empty one claims there are no series. */
                 <div className="flex items-center gap-2 px-1 py-2.5 text-sm text-gray-500 dark:text-gray-400">
                   <span
                     className="h-4 w-4 animate-spin rounded-full border-2 border-gray-400 border-b-transparent"
@@ -327,21 +322,15 @@ export default function SermonFormDialog({
                   <span>{t('workspaces.series.loadingSeries')}</span>
                 </div>
               ) : (
-              <Select
-                accent="blue"
-                id={fieldId('series')}
-                value={values.seriesId}
-                onChange={(event) => onChange({ seriesId: event.target.value })}
-                wrapperClassName="mt-1"
-                disabled={locked || seriesDisabled}
-              >
-                <option value="">{t('addSermon.noSeriesOption')}</option>
-                {seriesOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
+                /* The series as tiles in a window over this one (the owner, 2026-12-02), not a dropdown. */
+                <SeriesPickerField
+                  id={fieldId('series')}
+                  labelId={fieldId('series-label')}
+                  series={seriesOptions}
+                  selectedId={values.seriesId}
+                  onChange={(seriesId) => onChange({ seriesId })}
+                  disabled={locked || seriesDisabled}
+                />
               )}
               {seriesHistory}
             </div>

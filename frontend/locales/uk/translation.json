@@ -4078,6 +4078,7 @@
         "itemCount_other": "{{count}} елемента"
       },
       "picker": {
+        "choose": "Вибрати",
         "empty": "поки порожньо",
         "completed": "завершена"
       },

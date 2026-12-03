@@ -20,7 +20,7 @@ export function useEngineSeriesField(member: Pick<SeriesItem, 'type' | 'refId'>)
   const selected = rows.find(row => row.items?.some(item => item.type === member.type && item.refId === member.refId));
   return {
     action, seriesId: selected?.id ?? '', changed: action.action !== null,
-    options: rows.map(row => ({ id: row.id, label: row.title || row.theme })),
+    options: rows,
     loading: action.phase === null,
     disabled: action.phase !== 'editing',
     unsettled: action.action !== null && (!action.durable || action.phase === 'saving'),
