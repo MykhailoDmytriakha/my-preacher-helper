@@ -6,11 +6,12 @@ import { preparationConfirmationPaths, type PreparationConfirmation } from '@/ut
 import { fieldLabel } from '@/utils/storedFieldLabel';
 import { useTranslation } from '@locales/useTranslation';
 
-import { useSermonClosedTitleProof } from './useSermonClosedTitleProof';
+import { useSermonClosedHeaderProof } from './useSermonClosedHeaderProof';
 import { useSermonPreparationFields } from './useSermonPreparationFields';
 
 import type { ManualTextBinding } from '@/components/common/manualTextBinding';
 import type { ExegeticalPointHistoryEntry } from '@/data-engine/exegeticalPointAction';
+import type { StoredManualScope } from '@/data-engine/manualScopes.client';
 import type { DocumentData, Json } from '@/data-engine/types';
 import type { Preparation, Sermon } from '@/models/models';
 
@@ -117,7 +118,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
           id: source.scopeId,
           title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
           preview: source.record.stage[0]?.exists ? String(source.record.stage[0].value ?? '') : '',
-          ...(form === titleForm && { closedTitle: source }),
+          closedHeader: source,
         }));
       }) : [];
       const [copies, ...records] = await Promise.all([preserved, ...forms]);
@@ -156,8 +157,9 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       return form ? form.recover(id) : document.recover(id);
     },
   });
-  const recoveryChoices = useSermonClosedTitleProof(document.recoveryIdentity, recovery.choices,
-    titleForm.checkStoredTitle, titleForm.keepStoredTitle);
+  const headerFormFor = (source: StoredManualScope) => source.slot === 'verse' ? verseForm : titleForm;
+  const recoveryChoices = useSermonClosedHeaderProof(document.recoveryIdentity, recovery.choices,
+    source => headerFormFor(source).checkStoredHeader(source), source => headerFormFor(source).keepStoredHeader(source));
   const recoveredDecision = (slot: 'title' | 'verse') => {
     const form = headerForms[slot];
     const comparison = form.active || form.exactChoice ? form.comparison : undefined;

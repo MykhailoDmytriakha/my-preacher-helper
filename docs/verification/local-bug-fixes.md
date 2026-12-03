@@ -12984,8 +12984,16 @@ After authorized release, verify a disposable same-result add still offers the d
 
 ### BUG-20261202-series-recheck-after-overlapping-action · Reoffer the direct choice after related work settles
 
-A retained add with overlapping work waits before spending its server check. Once the related request finishes, the same panel can check the original refusal. A previous cast of the check cannot restore or hide the current result. If only the durable queue first discovers the overlap, the exact original refusal still gets a new check after an independent or dependent action finishes.
+A retained add with overlapping work waits before spending its server check. Once the related request finishes, the same panel can check the original refusal. An earlier check cannot restore or hide the current result. If only the durable queue first discovers the overlap, the exact original refusal still gets a new check after an independent or dependent action finishes.
 
 Hidden Chrome measured one early and zero late reads on the baseline, then zero early and one late on the compiled fix at desktop and touch widths. The first choice became available without reopening, left only the other refusal and sent no new Save. All 124 final targeted tests, 663 related tests, TypeScript, scoped lint, production compilation and independent review passed.
 
 After authorized release, verify the choice can appear on the same disposable panel after a related action completes. Keep controlled refusals on the emulator. Local evidence is in artifacts/dec02-series-recovery-overlap/README.md.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Offer the saved verse for a refused verse edit
+
+Sermons → open a sermon → edit its Bible verse. A closed, refused one-field Save can now offer Keep the server version when a fresh authoritative read proves the exact same verse. It uses the same proof and native discard path as the sermon title. A newer verse, a changed private copy or another part of the intent preserves the ordinary recovery path.
+
+The normal-engine regression was red on the missing button. Hidden Chrome with local emulators confirmed the original path on the baseline and the direct choice in the compiled fix at desktop and narrow touch widths. The choice left the authoritative sermon unchanged and issued no second Save. All 556 related tests, seven architecture tests, TypeScript, scoped lint, local production compilation, visual inspection and independent source review passed.
+
+After authorized release, confirm the choice on a disposable sermon whose saved verse already matches its retained edit. Keep controlled refusals on the local emulator. Other fields and multi-field Saves remain in the tracker. Local evidence is in artifacts/dec02-sermon-refusal-verse/README.md.

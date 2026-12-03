@@ -131,7 +131,7 @@ export interface ExactManualChoice {
   stored: ResourceSnapshot;
   value: DocumentData;
   selection: readonly ManualPath[];
-  closedTitleSource?: StoredManualScope;
+  closedHeaderSource?: StoredManualScope;
   privateStage?: { scopeId: string; generation: number; predecessorId: string; base: DocumentData; value: DocumentData };
 }
 

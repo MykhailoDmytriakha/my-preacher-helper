@@ -5,12 +5,12 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { RecoveryChoice } from '@/data-engine/DataSyncStatus';
 import type { StoredManualScope } from '@/data-engine/manualScopes.client';
 
-type SermonRecoveryChoice = RecoveryChoice & { closedTitle?: StoredManualScope };
+type SermonRecoveryChoice = RecoveryChoice & { closedHeader?: StoredManualScope };
 type TitleChecks = { identity: object; keys: Set<string> };
 const proofKey = (source?: StoredManualScope) => source?.recoveryVersion ? JSON.stringify([source.scopeId, source.recoveryVersion]) : undefined;
 
 /** A slow proof keeps the normal recovery action visible. Only a successful read adds the shortcut. */
-export function useSermonClosedTitleProof(identity: object, choices: readonly SermonRecoveryChoice[],
+export function useSermonClosedHeaderProof(identity: object, choices: readonly SermonRecoveryChoice[],
   check: (source: StoredManualScope) => Promise<boolean>, keep: (source: StoredManualScope) => Promise<void>): RecoveryChoice[] {
   const online = useOnlineStatus();
   const checker = useRef(check);
@@ -28,11 +28,11 @@ export function useSermonClosedTitleProof(identity: object, choices: readonly Se
     if (running.current?.identity !== identity) running.current = { identity, keys: new Set() };
     const checks = running.current;
     const read = checker.current;
-    for (const { closedTitle } of choices) {
-      const key = proofKey(closedTitle);
-      if (!closedTitle || !key || checks.keys.has(key)) continue;
+    for (const { closedHeader } of choices) {
+      const key = proofKey(closedHeader);
+      if (!closedHeader || !key || checks.keys.has(key)) continue;
       checks.keys.add(key);
-      void Promise.resolve().then(() => running.current === checks && read(closedTitle)).then(matches => {
+      void Promise.resolve().then(() => running.current === checks && read(closedHeader)).then(matches => {
         if (matches && running.current === checks) {
           setProofs(previous => ({ checks, keys: new Set([...(previous?.checks === checks ? previous.keys : []), key]) }));
         }
@@ -42,7 +42,7 @@ export function useSermonClosedTitleProof(identity: object, choices: readonly Se
 
   const current = online && proofs?.checks.identity === identity ? proofs : null;
   return choices.map(choice => {
-    const source = choice.closedTitle;
+    const source = choice.closedHeader;
     const key = proofKey(source);
     if (!source || !key || !current?.keys.has(key)) return choice;
     return { ...choice, keepServer: async () => {

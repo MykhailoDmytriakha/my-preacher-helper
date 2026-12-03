@@ -260,7 +260,7 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
   replacements?: readonly CommitRequest[];
   /** A closed action choice must still own the exact comparison it will retire. */
   closedAction?: EditorRecord;
-  closedTitleSource?: StoredManualScope;
+  closedHeaderSource?: StoredManualScope;
   membershipSource?: { source: MembershipScopeRecord; stored: ResourceSnapshot };
 };
 
@@ -274,7 +274,7 @@ export interface ExactMembershipChoice {
 export interface CommitStore {
   validatesMembershipChoiceSource?: true;
   /** The native choice transaction can compare its original closed manual form. */
-  validatesClosedTitleSource?: true;
+  validatesClosedHeaderSource?: true;
   list(owner: string): Promise<CommitRequest[]>;
   /** Return no rows only when the store can prove that there is no accepted projection work. */
   listForAcceptedProjections?(owner: string): Promise<CommitRequest[]>;

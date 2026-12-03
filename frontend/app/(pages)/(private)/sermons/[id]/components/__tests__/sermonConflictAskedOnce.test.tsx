@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
 import { PREACH_DATE_SELECTION } from '@/components/calendar/preachDateForm';
@@ -104,12 +104,14 @@ it('offers explicit title recovery on a fresh sermon page after a saved offline 
 
 
 it.each([
-  ['refused', 'matches'], ['conflict', 'matches'], ['refused', 'server changes'],
-  ['refused', 'server changes during the opening'], ['refused', 'local source changes'],
-] as const)('handles a closed %s title Save when %s', async (kind, condition) => {
-  const title = 'Shared new sermon title';
+  ['title', 'refused', 'matches'], ['title', 'conflict', 'matches'], ['title', 'refused', 'server changes'],
+  ['title', 'refused', 'server changes during the opening'], ['title', 'refused', 'local source changes'],
+  ['verse', 'refused', 'matches'], ['verse', 'conflict', 'matches'], ['verse', 'refused', 'server changes'],
+  ['verse', 'refused', 'server changes during the opening'], ['verse', 'refused', 'local source changes'],
+] as const)('handles a closed %s Save with %s when %s', async (field, kind, condition) => {
+  const words = field === 'title' ? 'Shared new sermon title' : 'Ruth 1:2';
   const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false },
-    value: { userId: 'owner', title: 'Earlier sermon title', scratch: [] } }, {
+    value: { userId: 'owner', title: 'Earlier sermon title', verse: 'Ruth 1:1', scratch: [] } }, {
     apply: (command, snapshot) => kind === 'refused'
       ? { kind: 'refused', operationId: command.operationId, code: 'invalid-document' } : applyCommand(command, snapshot),
   });
@@ -118,16 +120,16 @@ it.each([
   original.engine.setOwner('owner');
   try {
     const editor = await original.engine.openEditor(resource, editorIdentity('original-tab', resource, 'sermon', 'source'));
-    const form = editor.form('title', [['title']]);
+    const form = editor.form(field, [[field]]);
     await form.begin();
-    await form.save(value => ({ ...value, title }));
-    harness.silentRemote({ title: 'A different title in between' });
+    await form.save(value => ({ ...value, [field]: words }));
+    harness.silentRemote({ [field]: field === 'title' ? 'A different title in between' : 'Ruth 1:3' });
     original.engine.setOnline(true);
     await original.engine.retry();
     await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
       expect.arrayContaining([expect.objectContaining({ state: kind })])));
     original.dispose();
-    harness.silentRemote({ title });
+    harness.silentRemote({ [field]: words });
 
     const forms = createIndexedDbManualScopes();
     jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
@@ -136,29 +138,29 @@ it.each([
     render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
       <SermonPageStandIn />
     </DataDocumentProvider></DataEngineProvider>);
-    await waitFor(() => expect(core?.coreValues.title).toBe(title));
+    await waitFor(() => expect(core?.coreValues[field]).toBe(words));
     const picker = await screen.findByRole('combobox', { name: 'dataSync.recoveryLabel' });
     const old = await screen.findByRole('option', { name: 'Earlier sermon title' });
     fireEvent.change(picker, { target: { value: (old as HTMLOptionElement).value } });
-    expect(screen.getByText(title)).toBeVisible();
+    expect(within(picker.parentElement!.parentElement!).getByText(words)).toBeVisible();
     const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
-    const latestServerTitle = 'A newer server title';
+    const latestServerWords = field === 'title' ? 'A newer server title' : 'Ruth 1:4';
     let expectedSource: unknown;
     let sourceKey: string | undefined;
-    if (condition === 'server changes') harness.silentRemote({ title: latestServerTitle });
+    if (condition === 'server changes') harness.silentRemote({ [field]: latestServerWords });
     if (condition === 'server changes during the opening') {
       const create = forms.create;
       jest.spyOn(forms, 'create').mockImplementationOnce(async (value, origin) => {
-        harness.silentRemote({ title: latestServerTitle });
+        harness.silentRemote({ [field]: latestServerWords });
         await harness.refreshObservedResource();
         return create(value, origin);
       });
     }
     if (condition === 'local source changes') {
-      const [source] = await core!.titleForm.listRecoverable();
+      const [source] = await (field === 'title' ? core!.titleForm : core!.verseForm).listRecoverable();
       sourceKey = JSON.stringify(['manual', 'owner', source.scopeId]);
-      expectedSource = { ...source, recoveryVersion: 'new-title-version', record: { ...source.record,
-        generation: source.record.generation + 1, stage: [{ exists: true, value: 'Later local title' }] } };
+      expectedSource = { ...source, recoveryVersion: 'new-field-version', record: { ...source.record,
+        generation: source.record.generation + 1, stage: [{ exists: true, value: field === 'title' ? 'Later local title' : 'Ruth 1:5' }] } };
       const native = harness.commits.compareAndSetWithCheckpoint!;
       jest.spyOn(harness.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce((changes, project, ids) => {
         harness.storage.rows.set(sourceKey!, expectedSource);
@@ -174,7 +176,7 @@ it.each([
       expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: kind })]));
     }
     if (sourceKey) expect(harness.storage.rows.get(sourceKey)).toEqual(expectedSource);
-    expect(harness.server.value?.title).toBe(condition.startsWith('server changes') ? latestServerTitle : title);
+    expect(harness.server.value?.[field]).toBe(condition.startsWith('server changes') ? latestServerWords : words);
     expect(harness.transport.send).toHaveBeenCalledTimes(1);
   } finally { original.dispose(); }
 });
