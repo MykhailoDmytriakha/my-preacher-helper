@@ -203,7 +203,7 @@ describe('DataEngine analysis reshape capture and recovery', () => {
     await engine.reshapeStudyAnalysis(s.edits());
     const primary = (await s.commits.list('owner')).find(request => request.id === request.atomic?.id)!;
     expect(JSON.parse(primary.editorId)).toHaveLength(3);
-    expect(await engine.formWorkPending(s.source.resource)).toBe(true);
+    expect((await engine.screenRecoveryRoutes([s.source.resource]))[0].formWork).toBe(true);
     expect((await engine.listAnalysisReshapes()).map(action => action.id)).toContain(primary.id);
     engine.dispose();
   });

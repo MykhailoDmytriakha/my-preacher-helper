@@ -832,6 +832,41 @@ describe('a late answer to a one-shot change of a sermon', () => {
     await act(async () => { await settleEngine(); });
   };
 
+  it('reads the persisted queue once to classify the routes for multiple retained screen edits', async () => {
+    const second = { ...sermon, id: 'sermon-2' };
+    const firstSnapshot = { resource: sermon, value: storedSermon,
+      metadata: { protocol: 1 as const, generation: 'g1', revision: 1, deleted: false } };
+    const h = documentEngineHarness(firstSnapshot, {
+      readInitial: ref => ref.id === second.id ? { ...firstSnapshot, resource: second, value: { ...storedSermon, title: 'Mercy' } } : undefined,
+      apply: command => ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }),
+    });
+    jest.mocked(createBrowserDataEngine).mockImplementation(h.createBrowser);
+    const tree = (show: boolean) => <DataEngineProvider><Actions />{show && <EngineConflictBanner pollMs={60000} />}</DataEngineProvider>;
+    const rendered = render(tree(false));
+    await waitFor(() => expect(actions?.ready).toBe(true));
+    for (const [index, ref] of [sermon, second].entries()) {
+      const editor = await h.engine.openEditor(ref, editorIdentity('test-tab', ref, 'default', 'list-draft'));
+      await act(async () => {
+        await editor.edit({ ...editor.getState().checkpoint.draft, verse: `Retained scripture ${index + 1}` });
+        await editor.save();
+        await settleEngine();
+        editor.close({ flush: false });
+      });
+    }
+    const retained = await h.engine.listRecoverable();
+    expect(retained.filter(entry => entry.answer === 'refused')).toHaveLength(2);
+    await act(settleEngine);
+    const reads: number[] = [];
+    h.storage.onFullRead = (kind, mode, count) => {
+      if (kind === 'request' && mode === 'readonly') reads.push(count);
+    };
+    rendered.rerender(tree(true));
+    const first = await screen.findByRole('link', { name: 'dataSync.openToDecide' });
+    expect(first).toHaveAttribute('href', '/sermons/sermon-1');
+    expect(reads).toEqual([2, 2]);
+    expect(h.transport.send).toHaveBeenCalledTimes(2);
+  });
+
   it('decides a one-shot change here and leaves the screen\'s own words to that screen', async () => {
     const harness = setupSermon();
     await waitFor(() => expect(actions?.ready).toBe(true));
@@ -1300,7 +1335,7 @@ describe('a failed participant in a council carry', () => {
       expect.objectContaining({ actionResolutionRequired: true }),
     ]));
     if (participant === 'destination') {
-      await waitFor(async () => expect(await h.engine.formWorkPending(otherCouncil)).toBe(true));
+      await waitFor(async () => expect((await h.engine.screenRecoveryRoutes([otherCouncil]))[0].formWork).toBe(true));
       expect(screen.queryByText('dataSync.screenDraftBody')).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'dataSync.openToDecide' })).not.toBeInTheDocument();
       return;

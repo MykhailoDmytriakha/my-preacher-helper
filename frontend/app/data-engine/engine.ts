@@ -1897,21 +1897,29 @@ export class DataEngine {
     return records.filter((_record, index) => held[index] !== true);
   }
 
-  /**
-   * Whether a screen opened on this document now would take over its queued work: exactly one chain
-   * of unfinished requests, or one proved answer shared by all ordinary branches. The screen
-   * does not pick a later branch. Several independent answers still need separate recovery.
-   */
-  async screenDecides(resource: ResourceRef): Promise<boolean> {
-    const owner = this.requireOwner();
-    this.validateResource(resource, owner);
-    const generation = this.generation;
+  /** Classify the routes of one recovery notice from a single durable queue reading. */
+  async screenRecoveryRoutes(resources: readonly ResourceRef[]) {
+    if (!resources.length) return [];
+    const owner = this.requireOwner(), generation = this.generation;
+    const addresses = resources.map(resource => {
+      this.validateResource(resource, owner);
+      return copy(resource);
+    });
     const requests = await this.commits.list();
     this.assertCurrent(owner, generation);
-    if (submittedEditorCheckpoint(owner, resource, requests)) return true;
-    const sources = await this.manualChoices(owner, resource, requests);
-    this.assertCurrent(owner, generation);
-    return submittedEditorCheckpoint(owner, resource, requests, sources) !== null;
+    return Promise.all(addresses.map(async resource => {
+      const formWork = hasFormWork(owner, resource, requests);
+      const decidable = submittedEditorCheckpoint(owner, resource, requests) !== null;
+      if (!formWork && decidable) return { formWork, decidable };
+      const sources = await this.manualChoices(owner, resource, requests);
+      this.assertCurrent(owner, generation);
+      const roots = formWork ? requests.filter(request => request.owner === owner && sameResource(request.baseline.resource, resource)
+        && (request.state === 'conflict' || request.state === 'refused')) : [];
+      return {
+        formWork: formWork && hasFormWork(owner, resource, requests, reviewedFormSaves(roots, requests, sources)),
+        decidable: decidable || submittedEditorCheckpoint(owner, resource, requests, sources) !== null,
+      };
+    }));
   }
 
   /**
@@ -2067,7 +2075,7 @@ export class DataEngine {
 
   /**
    * "Use the server's version" for every request of a document the server refused or conflicted on,
-   * for a document no screen can decide (`screenDecides`). Each is cancelled as the person's choice, so
+   * for a document no screen can decide (`screenRecoveryRoutes`). Each is cancelled as the person's choice, so
    * the checkpoints holding it settle (`DataSession.applyCommit`) without opening any editor — one of
    * them may still be open in another tab. Optional IDs pin the reviewed roots; an empty selection
    * cancels nothing. Omitted IDs retain the resource-wide API. Resolves to the requests taken back.
@@ -2263,25 +2271,6 @@ export class DataEngine {
     this.assertCurrent(owner, generation);
     await collections.reloadCached(snapshot.resource.collection);
     this.assertCurrent(owner, generation);
-  }
-
-  /**
-   * Whether unfinished work of this document belongs to a form (a request whose owner is no editor
-   * identity). Such work is resolved by the form, as it always was; the app-wide notice and its
-   * choices stay out of it (BUG-20260813-late-refusal-silent-after-navigation).
-   */
-  async formWorkPending(resource: ResourceRef): Promise<boolean> {
-    const owner = this.requireOwner();
-    this.validateResource(resource, owner);
-    const generation = this.generation;
-    const requests = await this.commits.list();
-    this.assertCurrent(owner, generation);
-    if (!hasFormWork(owner, resource, requests)) return false;
-    const sources = await this.manualChoices(owner, resource, requests);
-    this.assertCurrent(owner, generation);
-    const roots = requests.filter(request => request.owner === owner && sameResource(request.baseline.resource, resource)
-      && (request.state === 'conflict' || request.state === 'refused'));
-    return hasFormWork(owner, resource, requests, reviewedFormSaves(roots, requests, sources));
   }
 
   private manualChoices(owner: string, resource: ResourceRef, requests: readonly CommitRequest[]) {

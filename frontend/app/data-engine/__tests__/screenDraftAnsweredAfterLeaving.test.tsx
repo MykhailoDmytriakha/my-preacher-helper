@@ -171,7 +171,7 @@ describe('a screen draft answered after the screen was left', () => {
       first.close({ flush: true }); second.close({ flush: true }); await settleEngine();
     });
     expect(await waiting(context)).toHaveLength(2);
-    expect(await context.harness.engine.screenDecides(resource)).toBe(false);
+    expect((await context.harness.engine.screenRecoveryRoutes([resource]))[0].decidable).toBe(false);
 
     let taken = 0;
     await act(async () => { taken = await context.harness.engine.takeStoredVersion(resource); await settleEngine(); });
@@ -203,7 +203,7 @@ describe('a screen draft answered after the screen was left', () => {
     context.harness.silentRemote({ title: 'Written on the phone' });
     await act(async () => { context.harness.engine.setOnline(true); await context.harness.engine.retry(); await settleEngine(); await settleEngine(); });
     await act(async () => { first.close({ flush: false }); independent.close({ flush: false }); await settleEngine(); });
-    expect(await context.harness.engine.screenDecides(resource)).toBe(false);
+    expect((await context.harness.engine.screenRecoveryRoutes([resource]))[0].decidable).toBe(false);
     expect((await waiting(context)).length).toBeGreaterThan(0);
 
     await act(async () => { await context.harness.engine.takeStoredVersion(resource); await settleEngine(); await settleEngine(); });
@@ -251,7 +251,7 @@ describe('a screen draft answered after the screen was left', () => {
     const second = await context.harness.engine.openEditor(resource, screenId());
     await act(async () => { await settleEngine(); });
     expect(describeSync(second.getState(), second.getObservation(), second.getDelivery()).canAcceptRemote).toBe(false);
-    expect(await context.harness.engine.formWorkPending(resource)).toBe(true);
+    expect((await context.harness.engine.screenRecoveryRoutes([resource]))[0].formWork).toBe(true);
     // Nor does the banner's choice for undecidable documents touch it.
     expect(await context.harness.engine.takeStoredVersion(resource)).toBe(0);
     expect((await context.harness.commits.list('owner')).some(request => request.state === 'cancelled')).toBe(false);

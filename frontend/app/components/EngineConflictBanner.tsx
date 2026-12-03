@@ -54,7 +54,7 @@ type Kind = 'conflict' | 'refused' | 'refusedCreate' | 'deletedThere' | 'deleted
  * well. Otherwise (several chains of requests, between which the engine never picks) no screen can,
  * and the stored version is the one choice, offered here.
  */
-interface Waiting extends RecoveryChoiceScope { resource: ResourceRef; kind: Kind; mine: string[]; theirs: string; screen: boolean; screenValue?: DocumentData | null; decidable?: boolean; formWork?: boolean; actionResolutionRequired?: boolean; questionExactReview?: boolean; retainedDraftsOnly?: boolean;
+interface Waiting extends RecoveryChoiceScope { resource: ResourceRef; kind: Kind; mine: string[]; theirs: string; screen: boolean; screenValue?: DocumentData | null; decidable?: boolean; actionResolutionRequired?: boolean; questionExactReview?: boolean; retainedDraftsOnly?: boolean;
   /** The server refused one of its drafts — told apart from `kind`, which says `several` for many drafts, refused or not. */
   refused?: boolean; refusalCodes?: readonly string[]; retainedCommentText?: RecoveryCheckpoint; privateServiceMove?: RecoveryCheckpoint }
 
@@ -494,6 +494,19 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
   const displayRef = useRef<DisplayValue>(displayValue);
   displayRef.current = displayValue;
 
+  const readWaiting = useCallback(async (engine: NonNullable<typeof browser>['engine']) => {
+    const [records, journal] = await Promise.all([engine.listRecoverable(), engine.listPending()]);
+    const documents = waitingDocuments(records, journal, fieldNameRef.current, displayRef.current, settingsAnswerRef.current);
+    const routes = await engine.screenRecoveryRoutes(documents.filter(entry => entry.screen).map(entry => entry.resource));
+    let index = 0;
+    return documents.flatMap(entry => {
+      if (!entry.screen) return [entry];
+      const route = routes[index++];
+      // An answer still owned by a form is resolved on that form.
+      return route.formWork ? [] : [{ ...entry, decidable: route.decidable }];
+    });
+  }, []);
+
   const refresh = useCallback(async (): Promise<Waiting[] | null> => {
     const request = ++sequence.current;
     if (!browser || !owner) {
@@ -501,12 +514,7 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
       return [];
     }
     try {
-      const [records, journal] = await Promise.all([browser.engine.listRecoverable(), browser.engine.listPending()]);
-      const listed = await Promise.all(waitingDocuments(records, journal, fieldNameRef.current, displayRef.current, settingsAnswerRef.current).map(async entry => (
-        entry.screen ? { ...entry, formWork: await browser.engine.formWorkPending(entry.resource),
-          decidable: await browser.engine.screenDecides(entry.resource) } : entry)));
-      // A form's answer is resolved by its form, as it always was; it is not said here.
-      const documents = listed.filter(entry => !('formWork' in entry && entry.formWork));
+      const documents = await readWaiting(browser.engine);
       // A slower, older pass must not bring back an entry a newer pass already settled.
       if (request === sequence.current && browserRef.current === browser && ownerRef.current === owner) {
         setWaiting(documents);
@@ -518,22 +526,19 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
       if (!(error instanceof Error && error.message === 'Authentication required')) console.error('Engine conflicts could not be listed', error);
       return null;
     }
-  }, [browser, owner]);
+  }, [browser, owner, readWaiting]);
 
   const readCurrentWaiting = useCallback(async (targetBrowser: typeof browser, targetOwner: typeof owner): Promise<Waiting[] | null> => {
     if (!targetBrowser || !targetOwner || browserRef.current !== targetBrowser || ownerRef.current !== targetOwner) return null;
     try {
-      const [records, journal] = await Promise.all([targetBrowser.engine.listRecoverable(), targetBrowser.engine.listPending()]);
-      const listed = await Promise.all(waitingDocuments(records, journal, fieldNameRef.current, displayRef.current, settingsAnswerRef.current).map(async candidate => (
-        candidate.screen ? { ...candidate, formWork: await targetBrowser.engine.formWorkPending(candidate.resource),
-          decidable: await targetBrowser.engine.screenDecides(candidate.resource) } : candidate)));
+      const documents = await readWaiting(targetBrowser.engine);
       if (browserRef.current !== targetBrowser || ownerRef.current !== targetOwner) return null;
-      return listed.filter(candidate => !('formWork' in candidate && candidate.formWork));
+      return documents;
     } catch (error) {
       if (!(error instanceof Error && error.message === 'Authentication required')) console.error('Engine conflicts could not be listed', error);
       return null;
     }
-  }, []);
+  }, [readWaiting]);
 
   useEffect(() => {
     void refresh();

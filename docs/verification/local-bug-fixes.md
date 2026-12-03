@@ -13005,3 +13005,11 @@ The same selected edit in Sermons → Unsaved changes now offers Keep the server
 Both normal-engine field tests were red on the missing action. Hidden desktop and touch Chrome with local emulators showed the missing action on the baseline and both transitions on the compiled fix. Each fixed run spent one read per newly matching value and one read on the press. The full saved snapshot stayed unchanged and no second Save was sent. All 314 related tests, TypeScript, scoped lint, local production compilation, visual inspection and independent review passed.
 
 After authorized release, verify both transitions on a disposable retained verse edit. Keep controlled refusals on the emulator. Other forms and multi-field Saves remain in the tracker. Local evidence is in artifacts/dec02-sermon-recovery-live-proof/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Share the queue read between recovery notice routes
+
+The dashboard recovery notice now classifies all screen drafts and their form routes from one persisted request view. Initial discovery uses its existing read. Polling and action-time revalidation use the same helper, and an explicit decision still rechecks the exact saved action and account.
+
+With two refused screen edits, the mounted regression was red on five full reads and green on two. Hidden Chrome reproduced that change in two successive refreshes of a 1,002-row local queue at desktop and narrow touch widths. Both original plans remained saved, both refused captures were retained, and the notice linked to a fixture sermon. All 631 scoped tests across the two runs, TypeScript, scoped lint, production build, visual inspection and independent review passed.
+
+After authorized release, check that the dashboard recovery notice points to the correct screen for disposable retained edits. Use the emulator for injected refusals and request counts. Local evidence is in artifacts/dec02-screen-recovery-queue/README.md.
