@@ -23,6 +23,7 @@ import { EngineEditSeriesModal, SERIES_METADATA_SELECTION } from './EngineEditSe
 import { RetainedSeriesMetadata } from './RetainedSeriesMetadata';
 import { SeriesDetailView } from './SeriesDetailView';
 import SeriesItemCard from './SeriesItemCard';
+import { useSeriesMembershipCoverage } from './SeriesMembershipCoverage';
 import { SeriesMembershipDialog, type SeriesMembershipDialogMode } from './SeriesMembershipDialog';
 import { seriesTextComparison } from './seriesTextComparison';
 
@@ -48,6 +49,7 @@ export function EngineSeriesDetail({ seriesId }: { seriesId: string }) {
 function SeriesWorkspace({ seriesId }: { seriesId: string }) {
   const { t } = useTranslation(), router = useRouter(), { user } = useAuth();
   const document = useDataDocument({ collection: 'series', id: seriesId }, { autoSave: false });
+  const coveredRequests = useSeriesMembershipCoverage();
   usePublishShellTitle('series', seriesId, document.data);
   const unavailable = document.presence?.kind === 'absent' || document.presence?.kind === 'deleting';
   const readOnly = document.readOnly || unavailable;
@@ -79,7 +81,12 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
     JSON.stringify([shown.editGeneration, shown.remoteCandidate?.metadata?.revision]),
     t) : undefined;
   const compared = comparison ? checkpoint : undefined;
-  const sync = <DataSyncStatus comparison={editing ? undefined : comparison} subject={document.recoveryIdentity} status={document.status} error={document.error} errorWords={document.errorWords} onRetry={document.retry}
+  const pendingIds = Object.keys(checkpoint?.pending ?? {});
+  const operationId = document.state?.result?.operationId;
+  const handledMembership = !comparison && (document.status?.phase === 'refused' || document.status?.phase === 'conflict')
+    && operationId && coveredRequests?.has(operationId) && pendingIds.length > 0 && pendingIds.every(id => coveredRequests.has(id));
+  const sync = <DataSyncStatus comparison={editing ? undefined : comparison} subject={document.recoveryIdentity}
+    status={document.status} deliveryCovered={Boolean(handledMembership)} error={document.error} errorWords={document.errorWords} onRetry={document.retry}
     onKeepLocal={() => saveKeptSeries(document, compared)} onAcceptRemote={() => compared ? document.acceptRemote(compared) : document.acceptRemote()}
     recoveryChoices={recovery.choices} recoveryLoading={recovery.loading} recoveryError={recovery.error}
     onRecover={recovery.recover} onDiscardRecovery={recovery.discard} />;
@@ -116,7 +123,7 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
           onRecover={metadataRecovery.recover} onDiscardRecovery={metadataRecovery.discard} />
         {metadata.dirty && <button type="button" className="underline" onClick={() => setEditing(true)}>{t('workspaces.series.editSeries')}</button>}
       </section>}
-      <DataCollectionStatus state={collection.state} />
+      <DataCollectionStatus state={collection.state} coveredRequests={coveredRequests} />
       {collection.error && <p role="alert">{t('dataSync.readFailed')}</p>}
     </>}
     reorderHint={<button type="button" className="underline" onClick={() => setMembership({ mode: 'reorder' })}>

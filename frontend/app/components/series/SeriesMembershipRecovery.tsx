@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { SyncNotice } from '@/components/common/SyncNoticeDock';
 import { DataSyncStatus, type RecoveryChoice } from '@/data-engine/DataSyncStatus';
@@ -9,6 +9,7 @@ import { memberKey, membershipItems, membershipStageErasable, useDataMembership,
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useTranslation } from '@locales/useTranslation';
 
+import { usePublishSeriesMembershipCoverage } from './SeriesMembershipCoverage';
 import { useMembershipRecoveryTitles } from './useMembershipRecoveryTitles';
 
 import type { MembershipRef } from '@/data-engine/membershipIntent';
@@ -61,7 +62,7 @@ export function SeriesMembershipRecovery() {
     list: async () => (await actions.listRecoveryChoices())
       .filter(record => !record.creation).map(source => {
       const action = source.action;
-      return { id: source.scopeId, ...describeAction(source),
+      return { id: source.scopeId, requestIds: source.requestIds, ...describeAction(source),
         serverCheckKey: actions.serverCheckKey(source),
         actionLabel: action?.kind === 'reorder' ? 'workspaces.series.actions.reorder'
           : action?.kind === 'remove' ? 'workspaces.series.actions.removeFromSeries' : 'workspaces.series.membershipAssignment',
@@ -130,6 +131,8 @@ export function SeriesMembershipRecovery() {
       }
     } };
   }));
+  const coveredRequests = useMemo(() => new Set(id ? [] : recoveryChoices.flatMap(choice => choice.requestIds)), [id, recoveryChoices]);
+  usePublishSeriesMembershipCoverage(coveredRequests);
   return <>
     {!id && (recovery.choices.length > 0 || recovery.error) && <SyncNotice><section className="mb-4 space-y-2 rounded-lg border border-amber-200 p-3 dark:border-amber-700">
       <h2 className="font-semibold">{t(choices.length > 0 && choices.every(choice => choice.keepServer)

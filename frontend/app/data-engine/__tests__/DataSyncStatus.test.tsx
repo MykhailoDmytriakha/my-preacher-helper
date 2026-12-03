@@ -493,6 +493,22 @@ describe('background checks leave the page still', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('keeps the independent read failure and Retry when another panel covers the refused Save', async () => {
+    const retry = jest.fn();
+    const refused = status('refused', { freshness: 'cache', readFailed: true, canKeepLocal: true, canAcceptRemote: true });
+    render(<DataSyncStatus subject="doc" status={refused} deliveryCovered onRetry={retry}
+      onKeepLocal={jest.fn()} onAcceptRemote={jest.fn()} />);
+    act(() => { jest.advanceTimersByTime(STATUS_SETTLE_MS); });
+    expect(screen.queryByText(en.dataSync.phase.refused)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.dataSync.keepLocal })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.dataSync.acceptRemote })).not.toBeInTheDocument();
+    expect(screen.getByText(en.dataSync.freshness.cache)).toBeInTheDocument();
+    expect(screen.getByText(en.dataSync.readFailed)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: en.dataSync.retry }));
+    await act(async () => { await Promise.resolve(); });
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
   it('says so once the device copy or a failed check lasts', () => {
     const retry = jest.fn();
     render(<DataSyncStatus subject="doc" status={status('saved', { freshness: 'cache', readFailed: true })} onRetry={retry} />);
@@ -623,6 +639,15 @@ describe('a refusal on a tab older than the server', () => {
     expect(screen.getByRole('button', { name: en.dataSync.keepLocal })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: en.dataSync.acceptRemote })).toBeInTheDocument();
     expect(diagnosticEvents().some(event => event.name === 'sync-trouble' && event.data.code === 'outdated-build')).toBe(true);
+  });
+
+  it('still offers Reload when another panel covers the refused Save', async () => {
+    serverServes('9eac14b');
+    render(<DataSyncStatus subject="series" status={status('refused')} deliveryCovered />);
+    expect(await screen.findByText(en.dataSync.outdatedTab.body)).toBeInTheDocument();
+    expect(screen.queryByText(en.dataSync.phase.refused)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: en.dataSync.outdatedTab.action }));
+    expect(reloadPage).toHaveBeenCalledTimes(1);
   });
 
   it('stays silent when the tab runs the build the server serves', async () => {

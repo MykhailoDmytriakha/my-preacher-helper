@@ -28,6 +28,8 @@ export interface CollectionDocumentView {
   value: DocumentData | null;
   pending: boolean;
   needsAttention: boolean;
+  /** Requests behind the series attention message. A matching dedicated panel can handle them. */
+  attentionRequestIds?: readonly string[];
   deleting: boolean;
   /** Proven submitted first creation, kept separate from server existence. */
   creating?: true;
@@ -158,6 +160,7 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
       ? hardQuestionGroupTitleOpenings(value, saved ?? checkpoint?.confirmed, needsAttention ? undefined : checkpoint ?? undefined, documentRequests) : undefined;
     views.set(id, { resource, value, ...(groupTitleOpenings && { groupTitleOpenings }),
       pending: true, needsAttention, deleting: Boolean(!showSavedDocument && checkpoint && checkpoint.draft === null),
+      ...(collection === 'series' && needsAttention && { attentionRequestIds: unsettled.map(request => request.id) }),
       ...(groupCreation && !rejectedAction && collection === 'hardQuestions' && { pendingGroupCreation: true }),
       ...(rankOrder && !rejectedAction && { pendingRankOrder: true }),
       ...(submittedTitle && { submittedTitle }),

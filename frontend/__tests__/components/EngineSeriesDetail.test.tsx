@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { SeriesMembershipRecovery } from '@/components/series/SeriesMembershipRecovery';
+import { SeriesMembershipCoverage } from '@/components/series/SeriesMembershipCoverage';
 import { EngineSeriesDetail } from '@/components/series/EngineSeriesDetail';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
@@ -33,7 +34,11 @@ function setup(id = 'b', snapshots: ResourceSnapshot[] = [series('a', true), ser
   { resource: { collection: 'groups', id: 'g' }, metadata: null, value: { userId: 'owner', title: 'Meeting' } }]) {
   const harness = membershipEngineHarness(snapshots);
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
-  function Workspace() { return <DataEngineProvider><SeriesMembershipRecovery /><EngineSeriesDetail seriesId={id} /></DataEngineProvider>; }
+  function Workspace({ showMembership = true }: { showMembership?: boolean }) {
+    return <DataEngineProvider><SeriesMembershipCoverage visible>
+      {showMembership && <SeriesMembershipRecovery />}<EngineSeriesDetail seriesId={id} />
+    </SeriesMembershipCoverage></DataEngineProvider>;
+  }
   return { harness, Workspace, view: render(<Workspace />) };
 }
 beforeEach(() => {
@@ -71,35 +76,66 @@ it('projects a queued atomic move immediately, recovers its status after restart
   await waitFor(() => expect(harness.read(series('b').resource).value!.items).toEqual([member]));
   expect(harness.read(series('a').resource).value!.items).toEqual([]); expect(harness.transport.send).toHaveBeenCalledTimes(1); restored.unmount();
 });
-it('shows the confirmed member immediately after keeping the server version of a refused add', async () => {
-  const initial = series('b');
-  const { harness, view } = setup('b', [initial,
-    { resource: { collection: 'groups', id: 'g' }, metadata: null, value: { userId: 'owner', title: 'Meeting' } }]);
-  const refusal = deferred<void>();
-  jest.mocked(harness.transport.send).mockImplementationOnce(async command => {
-    await refusal.promise;
-    return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
-  });
-  try {
-    await screen.findByRole('heading', { name: 'b', level: 1 });
-    fireEvent.click(screen.getAllByRole('button', { name: 'workspaces.series.actions.addGroup' })[0]);
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' }));
-    await act(async () => { await settleEngine(); });
-    fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
-    await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
-    await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
-    harness.replace({ ...initial, metadata: { ...initial.metadata!, revision: 2 },
-      value: { ...initial.value!, items: [member], seriesKind: 'group' } });
-    await act(async () => { refusal.resolve(); await settleEngine(); });
-    const proved = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecoveryOnServer' });
+it.each(['current', 'reopened', 'fallback', 'independent'] as const)(
+  'shows only the relevant recovery notices in the %s series scenario', async surface => {
+    const initial = series('b'), unrelated = series('another');
+    const { harness, view, Workspace } = setup('b', [unrelated, initial,
+      { resource: { collection: 'groups', id: 'g' }, metadata: null, value: { userId: 'owner', title: 'Meeting' } }]);
+    let mounted = view;
+    const refusal = deferred<void>();
+    jest.mocked(harness.transport.send).mockImplementationOnce(async command => {
+      await refusal.promise;
+      return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
+    });
+    try {
+      await screen.findByRole('heading', { name: 'b', level: 1 });
+      fireEvent.click(screen.getAllByRole('button', { name: 'workspaces.series.actions.addGroup' })[0]);
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' }));
+      await act(async () => { await settleEngine(); });
+      fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+      await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+      await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
+      harness.replace({ ...initial, metadata: { ...initial.metadata!, revision: 2 },
+        value: { ...initial.value!, items: [member], seriesKind: 'group' } });
+      await act(async () => { refusal.resolve(); await settleEngine(); });
+      if (surface === 'reopened' || surface === 'fallback') {
+        mounted.unmount();
+        mounted = render(<Workspace showMembership={surface !== 'fallback'} />);
+        await screen.findByRole('heading', { name: 'b', level: 1 });
+      }
+      if (surface === 'fallback') {
+        expect(await screen.findByText('dataSync.phase.refused')).toBeInTheDocument();
+        expect(screen.getByText('dataSync.collectionAttention')).toBeInTheDocument();
+        return;
+      }
+      const proved = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecoveryOnServer' });
+      expect(screen.queryByText('dataSync.phase.refused')).not.toBeInTheDocument();
+      expect(screen.queryByText('dataSync.collectionAttention')).not.toBeInTheDocument();
 
-    fireEvent.click(within(proved.parentElement!).getByRole('button', { name: 'dataSync.keepServerVersion' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: /workspaces\.series\.membershipRecovery/ })).not.toBeInTheDocument());
+      if (surface === 'independent') {
+        jest.mocked(harness.transport.send).mockImplementationOnce(async command => (
+          { kind: 'refused', operationId: command.operationId, code: 'invalid-document' }
+        ));
+        await act(async () => {
+          const editor = await harness.engine.openEditor(unrelated.resource, 'other-series-editor');
+          await editor.edit({ ...unrelated.value, title: 'An unsaved title in another series' });
+          await editor.save();
+          await settleEngine();
+          editor.dispose();
+        });
+        expect(await screen.findByText('dataSync.collectionAttention')).toBeInTheDocument();
+        expect(screen.queryByText('dataSync.phase.refused')).not.toBeInTheDocument();
+      }
 
-    expect(screen.getByRole('heading', { name: 'Meeting' })).toBeInTheDocument();
-    expect(harness.transport.send).toHaveBeenCalledTimes(1);
-  } finally { refusal.resolve(); view.unmount(); }
-});
+      fireEvent.click(within(proved.parentElement!).getByRole('button', { name: 'dataSync.keepServerVersion' }));
+      await waitFor(() => expect(screen.queryByRole('heading', { name: /workspaces\.series\.membershipRecovery/ })).not.toBeInTheDocument());
+
+      expect(screen.getByRole('heading', { name: 'Meeting' })).toBeInTheDocument();
+      if (surface === 'independent') expect(screen.getByText('dataSync.collectionAttention')).toBeInTheDocument();
+      expect(harness.transport.send).toHaveBeenCalledTimes(surface === 'independent' ? 2 : 1);
+    } finally { refusal.resolve(); mounted.unmount(); }
+  },
+);
 
 it('closes the series deletion confirmation through Cancel without capturing a request', async () => {
   const { harness } = setup();

@@ -78,6 +78,8 @@ export interface DataSyncStatusProps {
    */
   subject: unknown;
   status: SyncStatus | null;
+  /** Another visible panel represents this Save. Reads, failures and separate drafts still speak. */
+  deliveryCovered?: boolean;
   error?: string | null;
   /** Words from the same failure as `error`; the data-read fact stays with the caller. */
   errorWords?: FailureWords;
@@ -183,12 +185,13 @@ function OutlineVersionChoices({ comparison, busy, localAllowed, remoteAllowed, 
 const GONE = Symbol('gone');
 
 /** Present the engine's decisions; conflict detection and merge policy stay in the engine. */
-export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal, onAcceptRemote, onRetry, recoveryChoices = [], reviewRecoveryId, onRecover, onDiscardRecovery, recoveryLoading = false, recoveryError, selectSingleChoice = false, title, comparison, fieldReview, conflictCopy, workspaceNotice = false, className = '' }: DataSyncStatusProps) {
+export function DataSyncStatus({ subject, status, deliveryCovered = false, error, errorWords, onKeepLocal, onAcceptRemote, onRetry, recoveryChoices = [], reviewRecoveryId, onRecover, onDiscardRecovery, recoveryLoading = false, recoveryError, selectSingleChoice = false, title, comparison, fieldReview, conflictCopy, workspaceNotice = false, className = '' }: DataSyncStatusProps) {
   const { t } = useTranslation();
   const outlet = useSyncOutlet(subject);
   const sayNotice = useFailureNotice();
   const { askBeforeDiscard, discardDialog, withdraw } = useDiscardQuestion('text');
   const conflictPresentation = comparison ?? conflictCopy;
+  const delivery = deliveryCovered ? null : status;
   const comparisonIdentity = fieldReview?.identity ?? conflictPresentation?.identity;
   const currentComparison = useRef(comparisonIdentity);
   useLayoutEffect(() => {
@@ -196,7 +199,7 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
     return withdraw;
   }, [comparisonIdentity, withdraw]);
   const { confirm: confirmDelete, confirmDialog: deleteDialog, withdraw: withdrawDelete } = useConfirm();
-  const deleting = Boolean(status?.deleting && status.canKeepLocal);
+  const deleting = Boolean(delivery?.deleting && delivery.canKeepLocal);
   const deletionAllowed = deleting && Boolean(onKeepLocal);
   const currentDeletion = useRef(deletionAllowed);
   // The subject shown on screen now; set at commit, so a render React throws away never moves it.
@@ -267,7 +270,7 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
       setBusyFor(new Set(runningFor.current));
     });
   };
-  const keep = status?.canKeepLocal && onKeepLocal;
+  const keep = delivery?.canKeepLocal && onKeepLocal;
   // "Keep mine" sends what the surrounding form holds, so it asks the form's own checks first, as its
   // Save does — a day typed that is not in the calendar is not sent this way either
   // (BUG-20261003-date-form-accepts-impossible-day). A form that checks itself (`noValidate`) is left to it.
@@ -279,14 +282,14 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
       if (currentSubject.current === subject && currentComparison.current === comparisonIdentity) return callback();
     });
   };
-  const accept = status?.canAcceptRemote && onAcceptRemote;
+  const accept = delivery?.canAcceptRemote && onAcceptRemote;
   const chooseStored = (callback: () => void | Promise<void>) => askBeforeDiscard(true, callback,
     () => currentSubject.current === subject && currentComparison.current === comparisonIdentity,
     conflictPresentation?.actions?.confirmStored ?? (comparison?.scopedChoice ? 'dataSync.confirmStoredField' : comparison?.valueKind === 'removed-row' ? 'common.discardChanges' : undefined));
-  const completeReview = comparison?.completeReview && status?.phase === 'conflict' && keep;
-  const outlineReview = status?.phase === 'conflict' && comparison?.outlineReview;
-  const fieldChoices = status?.phase === 'conflict' && fieldReview;
-  const conflictBanner = !fieldChoices && !outlineReview && !completeReview && !deleting && status?.phase === 'conflict' && keep && accept;
+  const completeReview = comparison?.completeReview && delivery?.phase === 'conflict' && keep;
+  const outlineReview = delivery?.phase === 'conflict' && comparison?.outlineReview;
+  const fieldChoices = delivery?.phase === 'conflict' && fieldReview;
+  const conflictBanner = !fieldChoices && !outlineReview && !completeReview && !deleting && delivery?.phase === 'conflict' && keep && accept;
   const repeatDeletion = () => {
     if (!keep) return;
     keepChecked(async () => {
@@ -297,19 +300,20 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
   };
   // An unconfirmed copy is the app still checking; it is said only beside a check that failed.
   const showFreshness = unconfirmedCopy && readTrouble && status?.freshness !== 'server';
-  const trouble = isSyncTrouble(status?.phase) && !(serverNoticeShown && status?.phase === 'unknown');
-  const troublePhase = trouble && !quiet ? status?.phase : null;
+  const trouble = isSyncTrouble(delivery?.phase) && !(serverNoticeShown && delivery?.phase === 'unknown');
+  const troublePhase = trouble && !quiet ? delivery?.phase : null;
   // Why the Save was refused — only a text too large for one save is explained here; other codes keep the phase alone.
-  const refusalReason = trouble && status?.phase === 'refused' && status.refusalCode && STATUS_REFUSAL_REASONS.has(status.refusalCode)
-    ? refusalKey(status.refusalCode) : undefined;
+  const refusalReason = trouble && delivery?.phase === 'refused' && delivery.refusalCode && STATUS_REFUSAL_REASONS.has(delivery.refusalCode)
+    ? refusalKey(delivery.refusalCode) : undefined;
   // What the person was shown goes into the technical report's path (owner, 2026-10-10).
   useEffect(() => { if (troublePhase) recordDiagnostic('sync-trouble', { code: troublePhase }); }, [troublePhase]);
   // Unfinished drafts from earlier sessions are a choice for the person, so they are announced.
-  const pendingDeletion = Boolean(status?.deleting && !trouble);
-  const showPhase = Boolean(status) && (trouble || recoveryChoices.length > 0);
+  const pendingDeletion = Boolean(delivery?.deleting && !trouble);
+  const showPhase = Boolean(delivery) && (trouble || recoveryChoices.length > 0);
   const showRetry = Boolean(onRetry && (failure || readTrouble || (trouble && !fieldChoices && !outlineReview && !completeReview && !(comparison && conflictBanner))));
   const said = [pendingDeletion, showPhase, showFreshness, readTrouble, failure, recoveryChoices.length, recoveryError, keep, accept, showRetry];
-  if (quiet || !said.some(Boolean)) return <>{discardDialog}{deleteDialog}</>;
+  const outdatedRefusal = <OutdatedTabNotice refused={status?.phase === 'refused'} />;
+  if (quiet || !said.some(Boolean)) return <>{!quiet && deliveryCovered && outdatedRefusal}{discardDialog}{deleteDialog}</>;
   const buttonClass = 'rounded-lg border border-current px-3 py-1.5 text-sm disabled:opacity-50';
   const content = <>
   <div ref={rootRef} className={`space-y-3 text-sm ${className}`} {...(comparison || fieldChoices ? { role: 'region', 'aria-label': t('dataSync.versionComparison') } : title ? { role: 'region', 'aria-label': title } : {})}>
@@ -334,7 +338,7 @@ export function DataSyncStatus({ subject, status, error, errorWords, onKeepLocal
       {readTrouble && <p className="mt-1 text-xs">{t('dataSync.readFailed')}</p>}
     </div>}
     {/* A refusal on a tab older than the server: the way out is a reload (BUG-20261107-outdated-tab-refusal-unexplained). */}
-    <OutdatedTabNotice refused={status?.phase === 'refused'} />
+    {outdatedRefusal}
     {failure && <p role="alert" className="text-rose-700 dark:text-rose-300">{failure}</p>}
     {((!fieldChoices && !outlineReview && !completeReview && !conflictBanner && (keep || accept)) || showRetry) && <div className="flex flex-wrap gap-2">
       {!fieldChoices && !outlineReview && !completeReview && !conflictBanner && keep && <button type="button" className={buttonClass} disabled={busy} onClick={deleting ? repeatDeletion : () => keepChecked(keep)}>{t(deleting ? (status?.phase === 'refused' ? 'dataSync.retryDelete' : 'dataSync.deleteAnyway') : 'dataSync.keepLocal')}</button>}

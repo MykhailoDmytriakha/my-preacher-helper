@@ -19,6 +19,7 @@ import { ShellTitlesProvider } from '@/components/navigation/shellTitles';
 import { OfflinePageMemory } from '@/components/OfflinePageMemory';
 import { OutboxConflictBanner } from '@/components/OutboxConflictBanner';
 import { OutboxDrain } from '@/components/OutboxDrain';
+import { SeriesMembershipCoverage } from '@/components/series/SeriesMembershipCoverage';
 import { SeriesMembershipRecovery } from '@/components/series/SeriesMembershipRecovery';
 import { UnreadableDraftNotice } from '@/components/UnreadableDraftNotice';
 import { DataEngineWorkspace } from '@/data-engine/react.client';
@@ -69,8 +70,8 @@ export function PrivateChrome({ pathname, search, children }: { pathname: string
 
   const syncNotices = <><OutboxConflictBanner /><EngineConflictBanner search={search} withSettingsNotice /><UnreadableDraftNotice /></>;
   const recovery = <><SeriesMembershipRecovery /><AnalysisReshapeRecovery /><UserSettingsSyncStatus /></>;
-  return (
-    // The page root itself moves under a swipe or a pull, so the gestures render it.
+  return <SeriesMembershipCoverage visible={!quiet}>
+    {/* The page root itself moves under a swipe or a pull, so the gestures render it. */}
     <PageGestures data-study-workspace={isStudyDetail ? '' : undefined} className="min-h-screen bg-white dark:bg-gray-900">
       {/* Mounted OUTSIDE the conditional on purpose: the preaching-plan screen hides
           the chrome, and while the queue worker lived inside the banner that screen
@@ -109,5 +110,5 @@ export function PrivateChrome({ pathname, search, children }: { pathname: string
       </main>
       <DevQuickNav />
     </PageGestures>
-  );
+  </SeriesMembershipCoverage>;
 }

@@ -11,11 +11,12 @@ import type { CollectionState } from './collections';
  * incomplete" is said once it lasts: every scheduled re-read of a list passes through incomplete
  * for a moment, and a notice that comes and goes with it moves the whole list under the reader.
  */
-export function DataCollectionStatus({ state }: { state: CollectionState | null | undefined }) {
+export function DataCollectionStatus({ state, coveredRequests }: { state: CollectionState | null | undefined; coveredRequests?: ReadonlySet<string> }) {
   const { t } = useTranslation();
   // Delivery that is merely on its way finishes by itself (see `isSyncTrouble`); only work
   // that needs the person is said.
-  const attention = state?.documents?.some(document => document.pending && document.needsAttention) ?? false;
+  const attention = state?.documents?.some(document => document.pending && document.needsAttention
+    && (!document.attentionRequestIds?.length || document.attentionRequestIds.some(id => !coveredRequests?.has(id)))) ?? false;
   // While the server says it cannot give data, the app-wide line says what the list is: the copy on
   // this device; "connect to check" told a connected person the wrong thing (BUG-20261019-outage-said-as-two-check-lines).
   const serverNoticeShown = useServerUnavailableNotice();
