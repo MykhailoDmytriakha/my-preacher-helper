@@ -11,6 +11,7 @@ import React from "react";
 import MarkdownDisplay from "@/components/MarkdownDisplay";
 import { Chip } from "@/components/ui/Chip";
 import { Series } from "@/models/models";
+import { seriesColor } from "@/utils/seriesDocument";
 import { useTranslation } from "@locales/useTranslation";
 
 import type { ChipTone } from "@/utils/chipClasses";
@@ -60,7 +61,7 @@ export default function SeriesCard({ series }: SeriesCardProps) {
   const groupCount = series.items
     ? series.items.filter((i) => i.type === "group").length
     : 0;
-  const accent = series.color || "#2563EB";
+  const accent = seriesColor(series);
   const rgb = hexToRgb(accent);
 
   // Light mode: soft 7% tint background + 25% tint border
