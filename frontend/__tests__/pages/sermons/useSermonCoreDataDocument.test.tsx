@@ -10,6 +10,7 @@ const mockDocument = {
   commit: jest.fn(async (_updater: (current: DocumentData | null) => DocumentData | null) => undefined),
 };
 jest.mock('@/data-engine/react.client', () => ({
+  ...jest.requireActual<typeof import('@/data-engine/react.client')>('@/data-engine/react.client'),
   useDataEngine: () => ({ owner: 'u1' }),
   useDataDocument: () => mockDocument,
   useRecoveryDiscovery: () => ({ choices: [], loading: false, error: null, recover: jest.fn() }),
