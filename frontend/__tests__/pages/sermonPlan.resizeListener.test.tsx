@@ -39,7 +39,28 @@ const renderWithQueryClient = (ui: React.ReactElement) => {
   return render(<QueryClientProvider client={queryClient}><DataEngineProvider>{ui}</DataEngineProvider></QueryClientProvider>);
 };
 
+const matchMedia = jest.fn((query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener: jest.fn(),
+  removeListener: jest.fn(),
+  addEventListener: jest.fn(),
+  removeEventListener: jest.fn(),
+  dispatchEvent: jest.fn(),
+}));
+Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia });
+
 describe('PlanPage resize listener', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    matchMedia.mockClear();
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
   it('attaches and detaches resize listener', async () => {
     const harness = documentEngineHarness({
       resource: { collection: 'sermons', id: 'test-sermon-id' },
@@ -54,12 +75,21 @@ describe('PlanPage resize listener', () => {
     await act(async () => { await settleEngine(); });
 
     expect(addSpy).toHaveBeenCalledWith('resize', expect.any(Function));
+    act(() => jest.advanceTimersByTime(250));
+    matchMedia.mockClear();
 
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+      jest.advanceTimersByTime(250);
+    });
+    expect(matchMedia).toHaveBeenCalledWith('(min-width: 1024px)');
+
+    window.dispatchEvent(new Event('resize'));
+    matchMedia.mockClear();
     unmount();
+    act(() => jest.advanceTimersByTime(250));
 
     expect(removeSpy).toHaveBeenCalledWith('resize', expect.any(Function));
-
-    addSpy.mockRestore();
-    removeSpy.mockRestore();
+    expect(matchMedia).not.toHaveBeenCalled();
   });
 });
