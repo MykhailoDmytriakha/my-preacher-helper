@@ -246,6 +246,18 @@ export class CollectionReader {
     return copy(snapshots);
   }
 
+  async knownVersion(collection: string): Promise<number> {
+    const owner = this.requireOwner(), generation = this.generation;
+    const cursor = await this.options.cursors.read(owner, collection);
+    if (this.owner !== owner || this.generation !== generation) throw failure(READER_CHANGED, 'inactive');
+    return Math.max(cursor?.version ?? 0, this.observedVersion(collection));
+  }
+
+  observedVersion(collection: string): number {
+    const entry = this.entries.get(collection);
+    return Math.max(entry?.state.version ?? 0, entry?.headVersion ?? 0);
+  }
+
   /** A caller has durably confirmed this row without consuming the collection feed. */
   publishConfirmedRow(snapshot: ResourceSnapshot): void {
     const entry = this.entries.get(snapshot.resource.collection);

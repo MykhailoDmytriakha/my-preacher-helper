@@ -455,9 +455,16 @@ export interface EngineReadOptions {
   fresh?: boolean;
 }
 
+export interface SeriesRemovalProof {
+  stored: ResourceSnapshot;
+  member: ResourceRef;
+  catalogVersion: number;
+}
+
 export interface EngineTransport {
   send(command: DataCommand): Promise<CommandResult>;
   read(owner: string, resource: ResourceRef, options?: EngineReadOptions): Promise<ResourceSnapshot>;
+  readSeriesRemovalProof?(owner: string, source: ResourceRef, member: ResourceRef): Promise<SeriesRemovalProof | null>;
 }
 
 export interface CollectionPage {

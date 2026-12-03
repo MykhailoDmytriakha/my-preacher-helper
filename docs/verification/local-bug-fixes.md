@@ -13013,3 +13013,11 @@ The dashboard recovery notice now classifies all screen drafts and their form ro
 With two refused screen edits, the mounted regression was red on five full reads and green on two. Hidden Chrome reproduced that change in two successive refreshes of a 1,002-row local queue at desktop and narrow touch widths. Both original plans remained saved, both refused captures were retained, and the notice linked to a fixture sermon. All 631 scoped tests across the two runs, TypeScript, scoped lint, production build, visual inspection and independent review passed.
 
 After authorized release, check that the dashboard recovery notice points to the correct screen for disposable retained edits. Use the emulator for injected refusals and request counts. Local evidence is in artifacts/dec02-screen-recovery-queue/README.md.
+
+### BUG-20261202-settled-series-removal-still-offered · Offer the saved result of an already completed removal
+
+A refused action for one item from one confirmed series can offer Keep the server version. A read-only transaction checks the saved source, the live member, the member's verified membership head and the current owner catalog version. The explicit choice repeats its proof. Newer observations, positive membership in another series, unresolved writes that can return series, and an incomplete acknowledgement leave the original edit for review.
+
+A normal-engine regression was red with the proof available. Additional red tests covered an accepted reply containing another series and prepared series or member-deletion requests whose answers could still be in the delivery journal. On the compiled fix, the early proof and the press each used one HTTP read. Hidden Chrome confirmed both viewport sizes and the control where the sermon had already joined another series. The sermon remained in the library and no second Save was sent. All 1,306 final related tests, the architecture gate, TypeScript, scoped lint, local production compilation, visual inspection and independent review passed.
+
+After authorized release, use an existing disposable retained removal with a verified current catalog and confirm that the choice clears only the retained action. Keep injected refusals on the local emulator. Local evidence is in artifacts/dec02-series-removal-proof/README.md.

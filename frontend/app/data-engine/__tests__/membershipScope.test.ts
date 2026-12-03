@@ -716,7 +716,9 @@ describe('DataEngine membership ownership', () => {
       },
       list: async () => clone([...cache.values()]) };
     const read = jest.fn(async (_owner: string, resource: { id: string }) => clone(server.get(resource.id) ?? snapshot(resource.id)));
-    const transport = { read, send: t.send };
+    const readSeriesRemovalProof = jest.fn<Promise<{ stored: ResourceSnapshot; member: ResourceSnapshot['resource']; catalogVersion: number } | null>,
+      [string, ResourceSnapshot['resource'], ResourceSnapshot['resource']]>(async () => null);
+    const transport = { read, send: t.send, readSeriesRemovalProof };
     const observer = new ResourceObserver({ transport, source: { listen: () => () => undefined } });
     const collections = new CollectionReader({ observer, snapshots,
       transport: { list: jest.fn(), changes: jest.fn() } as never,
@@ -726,7 +728,7 @@ describe('DataEngine membership ownership', () => {
     const engine = new DataEngine({ runtime, observer, transport, snapshots, collections, checkpoints: createIndexedDbCheckpoints(),
       commits: t.commits, membershipScopes: t.scopes, operationId: () => `engine-${++id}`, onError, recoveryPresence });
     engine.setOnline(false); engine.setOwner('owner');
-    return { ...t, engine, cache, readCached, publishCache, collections, runtime, server, read };
+    return { ...t, engine, cache, readCached, publishCache, collections, runtime, server, read, readSeriesRemovalProof };
   }
   it.each(['assignment', 'creation'] as const)('reads only series requests when pinning the %s catalog', async mode => {
     const t = engineFixture();
@@ -899,7 +901,7 @@ describe('DataEngine membership ownership', () => {
       });
       t.engine.releaseMembership(scopeId); await settle();
     }
-    async function refused(t: ReturnType<typeof engineFixture>, action: typeof add | typeof move = add) {
+    async function refused(t: ReturnType<typeof engineFixture>, action: Parameters<MembershipScope['update']>[0] = add) {
       const scope = await t.engine.beginMembership(); await scope.update(action); await scope.save();
       const scopeId = scope.getState().record.scopeId;
       await refuse(t, scopeId);
@@ -921,6 +923,73 @@ describe('DataEngine membership ownership', () => {
       expect(t.cache.get('b')?.value?.items).toEqual([looseRow]);
       expect(t.send).not.toHaveBeenCalled(); t.engine.dispose();
     });
+    it('can keep a refused removal only after a coherent proof for the whole catalog', async () => {
+      const t = engineFixture();
+      try {
+        const scopeId = await refused(t, { kind: 'remove', refs: [ref] });
+        const stored = copy('a', [], 2);
+        const removed = { collection: 'groups', id: ref.refId };
+        t.server.set('a', stored);
+        online(t);
+
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+
+        t.readSeriesRemovalProof.mockResolvedValue({ stored, member: removed, catalogVersion: 2 });
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+        expect(t.readSeriesRemovalProof).toHaveBeenLastCalledWith('owner', stored.resource, removed);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(true);
+        expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+        expect(t.cache.get('a')?.value?.items).toEqual([]);
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
+
+    it.each(['a newer catalog', 'a member in another device copy', 'another series in an accepted reply',
+      'an accepted effect without its copy', 'a series title whose reply may still be in the journal',
+      'another sermon deletion whose reply may contain a series'] as const)(
+      'keeps the refused removal when it sees %s while making the choice', async newer => {
+        const t = engineFixture();
+        try {
+          const scopeId = await refused(t, { kind: 'remove', refs: [ref] });
+          const stored = copy('a', [], 2);
+          const removed = { collection: 'groups', id: ref.refId };
+          const changed = copy('b', [member], 3);
+          t.readSeriesRemovalProof.mockResolvedValue({ stored, member: removed, catalogVersion: 2 });
+          t.server.set('a', stored);
+          online(t);
+          expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+          const compare = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+          jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+            if (newer === 'a newer catalog') jest.spyOn(t.collections, 'observedVersion').mockReturnValue(3);
+            else if (newer === 'a member in another device copy') t.publishCache(changed);
+            else {
+              const deletion = newer === 'another sermon deletion whose reply may contain a series';
+              const before = deletion ? { ...snapshot('other-sermon'), resource: { collection: 'sermons', id: 'other-sermon' },
+                value: { userId: 'owner', title: 'Another sermon' } } : snapshot('b');
+              const after = deletion ? null : { ...before.value!, title: 'New series title' };
+              const otherTab = createIndexedDbCommitStore();
+              const prior = await otherTab.create({ ...request('newer-unrelated-save', 'other-editor'),
+                baseline: before, working: before, value: after, intended: after });
+              if (deletion || newer === 'a series title whose reply may still be in the journal') {
+                await otherTab.compareAndSet(prior, { ...prior, state: 'prepared' });
+              } else {
+                await otherTab.compareAndSet(prior, { ...prior, state: 'acknowledged', result: {
+                  kind: 'acknowledged', operationId: prior.id,
+                  snapshot: newer === 'another series in an accepted reply' ? changed : copy('a', [], 3),
+                  ...(newer === 'an accepted effect without its copy' && { affected: [{ resource: changed.resource, metadata: changed.metadata! }] }),
+                } });
+              }
+            }
+            return compare(...args);
+          });
+          expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+          expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+          expect(t.send).not.toHaveBeenCalled();
+        } finally { t.engine.dispose(); }
+      });
+
     it('answers no when only the cached copy shows it, and the press changes nothing', async () => {
       const t = engineFixture(), scopeId = await refused(t);
       t.cache.set('b', copy('b', [looseRow]));

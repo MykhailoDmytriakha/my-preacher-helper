@@ -1,12 +1,14 @@
 import 'server-only';
 
+import { getRequiredAuthenticatedUid } from '@/api/auth/requireAuthenticatedUid.server';
 import { normalizeAiModelDefaults } from '@/services/aiModelDefaults.server';
+import { withStore } from '@/services/storeAvailability.server';
 import { normalizeEntitlementWithModelPreferences } from '@/services/userEntitlement.server';
 import { formatAccountReadVersion } from '@/utils/accountReadVersion';
 
 import { acknowledgeAudioExport as acknowledge, beginAudioExportBatch as begin } from './audioExport.server';
 import { rowHistoryResponse } from './rowHistoryHttp.server';
-import { createAudioExportStore, readAccountEntitlementSnapshot, recordSharedNoteView as recordView } from './server';
+import { assertDataEngineEnabled, createAudioExportStore, readAccountEntitlementSnapshot, readSeriesRemovalProof as readRemovalProof, recordSharedNoteView as recordView, serverErrorResponse } from './server';
 
 import type { BeginAudioExportInput } from './audioExport.server';
 import type { RowHistory, RowHistoryContext } from './rowHistoryHttp.server';
@@ -43,4 +45,20 @@ export async function readAccountEntitlement(uid: string) {
 /** Read one specific owner-scoped row history through its existing HTTP contract. */
 export function readDocumentRowHistory(request: Request, context: RowHistoryContext, history: RowHistory): Promise<Response> {
   return rowHistoryResponse(request, context, history);
+}
+
+export async function readSeriesRemovalProof(request: Request, context: { params: Promise<{ collection: string; id: string }> }): Promise<Response> {
+  const startedAt = performance.now();
+  const owner = await getRequiredAuthenticatedUid(request);
+  if (!owner) return Response.json({ code: 'unauthenticated' }, { status: 401 });
+  try {
+    const member = await context.params;
+    assertDataEngineEnabled('series');
+    assertDataEngineEnabled(member.collection);
+    const source = { collection: 'series', id: new URL(request.url).searchParams.get('source') ?? '' };
+    const proof = await withStore(() => readRemovalProof(owner, source, member), { startedAt });
+    return Response.json(proof, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    return serverErrorResponse(error);
+  }
 }

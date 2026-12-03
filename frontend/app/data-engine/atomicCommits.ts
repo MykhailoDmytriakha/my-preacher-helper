@@ -559,6 +559,6 @@ function cancelProvedMembership(changes: readonly { previous: CommitRequest; nex
   return exact.withConfirmedCopy((stored, signal) => context.store.compareAndSetWithCheckpoint!(changes, () => {
     context.assertCurrent();
     exact.assertStillShown();
-    return { editorRecords: [], manualRecoveries: [], membershipSource: { source: exact.source, stored } };
+    return { editorRecords: [], manualRecoveries: [], membershipSource: { source: exact.source, stored, removal: exact.removal } };
   }, roots, signal));
 }

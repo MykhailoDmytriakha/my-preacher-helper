@@ -7,7 +7,7 @@ import { prepareAtomicSeriesCommand, prepareDomainCommand } from '@/data-engine/
 import { readField, writeField } from '@/data-engine/fieldValues';
 import { captureSeriesMembership, projectMembershipAction, type MembershipAction } from '@/data-engine/membershipIntent';
 import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
-import { DataEngineServerError, listAccountPreferenceHistory, listBibleMarkHistory, listCommentKindHistory, listExegeticalPointHistory, listCouncilMetadataHistory, listCouncilOutcomeHistory, listDocumentTagHistory, listDocuments, listGroupMeetingFieldHistory, listGroupStatusHistory, listGroupTitleHistory, listHomileticPlanHistory, listMeetingDateHistory, listOutlinePointPlacementHistory, listOutlineTitleHistory, listPlanTemplateNameHistory, listPlanTemplatePointPlacementHistory, listPreachDateFieldHistory, listPreachDateHistory, listPreachStatusHistory, listPrayerStatusHistory, listPrayerTitleHistory, listSermonChurchHistory, listSermonGoalTypeHistory, listSermonPlanModeHistory, listSermonPreparationConfirmationHistory, listSermonSourceNoteLinkHistory, listSermonTitleHistory, listSermonVerseHistory, listSeriesMembershipHistory, listSeriesMetadataHistory, listServiceOrderFlagHistory, listServiceOrderPlacementHistory, listServiceOrderStepPlacementHistory, listServiceOrderStepTitleHistory, listServiceOrderTitleHistory, listStudyNoteReferenceHistory, listStudyNoteTitleHistory, listTagColorHistory, listThoughtLockHistory, listThoughtPlacementHistory, listThoughtTagHistory, MAX_COMMAND_BYTES, processCommand, readCollectionChanges, readCommandBody, readDocument, recordSharedNoteView, serverErrorResponse } from '@/data-engine/server';
+import { DataEngineServerError, listAccountPreferenceHistory, listBibleMarkHistory, listCommentKindHistory, listExegeticalPointHistory, listCouncilMetadataHistory, listCouncilOutcomeHistory, listDocumentTagHistory, listDocuments, listGroupMeetingFieldHistory, listGroupStatusHistory, listGroupTitleHistory, listHomileticPlanHistory, listMeetingDateHistory, listOutlinePointPlacementHistory, listOutlineTitleHistory, listPlanTemplateNameHistory, listPlanTemplatePointPlacementHistory, listPreachDateFieldHistory, listPreachDateHistory, listPreachStatusHistory, listPrayerStatusHistory, listPrayerTitleHistory, listSermonChurchHistory, listSermonGoalTypeHistory, listSermonPlanModeHistory, listSermonPreparationConfirmationHistory, listSermonSourceNoteLinkHistory, listSermonTitleHistory, listSermonVerseHistory, listSeriesMembershipHistory, listSeriesMetadataHistory, listServiceOrderFlagHistory, listServiceOrderPlacementHistory, listServiceOrderStepPlacementHistory, listServiceOrderStepTitleHistory, listServiceOrderTitleHistory, listStudyNoteReferenceHistory, listStudyNoteTitleHistory, listTagColorHistory, listThoughtLockHistory, listThoughtPlacementHistory, listThoughtTagHistory, MAX_COMMAND_BYTES, processCommand, readCollectionChanges, readCommandBody, readDocument, readSeriesRemovalProof, recordSharedNoteView, serverErrorResponse } from '@/data-engine/server';
 import { collectionHeadId, HEADS_COLLECTION, sequenceId } from '@/data-engine/serverFeed';
 import { replaySeriesReorder, type SeriesReorderStep } from '@/data-engine/seriesReorder';
 import { readSermonConflict } from '@/data-engine/rowConflictDetails';
@@ -91,14 +91,15 @@ beforeEach(() => {
       const writes = new Map<string, Raw>();
       const reads: string[] = [];
       transactionReadBatches.push(reads);
+      const get = async (reference: { path?: string; get: () => Promise<unknown> }) => {
+        if (writes.size) throw new Error('Firestore requires all reads before writes');
+        if (reference.path) { reads.push(reference.path); transactionReads.push(reference.path); documentReadUnits += 1; return snapshot(reference.path); }
+        const result = await reference.get() as { docs: unknown[] };
+        documentReadUnits += Math.max(1, result.docs.length);
+        return result;
+      };
       const result = await callback({
-        get: async (reference: { path?: string; get: () => Promise<unknown> }) => {
-          if (writes.size) throw new Error('Firestore requires all reads before writes');
-          if (reference.path) { reads.push(reference.path); transactionReads.push(reference.path); documentReadUnits += 1; return snapshot(reference.path); }
-          const result = await reference.get() as { docs: unknown[] };
-          documentReadUnits += Math.max(1, result.docs.length);
-          return result;
-        },
+        get, getAll: (...references: Parameters<typeof get>[0][]) => Promise.all(references.map(get)),
         set: (reference: { path: string }, value: Raw, options?: { merge?: boolean }) => {
           transactionWrites.push(reference.path);
           if (!options?.merge) { writes.set(reference.path, value); return; }
@@ -829,6 +830,42 @@ describe('relation scope with unrelated owner documents', () => {
       documents.set('sermons/keep', { userId: owner, title: 'Keep the other sermon' });
       putSeries(seriesA.id);
       putSeries(seriesB.id, [unrelated]);
+    });
+
+    it('proves a verified removal from four documents at one catalog version', async () => {
+      const resource = { collection: 'sermons', id: 'g' };
+      const memberPath = 'sermons/g';
+      documents.set(memberPath, { ...documents.get(memberPath), _dataEngine: { protocol: 1, generation: 'known-member', revision: 1, deleted: false } });
+      const added = await processCommand(owner, alpha(earlier));
+      if (added.kind !== 'acknowledged') throw new Error('Expected the setup assignment to be sent');
+      const generation = added.snapshot.metadata!.generation;
+      const removed = await processCommand(owner, { ...alpha(later), operationId: 'remove-one-member', generation,
+        edits: [{ resource: seriesA, generation, beforeItems: [sermon], afterItems: [],
+          membership: { time: later, observedRevision: added.snapshot.metadata!.revision, added: [], removed: membership(later).added } }] });
+      expect(removed.kind).toBe('acknowledged');
+      const headPath = 'sermons/g/_seriesMembershipOrder/head';
+      const catalogPath = `${HEADS_COLLECTION}/${collectionHeadId(owner, 'series')}`;
+      const originalHead = documents.get(headPath)!;
+      const originalCatalog = documents.get(catalogPath)!;
+      const read = () => readSeriesRemovalProof(owner, seriesA, resource);
+      const before = transactionWrites.length;
+      expect(await read()).toMatchObject({ member: resource, catalogVersion: originalCatalog.version,
+        stored: { resource: seriesA, value: { items: [] }, metadata: { generation } } });
+      expect(transactionReadBatches.at(-1)).toEqual([memberPath, 'series/alpha', headPath, catalogPath]);
+      expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
+      expect(transactionWrites).toHaveLength(before);
+
+      const nextVersion = (originalCatalog.version as number) + 1;
+      documents.set(catalogPath, { ...originalCatalog, version: nextVersion,
+        _dataEngine: { ...(originalCatalog._dataEngine as Raw), revision: nextVersion + 1 } });
+      expect(await read()).toBeNull();
+      documents.set(catalogPath, originalCatalog);
+      documents.set(headPath, { ...originalHead, catalogVerified: false });
+      expect(await read()).toBeNull();
+      documents.set(headPath, originalHead);
+      expect(await readSeriesRemovalProof('other-owner', seriesA, resource)).toBeNull();
+      documents.set(memberPath, { ...documents.get(memberPath), _dataEngine: { protocol: 1, generation: 'new-member', revision: 1, deleted: false } });
+      expect(await read()).toBeNull();
     });
 
     it('accepts an unindexed assignment when an unrelated series has duplicate legacy item IDs', async () => {

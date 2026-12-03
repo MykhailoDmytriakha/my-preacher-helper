@@ -99,7 +99,7 @@ import type { SermonChurchFill } from './sermonChurchFill';
 import type { SessionCheckpoint } from './session';
 import type { TagMembershipAction } from './tagMembershipOrder';
 import type { ThoughtTagAction } from './thoughtTagAction';
-import type { CommandResult, CouncilTopicPlacementCapture, DataCommand, DocumentData, EditorCommitAction, EngineMetadata, FieldChange, FieldValue, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture, OutlineSubpointMove, ResourceRef, ResourceSnapshot, ServiceOrderPlacementCapture, ServiceOrderStepPlacementCapture, StudyNoteContentCapture, StudyNoteReferenceEvidence } from './types';
+import type { CommandResult, CouncilTopicPlacementCapture, DataCommand, DocumentData, EditorCommitAction, EngineMetadata, FieldChange, FieldValue, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture, OutlineSubpointMove, ResourceRef, ResourceSnapshot, SeriesRemovalProof, ServiceOrderPlacementCapture, ServiceOrderStepPlacementCapture, StudyNoteContentCapture, StudyNoteReferenceEvidence } from './types';
 
 export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservations, AutosaveRowFieldActions {
   id: string;
@@ -261,12 +261,13 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
   /** A closed action choice must still own the exact comparison it will retire. */
   closedAction?: EditorRecord;
   closedHeaderSource?: StoredManualScope;
-  membershipSource?: { source: MembershipScopeRecord; stored: ResourceSnapshot };
+  membershipSource?: { source: MembershipScopeRecord; stored: ResourceSnapshot; removal?: SeriesRemovalProof };
 };
 
 export interface ExactMembershipChoice {
   source: MembershipScopeRecord;
   requestRevision: number;
+  removal?: SeriesRemovalProof;
   assertStillShown: () => void;
   withConfirmedCopy: (retire: (stored: ResourceSnapshot, signal: AbortSignal) => Promise<CommitRequest[]>) => Promise<CommitRequest[]>;
 }

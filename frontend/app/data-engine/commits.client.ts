@@ -312,12 +312,12 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             };
             const membershipSource = 'membershipSource' in projection ? projection.membershipSource : undefined;
             if (membershipSource) {
-              const { source: membership, stored } = membershipSource;
+              const { source: membership, stored, removal } = membershipSource;
               if (checkpoints.length || source || replacements.length || result.length !== 1 || choiceRequestIds?.length !== 1
                 || !saved.cancelledByAction || saved.state !== 'cancelled' || current.retentionScope !== membership.scopeId
                 || current.owner !== membership.owner || membership.phase !== 'submitted'
                 || !equalValues(membership.requestIds, choiceRequestIds)
-                || !membershipProofStillHolds(membership, stored, before)
+                || !membershipProofStillHolds(membership, stored, before, removal)
                 || ('manualRecoveries' in projection && projection.manualRecoveries.length)) throw membershipStageChanged();
               read(store.get(membershipStageKey(membership.owner, membership.scopeId)), raw => {
                 if (!matchesDurableMembershipStage(raw, membership)) throw membershipStageChanged();

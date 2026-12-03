@@ -111,6 +111,14 @@ export function indexedSeriesMembership(raw: unknown, owner: string, member: Res
   return head && (head.catalogVerified || head.applied || head.time) ? location : undefined;
 }
 
+/** A verified absence can be used only at the catalog version that the same transaction read. */
+export function hasVerifiedSeriesAbsence(raw: unknown, owner: string, member: ResourceSnapshot, catalogVersion: number): boolean {
+  const generation = member.metadata?.generation;
+  const head = matchingHead(raw, owner, member, null);
+  return Boolean(member.value && !member.metadata?.deleted && generation && head?.memberGeneration === generation
+    && head?.catalogVerified && head.catalogVersion === catalogVersion);
+}
+
 /** A single series tombstone records its removal without per-member writes. */
 export async function reconcileDeletedSeriesMembership(raw: unknown, owner: string, current: MembershipLocation | null,
   readDeletion: (location: MembershipLocation) => Promise<number | undefined>): Promise<unknown> {

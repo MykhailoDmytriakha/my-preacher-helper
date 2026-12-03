@@ -54,6 +54,7 @@ import { metadataAfterHardQuestionPlacement, orderHardQuestionPlacement } from '
 import { retainedHomileticMoveHistory } from './homileticPlacement.server';
 import { homileticComparisonList, homileticHistoryCollection, homileticLists, homileticTitlePolicy, HOMILETIC_POSITION_PROJECTION, HOMILETIC_POSITION_REVIEW, type HomileticHistoryChange, type HomileticHistoryPage, type HomileticList } from './homileticPlan';
 import { boundHomileticMetadata, homileticTitleSnapshot, metadataAfterHomileticPlans, orderHomileticPlans } from './homileticPlanOrder.server';
+import { membershipItems } from './membershipIntent';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
 import { metadataAfterOutlineMoves } from './outlineMoveProof.server';
 import { hasOutlineParentChoice } from './outlineParentChoice';
@@ -72,7 +73,7 @@ import { existingRowField, rowConflictPath, rowConflictValue } from './rowFieldA
 import { orderRowText, settledRowDetailComparisons } from './rowTextOrder.server';
 import { SERIES_METADATA_SETTLED, type SeriesMetadataHistoryPage } from './seriesFieldAction';
 import { metadataAfterSeriesItemPlacement, SERIES_ITEM_PLACEMENT_HISTORY } from './seriesItemPlacement.server';
-import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, seriesLocation, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
+import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, hasVerifiedSeriesAbsence, seriesLocation, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
 import { compareReturnedSermonText, metadataAfterSermonText, preachingWithReaffirmations, reaffirmedSermonText } from './sermonTextOrder.server';
 import { assembleChangePage, collectionHeadId, HEADS_COLLECTION, parseChangePointer, planFeedWrites, readHeadVersion, sequenceId } from './serverFeed';
 import { planDataCommand, tagNameIsTaken, type RelationReader } from './serverRelations';
@@ -1471,6 +1472,27 @@ async function listHistoryEntries<T extends { id: string }>(owner: string, resou
   generation: string, cursor: string | undefined, unavailable: string): Promise<{ entries: T[]; nextCursor: string | null }> {
   const { entries, nextCursor } = await readHistoryEntries<T>(owner, resource, subcollection, generation, cursor, unavailable);
   return { entries, nextCursor };
+}
+
+export async function readSeriesRemovalProof(owner: string, source: ResourceRef, member: ResourceRef) {
+  checkOwner(owner);
+  if (source.collection !== 'series' || !validSegment(source.id) || !validSegment(member.id)
+    || (member.collection !== 'sermons' && member.collection !== 'groups')) throw new DataEngineServerError(INVALID_ARGUMENT, 400);
+  if (isLegacyOpen('series') || isLegacyOpen(member.collection)) return null;
+  const [memberDoc, sourceDoc, membershipHead, catalogHead] = await adminDb.runTransaction(transaction => transaction.getAll(
+    adminDb.collection(member.collection).doc(member.id),
+    adminDb.collection('series').doc(source.id),
+    seriesMembershipHeadRef(member),
+    adminDb.collection(HEADS_COLLECTION).doc(collectionHeadId(owner, 'series')),
+  ), { readOnly: true });
+  const memberRaw = memberDoc.data(), sourceRaw = sourceDoc.data();
+  if (!memberRaw || !sourceRaw || !owns(owner, member, memberRaw) || !owns(owner, source, sourceRaw)) return null;
+  const stored = snapshotFromRaw(source, sourceRaw);
+  const type = member.collection === 'sermons' ? 'sermon' : 'group';
+  if (!stored.value || stored.metadata?.deleted || membershipItems(stored.value).some(item => item.type === type && item.refId === member.id)) return null;
+  const catalogVersion = readHeadVersion(owner, 'series', catalogHead.data());
+  return hasVerifiedSeriesAbsence(membershipHead.data(), owner, snapshotFromRaw(member, memberRaw), catalogVersion)
+    ? { stored, member, catalogVersion } : null;
 }
 
 export async function listSeriesMembershipHistory(owner: string, collection: 'sermons' | 'groups', memberId: string,

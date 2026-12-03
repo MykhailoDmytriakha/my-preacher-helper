@@ -51,7 +51,7 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { describeActionDelivery, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, membershipProofStillHolds, settlesOnTargetAlone, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
+import { describeActionDelivery, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, membershipProofStillHolds, seriesRemovalSnapshotMatches, settlesOnTargetAlone, singleRemovalTarget, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
@@ -115,7 +115,7 @@ import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { SessionCheckpoint, ShownCopy } from './session';
 import type { LegacyStudyNoteImport } from './studyNoteLegacyDraft';
 import type { EditorCommitAction, StudyNoteContentCapture } from './types';
-import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, JournalEntry, ResourceRef, ResourceSnapshot } from './types';
+import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, JournalEntry, ResourceRef, ResourceSnapshot, SeriesRemovalProof } from './types';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BookText } from '@/utils/bibleText';
 import type { PlanDraftBinding } from '@/utils/planDraftCapture.client';
@@ -138,12 +138,12 @@ export interface SnapshotStore {
     stillCurrent: () => boolean): Promise<ResourceSnapshot | undefined>;
 }
 
-type ProvedMembership = { source: MembershipScopeRecord; request: CommitRequest; stored: ResourceSnapshot };
+type ProvedMembership = { source: MembershipScopeRecord; request: CommitRequest; stored: ResourceSnapshot; removal?: SeriesRemovalProof };
 
 export interface DataEngineOptions {
   runtime: DataEngineRuntime;
   observer: ResourceObserver;
-  transport: Pick<EngineTransport, 'read'>;
+  transport: Pick<EngineTransport, 'read' | 'readSeriesRemovalProof'>;
   checkpoints: CheckpointStore;
   snapshots: SnapshotStore;
   collections?: CollectionReader;
@@ -1088,7 +1088,8 @@ export class DataEngine {
   /** Defer the optional server check until this exact Save has a durable local refusal. */
   membershipServerCheckKey(record: MembershipScopeRecord): string | undefined {
     if (!this.options.commits.validatesMembershipChoiceSource || !this.options.snapshots.withSeriesChoiceFence
-      || record.owner !== this.owner || record.phase !== 'submitted' || !settlesOnTargetAlone(record)
+      || record.owner !== this.owner || record.phase !== 'submitted'
+      || (!settlesOnTargetAlone(record) && !(this.options.transport.readSeriesRemovalProof && this.options.collections && singleRemovalTarget(record)))
       || waitsForRelatedMembership(record, this.commitRecords.values())) return;
     const request = this.commitRecords.get(record.requestIds[0]);
     if (request?.owner === record.owner && request.retentionScope === record.scopeId
@@ -1118,8 +1119,10 @@ export class DataEngine {
     try {
       const record = await this.options.membershipScopes?.read(owner, scopeId);
       this.assertCurrent(owner, generation);
-      if (!record || record.phase !== 'submitted' || !record.requestIds.length || !settlesOnTargetAlone(record)
-        || record.action?.kind !== 'assign' || !this.online || !this.visible) return null;
+      if (!record || record.phase !== 'submitted' || !this.online || !this.visible) return null;
+      const target = this.options.transport.readSeriesRemovalProof && this.options.collections && singleRemovalTarget(record);
+      const add = record.action?.kind === 'assign' && settlesOnTargetAlone(record) ? record.action : undefined;
+      if (!add && !target) return null;
       const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
       this.assertCurrent(owner, generation);
       const delivery = describeMembershipDelivery(record, requests, journal);
@@ -1134,11 +1137,13 @@ export class DataEngine {
         return null;
       }
       if (!delivery.canDiscard || !membershipActionStandsAlone(record, requests)) return null;
-      const resource = { collection: 'series', id: record.action.targetId };
-      const server = await this.options.transport.read(owner, resource, { fresh: true });
+      const resource = target ? target.source.resource : { collection: 'series', id: add!.targetId };
+      const removal = target ? await this.options.transport.readSeriesRemovalProof!(owner, resource, target.member) : null;
+      const server = target ? removal?.stored : await this.options.transport.read(owner, resource, { fresh: true });
       this.assertCurrent(owner, generation);
+      if (!server) return null;
       if (!sameResource(server.resource, resource) || !snapshotBelongsToOwner(owner, server)) throw new Error(SERVER_SNAPSHOT_IDENTITY_MISMATCH);
-      if (!membershipAssignmentFulfilled(record, () => server)) return null;
+      if (removal ? !seriesRemovalSnapshotMatches(record, removal, server) : !membershipAssignmentFulfilled(record, () => server)) return null;
       // The answer must also stand against everything this device knows: a newer copy that arrived
       // meanwhile, or an accepted write, that disagrees wins (Codex review 2026-12-02, round 4). A copy
       // that cannot be stored proves nothing: after the press the device would show the old list offline.
@@ -1147,11 +1152,23 @@ export class DataEngine {
       // Read the shared queue first: another tab's accepted write may not be in this tab's memory yet.
       const known = await this.knownSnapshot(owner, generation, resource);
       this.assertCurrent(owner, generation);
-      return known && membershipProofStillHolds(record, known, requests) ? { source: record, request, stored: known } : null;
+      if (!known || !membershipProofStillHolds(record, known, requests, removal ?? undefined)
+        || (removal && !await this.storedSeriesStillAbsent(owner, generation, removal))) return null;
+      return { source: record, request, stored: known, ...(removal && { removal }) };
     } catch (error) {
       if (this.current(owner, generation) && !isConnectionFailure(error)) this.reportFailure(error, { collection: 'series' });
       return null;
     }
+  }
+
+  private async storedSeriesStillAbsent(owner: string, generation: number, proof: SeriesRemovalProof): Promise<boolean> {
+    const collections = this.collectionReader();
+    const [version, rows] = await Promise.all([collections.knownVersion('series'), collections.peekCached('series')]);
+    this.assertCurrent(owner, generation);
+    if (version > proof.catalogVersion) return false;
+    const type = proof.member.collection === 'sermons' ? 'sermon' : 'group';
+    return !rows.some(snapshot => snapshot.value && membershipItems(snapshot.value)
+      .some(item => item.type === type && item.refId === proof.member.id));
   }
 
   /**
@@ -1166,8 +1183,13 @@ export class DataEngine {
     const proved = await boundedMembershipProof(this.proveStoredMembership(scopeId));
     if (!proved) return false;
     const resource = proved.stored.resource, key = cacheKey(owner, resource);
+    const removal = proved.removal;
+    const relatedCacheWrite = () => removal ? [...this.cacheWrites.values()].some(write => write.owner === owner
+      && write.resource.collection === 'series') : this.cacheWrites.has(key);
     let snapshotChanges = 0, checked = -1, opening: MembershipScope | undefined;
-    const stop = this.options.snapshots.subscribe?.(owner, changed => { if (sameResource(resource, changed)) snapshotChanges++; });
+    const stop = this.options.snapshots.subscribe?.(owner, changed => {
+      if (sameResource(resource, changed) || (removal && changed.collection === 'series')) snapshotChanges++;
+    });
     try {
       this.assertCurrent(owner, generation);
       opening = await this.recoverMembership(scopeId, { exclusive: true });
@@ -1175,7 +1197,8 @@ export class DataEngine {
       if (!equalValues(opening.getState().record, proved.source)) return false;
       const assertStillShown = () => {
         this.assertCurrent(owner, generation);
-        if (snapshotChanges !== checked || this.cacheWrites.has(key) || this.membershipForms.get(scopeId) !== opening
+        if (snapshotChanges !== checked || relatedCacheWrite()
+          || (removal && this.collectionReader().observedVersion('series') > removal.catalogVersion) || this.membershipForms.get(scopeId) !== opening
           || !equalValues(opening?.getState().record, proved.source)) throw membershipStageChanged();
       };
       const withConfirmedCopy: ExactMembershipChoice['withConfirmedCopy'] = async retire => {
@@ -1184,9 +1207,10 @@ export class DataEngine {
         const saved = await withSeriesChoiceFence(owner, async () => {
           checked = snapshotChanges;
           const stored = await boundedMembershipProof(this.knownSnapshot(owner, generation, resource));
-          if (!stored || !canReplaceSnapshot(proved.stored, stored) || !membershipAssignmentFulfilled(proved.source, () => stored)) {
-            throw membershipStageChanged();
-          }
+          if (!stored || !canReplaceSnapshot(proved.stored, stored)
+            || (removal ? !seriesRemovalSnapshotMatches(proved.source, removal, stored)
+              : !membershipAssignmentFulfilled(proved.source, () => stored))) throw membershipStageChanged();
+          if (removal && !await boundedMembershipProof(this.storedSeriesStillAbsent(owner, generation, removal))) throw membershipStageChanged();
           assertStillShown();
           // When the refusal disappears, the open list already knows the confirmed member.
           this.options.collections?.publishConfirmedRow(stored);
@@ -1202,7 +1226,7 @@ export class DataEngine {
         return saved;
       };
       await this.discardMembership(scopeId, true, {
-        source: proved.source, requestRevision: proved.request.revision, assertStillShown, withConfirmedCopy,
+        source: proved.source, requestRevision: proved.request.revision, removal, assertStillShown, withConfirmedCopy,
       });
       return true;
     } catch (error) {

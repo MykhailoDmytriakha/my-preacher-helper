@@ -191,6 +191,21 @@ export function createHttpEngineTransport(clock: Pick<typeof actionClock, 'begin
       receiveClock(probe, owner, value);
       return snapshot;
     },
+    async readSeriesRemovalProof(owner, source, member) {
+      assertOwner(owner);
+      const query = new URLSearchParams({ source: source.id, read: newClientId() });
+      const endpoint = `/api/data-engine/documents/${encodeURIComponent(member.collection)}/${encodeURIComponent(member.id)}/series-removal-proof?${query}`;
+      const { value, status } = await requestOwnerJson<unknown>(endpoint, { method: 'GET', answerStatuses: [404], messages });
+      assertOwner(owner);
+      if (value === null || status === 404) return null;
+      const proof = parse(z.object({ stored: snapshotSchema, member: resourceSchema, catalogVersion: z.number().int().safe().nonnegative() }), value);
+      if (proof.member.collection !== member.collection || proof.member.id !== member.id
+        || proof.stored.resource.collection !== source.collection || proof.stored.resource.id !== source.id) {
+        throw Object.assign(new Error('Mismatched series removal proof'), { code: 'data-loss' });
+      }
+      validateCollectionSnapshots(owner, 'series', [proof.stored]);
+      return proof;
+    },
     async list(owner, collection, options) {
       assertOwner(owner);
       const query = collectionQuery(collection, options);
