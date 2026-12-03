@@ -50,7 +50,7 @@ export function useSermonClosedHeaderProof(identity: object, choices: readonly S
       setMatches(null);
       return;
     }
-    if (running.current?.identity !== identity) running.current = { identity, attempts: new Map() };
+    if (!running.current || running.current.identity !== identity) running.current = { identity, attempts: new Map() };
     const checks = running.current;
     const active = new Set<string>();
     const read = checker.current;
