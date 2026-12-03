@@ -101,7 +101,7 @@ describe('createStorageTransaction AbortSignal behavior', () => {
     expect(action).not.toHaveBeenCalled();
   });
 
-  it('prevents writes when a delayed store opening resolves after abort', async () => {
+  it('settles abort before a delayed opening responds and prevents the late write', async () => {
     const harness = createHarness({ deferStore: true });
     const controller = new AbortController();
     const write = jest.fn();
@@ -113,10 +113,11 @@ describe('createStorageTransaction AbortSignal behavior', () => {
 
     expect(harness.hasStoreCallback()).toBe(true);
     controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+
     harness.openStore();
     harness.commit();
-
-    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await Promise.resolve();
     expect(action).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
     expect(harness.transaction.abort).not.toHaveBeenCalled();

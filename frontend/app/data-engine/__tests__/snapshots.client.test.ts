@@ -1,4 +1,5 @@
 import { createStore, get, update } from 'idb-keyval';
+import { createStorageTransaction } from '@/utils/storageTransaction';
 import { createIndexedDbSnapshots, subscribeSnapshotChanges } from '../snapshots.client';
 import { installStorageHarness } from './storageHarness';
 import type { ResourceSnapshot } from '../types';
@@ -48,11 +49,13 @@ describe('Confirmed snapshot cache', () => {
       pending.set(name, running);
       return running.finally(() => { if (pending.get(name) === running) pending.delete(name); });
     }) } as unknown as LockManager;
+    const originalStore = jest.mocked(createStore).getMockImplementation()!;
+    installStorageHarness();
     const first = createIndexedDbSnapshots(locks), second = createIndexedDbSnapshots(locks);
     let release!: () => void, entered!: () => void;
     const holding = new Promise<void>(resolve => { release = resolve; });
     const started = new Promise<void>(resolve => { entered = resolve; });
-    const fence = first.withSeriesChoiceFence!('owner', async () => { entered(); await holding; return true; });
+    const fence = first.withSeriesChoiceFence!('owner', 'series', async () => { entered(); await holding; return true; });
     const makeSeries = (owner: string) => ({ ...snapshot(2), resource: { collection: 'series', id: 'series' },
       value: { userId: owner, title: owner } });
     jest.mocked(update).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
@@ -62,13 +65,96 @@ describe('Confirmed snapshot cache', () => {
       await second.put('other-owner', makeSeries('other-owner'));
       expect(jest.mocked(update).mock.calls.map(([key]) => key)).toEqual([JSON.stringify(['other-owner', 'series', 'series'])]);
       const duplicate = jest.fn(async () => true);
-      await expect(second.withSeriesChoiceFence!('owner', duplicate)).resolves.toBeUndefined();
+      await expect(second.withSeriesChoiceFence!('owner', 'series', duplicate)).resolves.toBeUndefined();
       expect(duplicate).not.toHaveBeenCalled();
       release();
       await expect(fence).resolves.toBe(true);
       await queued;
       expect(jest.mocked(update).mock.calls.map(([key]) => key)).toContain(JSON.stringify(['owner', 'series', 'series']));
-    } finally { release(); }
+    } finally {
+      release();
+      await fence.catch(() => undefined);
+      jest.mocked(createStore).mockImplementation(originalStore);
+    }
+  });
+
+  it('reads requested copies and misses in order in one native transaction', async () => {
+    const originalStore = jest.mocked(createStore).getMockImplementation()!;
+    const storage = installStorageHarness();
+    const from = { ...snapshot(2), resource: { collection: 'series', id: 'from' } };
+    const to = { ...snapshot(3), resource: { collection: 'series', id: 'to' } };
+    [from, to].forEach(row => storage.rows.set(JSON.stringify(JSON.stringify(['owner', 'series', row.resource.id])), row));
+    try {
+      const adapter = createIndexedDbSnapshots();
+      const miss = { collection: 'series', id: 'missing' };
+      expect(await adapter.readMany!('owner', [to.resource, miss, from.resource])).toEqual([to, undefined, from]);
+      expect(storage.counts).toMatchObject({ transactions: 1, gets: 3, enumerations: 0 });
+    } finally { jest.mocked(createStore).mockImplementation(originalStore); }
+  });
+
+  it('observes an earlier native write and defers a legacy write that starts during the decision', async () => {
+    const originalStore = jest.mocked(createStore).getMockImplementation()!;
+    const storage = installStorageHarness();
+    const available = { request: (_: string, _options: LockOptions, enter: (lock: object) => Promise<unknown>) => enter({}) } as unknown as LockManager;
+    const snapshots = createIndexedDbSnapshots(available);
+    const resource = { collection: 'series', id: 'catalog-series' };
+    const byRevision = (revision: number) => ({ ...snapshot(revision), resource, value: { userId: 'owner', title: 'Series' } });
+    const key = JSON.stringify(['owner', 'series', resource.id]);
+    const legacy = createStorageTransaction(() => createStore('preacher-data-engine-snapshots-v1', 'snapshots'));
+    const write = (revision: number) => legacy<void>('readwrite', (store, _read, done) => {
+      store.put(byRevision(revision), key);
+      done(undefined);
+    });
+    let reached!: () => void, finish!: () => void;
+    const entered = new Promise<void>(resolve => { reached = resolve; });
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    try {
+      const earlier = write(2);
+      const choice = snapshots.withSeriesChoiceFence!('owner', resource.id, async rows => {
+        reached();
+        await pending;
+        return rows;
+      });
+      try {
+        await Promise.all([earlier, entered]);
+        const during = write(3);
+        await Promise.resolve();
+        expect(storage.rows.get(JSON.stringify(key))).toEqual(byRevision(2));
+        finish();
+        expect(await choice).toEqual([byRevision(2)]);
+        await during;
+        expect(storage.rows.get(JSON.stringify(key))).toEqual(byRevision(3));
+      } finally { finish(); await choice.catch(() => undefined); }
+    } finally { jest.mocked(createStore).mockImplementation(originalStore); }
+  });
+
+  it.each(['pagehide', 'timeout'] as const)('releases both transactions on %s', async stop => {
+    const originalStore = jest.mocked(createStore).getMockImplementation()!;
+    const storage = installStorageHarness();
+    const locks = { request: (_: string, _options: LockOptions, enter: (lock: object) => Promise<unknown>) => enter({}) } as unknown as LockManager;
+    const snapshots = createIndexedDbSnapshots(locks);
+    const legacy = createStorageTransaction(() => createStore('preacher-data-engine-snapshots-v1', 'snapshots'));
+    let started!: () => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const received = jest.fn();
+    if (stop === 'timeout') jest.useFakeTimers();
+    try {
+      const choice = snapshots.withSeriesChoiceFence!('owner', 'series', (_rows, signal) => new Promise<void>((_resolve, reject) => {
+        signal.addEventListener('abort', () => { received(); reject(signal.reason); }, { once: true });
+        started();
+      }));
+      await entered;
+      const waiting = legacy<void>('readwrite', (store, _read, done) => { store.put('later', 'sample'); done(undefined); });
+      if (stop === 'pagehide') window.dispatchEvent(new Event('pagehide'));
+      else jest.advanceTimersByTime(2100);
+      await expect(choice).rejects.toMatchObject({ code: 'membership-stage-changed' });
+      await waiting;
+      expect(received).toHaveBeenCalledTimes(1);
+      expect(storage.rows.get(JSON.stringify('sample'))).toBe('later');
+    } finally {
+      jest.useRealTimers();
+      jest.mocked(createStore).mockImplementation(originalStore);
+    }
   });
 
   it('compares atomically against another tab and never regresses revisions or tombstones', async () => {

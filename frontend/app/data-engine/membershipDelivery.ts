@@ -187,6 +187,12 @@ export function catalogMembershipMatches(record: MembershipScopeRecord, proof: S
     : !proof.destination && !destination);
 }
 
+export function catalogCopiesAgree(proof: SeriesRemovalProof, rows: readonly ResourceSnapshot[]): boolean {
+  const type = proof.member.collection === 'sermons' ? 'sermon' : 'group';
+  return !rows.some(snapshot => snapshot.resource.id !== proof.destination?.resource.id && snapshot.value && membershipItems(snapshot.value)
+    .some(item => item.type === type && item.refId === proof.member.id));
+}
+
 function mayChangeChosenMembership(request: CommitRequest, targetId: string, chosen: readonly MembershipRef[]): boolean {
   const { resource, value: opening } = request.baseline;
   if (resource.collection === 'series') {

@@ -708,8 +708,25 @@ describe('DataEngine membership ownership', () => {
       cacheListeners.forEach(listener => listener(value.resource));
     };
     const readCached = jest.fn(async (_owner: string, resource: { id: string }) => clone(cache.get(resource.id)));
+    let readHeld = false;
+    const waitingLegacyWrites: Array<() => void> = [];
+    const writeFromLegacyTab = (value: ResourceSnapshot) => new Promise<void>(resolve => {
+      const write = () => { cache.set(value.resource.id, clone(value)); resolve(); };
+      if (readHeld) waitingLegacyWrites.push(write); else write();
+    });
     const snapshots = { read: readCached, put: async (_owner: string, value: ResourceSnapshot) => publishCache(value),
-      withSeriesChoiceFence: async <T,>(_owner: string, run: () => Promise<T>) => run(),
+      readMany: async (_owner: string, resources: readonly ResourceSnapshot['resource'][]) => resources.map(resource => clone(cache.get(resource.id))),
+      withSeriesChoiceFence: async <T,>(_owner: string, seriesId: string | null,
+        decide: (rows: ResourceSnapshot[], signal: AbortSignal) => Promise<T>) => {
+        readHeld = true;
+        try {
+          const rows = [...cache.values()].filter(row => seriesId === null || row.resource.id === seriesId);
+          return await decide(clone(rows), new AbortController().signal);
+        } finally {
+          readHeld = false;
+          waitingLegacyWrites.splice(0).forEach(write => write());
+        }
+      },
       subscribe: (_owner: string, listener: (resource: ResourceSnapshot['resource']) => void) => {
         cacheListeners.add(listener);
         return () => { cacheListeners.delete(listener); };
@@ -729,7 +746,7 @@ describe('DataEngine membership ownership', () => {
     const engine = new DataEngine({ runtime, observer, transport, snapshots, collections, checkpoints: createIndexedDbCheckpoints(),
       commits: t.commits, membershipScopes: t.scopes, operationId: () => `engine-${++id}`, onError, recoveryPresence });
     engine.setOnline(false); engine.setOwner('owner');
-    return { ...t, engine, cache, readCached, publishCache, collections, runtime, server, read, readSeriesRemovalProof };
+    return { ...t, engine, cache, snapshots, readCached, publishCache, writeFromLegacyTab, collections, runtime, server, read, readSeriesRemovalProof };
   }
   it.each(['assignment', 'creation'] as const)('reads only series requests when pinning the %s catalog', async mode => {
     const t = engineFixture();
@@ -1123,6 +1140,33 @@ describe('DataEngine membership ownership', () => {
       expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
       t.engine.dispose();
     });
+    it('keeps the final choice ordered against a legacy tab writing a newer cached series', async () => {
+      const t = engineFixture(), scopeId = await refused(t);
+      const confirmed = copy('b', [looseRow]);
+      const later = copy('b', [], 3);
+      t.server.set('b', confirmed);
+      online(t);
+      let olderWrite: Promise<void> | undefined, changedBeforeChoice = false;
+      const cancel = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+      const entering = jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+        // The older build uses native storage and has no Web Lock or notification for this tab.
+        olderWrite = t.writeFromLegacyTab(later);
+        await Promise.resolve();
+        changedBeforeChoice = t.cache.get('b')?.metadata?.revision === 3;
+        return cancel(...args);
+      });
+      try {
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(true);
+        expect(entering).toHaveBeenCalledTimes(1);
+        expect(changedBeforeChoice).toBe(false);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'cancelled' });
+        await olderWrite;
+        expect(t.cache.get('b')).toEqual(later);
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
+
     it('keeps the refusal when a newer series copy arrives while the stage is opening', async () => {
       const t = engineFixture(), scopeId = await refused(t);
       t.server.set('b', copy('b', [looseRow]));
@@ -1254,34 +1298,21 @@ describe('DataEngine membership ownership', () => {
       } finally { t.engine.dispose(); }
     });
 
-    it('releases the reopening when the final cache read does not answer', async () => {
-      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    it('releases the reopening when the native cache check cannot finish', async () => {
       const t = engineFixture();
-      let answer!: (value: ResourceSnapshot) => void;
-      const held = new Promise<ResourceSnapshot>(resolve => { answer = resolve; });
       try {
         const scopeId = await refused(t);
         t.server.set('b', copy('b', [looseRow]));
         online(t);
-        const recover = t.engine.recoverMembership.bind(t.engine);
-        jest.spyOn(t.engine, 'recoverMembership').mockImplementationOnce(async (...args) => {
-          const scope = await recover(...args);
-          t.readCached.mockReturnValueOnce(held);
-          return scope;
-        });
+        const guard = jest.spyOn(t.snapshots, 'withSeriesChoiceFence').mockResolvedValueOnce(undefined);
         const retired = jest.spyOn(t.commits, 'compareAndSetWithCheckpoint');
-        const pressed = t.engine.keepServerMembership(scopeId);
-        await settle(); jest.advanceTimersByTime(15_000);
-        expect(await pressed).toBe(false);
-        answer(copy('b', [looseRow])); await settle();
+
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+        expect(guard).toHaveBeenCalledTimes(1);
         expect(retired).not.toHaveBeenCalled();
         expect(await t.engine.listMembershipRecoveryChoices()).toMatchObject([{ scopeId }]);
         expect(t.send).not.toHaveBeenCalled();
-      } finally {
-        answer(copy('b', [looseRow]));
-        t.engine.dispose();
-        jest.useRealTimers();
-      }
+      } finally { t.engine.dispose(); }
     });
 
     it('answers no when the proof does not come in time, and cancels nothing', async () => {

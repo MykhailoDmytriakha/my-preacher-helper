@@ -51,7 +51,7 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { catalogMembershipMatches, catalogMembershipTarget, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
+import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
@@ -127,9 +127,11 @@ export type ManualRecoveryPolicy = 'same-slot' | 'same-selection';
 
 export interface SnapshotStore {
   read(owner: string, resource: ResourceRef): Promise<ResourceSnapshot | undefined>;
+  readMany?(owner: string, resources: readonly ResourceRef[]): Promise<Array<ResourceSnapshot | undefined>>;
   subscribe?(owner: string, onChange: (resource: ResourceRef) => void): () => void;
-  /** Final membership choice shares the current-bundle lock with all series cache writes. */
-  withSeriesChoiceFence?<T>(owner: string, read: () => Promise<T>): Promise<T | undefined>;
+  /** Use the durable series rows while old and new tabs wait to write the cache. Null reads the owner catalog. */
+  withSeriesChoiceFence?<T>(owner: string, seriesId: string | null,
+    decide: (rows: ResourceSnapshot[], signal: AbortSignal) => Promise<T>): Promise<T | undefined>;
   list?(owner: string, collection: string): Promise<ResourceSnapshot[]>;
   /** Adapters shared by tabs should compare and store atomically with canReplaceSnapshot. */
   put(owner: string, snapshot: ResourceSnapshot): Promise<void>;
@@ -1165,10 +1167,7 @@ export class DataEngine {
     const collections = this.collectionReader();
     const [version, rows] = await Promise.all([collections.knownVersion('series'), collections.peekCached('series')]);
     this.assertCurrent(owner, generation);
-    if (version > proof.catalogVersion) return false;
-    const type = proof.member.collection === 'sermons' ? 'sermon' : 'group';
-    return !rows.some(snapshot => snapshot.resource.id !== proof.destination?.resource.id && snapshot.value && membershipItems(snapshot.value)
-      .some(item => item.type === type && item.refId === proof.member.id));
+    return version <= proof.catalogVersion && catalogCopiesAgree(proof, rows);
   }
 
   /**
@@ -1204,28 +1203,40 @@ export class DataEngine {
       const withConfirmedCopy: ExactMembershipChoice['withConfirmedCopy'] = async retire => {
         const pending = this.cacheWrites.get(key)?.operation;
         if (pending && !await boundedMembershipProof(pending)) throw membershipStageChanged();
-        const saved = await withSeriesChoiceFence(owner, async () => {
-          checked = snapshotChanges;
-          const stored = await boundedMembershipProof(this.knownSnapshot(owner, generation, resource));
-          const destination = proof?.destination && await boundedMembershipProof(this.knownSnapshot(owner, generation, proof.destination.resource));
+        checked = snapshotChanges;
+        if (proof) {
+          const version = await boundedMembershipProof(this.collectionReader().knownVersion('series'));
+          if (version === null || version > proof.catalogVersion) throw membershipStageChanged();
+        }
+        const saved = await withSeriesChoiceFence(owner, proof ? null : resource.id, async (rows, signal) => {
+          const stored = rows.find(row => sameResource(row.resource, resource));
+          const target = proof?.destination?.resource;
+          const destination = target && rows.find(row => sameResource(row.resource, target));
           if (!stored || !canReplaceSnapshot(proved.stored, stored)
-            || (proof ? !catalogMembershipMatches(proved.source, proof, stored, destination ?? undefined)
+            || (proof ? !catalogMembershipMatches(proved.source, proof, stored, destination) || !catalogCopiesAgree(proof, rows)
               : !singleSeriesProofMatches(proved.source, stored))) throw membershipStageChanged();
-          if (proof && !await boundedMembershipProof(this.storedCatalogStillMatches(owner, generation, proof))) throw membershipStageChanged();
           assertStillShown();
-          // Publish the source first so an open list never displays the member twice.
-          this.options.collections?.publishConfirmedRow(stored);
-          if (destination) this.options.collections?.publishConfirmedRow(destination);
-          const cancelling = new AbortController();
-          const timeout = setTimeout(() => cancelling.abort(membershipStageChanged()), KEEP_SERVER_PROOF_MS);
-          try { return await retire(stored, cancelling.signal, destination ?? undefined); }
+          try { return { result: await retire(stored, signal, destination), stored, destination }; }
           catch (error) {
-            if (cancelling.signal.aborted && (error as { name?: string })?.name === 'AbortError') throw membershipStageChanged();
+            if (signal.aborted && (error as { name?: string })?.name === 'AbortError') throw membershipStageChanged();
             throw error;
-          } finally { clearTimeout(timeout); }
+          }
         });
         if (!saved) throw membershipStageChanged();
-        return saved;
+        const collections = this.options.collections;
+        if (this.current(owner, generation) && collections) {
+          const confirmed = saved.destination ? [saved.stored, saved.destination] : [saved.stored];
+          const latest = saved.destination
+            ? this.options.snapshots.readMany?.(owner, confirmed.map(row => row.resource))
+            : this.options.snapshots.read(owner, resource).then(row => [row]);
+          if (latest) this.background(latest.then(rows => {
+            if (!this.current(owner, generation) || rows.length !== confirmed.length) return;
+            // An older tab may have stored a newer page as soon as the protected choice ended.
+            const visible = rows.filter((row, index): row is ResourceSnapshot => Boolean(row && canReplaceSnapshot(confirmed[index], row)));
+            if (visible.length === confirmed.length) collections.publishConfirmedRows(visible);
+          }), owner, generation, resource);
+        }
+        return saved.result;
       };
       await this.discardMembership(scopeId, true, {
         source: proved.source, requestRevisions: proved.requests.map(({ id, revision }) => ({ id, revision })), proof, assertStillShown, withConfirmedCopy,

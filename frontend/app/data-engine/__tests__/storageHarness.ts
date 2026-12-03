@@ -89,6 +89,7 @@ export function installStorageHarness(indexes: Record<string, (value: unknown) =
           return { getAll: (range: KeyRange) => scan(range, false), getAllKeys: (range: KeyRange) => scan(range, true) };
         },
         get: (key: unknown) => { harness.counts.gets += 1; return read(draft.get(JSON.stringify(key))); },
+        getKey: (key: unknown) => { harness.counts.gets += 1; return read(draft.has(JSON.stringify(key)) ? key : undefined); },
         put: (value: unknown, key: unknown) => {
           harness.counts.puts += 1;
           if (harness.writeFailure || harness.writeFailureFor?.(key, value)) throw new Error('disk full');

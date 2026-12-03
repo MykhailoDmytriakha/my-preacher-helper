@@ -4,10 +4,11 @@ import { get } from 'idb-keyval';
 
 import { watchedStore } from '@/utils/deviceStorage';
 import { TechnicalFailure } from '@/utils/failureCode';
-import { createStorageTransaction } from '@/utils/storageTransaction';
+import { createStorageTransaction, type StorageRead } from '@/utils/storageTransaction';
 import { updateStoredValue } from '@/utils/storageUpdate';
 
 
+import { membershipStageChanged } from './membershipStageKey';
 import { equalValues } from './protocol';
 import { canReplaceSnapshot, storesNewCopy } from './snapshotFreshness';
 import { snapshotBelongsToOwner } from './snapshotIdentity';
@@ -46,6 +47,34 @@ function notifySnapshotChange(owner: string, resource: ResourceRef): void {
   }
 }
 
+function readCollectionRows(store: IDBObjectStore, read: StorageRead, owner: string, collection: string,
+  done: (snapshots: ResourceSnapshot[]) => void): void {
+  // The bound ends just before the next code unit after the canonical key prefix.
+  const prefix = JSON.stringify([owner, collection]).slice(0, -1) + ',';
+  const range = IDBKeyRange.bound(prefix, prefix.slice(0, -1) + '-', false, true);
+  let keys: IDBValidKey[] | undefined, values: unknown[] | undefined;
+  const pair = () => {
+    if (!keys || !values) return;
+    if (keys.length !== values.length) throw new TechnicalFailure('Snapshot storage returned mismatched keys and values');
+    const snapshots: ResourceSnapshot[] = [];
+    for (const [index, storedKey] of keys.entries()) {
+      if (typeof storedKey !== 'string') continue;
+      let identity: unknown;
+      try { identity = JSON.parse(storedKey); } catch { continue; }
+      if (!Array.isArray(identity) || identity.length !== 3 || identity[0] !== owner || identity[1] !== collection
+        || typeof identity[2] !== 'string' || JSON.stringify(identity) !== storedKey) continue;
+      snapshots.push(validate(owner, { collection, id: identity[2] }, values[index]));
+    }
+    done(snapshots);
+  };
+  read(store.getAllKeys(range), result => { keys = result; pair(); });
+  read(store.getAll(range), result => { values = result; pair(); });
+}
+
+// The native read also delays other snapshot writes. Hold it only for the local choice,
+// and release before the browser's storage watchdog could treat the hold as a stall.
+const SERIES_CHOICE_STORAGE_MS = 2_000;
+
 /** A shared confirmed cache; editor drafts always live in the separate checkpoint store. */
 export function createIndexedDbSnapshots(locks = typeof navigator === 'undefined' ? undefined : navigator.locks): CollectionSnapshotStore {
   const seriesLock = (owner: string) => JSON.stringify(['preacher-data-engine', 'series-snapshots', owner]);
@@ -54,45 +83,94 @@ export function createIndexedDbSnapshots(locks = typeof navigator === 'undefined
   let store: ReturnType<typeof watchedStore> | undefined;
   const database = () => (store ??= watchedStore('preacher-data-engine-snapshots-v1', 'snapshots', 'engine-snapshots'));
   const key = (owner: string, resource: ResourceRef) => JSON.stringify([owner, resource.collection, resource.id]);
+  const transaction = createStorageTransaction(database);
+
+  async function withStoredSeries<T>(owner: string, seriesId: string | null,
+    decide: (rows: ResourceSnapshot[], signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+    const page = typeof document === 'undefined' ? undefined : document;
+    const view = page?.defaultView;
+    if (page?.visibilityState === 'hidden') return undefined;
+    const guarded = new AbortController(), records = new AbortController();
+    const attempt: { decision?: Promise<T> } = {};
+    const deadline = Date.now() + SERIES_CHOICE_STORAGE_MS;
+    const interrupt = () => {
+      const failure = membershipStageChanged();
+      records.abort(failure);
+      guarded.abort(failure);
+    };
+    const visibility = () => { if (page?.visibilityState === 'hidden') interrupt(); };
+    page?.addEventListener('visibilitychange', visibility);
+    page?.addEventListener('freeze', interrupt);
+    view?.addEventListener('pagehide', interrupt);
+    const timeout = setTimeout(interrupt, SERIES_CHOICE_STORAGE_MS);
+    try {
+      try {
+        await transaction<void>('readonly', (store, read, done) => {
+          const choose = (rows: ResourceSnapshot[]) => {
+            if (Date.now() >= deadline) { interrupt(); return; }
+            let pending = true;
+            attempt.decision = Promise.resolve().then(() => {
+              if (records.signal.aborted) throw records.signal.reason;
+              return decide(rows, records.signal);
+            });
+            void attempt.decision.then(() => { pending = false; }, () => { pending = false; });
+            // A read transaction blocks old-bundle writes to this same store as well.
+            // Keep one key-only request alive until the separate records transaction answers.
+            const hold = () => {
+              if (!pending) done(undefined);
+              else if (Date.now() >= deadline) interrupt();
+              else read(store.getKey('series-choice-fence'), hold);
+            };
+            hold();
+          };
+          if (seriesId === null) readCollectionRows(store, read, owner, 'series', choose);
+          else {
+            const resource = { collection: 'series', id: seriesId };
+            read(store.get(key(owner, resource)), value => choose(value === undefined ? [] : [validate(owner, resource, value)]));
+          }
+        }, guarded.signal);
+      } catch (error) {
+        records.abort(error);
+        // The native cancellation may already have committed before the snapshot
+        // transaction was interrupted. Its outcome still decides what to show.
+        if (!attempt.decision) throw error;
+      }
+      return await attempt.decision;
+    } finally {
+      clearTimeout(timeout);
+      page?.removeEventListener('visibilitychange', visibility);
+      page?.removeEventListener('freeze', interrupt);
+      view?.removeEventListener('pagehide', interrupt);
+    }
+  }
+
   return {
     subscribe: subscribeSnapshotChanges,
     ...(locks && {
-      withSeriesChoiceFence: <T,>(owner: string, run: () => Promise<T>) =>
-        locks.request(seriesLock(owner), { ifAvailable: true }, lock => lock ? run() : undefined),
+      withSeriesChoiceFence: <T,>(owner: string, seriesId: string | null,
+        decide: (rows: ResourceSnapshot[], signal: AbortSignal) => Promise<T>) =>
+        locks.request(seriesLock(owner), { ifAvailable: true }, lock => lock ? withStoredSeries(owner, seriesId, decide) : undefined),
     }),
     async read(owner, resource) {
       const value = await get<unknown>(key(owner, resource), database());
       return value === undefined ? undefined : validate(owner, resource, value);
     },
-    async list(owner, collection) {
-      // Every canonical key starts with this exact encoded owner/collection and a comma.
-      // The next code unit after ',' is '-': the exclusive bound includes every ID suffix.
-      const prefix = JSON.stringify([owner, collection]).slice(0, -1) + ',';
-      const range = IDBKeyRange.bound(prefix, prefix.slice(0, -1) + '-', false, true);
-      // List answers only on transaction completion; an abort after the last request answer rejects.
-      // Issue both reads up front: no request callback continues the transaction across a page freeze.
-      const rows = await createStorageTransaction(database)<Array<[IDBValidKey, unknown]>>('readonly', (store, read, done) => {
-        let keys: IDBValidKey[] | undefined, values: unknown[] | undefined;
-        const pair = () => {
-          if (!keys || !values) return;
-          if (keys.length !== values.length) throw new TechnicalFailure('Snapshot storage returned mismatched keys and values');
-          done(keys.map((key, index) => [key, values![index]]));
-        };
-        read(store.getAllKeys(range), result => { keys = result; pair(); });
-        read(store.getAll(range), result => { values = result; pair(); });
+    async readMany(owner, resources) {
+      if (!resources.length) return [];
+      return transaction<Array<ResourceSnapshot | undefined>>('readonly', (store, read, done) => {
+        const rows = new Array<ResourceSnapshot | undefined>(resources.length);
+        let remaining = resources.length;
+        resources.forEach((resource, index) => {
+          read(store.get(key(owner, resource)), value => {
+            rows[index] = value === undefined ? undefined : validate(owner, resource, value);
+            if (!--remaining) done(rows);
+          });
+        });
       });
-      const snapshots: ResourceSnapshot[] = [];
-      for (const [storedKey, value] of rows) {
-        if (typeof storedKey !== 'string') continue;
-        let identity: unknown;
-        try { identity = JSON.parse(storedKey); } catch { continue; }
-        if (!Array.isArray(identity) || identity.length !== 3
-          || identity[0] !== owner || identity[1] !== collection || typeof identity[2] !== 'string'
-          || JSON.stringify(identity) !== storedKey) continue;
-        snapshots.push(validate(owner, { collection, id: identity[2] }, value));
-      }
-      return snapshots;
     },
+    list: (owner, collection) => transaction<ResourceSnapshot[]>('readonly', (store, read, done) => {
+      readCollectionRows(store, read, owner, collection, done);
+    }),
     async put(owner, snapshot) {
       const frozen = validate(owner, snapshot.resource, snapshot);
       let changed = false;

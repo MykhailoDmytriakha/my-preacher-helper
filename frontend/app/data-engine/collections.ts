@@ -258,15 +258,18 @@ export class CollectionReader {
     return Math.max(entry?.state.version ?? 0, entry?.headVersion ?? 0);
   }
 
-  /** A caller has durably confirmed this row without consuming the collection feed. */
-  publishConfirmedRow(snapshot: ResourceSnapshot): void {
-    const entry = this.entries.get(snapshot.resource.collection);
+  /** A caller read these confirmed rows together without consuming the collection feed. */
+  publishConfirmedRows(snapshots: readonly ResourceSnapshot[]): void {
+    const first = snapshots[0];
+    if (!first) return;
+    const entry = this.entries.get(first.resource.collection);
     if (!entry?.loaded || !entry.listeners.size) return;
-    this.validateSnapshots(entry, [snapshot]);
-    const shown = entry.state.snapshots.find(row => row.resource.id === snapshot.resource.id);
-    // A one-row proof made outside the feed cannot order itself after a versionless absence.
-    if ((shown?.value === null && !shown.metadata) || !storesNewCopy(shown, snapshot)) return;
-    this.publishPage(entry, [snapshot]);
+    this.validateSnapshots(entry, snapshots);
+    const compared = snapshots.map(snapshot => ({ snapshot, shown: entry.state.snapshots.find(row => row.resource.id === snapshot.resource.id) }));
+    // Updating half a move would mix versions. An unversioned absence also needs the collection feed.
+    if (compared.some(({ snapshot, shown }) => (shown?.value === null && !shown.metadata) || !canReplaceSnapshot(shown, snapshot))) return;
+    const changed = compared.filter(({ snapshot, shown }) => storesNewCopy(shown, snapshot)).map(({ snapshot }) => snapshot);
+    if (changed.length) this.publishPage(entry, changed);
   }
 
   /** Publish already persisted acknowledgements without spending a network read. */
@@ -621,7 +624,7 @@ export class CollectionReader {
     this.emit(entry);
   }
 
-  private validateSnapshots(entry: Pick<CollectionEntry, 'owner' | 'collection'>, snapshots: ResourceSnapshot[]): void {
+  private validateSnapshots(entry: Pick<CollectionEntry, 'owner' | 'collection'>, snapshots: readonly ResourceSnapshot[]): void {
     const policy = getResourcePolicy(entry.collection);
     const seen = new Set<string>();
     for (const snapshot of snapshots) {

@@ -95,7 +95,7 @@ describe('CollectionReader durable read lifecycle', () => {
     try {
       await settle();
       expect(listener.mock.lastCall?.[0].snapshots).toEqual([absence]);
-      s.reader.publishConfirmedRow(kind === 'legacy' ? legacy('absent') : row('absent'));
+      s.reader.publishConfirmedRows([kind === 'legacy' ? legacy('absent') : row('absent')]);
       expect(listener.mock.lastCall?.[0].snapshots).toEqual([absence]);
     } finally { stop(); s.reader.dispose(); }
   });
@@ -114,14 +114,39 @@ describe('CollectionReader durable read lifecycle', () => {
       s.seed(stored, true);
       jest.mocked(s.snapshots.list).mockClear();
 
-      s.reader.publishConfirmedRow(stored);
-      s.reader.publishConfirmedRow(opening);
+      s.reader.publishConfirmedRows([stored]);
+      s.reader.publishConfirmedRows([opening]);
 
       expect(listener.mock.lastCall?.[0]).toEqual({ ...before, snapshots: [stored] });
       expect(s.snapshots.list).not.toHaveBeenCalled();
       expect(s.transport.list).not.toHaveBeenCalled();
       expect(s.transport.changes).not.toHaveBeenCalled();
       expect(s.cursors.put).not.toHaveBeenCalled();
+    } finally { stop(); s.reader.dispose(); }
+  });
+
+  it('publishes a pair in one view update and rejects the entire pair if one row is older', async () => {
+    const s = setup({ online: false });
+    s.seed(row('from', 1, 'Member'), true);
+    s.seed(row('to', 1, 'Empty'), true);
+    const listener = jest.fn();
+    const stop = s.reader.watch(collection, listener);
+    try {
+      await settle();
+      listener.mockClear();
+      const moved = [row('from', 2, 'Empty'), row('to', 2, 'Member')];
+      s.reader.publishConfirmedRows(moved);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.lastCall?.[0].snapshots).toEqual(moved);
+
+      s.reader.publishConfirmedRows([row('from', 1, 'Member'), row('to', 3, 'Empty')]);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.lastCall?.[0].snapshots).toEqual(moved);
+
+      const returned = [row('from', 3, 'Member'), row('to', 3, 'Empty')];
+      s.reader.publishConfirmedRows(returned);
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(listener.mock.lastCall?.[0].snapshots).toEqual(returned);
     } finally { stop(); s.reader.dispose(); }
   });
 

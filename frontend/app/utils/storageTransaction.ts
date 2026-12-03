@@ -12,9 +12,11 @@ export function createStorageTransaction(database: () => UseStore): CancellableS
   return <T,>(mode: IDBTransactionMode, action: StorageAction<T>, signal?: AbortSignal): Promise<T> => {
     const cancellation = () => signal?.reason ?? new DOMException('Storage transaction cancelled', 'AbortError');
     if (signal?.aborted) return Promise.reject(cancellation());
-    return database()(mode, store => {
+    let began = false;
+    const native = database()(mode, store => {
       // Opening storage can finish after cancellation; this transaction has not done any work.
       if (signal?.aborted) return Promise.reject(cancellation());
+      began = true;
       return new Promise<T>((resolve, reject) => {
         let result: T, cancelled = false;
         const transaction = store.transaction;
@@ -36,6 +38,15 @@ export function createStorageTransaction(database: () => UseStore): CancellableS
         signal?.addEventListener('abort', cancel, { once: true });
         try { action(store, read, value => { result = value; }); } catch (error) { fail(error); }
       });
+    });
+    if (!signal) return native;
+    // A database open may never respond. After the action starts, wait for the native outcome.
+    return new Promise((resolve, reject) => {
+      const unopened = () => { if (!began) reject(cancellation()); };
+      if (signal.aborted) unopened();
+      else signal.addEventListener('abort', unopened, { once: true });
+      const cleanup = () => signal.removeEventListener('abort', unopened);
+      void native.then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
     });
   };
 }
