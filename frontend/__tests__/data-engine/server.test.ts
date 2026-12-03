@@ -862,6 +862,8 @@ describe('relation scope with unrelated owner documents', () => {
       documents.set(catalogPath, originalCatalog);
       documents.set(headPath, { ...originalHead, catalogVerified: false });
       expect(await read()).toBeNull();
+      documents.set(headPath, { ...originalHead, location: false });
+      expect(await read()).toBeNull();
       documents.set(headPath, originalHead);
       expect(await readSeriesRemovalProof('other-owner', seriesA, resource)).toBeNull();
       documents.set(memberPath, { ...documents.get(memberPath), _dataEngine: { protocol: 1, generation: 'new-member', revision: 1, deleted: false } });
@@ -922,6 +924,61 @@ describe('relation scope with unrelated owner documents', () => {
       await expect(readSeriesCatalogProof(owner, [], [resource])).rejects.toMatchObject({ status: 400 });
       expect(transactionWrites).toHaveLength(writes);
     });
+
+    it.each(['addition', 'removal', 'transfer'] as const)(
+      'proves a saved %s after an independent series title reaches the server later',
+      async action => {
+        const resource = { collection: 'sermons', id: 'g' };
+        const independent = { collection: 'series', id: 'independent' };
+        putSeries(independent.id);
+        documents.set('sermons/g', { ...documents.get('sermons/g'), _dataEngine: {
+          protocol: 1, generation: 'known-member', revision: 1, deleted: false,
+        } });
+        if (action !== 'addition') {
+          const added = await processCommand(owner, alpha(earlier));
+          if (added.kind !== 'acknowledged') throw new Error('Expected the first assignment to be saved');
+          if (action === 'removal') {
+            const generation = added.snapshot.metadata!.generation;
+            expect(await processCommand(owner, { ...alpha(later), operationId: 'remove-member-before-title', generation,
+              edits: [{ resource: seriesA, generation, beforeItems: [sermon], afterItems: [],
+                membership: { time: later, observedRevision: added.snapshot.metadata!.revision, added: [], removed: membership(later).added } }] }))
+              .toMatchObject({ kind: 'acknowledged' });
+          }
+        }
+        if (action !== 'removal') expect(await processCommand(owner, beta(later))).toMatchObject({ kind: 'acknowledged' });
+        const catalog = `${HEADS_COLLECTION}/${collectionHeadId(owner, 'series')}`;
+        const beforeTitle = documents.get(catalog)!.version as number;
+        const opening = await readDocument(owner, independent);
+        const edited = { ...opening.value!, title: 'Title saved after the membership' };
+        expect(await processCommand(owner, prepareDomainCommand(owner, 'save-unrelated-title', opening, edited).command))
+          .toMatchObject({ kind: 'acknowledged' });
+        expect(documents.get(catalog)!.version).toBe(beforeTitle + 1);
+        const destination = action === 'removal' ? undefined : seriesB;
+        const sources = action === 'addition' ? [] : [seriesA];
+        const read = () => readSeriesCatalogProof(owner, sources, [resource], destination);
+        const pointer = `${catalog}/changes/${sequenceId(beforeTitle + 1)}`;
+        const writes = transactionWrites.length;
+
+        expect(await read()).toMatchObject({ sources: sources.map(resource => ({ resource })), members: [resource], catalogVersion: beforeTitle + 1,
+          ...(destination && { destination: { resource: destination } }) });
+        expect(transactionReadBatches.at(-1)?.slice(-2)).toEqual([pointer, 'series/independent']);
+        expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
+
+        const savedPointer = documents.get(pointer)!;
+        documents.delete(pointer);
+        expect(await read()).toBeNull();
+        documents.set(pointer, savedPointer);
+        const savedTitle = documents.get('series/independent')!;
+        documents.set('series/independent', { ...savedTitle, items: [sermon], sermonIds: [sermon.refId] });
+        expect(await read()).toBeNull();
+        documents.set('series/independent', savedTitle);
+        const savedHead = documents.get(catalog)!;
+        const tooFar = beforeTitle + 5;
+        documents.set(catalog, { ...savedHead, version: tooFar, _dataEngine: { ...(savedHead._dataEngine as Raw), revision: tooFar + 1 } });
+        expect(await read()).toBeNull();
+        expect(transactionReadBatches.at(-1)).toHaveLength(sources.length + (destination ? 4 : 3));
+        expect(transactionWrites).toHaveLength(writes);
+      });
 
     it.each([false, true])('proves both members in one read-only catalog snapshot; separate source series = %s', async separate => {
       const second = { ...member('batch-second'), position: 2 };

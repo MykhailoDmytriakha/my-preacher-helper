@@ -73,7 +73,7 @@ import { existingRowField, rowConflictPath, rowConflictValue } from './rowFieldA
 import { orderRowText, settledRowDetailComparisons } from './rowTextOrder.server';
 import { SERIES_METADATA_SETTLED, type SeriesMetadataHistoryPage } from './seriesFieldAction';
 import { metadataAfterSeriesItemPlacement, SERIES_ITEM_PLACEMENT_HISTORY } from './seriesItemPlacement.server';
-import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, hasVerifiedSeriesLocation, seriesLocation, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
+import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, seriesLocation, verifiedSeriesLocationVersion, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
 import { compareReturnedSermonText, metadataAfterSermonText, preachingWithReaffirmations, reaffirmedSermonText } from './sermonTextOrder.server';
 import { assembleChangePage, collectionHeadId, HEADS_COLLECTION, parseChangePointer, planFeedWrites, readHeadVersion, sequenceId } from './serverFeed';
 import { planDataCommand, tagNameIsTaken, type RelationReader } from './serverRelations';
@@ -128,6 +128,7 @@ const MAX_RECEIPT_BYTES = 1_000_000;
 const MAX_EXACT_RECEIPT_PARTS = 20;
 const MAX_EFFECT_BYTES = 8 * 1024 * 1024;
 const MAX_READ_RESPONSE_BYTES = 4 * 1024 * 1024;
+const MAX_SERIES_PROOF_CHANGES = 4;
 const RECEIPTS = '_dataEngineReceipts';
 const INVALID_ARGUMENT = 'invalid-argument';
 const PERMISSION_DENIED = 'permission-denied';
@@ -1492,12 +1493,45 @@ export async function readSeriesCatalogProof(owner: string, sources: readonly Re
     throw new DataEngineServerError(INVALID_ARGUMENT, 400);
   }
   if (isLegacyOpen('series') || members.some(member => isLegacyOpen(member.collection))) return null;
-  const documents = await adminDb.runTransaction(transaction => transaction.getAll(
+  return adminDb.runTransaction(transaction => readSeriesCatalogProofAt(transaction, owner, sources, members, destination), { readOnly: true });
+}
+
+/** Verify intervening series changes inside the same catalog snapshot. */
+async function seriesChangesPreserveProof(transaction: Transaction, owner: string, catalog: DocumentReference,
+  after: number, version: number, covered: ReadonlySet<string>, members: ReadonlySet<string>): Promise<boolean> {
+  const count = version - after;
+  if (count > MAX_SERIES_PROOF_CHANGES) return false;
+  const changes = await transaction.getAll(...Array.from({ length: count }, (_, index) =>
+    catalog.collection('changes').doc(sequenceId(after + index + 1))));
+  if (changes.length !== count) return false;
+  const changed = new Set<string>();
+  for (const [index, document] of changes.entries()) {
+    const raw = document.data();
+    const pointer = raw && parseChangePointer('series', document.id, raw);
+    if (pointer?.version !== after + index + 1) return false;
+    if (!covered.has(pointer.resource.id)) changed.add(pointer.resource.id);
+  }
+  if (!changed.size) return true;
+  const snapshots = await transaction.getAll(...[...changed].map(id => adminDb.collection('series').doc(id)));
+  return snapshots.length === changed.size && snapshots.every(document => {
+    const resource = { collection: 'series', id: document.id };
+    const raw = document.data();
+    if (!raw || !owns(owner, resource, raw)) return false;
+    const snapshot = snapshotFromRaw(resource, raw);
+    return Boolean(snapshot.metadata?.generation
+      && (!snapshot.value || !membershipItems(snapshot.value).some(item => members.has(memberKey(item)))));
+  });
+}
+
+async function readSeriesCatalogProofAt(transaction: Transaction, owner: string, sources: readonly ResourceRef[],
+  members: readonly ResourceRef[], destination: ResourceRef | undefined): Promise<SeriesCatalogProof | null> {
+  const catalog = adminDb.collection(HEADS_COLLECTION).doc(collectionHeadId(owner, 'series'));
+  const documents = await transaction.getAll(
     ...sources.map(resource => adminDb.collection('series').doc(resource.id)),
-    adminDb.collection(HEADS_COLLECTION).doc(collectionHeadId(owner, 'series')),
+    catalog,
     ...(destination ? [adminDb.collection('series').doc(destination.id)] : []),
     ...members.flatMap(member => [adminDb.collection(member.collection).doc(member.id), seriesMembershipHeadRef(member)]),
-  ), { readOnly: true });
+  );
   const stored: ResourceSnapshot[] = [];
   const sourceMembers = new Set<string>();
   for (const [index, source] of sources.entries()) {
@@ -1523,21 +1557,29 @@ export async function readSeriesCatalogProof(owner: string, sources: readonly Re
     const key = memberKey(item);
     destinationCounts.set(key, (destinationCounts.get(key) ?? 0) + 1);
   }
-  const verified = members.every((member, index) => {
+  const selected = new Set<string>();
+  let checkedThrough = catalogVersion;
+  for (const [index, member] of members.entries()) {
     const [memberDoc, membershipHead] = [related[index * 2], related[index * 2 + 1]];
     const raw = memberDoc?.data();
     const key = memberKey({ type: member.collection === 'sermons' ? 'sermon' : 'group', refId: member.id });
-    return Boolean(raw && owns(owner, member, raw) && !sourceMembers.has(key)
-      && (!target || destinationCounts.get(key) === 1)
-      && hasVerifiedSeriesLocation(membershipHead?.data(), owner, snapshotFromRaw(member, raw), catalogVersion, location));
-  });
-  if (!verified) return null;
+    if (!raw || !owns(owner, member, raw) || sourceMembers.has(key) || (target && destinationCounts.get(key) !== 1)) return null;
+    const checked = verifiedSeriesLocationVersion(membershipHead?.data(), owner, snapshotFromRaw(member, raw), location);
+    if (checked === undefined || checked < 1 || checked > catalogVersion) return null;
+    checkedThrough = Math.min(checkedThrough, checked);
+    selected.add(key);
+  }
   // A choice needs every copy. Count each serialized document separately so a large proof can stop early.
   const envelope = { sources: [], members, catalogVersion, ...(target && { destination: null }) };
   let bytes = Buffer.byteLength(JSON.stringify(envelope));
   for (const snapshot of target ? [...stored, target] : stored) {
     bytes += Buffer.byteLength(JSON.stringify(snapshot)) + 1;
     if (bytes > MAX_READ_RESPONSE_BYTES) return null;
+  }
+  if (checkedThrough < catalogVersion) {
+    const covered = new Set(sources.map(resource => resource.id));
+    if (destination) covered.add(destination.id);
+    if (!await seriesChangesPreserveProof(transaction, owner, catalog, checkedThrough, catalogVersion, covered, selected)) return null;
   }
   return { sources: stored, members, catalogVersion, ...(target && { destination: target }) };
 }

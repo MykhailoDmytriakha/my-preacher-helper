@@ -111,13 +111,15 @@ export function indexedSeriesMembership(raw: unknown, owner: string, member: Res
   return head && (head.catalogVerified || head.applied || head.time) ? location : undefined;
 }
 
-/** The location must be the one verified at the catalog version the same transaction read. */
-export function hasVerifiedSeriesLocation(raw: unknown, owner: string, member: ResourceSnapshot, catalogVersion: number,
-  location: MembershipLocation | null): boolean {
+/** The matching head proves this live member's location through one catalog version. */
+export function verifiedSeriesLocationVersion(raw: unknown, owner: string, member: ResourceSnapshot,
+  location: MembershipLocation | null): number | undefined {
   const generation = member.metadata?.generation;
   const head = matchingHead(raw, owner, member, location);
-  return Boolean(member.value && !member.metadata?.deleted && generation && head?.memberGeneration === generation
-    && head?.catalogVerified && head.catalogVersion === catalogVersion);
+  if (member.value && !member.metadata?.deleted && generation && head?.memberGeneration === generation
+    && head.catalogVerified && (location !== null || head.location === null)) {
+    return head.catalogVersion;
+  }
 }
 
 /** A single series tombstone records its removal without per-member writes. */
