@@ -13249,3 +13249,11 @@ In Settings → Structure templates, create a template, rename it from its row a
 The template component test failed before the fix. Native tests cover the queued creation, independent later words and a late refusal. All 436 related tests passed. The production build completed with TypeScript validation, and scoped lint reported zero errors. In hidden Chrome, the corrected build showed the renamed template and point while offline, after reload, and after reconnecting with the row expanded. No recovery offer appeared. The emulator confirmed both values after reconnection and received no command during the cut. The same production build, which includes the series guard for an incomplete local transfer, passed the series reload and reconnection scenario again.
 
 After authorized release, verify a disposable template from Settings through creation, rename, point entry and reopen. Confirm both values and a clear recovery panel. Exercise the intentional network cut on the local emulator. Evidence is in artifacts/dec03-offline-template-recovery/README.md.
+
+### BUG-20261203-saved-work-offered-as-unsaved · Keep queued sermon copies out of Scratch recovery
+
+In Sermons → New Sermon, create a sermon offline, rename it, add a thought, reload and then open Scratch. The baseline left an unnecessary recovery panel in that mode. The same narrow filter used by Groups, Series, Brothers’ council and Structure templates now leaves the sermon’s exact queued creation and edits alone. Unsaved words and actual refusals remain discoverable.
+
+The native tests were red for queued sermon copies and passed after the change. The private scratch-note and refusal controls passed as well. All 452 related tests passed. TypeScript and production compilation passed, and scoped lint reported zero errors. In hidden Chrome the corrected UI showed no recovery offer in Classic or when opening Scratch. It stayed clear when reconnecting. Firestore received no command during the deliberate cut and confirmed the exact title and thought after reconnecting.
+
+After authorized release, exercise a disposable sermon, change its title, add a thought, reopen it and enter Scratch. Confirm the authored text and a clear recovery panel. The emulator remains the place for deliberate network cuts and withheld replies. Evidence is in artifacts/dec03-offline-sermon-recovery/README.md.

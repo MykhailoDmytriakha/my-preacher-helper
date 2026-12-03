@@ -4281,6 +4281,7 @@ describe('DataEngine composition', () => {
   it.each([
     ['groups', 'queued'], ['groups', 'later words'], ['groups', 'refused'], ['series', 'queued'], ['councils', 'queued'],
     ['planTemplates', 'queued'], ['planTemplates', 'later words'], ['planTemplates', 'refused'],
+    ['sermons', 'queued'], ['sermons', 'later words'], ['sermons', 'refused'],
   ] as const)(
     'offers an offline creation from %s only when recovery has work to do: %s', async (collection, scenario) => {
       const s = setup({ online: false, nativeChoice: true });
@@ -4291,10 +4292,13 @@ describe('DataEngine composition', () => {
         series: { title: 'Saved words', theme: 'Theme', bookOrTopic: 'Ruth', status: 'draft', sermonIds: [], items: [] },
         councils: { title: 'Saved words', status: 'preparing', topics: [] },
         planTemplates: { name: 'Saved name', structure: { introduction: [], main: [], conclusion: [] } },
+        sermons: { title: 'Saved sermon', verse: 'Psalm 23:1', date: '2026-12-03', thoughts: [], scratch: [] },
       };
       const draft = { userId: 'owner', createdAt: '2026-12-03', updatedAt: '2026-12-03', ...fields[collection] };
       const textField = collection === 'planTemplates' ? 'name' : 'description';
-      const laterWords = { [textField]: 'More words after Create' };
+      const laterWords: DocumentData = collection === 'sermons'
+        ? { scratch: [{ id: 'private-scratch', text: 'More words after Create', createdAt: '2026-12-03' }] }
+        : { [textField]: 'More words after Create' };
       try {
         await editor.edit(draft);
         await editor.save();
@@ -4320,7 +4324,7 @@ describe('DataEngine composition', () => {
           expect(await s.engine.listRecoveryChoices()).toEqual([]);
         }
         if (scenario === 'later words') {
-          expect(s.server.get(keyOf('owner', ref))?.value?.[textField]).toBe(collection === 'planTemplates' ? 'Saved name' : 'Original words');
+          expect(s.server.get(keyOf('owner', ref))?.value).toMatchObject(draft);
           expect(await s.engine.listRecoveryChoices(ref)).toMatchObject(drafts);
         }
         if (scenario === 'refused') {
