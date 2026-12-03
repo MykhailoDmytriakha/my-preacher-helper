@@ -515,6 +515,16 @@ describe('DataEngine HTTP routes', () => {
     expect(readCollectionChanges).toHaveBeenLastCalledWith('verified-owner', 'sermons', 0, {});
   });
 
+  it('passes a valid clock challenge on the authenticated change feed and drops a malformed one', async () => {
+    const input = request('http://localhost/api/data-engine/changes/sermons?after=2');
+    input.headers.set('x-engine-action-clock', 'fresh-1');
+    expect((await changes(input, listContext)).status).toBe(200);
+    expect(readCollectionChanges).toHaveBeenLastCalledWith('verified-owner', 'sermons', 2, { actionClockChallenge: 'fresh-1' });
+    input.headers.set('x-engine-action-clock', 'x'.repeat(81));
+    expect((await changes(input, listContext)).status).toBe(200);
+    expect(readCollectionChanges).toHaveBeenLastCalledWith('verified-owner', 'sermons', 2, {});
+  });
+
   it.each(['', 'after=-1', 'after=1.5', 'after=1&after=2', 'after=0&limit=', 'after=0&limit=1&limit=2', 'after=0&owner=victim'])('rejects malformed change query %s', async query => {
     expect((await changes(request(`http://localhost/api/data-engine/changes/sermons?${query}`), listContext)).status).toBe(400);
     expect(readCollectionChanges).not.toHaveBeenCalled();

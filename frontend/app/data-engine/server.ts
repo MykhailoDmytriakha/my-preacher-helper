@@ -1959,7 +1959,7 @@ export async function listDocuments(owner: string, collection: string, options: 
   }, { readOnly: true });
 }
 
-export async function readCollectionChanges(owner: string, collection: string, after: number, options: { limit?: number } = {}): Promise<CollectionChanges> {
+export async function readCollectionChanges(owner: string, collection: string, after: number, options: { limit?: number; actionClockChallenge?: string } = {}): Promise<CollectionChanges & ClockEcho> {
   checkOwner(owner);
   resourcePolicy({ collection, id: owner });
   const limit = options.limit ?? 100;
@@ -1981,7 +1981,11 @@ export async function readCollectionChanges(owner: string, collection: string, a
       if (!owns(owner, resource, raw)) throw new DataEngineServerError(PERMISSION_DENIED, 403);
       return [resource.id, snapshotFromRaw(resource, raw)] as const;
     }));
-    return { ...assembleChangePage(version, after, pointers, new Map(snapshots)), ...legacyOpenness(collection) };
+    // A device that already holds its list syncs through this feed alone, so its server-time sample comes from here.
+    const actionClock = usesActionClock(collection) && options.actionClockChallenge && head.readTime
+      ? { challenge: options.actionClockChallenge, serverMs: Math.floor(head.readTime.toMillis()) }
+      : undefined;
+    return { ...assembleChangePage(version, after, pointers, new Map(snapshots)), ...legacyOpenness(collection), ...(actionClock && { actionClock }) };
   }, { readOnly: true });
 }
 

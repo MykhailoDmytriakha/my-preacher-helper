@@ -1,5 +1,5 @@
 import { getRequiredAuthenticatedUid } from '@/api/auth/requireAuthenticatedUid.server';
-import { assertDataEngineEnabled, DataEngineServerError, readCollectionChanges, serverErrorResponse } from '@/data-engine/server';
+import { assertDataEngineEnabled, DataEngineServerError, readActionClockChallenge, readCollectionChanges, serverErrorResponse } from '@/data-engine/server';
 import { withStore } from '@/services/storeAvailability.server';
 
 export const runtime = 'nodejs';
@@ -17,7 +17,11 @@ export async function GET(request: Request, context: { params: Promise<{ collect
     const limit = params.get('limit');
     if ([...params.keys()].some(key => key !== 'after' && key !== 'limit') || params.getAll('after').length !== 1 || params.getAll('limit').length > 1
         || after === null || !/^\d+$/.test(after) || (limit !== null && !/^\d+$/.test(limit))) throw new DataEngineServerError('invalid-argument', 400);
-    const result = await withStore(() => readCollectionChanges(owner, collection, Number(after), limit === null ? {} : { limit: Number(limit) }), { startedAt });
+    const challenge = readActionClockChallenge(collection, request.headers);
+    const result = await withStore(() => readCollectionChanges(owner, collection, Number(after), {
+      ...(limit !== null && { limit: Number(limit) }),
+      ...(challenge && { actionClockChallenge: challenge }),
+    }), { startedAt });
     return Response.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return serverErrorResponse(error); }
 }

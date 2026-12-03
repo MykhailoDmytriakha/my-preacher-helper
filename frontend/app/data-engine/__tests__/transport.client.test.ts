@@ -50,6 +50,34 @@ describe('HTTP engine transport', () => {
     expect(receive).toHaveBeenCalledWith('owner', 1_800_000_000_001);
   });
 
+  // A device that already holds its list reads only the change feed; it must be calibrated there too.
+  it('pairs the change feed read with a fresh clock challenge and discards cached echoes', async () => {
+    const receive = jest.fn();
+    const clock = { begin: () => ({ challenge: 'challenge', receive }) };
+    const changes = { snapshots: [], cursor: 3, version: 3, hasMore: false };
+    jest.mocked(requestOwnerJson).mockClear().mockResolvedValueOnce({
+      status: 200, value: { ...changes, actionClock: { challenge: 'cached', serverMs: 1_800_000_000_000 } },
+    }).mockResolvedValueOnce({
+      status: 200, value: { ...changes, actionClock: { challenge: 'challenge', serverMs: 1_800_000_000_001 } },
+    });
+    const transport = createHttpEngineTransport(clock);
+    expect(await transport.changes('owner', 'serviceOrders', 3)).toEqual(changes);
+    expect(receive).not.toHaveBeenCalled();
+    expect(await transport.changes('owner', 'serviceOrders', 3)).toEqual(changes);
+    expect(requestOwnerJson).toHaveBeenLastCalledWith('/api/data-engine/changes/serviceOrders?after=3', expect.objectContaining({
+      headers: { 'x-engine-action-clock': 'challenge' },
+    }));
+    expect(receive).toHaveBeenCalledWith('owner', 1_800_000_000_001);
+  });
+
+  it('asks no clock of a change feed whose collection keeps no action time', async () => {
+    const begin = jest.fn();
+    jest.mocked(requestOwnerJson).mockClear().mockResolvedValueOnce({ status: 200, value: { snapshots: [], cursor: 0, version: 0, hasMore: false } });
+    await createHttpEngineTransport({ begin }).changes('owner', 'studyMaterials', 0);
+    expect(begin).not.toHaveBeenCalled();
+    expect(jest.mocked(requestOwnerJson).mock.calls[0][1]).not.toHaveProperty('headers');
+  });
+
   it('accepts all tombstones of a large confirmed topic and refuses incomplete or substituted evidence', async () => {
     const places = Array.from({ length: 150 }, (_, index) => ({ id: `place-${index}`, opening: '{}', generation: `g-${index}` }));
     const topic: DataCommand = {
