@@ -56,7 +56,7 @@ const ORDERED_BOOKS: Array<{ english: string; aliases: string[] }> = [
   { english: 'Psalms', aliases: ['псалтирь', 'пс', 'псал', 'псалми', 'псалом', 'псалмы', 'psalm'] },
   { english: 'Proverbs', aliases: ['притчи', 'поу́чения', 'притч', 'притчи соломоновы', 'прит', 'приповістки', 'прип', 'приповісті', 'приповістей'] },
   { english: 'Ecclesiastes', aliases: ['екклесиаст', 'проповедник', 'екк', 'ек', 'екклезіяст', 'еккл', 'екл', 'проповідник'] },
-  { english: 'Song of Solomon', aliases: ['песнь песней', 'песнь-песней', 'песн', 'песнь', 'пісня пісень', 'пісн', 'пісня над піснями', 'пісн піс'] },
+  { english: 'Song of Solomon', aliases: ['Song of Songs', 'песнь песней', 'песнь-песней', 'песн', 'песнь', 'пісня пісень', 'пісн', 'пісня над піснями', 'пісн піс'] },
   // Major Prophets
   { english: 'Isaiah', aliases: ['исаия', 'книга исаии', 'ис', 'ісая', 'іс'] },
   { english: 'Jeremiah', aliases: ['иеремия', 'книга иеремии', 'иер', 'єремія', 'єр'] },
@@ -171,11 +171,8 @@ const BOOK_ALIAS_ENTRIES = ORDERED_BOOKS.flatMap(({ english, aliases }) => {
   return Array.from(aliasSet).map((alias) => [alias, english] as [string, string]);
 });
 
-/** Looked up without the apostrophe, as every name is read («Филип'ян» and «Филипян»); listed as written. */
-const BOOK_ALIASES = BOOK_ALIAS_ENTRIES.reduce<Record<string, string>>((acc, [alias, book]) => {
-  acc[withoutApostrophe(alias)] = book;
-  return acc;
-}, {});
+// Keep aliases as written for detection. Index them by the same words as the input parser.
+const BOOK_ALIASES = new Map(BOOK_ALIAS_ENTRIES.map(([alias, book]) => [nameWords(alias).toLowerCase(), book] as const));
 
 /**
  * Forms one language writes for a book that the shared list above cannot hold, because another language reads
@@ -303,7 +300,7 @@ const writtenBookOf = (input: string, locale?: AppLocale): string | null => {
   const ownForm = written ? OWN_LANGUAGE_ALIASES[written]?.get(input.toLowerCase()) : undefined;
   if (ownForm) return ownForm;
 
-  const direct = BOOK_ALIASES[input.toLowerCase()];
+  const direct = BOOK_ALIASES.get(input.toLowerCase());
   if (direct) return direct;
 
   // Try bibleData lookup (supports all locales)
@@ -370,6 +367,8 @@ const resolveBook = (input: string, locale?: AppLocale): BookMatch | null => {
 
 type ParsedReference = Omit<ScriptureReference, 'id'>;
 
+const MAX_BOOK_TOKENS = Math.max(...getReferenceBookAliases().map(alias => nameWords(alias).split(' ').length));
+
 const resolveBookFromTokens = (
   tokens: string[],
   locale?: AppLocale
@@ -378,7 +377,7 @@ const resolveBookFromTokens = (
   consumed: number;
 } | null => {
   const maybeBookParts: string[] = [];
-  const maxBookTokens = Math.min(4, tokens.length);
+  const maxBookTokens = Math.min(MAX_BOOK_TOKENS, tokens.length);
   for (let i = 1; i <= maxBookTokens; i += 1) {
     maybeBookParts.push(tokens.slice(0, i).join(' '));
   }
