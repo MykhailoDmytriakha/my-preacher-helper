@@ -929,6 +929,52 @@ describe('DataEngine membership ownership', () => {
     }
     const online = (t: ReturnType<typeof engineFixture>) => { t.engine.setOnline(true); };
 
+    it.each([false, true])('only offers closed series membership after a real refusal; moves from another series = %s', async transfer => {
+      const t = engineFixture();
+      try {
+        const scope = await t.engine.beginMembership();
+        await scope.update(transfer ? move : add);
+        await scope.save();
+        const { scopeId, requestIds } = scope.getState().record;
+        t.engine.releaseMembership(scopeId);
+        await settle();
+
+        expect(requestIds).toHaveLength(transfer ? 2 : 1);
+        expect(await t.engine.listMembershipRecovery()).toMatchObject([{ scopeId, phase: 'submitted', requestIds }]);
+        expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'queued' });
+
+        await refuse(t, scopeId, [requestIds[0]]);
+        expect(await t.engine.listMembershipRecoveryChoices()).toMatchObject([{ scopeId, requestIds }]);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
+
+    it('keeps other recovery choices readable when a saved move has an incomplete atomic scope', async () => {
+      const t = engineFixture();
+      try {
+        const moving = await t.engine.beginMembership();
+        await moving.update(move);
+        await moving.save();
+        const saved = moving.getState().record;
+        expect(saved.requestIds).toHaveLength(2);
+        t.engine.releaseMembership(saved.scopeId);
+        await settle();
+        const other = await t.engine.beginMembership();
+        await other.update(add);
+        await other.save();
+        const { scopeId: otherScope, requestIds } = other.getState().record;
+        await refuse(t, otherScope, requestIds);
+        const actualList = t.scopes.list.bind(t.scopes);
+        jest.spyOn(t.scopes, 'list').mockImplementation(async owner => (await actualList(owner)).map(record =>
+          record.scopeId === saved.scopeId ? { ...record, requestIds: saved.requestIds.slice(0, 1) } : record));
+
+        expect((await t.engine.listMembershipRecoveryChoices()).map(record => record.scopeId))
+          .toEqual(expect.arrayContaining([saved.scopeId, otherScope]));
+      } finally { t.engine.dispose(); }
+    });
+
     it('says so from a fresh server read, never settles by itself, and keeps the server version on the press', async () => {
       const t = engineFixture(), scopeId = await refused(t);
       t.server.set('b', copy('b', [looseRow]));

@@ -51,7 +51,7 @@ beforeEach(() => {
   process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'series';
 });
 afterEach(() => { delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; });
-it('projects a queued atomic move immediately, recovers its status after restart, then confirms it', async () => {
+it('projects a queued atomic move after restart and delivers it without asking for recovery', async () => {
   const { harness, view, Workspace } = setup();
   await screen.findByRole('heading', { name: 'b', level: 1 });
   fireEvent.click(screen.getAllByRole('button', { name: 'workspaces.series.actions.addGroup' })[0]);
@@ -65,13 +65,8 @@ it('projects a queued atomic move immediately, recovers its status after restart
   jest.mocked(createBrowserDataEngine).mockImplementation(() => { const browser = harness.createBrowser(); browser.engine.setOnline(false); return browser; });
   const restored = render(<Workspace />);
   await screen.findByRole('heading', { name: 'Meeting' });
-  const recovery = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
-  const panel = recovery.parentElement!;
-  const recoveredMove = await within(panel).findByRole('option', { name: 'Meeting · b' });
-  fireEvent.change(within(panel).getByRole('combobox'), { target: { value: recoveredMove.getAttribute('value') } });
-  fireEvent.click(within(panel).getByRole('button', { name: 'dataSync.recover' }));
   await act(async () => { await settleEngine(); });
-  // The recovered move waits in the queue silently (isSyncTrouble); delivery below proves it was recovered.
+  expect(screen.queryByRole('heading', { name: 'workspaces.series.membershipRecovery' })).not.toBeInTheDocument();
   expect(screen.queryByText('dataSync.phase.queued')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'dataSync.discardAction' })).not.toBeInTheDocument();
   await act(async () => { harness.engine.setOnline(true); await harness.engine.retry(); await settleEngine(); });
@@ -95,8 +90,9 @@ it.each(['current', 'reopened', 'fallback', 'independent'] as const)(
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' }));
       await act(async () => { await settleEngine(); });
       fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
-      await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
       await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(screen.queryByRole('heading', { name: 'workspaces.series.membershipRecovery' })).not.toBeInTheDocument();
       harness.replace({ ...initial, metadata: { ...initial.metadata!, revision: 2 },
         value: { ...initial.value!, items: [member], seriesKind: 'group' } });
       await act(async () => { refusal.resolve(); await settleEngine(); });

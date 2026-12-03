@@ -1085,7 +1085,20 @@ export class DataEngine {
         if (!present.has(scopeId)) this.deferredMembershipChecks.delete(scopeId);
       }
     }
-    return this.recoveryChoices(owner, generation, 'membership', records, record => record.scopeId);
+    const submitted = records.filter(record => record.phase === 'submitted' && !record.creation);
+    const ids = new Set(submitted.flatMap(record => record.requestIds));
+    const requests = new Map((await this.commits.listByIds(ids)).map(request => [request.id, request]));
+    this.assertCurrent(owner, generation);
+    const choices = records.filter(record => {
+      if (record.phase !== 'submitted' || record.creation || !record.requestIds.length) return true;
+      const rows = record.requestIds.flatMap(id => {
+        const request = requests.get(id);
+        return request ? [request] : [];
+      });
+      const { phase } = describeMembershipDelivery(record, rows, this.pending);
+      return phase !== 'queued' && phase !== 'sending';
+    });
+    return this.recoveryChoices(owner, generation, 'membership', choices, record => record.scopeId);
   }
 
   private refusedMembershipRequests(record: MembershipScopeRecord, find: (id: string) => CommitRequest | undefined) {

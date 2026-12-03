@@ -13231,3 +13231,13 @@ The red tests covered an offline creation, a closed manual Save, a meeting form 
 In hidden Chrome using a service worker and an actual local network cut, create and rename passed for Groups, Brothers’ council, and a Hard questions theme. The Groups list stayed clear during reconnection on the same mounted page. In Series, the creation and metadata options disappeared. Adding a sermon during the same offline session still produced a separate membership recovery option, which remains in the tracker. The emulator received no command during the network cut and held the authored values after reconnection.
 
 After authorized release, verify create and rename on disposable records and confirm Groups stays clear when reconnecting in the same list. Leave a private draft before Save and check that it is still offered. Evidence is in artifacts/dec03-offline-create-recovery/README.md.
+
+### BUG-20261203-saved-work-offered-as-unsaved · Keep a queued series membership Save out of recovery
+
+In Series → open a series → Add Sermon, a saved membership change stays visible in the projected series through an offline reload. The recovery list leaves it alone while its exact durable requests are queued or sending. A late refusal still appears on the open page, and the original change is available for review. An incomplete local record of a move stays available without hiding the other choices or permitting cancellation without complete evidence.
+
+The native tests were red for both a one-request add and a two-request transfer. A separate test was red when the incomplete transfer prevented the whole list from opening. All 206 related tests passed, with zero scoped lint errors. Hidden Chrome showed the added sermon after reloading offline, showed the updated series on the same list after reconnecting, and reopened it with no recovery prompt. The emulator received no command during the network cut and confirmed creation, title and membership after reconnecting.
+
+The production-mode build used for the Chrome comparison included the queue filter. The subsequent guard for incomplete local records has native test coverage. Two exact cold build retries exceeded their time limits, and the dev-mode replay could not navigate to a newly created route without a network.
+
+After authorized release, use a disposable series and a disposable existing sermon. Add the sermon, reload the series and return to the Series list. Check that the sermon remains in place and the recovery panel stays clear. Exercise deliberate network cuts and refusals on the local emulator. Evidence is in artifacts/dec03-queued-membership-recovery/README.md.

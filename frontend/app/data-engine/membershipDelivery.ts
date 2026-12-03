@@ -1,6 +1,6 @@
 import { reorderSeriesItemsById } from '@/utils/seriesItems';
 
-import { cancellationScope, canCancelSavedIntent } from './atomicCommits';
+import { cancellationScope, canCancelSavedIntent, IncompleteAtomicOwnershipError } from './atomicCommits';
 import { equalValues } from './fieldValues';
 import { memberKey, membershipItems, projectMembershipAction, type MembershipRef } from './membershipIntent';
 import { MAX_RELATION_RESOURCES, MAX_SERIES_TRANSFER_MEMBERS } from './protocol';
@@ -71,7 +71,13 @@ export function describeActionDelivery(owner: string, requestIds: readonly strin
   const complete = participants as CommitRequest[];
   if (complete.every(request => request.state === 'acknowledged')) return status('acknowledged');
   if (complete.every(request => request.state === 'cancelled')) return status('cancelled');
-  const chain = cancellationScope(owned, '', requestIds);
+  let chain: CommitRequest[];
+  try {
+    chain = cancellationScope(owned, '', requestIds);
+  } catch (error) {
+    if (error instanceof IncompleteAtomicOwnershipError) return status('unavailable');
+    throw error;
+  }
   const entries = journal.filter(entry => entry.command.owner === owner);
   const operations = new Set(complete.flatMap(request => [request.atomic?.id, request.command?.operationId].filter(Boolean)));
   const deliveries = entries.filter(entry => operations.has(entry.command.operationId));

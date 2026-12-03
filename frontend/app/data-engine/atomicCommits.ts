@@ -369,6 +369,13 @@ export function initializeCommit(record: CommitRequest, records: readonly Commit
   return { ...record, initialized: true };
 }
 
+export class IncompleteAtomicOwnershipError extends Error {
+  constructor() {
+    super('Incomplete atomic commit ownership');
+    this.name = 'IncompleteAtomicOwnershipError';
+  }
+}
+
 /** Atomic participants share ownership, never a second transport or journal. */
 export function atomicParticipants(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest[] {
   const identity = record.atomic;
@@ -378,7 +385,7 @@ export function atomicParticipants(record: CommitRequest, records: readonly Comm
   if (identity.participants.length < minimum || identity.participants.length > MAX_RELATION_RESOURCES || identity.id !== identity.participants[0]
     || new Set(identity.participants).size !== identity.participants.length || !identity.participants.includes(record.id)
     || participants.some(candidate => !candidate || candidate.owner !== record.owner || !equalValues(candidate.atomic, identity))) {
-    throw new Error('Incomplete atomic commit ownership');
+    throw new IncompleteAtomicOwnershipError();
   }
   return participants as CommitRequest[];
 }
