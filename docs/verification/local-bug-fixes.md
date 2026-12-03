@@ -13185,3 +13185,9 @@ The full gate on `d91c91f6e` passed 1,335 suites and 19,344 tests. Three suites 
 Preparing a retained service field with an empty predecessor now uses the service-order collection reader. A manual comparison or a capture with a pending dependency takes the existing full lookup path. The read runs before the atomic check described above.
 
 The red regression read 1,000 other requests while preparing the step. After the fix all 260 related tests passed. Hidden Chrome read one instead of 1,001 when a title Save arrived before preparation. The old version-1 database without collection indexes also read one. The emulator saved the two fields independently and each reopened screen matched. TypeScript, production compilation and scoped lint passed with zero errors. Evidence is in artifacts/dec03-service-draft-preparation/README.md.
+
+### BUG-20261112-collection-open-rescans-whole-cache · Begin service-only startup recovery with its own queue
+
+When the startup scan finds service drafts or reserves alone, it reads the service-order queue to decide what to resume. Mixed drafts take the full queue path. The regular delivery pass handles requests that arrive while the recovery pass is starting.
+
+The red regression read 1,000 refused note requests in the service recovery pass. The fixed test read zero and saved the draft. All 552 related tests passed. In hidden Chrome the aggregate before the fresh service read was 7,000 stored request bodies on the baseline and 6,000 on the indexed candidate. The old version-1 database without collection indexes was also able to restore the exact step. The three reopened screens matched, and the emulator advanced one revision in each run. TypeScript, production compilation and scoped lint passed with zero errors. Evidence is in artifacts/dec03-service-draft-discovery/README.md.

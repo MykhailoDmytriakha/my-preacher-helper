@@ -962,6 +962,40 @@ describe('startup ownership of service field drafts', () => {
     return { reading, continueRead };
   }
 
+  it('reads only the service queue when all startup drafts belong to service orders', async () => {
+    await leaveDraft('closed-order');
+    for (let index = 0; index < 1000; index++) {
+      const row = storedRequest(`unrelated-note-${index}`, `unrelated-writer-${index}`);
+      seedRequest(device.storage, { ...row, state: 'refused', result: { kind: 'refused', operationId: row.id, code: 'invalid-document' } });
+    }
+    let awaitingQueue = false;
+    const reads: [scope: string, rows: number][] = [];
+    const scan = device.forms.listMeetingDrafts!;
+    const full = device.commits.list;
+    const scoped = device.commits.listForCollection!;
+    const record = async (scope: string, reading: ReturnType<typeof full>) => {
+      const inspecting = awaitingQueue;
+      awaitingQueue = false;
+      const rows = await reading;
+      if (inspecting) reads.push([scope, rows.length]);
+      return rows;
+    };
+    jest.spyOn(device.forms, 'listMeetingDrafts').mockImplementationOnce(async uid => {
+      const drafts = await scan(uid);
+      awaitingQueue = true;
+      return drafts;
+    });
+    jest.spyOn(device.commits, 'list').mockImplementation(uid => record('all', full(uid)));
+    jest.spyOn(device.commits, 'listForCollection').mockImplementation((uid, collection) => record(collection, scoped(uid, collection)));
+
+    await device.start();
+    await device.engine.retry();
+
+    expect(device.transport.send).toHaveBeenCalledTimes(1);
+    expect(device.stored().value?.steps).toEqual([{ ...firstStep, body: input.value }]);
+    expect(reads).toEqual([['serviceOrders', 0]]);
+  });
+
   it('prepares a closed service field without reading Saves from other sections', async () => {
     const editorId = await leaveDraft('prepared');
     const source = await device.checkpoints.read(owner, editorId);

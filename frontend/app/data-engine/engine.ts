@@ -2552,7 +2552,10 @@ export class DataEngine {
       const reserveIds = new Set(this.options.serviceOrderReserveStorage?.listServices(owner).map(source => source.id));
       if (!copies.length && !meetingDrafts.length && !reserveIds.size) { state.waiting.clear(); return; }
       const onlyFreshMeetings = !copies.length && !reserveIds.size && meetingDrafts.every(({ record }) => !record.predecessor);
-      let requests = await (onlyFreshMeetings ? this.commits.listForCollection('groups') : this.commits.list());
+      const onlyServiceOrders = !meetingDrafts.length
+        && copies.every(({ record }) => record.checkpoint.confirmed.resource.collection === 'serviceOrders');
+      const collection = onlyFreshMeetings ? 'groups' : onlyServiceOrders ? 'serviceOrders' : null;
+      let requests = await (collection ? this.commits.listForCollection(collection) : this.commits.list());
       active();
       if (onlyFreshMeetings) {
         const byScope = new Map(meetingDrafts.map(({ scopeId, record }) => [scopeId, record]));
