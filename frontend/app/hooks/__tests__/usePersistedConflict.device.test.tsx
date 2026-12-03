@@ -70,7 +70,7 @@ it('discovers a stored comparison by document when no document is selected yet',
   expect(index.result.current[3].nextDocument()).toBeNull();
 });
 
-it('recovers the committed edit if the browser leaves before retiring the older reserve', async () => {
+it('shows the committed edit after a crash while leaving the prior reserve readable by an older client', async () => {
   const device = installStorageHarness();
   const earlier = makeConflict('Old version before the crash');
   const latest = makeConflict('Edit committed before the crash');
@@ -92,7 +92,7 @@ it('recovers the committed edit if the browser leaves before retiring the older 
   const reopened = renderHook(() => usePersistedConflict<{ title: string }>(owner, doc, aggregate));
   await waitFor(() => expect(reopened.result.current[3].copies.map(copy => copy.value)).toEqual([latest]));
   expect(reopened.result.current[0]).toEqual(latest);
-  expect(localStorage.getItem(earlierKey)).toBeNull();
+  expect(localStorage.getItem(earlierKey)).not.toBeNull();
   await act(async () => device.finishCompletion());
 });
 
@@ -226,7 +226,7 @@ it('does not accept a synchronous replacement without the proof that retires its
   expect(localStorage.getItem(lastKey)).toBeNull();
 });
 
-it('retires the exact previous reserve after temporarily losing access to it', async () => {
+it('retires the exact previous reserve when its native replacement becomes synchronously readable', async () => {
   installStorageHarness();
   const earlier = makeConflict('Temporarily unreadable local copy');
   const latest = makeConflict('Latest version from native storage');
@@ -249,5 +249,10 @@ it('retires the exact previous reserve after temporarily losing access to it', a
   expect(localStorage.getItem(earlierKey)).not.toBeNull();
   const reopened = renderHook(() => usePersistedConflict<{ title: string }>(owner, doc, aggregate));
   await waitFor(() => expect(reopened.result.current[3].copies.map(copy => copy.value)).toEqual([latest]));
+  expect(localStorage.getItem(earlierKey)).not.toBeNull();
+  const next = makeConflict('Latest version that fits in localStorage');
+  await act(async () => reopened.result.current[1](next, doc, reopened.result.current[0]!));
+  expect(reopened.result.current[3].copies.map(copy => copy.value)).toEqual([next]);
+  expect(localStorage.getItem(reopened.result.current[3].selectedKey!)).not.toBeNull();
   expect(localStorage.getItem(earlierKey)).toBeNull();
 });
