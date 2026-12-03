@@ -12973,3 +12973,11 @@ A click on Keep the server version uses its existing authoritative proof. The en
 The mounted normal-engine regression cleared the recovery panel and left the old empty list. Hidden Chrome confirmed that baseline while the ordinary series feed was held. At desktop and narrow touch widths, the final production build showed a count of one and the saved sermon as soon as the panel closed. The press used its one existing proof read and sent no Save. All 546 related tests, 196 tests including the architecture suite, TypeScript, scoped lint, production compilation and independent review passed.
 
 After authorized release, check the active list count with a disposable series already holding the add. Keep the controlled timing tests on the emulator. Local evidence is in artifacts/dec02-series-recovery-project/README.md.
+
+### BUG-20261202-series-keep-proof-can-outlive-newer-copy · Keep the refusal when another saved series version arrives
+
+The choice checks the exact original stage and request revision. After reopening them, it uses a guarded read of the confirmed copy before native cancellation. A newer known copy, an unresolved related request, or an accepted effect whose required version is not yet available keeps the original. Ordinary title edits remain independent. Current-build series cache writers and the final choice use the same browser lock. The timeout aborts the native transaction and respects its actual result.
+
+The normal-engine test reproduced a cancelled refusal after a newer copy arrived during reopening. Hidden Chrome on local emulators did the same with a real revision-2 add and a revision-3 removal. The final desktop and touch runs kept the original refusal, while a same-version control still retired it. Each press used one fresh series read and sent no new Save. The 172 final scoped tests, TypeScript, scoped lint, production compilation, visual inspection and independent review passed.
+
+After authorized release, verify a disposable same-result add still offers the direct choice. Keep the artificially held opening on the emulator. Mixed-version behavior and reoffering after a related action settles remain tracked. Local evidence is in artifacts/dec02-series-stale-choice/README.md.

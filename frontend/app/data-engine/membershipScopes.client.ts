@@ -27,6 +27,12 @@ const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const referenceKey = (owner: string, id: string): IDBValidKey => ['reference', owner, 'membership', id];
 const live = (value: ScopeRow | ScopeWatermark): value is ScopeRow => !('closed' in value);
 const stage = ({ frozenFrom: _frozenFrom, ...record }: ScopeRow): MembershipScopeRecord => record;
+
+/** The public stage omits the native Save freeze witness. Compare the same stage inside another transaction. */
+export function matchesDurableMembershipStage(stored: ScopeRow | ScopeWatermark | undefined, expected: MembershipScopeRecord): boolean {
+  return Boolean(stored && live(stored) && equalValues(stage(stored), expected));
+}
+
 function sameSave(current: ScopeRow, attempted: MembershipScopeRecord): boolean {
   // Two copies may press Save on the same editing revision at different times.
   // The one that freezes storage first owns the time of that shared capture.

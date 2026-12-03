@@ -47,11 +47,19 @@ function notifySnapshotChange(owner: string, resource: ResourceRef): void {
 }
 
 /** A shared confirmed cache; editor drafts always live in the separate checkpoint store. */
-export function createIndexedDbSnapshots(): CollectionSnapshotStore {
+export function createIndexedDbSnapshots(locks = typeof navigator === 'undefined' ? undefined : navigator.locks): CollectionSnapshotStore {
+  const seriesLock = (owner: string) => JSON.stringify(['preacher-data-engine', 'series-snapshots', owner]);
+  const write = <T,>(owner: string, includesSeries: boolean, run: () => Promise<T>): Promise<T> =>
+    includesSeries && locks ? locks.request(seriesLock(owner), run) : run();
   let store: ReturnType<typeof watchedStore> | undefined;
   const database = () => (store ??= watchedStore('preacher-data-engine-snapshots-v1', 'snapshots', 'engine-snapshots'));
   const key = (owner: string, resource: ResourceRef) => JSON.stringify([owner, resource.collection, resource.id]);
   return {
+    subscribe: subscribeSnapshotChanges,
+    ...(locks && {
+      withSeriesChoiceFence: <T,>(owner: string, run: () => Promise<T>) =>
+        locks.request(seriesLock(owner), { ifAvailable: true }, lock => lock ? run() : undefined),
+    }),
     async read(owner, resource) {
       const value = await get<unknown>(key(owner, resource), database());
       return value === undefined ? undefined : validate(owner, resource, value);
@@ -88,12 +96,13 @@ export function createIndexedDbSnapshots(): CollectionSnapshotStore {
     async put(owner, snapshot) {
       const frozen = validate(owner, snapshot.resource, snapshot);
       let changed = false;
-      await updateStoredValue<ResourceSnapshot>(key(owner, frozen.resource), current => {
-        const stored = current === undefined ? undefined : validate(owner, frozen.resource, current);
-        if (!canReplaceSnapshot(stored, frozen)) return stored!;
-        changed = !equalValues(stored, frozen);
-        return frozen;
-      }, database());
+      await write(owner, frozen.resource.collection === 'series', () => (
+        updateStoredValue<ResourceSnapshot>(key(owner, frozen.resource), current => {
+          const stored = current === undefined ? undefined : validate(owner, frozen.resource, current);
+          if (!canReplaceSnapshot(stored, frozen)) return stored!;
+          changed = !equalValues(stored, frozen);
+          return frozen;
+        }, database())));
       // Only a completed transaction is evidence. A refused/unchanged candidate wakes nobody.
       if (changed) notifySnapshotChange(owner, frozen.resource);
     },
@@ -104,15 +113,16 @@ export function createIndexedDbSnapshots(): CollectionSnapshotStore {
       const incoming = validate(owner, resource, snapshot);
       const rowKey = key(owner, resource);
       let changed = false;
-      const stored = await createStorageTransaction(database)<ResourceSnapshot | undefined>('readwrite', (store, read, done) => {
-        read(store.get(rowKey), value => {
-          const current = value === undefined ? undefined : validate(owner, resource, value);
-          changed = stillCurrent() && equalValues(current, previous)
-            && (storesNewCopy(current, incoming) || isStableResourceReplacement(current, incoming));
-          if (changed) store.put(incoming, rowKey);
-          done(changed ? incoming : current);
-        });
-      });
+      const stored = await write(owner, resource.collection === 'series', () => (
+        createStorageTransaction(database)<ResourceSnapshot | undefined>('readwrite', (store, read, done) => {
+          read(store.get(rowKey), value => {
+            const current = value === undefined ? undefined : validate(owner, resource, value);
+            changed = stillCurrent() && equalValues(current, previous)
+              && (storesNewCopy(current, incoming) || isStableResourceReplacement(current, incoming));
+            if (changed) store.put(incoming, rowKey);
+            done(changed ? incoming : current);
+          });
+        })));
       if (changed) notifySnapshotChange(owner, resource);
       return stored;
     },
@@ -121,21 +131,22 @@ export function createIndexedDbSnapshots(): CollectionSnapshotStore {
       const frozen = snapshots.map(snapshot => validate(owner, snapshot.resource, snapshot));
       const stored = new Array<ResourceSnapshot>(frozen.length);
       const changed: ResourceRef[] = [];
-      await createStorageTransaction(database)('readwrite', (store, read, done) => {
-        frozen.forEach((incoming, index) => {
-          const resource = incoming.resource;
-          const rowKey = key(owner, resource);
-          read(store.get(rowKey), value => {
-            const current = value === undefined ? undefined : validate(owner, resource, value);
-            if (storesNewCopy(current, incoming)) {
-              store.put(incoming, rowKey);
-              stored[index] = incoming;
-              changed.push(resource);
-            } else stored[index] = current!;
+      await write(owner, frozen.some(snapshot => snapshot.resource.collection === 'series'), () => (
+        createStorageTransaction(database)('readwrite', (store, read, done) => {
+          frozen.forEach((incoming, index) => {
+            const resource = incoming.resource;
+            const rowKey = key(owner, resource);
+            read(store.get(rowKey), value => {
+              const current = value === undefined ? undefined : validate(owner, resource, value);
+              if (storesNewCopy(current, incoming)) {
+                store.put(incoming, rowKey);
+                stored[index] = incoming;
+                changed.push(resource);
+              } else stored[index] = current!;
+            });
           });
-        });
-        done(undefined);
-      });
+          done(undefined);
+        })));
       changed.forEach(resource => notifySnapshotChange(owner, resource));
       return stored;
     },

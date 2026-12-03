@@ -68,6 +68,7 @@ export function membershipEngineHarness(initial: ResourceSnapshot[]) {
     const snapshots = {
       read: async (_owner: string, resource: ResourceRef) => copy(cached.get(key(resource))),
       put: async (_owner: string, snapshot: ResourceSnapshot) => { cached.set(key(snapshot.resource), copy(snapshot)); },
+      withSeriesChoiceFence: async <T,>(_owner: string, run: () => Promise<T>) => run(),
       list: async (owner: string, collection: string) => copy([...cached.values()].filter(snapshot => snapshot.resource.collection === collection && owners.get(key(snapshot.resource)) === owner)),
     };
     const observer = new ResourceObserver({ transport, source: { listen: () => () => undefined } });

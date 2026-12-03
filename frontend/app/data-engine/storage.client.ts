@@ -1,7 +1,7 @@
 'use client';
 
 import { watchedStore } from '@/utils/deviceStorage';
-import { createStorageTransaction, type StorageRead, type StorageTransaction } from '@/utils/storageTransaction';
+import { createStorageTransaction, type CancellableStorageTransaction, type StorageAction, type StorageRead } from '@/utils/storageTransaction';
 
 import { initializeAcceptedProjectionIndexes } from './acceptedProjectionIndex';
 import { initializeCollectionCommitIndex } from './collectionCommitIndex';
@@ -15,13 +15,29 @@ export const engineOwnerRange = (kind: string, owner: string, ...path: string[])
 };
 
 /** Shared transactions make checkpoint/recovery references atomic with request retention. */
-export function createEngineStorageTransaction(): StorageTransaction {
+export function createEngineStorageTransaction(): CancellableStorageTransaction {
   let database: ReturnType<typeof watchedStore> | undefined;
-  return createStorageTransaction(() => database ??= watchedStore('preacher-data-engine-state-v1', 'records', 'engine-state', store => {
+  const transaction = createStorageTransaction(() => database ??= watchedStore('preacher-data-engine-state-v1', 'records', 'engine-state', store => {
     initializeCollectionCommitIndex(store);
     initializeAcceptedProjectionIndexes(store);
     initializeMembershipScopeIndex(store);
   }));
+  return <T,>(mode: IDBTransactionMode, action: StorageAction<T>, signal?: AbortSignal): Promise<T> => {
+    if (!signal) return transaction(mode, action);
+    // An unopened database can stay silent. Once its action starts, only the native outcome settles the caller.
+    let began = false;
+    const native = transaction<T>(mode, (store, read, done) => {
+      began = true;
+      action(store, read, done);
+    }, signal);
+    return new Promise((resolve, reject) => {
+      const unopened = () => { if (!began) reject(signal.reason); };
+      if (signal.aborted) unopened();
+      else signal.addEventListener('abort', unopened, { once: true });
+      const cleanup = () => signal.removeEventListener('abort', unopened);
+      void native.then(value => { cleanup(); resolve(value); }, error => { cleanup(); reject(error); });
+    });
+  };
 }
 
 /** The values and primary keys are read in the same native transaction. */

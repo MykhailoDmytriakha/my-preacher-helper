@@ -23,6 +23,7 @@ import { appendHardQuestionGroup, HARD_QUESTION_GROUP_CREATE } from './hardQuest
 import { HARD_QUESTION_GROUP_TITLE } from './hardQuestionGroupTitleAction';
 import { hardQuestionRankOpening, HARD_QUESTION_REORDER, type CapturedHardQuestionRankWitness, type HardQuestionRankScope, type HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
 import { projectCapturedMembership, seriesCommandParticipant } from './membershipIntent';
+import { membershipStageChanged } from './membershipStageKey';
 import { mergeOutlineAfterAcknowledgement } from './outlinePlacementRepair';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { projectResourceOutlinePoint } from './outlinePointPlacement';
@@ -39,7 +40,7 @@ import { coversCommittedEffect } from './snapshotFreshness';
 import { sourceNoteQueueRebase } from './sourceNoteLinkCapture';
 import { captureStudyNoteReferenceChange, hasStudyNoteReferenceReview } from './studyNoteReferenceMerge';
 
-import type { CommitRequest, CommitStore, TrackCommitAnswer } from './commits';
+import type { CommitRequest, CommitStore, ExactMembershipChoice, TrackCommitAnswer } from './commits';
 import type { DataEngineRuntime } from './runtime';
 import type { CommandResult, DocumentData, EngineMetadata, JournalEntry, ResourceRef, ResourceSnapshot } from './types';
 import type { SermonOutline } from '@/models/models';
@@ -537,12 +538,27 @@ export function canCancelSavedIntent(records: readonly CommitRequest[], journal:
   return !unsafe && records.some(record => ['conflict', 'refused'].includes(record.state));
 }
 
-export async function cancelActionCommits(records: readonly CommitRequest[], roots: readonly string[], context: AtomicCommitContext): Promise<void> {
+export async function cancelActionCommits(records: readonly CommitRequest[], roots: readonly string[], context: AtomicCommitContext,
+  exact?: ExactMembershipChoice): Promise<void> {
+  if (exact && (records.length !== 1 || records[0].revision !== exact.requestRevision
+    || (records[0].state !== 'refused' && records[0].state !== 'conflict'))) throw membershipStageChanged();
   if (!records.length) return;
-  if (!context.store.compareAndSetBatch) throw new Error('Atomic commit storage is required');
+  const changes = records.map(previous => ({
+    previous, next: { ...previous, state: 'cancelled' as const, cancelledByAction: true as const, unfinalized: pendingCommitRetirement(previous) },
+  }));
   // Recheck the full dependency scope in the transaction before retiring the action and its dependents.
-  const saved = await context.store.compareAndSetBatch(records.map(previous => ({
-    previous, next: { ...previous, state: 'cancelled', cancelledByAction: true, unfinalized: pendingCommitRetirement(previous) },
-  })), roots);
+  const saved = exact ? await cancelProvedMembership(changes, roots, context, exact)
+    : await context.store.compareAndSetBatch?.(changes, roots);
+  if (!saved) throw new Error('Atomic commit storage is required');
   context.assertCurrent(); orderActionProjections(saved).forEach(context.emit);
+}
+
+function cancelProvedMembership(changes: readonly { previous: CommitRequest; next: CommitRequest }[], roots: readonly string[],
+  context: AtomicCommitContext, exact: ExactMembershipChoice): Promise<CommitRequest[]> {
+  if (!context.store.validatesMembershipChoiceSource || !context.store.compareAndSetWithCheckpoint) throw membershipStageChanged();
+  return exact.withConfirmedCopy((stored, signal) => context.store.compareAndSetWithCheckpoint!(changes, () => {
+    context.assertCurrent();
+    exact.assertStillShown();
+    return { editorRecords: [], manualRecoveries: [], membershipSource: { source: exact.source, stored } };
+  }, roots, signal));
 }

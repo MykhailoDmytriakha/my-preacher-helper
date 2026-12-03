@@ -87,6 +87,7 @@ import type { HardQuestionFieldObservations } from './hardQuestionFieldAction';
 import type { HomileticMoveActions, HomileticMoveGesture, HomileticPositionReviews, HomileticTitleActions } from './homileticPlan';
 import type { StoredManualScope } from './manualScopes.client';
 import type { SeriesMembershipCapture } from './membershipIntent';
+import type { MembershipScopeRecord } from './membershipScope';
 import type { PrayerStatusObservations } from './prayerStatusAction';
 import type { PrayerTextObservations } from './prayerTextAction';
 import type { PreachDateFieldActions, PreachDateFieldSave } from './preachDateFieldAction';
@@ -260,9 +261,18 @@ export type ChoiceCheckpoint = EditorRecord | EditorRecord[] | {
   /** A closed action choice must still own the exact comparison it will retire. */
   closedAction?: EditorRecord;
   closedTitleSource?: StoredManualScope;
+  membershipSource?: { source: MembershipScopeRecord; stored: ResourceSnapshot };
 };
 
+export interface ExactMembershipChoice {
+  source: MembershipScopeRecord;
+  requestRevision: number;
+  assertStillShown: () => void;
+  withConfirmedCopy: (retire: (stored: ResourceSnapshot, signal: AbortSignal) => Promise<CommitRequest[]>) => Promise<CommitRequest[]>;
+}
+
 export interface CommitStore {
+  validatesMembershipChoiceSource?: true;
   /** The native choice transaction can compare its original closed manual form. */
   validatesClosedTitleSource?: true;
   list(owner: string): Promise<CommitRequest[]>;
@@ -309,7 +319,7 @@ export interface CommitStore {
     choiceRequestIds?: readonly string[]): Promise<CommitRequest[]>;
   /** Cancellation and its chosen editor projection commit together, or neither is published. */
   compareAndSetWithCheckpoint?(changes: readonly { previous: CommitRequest; next: CommitRequest }[],
-    project: (saved: CommitRequest[]) => ChoiceCheckpoint, choiceRequestIds?: readonly string[]): Promise<CommitRequest[]>;
+    project: (saved: CommitRequest[]) => ChoiceCheckpoint, choiceRequestIds?: readonly string[], signal?: AbortSignal): Promise<CommitRequest[]>;
 }
 
 export function assertCommitIdentities(requests: readonly CommitRequest[]): void {
@@ -1444,8 +1454,8 @@ export class CommitQueue {
   }
 
   /** Only the action owner may retire a relation and its dependent local work. */
-  cancelAction(requestIds: readonly string[], onlyThoseRequests = false): Promise<void> {
-    return this.cancelOwned('', requestIds, true, onlyThoseRequests);
+  cancelAction(requestIds: readonly string[], onlyThoseRequests = false, exact?: ExactMembershipChoice): Promise<void> {
+    return this.cancelOwned('', requestIds, true, onlyThoseRequests, exact);
   }
 
   /** The deciding owner calls this only after its chosen projection is durable. */
@@ -1496,7 +1506,8 @@ export class CommitQueue {
       ...(chosen.has(record.id) ? { cancelledByChoice: true } : {}) };
   }
 
-  private async cancelOwned(editorId: string, additionalRequestIds: readonly string[], wholeAction: boolean, onlyThoseRequests = false): Promise<void> {
+  private async cancelOwned(editorId: string, additionalRequestIds: readonly string[], wholeAction: boolean, onlyThoseRequests = false,
+    exact?: ExactMembershipChoice): Promise<void> {
     const { owner, generation, records, chosen } = await this.planCancellation(editorId, additionalRequestIds, wholeAction);
     if (onlyThoseRequests && records.some(record => !additionalRequestIds.includes(record.id))) {
       throw Object.assign(new Error('A later Save depends on this assignment'), { code: 'membership-stage-changed' });
@@ -1505,7 +1516,7 @@ export class CommitQueue {
       throw Object.assign(new Error('Finish comparing the group fields'), { code: 'decision-changed' });
     }
     this.requested = true;
-    if (wholeAction) return cancelActionCommits(orderCommitRequests(records), additionalRequestIds, this.atomicContext(owner, generation));
+    if (wholeAction) return cancelActionCommits(orderCommitRequests(records), additionalRequestIds, this.atomicContext(owner, generation), exact);
     for (const record of records) {
       this.assertCurrent(owner, generation);
       const cancelled = await this.options.store.compareAndSet(record, this.cancelledRequest(record, chosen));

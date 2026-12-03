@@ -702,8 +702,18 @@ describe('DataEngine membership ownership', () => {
     { server = new Map<string, ResourceSnapshot>(), recoveryPresence }: { server?: Map<string, ResourceSnapshot>; recoveryPresence?: RecoveryPresencePort } = {}) {
     const t = fixture();
     const cache = new Map(pins().map(pin => [pin.baseline.resource.id, pin.baseline]));
-    const snapshots = { read: async (_owner: string, resource: { id: string }) => clone(cache.get(resource.id)),
-      put: async (_owner: string, value: ResourceSnapshot) => { cache.set(value.resource.id, clone(value)); },
+    const cacheListeners = new Set<(resource: ResourceSnapshot['resource']) => void>();
+    const publishCache = (value: ResourceSnapshot) => {
+      cache.set(value.resource.id, clone(value));
+      cacheListeners.forEach(listener => listener(value.resource));
+    };
+    const readCached = jest.fn(async (_owner: string, resource: { id: string }) => clone(cache.get(resource.id)));
+    const snapshots = { read: readCached, put: async (_owner: string, value: ResourceSnapshot) => publishCache(value),
+      withSeriesChoiceFence: async <T,>(_owner: string, run: () => Promise<T>) => run(),
+      subscribe: (_owner: string, listener: (resource: ResourceSnapshot['resource']) => void) => {
+        cacheListeners.add(listener);
+        return () => { cacheListeners.delete(listener); };
+      },
       list: async () => clone([...cache.values()]) };
     const read = jest.fn(async (_owner: string, resource: { id: string }) => clone(server.get(resource.id) ?? snapshot(resource.id)));
     const transport = { read, send: t.send };
@@ -716,7 +726,7 @@ describe('DataEngine membership ownership', () => {
     const engine = new DataEngine({ runtime, observer, transport, snapshots, collections, checkpoints: createIndexedDbCheckpoints(),
       commits: t.commits, membershipScopes: t.scopes, operationId: () => `engine-${++id}`, onError, recoveryPresence });
     engine.setOnline(false); engine.setOwner('owner');
-    return { ...t, engine, cache, collections, runtime, server, read };
+    return { ...t, engine, cache, readCached, publishCache, collections, runtime, server, read };
   }
   it.each(['assignment', 'creation'] as const)('reads only series requests when pinning the %s catalog', async mode => {
     const t = engineFixture();
@@ -949,6 +959,138 @@ describe('DataEngine membership ownership', () => {
       expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
       t.engine.dispose();
     });
+    it('keeps the refusal when a newer series copy arrives while the stage is opening', async () => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.server.set('b', copy('b', [looseRow]));
+      online(t);
+
+      let release!: () => void, reached!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const opening = new Promise<void>(resolve => { reached = resolve; });
+      const recover = t.engine.recoverMembership.bind(t.engine);
+      jest.spyOn(t.engine, 'recoverMembership').mockImplementationOnce(async (...parameters) => {
+        reached();
+        await held;
+        return recover(...parameters);
+      });
+      try {
+        const choice = t.engine.keepServerMembership(scopeId);
+        await opening;
+        const latest = copy('b', [], 3);
+        t.server.set('b', latest);
+        t.cache.set('b', latest);
+        release();
+
+        expect(await choice).toBe(false);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused', canDiscard: true });
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { release(); t.engine.dispose(); }
+    });
+
+    it.each(['the exact stage', 'the refused receipt', 'the observed series'] as const)(
+      'keeps the refusal when %s changes before its native cancellation', async changed => {
+        const t = engineFixture(), scopeId = await refused(t);
+        t.server.set('b', copy('b', [looseRow]));
+        online(t);
+        const source = (await t.scopes.read('owner', scopeId))!;
+        const native = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+        const entered = jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+          if (changed === 'the exact stage') await t.scopes.persist(source, source.revision);
+          if (changed === 'the refused receipt') {
+            const [request] = await t.commits.list('owner');
+            await t.commits.compareAndSet(request, request);
+          }
+          if (changed === 'the observed series') t.publishCache(copy('b', [], 3));
+          return native(...args);
+        });
+        try {
+          expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+          expect(entered).toHaveBeenCalledTimes(1);
+          expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused', canDiscard: true });
+          expect(await t.scopes.read('owner', scopeId)).toMatchObject({ scopeId, requestIds: source.requestIds,
+            revision: changed === 'the exact stage' ? source.revision + 1 : source.revision });
+          expect(t.send).not.toHaveBeenCalled();
+        } finally { t.engine.dispose(); }
+      });
+
+    it.each(['a full snapshot', 'only an affected version'] as const)(
+      'keeps the refusal if a newer acknowledgement with %s arrives before publication', async evidence => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.server.set('b', copy('b', [looseRow]));
+      online(t);
+      const native = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+      jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+        const otherTab = createIndexedDbCommitStore();
+        const complete = evidence === 'a full snapshot';
+        const baseline = snapshot(complete ? 'b' : 'a');
+        const prior = await otherTab.create({ id: 'newer-membership', owner: 'owner', editorId: 'other-editor', editGeneration: 1,
+          revision: 0, baseline, value: baseline.value, working: baseline, intended: baseline.value, predecessor: null,
+          initialized: false, command: null, submitted: null, sequence: 0, state: 'queued', result: null, unfinalized: [] });
+        const latest = copy('b', [], 3);
+        await otherTab.compareAndSet(prior, { ...prior, state: 'acknowledged',
+          result: { kind: 'acknowledged', operationId: prior.id, snapshot: complete ? latest : copy('a', [], 3),
+            ...(complete ? {} : { affected: [{ resource: latest.resource, metadata: latest.metadata! }] }) } });
+        return native(...args);
+      });
+      try {
+        expect(await t.engine.keepServerMembership(scopeId)).toBe(false);
+        expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused' });
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
+
+    it.each(['another assignment of the same member', 'an unrelated title edit'] as const)(
+      'distinguishes %s while its reply could still be in the journal', async pending => {
+        const t = engineFixture(), scopeId = await refused(t);
+        t.server.set('b', copy('b', [looseRow]));
+        online(t);
+        const native = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+        const overlaps = pending === 'another assignment of the same member';
+        jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+          const otherTab = createIndexedDbCommitStore();
+          const baseline = snapshot('a'), value = overlaps ? copy('a', [looseRow], 2).value : { ...baseline.value!, title: 'New title' };
+          await otherTab.create({ id: 'waiting-reply', owner: 'owner', editorId: 'other-editor', editGeneration: 1,
+            revision: 0, baseline, value, working: baseline, intended: value, predecessor: null,
+            initialized: false, command: null, submitted: null, sequence: 0, state: 'queued', result: null, unfinalized: [] });
+          return native(...args);
+        });
+        try {
+          expect(await t.engine.keepServerMembership(scopeId)).toBe(!overlaps);
+          expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: overlaps ? 'refused' : 'cancelled' });
+          expect(t.send).not.toHaveBeenCalled();
+        } finally { t.engine.dispose(); }
+      });
+
+    it('releases the reopening when the final cache read does not answer', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+      const t = engineFixture();
+      let answer!: (value: ResourceSnapshot) => void;
+      const held = new Promise<ResourceSnapshot>(resolve => { answer = resolve; });
+      try {
+        const scopeId = await refused(t);
+        t.server.set('b', copy('b', [looseRow]));
+        online(t);
+        const recover = t.engine.recoverMembership.bind(t.engine);
+        jest.spyOn(t.engine, 'recoverMembership').mockImplementationOnce(async (...args) => {
+          const scope = await recover(...args);
+          t.readCached.mockReturnValueOnce(held);
+          return scope;
+        });
+        const retired = jest.spyOn(t.commits, 'compareAndSetWithCheckpoint');
+        const pressed = t.engine.keepServerMembership(scopeId);
+        await settle(); jest.advanceTimersByTime(15_000);
+        expect(await pressed).toBe(false);
+        answer(copy('b', [looseRow])); await settle();
+        expect(retired).not.toHaveBeenCalled();
+        expect(await t.engine.listMembershipRecoveryChoices()).toMatchObject([{ scopeId }]);
+        expect(t.send).not.toHaveBeenCalled();
+      } finally {
+        answer(copy('b', [looseRow]));
+        t.engine.dispose();
+        jest.useRealTimers();
+      }
+    });
+
     it('answers no when the proof does not come in time, and cancels nothing', async () => {
       jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
       try {

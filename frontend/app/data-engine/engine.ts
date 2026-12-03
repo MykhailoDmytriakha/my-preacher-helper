@@ -19,7 +19,7 @@ import { collectionDocumentViews } from './collectionView';
 import { isCommentCreationCopy, isNewCommentEditor } from './commentEditorScope';
 import { captureCommentKind, matchesCommentKindPlace, matchesCommentKindRequest } from './commentKindAction';
 import { captureCommentPlace, matchesCommentPlaceRequest } from './commentPlaceAction';
-import { CommitQueue, type AtomicCapture, type CommitRequest, type CommitStore } from './commits';
+import { CommitQueue, type AtomicCapture, type CommitRequest, type CommitStore, type ExactMembershipChoice } from './commits';
 import { EditorController, InactiveEditorError, type CheckpointRecoveryStore, type CheckpointStore, type EditorRecord, type EditorState, type RecoveryCheckpoint } from './controller';
 import { captureCouncilCarry, pinCouncilDestination } from './councilCarry';
 import { readCouncilSummaryChoice } from './councilPrivateFields';
@@ -51,10 +51,10 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { describeActionDelivery, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, settlesOnTargetAlone, type MembershipDelivery } from './membershipDelivery';
+import { describeActionDelivery, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, membershipProofStillHolds, settlesOnTargetAlone, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
-import { GUARDED_CREATION_SCOPE_PREFIX } from './membershipStageKey';
+import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
 import { continueRefusedNote, reviewRefusedNote, type NoteBodyContinuation } from './noteRefusalContinuation';
 import { isOccasionTopicDeletion, OCCASION_TOPIC_PLACES_CHANGED, occasionTopicDeletionFailed, pendingOccasionTopicOpening } from './occasionTopicDeletion';
 import { OpenEditorJournal, OpenEditorRequests } from './openEditorRequests';
@@ -127,6 +127,9 @@ export type ManualRecoveryPolicy = 'same-slot' | 'same-selection';
 
 export interface SnapshotStore {
   read(owner: string, resource: ResourceRef): Promise<ResourceSnapshot | undefined>;
+  subscribe?(owner: string, onChange: (resource: ResourceRef) => void): () => void;
+  /** Final membership choice shares the current-bundle lock with all series cache writes. */
+  withSeriesChoiceFence?<T>(owner: string, read: () => Promise<T>): Promise<T | undefined>;
   list?(owner: string, collection: string): Promise<ResourceSnapshot[]>;
   /** Adapters shared by tabs should compare and store atomically with canReplaceSnapshot. */
   put(owner: string, snapshot: ResourceSnapshot): Promise<void>;
@@ -134,6 +137,8 @@ export interface SnapshotStore {
   replaceGeneration?(owner: string, expected: ResourceSnapshot | undefined, snapshot: ResourceSnapshot,
     stillCurrent: () => boolean): Promise<ResourceSnapshot | undefined>;
 }
+
+type ProvedMembership = { source: MembershipScopeRecord; request: CommitRequest; stored: ResourceSnapshot };
 
 export interface DataEngineOptions {
   runtime: DataEngineRuntime;
@@ -316,6 +321,13 @@ const reviewedFormSaves = (roots: readonly CommitRequest[], requests: readonly C
 const SERVER_SNAPSHOT_IDENTITY_MISMATCH = 'Server snapshot identity mismatch';
 /** How long the press «Оставить как на сервере» waits for its proof before it answers no. */
 const KEEP_SERVER_PROOF_MS = 15_000;
+
+function boundedMembershipProof<T>(read: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), KEEP_SERVER_PROOF_MS); });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+}
+
 const CACHED_IDENTITY_MISMATCH = 'Cached snapshot identity mismatch';
 /** An opening may continue once this tab can read: initially unreachable, or interrupted in transit. */
 const NEEDS_CONNECTION = 'needs-connection';
@@ -1067,7 +1079,8 @@ export class DataEngine {
 
   /** Defer the optional server check until this exact Save has a durable local refusal. */
   membershipServerCheckKey(record: MembershipScopeRecord): string | undefined {
-    if (record.owner !== this.owner || record.phase !== 'submitted' || !settlesOnTargetAlone(record)) return;
+    if (!this.options.commits.validatesMembershipChoiceSource || !this.options.snapshots.withSeriesChoiceFence
+      || record.owner !== this.owner || record.phase !== 'submitted' || !settlesOnTargetAlone(record)) return;
     const request = this.commitRecords.get(record.requestIds[0]);
     if (request?.owner === record.owner && request.retentionScope === record.scopeId
       && (request.state === 'refused' || request.state === 'conflict')) return JSON.stringify([request.id, request.revision]);
@@ -1088,8 +1101,9 @@ export class DataEngine {
     return Boolean(await this.proveStoredMembership(scopeId));
   }
 
-  private async proveStoredMembership(scopeId: string): Promise<ResourceSnapshot | null> {
+  private async proveStoredMembership(scopeId: string): Promise<ProvedMembership | null> {
     const owner = this.requireOwner(), generation = this.generation;
+    if (!this.options.commits.validatesMembershipChoiceSource || !this.options.snapshots.withSeriesChoiceFence) return null;
     try {
       const record = await this.options.membershipScopes?.read(owner, scopeId);
       this.assertCurrent(owner, generation);
@@ -1098,7 +1112,8 @@ export class DataEngine {
       const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
       this.assertCurrent(owner, generation);
       const delivery = describeMembershipDelivery(record, requests, journal);
-      if ((delivery.phase !== 'refused' && delivery.phase !== 'conflict') || !delivery.canDiscard
+      const request = requests.find(row => row.id === record.requestIds[0] && row.retentionScope === record.scopeId);
+      if ((delivery.phase !== 'refused' && delivery.phase !== 'conflict') || !delivery.canDiscard || !request
         || !membershipActionStandsAlone(record, requests)) return null;
       const resource = { collection: 'series', id: record.action.targetId };
       const server = await this.options.transport.read(owner, resource, { fresh: true });
@@ -1113,7 +1128,7 @@ export class DataEngine {
       // Read the shared queue first: another tab's accepted write may not be in this tab's memory yet.
       const known = await this.knownSnapshot(owner, generation, resource);
       this.assertCurrent(owner, generation);
-      return known && membershipAssignmentFulfilled(record, () => known) ? known : null;
+      return known && membershipProofStillHolds(record, known, requests) ? { source: record, request, stored: known } : null;
     } catch (error) {
       if (this.current(owner, generation) && !isConnectionFailure(error)) this.reportFailure(error, { collection: 'series' });
       return null;
@@ -1127,21 +1142,57 @@ export class DataEngine {
    */
   async keepServerMembership(scopeId: string): Promise<boolean> {
     const owner = this.requireOwner(), generation = this.generation;
-    // No longer so on the server, or no answer in time (silent device storage must not hold the panel):
-    // nothing is cancelled, and the panel offers the ordinary choice again.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), KEEP_SERVER_PROOF_MS); });
-    const proved = await Promise.race([this.proveStoredMembership(scopeId), late]).finally(() => clearTimeout(timer));
+    const withSeriesChoiceFence = this.options.snapshots.withSeriesChoiceFence;
+    if (!withSeriesChoiceFence) return false;
+    const proved = await boundedMembershipProof(this.proveStoredMembership(scopeId));
     if (!proved) return false;
-    this.assertCurrent(owner, generation);
-    await this.recoverMembership(scopeId, { exclusive: true });
+    const resource = proved.stored.resource, key = cacheKey(owner, resource);
+    let snapshotChanges = 0, checked = -1, opening: MembershipScope | undefined;
+    const stop = this.options.snapshots.subscribe?.(owner, changed => { if (sameResource(resource, changed)) snapshotChanges++; });
     try {
       this.assertCurrent(owner, generation);
-      // When the refusal disappears, the open list already knows the confirmed member.
-      this.options.collections?.publishConfirmedRow(proved);
-      await this.discardMembership(scopeId, true);
+      opening = await this.recoverMembership(scopeId, { exclusive: true });
+      this.assertCurrent(owner, generation);
+      if (!equalValues(opening.getState().record, proved.source)) return false;
+      const assertStillShown = () => {
+        this.assertCurrent(owner, generation);
+        if (snapshotChanges !== checked || this.cacheWrites.has(key) || this.membershipForms.get(scopeId) !== opening
+          || !equalValues(opening?.getState().record, proved.source)) throw membershipStageChanged();
+      };
+      const withConfirmedCopy: ExactMembershipChoice['withConfirmedCopy'] = async retire => {
+        const pending = this.cacheWrites.get(key)?.operation;
+        if (pending && !await boundedMembershipProof(pending)) throw membershipStageChanged();
+        const saved = await withSeriesChoiceFence(owner, async () => {
+          checked = snapshotChanges;
+          const stored = await boundedMembershipProof(this.knownSnapshot(owner, generation, resource));
+          if (!stored || !canReplaceSnapshot(proved.stored, stored) || !membershipAssignmentFulfilled(proved.source, () => stored)) {
+            throw membershipStageChanged();
+          }
+          assertStillShown();
+          // When the refusal disappears, the open list already knows the confirmed member.
+          this.options.collections?.publishConfirmedRow(stored);
+          const cancelling = new AbortController();
+          const timeout = setTimeout(() => cancelling.abort(membershipStageChanged()), KEEP_SERVER_PROOF_MS);
+          try { return await retire(stored, cancelling.signal); }
+          catch (error) {
+            if (cancelling.signal.aborted && (error as { name?: string })?.name === 'AbortError') throw membershipStageChanged();
+            throw error;
+          } finally { clearTimeout(timeout); }
+        });
+        if (!saved) throw membershipStageChanged();
+        return saved;
+      };
+      await this.discardMembership(scopeId, true, {
+        source: proved.source, requestRevision: proved.request.revision, assertStillShown, withConfirmedCopy,
+      });
       return true;
-    } catch (error) { if (this.current(owner, generation)) this.releaseMembership(scopeId); throw error; }
+    } catch (error) {
+      if (this.current(owner, generation) && ['membership-stage-changed', 'commit-changed'].includes((error as { code?: string })?.code ?? '')) return false;
+      throw error;
+    } finally {
+      stop?.();
+      if (opening && this.current(owner, generation) && this.membershipForms.get(scopeId) === opening) this.releaseMembership(scopeId);
+    }
   }
 
   /** Unsent membership drafts use the same exact-copy boundary as other recovery lists. */
@@ -1155,15 +1206,16 @@ export class DataEngine {
   }
 
   /** An explicit discard is allowed only for a proven failed complete action. */
-  async discardMembership(scopeId: string, onlyThoseRequests = false): Promise<void> {
+  async discardMembership(scopeId: string, onlyThoseRequests = false, exact?: ExactMembershipChoice): Promise<void> {
     const owner = this.requireOwner(), generation = this.generation;
     const store = this.options.membershipScopes;
     const record = await store?.read(owner, scopeId); this.assertCurrent(owner, generation);
     if (!record || record.phase !== 'submitted' || !record.requestIds.length) throw Object.assign(new Error('Resolve the pending Save before discarding this action'), { code: 'pending-delivery-first' });
     const requests = await this.commits.list(); this.assertCurrent(owner, generation);
     if (record.requestIds.some(id => !requests.some(request => request.id === id && request.retentionScope === scopeId))) throw new Error('Membership action evidence changed');
-    if (!record.requestIds.every(id => requests.some(request => request.id === id && request.state === 'cancelled'))) {
-      await this.commits.cancelAction(record.requestIds, onlyThoseRequests); this.assertCurrent(owner, generation);
+    if (exact && !equalValues(exact.source, record)) throw membershipStageChanged();
+    if (exact || !record.requestIds.every(id => requests.some(request => request.id === id && request.state === 'cancelled'))) {
+      await this.commits.cancelAction(record.requestIds, onlyThoseRequests, exact); this.assertCurrent(owner, generation);
     }
     await Promise.all([...this.editors.values()].map(async entry => {
       if (entry.controller?.needsPersistenceRetry()) await entry.controller.retryPersistence();

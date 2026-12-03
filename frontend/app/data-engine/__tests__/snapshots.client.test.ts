@@ -38,6 +38,39 @@ function installListRead(rows: Array<[IDBValidKey, unknown]>, valuesFirst = fals
 describe('Confirmed snapshot cache', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it('keeps a second tab from writing series for the same owner during the final choice', async () => {
+    const pending = new Map<string, Promise<unknown>>();
+    const locks = { request: jest.fn((name: string, options: LockOptions | ((lock: Lock) => Promise<unknown>),
+      callback?: (lock: Lock | null) => Promise<unknown> | undefined) => {
+      const held = pending.get(name), work = typeof options === 'function' ? options : callback!;
+      if (typeof options !== 'function' && options.ifAvailable && held) return Promise.resolve(callback!(null));
+      const running = Promise.resolve(held).then(() => work({ name, mode: 'exclusive' }));
+      pending.set(name, running);
+      return running.finally(() => { if (pending.get(name) === running) pending.delete(name); });
+    }) } as unknown as LockManager;
+    const first = createIndexedDbSnapshots(locks), second = createIndexedDbSnapshots(locks);
+    let release!: () => void, entered!: () => void;
+    const holding = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const fence = first.withSeriesChoiceFence!('owner', async () => { entered(); await holding; return true; });
+    const makeSeries = (owner: string) => ({ ...snapshot(2), resource: { collection: 'series', id: 'series' },
+      value: { userId: owner, title: owner } });
+    jest.mocked(update).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
+    await started;
+    try {
+      const queued = second.put('owner', makeSeries('owner'));
+      await second.put('other-owner', makeSeries('other-owner'));
+      expect(jest.mocked(update).mock.calls.map(([key]) => key)).toEqual([JSON.stringify(['other-owner', 'series', 'series'])]);
+      const duplicate = jest.fn(async () => true);
+      await expect(second.withSeriesChoiceFence!('owner', duplicate)).resolves.toBeUndefined();
+      expect(duplicate).not.toHaveBeenCalled();
+      release();
+      await expect(fence).resolves.toBe(true);
+      await queued;
+      expect(jest.mocked(update).mock.calls.map(([key]) => key)).toContain(JSON.stringify(['owner', 'series', 'series']));
+    } finally { release(); }
+  });
+
   it('compares atomically against another tab and never regresses revisions or tombstones', async () => {
     const store = createIndexedDbSnapshots();
     let modify!: (current?: ResourceSnapshot) => ResourceSnapshot;

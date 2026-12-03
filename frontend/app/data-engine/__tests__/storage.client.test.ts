@@ -19,6 +19,43 @@ it('shares owner-scoped rows between adapters and resolves only after transactio
   expect(await read('readonly', (store, next, done) => { next(store.getAll(engineOwnerRange('manual', 'another')), done); })).toEqual([]);
 });
 
+it('returns on abort before a queued choice can open storage', async () => {
+  const transaction = createEngineStorageTransaction();
+  storage.holdCommit = true;
+  const blocker = transaction('readonly', (store, read, done) => read(store.get('existing'), done));
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  expect(storage.finishCommit).toBeDefined();
+  const cancelling = new AbortController();
+  const reason = new Error('The shown choice expired');
+  const write = jest.fn((store: IDBObjectStore) => store.put('late value', 'late'));
+  const choice = transaction('readwrite', write, cancelling.signal);
+
+  cancelling.abort(reason);
+  await expect(choice).rejects.toBe(reason);
+  expect(write).not.toHaveBeenCalled();
+  storage.holdCommit = false;
+  storage.finishCommit!();
+  await blocker;
+  expect(await transaction('readonly', (store, read, done) => read(store.get('late'), done))).toBeUndefined();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it('waits for the confirmed abort when the choice transaction already opened', async () => {
+  const transaction = createEngineStorageTransaction();
+  storage.holdCommit = true;
+  const cancelling = new AbortController();
+  const reason = new Error('The shown choice expired');
+  const write = jest.fn((store: IDBObjectStore) => store.put('not committed', 'late'));
+  const choice = transaction('readwrite', write, cancelling.signal);
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+  expect(write).toHaveBeenCalledTimes(1);
+
+  cancelling.abort(reason);
+  await expect(choice).rejects.toBe(reason);
+  storage.finishCommit?.();
+  expect(storage.rows.size).toBe(0);
+});
+
 it('validates each direct reference once and rejects missing or already collected payloads', async () => {
   const transaction = createEngineStorageTransaction();
   const validate = (ids: string[]) => transaction('readwrite', (store, read, done) => validateCommitReferences(store, read, 'owner', ids, () => done('valid')));

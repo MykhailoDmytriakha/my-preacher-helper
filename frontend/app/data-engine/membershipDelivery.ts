@@ -2,13 +2,15 @@ import { cancellationScope, canCancelSavedIntent } from './atomicCommits';
 import { equalValues } from './fieldValues';
 import { memberKey, membershipItems, type MembershipRef } from './membershipIntent';
 import { reviewedSeriesReorder } from './seriesReorder';
+import { canReplaceSnapshot, coversCommittedEffect } from './snapshotFreshness';
+import { snapshotBelongsToOwner } from './snapshotIdentity';
 import { shownDeliveryState } from './unanswered';
 
 import type { CommitRequest } from './commits';
 import type { MembershipScopeRecord } from './membershipScope';
 import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { SeriesReorderComparison } from './seriesReorder';
-import type { DocumentData, JournalEntry, ResourceSnapshot } from './types';
+import type { DocumentData, EngineMetadata, JournalEntry, ResourceSnapshot } from './types';
 
 export interface MembershipDelivery {
   phase: 'editing' | 'saving' | 'queued' | 'sending' | 'unknown' | 'blocked' | 'conflict' | 'refused' | 'acknowledged' | 'cancelled' | 'unavailable';
@@ -127,6 +129,48 @@ export function membershipAssignmentFulfilled(record: MembershipScopeRecord,
     const source = server(id);
     return Boolean(source) && (source!.metadata?.deleted || !source!.value || holds(source!.value, action.refs).length === 0);
   });
+}
+
+function mayChangeChosenMembership(request: CommitRequest, targetId: string, chosen: readonly MembershipRef[]): boolean {
+  const { resource, value: opening } = request.baseline;
+  if (resource.collection === 'series') {
+    if (resource.id === targetId && (!opening || !request.value)) return true;
+    const authored = request.seriesMembership;
+    if (authored) {
+      const changed = new Set([...authored.added, ...authored.removed].map(memberKey));
+      return chosen.some(ref => changed.has(memberKey(ref)));
+    }
+    return !equalValues(holds(opening, chosen), holds(request.value, chosen));
+  }
+  const type = resource.collection === 'sermons' ? 'sermon' : resource.collection === 'groups' ? 'group' : null;
+  return request.value === null && chosen.some(ref => ref.type === type && ref.refId === resource.id);
+}
+
+/** A related reply may precede its request projection and a request projection may precede its cache write. */
+export function membershipProofStillHolds(record: MembershipScopeRecord, stored: ResourceSnapshot, requests: readonly CommitRequest[]): boolean {
+  if (record.action?.kind !== 'assign' || stored.resource.collection !== 'series'
+    || stored.resource.id !== record.action.targetId || !snapshotBelongsToOwner(record.owner, stored)) return false;
+  let latest = stored;
+  const effects: EngineMetadata[] = [];
+  for (const request of requests) {
+    if (request.owner !== record.owner) continue;
+    if ((request.state === 'queued' || request.state === 'prepared')
+      && mayChangeChosenMembership(request, record.action.targetId, record.action.refs)) return false;
+    if (request.state !== 'acknowledged' || request.result?.kind !== 'acknowledged') continue;
+    for (const effect of request.result.affected ?? []) {
+      if (equalValues(effect.resource, stored.resource)) effects.push(effect.metadata);
+    }
+    for (const candidate of [request.result.snapshot, ...(request.result.relatedSnapshots ?? [])]) {
+      if (!equalValues(candidate.resource, stored.resource)) continue;
+      if (!snapshotBelongsToOwner(record.owner, candidate) || candidate.metadata?.generation !== stored.metadata?.generation) return false;
+      if (!canReplaceSnapshot(latest, candidate)) continue;
+      if (canReplaceSnapshot(candidate, latest) && membershipAssignmentFulfilled(record, () => candidate)
+        !== membershipAssignmentFulfilled(record, () => latest)) return false;
+      latest = candidate;
+    }
+  }
+  return effects.every(effect => coversCommittedEffect(latest, stored.resource, effect))
+    && membershipAssignmentFulfilled(record, () => latest);
 }
 
 /**

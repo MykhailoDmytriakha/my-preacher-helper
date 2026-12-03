@@ -16,7 +16,9 @@ import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { isolateLegacyHardQuestionRequests } from './hardQuestionRequestStorage.client';
 import { awaitingManualReceipt, reconcileManualCaptures } from './manualScope';
 import { readDocumentManualScopes, writeManualChoiceRecoveries, type ManualStorageRecord } from './manualScopes.client';
+import { membershipProofStillHolds } from './membershipDelivery';
 import { admitsGuardedCreationCapture, type MembershipScopeRecord } from './membershipScope';
+import { matchesDurableMembershipStage } from './membershipScopes.client';
 import { isGuardedCreationScope, membershipStageChanged, membershipStageKey, usesGuardedCreationStage } from './membershipStageKey';
 import { readOrdinaryEditorLease } from './ordinaryEditorLeases.client';
 import { MAX_RELATION_RESOURCES } from './protocol';
@@ -254,7 +256,8 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
     });
   };
   const compareAndSetBatchInternal = async (changes: readonly { previous: CommitRequest; next: CommitRequest }[],
-    project?: (saved: CommitRequest[]) => ChoiceCheckpoint, choiceRequestIds?: readonly string[]): Promise<CommitRequest[]> => {
+    project?: (saved: CommitRequest[]) => ChoiceCheckpoint, choiceRequestIds?: readonly string[],
+    signal?: AbortSignal): Promise<CommitRequest[]> => {
     const frozen = clone(changes); assertCommitIdentities(frozen.map(change => change.previous));
     if (!frozen.length) {
       if (project) throw new Error('A checkpoint projection requires at least one changed commit');
@@ -307,6 +310,21 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
                 captureNext(index + 1);
               }, source ? 'closed-field-choice' : 'ordinary');
             };
+            const membershipSource = 'membershipSource' in projection ? projection.membershipSource : undefined;
+            if (membershipSource) {
+              const { source: membership, stored } = membershipSource;
+              if (checkpoints.length || source || replacements.length || result.length !== 1 || choiceRequestIds?.length !== 1
+                || !saved.cancelledByAction || saved.state !== 'cancelled' || current.retentionScope !== membership.scopeId
+                || current.owner !== membership.owner || membership.phase !== 'submitted'
+                || !equalValues(membership.requestIds, choiceRequestIds)
+                || !membershipProofStillHolds(membership, stored, before)
+                || ('manualRecoveries' in projection && projection.manualRecoveries.length)) throw membershipStageChanged();
+              read(store.get(membershipStageKey(membership.owner, membership.scopeId)), raw => {
+                if (!matchesDurableMembershipStage(raw, membership)) throw membershipStageChanged();
+                captureNext(0);
+              });
+              return;
+            }
             const titleSource = 'closedTitleSource' in projection ? projection.closedTitleSource : undefined;
             if (titleSource) {
               if (source || replacements.length || result.length !== 1 || choiceRequestIds?.length !== 1
@@ -337,19 +355,20 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
         if (frontier.length !== expected.size || frontier.some(request => !expected.has(request.id))) throw changed();
         write(records);
       });
-    });
+    }, signal);
   };
   const compareAndSetBatch = (changes: readonly { previous: CommitRequest; next: CommitRequest }[],
     choiceRequestIds?: readonly string[]): Promise<CommitRequest[]> => compareAndSetBatchInternal(changes, undefined, choiceRequestIds);
   const compareAndSetWithCheckpoint = (changes: readonly { previous: CommitRequest; next: CommitRequest }[],
-    project: (saved: CommitRequest[]) => ChoiceCheckpoint, choiceRequestIds?: readonly string[]): Promise<CommitRequest[]> =>
-    compareAndSetBatchInternal(changes, project, choiceRequestIds);
+    project: (saved: CommitRequest[]) => ChoiceCheckpoint, choiceRequestIds?: readonly string[], signal?: AbortSignal): Promise<CommitRequest[]> =>
+    compareAndSetBatchInternal(changes, project, choiceRequestIds, signal);
   const listWithLegacyRepair = async (owner: string, reading: Promise<CommitRequest[]>): Promise<CommitRequest[]> => {
     const requests = await reading;
     return await isolateLegacyHardQuestionRequests(transaction, owner, requests) ? list(owner) : requests;
   };
   return {
     validatesClosedTitleSource: true,
+    validatesMembershipChoiceSource: true,
     list: owner => listWithLegacyRepair(owner, list(owner)),
     listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
       hasAcceptedProjectionCandidates(store, read, owner, possible => {
