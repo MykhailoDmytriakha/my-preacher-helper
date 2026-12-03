@@ -146,17 +146,25 @@ function mayChangeChosenMembership(request: CommitRequest, targetId: string, cho
   return request.value === null && chosen.some(ref => ref.type === type && ref.refId === resource.id);
 }
 
+export function waitsForRelatedMembership(record: MembershipScopeRecord, requests: Iterable<CommitRequest>): boolean {
+  const action = record.action;
+  if (action?.kind !== 'assign') return false;
+  for (const request of requests) {
+    if (request.owner === record.owner && (request.state === 'queued' || request.state === 'prepared')
+      && mayChangeChosenMembership(request, action.targetId, action.refs)) return true;
+  }
+  return false;
+}
+
 /** A related reply may precede its request projection and a request projection may precede its cache write. */
 export function membershipProofStillHolds(record: MembershipScopeRecord, stored: ResourceSnapshot, requests: readonly CommitRequest[]): boolean {
   if (record.action?.kind !== 'assign' || stored.resource.collection !== 'series'
-    || stored.resource.id !== record.action.targetId || !snapshotBelongsToOwner(record.owner, stored)) return false;
+    || stored.resource.id !== record.action.targetId || !snapshotBelongsToOwner(record.owner, stored)
+    || waitsForRelatedMembership(record, requests)) return false;
   let latest = stored;
   const effects: EngineMetadata[] = [];
   for (const request of requests) {
-    if (request.owner !== record.owner) continue;
-    if ((request.state === 'queued' || request.state === 'prepared')
-      && mayChangeChosenMembership(request, record.action.targetId, record.action.refs)) return false;
-    if (request.state !== 'acknowledged' || request.result?.kind !== 'acknowledged') continue;
+    if (request.owner !== record.owner || request.state !== 'acknowledged' || request.result?.kind !== 'acknowledged') continue;
     for (const effect of request.result.affected ?? []) {
       if (equalValues(effect.resource, stored.resource)) effects.push(effect.metadata);
     }

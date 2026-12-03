@@ -1061,6 +1061,35 @@ describe('DataEngine membership ownership', () => {
         } finally { t.engine.dispose(); }
       });
 
+    it.each(['independent', 'dependent'] as const)(
+      'rearms the same refusal when a hidden %s request was found only by the shared queue read', async relation => {
+      const t = engineFixture(), scopeId = await refused(t);
+      t.server.set('b', copy('b', [looseRow]));
+      online(t);
+      const source = (await t.scopes.read('owner', scopeId))!;
+      const originalKey = t.engine.membershipServerCheckKey(source);
+      expect(originalKey).toBeDefined();
+      const otherTab = createIndexedDbCommitStore();
+      const dependent = relation === 'dependent';
+      const baseline = snapshot(dependent ? 'b' : 'a'), value = dependent ? baseline.value : copy('a', [looseRow], 2).value;
+      const waiting = await otherTab.create({ id: 'hidden-request', owner: 'owner', editorId: 'other-editor', editGeneration: 1,
+        revision: 0, baseline, value, working: baseline, intended: value, predecessor: dependent ? source.requestIds[0] : null,
+        ...(dependent && { seriesMembership: { time: null, observedRevision: 1, added: [], removed: [loose] } }),
+        initialized: false, command: null, submitted: null, sequence: 0, state: 'queued', result: null, unfinalized: [] });
+      try {
+        expect(t.engine.membershipServerCheckKey(source)).toBe(originalKey);
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(false);
+        expect(t.read).not.toHaveBeenCalled();
+        await otherTab.compareAndSet(waiting, dependent ? { ...waiting, state: 'cancelled' } : { ...waiting, state: 'refused',
+          result: { kind: 'refused', code: 'invalid-document', operationId: waiting.id } });
+        await t.engine.read(baseline.resource);
+        const after = t.engine.membershipServerCheckKey(source);
+        expect(after).toBeDefined();
+        expect(after).not.toBe(originalKey);
+        expect(await t.engine.membershipServerHolds(scopeId)).toBe(true);
+      } finally { t.engine.dispose(); }
+    });
+
     it('releases the reopening when the final cache read does not answer', async () => {
       jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
       const t = engineFixture();

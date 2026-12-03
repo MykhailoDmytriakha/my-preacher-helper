@@ -16,7 +16,7 @@ import type { MembershipScopeRecord } from '@/data-engine/membershipScope';
 
 const SeriesMembershipDialog = dynamic(() => import('./SeriesMembershipDialog').then(module => module.SeriesMembershipDialog), { ssr: false });
 
-type ServerChecks = { identity: object; keys: Set<string> };
+type ServerChecks = { identity: object; keys: Map<string, object> };
 
 const MAX_SHOWN_MEMBERS = 2;
 
@@ -80,7 +80,7 @@ export function SeriesMembershipRecovery() {
   useEffect(() => { serverHolds.current = actions.serverHolds; });
   const asked = useRef<ServerChecks | null>(null);
   useEffect(() => () => { asked.current = null; }, []);
-  const [onServer, setOnServer] = useState<{ checks: ServerChecks; keys: ReadonlySet<string> } | null>(null);
+  const [onServer, setOnServer] = useState<{ checks: ServerChecks; keys: ReadonlyMap<string, object> } | null>(null);
   const identity = actions.recoveryIdentity, ready = actions.ready;
   useEffect(() => {
     if (!online) {
@@ -88,16 +88,23 @@ export function SeriesMembershipRecovery() {
       setOnServer(null);
       return;
     }
-    if (!ready || !recoveryChoices.length) return;
-    if (asked.current?.identity !== identity) asked.current = { identity, keys: new Set() };
+    if (!ready) return;
+    if (asked.current?.identity !== identity) asked.current = { identity, keys: new Map() };
     const checks = asked.current;
+    const eligible = new Set(recoveryChoices.map(choice => choice.serverCheckKey));
+    const withdrawn = [...checks.keys.keys()].filter(key => !eligible.has(key));
+    for (const key of withdrawn) checks.keys.delete(key);
+    if (withdrawn.length) setOnServer(previous => previous?.checks === checks
+      ? { checks, keys: new Map([...previous.keys].filter(([key]) => eligible.has(key))) } : previous);
     const checkServer = serverHolds.current;
     for (const { id: scopeId, serverCheckKey: key } of recoveryChoices) {
       if (!key || checks.keys.has(key)) continue;
-      checks.keys.add(key);
-      void Promise.resolve().then(() => asked.current === checks && checkServer(scopeId)).then(holds => {
-        if (holds && asked.current === checks) {
-          setOnServer(previous => ({ checks, keys: new Set([...(previous?.checks === checks ? previous.keys : []), key]) }));
+      const attempt = {};
+      checks.keys.set(key, attempt);
+      const current = () => asked.current === checks && checks.keys.get(key) === attempt;
+      void Promise.resolve().then(() => current() && checkServer(scopeId)).then(holds => {
+        if (holds && current()) {
+          setOnServer(previous => ({ checks, keys: new Map([...(previous?.checks === checks ? previous.keys : []), [key, attempt]]) }));
         }
       }).catch(() => undefined);
     }
@@ -113,12 +120,13 @@ export function SeriesMembershipRecovery() {
       ? [itemNames.join(', ') + (unlisted ? ` +${unlisted}` : ''), subject].join(' · ')
       : subject;
     const choice = { id, title, preview, discard };
-    if (!key || !proven?.keys.has(key)) return choice;
+    const attempt = key && proven?.keys.get(key);
+    if (!key || !proven || !attempt || proven.checks.keys.get(key) !== attempt) return choice;
     return { ...choice, keepServer: async () => {
       if (!await actions.keepServer(id)) {
-        // An earlier press may finish after another connection has checked the same action.
-        setOnServer(previous => previous?.checks === proven.checks
-          ? { ...previous, keys: new Set([...previous.keys].filter(other => other !== key)) } : previous);
+        // An earlier press may finish after a new proof for this action.
+        setOnServer(previous => previous?.checks === proven.checks && previous.keys.get(key) === attempt
+          ? { ...previous, keys: new Map([...previous.keys].filter(([other]) => other !== key)) } : previous);
       }
     } };
   }));

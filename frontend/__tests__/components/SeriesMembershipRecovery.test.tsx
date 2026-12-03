@@ -23,10 +23,11 @@ it('leaves the workspace usable when the engine provider is disabled', () => {
   view.unmount();
 });
 
-function seriesWorkspace() {
+function seriesWorkspace(otherSeries = false) {
   process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'series';
-  const harness = membershipEngineHarness([{ resource: { collection: 'series', id: 's' }, metadata: null,
-    value: { userId: 'owner', title: 'Series', items: [], sermonIds: [], seriesKind: 'sermon' } }]);
+  const rows = [...(otherSeries ? [['other', 'Other series']] : []), ['s', 'Series']];
+  const harness = membershipEngineHarness(rows.map(([id, title]) => ({ resource: { collection: 'series', id }, metadata: null,
+    value: { userId: 'owner', title, items: [], sermonIds: [], seriesKind: 'sermon' } })));
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
   const page: { leave?: () => void } = {};
   function Workspace() {
@@ -231,6 +232,71 @@ it.each(['an online opening', 'reconnect without reopening', 'a previous choice 
     again?.unmount();
     __resetConnectivityForTests();
     delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS;
+  }
+});
+
+it.each(['already pending', 'arrives during an earlier proof'] as const)(
+  'checks the still-open panel when an overlapping request %s', async scenario => {
+  const { harness, view } = seriesWorkspace(true);
+  const primary = deferred<void>(), overlapping = deferred<void>(), early = deferred<boolean>();
+  const hadEarlierProof = scenario === 'arrives during an earlier proof';
+  jest.mocked(harness.transport.send).mockImplementation(async command => {
+    await (command.resource.id === 's' ? primary.promise : overlapping.promise);
+    return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
+  });
+  const freshPrimaryReads = () => jest.mocked(harness.transport.read).mock.calls
+    .filter(([, resource, options]) => resource.collection === 'series' && resource.id === 's' && options?.fresh);
+  try {
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Meeting' }));
+    const other = await harness.engine.beginMembership();
+    await act(async () => {
+      await other.update({ kind: 'assign', targetId: 'other', refs: [{ type: 'group', refId: 'g' }] });
+      await settleEngine();
+    });
+    const earlier = jest.spyOn(harness.engine, 'membershipServerHolds');
+    if (hadEarlierProof) earlier.mockReturnValueOnce(early.promise);
+    const save = screen.getByRole('button', { name: 'common.save' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
+    if (hadEarlierProof) {
+      await act(async () => { primary.resolve(); await settleEngine(); });
+      await waitFor(() => expect(earlier).toHaveBeenCalledTimes(1));
+    }
+    await act(async () => {
+      await other.save();
+      harness.engine.releaseMembership(other.getState().record.scopeId);
+      await settleEngine();
+    });
+    if (!hadEarlierProof) {
+      harness.replace({ resource: { collection: 'series', id: 's' }, metadata: null, value: { userId: 'owner', title: 'Series',
+        items: [{ id: 'group-g', type: 'group', refId: 'g', position: 1 }], sermonIds: [], seriesKind: 'group' } });
+      await act(async () => { primary.resolve(); await settleEngine(); });
+    }
+    await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(2));
+    const heading = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+    const panel = within(heading.parentElement!);
+    const option = await panel.findByRole('option', { name: /^Series$/ });
+    fireEvent.change(panel.getByRole('combobox'), { target: { value: option.getAttribute('value') } });
+    expect(panel.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+    await waitFor(() => expect(panel.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled());
+    const readsWhilePending = freshPrimaryReads().length;
+
+    await act(async () => { overlapping.resolve(); await settleEngine(); });
+
+    if (hadEarlierProof) {
+      await waitFor(() => expect(freshPrimaryReads()).toHaveLength(1));
+      await act(async () => { early.resolve(true); await settleEngine(); });
+      expect(panel.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+    } else {
+      expect(await panel.findByRole('button', { name: 'dataSync.keepServerVersion' })).toBeEnabled();
+    }
+    expect(readsWhilePending).toBe(0);
+    expect(freshPrimaryReads()).toHaveLength(1);
+    expect(harness.transport.send).toHaveBeenCalledTimes(2);
+  } finally {
+    primary.resolve(); overlapping.resolve(); early.resolve(false);
+    view.unmount(); delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS;
   }
 });
 

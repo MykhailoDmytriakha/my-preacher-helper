@@ -12981,3 +12981,11 @@ The choice checks the exact original stage and request revision. After reopening
 The normal-engine test reproduced a cancelled refusal after a newer copy arrived during reopening. Hidden Chrome on local emulators did the same with a real revision-2 add and a revision-3 removal. The final desktop and touch runs kept the original refusal, while a same-version control still retired it. Each press used one fresh series read and sent no new Save. The 172 final scoped tests, TypeScript, scoped lint, production compilation, visual inspection and independent review passed.
 
 After authorized release, verify a disposable same-result add still offers the direct choice. Keep the artificially held opening on the emulator. Mixed-version behavior and reoffering after a related action settles remain tracked. Local evidence is in artifacts/dec02-series-stale-choice/README.md.
+
+### BUG-20261202-series-recheck-after-overlapping-action · Reoffer the direct choice after related work settles
+
+A retained add with overlapping work waits before spending its server check. Once the related request finishes, the same panel can check the original refusal. A previous cast of the check cannot restore or hide the current result. If only the durable queue first discovers the overlap, the exact original refusal still gets a new check after an independent or dependent action finishes.
+
+Hidden Chrome measured one early and zero late reads on the baseline, then zero early and one late on the compiled fix at desktop and touch widths. The first choice became available without reopening, left only the other refusal and sent no new Save. All 124 final targeted tests, 663 related tests, TypeScript, scoped lint, production compilation and independent review passed.
+
+After authorized release, verify the choice can appear on the same disposable panel after a related action completes. Keep controlled refusals on the emulator. Local evidence is in artifacts/dec02-series-recovery-overlap/README.md.

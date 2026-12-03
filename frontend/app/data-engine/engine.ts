@@ -51,7 +51,7 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { describeActionDelivery, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, membershipProofStillHolds, settlesOnTargetAlone, type MembershipDelivery } from './membershipDelivery';
+import { describeActionDelivery, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, membershipProofStillHolds, settlesOnTargetAlone, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
@@ -385,6 +385,7 @@ export class DataEngine {
   private readonly serviceOrderEditorsOpenedHere = new Set<string>();
   private manualForms = new Map<string, ManualFormEntry>();
   private membershipForms = new Map<string, MembershipScope>();
+  private readonly deferredMembershipChecks = new Map<string, number>();
   private membershipOpenings = new Map<string, Promise<MembershipScope>>();
   private membershipReleases = new Map<string, MembershipScope>();
   private membershipListeners = new Set<() => void>();
@@ -452,6 +453,7 @@ export class DataEngine {
       this.membershipPresence.get(scope)?.releaseAfter(pending);
     }
     this.membershipForms.clear();
+    this.deferredMembershipChecks.clear();
     this.membershipOpenings.clear();
     this.membershipReleases.clear();
     this.recovering.clear();
@@ -1074,16 +1076,25 @@ export class DataEngine {
   async listMembershipRecoveryChoices(): Promise<MembershipScopeRecord[]> {
     const owner = this.requireOwner(), generation = this.generation;
     const records = await this.listMembershipRecovery({ closedOnly: true });
+    if (this.deferredMembershipChecks.size) {
+      const present = new Set(records.map(record => record.scopeId));
+      for (const scopeId of this.deferredMembershipChecks.keys()) {
+        if (!present.has(scopeId)) this.deferredMembershipChecks.delete(scopeId);
+      }
+    }
     return this.recoveryChoices(owner, generation, 'membership', records, record => record.scopeId);
   }
 
   /** Defer the optional server check until this exact Save has a durable local refusal. */
   membershipServerCheckKey(record: MembershipScopeRecord): string | undefined {
     if (!this.options.commits.validatesMembershipChoiceSource || !this.options.snapshots.withSeriesChoiceFence
-      || record.owner !== this.owner || record.phase !== 'submitted' || !settlesOnTargetAlone(record)) return;
+      || record.owner !== this.owner || record.phase !== 'submitted' || !settlesOnTargetAlone(record)
+      || waitsForRelatedMembership(record, this.commitRecords.values())) return;
     const request = this.commitRecords.get(record.requestIds[0]);
     if (request?.owner === record.owner && request.retentionScope === record.scopeId
-      && (request.state === 'refused' || request.state === 'conflict')) return JSON.stringify([request.id, request.revision]);
+      && (request.state === 'refused' || request.state === 'conflict')) {
+      return JSON.stringify([request.id, request.revision, this.deferredMembershipChecks.get(record.scopeId) ?? 0]);
+    }
   }
 
   /**
@@ -1113,8 +1124,16 @@ export class DataEngine {
       this.assertCurrent(owner, generation);
       const delivery = describeMembershipDelivery(record, requests, journal);
       const request = requests.find(row => row.id === record.requestIds[0] && row.retentionScope === record.scopeId);
-      if ((delivery.phase !== 'refused' && delivery.phase !== 'conflict') || !delivery.canDiscard || !request
-        || !membershipActionStandsAlone(record, requests)) return null;
+      if (!request || (request.state !== 'refused' && request.state !== 'conflict')
+        || (delivery.phase !== 'refused' && delivery.phase !== 'conflict')) return null;
+      if (waitsForRelatedMembership(record, requests)) {
+        // A second tab can add the related request before discovery sees it. Rearm this proof even if the panel never renders that wait.
+        requests.forEach(candidate => this.rememberCommit(candidate));
+        this.deferredMembershipChecks.set(scopeId, (this.deferredMembershipChecks.get(scopeId) ?? 0) + 1);
+        this.emitMembership();
+        return null;
+      }
+      if (!delivery.canDiscard || !membershipActionStandsAlone(record, requests)) return null;
       const resource = { collection: 'series', id: record.action.targetId };
       const server = await this.options.transport.read(owner, resource, { fresh: true });
       this.assertCurrent(owner, generation);
