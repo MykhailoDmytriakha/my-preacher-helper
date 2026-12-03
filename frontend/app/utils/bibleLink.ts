@@ -3,7 +3,7 @@ import { getBookById } from '@/utils/bibleBooks';
 import { BIBLES } from '@/utils/bibles';
 import { bookSlug } from '@/utils/bibleText';
 import { verseEndChapter, referenceBibleFor, sameScriptureReference, withStoredBible } from '@/utils/scriptureReferenceNumbering';
-import { bookNameLanguages, exactBook, parseReferenceText } from '@/utils/scriptureReferenceParser';
+import { bookNameLanguages, exactBook, MAX_REFERENCE_BOOK_WORDS, parseReferenceText } from '@/utils/scriptureReferenceParser';
 import { normalizeScriptureDashes, SCRIPTURE_RANGE_DASHES, startsWithSeparatedBookNumber } from '@/utils/scriptureReferenceSyntax';
 import { chapterCount, verseCount } from '@/utils/versification';
 
@@ -222,7 +222,8 @@ export function leadingReference(text: string, options: BibleLinkOptions): Leadi
   let found: LeadingReference | null = null;
   // The sermon's words decide; the verse's own only where the screen gives none.
   const written = options.written ?? textLanguage(text);
-  for (const word of Array.from(beforeListMark(text).matchAll(/\S+/g)).slice(0, 5)) {
+  // A chapter range with spaced punctuation contributes three words after the book.
+  for (const word of Array.from(beforeListMark(text).matchAll(/\S+/g)).slice(0, MAX_REFERENCE_BOOK_WORDS + 3)) {
     if (!/\d/.test(word[0])) continue;
     // The punctuation that ends the reference ("Агг 1:5-14:", "Еф 1:15,") is not part of it.
     const start = word.index ?? 0;

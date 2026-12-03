@@ -367,7 +367,7 @@ const resolveBook = (input: string, locale?: AppLocale): BookMatch | null => {
 
 type ParsedReference = Omit<ScriptureReference, 'id'>;
 
-const MAX_BOOK_TOKENS = Math.max(...getReferenceBookAliases().map(alias => nameWords(alias).split(' ').length));
+export const MAX_REFERENCE_BOOK_WORDS = Math.max(...getReferenceBookAliases().map(alias => nameWords(alias).split(' ').length));
 
 const resolveBookFromTokens = (
   tokens: string[],
@@ -377,7 +377,7 @@ const resolveBookFromTokens = (
   consumed: number;
 } | null => {
   const maybeBookParts: string[] = [];
-  const maxBookTokens = Math.min(MAX_BOOK_TOKENS, tokens.length);
+  const maxBookTokens = Math.min(MAX_REFERENCE_BOOK_WORDS, tokens.length);
   for (let i = 1; i <= maxBookTokens; i += 1) {
     maybeBookParts.push(tokens.slice(0, i).join(' '));
   }

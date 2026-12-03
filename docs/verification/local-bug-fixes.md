@@ -13099,3 +13099,9 @@ After authorized release, return to Groups with a disposable retained action and
 The reference parser indexes written aliases with the same normalization it uses for input. The regular token path can reach the longest registered book name. Song of Songs is present as an exact alias of Song of Solomon. Whole-chapter ranges keep the strict name and range checks that protect numbered books and ordinary prose.
 
 The pinned regression tests failed on the written chapter ranges and on related book, chapter and verse spellings. Focused parser and link tests passed after the change, including the four reported chapter ranges, short names and locale controls. Hidden Chrome opened the links from a disposable note on local Auth and Firestore at 390 and 1180 px. The Scripture window showed Song of Solomon chapters 2–3 over the note. Words outside a reference stayed plain text. TypeScript and production compilation passed. Evidence is in artifacts/main-intake-20261202/F1.
+
+### F1 follow-up · Keep a spaced chapter range together in the sermon header
+
+The header uses the longest registered book spelling when looking for a complete reference at the start of the verse. This allows room for three more tokens when two chapter numbers are separated by a spaced dash. The existing bounds, list handling and prose checks still decide where the link stops.
+
+Three regressions on the first F1 commit linked only the first chapter. All three passed with 285 related parser and link tests after this change. In hidden Chrome at 390 and 1180 px, the entire `Song of Songs 2 - 3` link opened the scripture window for both chapters over the sermon. The note still linked all five tested forms. The checks used isolated local emulators. The shared production build and TypeScript passed. Evidence is in artifacts/main-intake-20261202/F1.
