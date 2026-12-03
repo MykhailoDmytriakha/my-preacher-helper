@@ -1,8 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
+import { createComparisonCopyStore } from '@/data-engine/comparisonCopies.client';
 import { usePersistedConflict } from '@/hooks/usePersistedConflict';
-import { draftKey, saveDraft } from '@/utils/durableDraft';
+import { draftKey, readDraft, saveDraft } from '@/utils/durableDraft';
 
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
@@ -255,4 +256,54 @@ it('retires the exact previous reserve when its native replacement becomes synch
   expect(reopened.result.current[3].copies.map(copy => copy.value)).toEqual([next]);
   expect(localStorage.getItem(reopened.result.current[3].selectedKey!)).not.toBeNull();
   expect(localStorage.getItem(earlierKey)).toBeNull();
+});
+
+it('does not offer an older synchronous reserve after the successor committed but its page did not receive completion', async () => {
+  const device = installStorageHarness();
+  const documentId = 'separate-outline';
+  const open = () => createComparisonCopyStore<string>(owner, aggregate, value => typeof value === 'string');
+  const store = open();
+  const copy = (value: string) => ({ key: store.newKey(documentId), documentId, value });
+
+  const native = copy('The older comparison only IndexedDB could store');
+  const setItem = Storage.prototype.setItem;
+  const refused = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === native.key) throw new DOMException('No room for this reserve', 'QuotaExceededError');
+    setItem.call(this, key, value);
+  });
+  try {
+    const first = store.remember(native, [], true);
+    expect(first.reserved).toBe(false);
+    await first.settled;
+  } finally { refused.mockRestore(); }
+
+  device.writeFailureFor = (_key, value) => value === undefined;
+  const previous = copy('The previous local reserve');
+  const earlier = store.remember(previous, [native], true);
+  expect(earlier.reserved).toBe(true);
+  await expect(earlier.settled).rejects.toThrow();
+  expect(readDraft(previous.key)?.base).toMatchObject({ comparisonRetires: [native.key] });
+  expect(device.rows.size).toBe(1);
+  device.writeFailureFor = undefined;
+
+  let exitBeforeCallback = true;
+  device.holdCompletionAfterCommit = (rows, mode) => {
+    if (mode !== 'readwrite' || rows.size || !exitBeforeCallback) return false;
+    exitBeforeCallback = false;
+    return true;
+  };
+  const latest = copy('The current local reserve');
+  const wrote = store.remember(latest, [previous], true);
+  expect(wrote.reserved).toBe(true);
+  try {
+    await waitFor(() => expect(device.rows.size).toBe(0));
+    const reopened = open();
+    await reopened.reload();
+    expect(reopened.read(documentId).map(row => row.key)).toEqual([latest.key]);
+    await reopened.retire(documentId, [latest]);
+    expect(reopened.read(documentId)).toEqual([]);
+  } finally {
+    device.finishCompletion();
+    await wrote.settled;
+  }
 });

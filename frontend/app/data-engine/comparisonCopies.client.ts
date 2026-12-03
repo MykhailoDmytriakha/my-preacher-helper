@@ -102,7 +102,9 @@ export function createComparisonCopyStore<Value>(owner: string, aggregate: strin
     }
     const nativeKeys = [...new Set([...durable.map(copy => copy.key), ...replaced])];
     const receipt = recordDecision ? draftKey(owner, documentId, retirementSlot, newClientId()) : null;
-    if (receipt && saveDraft(receipt, nativeKeys)) copies.forEach(forgetReserve);
+    // A synchronously stored successor already holds the native retirement proof.
+    // Retire its exact previous reserve before waiting for IndexedDB completion.
+    if (!recordDecision || (receipt && saveDraft(receipt, nativeKeys))) copies.forEach(forgetReserve);
     const hidden = [...copies.map(copy => copy.key), ...replaced];
     hidden.forEach(key => retiring.add(key));
     return writes.write(writeAddress(documentId), async () => {
