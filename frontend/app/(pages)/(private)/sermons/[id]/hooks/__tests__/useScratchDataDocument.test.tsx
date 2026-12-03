@@ -95,16 +95,22 @@ describe('useScratchDataDocument', () => {
     expect(useDataDocument).toHaveBeenLastCalledWith(null, { slot: 'scratch' });
   });
 
-  it('keeps rapid adds from a stale render callback and persists through public functional updates', async () => {
+  it('captures rapid manual adds immediately without dropping notes from an earlier render', async () => {
     const s = setup(); const { result, rerender } = renderHook(() => useScratchDataDocument('sermon'));
     const add = result.current.addScratchNote;
+    const firstNote = { ...note('new-1', 'first'), section: 'main' as const };
     let first!: ScratchNote | null;
-    await act(async () => { first = add('  first  ', 'main'); add('second'); });
+    await act(async () => {
+      const firstSave = add(firstNote);
+      const secondSave = add(note('new-2', 'second'));
+      first = await firstSave;
+      await secondSave;
+    });
     expect(first).toMatchObject({ id: 'new-1', text: 'first', section: 'main' });
     expect(first?.createdAt).toEqual(expect.any(String));
     expect(s.notes().map(item => item.id)).toEqual(['new-2', 'new-1', 'a', 'b']);
     expect(s.draft().title).toBe('Keep title');
-    expect(s.save).not.toHaveBeenCalled();
+    expect(s.save).toHaveBeenCalledTimes(2);
     rerender();
     expect(result.current.scratchRevision).toBe(2);
     expect(result.current.isWritePending).toBe(true);
@@ -112,7 +118,7 @@ describe('useScratchDataDocument', () => {
 
   it('rejects blank captures and restores the exact identity, words and provenance once', async () => {
     const s = setup({ userId: 'owner', title: 'Keep title', scratch: json([note('b')]) }); const { result } = renderHook(() => useScratchDataDocument('sermon'));
-    expect(result.current.addScratchNote(' ')).toBeNull();
+    expect(await result.current.addScratchNote(note('blank', ' '))).toBeNull();
     expect(await result.current.restoreScratchNote(note('empty', '\n'))).toBeNull();
     expect(s.update).not.toHaveBeenCalled();
     expect(newClientId).not.toHaveBeenCalled();
@@ -158,8 +164,57 @@ describe('useScratchDataDocument', () => {
   it('supports legacy sermons without a scratch field', async () => {
     const s = setup({ userId: 'owner' }); const { result } = renderHook(() => useScratchDataDocument('sermon'));
     expect(result.current.notes).toEqual([]);
-    await act(async () => { result.current.addScratchNote('first'); });
+    await act(async () => { await result.current.addScratchNote(note('first')); });
     expect(s.notes()).toEqual([expect.objectContaining({ text: 'first' })]);
+  });
+
+  it('keeps the same note identity when a manual capture is retried', async () => {
+    const s = setup(); const { result } = renderHook(() => useScratchDataDocument('sermon'));
+    const candidate = note('new-note', 'Save these words');
+    await act(async () => {
+      await result.current.addScratchNote(candidate);
+      await result.current.addScratchNote(candidate);
+    });
+    expect(s.notes()).toEqual([candidate, note('a'), note('b')]);
+  });
+
+  it('recognizes a locally captured note by its exact identity, date and words', () => {
+    const s = setup(); const { result, rerender } = renderHook(() => useScratchDataDocument('sermon'));
+    const candidate = note('new-note', 'Save these words');
+    const state = s.getState();
+    const value = { ...state.checkpoint.confirmed.value, scratch: json([candidate]) };
+    const draft = { ...state.checkpoint, draft: value, editGeneration: 1 };
+    s.setState({ ...state, checkpoint: draft });
+    rerender();
+    expect(result.current.isScratchNoteCaptured(candidate)).toBe(false);
+    s.setState({ ...state, checkpoint: { ...draft, pending: { request: { generation: 1, value } } } });
+    rerender();
+    expect(result.current.isScratchNoteCaptured(candidate)).toBe(true);
+    expect(result.current.isScratchNoteCaptured({ ...candidate, text: 'Later words' })).toBe(false);
+    expect(result.current.isScratchNoteCaptured({ ...candidate, createdAt: 'later' })).toBe(false);
+
+    const revised = { ...candidate, text: 'Corrected words' };
+    const edited = { ...value, scratch: json([revised]) };
+    const pending = { first: { generation: 1, value }, second: { generation: 2, value: edited } };
+    s.setState({ ...state, checkpoint: { ...draft, draft: edited, editGeneration: 2, pending } });
+    rerender();
+    expect(result.current.isScratchNoteCaptured(candidate)).toBe(false);
+    expect(result.current.isScratchNoteCaptured(revised)).toBe(true);
+    s.setState({ ...state, captureFailed: true, checkpoint: { ...draft, editGeneration: 3, pending } });
+    rerender();
+    expect(result.current.isScratchNoteCaptured(candidate)).toBe(false);
+  });
+
+  it.each([true, false])('keeps a corrected retry on one note and protects unfamiliar words (%s)', async known => {
+    const prior = { ...note('new-note', known ? 'First attempt' : 'Unfamiliar words'), section: 'main' as const };
+    const s = setup({ userId: 'owner', title: 'Keep title', scratch: json([prior, note('neighbor')]) });
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+    const latest = { ...prior, text: 'Latest correction' };
+    const submit = () => result.current.addScratchNote(latest, ['First attempt', 'Second attempt']);
+
+    if (known) await act(async () => { await expect(submit()).resolves.toEqual(latest); });
+    else await expect(submit()).rejects.toMatchObject({ code: 'decision-changed' });
+    expect(s.notes()).toEqual([known ? latest : prior, note('neighbor')]);
   });
 });
 

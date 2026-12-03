@@ -3697,6 +3697,8 @@ export class DataEngine {
         if (blocksIndependentActionDuringScratchRecovery(checkpoint, captured)) {
           throw Object.assign(new Error('Finish the recovered sketch before saving another field'), { code: 'resolve-version-first' });
         }
+        // This action only guards the local editor. The normal Save still owns the queued document.
+        if (captured?.kind === 'sermon-scratch-add') captured = undefined;
         if (move) void controller.save(checkpoint).catch(() => undefined);
         const persistence = controller.edit(next, captured?.kind === 'thought-placement' || captured?.kind === 'exegetical-point' ? captured.shown : undefined, stamp);
         const keepOnClose = move || (captured?.kind === 'sermon-plan-text' ? captured : undefined);

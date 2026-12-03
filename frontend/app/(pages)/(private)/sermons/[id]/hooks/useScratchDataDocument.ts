@@ -119,11 +119,25 @@ export function useScratchDataDocument(sermonId: string | null) {
     });
     return restored;
   };
-  const addScratchNote = (text: string, section?: ScratchNote['section']): ScratchNote | null => {
-    if (!text.trim()) return null;
-    const note = { id: newClientId(), text: text.trim(), createdAt: new Date().toISOString(), ...(section ? { section } : {}) };
-    mutateNotes(notes => [note, ...notes]);
-    return note;
+  const addScratchNote = async (note: ScratchNote, attemptedTexts: readonly string[] = []): Promise<ScratchNote | null> => {
+    if (!note.text.trim() || !sermonId) return null;
+    let captured = note;
+    await document.commit(current => {
+      const sermon = existing(current);
+      const notes = notesOf(sermon);
+      const prior = notes.find(item => item.id === note.id);
+      if (!prior) return withNotes(sermon, [note, ...notes]);
+      if (prior.createdAt === note.createdAt && prior.text === note.text) {
+        captured = prior;
+        return sermon;
+      }
+      if (prior.createdAt !== note.createdAt || !attemptedTexts.includes(prior.text)) {
+        throw Object.assign(new Error('The scratch note changed before retry'), { code: 'decision-changed' });
+      }
+      captured = { ...prior, text: note.text };
+      return withNotes(sermon, notes.map(item => item === prior ? captured : item));
+    }, { kind: 'sermon-scratch-add' });
+    return captured;
   };
   const addRecordedScratchNote = async (text: string, recordingId: string): Promise<ScratchNote | null> => {
     if (!text.trim() || !recordingId) return null;
@@ -161,11 +175,24 @@ export function useScratchDataDocument(sermonId: string | null) {
     || Object.keys(state.checkpoint.pending).length > 0
     || (document.status && document.status.phase !== 'saved')));
 
+  const isScratchNoteCaptured = (note: ScratchNote) => {
+    if (!state?.durable || state.captureFailed || state.preparing || state.error) return false;
+    const { checkpoint } = state;
+    if (checkpoint.guardedScratchText || checkpoint.conflicts.length) return false;
+    const includes = (value: DocumentData | null) => Boolean(value && notesOf(value).some(candidate =>
+      candidate.id === note.id && candidate.createdAt === note.createdAt && candidate.text === note.text));
+    const pending = Object.values(checkpoint.pending);
+    if (!pending.length) return !checkpoint.dirty && includes(checkpoint.confirmed.value);
+    const current = pending.filter(intent => intent.generation === checkpoint.editGeneration);
+    return current.length > 0 && current.every(intent => includes(intent.value));
+  };
+
   return {
     ...document,
     notes: document.data ? notesOf(document.data) : [],
     outline: document.data?.outline as unknown as SermonOutline | undefined,
     addScratchNote,
+    isScratchNoteCaptured,
     addRecordedScratchNote,
     restoreScratchNote,
     updateScratchNote,

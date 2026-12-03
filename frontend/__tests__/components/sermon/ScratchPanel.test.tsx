@@ -244,8 +244,9 @@ function renderScratchPanel(overrides: Partial<React.ComponentProps<typeof Scrat
     sermonId: 'sermon-1',
     notes: baseNotes,
     outline: emptyOutline,
-    addScratchNote: jest.fn(),
-    addRecordedScratchNote: async (text: string, _recordingId: string) => props.addScratchNote(text),
+    addScratchNote: jest.fn(async (note: ScratchNote) => note),
+    isScratchNoteCaptured: jest.fn(() => false),
+    addRecordedScratchNote: jest.fn(async (text: string, id: string) => ({ id, text, createdAt: 'now' })),
     restoreScratchNote: jest.fn(),
     updateScratchNote: jest.fn(),
     deleteScratchNote: jest.fn(),
@@ -321,8 +322,7 @@ describe('ScratchPanel', () => {
 
   it('opens a two-line manual capture field, preserves line breaks, and leaves voice capture available', async () => {
     transcribeThoughtAudioMock().mockResolvedValueOnce({ polishedText: 'Voice scratch note' });
-    const addScratchNote = jest.fn((text: string) => ({ id: `new-${text}`, text, createdAt: 'now' }));
-    const { user } = renderScratchPanel({ notes: [], addScratchNote });
+    const { user, props: { addScratchNote, addRecordedScratchNote } } = renderScratchPanel({ notes: [] });
 
     expect(screen.getByTestId('scratch-capture-bridge')).toHaveAttribute('data-placement', 'right');
     expect(screen.queryByRole('textbox', { name: 'scratch.capture.manualLabel' })).not.toBeInTheDocument();
@@ -340,10 +340,8 @@ describe('ScratchPanel', () => {
     expect(input).toHaveValue('Manual scratch note\nwith a second line');
 
     await user.click(screen.getByRole('button', { name: 'scratch.capture.add' }));
-    expect(addScratchNote).toHaveBeenCalledWith('Manual scratch note\nwith a second line');
-    expect(screen.getByRole('textbox', { name: 'scratch.capture.manualLabel' })).toHaveValue('');
-    // Scratch currently owns this write only in an in-memory serial queue. That
-    // queue vanishes on reload, so adding the local note must not claim it was saved.
+    expect(addScratchNote).toHaveBeenCalledWith(expect.objectContaining({ text: 'Manual scratch note\nwith a second line' }));
+    await waitFor(() => expect(input).toHaveValue(''));
     expect(toastMock().success).not.toHaveBeenCalledWith(
       'scratch.capture.manualSuccess',
       expect.anything()
@@ -353,14 +351,14 @@ describe('ScratchPanel', () => {
       target: { value: 'Second scratch note' },
     });
     await user.click(screen.getByRole('button', { name: 'scratch.capture.add' }));
-    expect(addScratchNote).toHaveBeenCalledWith('Second scratch note');
+    expect(addScratchNote).toHaveBeenCalledWith(expect.objectContaining({ text: 'Second scratch note' }));
     expect(screen.getByRole('textbox', { name: 'scratch.capture.manualLabel' })).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('textbox', { name: 'scratch.capture.manualLabel' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'audio.newRecording' }));
-    await waitFor(() => expect(addScratchNote).toHaveBeenCalledWith('Voice scratch note'));
+    await waitFor(() => expect(addRecordedScratchNote).toHaveBeenCalledWith('Voice scratch note', expect.any(String)));
     expect(transcribeThoughtAudioMock()).toHaveBeenCalledTimes(1);
   });
 
@@ -403,8 +401,7 @@ describe('ScratchPanel', () => {
         resolveTranscription = resolve;
       })
     );
-    const addScratchNote = jest.fn((text: string) => ({ id: `new-${text}`, text, createdAt: 'now' }));
-    const { user, props, rerender } = renderScratchPanel({ notes: [], addScratchNote });
+    const { user, props, rerender } = renderScratchPanel({ notes: [] });
 
     await user.click(screen.getByRole('button', { name: 'audio.newRecording' }));
     await waitFor(() => expect(transcribeThoughtAudioMock()).toHaveBeenCalledTimes(1));
@@ -415,7 +412,7 @@ describe('ScratchPanel', () => {
       resolveTranscription({ polishedText: 'Voice note that must survive' });
     });
 
-    await waitFor(() => expect(addScratchNote).toHaveBeenCalledWith('Voice note that must survive'));
+    await waitFor(() => expect(props.addRecordedScratchNote).toHaveBeenCalledWith('Voice note that must survive', expect.any(String)));
   });
 
   /**

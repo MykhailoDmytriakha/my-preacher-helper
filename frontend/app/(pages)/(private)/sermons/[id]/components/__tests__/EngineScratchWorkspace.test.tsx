@@ -32,7 +32,7 @@ function setup(overrides: Partial<ReturnType<typeof useScratchDataDocument>> = {
     confirmed, remote: null, data: confirmed.value, state: null,
     status: syncStatus('saved'), recoveryIdentity: {}, error: null, loading: false, notes: [{ id: 'note', text: 'Local note', createdAt: '2026-09-12' }],
     outline: { introduction: [], main: [], conclusion: [] }, scratchRevision: 3, isWritePending: true,
-    addScratchNote: jest.fn(), restoreScratchNote: jest.fn(), updateScratchNote: jest.fn(), deleteScratchNote: jest.fn(),
+    addScratchNote: jest.fn(), isScratchNoteCaptured: jest.fn(), restoreScratchNote: jest.fn(), updateScratchNote: jest.fn(), deleteScratchNote: jest.fn(),
     placeScratchNotes: jest.fn(), createPointWithScratch: jest.fn(), addOutlinePoint: jest.fn(), addOutlineSubPoint: jest.fn(),
     removeOutlinePoint: jest.fn(), renameOutlineTitle: jest.fn(), removeOutlineSubPoint: jest.fn(),
     keepLocal: jest.fn(async () => undefined), acceptRemote: jest.fn(async () => undefined), retry: jest.fn(async () => undefined),

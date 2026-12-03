@@ -143,12 +143,9 @@ function renderScratchPanel(overrides: Partial<ComponentProps<typeof ScratchPane
   const props: ComponentProps<typeof ScratchPanel> = {
     sermonId: "sermon-1",
     notes: [],
-    addScratchNote: jest.fn(() => ({
-      id: "created-note",
-      text: "Manual note",
-      createdAt: "2026-07-05T00:00:00.000Z",
-    })),
-    addRecordedScratchNote: async (text: string, _recordingId: string) => props.addScratchNote(text),
+    addScratchNote: jest.fn(async (note: ScratchNote) => note),
+    isScratchNoteCaptured: jest.fn(() => false),
+    addRecordedScratchNote: jest.fn(async (text: string, id: string) => ({ id, text, createdAt: "2026-07-05T00:00:00.000Z" })),
     restoreScratchNote: jest.fn(async (note: ScratchNote) => note),
     updateScratchNote: jest.fn(),
     deleteScratchNote: jest.fn(),
@@ -174,7 +171,7 @@ describe("ScratchPanel", () => {
     jest.clearAllMocks();
   });
 
-  it("shows a labeled manual note button and a clear add form", () => {
+  it("shows a labeled manual note button and a clear add form", async () => {
     const props = renderScratchPanel();
 
     fireEvent.click(screen.getByRole("button", { name: "Write a note" }));
@@ -185,12 +182,9 @@ describe("ScratchPanel", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
 
     fireEvent.change(input, { target: { value: "  Manual note  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add" })); });
 
-    expect(props.addScratchNote).toHaveBeenCalledWith("Manual note");
-    // NO success message: the note lands in an in-process queue that does not
-    // survive a reload, so "added" would be a claim about durability nobody made.
-    // The note appearing in the list is the acceptance signal.
+    expect(props.addScratchNote).toHaveBeenCalledWith(expect.objectContaining({ text: "Manual note" }));
     expect(toastMock().success).not.toHaveBeenCalledWith(
       "Note added to scratch notes.",
       expect.anything()
@@ -198,6 +192,69 @@ describe("ScratchPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("textbox", { name: "Write a note" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the words until local capture and retries the same note after a failure", async () => {
+    let reject!: (error: Error) => void;
+    const attempt = new Promise<ScratchNote>((_resolve, fail) => { reject = fail; });
+    const addScratchNote = jest.fn(async (note: ScratchNote) => note).mockReturnValueOnce(attempt);
+    const { updatePanel } = renderScratchPanel({ addScratchNote });
+    fireEvent.click(screen.getByRole("button", { name: "Write a note" }));
+    const input = screen.getByRole("textbox", { name: "Write a note" });
+    const add = screen.getByRole("button", { name: "Add" });
+
+    fireEvent.change(input, { target: { value: "Keep these words" } });
+    fireEvent.click(add);
+    expect(input).toHaveValue("Keep these words");
+    expect(add).toBeDisabled();
+    const candidate = addScratchNote.mock.calls[0][0];
+    updatePanel({ notes: [candidate] });
+    expect(screen.queryByTestId(`scratch-sketch-${candidate.id}`)).not.toBeInTheDocument();
+    fireEvent.submit(input.closest("form")!);
+    expect(addScratchNote).toHaveBeenCalledTimes(1);
+
+    await act(async () => { reject(new Error("Local capture failed")); });
+    expect(input).toHaveValue("Keep these words");
+    expect(add).toBeEnabled();
+    await act(async () => { fireEvent.click(add); });
+    expect(addScratchNote).toHaveBeenNthCalledWith(2, candidate, ["Keep these words"]);
+    expect(input).toHaveValue("");
+    expect(screen.getByTestId(`scratch-sketch-${candidate.id}`)).toBeVisible();
+  });
+
+  it("keeps newer input when an earlier note finishes saving", async () => {
+    let accept!: () => void;
+    const receipt = new Promise<void>(resolve => { accept = resolve; });
+    const addScratchNote = jest.fn(async (note: ScratchNote) => { await receipt; return note; });
+    renderScratchPanel({ addScratchNote });
+    fireEvent.click(screen.getByRole("button", { name: "Write a note" }));
+    const input = screen.getByRole("textbox", { name: "Write a note" });
+    fireEvent.change(input, { target: { value: "Earlier note" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.change(input, { target: { value: "Next note" } });
+
+    await act(async () => { accept(); });
+    expect(input).toHaveValue("Next note");
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+  });
+
+  it("shows an exact capture finished by the shared editor without clearing later typing", async () => {
+    const addScratchNote = jest.fn(async (note: ScratchNote) => note).mockRejectedValueOnce(new Error("Local capture failed"));
+    const { updatePanel } = renderScratchPanel({ addScratchNote });
+    fireEvent.click(screen.getByRole("button", { name: "Write a note" }));
+    const input = screen.getByRole("textbox", { name: "Write a note" });
+    fireEvent.change(input, { target: { value: "Earlier note" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add" })); });
+    const captured = addScratchNote.mock.calls[0][0];
+    updatePanel({ notes: [captured] });
+    expect(screen.queryByTestId(`scratch-sketch-${captured.id}`)).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "Next note" } });
+    updatePanel({ notes: [captured], isScratchNoteCaptured: candidate => candidate.id === captured.id });
+    expect(screen.getByTestId(`scratch-sketch-${captured.id}`)).toBeVisible();
+    expect(input).toHaveValue("Next note");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add" })); });
+    expect(addScratchNote.mock.calls[1][0].id).not.toBe(captured.id);
   });
 
   it("edits a durably queued scratch note while a write is still pending", () => {

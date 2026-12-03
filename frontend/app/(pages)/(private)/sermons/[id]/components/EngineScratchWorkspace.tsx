@@ -75,7 +75,7 @@ export function EngineScratchWorkspace({ sermonId, isReadOnly = false, onConfirm
     {scratch.loading ? <p role="status">{t('common.loading')}</p> : !scratch.data ? <p>{t('common.noData')}</p> : <ScratchPanel
       sermonId={sermonId} notes={scratch.notes} outline={scratch.outline}
       addRecordedScratchNote={scratch.addRecordedScratchNote}
-      addScratchNote={scratch.addScratchNote} restoreScratchNote={scratch.restoreScratchNote}
+      addScratchNote={scratch.addScratchNote} isScratchNoteCaptured={scratch.isScratchNoteCaptured} restoreScratchNote={scratch.restoreScratchNote}
       captureScratchText={scratch.captureScratchText} updateScratchNote={scratch.updateScratchNote} deleteScratchNote={scratch.deleteScratchNote}
       placeScratchNotes={scratch.placeScratchNotes} createPointWithScratch={scratch.createPointWithScratch}
       addOutlinePoint={scratch.addOutlinePoint} addOutlineSubPoint={scratch.addOutlineSubPoint} removeOutlinePoint={scratch.removeOutlinePoint}

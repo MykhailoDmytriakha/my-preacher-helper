@@ -2553,6 +2553,35 @@ describe('DataEngine composition', () => {
     } finally { s.engine.dispose(); }
   });
 
+  it('keeps a manual scratch Add separate from a guarded older note still being reviewed', async () => {
+    const s = setup({ nativeChoice: true });
+    const resource = { collection: 'sermons', id: 'guarded-sketch-before-add' };
+    const target = { id: 'sketch', createdAt: '2026-11-30T00:00:00Z', text: 'Earlier sketch words' };
+    const value = { userId: 'owner', title: 'Sermon', scratch: [target] };
+    const opening = { ...initial(), resource, value };
+    const draft = { ...value, scratch: [{ ...target, text: 'Recovered words' }] };
+    const sourceId = protectSermonRecoveryEditor(editorIdentity('earlier-device', resource, 'sermon', 'source'), 'sermon-scratch-text');
+    const guardedScratchText = { sermonId: resource.id, generation: opening.metadata!.generation, observedRevision: 1,
+      pending: [], text: target.text, target: { kind: 'scratch' as const, id: target.id, createdAt: target.createdAt } };
+    await s.checkpoints.put({ owner: 'owner', editorId: sourceId, autoSaveOnResume: false, prepared: null, unfinalized: [], checkpoint: {
+      ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 1, guardedScratchText,
+    } });
+    s.server.set(keyOf('owner', resource), opening);
+    s.cache.set(keyOf('owner', resource), opening);
+    try {
+      const [choice] = await s.engine.listRecoveryChoices(resource, true);
+      const editor = await s.engine.recoverEditor(resource, editorIdentity('active-device', resource, 'sermon', 'review'), choice.id);
+      expect(editor.getState().checkpoint.guardedScratchText).toEqual(guardedScratchText);
+      const added = { id: 'new-sketch', createdAt: '2026-12-03T00:00:00Z', text: 'New sketch words' };
+      await expect(Promise.resolve().then(() =>
+        editor.commit(current => ({ ...current!, scratch: [added, ...draft.scratch] }), { kind: 'sermon-scratch-add' })))
+        .rejects.toMatchObject({ code: 'resolve-version-first' });
+      expect(editor.getState().checkpoint.draft).toEqual(draft);
+      expect(await s.commits.list('owner')).toEqual([]);
+      expect(s.transport.send).not.toHaveBeenCalled();
+    } finally { s.engine.dispose(); }
+  });
+
   it.each(['remove', 'saved-version', 'already-removed', 'replacement', 'changed-during-choice', 'replaced-before-delivery', 'edited-before-delivery', 'replaced-before-delivery-with-draft', 'edited-before-delivery-with-draft', 'mixed-edit'] as const)(
     'recovers the captured deletion after a refused exegetical point Save (%s)', async decision => {
       const s = setup({ online: false, nativeChoice: true });

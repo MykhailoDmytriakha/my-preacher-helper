@@ -17,6 +17,7 @@ import { useTextDictation } from '@/hooks/useTextDictation';
 import { transcribeThoughtAudio } from "@/services/thought.service";
 import { sayFailure } from '@/utils/actionFailureMessage';
 import { buildRecordingFilename, downloadBlobToDevice } from "@/utils/audioFormatUtils";
+import { newClientId } from '@/utils/clientId';
 import { outlineNoteSketches } from '@/utils/scratchPlacement';
 import { useTranslation } from "@locales/useTranslation";
 
@@ -35,7 +36,8 @@ interface ScratchPanelProps {
   sermonId: string;
   notes: ScratchNote[];
   outline?: SermonOutline;
-  addScratchNote: (text: string, section?: SectionKey) => ScratchNote | null;
+  addScratchNote: (note: ScratchNote, attemptedTexts?: readonly string[]) => Promise<ScratchNote | null>;
+  isScratchNoteCaptured: (note: ScratchNote) => boolean;
   addRecordedScratchNote: (text: string, recordingId: string) => Promise<ScratchNote | null>;
   restoreScratchNote: (note: ScratchNote) => Promise<ScratchNote | null>;
   updateScratchNote: (noteId: string, patch: { text?: string }) => void;
@@ -80,7 +82,7 @@ function revokeVoiceRecoveryUrl(audioUrl: string | null) {
  * of its own; there is no draft to apply and no second board in a window.
  */
 export default function ScratchPanel({
-  sermonId, notes, outline, addScratchNote, addRecordedScratchNote, restoreScratchNote, updateScratchNote,
+  sermonId, notes, outline, addScratchNote, isScratchNoteCaptured, addRecordedScratchNote, restoreScratchNote, updateScratchNote,
   captureScratchText, deleteScratchNote, placeScratchNotes, createPointWithScratch, addOutlinePoint,
   addOutlineSubPoint, removeOutlinePoint, renameOutlineTitle, removeOutlineSubPoint, pointThoughtCount, isScratchWritePending, canEditQueuedNotes = false,
   isReadOnly = false,
@@ -103,7 +105,10 @@ export default function ScratchPanel({
   const [voiceStartRequest, setVoiceStartRequest] = useState<{ key: string; portal: HTMLDivElement } | null>(null);
   const [isVoiceRecording, setIsVoiceRecording] = useState(false);
   const [hasRecordingDraftBanner, setHasRecordingDraftBanner] = useState(false);
-  const [manualDraft, setManualDraft] = useState("");
+  const [manualDraft, setManualDraft] = useState({ text: "" });
+  const [manualSaving, setManualSaving] = useState(false);
+  const [unconfirmedNote, setUnconfirmedNote] = useState<ScratchNote | null>(null);
+  const manualCapture = useRef<{ note: ScratchNote; draft: { text: string }; attemptedTexts: readonly string[]; saving: boolean } | null>(null);
   const [voiceRecoveryUrl, setVoiceRecoveryUrl] = useState<string | null>(null);
   const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState<string | null>(null);
   const isCaptureLocked = isReadOnly;
@@ -128,16 +133,44 @@ export default function ScratchPanel({
   /** Closing keeps what was typed — a stray click on the head must not eat a draft. */
   const collapseManualCapture = useCallback(() => setIsManualCaptureOpen(false), []);
 
-  const handleManualSubmit = useCallback(() => {
-    const nextText = manualDraft.trim();
-    if (!nextText) return;
-    if (!lockedRef.current && addScratchNote(nextText)) {
-      setManualDraft("");
+  const finishManualCapture = useCallback((draft: { text: string }) => {
+    manualCapture.current = null;
+    setUnconfirmedNote(null);
+    setManualDraft(current => current === draft ? { text: "" } : current);
+  }, []);
+  const hasCapturedManualNote = Boolean(!manualSaving && unconfirmedNote && isScratchNoteCaptured(unconfirmedNote));
+  useEffect(() => {
+    const current = manualCapture.current;
+    if (current && hasCapturedManualNote && !manualSaving && current.note === unconfirmedNote) finishManualCapture(current.draft);
+  }, [finishManualCapture, hasCapturedManualNote, manualSaving, unconfirmedNote]);
+
+  const handleManualSubmit = useCallback(async () => {
+    const text = manualDraft.text.trim();
+    const previous = manualCapture.current;
+    if (!text || lockedRef.current || previous?.saving) return;
+    const note = previous ? { ...previous.note, text }
+      : { id: newClientId(), text, createdAt: new Date().toISOString() };
+    const attemptedTexts = previous?.attemptedTexts ?? [];
+    const capture = { note, draft: manualDraft,
+      attemptedTexts: attemptedTexts.includes(text) ? attemptedTexts : [...attemptedTexts, text], saving: true };
+    manualCapture.current = capture;
+    setManualSaving(true);
+    setUnconfirmedNote(note);
+    try {
+      const captured = previous ? await addScratchNote(note, attemptedTexts) : await addScratchNote(note);
+      if (!captured) {
+        toast.error(t("scratch.capture.manualError"));
+        return;
+      }
+      finishManualCapture(manualDraft);
       manualInputRef.current?.focus();
-    } else {
+    } catch {
       toast.error(t("scratch.capture.manualError"));
+    } finally {
+      capture.saving = false;
+      setManualSaving(false);
     }
-  }, [addScratchNote, manualDraft, t]);
+  }, [addScratchNote, finishManualCapture, manualDraft, t]);
 
   const voice = useTextDictation({
     recordingContext: { context: 'scratch', contextId: sermonId },
@@ -186,8 +219,11 @@ export default function ScratchPanel({
     if (blob) downloadBlobToDevice(blob, buildRecordingFilename(blob.type));
   }, []);
 
+  const hiddenNoteId = hasCapturedManualNote ? null : unconfirmedNote?.id;
+  const capturedNotes = useMemo(() => hiddenNoteId ? notes.filter(note => note.id !== hiddenNoteId) : notes,
+    [notes, hiddenNoteId]);
   /** The notes the board shows: the nodes' old one-line reminders are notes there too. */
-  const shownNotes = useMemo(() => [...outlineNoteSketches(outline), ...notes], [notes, outline]);
+  const shownNotes = useMemo(() => [...outlineNoteSketches(outline), ...capturedNotes], [capturedNotes, outline]);
   const handleEditNote = useCallback((noteId: string, text: string, save?: (text: string) => Promise<void>) => {
     if (lockedRef.current) return;
     if (save) return save(text);
@@ -295,7 +331,7 @@ export default function ScratchPanel({
       <div className="min-h-0 overflow-hidden">
       <form
         className="mt-2 rounded-xl border border-violet-300 bg-violet-50/60 p-3 dark:border-violet-500 dark:bg-violet-600/[0.07]"
-        onSubmit={(event) => { event.preventDefault(); handleManualSubmit(); }}
+        onSubmit={(event) => { event.preventDefault(); void handleManualSubmit(); }}
       >
         <label htmlFor="scratch-manual-note-input" className="sr-only">{t(MANUAL_INPUT_LABEL_KEY)}</label>
         <div className="flex flex-col gap-2">
@@ -303,8 +339,8 @@ export default function ScratchPanel({
             id="scratch-manual-note-input"
             ref={manualInputRef}
             minRows={2}
-            value={manualDraft}
-            onChange={(event) => { if (!isCaptureLocked) setManualDraft(event.target.value); }}
+            value={manualDraft.text}
+            onChange={(event) => { if (!isCaptureLocked) setManualDraft({ text: event.target.value }); }}
             onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); collapseManualCapture(); } }}
             placeholder={t(MANUAL_INPUT_LABEL_KEY)}
             aria-label={t(MANUAL_INPUT_LABEL_KEY)}
@@ -314,7 +350,7 @@ export default function ScratchPanel({
           <div className="flex items-center gap-2">
             <button
               type="submit"
-              disabled={!manualDraft.trim() || isCaptureLocked}
+              disabled={!manualDraft.text.trim() || isCaptureLocked || manualSaving}
               className="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-violet-500 dark:hover:bg-violet-400"
             >
               {t("scratch.capture.add")}
@@ -388,9 +424,9 @@ export default function ScratchPanel({
   );
 
   return (
-    <div data-scratch-count={notes.length}>
+    <div data-scratch-count={capturedNotes.length}>
       <ScratchSortingBoard
-        notes={notes}
+        notes={capturedNotes}
         outline={outline}
         capture={capture}
         onRailCapture={(kind) => {
