@@ -3,6 +3,11 @@ import { compareById, timeOrZero } from './sortHelpers';
 
 import type { Series } from '@/models/models';
 
+/** The app's blue: the colour of a series saved without one. */
+export const SERIES_FALLBACK_COLOR = '#2563EB';
+/** A series saved without a colour wears the app's blue wherever its colour is drawn. */
+export const seriesColor = (series: Pick<Series, 'color'>): string => series.color || SERIES_FALLBACK_COLOR;
+
 /** Pure presentation shape shared by legacy reads and the engine's projections. */
 export function hydrateSeries(series: Series): Series {
   const items = normalizeSeriesItems(series.items, series.sermonIds || []);
