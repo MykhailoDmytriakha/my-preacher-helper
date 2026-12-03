@@ -355,13 +355,15 @@ it.each([false, true])('discovers manual recovery without reading unrelated Save
 });
 
 it.each([
-  { state: 'queued', lookup: 'identity', recoverable: true, fullRows: 0 },
-  { state: 'acknowledged', lookup: 'identity', recoverable: false, fullRows: 0 },
-  { state: 'cancelled', lookup: 'identity', recoverable: false, fullRows: 0 },
-  { state: 'acknowledged', lookup: 'legacy', recoverable: false, fullRows: 1001 },
-  { state: 'queued', lookup: 'custom', recoverable: true, fullRows: 1001 },
-  { state: 'cancelled', lookup: 'wrong index row', recoverable: false, fullRows: 1001 },
-] as const)('finds a $state manual draft with $lookup request lookup', async ({ state, lookup, recoverable, fullRows }) => {
+  { state: 'queued', lookup: 'identity', privateWords: false, recoverable: false, fullRows: 0 },
+  { state: 'queued', lookup: 'identity', privateWords: true, recoverable: true, fullRows: 0 },
+  { state: 'acknowledged', lookup: 'identity', privateWords: false, recoverable: false, fullRows: 0 },
+  { state: 'cancelled', lookup: 'identity', privateWords: false, recoverable: false, fullRows: 0 },
+  { state: 'acknowledged', lookup: 'legacy', privateWords: false, recoverable: false, fullRows: 1001 },
+  { state: 'queued', lookup: 'custom', privateWords: false, recoverable: false, fullRows: 1001 },
+  { state: 'queued', lookup: 'custom', privateWords: true, recoverable: true, fullRows: 0 },
+  { state: 'cancelled', lookup: 'wrong index row', privateWords: false, recoverable: false, fullRows: 1001 },
+] as const)('uses $lookup to check a $state manual Save with private words = $privateWords', async ({ state, lookup, privateWords, recoverable, fullRows }) => {
   const resource = { collection: 'series', id: 'series' };
   const original = { resource, value: { userId: 'owner', title: 'Saved series title' },
     metadata: { protocol: 1 as const, generation: 'series-generation', revision: 1, deleted: false } };
@@ -382,11 +384,12 @@ it.each([
     const saved = { ...queued, baseline: original, working: original, value, intended: value };
     seedRequest(h.storage, saved);
     const field = [{ exists: true as const, value: value.title }];
+    const stage = privateWords ? [{ exists: true as const, value: 'Words after the queued Save' }] : field;
     await createIndexedDbManualScopes().create({
       owner: 'owner', scopeId, parentEditorId: 'earlier-series-editor', slot: 'series-metadata', commitReferences: [saved.id],
       record: { kind: 'manual', version: 1, owner: 'owner', resource, scopeId, selection: [['title']], baseline: original,
         predecessor: { id: saved.id, owner: 'owner', resource, value, predecessorId: null },
-        stage: field, savedSelection: field, generation: 1, savedGeneration: 1, active: false },
+        stage, savedSelection: field, generation: privateWords ? 2 : 1, savedGeneration: 1, active: false },
     });
 
     if (state === 'acknowledged') {

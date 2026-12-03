@@ -300,7 +300,7 @@ it.each(['already pending', 'arrives during an earlier proof'] as const)(
   }
 });
 
-it('checks the server when an in-flight add becomes a refusal while the panel stays open', async () => {
+it('checks the server when an in-flight add becomes a refusal on the same page', async () => {
   const { harness, view } = seriesWorkspace();
   const answer = deferred<void>();
   const freshSeriesReads = () => jest.mocked(harness.transport.read).mock.calls
@@ -315,8 +315,8 @@ it('checks the server when an in-flight add becomes a refusal while the panel st
     fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
     await screen.findByRole('heading', { name: 'Another page' });
     await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
-    await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
     await act(async () => { await settleEngine(); });
+    expect(screen.queryByRole('heading', { name: 'workspaces.series.membershipRecovery' })).not.toBeInTheDocument();
     expect(freshSeriesReads()).toHaveLength(0);
     harness.replace({ resource: { collection: 'series', id: 's' }, metadata: null, value: { userId: 'owner', title: 'Series',
       items: [{ id: 'group-g', type: 'group', refId: 'g', position: 1 }], sermonIds: [], seriesKind: 'group' } });

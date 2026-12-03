@@ -125,8 +125,9 @@ describe('one action on a document no screen has open', () => {
     const group = { userId: 'owner', title: 'New group', status: 'draft', templates: [], flow: [], meetingDates: [] };
     try {
       await act(async () => { await result.current.create(target, group); });
-      const [groupChoice] = await harness.engine.listRecoveryChoices(target);
-      expect(groupChoice?.record.checkpoint.draft?.title).toBe('New group');
+      const [queuedCreation] = await harness.engine.listRecoverable(target);
+      expect(queuedCreation?.record.checkpoint.draft?.title).toBe('New group');
+      expect(await harness.engine.listRecoveryChoices(target)).toEqual([]);
       if (edited) await act(async () => {
         await result.current.commit(target, current => ({ ...current!, title: 'Saved group title' }));
       });
