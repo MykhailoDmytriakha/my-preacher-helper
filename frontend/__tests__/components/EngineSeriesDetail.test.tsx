@@ -9,6 +9,7 @@ import { useDashboardSermons } from '@/hooks/useDashboardSermons';
 import { deferred } from '../../test-utils/deferred';
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
 import { settleEngine } from '../../test-utils/documentEngineHarness';
+import { expectShownSeries, SERIES_LABEL } from '../../test-utils/seriesField';
 import type { ResourceSnapshot } from '@/data-engine/types';
 
 const mockReplace = jest.fn();
@@ -190,7 +191,7 @@ it('opens creation from the series picker with a durable preset and submits only
   const title = await screen.findByLabelText('addSermon.titleLabel'); await waitFor(() => expect(title).toBeEnabled());
   fireEvent.change(title, { target: { value: 'Born in this series' } });
   fireEvent.change(screen.getByLabelText('addSermon.verseLabel'), { target: { value: 'Romans 1' } });
-  await waitFor(() => expect(screen.getByLabelText('addSermon.seriesLabel')).toHaveValue('b'));
+  await waitFor(() => expectShownSeries(screen.getByLabelText(SERIES_LABEL), 'b'));
   await act(async () => { await settleEngine(); });
   expect(harness.transport.send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'addSermon.save' }));
@@ -224,7 +225,7 @@ it.each(['offline series', 'accepted cache'] as const)('preserves the neighborin
     await waitFor(() => expect(field).toBeEnabled());
     fireEvent.change(field, { target: { value: title } });
     fireEvent.change(screen.getByLabelText('addSermon.verseLabel'), { target: { value: 'Romans 1' } });
-    await waitFor(() => expect(screen.getByLabelText('addSermon.seriesLabel')).toHaveValue('b'));
+    await waitFor(() => expectShownSeries(screen.getByLabelText(SERIES_LABEL), 'b'));
     await act(async () => { await settleEngine(); harness.engine.setOnline(false); });
     fireEvent.click(screen.getByRole('button', { name: 'addSermon.save' }));
     await screen.findByRole('heading', { name: title });

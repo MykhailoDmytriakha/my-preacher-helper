@@ -7,6 +7,7 @@ import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { fetchBookText } from '@/utils/bibleText';
 import { settleEngine } from '../../test-utils/documentEngineHarness';
+import { chooseSeries, expectShownSeries, SERIES_LABEL } from '../../test-utils/seriesField';
 import { holdWhileOpen } from '@/utils/openInTab';
 
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
@@ -107,8 +108,7 @@ it('stages typing and a planned date, then creates the sermon and selected serie
   fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: '2026-10-01' } });
   // The series are shown at once, no button in between (the owner, 2026-10-31).
   expect(screen.queryByRole('button', { name: 'workspaces.series.actions.selectSeries' })).not.toBeInTheDocument();
-  await screen.findByRole('option', { name: 'Target' });
-  fireEvent.change(screen.getByLabelText('addSermon.seriesLabel'), { target: { value: 'target' } });
+  await chooseSeries('Target');
   await act(async () => { await settleEngine(); });
   expect(harness.transport.send).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'addSermon.save' })); await waitFor(() => expect(queued).toHaveBeenCalledTimes(1));
@@ -250,7 +250,7 @@ it('can create a standalone sermon after the series catalog fails, without losin
 
 it('pins a preset automatically and atomically creates in that series without a second selection', async () => {
   const { harness, queued, view } = setup(true, 'target'); await typeSermon();
-  await waitFor(() => expect(screen.getByLabelText('addSermon.seriesLabel')).toHaveValue('target'));
+  await waitFor(() => expectShownSeries(screen.getByLabelText(SERIES_LABEL), 'Target'));
   fireEvent.click(screen.getByRole('button', { name: 'addSermon.save' }));
   await waitFor(() => expect(queued).toHaveBeenCalledTimes(1));
   await act(async () => { await harness.engine.retry(); await settleEngine(); });
@@ -277,7 +277,7 @@ it('closes an untouched new sermon at once, also when the screen chose its serie
   for (const series of [undefined, 'target']) {
     const { view } = setup(true, series);
     const title = await screen.findByLabelText('addSermon.titleLabel'); await waitFor(() => expect(title).toBeEnabled());
-    if (series) await waitFor(() => expect(screen.getByLabelText('addSermon.seriesLabel')).toHaveValue(series));
+    if (series) await waitFor(() => expectShownSeries(screen.getByLabelText(SERIES_LABEL), 'Target'));
     await act(async () => { await settleEngine(); });
     fireEvent.click(screen.getByRole('button', { name: 'addSermon.cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

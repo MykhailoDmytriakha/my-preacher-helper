@@ -6,6 +6,7 @@ import { DataEngineProvider } from '@/data-engine/react.client';
 import '@testing-library/jest-dom';
 
 import { settleEngine } from '../../test-utils/documentEngineHarness';
+import { chooseSeries, expectShownSeries, findSeriesField } from '../../test-utils/seriesField';
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
 
 import type { ResourceSnapshot } from '@/data-engine/types';
@@ -33,7 +34,7 @@ function setup(rows: ResourceSnapshot[] = [series('s1', 'Первая серия
   const view = render(<DataEngineProvider><EngineEditSermonModal sermonId="sermon-1" onClose={onClose} /></DataEngineProvider>);
   return { harness, onClose, view };
 }
-const seriesField = async () => (await screen.findByLabelText('addSermon.seriesLabel')) as HTMLSelectElement;
+const seriesField = findSeriesField;
 async function ready() {
   const title = await screen.findByLabelText('addSermon.titleLabel');
   await waitFor(() => expect(title).toBeEnabled());
@@ -51,13 +52,13 @@ describe('the edit door can move a sermon between series', () => {
 
   it("opens on the series the engine's playlist rows put the sermon in", async () => {
     const { view } = setup();
-    expect(await seriesField()).toHaveValue('s1');
+    expectShownSeries(await seriesField(), 'Первая серия');
     view.unmount();
   });
 
   it('moves the sermon through the one membership action when another series is chosen', async () => {
     const { harness, onClose, view } = setup();
-    fireEvent.change(await seriesField(), { target: { value: 's2' } });
+    await chooseSeries('Вторая серия');
     await act(async () => { await settleEngine(); });
     clickSave();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -68,7 +69,7 @@ describe('the edit door can move a sermon between series', () => {
 
   it('takes the sermon out of every series when "no series" is chosen', async () => {
     const { harness, onClose, view } = setup();
-    fireEvent.change(await seriesField(), { target: { value: '' } });
+    await chooseSeries('addSermon.noSeriesOption');
     await act(async () => { await settleEngine(); });
     clickSave();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -97,7 +98,8 @@ describe('the edit door can move a sermon between series', () => {
     const field = await seriesField();
     await ready();
     expect(screen.getByRole('button', { name: 'buttons.save' })).toBeDisabled();
-    fireEvent.change(field, { target: { value: 's2' } });
+    await chooseSeries('Вторая серия');
+    expectShownSeries(field, 'Вторая серия');
     await waitFor(() => expect(screen.getByRole('button', { name: 'buttons.save' })).toBeEnabled());
     view.unmount();
   });
