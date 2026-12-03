@@ -1,7 +1,7 @@
 'use client';
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
-import React, { useCallback, useId, type ReactNode, type ButtonHTMLAttributes, type RefObject } from 'react';
+import React, { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes, type FocusEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useDiscardQuestion } from '@/hooks/useConfirm';
@@ -76,6 +76,52 @@ const WIDTH_BY_SIZE: Record<NonNullable<FormDialogProps['size']>, string> = {
   wide: 'sm:max-w-4xl',
 };
 
+function revealSheetFocus({ currentTarget, target }: FocusEvent<HTMLDivElement>) {
+  // The modal's Tab wrap moves focus with preventScroll; the short sheet owns the reveal.
+  if (currentTarget.contains(target) && target.matches(':focus-visible')) {
+    target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
+function useSheetViewport(active: boolean, body: RefObject<HTMLDivElement | null>) {
+  const [visible, setVisible] = useState<{ top: number; height: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    if (!active || !viewport) return;
+    const fit = () => {
+      const { height, offsetTop, scale } = viewport;
+      // Account for zoom before comparing the two viewports. Zoom alone belongs to native browser panning.
+      const occluded = height > 0 && height * scale < window.innerHeight - 1;
+      setVisible(occluded ? { top: offsetTop, height } : null);
+    };
+    fit();
+    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('scroll', fit);
+    window.addEventListener('resize', fit);
+    return () => {
+      viewport.removeEventListener('resize', fit);
+      viewport.removeEventListener('scroll', fit);
+      window.removeEventListener('resize', fit);
+    };
+  }, [active]);
+
+  const height = active ? visible?.height : undefined;
+  useLayoutEffect(() => {
+    if (height === undefined) return;
+    const field = document.activeElement;
+    // The input may have been shown before its scroll area shrank, without a new focus event.
+    if (field instanceof HTMLElement && body.current?.contains(field)) {
+      field.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [height, body]);
+
+  return active && visible ? {
+    style: { top: visible.top, bottom: 'auto', height: visible.height },
+    onFocus: revealSheetFocus,
+  } : undefined;
+}
+
 /** Presentation only: submission, draft retention and dismissal belong to the caller. */
 export default function FormDialog({ title, titleAction, cornerAction, eyebrow, description, tone = 'blue', size, dismissOnBackdrop = false, closeDisabled = false, onClose, returnFocusTo, footer, onSubmit, noValidate, children, showCloseButton = false, layerClassName, away = false, unsaved = false }: FormDialogProps) {
   const { t } = useTranslation();
@@ -90,6 +136,12 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
   const close = useCallback(() => { void askBeforeDiscard(unsaved, onClose); }, [askBeforeDiscard, onClose, unsaved]);
   const layer = useModalLayer({ onClose: close, closeDisabled, returnFocusTo, active: !away });
   const banded = footer !== undefined;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const sheetViewport = useSheetViewport(banded && !away, bodyRef);
+  // Keep the same scrolling body as the keyboard opens. If the fixed bands leave
+  // less than one field's worth of space, the panel can also scroll to reach them.
+  const bodyHeight = sheetViewport ? 'min-h-20' : 'min-h-0';
+  const panelOverflow = sheetViewport ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden';
   const width = WIDTH_BY_SIZE[size ?? (banded ? 'form' : 'standard')];
 
   const head = (
@@ -124,16 +176,17 @@ export default function FormDialog({ title, titleAction, cornerAction, eyebrow, 
     const bands = (
       <div className="flex min-h-0 flex-col">
         <div className="shrink-0 border-b border-gray-200 px-5 py-4 dark:border-gray-800">{head}</div>
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">{children}</div>
+        <div ref={bodyRef} className={`${bodyHeight} flex-1 space-y-6 overflow-y-auto px-5 py-5`}>{children}</div>
         <div className="shrink-0 border-t border-gray-200 px-5 py-4 dark:border-gray-800">{footer}</div>
       </div>
     );
     return createPortal(
       <div {...layer} hidden={away} className={`fixed inset-0 ${layerClassName ?? 'z-[110]'} flex items-end justify-center overscroll-contain bg-black/50 p-0 sm:items-center sm:p-4 ${away ? 'hidden' : ''}`}
+        style={sheetViewport?.style}
         onClick={event => { if (dismissOnBackdrop && !closeDisabled && event.target === event.currentTarget) close(); }}>
         <div role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={description ? descriptionId : undefined}
-          onClick={event => event.stopPropagation()}
-          className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-gray-50 shadow-xl dark:bg-gray-900 sm:max-h-[85vh] sm:rounded-2xl ${width}`}>
+          onClick={event => event.stopPropagation()} onFocus={sheetViewport?.onFocus}
+          className={`flex max-h-[min(92vh,100%)] w-full flex-col rounded-t-2xl bg-gray-50 shadow-xl dark:bg-gray-900 sm:max-h-[min(85vh,100%)] sm:rounded-2xl ${panelOverflow} ${width}`}>
           {onSubmit ? <form onSubmit={onSubmit} noValidate={noValidate} className="flex min-h-0 flex-col">{bands}</form> : bands}
         </div>
         {discardDialog}

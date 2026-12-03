@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import FormDialog, { FormActions } from '@/components/ui/FormDialog';
 
@@ -117,4 +117,130 @@ it('steps aside out of sight while it is away, with a footer or without', () => 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   rerender(<FormDialog title="Back" onClose={jest.fn()}><p>Body</p></FormDialog>);
   expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+
+describe('the visible area available to footer dialogs', () => {
+  const viewportDescriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+  let viewport: EventTarget & { height: number; offsetTop: number; scale: number };
+
+  beforeEach(() => {
+    viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+  });
+
+  afterEach(() => {
+    cleanup();
+    if (viewportDescriptor) Object.defineProperty(window, 'visualViewport', viewportDescriptor);
+    else Reflect.deleteProperty(window, 'visualViewport');
+  });
+
+  const dialogProps = { title: 'Select a series', onClose: jest.fn(), footer: <button type="button">Choose</button> };
+  const children = <input aria-label="Search" defaultValue="A relevant title" />;
+
+  function changeVisibleArea(event: 'resize' | 'scroll', changes: Partial<typeof viewport>) {
+    act(() => {
+      Object.assign(viewport, changes);
+      viewport.dispatchEvent(new Event(event));
+    });
+  }
+
+  it('follows the keyboard and a visual viewport pan, then restores the normal layout without replacing the field', () => {
+    render(<FormDialog {...dialogProps}>{children}</FormDialog>);
+    const overlay = screen.getByRole('dialog').parentElement!;
+    const input = screen.getByRole('textbox');
+    input.focus();
+
+    changeVisibleArea('resize', { height: 414 });
+    expect(overlay).toHaveStyle({ height: '414px', top: '0px' });
+    changeVisibleArea('scroll', { offsetTop: 38 });
+    expect(overlay).toHaveStyle({ height: '414px', top: '38px' });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('A relevant title');
+
+    changeVisibleArea('resize', { height: window.innerHeight, offsetTop: 0 });
+    expect(overlay.style.height).toBe('');
+    expect(overlay.style.top).toBe('');
+    expect(screen.getByRole('textbox')).toBe(input);
+  });
+
+  it('reveals an already focused field on resize without fighting a viewport pan', () => {
+    render(<FormDialog {...dialogProps}>{children}</FormDialog>);
+    const input = screen.getByRole('textbox');
+    const reveal = jest.fn();
+    Object.defineProperty(input, 'scrollIntoView', { value: reveal });
+    input.focus();
+
+    changeVisibleArea('resize', { height: 414 });
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    expect(input).toHaveFocus();
+
+    changeVisibleArea('scroll', { offsetTop: 38 });
+    expect(reveal).toHaveBeenCalledTimes(1);
+
+    screen.getByRole('button', { name: 'Choose' }).focus();
+    changeVisibleArea('resize', { height: 380 });
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it('reveals a keyboard-focused control in a short sheet', () => {
+    render(<FormDialog {...dialogProps} showCloseButton>{children}</FormDialog>);
+    const close = screen.getByRole('button', { name: 'common.close' });
+    const choose = screen.getByRole('button', { name: 'Choose' });
+    const reveal = jest.fn();
+    Object.defineProperty(close, 'scrollIntoView', { value: reveal });
+    const matches = close.matches.bind(close);
+    let keyboardFocus = false;
+    jest.spyOn(close, 'matches').mockImplementation(selector => selector === ':focus-visible' ? keyboardFocus : matches(selector));
+    choose.focus();
+    changeVisibleArea('resize', { height: 175 });
+
+    close.focus();
+    expect(reveal).not.toHaveBeenCalled();
+    choose.focus();
+    keyboardFocus = true;
+    close.focus();
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  });
+
+  it('leaves ordinary pinch zoom to the browser and fits when a keyboard also reduces the zoomed viewport', () => {
+    render(<FormDialog {...dialogProps}>{children}</FormDialog>);
+    const overlay = screen.getByRole('dialog').parentElement!;
+
+    changeVisibleArea('resize', { height: window.innerHeight / 2, offsetTop: 48, scale: 2 });
+    expect(overlay.style.height).toBe('');
+    changeVisibleArea('resize', { height: window.innerHeight / 4 });
+    expect(overlay).toHaveStyle({ height: `${window.innerHeight / 4}px`, top: '48px' });
+  });
+
+  it('reads the current viewport on reopen and stops listening while away or after unmount', () => {
+    const add = jest.spyOn(viewport, 'addEventListener');
+    const remove = jest.spyOn(viewport, 'removeEventListener');
+    viewport.height = 390;
+    const contents = (away = false) => <FormDialog {...dialogProps} away={away}>{children}</FormDialog>;
+    const { rerender, unmount } = render(contents());
+    const overlay = screen.getByRole('dialog').parentElement!;
+    expect(overlay).toHaveStyle({ height: '390px' });
+
+    rerender(contents(true));
+    expect(overlay.style.height).toBe('');
+    expect(remove).toHaveBeenCalledWith('resize', add.mock.calls.find(([event]) => event === 'resize')?.[1]);
+    expect(remove).toHaveBeenCalledWith('scroll', add.mock.calls.find(([event]) => event === 'scroll')?.[1]);
+
+    changeVisibleArea('resize', { height: 345, offsetTop: 21 });
+    rerender(contents());
+    expect(overlay).toHaveStyle({ height: '345px', top: '21px' });
+    add.mockClear();
+    remove.mockClear();
+    unmount();
+    expect(remove.mock.calls.map(([event]) => event)).toEqual(['resize', 'scroll']);
+  });
+
+  it('leaves dialogs without a footer on their existing layout', () => {
+    viewport.height = 320;
+    const { title, onClose } = dialogProps;
+    render(<FormDialog title={title} onClose={onClose}>{children}</FormDialog>);
+    const overlay = screen.getByRole('dialog').parentElement!;
+    expect(overlay.style.height).toBe('');
+  });
 });
