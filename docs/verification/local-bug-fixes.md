@@ -13021,3 +13021,11 @@ A refused action for one item from one confirmed series can offer Keep the serve
 A normal-engine regression was red with the proof available. Additional red tests covered an accepted reply containing another series and prepared series or member-deletion requests whose answers could still be in the delivery journal. On the compiled fix, the early proof and the press each used one HTTP read. Hidden Chrome confirmed both viewport sizes and the control where the sermon had already joined another series. The sermon remained in the library and no second Save was sent. All 1,306 final related tests, the architecture gate, TypeScript, scoped lint, local production compilation, visual inspection and independent review passed.
 
 After authorized release, use an existing disposable retained removal with a verified current catalog and confirm that the choice clears only the retained action. Keep injected refusals on the local emulator. Local evidence is in artifacts/dec02-series-removal-proof/README.md.
+
+### BUG-20261202-settled-series-removal-still-offered · Offer the saved result of an exact reorder
+
+A refused reorder can offer Keep the server version when one authoritative read covers the entire ordered membership. The check requires the original series generation and the exact replay trace. A replaced item with the same row ID, a newer differing order or a relevant unresolved reply keeps the original edit available.
+
+The normal-engine regression was red on the missing choice. Hidden Chrome showed the original path on the baseline and the direct action on the compiled fix at desktop and narrow touch widths. A differing control left the previous order and the original refused action. The successful choice used one proof read on display and one on the press, preserved the complete saved series, and sent no new Save. All 141 related tests, TypeScript, scoped lint, production compilation, visual inspection and independent review passed.
+
+After authorized release, verify one disposable retained reorder whose saved order already matches. Keep controlled refusals on the local emulator. Local evidence is in artifacts/dec02-series-reorder-proof/README.md.

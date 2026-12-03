@@ -887,7 +887,7 @@ describe('DataEngine membership ownership', () => {
   });
   // BUG-20261202-settled-series-action-still-offered: the owner's iPad kept «Изменения в сериях не
   // сохранились» for an add the server had refused, after he made the same add on his computer.
-  describe('a refused add the server already holds', () => {
+  describe('a refused series action the server already holds', () => {
     // The owner's case: a sermon in no series, added to one.
     const loose = { type: 'sermon' as const, refId: 'loose' };
     const looseRow = { id: 'sermon-loose', ...loose, position: 1 };
@@ -989,6 +989,45 @@ describe('DataEngine membership ownership', () => {
           expect(t.send).not.toHaveBeenCalled();
         } finally { t.engine.dispose(); }
       });
+
+    it('one matching series order can retire a refused reorder and a reused item ID cannot', async () => {
+      const t = engineFixture();
+      try {
+        const second = { id: 'sermon-other', type: 'sermon', refId: 'other', position: 2 };
+        const starting = copy('a', [member, second], 1);
+        t.cache.set('a', starting);
+        t.server.set('a', starting);
+        const scope = await t.engine.beginMembership();
+        await scope.update({ kind: 'reorder', seriesId: 'a', itemIds: [second.id, member.id] }, second.id);
+        await scope.save();
+        const id = scope.getState().record.scopeId;
+        await refuse(t, id);
+        online(t);
+
+        const ordered = [{ ...second, position: 1 }, { ...member, position: 2 }];
+        t.server.set('a', copy('a', [{ ...ordered[0], refId: 'different-sermon' }, ordered[1]], 2));
+        expect(await t.engine.membershipServerHolds(id)).toBe(false);
+        t.server.set('a', copy('a', ordered, 3));
+        expect(await t.engine.membershipServerHolds(id)).toBe(true);
+        expect(t.read).toHaveBeenLastCalledWith('owner', starting.resource, { fresh: true });
+        expect(t.readSeriesRemovalProof).not.toHaveBeenCalled();
+        expect(await t.engine.membershipDelivery(id)).toMatchObject({ phase: 'refused' });
+
+        const compare = t.commits.compareAndSetWithCheckpoint!.bind(t.commits);
+        jest.spyOn(t.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce(async (...args) => {
+          t.publishCache(copy('a', [member, second], 4));
+          return compare(...args);
+        });
+        expect(await t.engine.keepServerMembership(id)).toBe(false);
+        expect(await t.engine.membershipDelivery(id)).toMatchObject({ phase: 'refused' });
+
+        t.server.set('a', copy('a', ordered, 5));
+        expect(await t.engine.keepServerMembership(id)).toBe(true);
+        expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+        expect(t.cache.get('a')?.value?.items).toEqual(ordered);
+        expect(t.send).not.toHaveBeenCalled();
+      } finally { t.engine.dispose(); }
+    });
 
     it('answers no when only the cached copy shows it, and the press changes nothing', async () => {
       const t = engineFixture(), scopeId = await refused(t);

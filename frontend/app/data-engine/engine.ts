@@ -51,7 +51,7 @@ import { assertDurableManualChoice, assertManualChoiceInput, assertManualCompari
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
 import { ManualScope, awaitingManualReceipt, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
-import { describeActionDelivery, describeMembershipDelivery, membershipActionStandsAlone, membershipAssignmentFulfilled, membershipProofStillHolds, seriesRemovalSnapshotMatches, settlesOnTargetAlone, singleRemovalTarget, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
+import { describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, membershipActionStandsAlone, membershipProofStillHolds, seriesRemovalSnapshotMatches, singleRemovalTarget, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
 import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
@@ -1089,7 +1089,7 @@ export class DataEngine {
   membershipServerCheckKey(record: MembershipScopeRecord): string | undefined {
     if (!this.options.commits.validatesMembershipChoiceSource || !this.options.snapshots.withSeriesChoiceFence
       || record.owner !== this.owner || record.phase !== 'submitted'
-      || (!settlesOnTargetAlone(record) && !(this.options.transport.readSeriesRemovalProof && this.options.collections && singleRemovalTarget(record)))
+      || (!directMembershipProofTarget(record) && !(this.options.transport.readSeriesRemovalProof && this.options.collections && singleRemovalTarget(record)))
       || waitsForRelatedMembership(record, this.commitRecords.values())) return;
     const request = this.commitRecords.get(record.requestIds[0]);
     if (request?.owner === record.owner && request.retentionScope === record.scopeId
@@ -1099,11 +1099,9 @@ export class DataEngine {
   }
 
   /**
-   * Whether the server, read now, already holds what this refused or conflicting «add to series»
-   * wanted — the owner did it again on another device — so the panel can say so and offer to keep
-   * the server's version (BUG-20261202-settled-series-action-still-offered). Only for an add of
-   * members that were in no series (one read of one series proves it), with no later Save built
-   * on it, online and visible. Any doubt answers «no», and the leftover is offered as before.
+   * Offer the saved result of a refused series action when a fresh proof covers its whole intent.
+   * A simple add or an exact reorder can be proved from one series. A single removal needs a
+   * coherent catalog proof. All three require the original request and no dependent Save.
    *
    * It never cancels anything by itself: one read shows the server at that moment, not the order
    * of the owner's actions — an older delivery from another device can pass through that state
@@ -1121,8 +1119,8 @@ export class DataEngine {
       this.assertCurrent(owner, generation);
       if (!record || record.phase !== 'submitted' || !this.online || !this.visible) return null;
       const target = this.options.transport.readSeriesRemovalProof && this.options.collections && singleRemovalTarget(record);
-      const add = record.action?.kind === 'assign' && settlesOnTargetAlone(record) ? record.action : undefined;
-      if (!add && !target) return null;
+      const resource = target ? target.source.resource : directMembershipProofTarget(record);
+      if (!resource) return null;
       const [requests, journal] = await Promise.all([this.commits.list(), this.options.runtime.list()]);
       this.assertCurrent(owner, generation);
       const delivery = describeMembershipDelivery(record, requests, journal);
@@ -1137,13 +1135,12 @@ export class DataEngine {
         return null;
       }
       if (!delivery.canDiscard || !membershipActionStandsAlone(record, requests)) return null;
-      const resource = target ? target.source.resource : { collection: 'series', id: add!.targetId };
       const removal = target ? await this.options.transport.readSeriesRemovalProof!(owner, resource, target.member) : null;
       const server = target ? removal?.stored : await this.options.transport.read(owner, resource, { fresh: true });
       this.assertCurrent(owner, generation);
       if (!server) return null;
       if (!sameResource(server.resource, resource) || !snapshotBelongsToOwner(owner, server)) throw new Error(SERVER_SNAPSHOT_IDENTITY_MISMATCH);
-      if (removal ? !seriesRemovalSnapshotMatches(record, removal, server) : !membershipAssignmentFulfilled(record, () => server)) return null;
+      if (removal ? !seriesRemovalSnapshotMatches(record, removal, server) : !singleSeriesProofMatches(record, server)) return null;
       // The answer must also stand against everything this device knows: a newer copy that arrived
       // meanwhile, or an accepted write, that disagrees wins (Codex review 2026-12-02, round 4). A copy
       // that cannot be stored proves nothing: after the press the device would show the old list offline.
@@ -1209,7 +1206,7 @@ export class DataEngine {
           const stored = await boundedMembershipProof(this.knownSnapshot(owner, generation, resource));
           if (!stored || !canReplaceSnapshot(proved.stored, stored)
             || (removal ? !seriesRemovalSnapshotMatches(proved.source, removal, stored)
-              : !membershipAssignmentFulfilled(proved.source, () => stored))) throw membershipStageChanged();
+              : !singleSeriesProofMatches(proved.source, stored))) throw membershipStageChanged();
           if (removal && !await boundedMembershipProof(this.storedSeriesStillAbsent(owner, generation, removal))) throw membershipStageChanged();
           assertStillShown();
           // When the refusal disappears, the open list already knows the confirmed member.

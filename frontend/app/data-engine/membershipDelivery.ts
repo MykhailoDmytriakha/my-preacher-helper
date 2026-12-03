@@ -1,7 +1,9 @@
+import { reorderSeriesItemsById } from '@/utils/seriesItems';
+
 import { cancellationScope, canCancelSavedIntent } from './atomicCommits';
 import { equalValues } from './fieldValues';
 import { memberKey, membershipItems, type MembershipRef } from './membershipIntent';
-import { reviewedSeriesReorder } from './seriesReorder';
+import { replaySeriesReorder, reviewedSeriesReorder } from './seriesReorder';
 import { canReplaceSnapshot, coversCommittedEffect } from './snapshotFreshness';
 import { snapshotBelongsToOwner } from './snapshotIdentity';
 import { shownDeliveryState } from './unanswered';
@@ -131,6 +133,32 @@ export function membershipAssignmentFulfilled(record: MembershipScopeRecord,
   });
 }
 
+function confirmedReorder(record: MembershipScopeRecord) {
+  const action = record.action;
+  if (action?.kind !== 'reorder' || record.creation || record.requestIds.length !== 1 || !action.reorder) return;
+  const pin = record.pins.find(pin => pin.baseline.resource.id === action.seriesId);
+  if (!pin?.baseline.value || !pin.baseline.metadata?.generation || pin.predecessor
+    || pin.predecessorRemovals?.length || pin.predecessorReorderQueueId) return;
+  const before = membershipItems(pin.baseline.value);
+  const ids = before.map(item => item.id);
+  if (ids.length < 2 || new Set(ids).size !== ids.length || equalValues(ids, action.itemIds)
+    || !equalValues(replaySeriesReorder(ids, action.reorder), action.itemIds)) return;
+  return { baseline: pin.baseline, ordered: reorderSeriesItemsById(before, action.itemIds) };
+}
+
+export function directMembershipProofTarget(record: MembershipScopeRecord) {
+  const action = record.action;
+  if (action?.kind === 'assign' && settlesOnTargetAlone(record)) return { collection: 'series', id: action.targetId };
+  return confirmedReorder(record)?.baseline.resource;
+}
+
+export function singleSeriesProofMatches(record: MembershipScopeRecord, snapshot: ResourceSnapshot): boolean {
+  if (record.action?.kind === 'assign') return membershipAssignmentFulfilled(record, () => snapshot);
+  const reordered = confirmedReorder(record);
+  return Boolean(reordered && snapshot.value && !snapshot.metadata?.deleted && snapshotBelongsToOwner(record.owner, snapshot)
+    && canReplaceSnapshot(reordered.baseline, snapshot) && equalValues(membershipItems(snapshot.value), reordered.ordered));
+}
+
 /** Removing one member from one confirmed source can use a catalog-wide absence proof. */
 export function singleRemovalTarget(record: MembershipScopeRecord) {
   const action = record.action;
@@ -167,9 +195,9 @@ function mayChangeChosenMembership(request: CommitRequest, targetId: string, cho
 
 export function waitsForRelatedMembership(record: MembershipScopeRecord, requests: Iterable<CommitRequest>): boolean {
   const action = record.action;
-  const removal = singleRemovalTarget(record);
-  const targetId = action?.kind === 'assign' ? action.targetId : removal?.source.resource.id;
-  const refs = action?.kind === 'assign' ? action.refs : removal ? [removal.ref] : [];
+  const removal = singleRemovalTarget(record), reordered = confirmedReorder(record);
+  const targetId = action?.kind === 'assign' ? action.targetId : removal?.source.resource.id ?? reordered?.baseline.resource.id;
+  const refs = action?.kind === 'assign' ? action.refs : removal ? [removal.ref] : reordered?.ordered ?? [];
   if (!targetId) return false;
   for (const request of requests) {
     if (request.owner !== record.owner || (request.state !== 'queued' && request.state !== 'prepared')) continue;
@@ -177,7 +205,7 @@ export function waitsForRelatedMembership(record: MembershipScopeRecord, request
     // Both ordinary series Saves and member deletion cascades may hold a
     // newer series copy in the delivery journal before it reaches this store.
     const mayReturnSeries = collection === 'series' || (request.value === null && (collection === 'sermons' || collection === 'groups'));
-    if ((removal && mayReturnSeries) || mayChangeChosenMembership(request, targetId, refs)) return true;
+    if (((removal || reordered) && mayReturnSeries) || mayChangeChosenMembership(request, targetId, refs)) return true;
   }
   return false;
 }
@@ -186,8 +214,8 @@ export function waitsForRelatedMembership(record: MembershipScopeRecord, request
 export function membershipProofStillHolds(record: MembershipScopeRecord, stored: ResourceSnapshot, requests: readonly CommitRequest[],
   removal?: SeriesRemovalProof): boolean {
   const matches = (candidate: ResourceSnapshot) => removal
-    ? seriesRemovalSnapshotMatches(record, removal, candidate) : membershipAssignmentFulfilled(record, () => candidate);
-  const targetId = record.action?.kind === 'assign' ? record.action.targetId : singleRemovalTarget(record)?.source.resource.id;
+    ? seriesRemovalSnapshotMatches(record, removal, candidate) : singleSeriesProofMatches(record, candidate);
+  const targetId = directMembershipProofTarget(record)?.id ?? singleRemovalTarget(record)?.source.resource.id;
   if (stored.resource.collection !== 'series' || stored.resource.id !== targetId || !snapshotBelongsToOwner(record.owner, stored)
     || (removal && !matches(stored)) || waitsForRelatedMembership(record, requests)) return false;
   let latest = stored;
