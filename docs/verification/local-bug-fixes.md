@@ -12997,3 +12997,11 @@ Sermons → open a sermon → edit its Bible verse. A closed, refused one-field 
 The normal-engine regression was red on the missing button. Hidden Chrome with local emulators confirmed the original path on the baseline and the direct choice in the compiled fix at desktop and narrow touch widths. The choice left the authoritative sermon unchanged and issued no second Save. All 556 related tests, seven architecture tests, TypeScript, scoped lint, local production compilation, visual inspection and independent source review passed.
 
 After authorized release, confirm the choice on a disposable sermon whose saved verse already matches its retained edit. Keep controlled refusals on the local emulator. Other fields and multi-field Saves remain in the tracker. Local evidence is in artifacts/dec02-sermon-refusal-verse/README.md.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Refresh the action after the saved title or verse changes
+
+The same selected edit in Sermons → Unsaved changes now offers Keep the server version when a newly observed title or verse matches. A later differing revision withdraws the shortcut. Unrelated edits need no new proof read. The original capture stays selected, and a delayed result for an obsolete check cannot restore it.
+
+Both normal-engine field tests were red on the missing action. Hidden desktop and touch Chrome with local emulators showed the missing action on the baseline and both transitions on the compiled fix. Each fixed run spent one read per newly matching value and one read on the press. The full saved snapshot stayed unchanged and no second Save was sent. All 314 related tests, TypeScript, scoped lint, local production compilation, visual inspection and independent review passed.
+
+After authorized release, verify both transitions on a disposable retained verse edit. Keep controlled refusals on the emulator. Other forms and multi-field Saves remain in the tracker. Local evidence is in artifacts/dec02-sermon-recovery-live-proof/README.md.

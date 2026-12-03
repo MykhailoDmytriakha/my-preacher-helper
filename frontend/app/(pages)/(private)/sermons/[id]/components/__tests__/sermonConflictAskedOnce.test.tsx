@@ -181,6 +181,69 @@ it.each([
   } finally { original.dispose(); }
 });
 
+it.each(['title', 'verse'] as const)('updates the direct choice when the saved %s changes while the same recovery panel stays open', async field => {
+  const refusedWords = field === 'title' ? 'Refused sermon title' : 'Ruth 1:2';
+  const lastWords = field === 'title' ? 'Later sermon title' : 'Ruth 1:3';
+  const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false },
+    value: { userId: 'owner', title: 'Earlier sermon title', verse: 'Ruth 1:1', scratch: [] } }, {
+    apply: command => ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }),
+  });
+  const original = harness.createBrowser();
+  original.engine.setOwner('owner');
+  try {
+    const editor = await original.engine.openEditor(resource, editorIdentity('original-tab', resource, 'sermon', 'source'));
+    const form = editor.form(field, [[field]]);
+    await form.begin();
+    await form.save(value => ({ ...value, [field]: refusedWords }));
+    await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
+    original.dispose();
+
+    jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+      recoveryPresence: { held: async () => false, hold: () => () => undefined },
+    }));
+    render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+      <SermonPageStandIn />
+    </DataDocumentProvider></DataEngineProvider>);
+    const picker = await screen.findByRole('combobox', { name: 'dataSync.recoveryLabel' });
+    const option = await screen.findByRole('option', { name: 'Earlier sermon title' });
+    fireEvent.change(picker, { target: { value: (option as HTMLOptionElement).value } });
+    const direct = () => screen.queryByRole('button', { name: 'dataSync.keepServerVersion' });
+    await act(settleEngine);
+    expect(direct()).not.toBeInTheDocument();
+
+    async function observe(patch: Record<string, string>) {
+      harness.silentRemote(patch);
+      await act(async () => { await harness.refreshObservedResource(); });
+    }
+
+    const before = jest.mocked(harness.transport.read).mock.calls.length;
+    await observe({ [field === 'title' ? 'verse' : 'title']: field === 'title' ? 'Ruth 2:1' : 'Title after an unrelated edit' });
+    expect(jest.mocked(harness.transport.read).mock.calls.length - before).toBe(1);
+    expect(direct()).not.toBeInTheDocument();
+
+    await observe({ [field]: refusedWords });
+    await waitFor(() => expect(direct()).toBeVisible());
+    expect(picker).toHaveValue((option as HTMLOptionElement).value);
+    const afterMatch = jest.mocked(harness.transport.read).mock.calls.length;
+    await observe({ [field === 'title' ? 'verse' : 'title']: field === 'title' ? 'Ruth 2:2' : 'Second unrelated title' });
+    expect(jest.mocked(harness.transport.read).mock.calls.length - afterMatch).toBe(1);
+    expect(direct()).toBeVisible();
+
+    await observe({ [field]: lastWords });
+    await waitFor(() => expect(direct()).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled();
+
+    await observe({ [field]: refusedWords });
+    const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+    fireEvent.click(keep);
+    await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
+    expect(harness.server.value?.[field]).toBe(refusedWords);
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+  } finally { original.dispose(); }
+});
+
 it('still offers an ordinary unsent sermon draft without changes in Scratch', async () => {
   const base = { resource, metadata: { protocol: 1 as const, generation: 'g', revision: 1, deleted: false },
     value: { userId: 'owner', title: 'Earlier sermon', scratch: [] } };

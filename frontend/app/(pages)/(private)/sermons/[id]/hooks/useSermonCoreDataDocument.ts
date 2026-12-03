@@ -158,7 +158,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     },
   });
   const headerFormFor = (source: StoredManualScope) => source.slot === 'verse' ? verseForm : titleForm;
-  const recoveryChoices = useSermonClosedHeaderProof(document.recoveryIdentity, recovery.choices,
+  const recoveryChoices = useSermonClosedHeaderProof(document.recoveryIdentity, recovery.choices, document.confirmed, document.remote,
     source => headerFormFor(source).checkStoredHeader(source), source => headerFormFor(source).keepStoredHeader(source));
   const recoveredDecision = (slot: 'title' | 'verse') => {
     const form = headerForms[slot];

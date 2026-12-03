@@ -1,55 +1,95 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 import type { RecoveryChoice } from '@/data-engine/DataSyncStatus';
 import type { StoredManualScope } from '@/data-engine/manualScopes.client';
+import type { ResourceSnapshot } from '@/data-engine/types';
 
 type SermonRecoveryChoice = RecoveryChoice & { closedHeader?: StoredManualScope };
-type TitleChecks = { identity: object; keys: Set<string> };
-const proofKey = (source?: StoredManualScope) => source?.recoveryVersion ? JSON.stringify([source.scopeId, source.recoveryVersion]) : undefined;
+type Attempt = { observation: string };
+type Checks = { identity: object; attempts: Map<string, Attempt> };
+type Matches = { checks: Checks; copies: ReadonlyMap<string, Attempt> };
 
-/** A slow proof keeps the normal recovery action visible. Only a successful read adds the shortcut. */
+const captureKey = (source?: StoredManualScope) => source?.recoveryVersion ? JSON.stringify([source.scopeId, source.recoveryVersion]) : undefined;
+
+function fieldObservation(snapshot: ResourceSnapshot | null, source: StoredManualScope) {
+  const value = snapshot?.value?.[source.slot];
+  const intended = source.record.stage[0];
+  const matches = !snapshot?.metadata?.deleted && intended?.exists && typeof intended.value === 'string' && value === intended.value;
+  // A newer differing observation can skip an intermediate match. The same differing text at an older revision cannot vouch for it.
+  const key = JSON.stringify([snapshot?.metadata?.generation, snapshot?.metadata?.deleted, typeof value === 'string' ? value : null,
+    matches ? undefined : snapshot?.metadata?.revision]);
+  return { key, matches };
+}
+
+/** A slow proof keeps ordinary recovery visible. Only a successful read adds the shortcut. */
 export function useSermonClosedHeaderProof(identity: object, choices: readonly SermonRecoveryChoice[],
+  confirmed: ResourceSnapshot | null, remote: ResourceSnapshot | null,
   check: (source: StoredManualScope) => Promise<boolean>, keep: (source: StoredManualScope) => Promise<void>): RecoveryChoice[] {
   const online = useOnlineStatus();
   const checker = useRef(check);
   useEffect(() => { checker.current = check; }, [check]);
-  const running = useRef<TitleChecks | null>(null);
-  const [proofs, setProofs] = useState<{ checks: TitleChecks; keys: ReadonlySet<string> } | null>(null);
+  const running = useRef<Checks | null>(null);
+  const [matches, setMatches] = useState<Matches | null>(null);
+  const forget = useCallback((checks: Checks, key: string, attempt: Attempt) => {
+    setMatches(previous => {
+      if (previous?.checks !== checks || previous.copies.get(key) !== attempt) return previous;
+      const copies = new Map(previous.copies);
+      copies.delete(key);
+      return { checks, copies };
+    });
+  }, []);
   useEffect(() => () => { running.current = null; }, []);
+
+  const observed = remote?.metadata && (!confirmed?.metadata || remote.metadata.generation !== confirmed.metadata.generation
+    || remote.metadata.revision >= confirmed.metadata.revision) ? remote : confirmed;
   useEffect(() => {
     if (!online) {
       running.current = null;
-      setProofs(null);
+      setMatches(null);
       return;
     }
-    if (!choices.length) return;
-    if (running.current?.identity !== identity) running.current = { identity, keys: new Set() };
+    if (running.current?.identity !== identity) running.current = { identity, attempts: new Map() };
     const checks = running.current;
+    const active = new Set<string>();
     const read = checker.current;
     for (const { closedHeader } of choices) {
-      const key = proofKey(closedHeader);
-      if (!closedHeader || !key || checks.keys.has(key)) continue;
-      checks.keys.add(key);
-      void Promise.resolve().then(() => running.current === checks && read(closedHeader)).then(matches => {
-        if (matches && running.current === checks) {
-          setProofs(previous => ({ checks, keys: new Set([...(previous?.checks === checks ? previous.keys : []), key]) }));
-        }
+      const key = captureKey(closedHeader);
+      if (!closedHeader || !key) continue;
+      active.add(key);
+      const { key: observation, matches } = fieldObservation(observed, closedHeader);
+      const previous = checks.attempts.get(key);
+      if (previous?.observation === observation) continue;
+      const attempt = { observation };
+      checks.attempts.set(key, attempt);
+      if (previous) {
+        forget(checks, key, previous);
+        if (!matches) continue;
+      }
+      const current = () => running.current === checks && checks.attempts.get(key) === attempt;
+      void Promise.resolve().then(() => current() && read(closedHeader)).then(matches => {
+        if (matches && current()) setMatches(previous => ({ checks,
+          copies: new Map([...(previous?.checks === checks ? previous.copies : []), [key, attempt]]) }));
       }).catch(() => undefined);
     }
-  }, [choices, identity, online]);
+    for (const [key, attempt] of checks.attempts) {
+      if (active.has(key)) continue;
+      checks.attempts.delete(key);
+      forget(checks, key, attempt);
+    }
+  }, [choices, forget, identity, observed, online]);
 
-  const current = online && proofs?.checks.identity === identity ? proofs : null;
+  const current = online && matches?.checks.identity === identity ? matches : null;
   return choices.map(choice => {
     const source = choice.closedHeader;
-    const key = proofKey(source);
-    if (!source || !key || !current?.keys.has(key)) return choice;
+    const key = captureKey(source);
+    const attempt = key ? current?.copies.get(key) : undefined;
+    if (!current || !source || !key || !attempt || attempt.observation !== fieldObservation(observed, source).key) return choice;
     return { ...choice, keepServer: async () => {
       try { await keep(source); }
       catch (error) {
-        setProofs(previous => previous?.checks === current.checks
-          ? { ...previous, keys: new Set([...previous.keys].filter(other => other !== key)) } : previous);
+        forget(current.checks, key, attempt);
         throw error;
       }
     } };
