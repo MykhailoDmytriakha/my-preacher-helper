@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { useTextDictation } from '@/hooks/useTextDictation';
 import { UsageCapReachedError } from '@/services/usageLimits';
-import { listUnfinishedRecordingDrafts } from '@/utils/recordingDraftStore';
+import { listRecordingDrafts, listUnfinishedRecordingDrafts } from '@/utils/recordingDraftStore';
 import { transcribeAudioWithRetry } from '@/utils/transcriptionRetryClient';
 
 const mockRows = new Map<string, unknown>();
@@ -48,6 +48,40 @@ it('has durably scoped the raw source before asking the transcription provider',
   expect(row.contextId).toBe(contextId);
   view.unmount();
   expect(kept().length).toBe(1);
+});
+
+it('parks a new take before the browser grants the work lock, even if the field leaves', async () => {
+  const oldLocks = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  let grantLock!: () => void;
+  const pending = new Promise<void>(resolve => { grantLock = resolve; });
+  const request = jest.fn(async (name: string, _options: LockOptions, run: LockGrantedCallback) => {
+    await pending;
+    return run({ name, mode: 'exclusive' });
+  });
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+  const callbacks = options();
+  const view = renderHook(() => useTextDictation(callbacks));
+
+  try {
+    await act(async () => { view.result.current.complete(blob); });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(await listUnfinishedRecordingDrafts({ ownerId: 'alice', ...callbacks.recordingContext })).toEqual([]);
+
+    act(() => window.dispatchEvent(new Event('pagehide')));
+    view.unmount();
+    const recorded = await listRecordingDrafts({ ownerId: 'alice', ...callbacks.recordingContext });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0].blob).toBe(blob);
+    expect(recorded[0]).toMatchObject({ mimeType: blob.type, sizeBytes: blob.size });
+  } finally {
+    await act(async () => { grantLock(); });
+    if (oldLocks) Object.defineProperty(navigator, 'locks', oldLocks);
+    else Reflect.deleteProperty(navigator, 'locks');
+  }
+
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(await listUnfinishedRecordingDrafts({ ownerId: 'alice', ...callbacks.recordingContext })).toHaveLength(1);
 });
 
 it('retains the raw source after text appears locally until the field save accepts it', async () => {

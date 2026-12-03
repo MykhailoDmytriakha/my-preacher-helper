@@ -19,7 +19,7 @@ export interface ComparisonCopy<Value> {
 
 type StoredCopy<Value> = ComparisonCopy<Value> & {
   savedAt: number;
-  /** Old synchronous copies that may outlive the durable transaction's browser callback. */
+  /** Exact copies retained for older clients until this comparison is resolved or stored synchronously. */
   previousReserves?: ComparisonCopy<Value>[];
 };
 const RECORD = 'comparison-copy';
@@ -158,8 +158,8 @@ export function createComparisonCopyStore<Value>(owner: string, aggregate: strin
         retireStored(superseded);
         retired.forEach(key => stored.delete(key));
         stored.set(copy.key, record);
-        reserves.forEach(forgetReserve);
-        superseded.forEach(forgetReserve);
+        // The current reader hides covered reserves. Older readers still need them while
+        // the replacement can only be read from IndexedDB.
         clearDraftStorageRefusal(copy.key, copy.value);
       } finally {
         pending.delete(copy.key);
@@ -221,9 +221,6 @@ export function createComparisonCopyStore<Value>(owner: string, aggregate: strin
     const next = new Map(records.filter(copy => copy && typeof copy.key === 'string'
       && inScope(copy.key, copy.documentId) && validate(copy.value, copy.documentId))
       .map(copy => [copy.key, copy]));
-    // A browser can exit after the native commit and before clearing an earlier reserve.
-    // Finish only the exact retirement already authorized by that landed replacement.
-    for (const copy of next.values()) previousReserves(copy).forEach(forgetReserve);
     const changed = stored.size !== next.size || [...next].some(([key, copy]) => !matches(stored.get(key), copy));
     stored = next;
     replayRetirements();

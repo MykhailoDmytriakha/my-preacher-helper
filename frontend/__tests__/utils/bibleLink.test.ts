@@ -84,6 +84,17 @@ describe('leadingReference — the passage a sermon\'s verse names first', () =>
     expect(leadingReference('Ин.4 ‐ 5', { locale: 'ru' })?.reference)
       .toEqual({ bible: 'rst', book: 'John', chapter: 4, toChapter: 5 });
   });
+  it.each([
+    ['Song of Songs 2 - 3', 'en', 'Song of Solomon'],
+    ['1-е послание к коринфянам 2 – 3', 'ru', '1 Corinthians'],
+    ['2-я книга царств 2 - 3', 'ru', '2 Samuel'],
+  ] as const)('links the complete opening passage %s', (raw, locale, book) => {
+    const text = raw + ': a quotation follows';
+    const expected = { book, chapter: 2, toChapter: 3 };
+    expect(leadingReference(text, { locale })).toMatchObject({ end: raw.length, reference: expected });
+    expect(verseReferences(text, { locale })).toMatchObject([{ raw, reference: expected }]);
+  });
+
   const lead = (text: string, locale: 'ru' | 'uk' | 'en' = 'ru') => {
     const found = leadingReference(text, { locale, from: '/sermons/s1' });
     return found ? { text: text.slice(0, found.end), ...query(found.href) } : null;

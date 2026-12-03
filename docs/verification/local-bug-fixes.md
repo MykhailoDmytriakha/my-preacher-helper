@@ -13094,6 +13094,32 @@ The red native-adapter test published forty views after a replay of forty refusa
 
 After authorized release, return to Groups with a disposable retained action and check the saved group and its recovery notice. Keep seeded refusals and projection counters on the emulator. Evidence is in artifacts/dec02-collection-replay-publications/README.md.
 
+### F1 · Read chapter ranges after written book names
+
+The reference parser indexes written aliases with the same normalization it uses for input. The regular token path can reach the longest registered book name. Song of Songs is present as an exact alias of Song of Solomon. Whole-chapter ranges keep the strict name and range checks that protect numbered books and ordinary prose.
+
+The pinned regression tests failed on the written chapter ranges and on related book, chapter and verse spellings. Focused parser and link tests passed after the change, including the four reported chapter ranges, short names and locale controls. Hidden Chrome opened the links from a disposable note on local Auth and Firestore at 390 and 1180 px. The Scripture window showed Song of Solomon chapters 2–3 over the note. Words outside a reference stayed plain text. TypeScript and production compilation passed. Evidence is in artifacts/main-intake-20261202/F1.
+
+### F1 follow-up · Keep a spaced chapter range together in the sermon header
+
+The header uses the longest registered book spelling when looking for a complete reference at the start of the verse. This allows room for three more tokens when two chapter numbers are separated by a spaced dash. The existing bounds, list handling and prose checks still decide where the link stops.
+
+Three regressions on the first F1 commit linked only the first chapter. All three passed with 285 related parser and link tests after this change. In hidden Chrome at 390 and 1180 px, the entire `Song of Songs 2 - 3` link opened the scripture window for both chapters over the sermon. The note still linked all five tested forms. The checks used isolated local emulators. The shared production build and TypeScript passed. Evidence is in artifacts/main-intake-20261202/F1.
+
+### F2 · Preserve freshly recorded audio while the work lock is pending
+
+Completing a recording starts its scoped device write right away. Recognition still waits for the browser work lock, and under that lock it checks whether this exact recording was discarded, moved or already transcribed. An editor that has closed does not start recognition.
+
+A delayed-grant regression found zero saved takes on departure before the fix and the original Blob after it. It also verifies recovery visibility after the lock releases. The five related suites passed 66 tests, including the earlier work-lock safeguards. In hidden Chrome at desktop and touch widths, the study editor recorded synthetic microphone audio, stopped with the grant withheld, and closed the tab with one positive-size take and zero uploads. Reopening the note offered one take. Sending it made one local stub request and restored the words below the existing text. Visual inspection, production compilation, TypeScript and independent source review passed. Physical microphone acceptance remains in BUGS.md.
+
+After authorized release, use a disposable study note and verify a completed take remains usable after leaving the editor before recognition finishes. Keep artificially delayed lock schedules and provider stubs on the emulator. Evidence is in artifacts/main-intake-20261202/F2.
+
+### F3 · Leave the older app a readable pending outline comparison
+
+When an updated comparison fits only in IndexedDB, the current reader hides its exact earlier localStorage reserve and opens the updated words. The older reader can still open its existing copy during a rollback. An explicit decision or a replacement stored in the older format retires that reserve. This path keeps an existing record and makes no server request. An older client can only see the shared earlier copy. If two openings created separate replacements of that copy, retiring the shared predecessor leaves the other replacement available in the current reader.
+
+The outline regression failed on the previously empty rollback reader and passed after the change. The three related suites passed 39 tests, including a missing browser callback, temporary read refusal, normal replacement and explicit retirement. Hidden Chrome verified the real Structure editor with a disposable previous-format copy and a controlled localStorage refusal. The newer text came back from IndexedDB after reloading, the exact old copy was still readable, and choosing the saved structure retired the comparison while leaving the confirmed document untouched. Visual inspection, production compilation, TypeScript and independent source review passed. Evidence is in artifacts/main-intake-20261202/F3.
+
 ### BUG-20261202-sheet-keyboard-hides-footer · Fit forms above the keyboard
 
 A footer dialog now fits the visible viewport when a keyboard takes up part of the layout viewport. The body keeps its scroll container and reveals the current field after a height change. In a very short window the panel can also scroll to the footer, and a keyboard-focused control scrolls into view. The normal viewport and pinch alone keep the usual dialog layout.

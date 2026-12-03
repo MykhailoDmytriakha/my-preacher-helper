@@ -113,7 +113,28 @@ describe('referenceParser', () => {
     expect(parseReferenceText(raw, { locale })).toEqual({ book, chapter: 4, toChapter: 5 });
   });
 
-  it.each(['Mark appointment 4-5', '1 - John 4 - 5', 'Matt 5-4', 'Mark appointment 4 - 5'])
+  describe.each([
+    ['Song of Songs', 'en', 'Song of Solomon'],
+    ['1-е послание к коринфянам', 'ru', '1 Corinthians'],
+    ['2-я книга царств', 'ru', '2 Samuel'],
+  ] as const)('the written name %s', (name, locale, book) => {
+    it.each([
+      ['', {}],
+      [' 2', { chapter: 2 }],
+      [' 2:3', { chapter: 2, fromVerse: 3 }],
+      [' 2-3', { chapter: 2, toChapter: 3 }],
+      [' 2:3–5', { chapter: 2, fromVerse: 3, toVerse: 5 }],
+    ] as const)('resolves %s with the whole written name', (suffix, place) => {
+      expect(parseReferenceText(name + suffix, { locale })).toEqual({ book, ...place });
+      expect(parseReferenceText(name + suffix)).toEqual({ book, ...place });
+    });
+  });
+
+  it('keeps the chapter-range shape after a written name with a numeric ordinal', () => {
+    expect(parseReferenceText('3-е послание иоанна 1-2')).toEqual({ book: '3 John', chapter: 1, toChapter: 2 });
+  });
+
+  it.each(['Mark appointment 4-5', '1 - John 4 - 5', 'Matt 5-4', 'Mark appointment 4 - 5', 'Song of Songs meeting 2-3'])
   ('does not guess a chapter range from %s', (raw) => {
     expect(parseReferenceText(raw, { locale: 'en' })).toBeNull();
   });

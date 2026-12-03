@@ -1,9 +1,12 @@
 import { act, renderHook } from '@testing-library/react';
 
 import { useOutlineConflict } from '@/components/plan-editor/useOutlineConflict';
-import { findDraftCopies } from '@/utils/durableDraft';
+import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
+import { draftKey, findDraftCopies, saveDraft } from '@/utils/durableDraft';
 
 import type { OutlineConflictRecord } from '@/components/plan-editor/useOutlineConflict';
+
+jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
 const outline = (text: string) => ({ introduction: [], main: [{ id: 'p1', text }], conclusion: [] });
 beforeEach(() => localStorage.clear());
@@ -112,4 +115,44 @@ it('keeps a departed refusal in its original owner and document without changing
   expect(findDraftCopies('first-owner', 'first-sermon', 'conflict:outlineConflict')).toHaveLength(1);
   expect(findDraftCopies('second-owner', 'second-sermon', 'conflict:outlineConflict')).toEqual([]);
   view.unmount();
+});
+
+it('keeps the rollback reader’s last copy when a larger edit only fits in IndexedDB', async () => {
+  const device = installStorageHarness();
+  const owner = 'owner';
+  const sermon = 'sermon';
+  const slot = 'conflict:outlineConflict';
+  const oldOutline = outline('My unmerged outline');
+  const older = { payload: { outline: oldOutline, serverOutline: outline('Server') }, actualRevision: 0 };
+  const replacement = outline('My unmerged outline with a much longer revision. '.repeat(20));
+  expect(saveDraft(draftKey(owner, sermon, slot, 'old-app'), older)).toBe(true);
+  const readOlderVersion = () => findDraftCopies<OutlineConflictRecord>(owner, sermon, slot).map(copy => copy.value);
+  const setItem = Storage.prototype.setItem;
+  const quota = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key.includes('conflict%3AoutlineConflict') && value.length > 1000) {
+      throw new DOMException('The larger edit does not fit in this store', 'QuotaExceededError');
+    }
+    setItem.call(this, key, value);
+  });
+
+  try {
+    const editor = renderHook(() => useOutlineConflict(owner, sermon));
+    await act(async () => undefined);
+    expect(editor.result.current.get()).toEqual(older);
+    await act(async () => editor.result.current.edit(replacement));
+    expect(device.rows.size).toBe(1);
+    expect(readOlderVersion()).toEqual([older]);
+    editor.unmount();
+
+    const reopened = renderHook(() => useOutlineConflict(owner, sermon));
+    await act(async () => undefined);
+    expect(reopened.result.current.choices.copies.map(copy => copy.value.payload.outline)).toEqual([replacement]);
+    expect(readOlderVersion()).toEqual([older]);
+
+    await act(async () => reopened.result.current.clear());
+    expect(device.rows.size).toBe(0);
+    expect(readOlderVersion()).toEqual([]);
+  } finally {
+    quota.mockRestore();
+  }
 });
