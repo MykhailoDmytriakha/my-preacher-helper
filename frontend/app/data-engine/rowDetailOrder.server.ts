@@ -36,6 +36,7 @@ type FieldPlan<Field extends string, Value extends RowValue> = {
   displaced?: RowDetailHistoryEntry<Field, Value>;
   uncertain?: ConflictDetail;
   sameValueWithoutOrder?: string;
+  ambiguousSameValue?: true;
   timedSameValue?: RowDetailAction<Value>;
   reaffirmedWithoutTime?: string;
   supersededSameValue?: string;
@@ -79,9 +80,16 @@ function matchingProof(values: Proof[], rowId: string, born: string, value: RowV
 type ProofIdentity = Pick<RowDetailPolicy<string, RowValue>, 'proofs' | 'proofRowId'>;
 const proofRowId = (policy: ProofIdentity, rowId: string) => policy.proofRowId?.(rowId) ?? rowId;
 
+export function readRowDetailProofState(raw: unknown, policy: ProofIdentity, field: string,
+  rowId: string, born: string, value: RowValue, scope: RowValue | undefined, revision: number) {
+  const { values, floor } = readProofs(raw, policy.proofs, field);
+  const proof = matchingProof(values, proofRowId(policy, rowId), born, value, scope, revision);
+  return { proof, floor: Math.min(floor, revision) };
+}
+
 export function readRowDetailProof(raw: unknown, policy: ProofIdentity, field: string,
   rowId: string, born: string, value: RowValue, scope: RowValue | undefined, revision: number) {
-  return matchingProof(readProofs(raw, policy.proofs, field).values, proofRowId(policy, rowId), born, value, scope, revision);
+  return readRowDetailProofState(raw, policy, field, rowId, born, value, scope, revision).proof;
 }
 
 export function rowDetailPreviousValues(raw: unknown, policy: { proofs: string }, field: string,
@@ -157,10 +165,9 @@ function orderField<Field extends string, Value extends RowValue>(command: Updat
   if (policy.needsChoice?.(field, action.before, action.after, value)) {
     return { command, uncertain: rowDetailConflict(action, target, value) };
   }
-  const { values, floor } = readProofs(raw, policy.proofs, field);
-  const previous = matchingProof(values, proofRowId(policy, action.rowId), action.rowCreatedAt, value, scope, revision);
+  const { proof: previous, floor } = readRowDetailProofState(raw, policy, field, action.rowId, action.rowCreatedAt, value, scope, revision);
   const unobserved = previous && previous.revision > action.observedRevision;
-  const proofEvicted = !previous && action.observedRevision < Math.min(floor, revision);
+  const proofEvicted = !previous && action.observedRevision < floor;
   const matchesOpening = equalValues(value, action.before);
   if (unseen && !sameRowText(value, action.before) && !sameRowText(value, action.after)) {
     const previousTime = previous?.time ?? previous?.retainedChoiceTime;
@@ -295,6 +302,7 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
     const timedChoices = new Map(plans.flatMap(({ timedSameValue }) =>
       timedSameValue ? [[timedSameValue.rowId, timedSameValue] as const] : []));
     const unordered = new Set(plans.map(plan => plan.sameValueWithoutOrder ?? plan.reaffirmedWithoutTime));
+    const ambiguousRepeats = new Set(plans.filter(plan => plan.ambiguousSameValue).map(plan => plan.sameValueWithoutOrder));
     const proofIds = policy.proofRowId && new Map([...current.keys()].map(rowId => [proofRowId(policy, rowId), rowId]));
     const updated = [...current].flatMap(([rowId, value]): Proof[] => {
       const born = births.get(rowId);
@@ -342,8 +350,9 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
         ? [digest(born, oldValue, oldScope)]
         : remembersOpenings ? nextPriorFrames(prior, hasOpening, changed || scopeChanged || reselected || reaffirmed === true) : undefined;
       const bound = policy.requireObserved && queueDigest && (changed || scopeChanged);
-      // A coalesced value can make an older opening ambiguous without proving this request authored it.
-      const causalRefresh = policy.rememberOpenings && (reselected || (reaffirmed && !unordered.has(rowId)));
+      // An unordered repeat advances the proof without authorizing a queued continuation.
+      const causalRefresh = policy.rememberOpenings && !ambiguousRepeats.has(rowId)
+        && (reselected || (reaffirmed && !unordered.has(rowId)));
       return [{ rowId: proofId, digest: digest(born, value, scope), revision: metadata.revision, time, operationId: metadata.operationId,
         ...(valueRevision && { valueRevision }), ...(priorFrames && { priorFrames }), ...(bound && { queueDigest }),
         ...(retainedChoiceTime && { retainedChoiceTime }),

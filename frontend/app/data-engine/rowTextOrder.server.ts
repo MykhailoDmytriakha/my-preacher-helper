@@ -1,6 +1,6 @@
 import { equalValues, object } from './fieldValues';
 import { hasUnseenRowText, matchesRowDetailBirth, rowDetailConflict } from './rowDetailAction';
-import { needsLegacyRowDetailOpeningReview, orderRowDetails } from './rowDetailOrder.server';
+import { needsLegacyRowDetailOpeningReview, orderRowDetails, readRowDetailProofState } from './rowDetailOrder.server';
 import { boundedRowId, existingRowFields, rowConflictPath, rowConflictValue } from './rowFieldAction';
 import { readRowObservation } from './rowFieldOrder.server';
 
@@ -8,6 +8,23 @@ import type { RowDetailPolicy } from './rowDetailAction';
 import type { RowDetailOrder } from './rowDetailOrder.server';
 import type { RowValue } from './rowFieldAction';
 import type { DataCommand, ResourceSnapshot } from './types';
+
+/**
+ * Identify repeats of saved text whose proof the edit neither saw nor followed. If the clocks also leave order unknown,
+ * record the repeat at its new revision without giving either operation authority over a queued continuation.
+ * See BUG-20261204-own-chain-accepts-older-words-over-identical-later-edit.
+ */
+function repeatsWithoutFollowing<Field extends string, Value extends string | null>(raw: unknown, policy: RowDetailPolicy<Field, Value>,
+  field: Field, confirmed: unknown, revision: number, saved: Value | undefined, born: string | undefined,
+  submittedBirth: string, predecessorOperationId: unknown, action: { rowId: string; observedRevision: number; before?: unknown; after?: unknown }): boolean {
+  if (saved === undefined || submittedBirth !== born || !equalValues(saved, action.after)) return false;
+  const { proof, floor } = readRowDetailProofState(raw, policy, field, action.rowId, born, saved,
+    policy.scopes?.(confirmed, field)?.get(action.rowId), revision);
+  if (!proof) return action.observedRevision < floor;
+  if (proof.revision <= action.observedRevision) return false;
+  const ordered = Boolean(proof.time || (policy.allowUnclocked && proof.causal));
+  return !(proof.operationId === predecessorOperationId && equalValues(saved, action.before) && ordered);
+}
 
 /** A queued older client can compare values but cannot prove which occurrence of the same text it saw. */
 export function orderRowText<Field extends string, Value extends string | null>(command: DataCommand,
@@ -31,10 +48,11 @@ export function orderRowText<Field extends string, Value extends string | null>(
   const candidates = repeated ? (Array.isArray(rawActions) ? rawActions : [])
     : object(rawActions) ? [rawActions[field]] : [];
   const seen = new Set<string>(), submitted = new Map<string, object>();
+  const unorderedRepeats = new Set<string>();
   const acceptsRowId = policy.acceptsRowId ?? boundedRowId;
   for (const candidate of candidates) {
     if (!object(candidate) || !acceptsRowId(candidate.rowId)) continue;
-    if (seen.has(candidate.rowId)) { submitted.delete(candidate.rowId); continue; }
+    if (seen.has(candidate.rowId)) { submitted.delete(candidate.rowId); unorderedRepeats.delete(candidate.rowId); continue; }
     seen.add(candidate.rowId);
     if (typeof candidate.rowCreatedAt !== 'string') continue;
     const compact = repeated && !Object.hasOwn(candidate, 'before') && !Object.hasOwn(candidate, 'after');
@@ -43,12 +61,19 @@ export function orderRowText<Field extends string, Value extends string | null>(
     const action = readRowObservation(command, full, target, serverMs, { allowUnclocked: true, acceptsRowId,
       allowUnchanged: after => Boolean(unseen || policy.allowUnchanged?.(field, after)) });
     if (action && action.observedRevision <= metadata.revision
-      && matchesRowDetailBirth(command.changes, { rowId: action.rowId, rowCreatedAt: candidate.rowCreatedAt }, policy.birth)) submitted.set(action.rowId, full);
+      && matchesRowDetailBirth(command.changes, { rowId: action.rowId, rowCreatedAt: candidate.rowCreatedAt }, policy.birth)) {
+      submitted.set(action.rowId, full);
+      if (repeatsWithoutFollowing(raw, policy, field, confirmed, metadata.revision, live.get(action.rowId), births.get(action.rowId),
+        candidate.rowCreatedAt, candidate.predecessorOperationId, action)) unorderedRepeats.add(action.rowId);
+    }
   }
   const validated = [...submitted.values()];
   const actions = repeated ? validated : { [field]: validated[0] };
   const projected = orderRowDetails({ ...command, [policy.actions]: actions }, current, raw, serverMs, policy);
   const { command: rewritten, ...order } = projected;
+  for (const plan of order.fields.get(field) ?? []) {
+    if (plan.sameValueWithoutOrder && unorderedRepeats.has(plan.sameValueWithoutOrder)) plan.ambiguousSameValue = true;
+  }
   const result = { ...order, command: { ...command, changes: rewritten.kind === 'update' ? rewritten.changes : command.changes } };
   for (const [rowId, after] of proposed) {
     const before = opening.get(rowId), saved = live.get(rowId), born = births.get(rowId);
@@ -56,7 +81,7 @@ export function orderRowText<Field extends string, Value extends string | null>(
       || beforeBirths.get(rowId) !== born || afterBirths.get(rowId) !== born) continue;
     if (policy.rememberLegacyReaffirmations && after === saved) {
       const plans = result.fields.get(field) ?? [];
-      result.fields.set(field, [...plans, { command: result.command, sameValueWithoutOrder: rowId }]);
+      result.fields.set(field, [...plans, { command: result.command, sameValueWithoutOrder: rowId, ambiguousSameValue: true }]);
     } else if (before === saved && needsLegacyRowDetailOpeningReview(raw, policy, field, rowId, born, saved, metadata.revision)) {
       result.uncertain.push(rowDetailConflict({ rowId, rowCreatedAt: born, before, after, observedRevision: 0, time: null }, target, saved));
     }
