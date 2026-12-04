@@ -2,6 +2,7 @@
 
 import { equalValues } from './fieldValues';
 import { commitRowKey, isolateHardQuestionEvidence } from './retention.client';
+import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 
 import type { CommitRequest } from './commits';
 import type { StorageTransaction } from './storage.client';
@@ -23,7 +24,8 @@ export async function isolateLegacyHardQuestionRequests(
     const finish = () => { if (!--remaining) done(undefined); };
     for (const previous of eligible) {
       const source = commitRowKey(previous);
-      read(store.get(source), (current: CommitRequest | undefined) => {
+      read(store.get(source), (raw: CommitRequest | undefined) => {
+        const current = readDraftActionTimes(raw, 'commit');
         if (!current || current.id !== previous.id || current.revision !== previous.revision
           || !equalValues(commitRowKey(current), source) || !movable(current)) { finish(); return; }
         const identity = ['identity', owner, current.id];
@@ -34,7 +36,7 @@ export async function isolateLegacyHardQuestionRequests(
           read(store.get(destination), occupied => {
             if (!occupied) {
               // References use the operation ID and keep pointing at this exact capture.
-              store.put(isolated, destination);
+              store.put(storeDraftActionTimes(isolated, 'commit'), destination);
               store.put(destination, identity);
               store.delete(source);
             }

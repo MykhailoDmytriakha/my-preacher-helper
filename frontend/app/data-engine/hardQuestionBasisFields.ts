@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { isAuthoredStringList } from './authoredStringList';
 import { equalValues } from './fieldValues';
 import { carriedHardQuestionListItems, hardQuestionListItemChanges, type HardQuestionReviewStamp } from './hardQuestionFieldAction';
@@ -94,7 +94,7 @@ export function captureHardQuestionBasisFields(baseline: ResourceSnapshot, prede
   review?: HardQuestionBasisReview): HardQuestionBasisActions | undefined {
   const policy = HARD_QUESTION_BASIS_POLICY;
   if (baseline.resource.collection !== policy.collection || !baseline.metadata || baseline.metadata.deleted || captured === undefined) return;
-  const time = captured === null ? null : boundedActionTime(captured);
+  const time = captured === null ? null : boundedCapturedActionTime(captured);
   if (time === undefined) return;
   const before = (predecessor ? predecessor.value : baseline.value)?.bases;
   const after = draft?.bases;

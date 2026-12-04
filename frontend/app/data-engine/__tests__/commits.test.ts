@@ -11,10 +11,11 @@ import { ResourceObserver } from '../observer';
 import { equalValues, applyCommand } from '../protocol';
 import { DataEngineRuntime } from '../runtime';
 import { DataSession } from '../session';
+import { serviceOrderInputSchema } from '../serviceOrderInputCodec';
 import { missingAutosaveRowFieldTarget } from '../rowFieldAutosave';
 import { describeSync } from '../status';
 import { captureStudyNoteReferenceChange } from '../studyNoteReferenceMerge';
-import { reconcileRecoveryRecord, recoveryCheckpointId, selectRecoverableCheckpoints } from '../recovery.client';
+import { reconcileRecoveryRecord, recoveryCheckpointId, selectRecoverableCheckpoints, validateRecoveryRecord } from '../recovery.client';
 import { planDataCommand } from '../serverRelations';
 
 import type { CheckpointRecoveryStore, EditorRecord } from '../controller';
@@ -3564,4 +3565,35 @@ it('captures only immutable admitted Save words under their original owner after
   expect(await admitted({ predecessorId: null })).toMatchObject({ id: captured!.id });
   expect(await s.requests.list('owner')).toHaveLength(1); expect(await s.requests.list('another-owner')).toEqual([]);
   expect(events).not.toHaveBeenCalled(); expect(s.transport.send).not.toHaveBeenCalled();
+});
+
+
+it('recovers a provisional service title through the input codec, checkpoint, native queue and command', async () => {
+  const opening: ResourceSnapshot = {
+    resource: { collection: 'serviceOrders', id: 'order' },
+    value: { userId: 'owner', title: 'Original', rank: 100, steps: [], createdAt: '2026-11-08', updatedAt: '2026-11-08' },
+    metadata: { protocol: 1, generation: 'order', revision: 1, deleted: false },
+  };
+  const { makeQueue } = setup({ opening, nativeChoice: true });
+  const editor = new DataSession(opening);
+  const input = { field: 'orderTitle', before: 'Original', value: 'Offline title', raw: 'Offline title',
+    time: { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, provisionalOffsetMs: 0 },
+    version: { generation: 'order', observedRevision: 1 } } as const;
+  expect(serviceOrderInputSchema.parse(copy(input))).toEqual(input);
+  editor.edit({ ...opening.value, title: input.value });
+  const checkpoint = { ...editor.checkpoint(), serviceOrderInputs: { orderTitle: input } };
+  const stored = { owner: 'owner', editorId: 'order-editor', checkpoint, prepared: null, unfinalized: [] };
+  const recovered = validateRecoveryRecord(copy(stored), 'owner', 'order-editor');
+  expect(recovered.checkpoint.serviceOrderInputs).toEqual({ orderTitle: input });
+  const { queue } = makeQueue();
+  const action = { kind: 'service-order-title' as const,
+    title: { seen: { title: input.before, generation: 'order', revision: 1 }, time: recovered.checkpoint.serviceOrderInputs!.orderTitle.time } };
+  const saved = await queue.save('order-editor', recovered.checkpoint, { action });
+  expect(saved?.serviceOrderTitleAction?.time).toEqual(input.time);
+  const restarted = makeQueue().queue;
+  await restarted.drain(false);
+  expect((await restarted.list())[0].command).toMatchObject({
+    protocol: 1, serviceOrderTitleAction: { observedRevision: 1, before: input.before, after: input.value, time: null },
+    provisionalActionTimes: [{ path: ['serviceOrderTitleAction', 'time'], stamp: input.time }],
+  });
 });

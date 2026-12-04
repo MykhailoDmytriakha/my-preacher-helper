@@ -11,6 +11,7 @@ import { changedRecoveryChoice, discardRecoveryRecord } from './recoveryDiscard.
 import { pinRecoveryVersion, versionRecoveryRecord } from './recoverySource.client';
 import { activeOrdinaryEditorKey, collectCommitRows, manualStorageKey as key, readCommitRows, removeRetiredManualScope } from './retention.client';
 import { createEngineStorageTransaction, engineOwnerRange, readMatchingStoreEntries, validateCommitReferences, type StorageRead } from './storage.client';
+import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 
 import type { CommitRequest, ManualChoiceRecovery } from './commits';
 import type { RecoveryOrigin, VersionedRecovery } from './recoverySource';
@@ -61,6 +62,7 @@ export function readDocumentManualScopes(store: IDBObjectStore, read: StorageRea
   });
 }
 function validate(value: ManualStorageRecord, owner = value.owner, scopeId = value.scopeId): ManualStorageRecord {
+  value = readDraftActionTimes(value, 'manual');
   if (value.recoveryVersion !== undefined && (typeof value.recoveryVersion !== 'string' || !value.recoveryVersion)) throw new Error('Invalid manual storage version');
   if (!value.record) {
     if (value.owner !== owner || value.scopeId !== scopeId || !value.parentEditorId || !value.slot || value.commitReferences.length
@@ -138,7 +140,7 @@ export function writeManualChoiceRecoveries(store: IDBObjectStore, read: Storage
         // A capture can survive the tab that was writing its separate form receipt. Record that
         // receipt before retiring the capture, while keeping any later private stage it proved.
         const repaired = validate({ ...original, record: proved, commitReferences: [proved.predecessor.id] });
-        store.put(versionRecoveryRecord(repaired), key(owner, request.editorId));
+        store.put(storeDraftActionTimes(versionRecoveryRecord(repaired), 'manual'), key(owner, request.editorId));
       }
       if (proved.selection.every(path => sameManualSelection(without, saved, path))) { next(index + 1); return; }
       const draft = replaySavedChoiceDelta(stored.resource, without, saved, accepted);
@@ -162,7 +164,7 @@ export function writeManualChoiceRecoveries(store: IDBObjectStore, read: Storage
         const commitReferences = record.predecessor ? [record.predecessor.id] : [];
         const value = validate({ owner, scopeId, ...identity, record, commitReferences });
         validateCommitReferences(store, read, owner, commitReferences, () => {
-          store.put(versionRecoveryRecord(value), key(owner, scopeId));
+          store.put(storeDraftActionTimes(versionRecoveryRecord(value), 'manual'), key(owner, scopeId));
           next(index + 1);
         });
       });
@@ -208,7 +210,7 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
             && !previous.record.recoverySavedRequestId
             && previous.commitReferences.every(id => frozen.commitReferences.includes(id));
           const writeTarget = () => {
-            store.put(versionRecoveryRecord(frozen), key(frozen.owner, frozen.scopeId));
+            store.put(storeDraftActionTimes(versionRecoveryRecord(frozen), 'manual'), key(frozen.owner, frozen.scopeId));
             // An opening or an active update that only adds references has nothing to collect.
             if ((create || keepsReferences) && !frozen.record.recoverySavedRequestId) { done(undefined); return; }
             retireManualRecoverySources(store, read, frozen, validate, () => collect(store, read, frozen.owner, done));

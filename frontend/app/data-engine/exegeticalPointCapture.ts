@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { changedExegeticalPoint, exegeticalPlan, exegeticalPointConflict, exegeticalPlanChange, exegeticalPointVersion, projectExegeticalPoint, rawExegeticalBranch, readExegeticalPointChoice } from './exegeticalPointAction';
 import { equalValues, writeField } from './fieldValues';
 import { mergeDocumentFields } from './protocol';
@@ -274,7 +274,7 @@ export function recoverablePointTitlesAfterRefusal(source: SessionCheckpoint, pr
     const openingRevision = lastEdit.baseline.metadata?.revision;
     const capturedOpening = exegeticalPlan(lastEdit.baseline.value?.preparation);
     const capturedPoint = capturedOpening && exegeticalPointVersion(capturedOpening, id);
-    const time = stamp?.time === null ? null : stamp && boundedActionTime(stamp.time);
+    const time = stamp?.time === null ? null : stamp && boundedCapturedActionTime(stamp.time);
     const proof = stamp?.kind === 'title' && stamp.observedRevision === openingRevision && openingRevision === metadata.revision
       && !stamp.predecessorOperationId && time !== undefined && capturedPoint && sameExegeticalTitle(original, capturedPoint)
       && (!staged || staged.generation === address.generation && matchesResult(local, staged))
@@ -306,7 +306,7 @@ export function stageExegeticalPoint(checkpoint: SessionCheckpoint, next: Docume
   const previous = checkpoint.exegeticalPointDrafts?.filter(action => action.generation === metadata.generation && matchesResult(plan, action)) ?? [];
   if (!stamp || !boundedRowId(stamp.nodeId)) return previous.length ? previous : undefined;
   const opening = exegeticalPlan(checkpoint.draft?.preparation);
-  const time = stamp.time === null ? null : boundedActionTime(stamp.time);
+  const time = stamp.time === null ? null : boundedCapturedActionTime(stamp.time);
   if (!opening || time === undefined || changedExegeticalPoint(opening, plan, stamp.nodeId) !== stamp.intent) return previous.length ? previous : undefined;
   const basis = shown?.confirmed.metadata?.generation === metadata.generation && shown.editGeneration === checkpoint.editGeneration
     ? shown.confirmed.metadata : metadata;

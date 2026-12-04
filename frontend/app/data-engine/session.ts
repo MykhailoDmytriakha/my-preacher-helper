@@ -7,6 +7,7 @@ import { hasDifferentAnalysisPositionBasis, keepAnalysisReshapeFrame } from './a
 import { isLiveWholeAction, isRetiredActionDependent } from './atomicCommits';
 import { keepReviewedAuthoredLists } from './authoredListChoice';
 import { firstBookMarksIntent } from './bibleMarksCreation';
+import { prepareCommandActionTimes } from './commandActionTimes';
 import { commentPlaceValue, matchesCommentPlaceScope, replaceCommentReference } from './commentPlaceAction';
 import { readCommentPlaceComparison } from './commentPlaceChoice';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, withCouncilLifecycle } from './councilFieldAction';
@@ -766,7 +767,7 @@ export class DataSession {
         command.thoughtTextActions = compactRowTextStamps(thoughtTextActions);
       }
     }
-    return command;
+    return command && prepareCommandActionTimes(command);
   }
 
   /** Release only after proven failed local commit or durable retirement of a terminal result.

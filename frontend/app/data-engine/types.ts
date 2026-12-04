@@ -1,6 +1,6 @@
 /** The wire contract is shared by browser and server; it imports no transport. */
 import type { AccountPreferenceField, AccountPreferenceStamps } from './accountPreference';
-import type { ActionTime } from './actionClock';
+import type { ActionTime, ProvisionalActionTime } from './actionClock';
 import type { MarkRange } from './bibleMarkStroke';
 import type { CommentKindCapture, CommentKindStamp } from './commentKindAction';
 import type { CommentPlaceCapture, CommentPlaceStamp } from './commentPlaceAction';
@@ -68,8 +68,11 @@ export interface FieldChange {
   after: FieldValue;
 }
 
+export type ProvisionalCommandActionTime = { path: string[]; stamp: ProvisionalActionTime };
+
 export interface CommandBase {
   protocol: 1;
+  provisionalActionTimes?: ProvisionalCommandActionTime[];
   operationId: string;
   owner: string;
   resource: ResourceRef;
@@ -251,7 +254,7 @@ export type ServiceOrderStepPlacementCapture = {
 
 export type BibleMarkPredecessor = MarkRange & { operationId: string };
 export type BibleMarkStrokeStamp = {
-  observedRevision: number; time: ActionTime; predecessorOperationId?: string; predecessors?: BibleMarkPredecessor[];
+  observedRevision: number; time?: ActionTime; predecessorOperationId?: string; predecessors?: BibleMarkPredecessor[];
 };
 
 export type OccasionPlaceDeletionTarget = { id: string; opening: string; generation?: string };
@@ -356,6 +359,7 @@ export type DataCommand = CommandBase & (
   /** Creating a member in a series is one effect, including when the response is lost. */
   | { kind: 'relation'; relation: 'series-member-create'; value: DocumentData; edit: {
       resource: ResourceRef; generation: string | null; beforeItems: DocumentData[]; afterItems: DocumentData[];
+      membership?: SeriesMembershipCapture & { predecessorOperationId?: string };
     } }
   | { kind: 'relation'; relation: 'hard-question-group-create'; value: DocumentData; group: HardQuestionGroupProposal; existing?: true;
       theme: { resource: ResourceRef; generation: string | null } }

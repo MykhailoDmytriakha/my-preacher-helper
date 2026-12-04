@@ -1,4 +1,4 @@
-import { boundedActionTime, type ActionTime } from './actionClock';
+import { boundedActionTime, boundedCapturedActionTime, type ActionTime } from './actionClock';
 import { confirmedCommentOpening, matchesCommentOpeningRequest, submittedCommentOpening } from './commentOpening';
 import { equalValues, object, readField } from './fieldValues';
 
@@ -79,7 +79,7 @@ export function captureCommentPlace(baseline: ResourceSnapshot, value: DocumentD
       || (seen.requestId && !equalValues(commentPlaceValue(baseline.value), seen.reference))))
     || !matchesCommentPlaceDestination(value, seen.reference, seen.paragraph, capture.compound)) return undefined;
   const after = leadingReferenceValue(value);
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if (time === undefined || equalValues(seen.reference, after)) return undefined;
   return { before: seen.reference, after, paragraph: seen.paragraph, observedRevision: seen.revision, time,
     ...(capture.compound && { compound: true }),

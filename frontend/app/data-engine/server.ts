@@ -6,11 +6,13 @@ import { adminDb, FieldValue } from '@/config/firebaseAdminConfig';
 import { aiModelDefaultsDocument } from '@/services/aiModelDefaults.server';
 import { storeRetryHeaders } from '@/services/storeAvailability.server';
 import { userEntitlementDocument } from '@/services/userEntitlement.server';
+import { isClockOffset, isClockTime } from '@/utils/clockRoundTrip';
 import { isSermonGoalType, preparationConfirmationPaths, repeatedWordsPath } from '@/utils/preparationFieldValues';
 import { TAG_NAME_EXISTS } from '@/utils/tagName';
 
 import { stampAcceptedResource } from './acceptedResource.server';
-import { ACTION_CLOCK_HEADER, isClockChallenge, readsDocumentActionClock, usesActionClock } from './actionClock';
+import { ACTION_CLOCK_HEADER, CLOCK_WITNESS_HEADER, DEVICE_CLOCK_HEADER, isClockChallenge, readsDocumentActionClock, usesActionClock } from './actionClock';
+import { admitCommandActionTimes, validatedClockAdmission, type ActionClockAdmission } from './actionClockAdmission.server';
 import { isCollectionServed, isLegacyOpen, mayBeRetiredByCascade } from './activation';
 import { metadataAfterAnalysisFrame, orderAnalysisFrame } from './analysisFrameOrder.server';
 import { ANALYSIS_RESHAPE_FRAME } from './analysisReshapeFields';
@@ -1096,11 +1098,11 @@ export async function tagNameStillAbsent(transaction: Transaction, owner: string
 /** Only trusted per-sermon cleanup supplies this guard; it is never part of the HTTP command. */
 export interface TagCleanupGuard { absentTagName: string }
 
-export async function processCommand(owner: string, input: unknown, tagCleanup?: TagCleanupGuard): Promise<CommandResult> {
+export async function processCommand(owner: string, input: unknown, tagCleanup?: TagCleanupGuard, receivedClock?: ActionClockAdmission): Promise<CommandResult> {
   checkOwner(owner);
-  let command: DataCommand;
+  let wireCommand: DataCommand;
   try {
-    command = validateCommand(input);
+    wireCommand = validateCommand(input);
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === INVALID_ARGUMENT
         && input && typeof input === 'object' && 'owner' in input && input.owner === owner
@@ -1109,13 +1111,13 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
     }
     throw error;
   }
-  resourcePolicy(command.resource);
-  if (Buffer.byteLength(JSON.stringify(command)) > MAX_COMMAND_BYTES) return { kind: 'refused', operationId: command.operationId, code: 'resource-exhausted' };
-  if (command.owner !== owner) throw new DataEngineServerError(PERMISSION_DENIED, 403);
-  const commandHash = createHash('sha256').update(commandFingerprint(command)).digest('hex');
-  const commandReceiptRef = receiptRef(owner, command.operationId);
-  const documentRef = adminDb.collection(command.resource.collection).doc(command.resource.id);
-  const refusal = (code: string): CommandResult => ({ kind: 'refused', operationId: command.operationId, code });
+  resourcePolicy(wireCommand.resource);
+  if (Buffer.byteLength(JSON.stringify(wireCommand)) > MAX_COMMAND_BYTES) return { kind: 'refused', operationId: wireCommand.operationId, code: 'resource-exhausted' };
+  if (wireCommand.owner !== owner) throw new DataEngineServerError(PERMISSION_DENIED, 403);
+  const commandHash = createHash('sha256').update(commandFingerprint(wireCommand)).digest('hex');
+  const commandReceiptRef = receiptRef(owner, wireCommand.operationId);
+  const documentRef = adminDb.collection(wireCommand.resource.collection).doc(wireCommand.resource.id);
+  const refusal = (code: string): CommandResult => ({ kind: 'refused', operationId: wireCommand.operationId, code });
   // The exact delete receipt keeps the original write admitted until the guarded cleanup finishes.
   let cleanup: TagCleanupProgress | undefined;
 
@@ -1126,16 +1128,16 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
     const raw = stored.exists ? stored.data() : undefined;
     const storedReceipt = existingReceipt.exists ? existingReceipt.data() : undefined;
     const previous = readReceipt(storedReceipt);
-    const replay = await previousCommandResult(previous, command, commandHash, raw,
-      manifest => readReceiptParts(transaction, commandReceiptRef, manifest, command));
+    const replay = await previousCommandResult(previous, wireCommand, commandHash, raw,
+      manifest => readReceiptParts(transaction, commandReceiptRef, manifest, wireCommand));
     if (replay) {
       if (replay.kind !== 'acknowledged') return replay;
-      if (isOccasionTopicDeletion(command) && !occasionTopicDeletionProofMatches(command, replay)) {
+      if (isOccasionTopicDeletion(wireCommand) && !occasionTopicDeletionProofMatches(wireCommand, replay)) {
         throw new DataEngineServerError(INVALID_RECEIPT, 409);
       }
       const reply = await relatedAcknowledgement(transaction, owner, replay);
-      if (command.kind === 'delete' && command.resource.collection === 'tags' && replay.snapshot.metadata?.deleted) {
-        const name = command.baseline.name;
+      if (wireCommand.kind === 'delete' && wireCommand.resource.collection === 'tags' && replay.snapshot.metadata?.deleted) {
+        const name = wireCommand.baseline.name;
         try { cleanup = readTagCleanup(storedReceipt, name); }
         catch { throw tagCleanupPending(); }
         if (!cleanup && storedReceipt && typeof name === 'string' && name) {
@@ -1146,6 +1148,11 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
       }
       return reply;
     }
+
+    // A blocked receipt can advance after its dependencies, retaining the first admission.
+    const clock = wireCommand.provisionalActionTimes === undefined ? undefined
+      : validatedClockAdmission(previous ? storedReceipt?.actionClockAdmission : receivedClock);
+    const command = admitCommandActionTimes(wireCommand, clock);
 
     const dependencies = await Promise.all(command.dependsOn.map(id => transaction.get(receiptRef(owner, id))));
     const blocked = command.dependsOn.filter((id, index) => {
@@ -1397,7 +1404,11 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
       }
     }
     // A blocked receipt fixes the identity but may advance after its dependencies acknowledge.
-    transaction.set(commandReceiptRef, cleanup ? { ...receipt.stored, tagCleanup: cleanup } : receipt.stored);
+    transaction.set(commandReceiptRef, {
+      ...receipt.stored,
+      ...(cleanup && { tagCleanup: cleanup }),
+      ...(result.kind === 'blocked' && wireCommand.provisionalActionTimes !== undefined && { actionClockAdmission: clock ?? null }),
+    });
     if (receipt.parts) {
       const { collection, values } = receipt.parts;
       values.forEach((json, index) => transaction.set(receiptPartRef(commandReceiptRef, collection, index), { json }));
@@ -2029,6 +2040,18 @@ export async function readCollectionChanges(owner: string, collection: string, a
       : undefined;
     return { ...assembleChangePage(version, after, pointers, new Map(snapshots)), ...legacyOpenness(collection), ...(actionClock && { actionClock }) };
   }, { readOnly: true });
+}
+
+export function clockAdmissionFromHeaders(headers: Headers, receivedAtMs: number): ActionClockAdmission | undefined {
+  const wall = headers.get(DEVICE_CLOCK_HEADER);
+  if (!wall || !/^[1-9]\d{0,15}$/.test(wall) || !isClockTime(Number(wall))) return;
+  const encoded = headers.get(CLOCK_WITNESS_HEADER);
+  if (encoded && /^\d{1,16}:-?\d{1,16}:\d{1,4}$/.test(encoded)) {
+    const [wallMs, offsetMs, marginMs] = encoded.split(':').map(Number);
+    const witness = { wallMs, offsetMs, marginMs };
+    if (isClockOffset(witness)) return { receivedAtMs, deviceWallMs: Number(wall), witness };
+  }
+  return { receivedAtMs, deviceWallMs: Number(wall) };
 }
 
 /** Bound the bytes actually read, even when Content-Length is absent or dishonest. */

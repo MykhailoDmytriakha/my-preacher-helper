@@ -1,4 +1,5 @@
 import { boundedActionTime } from './actionClock';
+import { hadProvisionalActionTime } from './commandActionTimes';
 import { datedRowTarget, existingRowDate, isDateChange, MEETING_DATE_TARGET } from './datedRowAction';
 import { object } from './fieldValues';
 import { isValidIdentifier } from './protocol';
@@ -22,7 +23,7 @@ function proofs(rawMetadata: unknown, target: DatedRowTarget): Proof[] {
   if (!Array.isArray(entries)) return [];
   return entries.slice(0, MAX_PROOFS).flatMap((item: unknown) => {
     if (!object(item) || !boundedRowId(item.rowId) || !target.accepts(item.date) || !proofRevision(item.revision)) return [];
-    const time = item.time === null && target === MEETING_DATE_TARGET ? null : boundedActionTime(item.time);
+    const time = item.time === null ? null : boundedActionTime(item.time);
     const operationId = isValidIdentifier(item.operationId) ? item.operationId : undefined;
     const rowCreatedAt = target.birth.accepts(item.rowCreatedAt) ? item.rowCreatedAt : undefined;
     const pastDates = target === MEETING_DATE_TARGET && item.pastDates !== undefined
@@ -93,16 +94,14 @@ function compareUnobservedDate(command: Extract<DataCommand, { kind: 'update' }>
   if (date === action.after) {
     if (chronology > 0) return { command, action };
     if (chronology < 0) return { command, kept: previous };
-    if (target === MEETING_DATE_TARGET) {
-      // The later of two equal actions can fall anywhere in this combined interval.
-      const latest = time ? { earliestMs: Math.max(time.earliestMs, action.time.earliestMs),
-        latestMs: Math.max(time.latestMs, action.time.latestMs) } : null;
-      return { command, coalesced: { rowId: action.rowId, date, time: latest } };
-    }
-    return { command };
+    // The later of two equal actions can fall anywhere in this combined interval.
+    const latest = time ? { earliestMs: Math.max(time.earliestMs, action.time.earliestMs),
+      latestMs: Math.max(time.latestMs, action.time.latestMs) } : null;
+    return { command, coalesced: { rowId: action.rowId, date, time: latest } };
   }
   if (!displaced) {
-    return target === MEETING_DATE_TARGET && action.before === date ? uncertainDate(command, action, target) : { command };
+    // A return to the opening looks unchanged to the ordinary merge.
+    return action.before === date ? uncertainDate(command, action, target) : { command };
   }
   const { value, winnerValue, ...details } = displaced;
   return { command: ordered.command, target,
@@ -153,7 +152,9 @@ export function orderDatedRow(command: DataCommand, current: ResourceSnapshot, r
   if (!target || command.kind !== 'update' || !current.metadata
     || current.metadata.deleted || command.generation !== current.metadata.generation) return { command };
   const submitted = command[target.evidence];
-  const action = readRowObservation(command, submitted, target, readTimeMs, { allowUnclocked: target === MEETING_DATE_TARGET });
+  const action = readRowObservation(command, submitted, target, readTimeMs, {
+    allowUnclocked: target === MEETING_DATE_TARGET || hadProvisionalActionTime(command, target.evidence, 'time'),
+  });
   if (!action || action.observedRevision > current.metadata.revision) {
     return target === MEETING_DATE_TARGET ? orderUnprovedMeetingDate(command, current, rawMetadata, knownOpeningRow) : { command };
   }
@@ -235,7 +236,7 @@ export function metadataAfterDatedRow(snapshot: ResourceSnapshot, raw: Record<st
   const previous = proofs(raw?._dataEngine, target);
   const keep = previous.filter(proof => {
     if (existingRowDate(rows, proof.rowId, target) !== proof.date) return false;
-    if (!directChange || target === MEETING_DATE_TARGET) return true;
+    if (!directChange || target === MEETING_DATE_TARGET || order?.coalesced?.rowId === proof.rowId) return true;
     return existingRowDate(directChange.before.value, proof.rowId, target) === existingRowDate(directChange.after.value, proof.rowId, target);
   }).map(proof => {
     if (!proof.rowCreatedAt || proof.rowCreatedAt === existingRowField(rows, proof.rowId, target.birth)) return proof;

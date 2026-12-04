@@ -1,8 +1,11 @@
 /** @jest-environment node */
 import { createHash } from 'node:crypto';
 
+import { POST as commandPost } from '@/api/data-engine/commands/route';
 import { adminDb } from '@/config/firebaseAdminConfig';
+import { createActionClock } from '@/data-engine/actionClock.client';
 import { isCollectionServed } from '@/data-engine/activation';
+import { prepareCommandActionTimes } from '@/data-engine/commandActionTimes';
 import { prepareAtomicSeriesCommand, prepareDomainCommand } from '@/data-engine/domainPolicy';
 import { readField, writeField } from '@/data-engine/fieldValues';
 import { captureSeriesMembership, projectMembershipAction, type MembershipAction } from '@/data-engine/membershipIntent';
@@ -17,9 +20,14 @@ import { keepUncontestedOutlineTitle, readOutlineTitleComparison } from '@/data-
 import { outlinePointGap, outlinePointOrder } from '@/utils/outlineDnd';
 import { stepGap } from '@/utils/serviceOrderStepPlacement';
 
+import type { ActionTime } from '@/data-engine/actionClock';
 import type { DataCommand, DocumentData, FieldValue, Json, ResourceSnapshot } from '@/data-engine/types';
 import type { SermonOutline } from '@/models/models';
 
+jest.mock('@/api/auth/requireAuthenticatedUid.server', () => ({ getRequiredAuthenticatedUid: async () => 'owner-1' }));
+jest.mock('@/services/storeAvailability.server', () => ({
+  ...jest.requireActual('@/services/storeAvailability.server'), withStore: (run: () => unknown) => run(),
+}));
 jest.mock('@/data-engine/activation', () => ({ ...jest.requireActual('@/data-engine/activation'), isCollectionServed: jest.fn(() => true) }));
 
 jest.mock('@/config/firebaseAdminConfig', () => ({
@@ -67,7 +75,7 @@ function ref(path: string): { path: string; get: () => Promise<ReturnType<typeof
 }
 const resource = { collection: 'sermons', id: 'sermon-1' };
 const create = (operationId = 'create-1'): DataCommand => ({ protocol: 1, operationId, owner: 'owner-1', resource, generation: null, dependsOn: [], kind: 'create', value: { userId: 'owner-1', title: 'First', verse: 'John 1:1', date: '2026-01-01', thoughts: [] } });
-const update = (operationId = 'update-1', generation: string | null = 'create-1'): DataCommand => ({ protocol: 1, operationId, owner: 'owner-1', resource, generation, dependsOn: [], kind: 'update', changes: [{ path: ['title'], before: { exists: true, value: 'First' }, after: { exists: true, value: 'Second' } }] });
+const update = (operationId = 'update-1', generation: string | null = 'create-1'): Extract<DataCommand, { kind: 'update' }> => ({ protocol: 1, operationId, owner: 'owner-1', resource, generation, dependsOn: [], kind: 'update', changes: [{ path: ['title'], before: { exists: true, value: 'First' }, after: { exists: true, value: 'Second' } }] });
 const receiptPath = (owner: string, operationId: string) => `_dataEngineReceipts/${createHash('sha256').update(JSON.stringify([owner, operationId])).digest('hex')}`;
 const receipts = () => [...documents.entries()].filter(([key]) => key.startsWith('_dataEngineReceipts/'));
 const transactionReads: string[] = [];
@@ -11939,4 +11947,319 @@ it.each(['legacy', 'malformed', 'unreadable', 'missing scalar', 'low scalar', 'o
       kind: 'conflict', conflicts: [{ path: ['preachDates', 'id:untracked-row', 'date'] }],
     });
   }
+});
+
+describe('Cold offline clock admission', () => {
+  const owner = 'owner-1';
+  const serverNow = 1_800_000_000_000;
+  const ahead = 7 * 60_000;
+  const offlineAt = serverNow - 60 * 60_000;
+  const field = (value: Json): FieldValue => ({ exists: true, value });
+  const point = (at: number) => ({ earliestMs: at - 2, latestMs: at + 2 });
+  const provisional = (at: number) => ({
+    earliestMs: at - 30_002, latestMs: at + 30_002, provisionalOffsetMs: -ahead,
+  });
+  const delivery = {
+    receivedAtMs: serverNow, deviceWallMs: serverNow + ahead,
+    witness: { wallMs: serverNow + ahead - 100, offsetMs: -ahead, marginMs: 52 },
+  };
+  const title = (id: string, value: string, time: ReturnType<typeof point>) => prepareCommandActionTimes({
+    ...update(id), changes: [{ path: ['title'], before: field('First'), after: field(value) }],
+    sermonTitleAction: { before: 'First', after: value, observedRevision: 1, time },
+  });
+
+  it.each([true, false])('orders the offline iPad edit when it was earlier: %s', async earlier => {
+    expect((await processCommand(owner, create())).kind).toBe('acknowledged');
+    const desktop = title('desktop', 'Desktop', point(offlineAt + (earlier ? 75_000 : -75_000)));
+    expect((await processCommand(owner, desktop)).kind).toBe('acknowledged');
+    const rows = new Map<string, string>();
+    const store = { getItem: (key: string) => rows.get(key) ?? null, setItem: (key: string, value: string) => { rows.set(key, value); } };
+    const calibrationAt = offlineAt - 60 * 60_000;
+    const boot = (at: number, originMs: number) =>
+      createActionClock(() => ({ wallMs: at + ahead, elapsedMs: 0, originMs }), () => 'probe', store);
+    boot(calibrationAt, 1).begin().receive(owner, calibrationAt);
+    const time = boot(offlineAt, 2).capture(owner);
+    expect(time).toEqual(provisional(offlineAt));
+    const ipad = title('ipad', 'iPad', time!);
+    const first = await processCommand(owner, ipad, undefined, delivery);
+    const winner = earlier ? 'Desktop' : 'iPad';
+    expect(first).toMatchObject({ kind: 'acknowledged', snapshot: { value: { title: winner } } });
+    const timeInterval = { earliestMs: offlineAt - 30_002, latestMs: offlineAt + 30_002 };
+    const history = { title: earlier ? 'iPad' : 'Desktop', winnerTitle: winner,
+      ...(earlier ? { actionTime: timeInterval } : { winnerActionTime: timeInterval }) };
+    expect(await listSermonTitleHistory(owner, resource.id, 'create-1')).toMatchObject({ entries: [history] });
+
+    // The browser lost the answer. A changed delivery clock must replay the original decision.
+    transactionWrites.length = 0;
+    await expect(processCommand(owner, ipad, undefined, { ...delivery, deviceWallMs: delivery.deviceWallMs + 300_000 })).resolves.toEqual(first);
+    expect(transactionWrites).toEqual([]);
+  });
+
+  it.each(['missing header', 'absurd header', 'five-minute change', 'missing witness', 'upload masks a forward step'])(
+    'compares versions without time with %s', async scenario => {
+      const shifted = scenario === 'upload masks a forward step';
+      const correction = shifted ? 45_000 : scenario === 'five-minute change' ? 300_000 : 0;
+      const transit = shifted ? 20_000 : 0;
+      const packet = {
+        ...delivery, deviceWallMs: scenario === 'missing header' ? undefined : scenario === 'absurd header' ? 1 : delivery.deviceWallMs + correction - transit,
+        witness: scenario === 'missing witness' ? undefined : { ...delivery.witness,
+          wallMs: delivery.witness.wallMs + correction - transit, offsetMs: -ahead - correction },
+      };
+      await processCommand(owner, create());
+      expect((await processCommand(owner, title('desktop', 'Desktop', point(offlineAt + (shifted ? 10_000 : -120_000))))).kind).toBe('acknowledged');
+      const ipad = title('ipad', 'iPad', provisional(offlineAt + (shifted ? correction : 0)));
+      expect(await processCommand(owner, ipad, undefined, packet)).toMatchObject({
+        kind: 'conflict', snapshot: { value: { title: 'Desktop' } }, conflicts: [{ path: ['title'] }],
+      });
+      expect(await listSermonTitleHistory(owner, resource.id, 'create-1')).toMatchObject({ entries: [] });
+    },
+  );
+
+  it.each([false, true])('keeps the first clock decision through a blocked receipt (verified: %s)', async verified => {
+    await processCommand(owner, create());
+    await processCommand(owner, title('desktop', 'Desktop', point(offlineAt + 120_000)));
+    const ipad = { ...title('ipad', 'iPad', provisional(offlineAt)), dependsOn: ['dependency'] };
+    const untimed = { ...delivery, deviceWallMs: undefined };
+    expect(await processCommand(owner, ipad, undefined, verified ? delivery : untimed)).toMatchObject({ kind: 'blocked' });
+    const dependency = { ...create('dependency'), resource: { ...resource, id: 'dependency' } };
+    expect((await processCommand(owner, dependency)).kind).toBe('acknowledged');
+    expect(await processCommand(owner, ipad, undefined, verified ? untimed : delivery)).toMatchObject({
+      kind: verified ? 'acknowledged' : 'conflict', snapshot: { value: { title: 'Desktop' } },
+    });
+  });
+
+  it('keeps the Bible stroke revision when a moved clock cannot be admitted', async () => {
+    const book = { collection: 'bibleMarks', id: 'owner-1_kjv_philemon' };
+    const marks = (colour: string) => ({ v1_1: { m: '2-2-' + colour } });
+    const base = { protocol: 1 as const, owner, resource: book, dependsOn: [] };
+    const date = '2026-12-03T00:00:00.000Z';
+    const value = { userId: owner, bible: 'kjv', book: 'philemon', verses: marks('blue'), createdAt: date, updatedAt: date };
+    expect((await processCommand(owner, { ...base, kind: 'create', operationId: 'book', generation: null, value })).kind).toBe('acknowledged');
+    const stroke = (id: string, before: string, after: string, observedRevision: number, time: ReturnType<typeof point>) => prepareCommandActionTimes({
+      ...base, kind: 'update', operationId: id, generation: 'book',
+      changes: [{ path: ['verses'], before: field(marks(before)), after: field(marks(after)) }],
+      bibleMarkStroke: { observedRevision, time },
+    });
+    const ipad = stroke('red', 'blue', 'red', 1, provisional(offlineAt));
+    expect((await processCommand(owner, stroke('green', 'blue', 'green', 1, point(offlineAt + 60_000)))).kind).toBe('acknowledged');
+    expect((await processCommand(owner, stroke('blue', 'green', 'blue', 2, point(offlineAt + 120_000)))).kind).toBe('acknowledged');
+    const moved = { ...delivery, deviceWallMs: delivery.deviceWallMs + 300_000 };
+    expect(await processCommand(owner, ipad, undefined, moved)).toMatchObject({
+      kind: 'conflict', snapshot: { value: { verses: marks('blue') } }, conflicts: [expect.objectContaining({ path: expect.arrayContaining(['verses']) })],
+    });
+  });
+
+  // A stroke that converges on the stored colour keeps a proof even when one side has no time,
+  // so a stale stroke from a third device still meets it instead of replacing the mark silently.
+  it.each(['stored proof has no time', 'converging stroke has no time'])('keeps the Bible mark proof on convergence (%s)', async variant => {
+    const book = { collection: 'bibleMarks', id: 'owner-1_kjv_jude' };
+    const marks = (colour: string, extra?: string) => ({ v1_1: { m: '2-2-' + colour }, ...(extra && { v1_2: { m: '1-1-' + extra } }) });
+    const base = { protocol: 1 as const, owner, resource: book, dependsOn: [] };
+    const date = '2026-12-03T00:00:00.000Z';
+    const value = { userId: owner, bible: 'kjv', book: 'jude', verses: marks('yellow'), createdAt: date, updatedAt: date };
+    expect((await processCommand(owner, { ...base, kind: 'create', operationId: 'jude', generation: null, value })).kind).toBe('acknowledged');
+    const stroke = (id: string, before: object, after: object, observedRevision: number, time: ReturnType<typeof point>) => prepareCommandActionTimes({
+      ...base, kind: 'update', operationId: id, generation: 'jude',
+      changes: [{ path: ['verses'], before: field(before as Json), after: field(after as Json) }],
+      bibleMarkStroke: { observedRevision, time },
+    });
+    const moved = { ...delivery, deviceWallMs: delivery.deviceWallMs + 300_000 };
+    const unverified = variant === 'stored proof has no time' ? 'return' : 'converge';
+    expect((await processCommand(owner, stroke('to-blue', marks('yellow'), marks('blue'), 1, point(offlineAt + 60_000)))).kind).toBe('acknowledged');
+    // The same device returns to yellow; in the first variant its clock cannot be admitted.
+    const back = stroke('return', marks('blue'), marks('yellow'), 2, unverified === 'return' ? provisional(offlineAt + 120_000) : point(offlineAt + 120_000));
+    expect((await processCommand(owner, back, undefined, unverified === 'return' ? moved : undefined)).kind).toBe('acknowledged');
+    // Another device, which saw blue, also paints yellow (and marks another verse so the command changes something).
+    const converge = stroke('converge', marks('blue'), marks('yellow', 'green'), 2, unverified === 'converge' ? provisional(offlineAt + 180_000) : point(offlineAt + 180_000));
+    expect((await processCommand(owner, converge, undefined, unverified === 'converge' ? moved : undefined)).kind).toBe('acknowledged');
+    // A third device, which saw only the first yellow, delivers an older change to red.
+    const stale = await processCommand(owner, stroke('stale-red', marks('yellow'), marks('red'), 1, point(offlineAt + 30_000)));
+    const stored = (stale as { snapshot?: { value?: { verses?: Record<string, { m?: string }> } } }).snapshot?.value?.verses?.v1_1?.m;
+    expect(stored).not.toBe('2-2-red');
+  });
+
+  it('preserves clock-shaped document values and field openings', async () => {
+    const seed = create() as Extract<DataCommand, { kind: 'create' }>;
+    const thoughts = [{ id: 'thought', text: 'Offline note', tags: [], date: '2026-12-03', metadata: provisional(offlineAt) }];
+    const changed = [{ ...thoughts[0], text: 'Retained note' }];
+    expect(await processCommand(owner, { ...seed, value: { ...seed.value, thoughts } })).toMatchObject({
+      kind: 'acknowledged', snapshot: { value: { thoughts } },
+    });
+    const rename = title('ipad', 'iPad', provisional(offlineAt));
+    expect(await processCommand(owner, { ...rename, changes: [...rename.changes,
+      { path: ['thoughts'], before: field(thoughts), after: field(changed) },
+    ] }, undefined, delivery)).toMatchObject({ kind: 'acknowledged', snapshot: { value: { thoughts: changed } } });
+  });
+
+  describe.each(['preaching', 'meeting'] as const)('Returned %s dates', target => {
+    const sermon = target === 'preaching';
+    const fieldName = sermon ? 'preachDates' : 'meetingDates';
+    const actionField = sermon ? 'preachDateAction' : 'meetingDateAction';
+    const datedResource = sermon ? resource : { collection: 'groups', id: 'group' };
+    const initial = '2026-12-13', moved = '2026-12-20', stale = '2026-12-27', createdAt = '2026-11-01';
+    const rows = (date: string) => [{ id: 'date', date, createdAt, ...(sermon && {
+      status: 'planned', church: { id: 'church', name: 'Church', city: 'City' },
+    }) }];
+    const value = sermon ? (create() as Extract<DataCommand, { kind: 'create' }>).value
+      : { userId: owner, title: 'Group', status: 'draft', flow: [], templates: [], createdAt, updatedAt: createdAt };
+    const save = (id: string, before: string, after: string, observedRevision: number, time: ActionTime, evidence?: typeof delivery) =>
+      processCommand(owner, prepareCommandActionTimes({ ...update(id), resource: datedResource,
+        changes: [{ path: [fieldName], before: field(rows(before)), after: field(rows(after)) }],
+        [actionField]: { rowId: 'date', before, after, observedRevision, time },
+      }), undefined, evidence);
+
+    it.each(['unverified time', 'overlapping time'])('protects a date after a second device converges with %s', async scenario => {
+      expect(await processCommand(owner, { ...create(), resource: datedResource, value: { ...value, [fieldName]: rows(initial) } }))
+        .toMatchObject({ kind: 'acknowledged', snapshot: { metadata: { revision: 1 } } });
+      expect(await save('device-b-move', initial, moved, 1, point(offlineAt - 120_000)))
+        .toMatchObject({ kind: 'acknowledged', snapshot: { metadata: { revision: 2 } } });
+      const unverified = scenario === 'unverified time';
+      expect(await save('device-b-return', moved, initial, 2, provisional(offlineAt), unverified ? undefined : delivery))
+        .toMatchObject({ kind: 'acknowledged', snapshot: { metadata: { revision: 3 } } });
+      expect(await processCommand(owner, {
+        ...update('device-a-converges'), resource: datedResource,
+        changes: [{ path: [fieldName], before: field(rows(moved)), after: field(rows(initial)) },
+          { path: ['updatedAt'], before: field(value.updatedAt ?? createdAt), after: field('2026-12-04') }],
+        [actionField]: { rowId: 'date', before: moved, after: initial, observedRevision: 2, time: point(offlineAt + 1_000) },
+      })).toMatchObject({ kind: 'acknowledged', snapshot: { metadata: { revision: 4 } } });
+
+      const savedProof = documents.get(datedResource.collection + '/' + datedResource.id)?._dataEngine;
+      expect(savedProof).toMatchObject({
+        [sermon ? 'preachDateActions' : 'meetingDateActions']: expect.arrayContaining([
+          expect.objectContaining({ rowId: 'date', date: initial, rowCreatedAt: createdAt, revision: 4, ...(unverified && { time: null }) }),
+        ]),
+      });
+      expect(await save('device-c-stale', initial, stale, 1, point(offlineAt + (unverified ? -5_000 : 1_000))))
+        .toMatchObject({ kind: 'conflict', snapshot: { value: { [fieldName]: rows(initial) } },
+          conflicts: expect.arrayContaining([expect.objectContaining({ path: [fieldName, 'id:date', 'date'] })]) });
+      const history = sermon ? listPreachDateHistory : listMeetingDateHistory;
+      expect((await history(owner, datedResource.id, 'create-1')).entries).toHaveLength(0);
+    });
+
+    it.each(['missing return time', 'missing incoming time', 'overlap', 'separated'])('protects a returned date with %s', async scenario => {
+      expect(await processCommand(owner, { ...create(), resource: datedResource, value: { ...value, [fieldName]: rows(initial) } }))
+        .toMatchObject({ kind: 'acknowledged' });
+      await save('move', initial, moved, 1, point(offlineAt - 5_000));
+      expect(await save('return', moved, initial, 2, provisional(offlineAt), scenario === 'missing return time' ? undefined : delivery))
+        .toMatchObject({ kind: 'acknowledged' });
+      const missed = offlineAt - (scenario === 'separated' ? 240_000 : 10_000);
+      const time = scenario === 'missing incoming time' ? provisional(missed) : point(missed);
+      const answer = await save('stale', initial, stale, 1, time);
+      expect(answer).toMatchObject({ kind: scenario === 'separated' ? 'acknowledged' : 'conflict',
+        snapshot: { value: { [fieldName]: rows(initial) } } });
+      if (scenario !== 'separated') expect(answer).toMatchObject({
+        conflicts: expect.arrayContaining([expect.objectContaining({ path: [fieldName, 'id:date', 'date'] })]),
+      });
+      const history = sermon ? listPreachDateHistory : listMeetingDateHistory;
+      expect((await history(owner, datedResource.id, 'create-1')).entries).toHaveLength(scenario === 'separated' ? 1 : 0);
+    });
+  });
+
+  it('asks about concurrent titles separated by ten seconds with otherwise usable evidence', async () => {
+    await processCommand(owner, create());
+    await processCommand(owner, title('desktop', 'Desktop', point(offlineAt - 10_000)));
+    const ipad = title('ipad', 'iPad', provisional(offlineAt));
+    expect(await processCommand(owner, ipad, undefined, delivery))
+      .toMatchObject({ kind: 'conflict', snapshot: { value: { title: 'Desktop' } } });
+    expect((await listSermonTitleHistory(owner, resource.id, 'create-1')).entries).toHaveLength(0);
+  });
+
+  it('keeps two successive queued Bible strokes in order when the first has no time', async () => {
+    const book = { collection: 'bibleMarks', id: 'owner-1_kjv_philemon' };
+    const marks = (colour: string) => ({ v1_1: { m: '2-2-' + colour } });
+    const base = { protocol: 1 as const, owner, resource: book, dependsOn: [] };
+    const date = '2026-12-03T00:00:00.000Z';
+    const value = { userId: owner, bible: 'kjv', book: 'philemon', verses: marks('blue'), createdAt: date, updatedAt: date };
+    expect((await processCommand(owner, { ...base, kind: 'create', operationId: 'book', generation: null, value })).kind).toBe('acknowledged');
+    const stroke = (operationId: string, before: string, after: string, predecessorOperationId?: string) =>
+      processCommand(owner, prepareCommandActionTimes({ ...base, kind: 'update', operationId, generation: 'book',
+        changes: [{ path: ['verses'], before: field(marks(before)), after: field(marks(after)) }],
+        bibleMarkStroke: { observedRevision: 1, time: provisional(offlineAt),
+          ...(predecessorOperationId && { predecessorOperationId }) } }));
+    expect(await stroke('red', 'blue', 'red')).toMatchObject({ kind: 'acknowledged' });
+    expect(await stroke('green', 'red', 'green', 'red')).toMatchObject({
+      kind: 'acknowledged', snapshot: { value: { verses: marks('green') } },
+    });
+  });
+
+  it('admits a 25 second offset change after six seconds in transit', async () => {
+    await processCommand(owner, create());
+    await processCommand(owner, title('desktop', 'Desktop', point(offlineAt - 120_000)));
+    const ipad = title('ipad', 'iPad', provisional(offlineAt));
+    expect(await processCommand(owner, ipad, undefined, {
+      receivedAtMs: serverNow, deviceWallMs: delivery.deviceWallMs - 31_000,
+      witness: { wallMs: delivery.deviceWallMs - 32_000, offsetMs: -ahead + 25_000, marginMs: 2 },
+    })).toMatchObject({ kind: 'acknowledged', snapshot: { value: { title: 'iPad' } } });
+  });
+
+});
+
+describe('Clockless delivery across the command route', () => {
+  const now = 1_800_000_000_000;
+  const date = '2026-12-03';
+  const field = (value: Json): FieldValue => ({ exists: true, value });
+  const time = (at: number, width = 4) => ({ earliestMs: now - 600_000 + at, latestMs: now - 600_000 + at + width });
+  const rawPost = (post: typeof commandPost, command: DataCommand, headers?: HeadersInit) =>
+    post({
+      url: 'http://localhost/api/data-engine/commands', headers: new Headers(headers),
+      body: new ReadableStream<Uint8Array>({ start(stream) {
+        stream.enqueue(Buffer.from(JSON.stringify(command)));
+        stream.close();
+      } }),
+    } as Request);
+  const changes = (path: string, before: Json, after: Json) => [{ path: [path], before: field(before), after: field(after) }];
+  const rename = (id: string, after: string, stamp: ActionTime | null) => prepareCommandActionTimes({
+    ...update(id), changes: changes('title', 'First', after),
+    sermonTitleAction: { before: 'First', after, observedRevision: 1, time: stamp },
+  });
+  beforeEach(() => jest.useFakeTimers({ now }));
+  afterEach(() => jest.useRealTimers());
+
+  async function titleRace(post: typeof commandPost) {
+    documents.clear();
+    expect((await (await rawPost(post, create())).json()).kind).toBe('acknowledged');
+    expect((await (await rawPost(post, rename('desktop', 'Desktop', time(0)))).json()).kind).toBe('acknowledged');
+  }
+
+  it('falls back for an older tab on the ordinary POST and replays that decision when evidence arrives', async () => {
+    await titleRace(commandPost);
+    const ipad = rename('ipad', 'iPad', { ...time(120_000), provisionalOffsetMs: 0 });
+    const replayed = await rawPost(commandPost, ipad);
+    expect(replayed.status).toBe(200);
+    const clockless = await replayed.text();
+    expect(JSON.parse(clockless)).toMatchObject({ kind: 'conflict', snapshot: { value: { title: 'Desktop' } } });
+
+    const evidence = { 'x-engine-device-clock': String(now), 'x-engine-device-clock-witness': `${now - 100}:0:2` };
+    expect(await (await rawPost(commandPost, ipad, evidence)).text()).toBe(clockless);
+    expect(await (await rawPost(commandPost, { ...ipad, operationId: 'control' }, evidence)).json())
+      .toMatchObject({ kind: 'acknowledged', snapshot: { value: { title: 'iPad' } } });
+  });
+
+  const preachRows = (day: string) => [{ id: 'preach', date: day, createdAt: '2026-11-01', status: 'planned',
+    church: { id: 'church', name: 'Church', city: 'City' } }];
+  const seedSermon = (): DataCommand => {
+    const seed = create() as Extract<DataCommand, { kind: 'create' }>;
+    return { ...seed, value: { ...seed.value, preachDates: preachRows(date) } };
+  };
+  const dateEdit = (id: string, before: string, after: string, observedRevision: number, stamp: ReturnType<typeof time>): DataCommand => ({
+    ...update(id), changes: changes('preachDates', preachRows(before), preachRows(after)),
+    preachDateAction: { rowId: 'preach', before, after, observedRevision, time: stamp },
+  });
+
+  it('asks about a stale preaching-date edit with an overlapping ordinary time', async () => {
+    const temporary = '2026-12-20', proposed = '2026-12-27';
+    const sequence = [seedSermon(), dateEdit('move', date, temporary, 1, time(4_000)),
+      dateEdit('return', temporary, date, 2, time(5_000, 400)), dateEdit('unseen-return', date, proposed, 1, time(4_900, 400))];
+    const play = async (post: typeof commandPost) => {
+      documents.clear();
+      const results = [];
+      for (const command of sequence) results.push(await (await rawPost(post, command)).json());
+      expect(results.slice(0, 3).map(result => result.kind)).toEqual(['acknowledged', 'acknowledged', 'acknowledged']);
+      expect([...documents.keys()].some(key => key.includes('/_preachDateHistory/'))).toBe(false);
+      return results.at(-1);
+    };
+    expect(await play(commandPost)).toMatchObject({ kind: 'conflict', snapshot: { value: { preachDates: preachRows(date) } },
+      conflicts: [{ path: ['preachDates', 'id:preach', 'date'] }],
+    });
+  });
 });

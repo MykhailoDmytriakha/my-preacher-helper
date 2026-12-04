@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { SeriesMembershipRecovery } from '@/components/series/SeriesMembershipRecovery';
 import { SeriesMembershipCoverage } from '@/components/series/SeriesMembershipCoverage';
 import { EngineSeriesDetail } from '@/components/series/EngineSeriesDetail';
+import { actionClock } from '@/data-engine/actionClock.client';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { createIndexedDbManualScopes } from '@/data-engine/manualScopes.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
@@ -180,7 +181,7 @@ it('asks before ✕ takes unsent metadata, and offers a form left open after res
 });
 
 
-it.each(['both fields match', 'status and color also match', 'color differs', 'title and its mirror match', 'title mirror differs', 'title mirror already matched at opening', 'previously matching title mirror changed', 'separate unfinished work', 'metadata choices are loading', 'only one field matches', 'refusal explains the save limit', 'saved fields change after proof', 'typing while proof waits', 'refusal after reopening'] as const)(
+it.each(['both fields match', 'both match with provisional time', 'status and color also match', 'color differs', 'title and its mirror match', 'title mirror differs', 'title mirror already matched at opening', 'previously matching title mirror changed', 'separate unfinished work', 'metadata choices are loading', 'only one field matches', 'refusal explains the save limit', 'saved fields change after proof', 'typing while proof waits', 'refusal after reopening'] as const)(
   'offers one direct choice for a refused series edit only with a full match (%s)', async mode => {
     const newTitle = 'Renamed series';
     const mirrorWasAlreadySet = mode === 'title mirror already matched at opening' || mode === 'previously matching title mirror changed';
@@ -221,8 +222,13 @@ it.each(['both fields match', 'status and color also match', 'color differs', 't
         fireEvent.click(screen.getByRole('button', { name: edited.color }));
       }
       await act(async () => { await settleEngine(); });
-      fireEvent.click(screen.getByRole('button', { name: 'workspaces.series.actions.saveChanges' }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      const provisional = mode === 'both match with provisional time';
+      const time = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, provisionalOffsetMs: 0 };
+      const clock = provisional ? jest.spyOn(actionClock, 'capture').mockReturnValue(time) : undefined;
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'workspaces.series.actions.saveChanges' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      } finally { clock?.mockRestore(); }
       await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
 
       const sentFields = Object.entries(edited).filter(([field]) => field !== 'theme' || !mirrorWasAlreadySet);
@@ -231,6 +237,10 @@ it.each(['both fields match', 'status and color also match', 'color differs', 't
           expect.objectContaining({ path: [field], after: { exists: true, value } }))),
       });
       const command = send.mock.calls[0][0];
+      if (provisional) expect(command.provisionalActionTimes).toEqual(expect.arrayContaining([
+        { path: ['seriesFieldActions', 'bookOrTopic', 'time'], stamp: time },
+        { path: ['seriesFieldActions', 'description', 'time'], stamp: time },
+      ]));
       if (mirrorWasAlreadySet && command.kind === 'update') {
         expect(command.changes.some(change => change.path[0] === 'theme')).toBe(false);
       }

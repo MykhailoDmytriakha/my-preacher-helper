@@ -23,6 +23,7 @@ import { GET as churchHistory } from '@/api/data-engine/documents/[collection]/[
 import { GET as verseHistory } from '@/api/data-engine/documents/[collection]/[id]/verse-history/route';
 import { GET as noteTypeHistory } from '@/api/data-engine/documents/[collection]/[id]/type-history/route';
 import { GET as titleHistory } from '@/api/data-engine/documents/[collection]/[id]/title-history/route';
+import { HEAD as health } from '@/api/health/route';
 import { ENGINE_OWNED_COLLECTIONS } from '@/data-engine/engineOwnedCollections';
 import { listCouncilAssemblyHistory, listCouncilOutcomeHistory, listCouncilTopicKindHistory, listCouncilTopicTitleHistory, listStudyNoteTypeHistory, listServiceOrderFlagHistory, listServiceOrderStepTitleHistory } from '@/data-engine/server';
 import { assertDataEngineEnabled, DataEngineServerError, listBibleMarkHistory, listCouncilMetadataHistory, listDocuments, listGroupMeetingFieldHistory, listGroupStatusHistory, listGroupTitleHistory, listMeetingDateHistory, listPreachDateFieldHistory, listPreachDateHistory, listPreachStatusHistory, listSermonChurchHistory, listSermonTitleHistory, listSermonVerseHistory, listSeriesMembershipHistory, listSeriesMetadataHistory, listServiceOrderTitleHistory, processCommand, readCollectionChanges, readCommandBody, readDocument } from '@/data-engine/server';
@@ -541,5 +542,43 @@ describe('DataEngine HTTP routes', () => {
     (readCommandBody as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Invalid'), { code: 'invalid-argument' }));
     expect((await POST(request())).status).toBe(400);
     expect(processCommand).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('Offline clock HTTP evidence', () => {
+  it('hands the admission the ingress time and both headers without changing the body', async () => {
+    const now = 1_800_000_000_000;
+    const input = request('http://localhost/api/data-engine/commands');
+    const body = { protocol: 1, owner: 'verified-owner', operationId: 'offline' };
+    input.headers.set('x-engine-device-clock', String(now + 420_000));
+    input.headers.set('x-engine-device-clock-witness', [now + 419_900, -420_000, 52].join(':'));
+    const wall = jest.spyOn(Date, 'now').mockReturnValue(now);
+    jest.mocked(readCommandBody).mockImplementationOnce(async () => {
+      wall.mockReturnValue(now + 40_000);
+      return body;
+    });
+    try {
+      expect((await POST(input)).status).toBe(200);
+      expect(processCommand).toHaveBeenCalledWith('verified-owner', body, undefined, {
+        receivedAtMs: now, deviceWallMs: now + 420_000,
+        witness: { wallMs: now + 419_900, offsetMs: -420_000, marginMs: 52 },
+      });
+    } finally {
+      wall.mockRestore();
+    }
+  });
+
+  it('echoes a fresh challenge on the existing reachability check', async () => {
+    const input = request('http://localhost/api/health');
+    expect((await health(input)).headers.has('x-engine-action-clock-echo')).toBe(false);
+    input.headers.set('x-engine-action-clock', 'clock-probe');
+    let response = await health(input);
+    expect(response.status).toBe(204);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('x-engine-action-clock-echo')).toBe('clock-probe:' + Date.now());
+    input.headers.set('x-engine-action-clock', '/invalid');
+    response = await health(input);
+    expect(response.headers.has('x-engine-action-clock-echo')).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import { newClientId } from '@/utils/clientId';
 import { projectServiceOrderStep, stepGap } from '@/utils/serviceOrderStepPlacement';
 
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, writeField } from './fieldValues';
 import { homileticListPath, homileticLists, homileticTitleCommandChange, homileticTitlePolicy, readHomileticList } from './homileticPlan';
 import { homileticMovesInList, matchesHomileticMoveSequence } from './homileticPlanMoves';
@@ -17,7 +17,7 @@ import type { DocumentData, FieldChange, ResourceSnapshot, ServiceOrderStepGap }
 export function captureHomileticTitles(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined,
   draft: DocumentData | null, captured: ActionTime | null | undefined, records: readonly CommitRequest[]): HomileticTitleActions | undefined {
   if (baseline.resource.collection !== 'sermons' || !baseline.metadata || baseline.metadata.deleted || captured === undefined) return;
-  const time = captured === null ? null : boundedActionTime(captured);
+  const time = captured === null ? null : boundedCapturedActionTime(captured);
   if (time === undefined) return;
   const opening = predecessor?.value ?? baseline.value;
   const actions: HomileticTitleActions = {};
@@ -57,7 +57,7 @@ export function captureHomileticMoves(baseline: ResourceSnapshot, predecessor: C
   gestures: readonly HomileticMoveGesture[] | undefined, time: ActionTime | null | undefined, records: readonly CommitRequest[]): HomileticMoveActions | undefined {
   const metadata = baseline.metadata;
   if (baseline.resource.collection !== 'sermons' || !metadata || metadata.deleted || !gestures?.length || time === undefined) return;
-  const observed = time === null ? null : boundedActionTime(time);
+  const observed = time === null ? null : boundedCapturedActionTime(time);
   if (observed === undefined) return;
   const opening = predecessor?.value ?? baseline.value;
   const byId = new Map(records.map(record => [record.id, record]));

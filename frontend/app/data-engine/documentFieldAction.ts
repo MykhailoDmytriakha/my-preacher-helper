@@ -3,7 +3,7 @@ import { isSermonGoalType, preparationConfirmationPaths, preparationTextPaths, p
 import { isOrdinaryStudyNote, isOrdinaryStudyNoteType, isStudyNoteBodyDocument, type OrdinaryStudyNoteType } from '@/utils/studyNoteType';
 
 import { ACCOUNT_PREFERENCE_TARGETS, type AccountPreferenceField, type AccountPreferenceTarget } from './accountPreference';
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { isAuthoredStringList } from './authoredStringList';
 import { isSermonChurch } from './churchFieldValue';
 import { commentPlaceValue, leadingReferenceValue, placeOfCommentChange, replaceCommentReference } from './commentPlaceAction';
@@ -423,7 +423,7 @@ export function matchesTagColorRequest(request: CommitRequest | undefined, owner
 export function validatedTitleCapture(confirmed: ResourceSnapshot, draft: DocumentData | null, next: DocumentData | null,
   capture: ServiceOrderTitleCapture, knownPredecessor: boolean): ServiceOrderTitleCapture | undefined {
   const { seen } = capture;
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   const title = next?.title;
   if (confirmed.resource.collection === 'serviceOrders' && !confirmed.metadata?.deleted && seen.generation === confirmed.metadata?.generation
     && Number.isSafeInteger(seen.revision) && seen.revision > 0 && seen.revision <= confirmed.metadata.revision
@@ -453,7 +453,7 @@ function captureRequiredText(baseline: ResourceSnapshot, value: DocumentData | n
     || capture.seen.revision > baseline.metadata.revision || !Number.isSafeInteger(capture.seen.revision) || capture.seen.revision < 1
     || (capture.seen.requestId && !knownPredecessor && baseline.value?.[target.field] !== before)) return undefined;
   const { seen } = capture;
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   const after = value?.[target.field];
   if (time === undefined || !target.accepts(before) || !target.accepts(after) || after === before) return undefined;
   return { before, after, observedRevision: seen.revision, time,
@@ -513,7 +513,7 @@ function captureStudyNoteField(baseline: ResourceSnapshot, value: DocumentData |
     || seen.revision < 1 || seen.revision > baseline.metadata.revision
     || (seen.requestId && !knownPredecessor && !equalValues(readField(baseline.value ?? {}, [target.field]), before))
     || !acceptsDocumentField(before, target) || !after.exists || !acceptsDocumentField(after, target) || equalValues(before, after)) return undefined;
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if (time === undefined) return undefined;
   return { before, after, observedRevision: seen.revision, time,
     ...(knownPredecessor && seen.requestId && { predecessorOperationId: seen.requestId }) };
@@ -583,7 +583,7 @@ export function captureSermonPlanMode(baseline: ResourceSnapshot, value: Documen
     || metadata.generation !== seen.generation || !Number.isSafeInteger(seen.revision) || seen.revision < 1 || seen.revision > metadata.revision) return undefined;
   const before = seen.value;
   const after = readField(value, SERMON_PLAN_MODE.path);
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if (!acceptsDocumentField(before, SERMON_PLAN_MODE) || !after.exists || !acceptsDocumentField(after, SERMON_PLAN_MODE)
     || time === undefined || (initialize && (before.exists || time !== null || reviewed)) || !permittedPredecessor) return undefined;
   return { before, after, observedRevision: seen.revision, time,
@@ -628,14 +628,14 @@ export function submittedPrayerText(checkpoint: SessionCheckpoint | null, reques
 export function capturePrayerText(baseline: ResourceSnapshot, draft: DocumentData | null, capture: PrayerTextCapture,
   records: readonly CommitRequest[], owner: string): PrayerTextObservations | undefined {
   const { metadata } = baseline;
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if (!draft || !metadata || metadata.deleted || baseline.resource.collection !== 'prayerRequests' || time === undefined) return undefined;
   const actions = PRAYER_TEXT_TARGETS.flatMap(target => {
     const seen = capture.openings[target.field];
     const after = readField(draft, [target.field]);
     const original = capture.originalTimes;
     const fieldTime = original && own(original, target.field) ? original[target.field] : time;
-    if ((fieldTime !== null && !boundedActionTime(fieldTime)) || fieldTime === undefined || !seen || seen.generation !== metadata.generation || !Number.isSafeInteger(seen.revision)
+    if ((fieldTime !== null && !boundedCapturedActionTime(fieldTime)) || fieldTime === undefined || !seen || seen.generation !== metadata.generation || !Number.isSafeInteger(seen.revision)
       || seen.revision < 1 || seen.revision > metadata.revision || !acceptsDocumentField(seen.value, target)
       || !acceptsDocumentField(after, target) || equalValues(seen.value, after)) return [];
     const request = seen.requestId && records.find(row => row.id === seen.requestId);
@@ -661,7 +661,7 @@ export function capturePrayerStatusFields(baseline: ResourceSnapshot, predecesso
   const metadata = baseline.metadata;
   if (!capture || !draft || baseline.resource.collection !== 'prayerRequests' || !metadata || metadata.deleted
     || (capture.opening && !matchesPrayerStatusOpening(baseline, capture.opening))) return {};
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if (time === undefined) return {};
   const previous = predecessor ? predecessor.value : baseline.value;
   const openingRevision = capture.opening?.revision ?? metadata.revision;
@@ -733,7 +733,7 @@ export function captureSermonRecoveryText(baseline: ResourceSnapshot, draft: Doc
   captured: ActionTime | null): DocumentFieldObservation<string | FieldValue> | undefined {
   if (baseline.resource.collection !== 'sermons' || !baseline.metadata || baseline.metadata.deleted) return;
   const target = sermonRecoveryTextTarget(field);
-  const time = captured === null ? null : boundedActionTime(captured);
+  const time = captured === null ? null : boundedCapturedActionTime(captured);
   if (!target || time === undefined) return;
   return target.action === 'sermonPreparationTextActions' ? captureStoredMetadataField(baseline, undefined, draft, target, time, [])
     : captureSermonField(baseline, undefined, draft, target, time, []);
@@ -742,7 +742,7 @@ export function captureSermonRecoveryText(baseline: ResourceSnapshot, draft: Doc
 export function captureSermonRecoveryChurch(baseline: ResourceSnapshot, draft: DocumentData | null,
   captured: ActionTime | null): SermonChurchObservation | undefined {
   if (baseline.resource.collection !== 'sermons' || !baseline.metadata || baseline.metadata.deleted) return;
-  const time = captured === null ? null : boundedActionTime(captured);
+  const time = captured === null ? null : boundedCapturedActionTime(captured);
   return time === undefined ? undefined : captureStoredMetadataField(baseline, undefined, draft, SERMON_CHURCH, time, []);
 }
 
@@ -750,7 +750,7 @@ export function capturePreparationConfirmation(baseline: ResourceSnapshot, prede
   draft: DocumentData | null, capture: { field: PreparationConfirmation; time: ActionTime | null; reviewed?: true }, records: readonly CommitRequest[]): PreparationConfirmationObservations | undefined {
   if (baseline.resource.collection !== 'sermons' || !baseline.metadata || baseline.metadata.deleted) return;
   const target = PREPARATION_CONFIRMATION_TARGETS.find(item => item.field === capture.field);
-  const time = capture.time === null ? null : boundedActionTime(capture.time);
+  const time = capture.time === null ? null : boundedCapturedActionTime(capture.time);
   if (!target || time === undefined) return;
   const observation = captureStoredMetadataField(baseline, predecessor, draft, target, time, records);
   if (observation && (observation.after.exists || capture.reviewed)) {
@@ -764,7 +764,7 @@ export function captureDocumentMetadataFields(baseline: ResourceSnapshot, predec
   preferenceFields?: readonly AccountPreferenceField[], sermonMetadataReview?: SermonMetadataReviewProofs, seriesFieldReview?: SeriesFieldReview,
   hardQuestionFieldReview?: HardQuestionFieldReview) {
   if (captured === undefined || !baseline.metadata || baseline.metadata.deleted) return {};
-  const time = captured === null ? null : boundedActionTime(captured);
+  const time = captured === null ? null : boundedCapturedActionTime(captured);
   if (time === undefined) return {};
   if (baseline.resource.collection === 'users') {
     const actions = ACCOUNT_PREFERENCE_TARGETS.flatMap(target => {
@@ -930,7 +930,7 @@ export function stageAutosaveField(checkpoint: SessionCheckpoint, value: Documen
   if (equalValues(oldValue, nextValue)) return checkpoint[target.draft];
   const metadata = checkpoint.confirmed.metadata;
   const time = stamp?.field === target.field
-    ? ('causal' in target && target.causal && stamp.time === null ? null : boundedActionTime(stamp.time)) : undefined;
+    ? ('causal' in target && target.causal && stamp.time === null ? null : boundedCapturedActionTime(stamp.time)) : undefined;
   if (!metadata || metadata.deleted || time === undefined || !acceptsAutosaveField(nextValue, target)) return undefined;
   const visible = shown?.confirmed.metadata?.generation === metadata.generation
     && (isStudyNoteDraftField(target) || target.field === 'paragraph' || target.field === 'scriptureRefs' || shown.editGeneration === checkpoint.editGeneration) ? shown : checkpoint;

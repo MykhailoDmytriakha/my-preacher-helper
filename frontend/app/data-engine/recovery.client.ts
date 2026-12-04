@@ -9,7 +9,8 @@ import { isSermonTextRecoveryField, SERMON_TEXT_RECOVERY_FIELDS, type SermonText
 import { projectServiceOrderStep, stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import { ACCOUNT_PREFERENCE_TARGETS, type AccountPreferenceField } from './accountPreference';
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
+import { actionTimeBoundsSchema, actionTimeSchema as actionTime } from './actionClockCodec';
 import { orderActionProjections } from './atomicCommits';
 import { isCouncilOutcome, type CouncilOutcome } from './councilOutcomeAction';
 import { autosaveFieldTargets, holdIncompatibleAutosaveProofs } from './documentFieldAction';
@@ -30,6 +31,7 @@ import { isUnfinishedServiceOrderReference } from './serviceOrderInput';
 import { serviceOrderInputSchema } from './serviceOrderInputCodec';
 import { placementSteps, retainedStepOrderChanged } from './serviceOrderStepPlacement';
 import { DataSession, hasUnreadableDraftProof } from './session';
+import { readDraftActionTimes } from './storedActionTimes';
 import { validateNoteContentTracking } from './studyNoteContentCapture';
 import { json, serviceOrderPlacementComparison, snapshotSchema } from './transport.client';
 
@@ -45,14 +47,10 @@ const groupPlacementGap = z.object({ previous: id.nullable(), next: id.nullable(
 const groupPlacementCapture = z.object({
   generation: id.nullable(), before: groupPlacementWitness, after: groupPlacementWitness,
   placement: z.object({ stepId: id, opening: groupPlacementGap, destination: groupPlacementGap,
-    observedRevision: z.number().int().safe().nonnegative(), time: z.object({
-      earliestMs: z.number().finite(), latestMs: z.number().finite(),
-    }).nullable(), predecessorOperationId: id.optional(), queueId: id.optional() }),
+    observedRevision: z.number().int().safe().nonnegative(), time: actionTimeBoundsSchema.nullable(), predecessorOperationId: id.optional(), queueId: id.optional() }),
 });
 const councilWitness = z.array(z.object({ id }));
 const councilPlacementCapture = groupPlacementCapture.extend({ before: councilWitness, after: councilWitness });
-const actionTime = z.object({ earliestMs: z.number().int().safe().positive(), latestMs: z.number().int().safe().positive() })
-  .refine(time => boundedActionTime(time) !== undefined).nullable();
 const observedRevision = z.number().int().safe().nonnegative();
 const commentPlaceObservation = z.object({ before: fieldSchema, after: fieldSchema, paragraph: fieldSchema,
   observedRevision: observedRevision.positive(), time: actionTime, predecessorOperationId: id.optional(),
@@ -322,7 +320,7 @@ function splitRowProofs(key: string, raw: unknown) {
 
 /** Drop the clock alone when the rest of the observation can still order an edit by its revision. */
 function withoutUnreadableClock(value: unknown): unknown {
-  if (!isFields(value) || value.time === null || boundedActionTime(value.time)) return value;
+  if (!isFields(value) || value.time === null || boundedCapturedActionTime(value.time)) return value;
   return { ...value, time: null };
 }
 
@@ -449,6 +447,7 @@ function recoverSermonPointRetry(checkpoint: Fields, confirmed: Fields, hadRetry
 
 /** Validate recovered disk data before it can enter a controller or another account. */
 export function validateRecoveryRecord(value: unknown, owner: string, editorId: string, resource?: ResourceRef): EditorRecord {
+  value = readDraftActionTimes(value, 'checkpoint');
   const dropped: string[] = [];
   let checked = value;
   if (isFields(value) && isFields(value.checkpoint)) {

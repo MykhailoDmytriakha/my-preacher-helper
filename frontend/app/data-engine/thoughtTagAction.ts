@@ -1,6 +1,6 @@
 import { isStructureTag } from '@/utils/structureTags';
 
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
 import { matchesRowDetailBirth } from './rowDetailAction';
 import { knownRowDetailPredecessor } from './rowDetailCapture';
@@ -95,7 +95,7 @@ function membershipPolicy(tag: string): RowDetailPolicy<string, boolean> {
 export function captureThoughtTagActions(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined, draft: DocumentData | null,
   rowId: string | undefined, captured: ActionTime | null | undefined, records: readonly CommitRequest[]): ThoughtTagAction[] | undefined {
   if (baseline.resource.collection !== 'sermons' || !baseline.metadata || baseline.metadata.deleted || !boundedRowId(rowId)) return undefined;
-  const time = captured === null ? null : boundedActionTime(captured);
+  const time = captured === null ? null : boundedCapturedActionTime(captured);
   if (time === undefined) return undefined;
   const opening = (predecessor ? predecessor.value : baseline.value)?.thoughts;
   const rowCreatedAt = existingRowField(opening, rowId, THOUGHT_TAG_BIRTH);

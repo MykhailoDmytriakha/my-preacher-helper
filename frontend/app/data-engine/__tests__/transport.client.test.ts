@@ -1,8 +1,14 @@
 import { requestOwnerJson } from '@/services/ownerHttpTransport.client';
+import { MAX_CLOCK_ROUND_TRIP_MS } from '@/utils/clockRoundTrip';
+import { knockNow } from '@/utils/connectivityKnock';
 import { resolveOwnerUid } from '@/utils/queryKeys';
+import { createActionClock } from '../actionClock.client';
+import { admitCommandActionTimes, validatedClockAdmission } from '../actionClockAdmission.server';
+import { prepareCommandActionTimes } from '../commandActionTimes';
 import { createHttpEngineTransport } from '../transport.client';
 import type { DataCommand, ResourceSnapshot } from '../types';
 jest.mock('@/services/ownerHttpTransport.client', () => ({ requestOwnerJson: jest.fn() }));
+jest.mock('@/utils/connectivityKnock', () => ({ knockNow: jest.fn(async () => 'unreachable') }));
 jest.mock('@/utils/queryKeys', () => ({ resolveOwnerUid: jest.fn(() => 'owner') }));
 const command: DataCommand = { protocol: 1, operationId: 'op', owner: 'owner', resource: { collection: 'studyNotes', id: 'one' }, generation: null, dependsOn: [], kind: 'create', value: { text: 'mine' } };
 // A server snapshot always names its owner (protocol: the server stamps userId).
@@ -222,18 +228,22 @@ describe('HTTP engine transport', () => {
     expect(await createHttpEngineTransport().read('owner', command.resource)).toEqual(snapshot);
     expect(requestOwnerJson).toHaveBeenLastCalledWith('/api/data-engine/documents/studyNotes/one', expect.objectContaining({ method: 'GET', answerStatuses: [] }));
   });
-  it.each(['hard-question-evidence', 'hard-question-group-title'] as const)(
-    'keeps %s queued through an older server without retrying another POST route', async capability => {
+  it.each([
+    ['hard-question-evidence', false], ['hard-question-group-title', false],
+    ['hard-question-evidence', true], ['hard-question-group-title', true],
+  ] as const)(
+    'keeps %s queued through an older server without falling back (provisional: %s)', async (capability, provisional) => {
       const change = (value: string) => ({ exists: true, value });
-      const protectedCommand: DataCommand = capability === 'hard-question-evidence'
+      const captured: DataCommand = capability === 'hard-question-evidence'
         ? { ...command, kind: 'update', resource: { collection: 'hardQuestions', id: 'question' },
           generation: 'birth', changes: [{ path: ['title'], before: change('First'), after: change('Second') }],
-          hardQuestionFieldActions: { title: { observedRevision: 1, time: null } } }
+          hardQuestionFieldActions: { title: { observedRevision: 1, time: provisional ? stamp : null } } }
         : { ...command, kind: 'update', resource: { collection: 'hardQuestionThemes', id: 'theme' },
           generation: 'birth', changes: [{ path: ['groups'], before: { exists: true, value: [{ id: 'group', title: 'First' }] },
             after: { exists: true, value: [{ id: 'group', title: 'Second' }] } }],
           hardQuestionGroupTitleActions: { title: { rowId: 'group', rowCreatedAt: 'group', observedRevision: 1,
-            before: 'First', after: 'Second', time: null } } };
+            before: 'First', after: 'Second', time: provisional ? stamp : null } } };
+      const protectedCommand = prepareCommandActionTimes(captured);
       const accepted = { kind: 'acknowledged', operationId: protectedCommand.operationId,
         snapshot: { ...snapshot, resource: protectedCommand.resource } };
       const endpoint = `/api/data-engine/commands/${capability}`;
@@ -242,7 +252,7 @@ describe('HTTP engine transport', () => {
         if (url === endpoint) throw older;
         return { status: 200, value: accepted as never };
       });
-      const transport = createHttpEngineTransport();
+      const transport = createHttpEngineTransport({ begin: jest.fn(), deliveryWitness: () => witness });
       await expect(transport.send(protectedCommand)).rejects.toBe(older);
       expect(requestOwnerJson).toHaveBeenCalledTimes(1);
       expect(requestOwnerJson).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: 'POST', payload: protectedCommand }));
@@ -369,5 +379,140 @@ describe('HTTP engine transport', () => {
     jest.mocked(resolveOwnerUid).mockReturnValueOnce('owner').mockReturnValueOnce('other');
     jest.mocked(requestOwnerJson).mockResolvedValueOnce({ status: 200, value: { snapshots: [], cursor: 1, version: 1, hasMore: false } });
     await expect(transport.changes('owner', 'studyNotes', 0)).rejects.toMatchObject({ code: 'unauthenticated' });
+  });
+});
+
+
+const now = 1_800_000_200_000;
+const witness = { wallMs: now - 100, offsetMs: 0, marginMs: 2 };
+const stamp = { earliestMs: now - 120_002, latestMs: now - 59_998, provisionalOffsetMs: 0 };
+const queued: DataCommand = {
+  ...command, kind: 'update',
+  changes: [{ path: ['title'], before: { exists: true, value: 'First' }, after: { exists: true, value: 'New' } }],
+  studyNoteTitleAction: { observedRevision: 1, time: null },
+  provisionalActionTimes: [{ path: ['studyNoteTitleAction', 'time'], stamp }],
+};
+
+describe('First delivery of a queued provisional clock', () => {
+  const request = jest.mocked(requestOwnerJson);
+  const measure = jest.mocked(knockNow);
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(now);
+    measure.mockReset().mockResolvedValue('unreachable');
+    request.mockReset().mockResolvedValue({ status: 200, value: { kind: 'acknowledged', operationId: 'op', snapshot } });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('measures the clock before the first queued POST after an online restart', async () => {
+    let fresh: typeof witness | undefined;
+    let finish!: () => void;
+    measure.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => { fresh = witness; resolve('reached'); };
+    }));
+    const transport = createHttpEngineTransport({ begin: jest.fn(), deliveryWitness: () => fresh });
+    const delivery = transport.send(queued);
+    await Promise.resolve();
+    expect(measure).toHaveBeenCalledTimes(1);
+    expect(request).not.toHaveBeenCalled();
+    finish();
+    await expect(delivery).resolves.toMatchObject({ kind: 'acknowledged' });
+    expect(request).toHaveBeenCalledWith('/api/data-engine/commands', expect.objectContaining({
+      payload: queued, headers: { 'x-engine-device-clock': String(now), 'x-engine-device-clock-witness': [witness.wallMs, 0, 2].join(':') },
+    }));
+  });
+
+  it('refreshes an older witness before sending an edit made just after reconnect', async () => {
+    const capture = now - 50;
+    const time = { earliestMs: capture - 30_002, latestMs: capture + 30_002, provisionalOffsetMs: 0 };
+    const edit = prepareCommandActionTimes({ ...queued, studyNoteTitleAction: { observedRevision: 1, time } });
+    let measured = witness;
+    measure.mockImplementationOnce(async () => {
+      measured = { wallMs: now - 10, offsetMs: 0, marginMs: 5 };
+      return 'reached';
+    });
+
+    await createHttpEngineTransport({ begin: jest.fn(), deliveryWitness: () => measured }).send(edit);
+
+    expect(measure).toHaveBeenCalledTimes(1);
+    const headers = new Headers(request.mock.calls[0][1].headers);
+    const [wallMs, offsetMs, marginMs] = (headers.get('x-engine-device-clock-witness') ?? '').split(':').map(Number);
+    const admitted = admitCommandActionTimes(edit, validatedClockAdmission({
+      receivedAtMs: now, deviceWallMs: Number(headers.get('x-engine-device-clock')), witness: { wallMs, offsetMs, marginMs },
+    }));
+    expect(admitted).toMatchObject({ studyNoteTitleAction: { time: { earliestMs: time.earliestMs, latestMs: now } } });
+  });
+
+  it('caps the wait for a hanging probe and sends ordinary commands immediately', async () => {
+    jest.useFakeTimers();
+    measure.mockReturnValue(new Promise(() => {}));
+    const stale = { ...witness, wallMs: now - 91_000 };
+    const transport = createHttpEngineTransport({ begin: jest.fn(), deliveryWitness: () => stale });
+    const waiting = transport.send(queued);
+    await jest.advanceTimersByTimeAsync(MAX_CLOCK_ROUND_TRIP_MS - 1);
+    expect(request).not.toHaveBeenCalled();
+    await transport.send(command);
+    expect(request.mock.calls[0][1]).not.toHaveProperty('headers');
+    expect(request.mock.calls[0][1].payload).toBe(command);
+    await jest.advanceTimersByTimeAsync(1);
+    await waiting;
+    expect(request.mock.calls[1][1].payload).toBe(queued);
+    expect(request.mock.calls[1][1].headers).not.toHaveProperty('x-engine-device-clock-witness');
+    // A second command shares the exhausted deadline of the same in-flight probe.
+    await transport.send(queued);
+    expect(measure).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['rejects', 'throws', 'is unreachable'])('sends the unchanged body when measurement %s', async failure => {
+    if (failure === 'rejects') measure.mockRejectedValueOnce(new Error('Network failure'));
+    if (failure === 'throws') measure.mockImplementationOnce(() => { throw new Error('Probe unavailable'); });
+    const transport = createHttpEngineTransport({ begin: jest.fn() });
+    await expect(transport.send(queued)).resolves.toMatchObject({ kind: 'acknowledged' });
+    expect(request).toHaveBeenCalledWith('/api/data-engine/commands', expect.objectContaining({
+      payload: queued, headers: { 'x-engine-device-clock': String(now) },
+    }));
+    expect(measure).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['blocked', 'full', 'corrupted'])('delivers an existing queued command with %s calibration storage', async mode => {
+    const store = {
+      getItem: jest.fn(() => {
+        if (mode === 'blocked') throw new Error('Blocked');
+        return mode === 'corrupted' ? '{' : null;
+      }),
+      setItem: jest.fn(() => { throw new Error('Cannot write'); }),
+    };
+    const boot = () => createActionClock(() => ({ wallMs: now, elapsedMs: 0, originMs: 1 }), () => 'probe', store);
+    boot().begin().receive('owner', now);
+    const clock = boot();
+    expect(clock.capture('owner')).toBeUndefined();
+    store.getItem.mockClear();
+    store.setItem.mockClear();
+    const transport = createHttpEngineTransport(clock);
+    await transport.send(queued);
+    await transport.send(command);
+    expect(request.mock.calls.map(([, options]) => options.payload)).toEqual([queued, command]);
+    expect(store.getItem).not.toHaveBeenCalled();
+    expect(store.setItem).not.toHaveBeenCalled();
+  });
+
+  it('retries the same body on the ordinary route with the current delivery reading', async () => {
+    request.mockRejectedValueOnce(new Error('Lost answer'));
+    const begin = jest.fn();
+    const transport = createHttpEngineTransport({ begin, deliveryWitness: () => witness });
+    await expect(transport.send(queued)).rejects.toThrow('Lost answer');
+    jest.mocked(Date.now).mockReturnValue(now + 30);
+    await expect(transport.send(queued)).resolves.toMatchObject({ kind: 'acknowledged' });
+    expect(request.mock.calls.map(([route, options]) => [route, options.payload, options.headers])).toEqual(
+      [now, now + 30].map(wall => ['/api/data-engine/commands', queued, {
+        'x-engine-device-clock': String(wall), 'x-engine-device-clock-witness': [witness.wallMs, 0, 2].join(':'),
+      }]),
+    );
+    expect(request.mock.calls[0][1].payload).toBe(request.mock.calls[1][1].payload);
+    expect(measure).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
   });
 });

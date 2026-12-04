@@ -1,3 +1,4 @@
+import { restoreCommandActionTimes } from './commandActionTimes';
 import { readManualScopeIdentity } from './editorIdentity';
 import { diffFields, equalValues, readField } from './protocol';
 import { SERIES_FIELD_TARGETS } from './seriesFieldAction';
@@ -9,7 +10,7 @@ import type { StoredManualScope } from './manualScopes.client';
 import type { FieldChange, ResourceRef, ResourceSnapshot } from './types';
 
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
-const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes'];
+const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes', 'provisionalActionTimes'];
 const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
 const SERMON_TEXT_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'sermonTitleAction', 'sermonVerseAction']);
 const SERMON_TEXT_FIELDS = ['title', 'verse'];
@@ -79,6 +80,17 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
     || (sermonMetadata && (Object.entries(command).some(([key, value]) => value !== undefined && !SERMON_TEXT_UPDATE_COMMAND_KEYS.has(key))
       || (command.sermonTitleAction && !title) || (command.sermonVerseAction && reaches(changes, ['verse']).length !== 1)))
     || (request.result.kind === 'conflict' && !request.result.conflicts.every(item => reaches(changes, item.path).length === 1))) return;
+  const provisional = command.provisionalActionTimes;
+  if (provisional !== undefined) {
+    // The clock codec discards malformed or unbound witnesses. No time is resolved by this read.
+    if (restoreCommandActionTimes(command, () => undefined) !== command) return;
+    const allowed = changes.flatMap(({ path: [field] }) => {
+      if (series) return [['seriesFieldActions', field, 'time']];
+      const stamp = field === 'title' ? 'sermonTitleAction' : 'sermonVerseAction';
+      return [[stamp, 'time']];
+    });
+    if (!provisional.every(({ path }) => allowed.some(candidate => equalValues(candidate, path)))) return;
+  }
   const compared = series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;
   return { request, compared, generation, value: request.value };
 }

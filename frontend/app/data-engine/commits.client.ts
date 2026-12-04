@@ -27,6 +27,7 @@ import { versionRecoveryRecord } from './recoverySource.client';
 import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, isolateHardQuestionEvidence, manualStorageKey, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
 import { projectServiceOrderInput, serviceOrderInputKey } from './serviceOrderInput';
 import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferences, type StorageRead } from './storage.client';
+import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 
 import type { EditorRecord } from './controller';
 import type { OrdinaryEditorLease, OrdinaryEditorLeases } from './ordinaryEditorLeases.client';
@@ -115,7 +116,10 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRe
   const frozen = isolateHardQuestionEvidence(request);
   if (frozen.transferredFrom && admission !== 'transfer') throw new Error('A replacement proof requires atomic source transfer');
   const acceptOrCapture = (existing: CommitRequest | undefined) => {
-    if (existing) { assertCommitCapture(existing, frozen); done(existing); return; }
+    if (existing) {
+      const captured = readDraftActionTimes(existing, 'commit');
+      assertCommitCapture(captured, frozen); done(captured); return;
+    }
     if (readLeasedAtomicAction(frozen.editorId) && admission !== 'leased-atomic') throw closedAtomicCapture();
     const closedField = recordedClosedChoice(frozen);
     if (closedField && admission !== 'closed-field-choice') {
@@ -133,7 +137,7 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRe
             store.put(commitRowKey(frozen), identity);
             store.put({ commitReferences: [frozen.id] }, commitProjectionKey(frozen.owner, frozen.id));
             if (frozen.retentionScope) store.put({ commitReferences: [frozen.id] }, commitCaptureKey(frozen.owner, frozen.retentionScope, frozen.id));
-            store.put(frozen, commitRowKey(frozen));
+            store.put(storeDraftActionTimes(frozen, 'commit'), commitRowKey(frozen));
             retainPredecessor(store, frozen);
             done(frozen);
           }, !frozen.initialized && frozen.predecessor ? frozen.predecessor : undefined);
@@ -266,7 +270,8 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
     return transaction('readwrite', (store, read, done) => {
       const result: CommitRequest[] = []; let remaining = frozen.length;
       const write = (before: readonly CommitRequest[] = []) => frozen.forEach(({ previous, next }, index) => {
-        read(store.get(commitRowKey(previous)), (current: CommitRequest | undefined) => {
+        read(store.get(commitRowKey(previous)), (raw: CommitRequest | undefined) => {
+          const current = readDraftActionTimes(raw, 'commit');
           if (!current || current.id !== previous.id || current.revision !== previous.revision) throw changed();
           if (next.id !== previous.id || next.owner !== previous.owner || next.editorId !== previous.editorId
             || next.editGeneration !== previous.editGeneration) throw new Error('Commit identity changed');
@@ -277,7 +282,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
           if (saved.state === 'acknowledged' && saved.result?.kind === 'acknowledged') {
             store.put({ commitReferences: [saved.id] }, commitSnapshotKey(saved.owner, saved.id));
           }
-          store.put(saved, commitRowKey(saved)); result[index] = saved;
+          store.put(storeDraftActionTimes(saved, 'commit'), commitRowKey(saved)); result[index] = saved;
           if (!--remaining) {
             const projection = project?.(clone(result)) ?? [];
             const checkpoints = 'editorRecords' in projection ? projection.editorRecords
@@ -335,7 +340,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
                 || checkpoints[0].checkpoint.dirty || !closedManualSave(matchingSaveSource, current)
                 || ('manualRecoveries' in projection && projection.manualRecoveries.length)) throw changed();
               read(store.get(manualStorageKey(matchingSaveSource.owner, matchingSaveSource.scopeId)), savedSource => {
-                if (!equalValues(savedSource, matchingSaveSource)) throw changed();
+                if (!equalValues(readDraftActionTimes(savedSource, 'manual'), matchingSaveSource)) throw changed();
                 captureNext(0);
               });
               return;
@@ -512,7 +517,8 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
       const frozen = clone(request), value = frozen.value;
       if (!value) return Promise.reject(changed());
       return transaction('readwrite', (store, read, done) => {
-        read(store.get(['manual', frozen.owner, frozen.editorId]), (source: ManualStorageRecord | undefined) => {
+        read(store.get(['manual', frozen.owner, frozen.editorId]), (raw: ManualStorageRecord | undefined) => {
+          const source = readDraftActionTimes(raw, 'manual');
           const input = source?.record;
           if (!source || !input || source.slot !== GROUP_MEETING_SLOT || source.recoveryVersion !== version
             || input.owner !== frozen.owner || input.scopeId !== frozen.editorId
@@ -532,7 +538,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
               createRecord(store, read, frozen, saved => {
                 const record = reconcileManualCaptures(stage, [...requests.filter(item => item.id !== saved.id), saved]);
                 const captured = versionRecoveryRecord({ ...source, record: { ...record, active: false }, commitReferences: [saved.id] });
-                store.put(captured, ['manual', frozen.owner, frozen.editorId]);
+                store.put(storeDraftActionTimes(captured, 'manual'), ['manual', frozen.owner, frozen.editorId]);
                 done(saved);
               }, 'meeting-resume');
             };
@@ -562,7 +568,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
           }
           createRecord(store, read, frozen, saved => {
             const retired = planCaptureTransfer(saved, expected, records);
-            for (const source of retired) { store.put(source, commitRowKey(source)); retainPredecessor(store, source); }
+            for (const source of retired) { store.put(storeDraftActionTimes(source, 'commit'), commitRowKey(source)); retainPredecessor(store, source); }
             writeCheckpointRecord(store, read, project(clone(saved)), false, () => done({ request: saved, retired }), collect);
           }, 'transfer');
         });

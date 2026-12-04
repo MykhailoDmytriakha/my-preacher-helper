@@ -1,4 +1,4 @@
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, object, readField, writeField } from './fieldValues';
 
 import type { ActionTime } from './actionClock';
@@ -62,7 +62,7 @@ export function captureHardQuestionPlacement(baseline: ResourceSnapshot, opening
     throw Object.assign(new Error('The question placement opening changed'), { code: 'decision-changed' });
   }
   const before = seen?.place ?? readHardQuestionPlace(opening), after = readHardQuestionPlace(draft);
-  const time = captured === null ? null : boundedActionTime(captured);
+  const time = captured === null ? null : boundedCapturedActionTime(captured);
   if (!before || !after || time === undefined || (!reviewed && equalValues(before, after))) return;
   return { before, after, time, observedRevision: seen?.observedRevision ?? baseline.metadata.revision,
     ...(previous && equalValues(previous.move.after, before) && { predecessorOperationId: previous.id }), ...(reviewed && { reviewed }) };

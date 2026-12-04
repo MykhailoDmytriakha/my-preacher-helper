@@ -1,7 +1,11 @@
 import { act, render } from '@testing-library/react';
 
 import { ConnectionProvider } from '@/providers/ConnectionProvider';
-import { __resetConnectivityForTests, getConnectivityStatus, reportServerUnreachable } from '@/utils/connectivity';
+import { MAX_CLOCK_ROUND_TRIP_MS, readBrowserClock } from '@/utils/clockRoundTrip';
+import { __resetConnectivityForTests, getConnectivityStatus, reportServerUnreachable, subscribeToConnectivity } from '@/utils/connectivity';
+
+import { __resetConnectivityKnockForTests, knockNow } from '@/utils/connectivityKnock';
+import { reconnectClockOffset } from '@/utils/reconnectClock';
 
 /**
  * KNOCKING — HOW THE APP LEARNS THE CONNECTION IS BACK (owner's rule 4,
@@ -48,6 +52,7 @@ describe('knocking while there is no connection', () => {
 
   afterEach(() => {
     unmount();
+    __resetConnectivityKnockForTests();
     __resetConnectivityForTests();
     jest.useRealTimers();
   });
@@ -56,6 +61,60 @@ describe('knocking while there is no connection', () => {
     deadNetwork();
     await elapse(5 * 60_000);
     expect(healthCalls()).toBe(0);
+  });
+
+  it('keeps the first disconnect on the original backoff after an online clock check', async () => {
+    fetchMock.mockResolvedValueOnce(answer());
+    await act(async () => { await knockNow({ capturedWallMs: Date.now(), deadline: performance.now() + MAX_CLOCK_ROUND_TRIP_MS }); });
+    expect(healthCalls()).toBe(1);
+    await elapse(5_000);
+    deadNetwork();
+    act(() => reportServerUnreachable());
+    await elapse(1_999);
+    expect(healthCalls()).toBe(1);
+    await elapse(1);
+    expect(healthCalls()).toBe(2);
+    await elapse(3_999);
+    expect(healthCalls()).toBe(2);
+    await elapse(1);
+    expect(healthCalls()).toBe(3);
+  });
+
+  it('measures again when an online clock check was already in flight at capture', async () => {
+    let finish!: () => void;
+    const echo = (init: RequestInit) => {
+      const challenge = new Headers(init.headers).get('x-engine-action-clock');
+      return { ...answer(), headers: new Headers({ 'x-engine-action-clock-echo': challenge + ':' + Date.now() }) };
+    };
+    fetchMock.mockImplementationOnce((_url, init) => new Promise(resolve => {
+      finish = () => resolve(echo(init));
+    })).mockImplementationOnce(async (_url, init) => echo(init));
+    const first = knockNow({ capturedWallMs: Date.now(), deadline: performance.now() + MAX_CLOCK_ROUND_TRIP_MS });
+    await elapse(20);
+    const capturedWallMs = Date.now();
+    const second = knockNow({ capturedWallMs, deadline: performance.now() + MAX_CLOCK_ROUND_TRIP_MS });
+    expect(healthCalls()).toBe(1);
+    await elapse(20);
+    await act(async () => { finish(); await first; await second; });
+
+    expect(healthCalls()).toBe(2);
+    expect(reconnectClockOffset(readBrowserClock())?.wallMs).toBeGreaterThan(capturedWallMs);
+  });
+
+  it.each([100, 2500])('preserves disconnect backoff with an online clock check still pending for %i ms', async pendingMs => {
+    let fail!: (error: Error) => void;
+    fetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const check = knockNow({ capturedWallMs: Date.now(), deadline: performance.now() + MAX_CLOCK_ROUND_TRIP_MS });
+    await elapse(5_000);
+    deadNetwork();
+    act(() => reportServerUnreachable());
+    await elapse(pendingMs);
+    await act(async () => { fail(new TypeError('Failed to fetch')); await check; });
+    const beforeScheduled = 1_999 - pendingMs;
+    if (beforeScheduled > 0) await elapse(beforeScheduled);
+    expect(healthCalls()).toBe(1);
+    await elapse(1);
+    expect(healthCalls()).toBe(2);
   });
 
   it('asks our server after 2, 4, 8 and 16 s, then every 30 s', async () => {
@@ -90,6 +149,25 @@ describe('knocking while there is no connection', () => {
     const calls = healthCalls();
     await elapse(5 * 60_000);
     expect(healthCalls()).toBe(calls);
+  });
+
+  it('makes a matching clock echo available before the existing reconnect notification', async () => {
+    const seen = jest.fn();
+    const stop = subscribeToConnectivity(() => {
+      if (getConnectivityStatus()) seen(reconnectClockOffset(readBrowserClock()));
+    });
+    fetchMock.mockImplementation(async (_url, init: RequestInit) => {
+      const challenge = new Headers(init.headers).get('x-engine-action-clock');
+      return { ...answer(), headers: new Headers({ 'x-engine-action-clock-echo': challenge + ':' + (Date.now() - 420_000) }) };
+    });
+    try {
+      act(() => reportServerUnreachable());
+      await elapse(2_100);
+      expect(healthCalls()).toBe(1);
+      expect(seen).toHaveBeenCalledWith(expect.objectContaining({ offsetMs: -420_000 }));
+    } finally {
+      stop();
+    }
   });
 
   it('restores a network that takes 4 s to answer — the knock has the ordinary deadline', async () => {

@@ -11,6 +11,7 @@ import { recoveryOrigins } from './recoverySource';
 import { retireRecoveryVersions, versionRecoveryRecord } from './recoverySource.client';
 import { activeOrdinaryEditorKey, checkpointCommitReferences, collectCommitRows, commitProjectionKey, commitSnapshotKey } from './retention.client';
 import { validateCommitReferences, type StorageRead } from './storage.client';
+import { storeDraftActionTimes } from './storedActionTimes';
 
 import type { CommitRequest } from './commits';
 import type { EditorRecord, SettledCheckpoint } from './controller';
@@ -151,7 +152,7 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
       }
       const keeps = shouldRetainCheckpoint(frozen);
       if (keeps) {
-        store.put(deviceCheckpointRecord(version(frozen)), checkpointKey(record.owner, record.editorId));
+        store.put(storeDraftActionTimes(deviceCheckpointRecord(version(frozen)), 'checkpoint'), checkpointKey(record.owner, record.editorId));
         // An older tab can deliver a request without being able to read the protected checkpoint.
         const reference = protectedCheckpointReference(record.owner, record.editorId);
         if (reference) {

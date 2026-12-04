@@ -1,6 +1,6 @@
 import { isOrdinaryStudyNote, isStudyNoteBodyDocument } from '@/utils/studyNoteType';
 
-import { boundedActionTime } from './actionClock';
+import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, readField } from './fieldValues';
 import { proofRevision } from './rowFieldAction';
 
@@ -50,7 +50,7 @@ export function captureStudyNoteContent(baseline: ResourceSnapshot, draft: Docum
   const observedRevision = previous?.revision ?? capture?.observedRevision ?? metadata.revision;
   if (!proofRevision(observedRevision) || observedRevision > metadata.revision
     || (capture && capture.generation !== metadata.generation)) return;
-  const time = capture?.time == null ? null : boundedActionTime(capture.time) ?? null;
+  const time = capture?.time == null ? null : boundedCapturedActionTime(capture.time) ?? null;
   return { before: { exists: true, value: opening }, after: { exists: true, value: after }, observedRevision, time,
     ...(previous && { predecessorOperationId: previous.id }), ...(capture?.reviewed && { reviewed: true }) };
 }
@@ -142,7 +142,7 @@ export function captureUnsubmittedNoteReturn(checkpoint: SessionCheckpoint, prop
   const returned: StudyNoteContentReturn = {
     generation: staged.generation, editGeneration,
     action: { before: { exists: true, value: deletion?.opening ?? draft.content }, after: staged.action.before,
-      observedRevision: staged.action.observedRevision, time: boundedActionTime(time) ?? null },
+      observedRevision: staged.action.observedRevision, time: boundedCapturedActionTime(time) ?? null },
     ...(deletion && { deletions: deletion.spans }),
   };
   const waiting = server?.metadata?.generation === staged.generation && server.metadata.revision > confirmed.metadata.revision

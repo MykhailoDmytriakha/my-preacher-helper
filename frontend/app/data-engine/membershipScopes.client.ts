@@ -6,6 +6,7 @@ import { equalValues } from './protocol';
 import { discardRecoveryRecord } from './recoveryDiscard.client';
 import { collectCommitRows, commitCaptureKey } from './retention.client';
 import { createEngineStorageTransaction, engineOwnerRange, readIndexEntries, validateCommitReferences } from './storage.client';
+import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 
 import type { CommitRequest } from './commits';
 
@@ -26,7 +27,10 @@ interface ScopeWatermark {
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const referenceKey = (owner: string, id: string): IDBValidKey => ['reference', owner, 'membership', id];
 const live = (value: ScopeRow | ScopeWatermark): value is ScopeRow => !('closed' in value);
-const stage = ({ frozenFrom: _frozenFrom, ...record }: ScopeRow): MembershipScopeRecord => record;
+const stage = (row: ScopeRow): MembershipScopeRecord => {
+  const { frozenFrom: _frozenFrom, ...record } = readDraftActionTimes(row, 'membership');
+  return record;
+};
 
 /** The public stage omits the native Save freeze witness. Compare the same stage inside another transaction. */
 export function matchesDurableMembershipStage(stored: ScopeRow | ScopeWatermark | undefined, expected: MembershipScopeRecord): boolean {
@@ -78,7 +82,8 @@ export function createIndexedDbMembershipScopes(): MembershipScopeStore {
     // A live row can prove the exact intent. After compaction an unfrozen caller
     // must prove it started with the same durable editing revision as the winner.
     readSaveReceipt: (record, editingRevision) => transaction('readonly', (store, read, done) => {
-      read(store.get(key(record.owner, record.scopeId)), (current: ScopeRow | ScopeWatermark | undefined) => {
+      read(store.get(key(record.owner, record.scopeId)), (raw: ScopeRow | ScopeWatermark | undefined) => {
+        const current = readDraftActionTimes(raw, 'membership');
         if (!current || current.owner !== record.owner || current.scopeId !== record.scopeId || current.revision <= record.revision
           || (record.phase !== 'saving' && record.phase !== 'submitted')) { done(null); return; }
         const saved = live(current)
@@ -119,7 +124,8 @@ export function createIndexedDbMembershipScopes(): MembershipScopeStore {
     }),
     persist: async (record, expectedRevision) => {
       const frozen = validated(record, record.owner), refs = references(frozen);
-      return transaction('readwrite', (store, read, done) => read(store.get(key(frozen.owner, frozen.scopeId)), (existing: ScopeRow | ScopeWatermark | undefined) => {
+      return transaction('readwrite', (store, read, done) => read(store.get(key(frozen.owner, frozen.scopeId)), (raw: ScopeRow | ScopeWatermark | undefined) => {
+        const existing = readDraftActionTimes(raw, 'membership');
         if (expectedRevision === null ? Boolean(existing) : !existing || existing.revision !== expectedRevision || !live(existing)) {
           if (expectedRevision !== null && existing && live(existing) && existing.revision > expectedRevision
             && frozen.phase === 'saving' && existing.phase === 'saving' && sameSave(existing, frozen)) {
@@ -148,7 +154,7 @@ export function createIndexedDbMembershipScopes(): MembershipScopeStore {
             : undefined;
           const saved = { ...frozen, revision: (expectedRevision ?? -1) + 1 };
           const stored = frozenFrom === undefined ? saved : { ...saved, frozenFrom };
-          store.put(stored, key(saved.owner, saved.scopeId));
+          store.put(storeDraftActionTimes(stored, 'membership'), key(saved.owner, saved.scopeId));
           // Existing retention (including old tabs) already honors the reference range.
           store.put({ commitReferences: refs }, referenceKey(saved.owner, saved.scopeId));
           // Transfer capture ownership to the stage in this same transaction.
@@ -165,7 +171,7 @@ export function createIndexedDbMembershipScopes(): MembershipScopeStore {
         if (outcome === 'acknowledged') watermark.save = { generation: record.generation, requestIds: record.requestIds,
           ...(value.frozenFrom === undefined ? {} : { frozenFrom: value.frozenFrom }),
           ...(record.seriesMembershipTime !== undefined ? { seriesMembershipTime: record.seriesMembershipTime } : {}) };
-        store.put(watermark, key(owner, scopeId));
+        store.put(storeDraftActionTimes(watermark, 'membership'), key(owner, scopeId));
         store.delete(referenceKey(owner, scopeId)); collectCommitRows(store, read, owner, () => done(undefined));
       };
       if (!record.requestIds.length) { finish(record.phase === 'cancelled' ? 'cancelled' : 'acknowledged'); return; }

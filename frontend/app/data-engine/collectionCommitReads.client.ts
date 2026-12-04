@@ -6,6 +6,7 @@ import { COLLECTION_COMMIT_INDEX } from './collectionCommitIndex';
 import { editorResourceFromIdentity } from './editorIdentity';
 import { COMMIT_ROW_KINDS, readCommitRows } from './retention.client';
 import { engineOwnerRange, readIndexEntries } from './storage.client';
+import { readDraftActionTimes } from './storedActionTimes';
 
 import type { CommitRequest } from './commits';
 import type { StorageRead } from './storage.client';
@@ -39,7 +40,7 @@ function readIndexedRows(index: IDBIndex, read: StorageRead, owner: string, coll
       const batch = kinds.get(key[0]);
       if (!batch) continue;
       if (collectionOf(owner, key, request) !== collection) throw new Error('Stored request identity changed');
-      batch.push(request);
+      batch.push(readDraftActionTimes(request, 'commit'));
     }
     done({ rows: [...kinds.values()].flat() });
   });
@@ -78,7 +79,7 @@ function readMatchingRows(store: IDBObjectStore, read: StorageRead, owner: strin
           throw new Error('Stored request identity changed');
         }
         collections.set(encoded, scope);
-        if (scope === collection) batch[position] = request;
+        if (scope === collection) batch[position] = readDraftActionTimes(request, 'commit');
       };
       if (scoped.length > 0 && scoped.every(item => item.scope === undefined || item.scope === collection)) {
         // The entire range may belong to this collection. One bulk request avoids per-row reads.

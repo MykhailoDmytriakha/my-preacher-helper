@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 
-export async function HEAD() {
-  return new NextResponse(null, { status: 204 });
+import { CLOCK_CHALLENGE_HEADER, CLOCK_ECHO_HEADER, isClockChallenge } from '@/utils/clockRoundTrip';
+
+export async function HEAD(request: Request) {
+  const challenge = request.headers.get(CLOCK_CHALLENGE_HEADER);
+  const headers = { 'Cache-Control': 'no-store', ...(isClockChallenge(challenge) && { [CLOCK_ECHO_HEADER]: challenge + ':' + Date.now() }) };
+  return new NextResponse(null, { status: 204, headers });
 }
 
 /**

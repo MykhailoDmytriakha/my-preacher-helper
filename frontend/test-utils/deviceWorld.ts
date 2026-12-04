@@ -182,7 +182,12 @@ export class WorldDevice {
   run<T>(action: () => T): T { return context.run(this, action); }
   async boot() {
     await this.run(async () => {
-      this.clock = createActionClock(() => ({ wallMs: this.world.now + this.skew, elapsedMs: this.elapsed, originMs: this.origin }), () => this.world.id('probe'));
+      // The scenario world models devices with no stored clock calibration (first run, or storage
+      // blocked): an action without a live sample has no time, as these scenarios expect. Devices
+      // never share one browser storage, so the jsdom localStorage must not be the default here.
+      // The provisional-time path has its own tests (actionClock.client, transport.client, server).
+      this.clock = createActionClock(() => ({ wallMs: this.world.now + this.skew, elapsedMs: this.elapsed, originMs: this.origin }), () => this.world.id('probe'),
+        { getItem: () => null, setItem: () => undefined });
       const http = createHttpEngineTransport(this.clock);
       const transport: EngineTransport & CollectionTransport = {
         read: (...args) => this.run(() => http.read(...args)), send: (...args) => this.run(() => http.send(...args)),

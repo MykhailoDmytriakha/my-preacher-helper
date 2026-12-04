@@ -67,7 +67,7 @@ function ReopenedSermonHeader({ capture }: { capture: (core: ReturnType<typeof u
       onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} {...core.headerRecovery} /></>;
 }
 
-it.each(['both saved', 'verse differs', 'the plan date was also edited', 'a later heading draft', 'heading opened during discovery'] as const)(
+it.each(['both saved', 'both saved with provisional time', 'verse differs', 'the plan date was also edited', 'a later heading draft', 'heading opened during discovery'] as const)(
   'offers the saved title and verse together only if both fields match (%s)', async outcome => {
   const { harness, view } = setup();
   const title = await ready();
@@ -78,13 +78,19 @@ it.each(['both saved', 'verse differs', 'the plan date was also edited', 'a late
   fireEvent.change(title, { target: { value: edited.title } });
   fireEvent.change(screen.getByLabelText('addSermon.verseLabel'), { target: { value: edited.verse } });
   if (withDate) fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: '2099-10-06' } });
-  await save();
+  const provisional = outcome === 'both saved with provisional time';
+  const time = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, provisionalOffsetMs: 0 };
+  const clock = provisional ? jest.spyOn(actionClock, 'capture').mockReturnValue(time) : undefined;
+  try { await save(); } finally { clock?.mockRestore(); }
   await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
     expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
   expect(harness.transport.send).toHaveBeenCalledTimes(1);
   expect(jest.mocked(harness.transport.send).mock.calls[0][0]).toMatchObject({ kind: 'update',
     changes: expect.arrayContaining(Object.entries(edited).map(([field, value]) =>
       expect.objectContaining({ path: [field], after: { exists: true, value } }))) });
+  if (provisional) expect(jest.mocked(harness.transport.send).mock.calls[0][0]).toMatchObject({ provisionalActionTimes: expect.arrayContaining([
+    { path: ['sermonTitleAction', 'time'], stamp: time }, { path: ['sermonVerseAction', 'time'], stamp: time },
+  ]) });
   view.unmount();
   await act(async () => { await settleEngine(); });
   const saved = { ...original, metadata: { ...original.metadata!, revision: 2 }, value: { ...original.value!, ...edited,
@@ -114,7 +120,7 @@ it.each(['both saved', 'verse differs', 'the plan date was also edited', 'a late
     <ReopenedSermonHeader capture={core => { current = core; }} />
   </DataDocumentProvider></DataEngineProvider>);
   try {
-    if (outcome === 'both saved') {
+    if (outcome === 'both saved' || provisional) {
       const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
       expect(screen.queryByRole('button', { name: 'dataSync.acceptRemote' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'dataSync.recover' })).not.toBeInTheDocument();

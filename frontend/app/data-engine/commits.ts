@@ -6,11 +6,12 @@ import { projectServiceOrderStep } from '@/utils/serviceOrderStepPlacement';
 
 
 import { accountPreferenceRetryFields, type AccountPreferenceObservations } from './accountPreference';
-import { boundedActionTime, type ActionTime } from './actionClock';
+import { boundedCapturedActionTime, type ActionTime } from './actionClock';
 import { sameAnalysisFrame } from './analysisReshapeFields';
 import { advanceAtomicCommit, atomicParticipants, cancellationScope, cancelActionCommits, canCancelSavedIntent, initializeCommit, orderActionProjections, type AtomicCommitIdentity } from './atomicCommits';
 import { isFirstBookMarksDraft } from './bibleMarksCreation';
 import { captureBibleMarkStroke, restoreBibleMarkAncestor, withBibleMarkStroke, type CapturedBibleMarkStroke } from './bibleMarkStroke';
+import { prepareCommandActionTimes } from './commandActionTimes';
 import { MAX_COMMAND_BYTES } from './commandSize';
 import { captureCommentKind, matchesCommentKindRequest, type CommentKindObservation } from './commentKindAction';
 import { commentOpeningPredecessor } from './commentOpening';
@@ -1067,7 +1068,7 @@ export class CommitQueue {
     const analysisOpening = predecessor ? predecessor.value : baseline.value;
     const analysisFrameActionTime = editorAction?.kind === 'analysis-frame' && baseline.resource.collection === 'studyNotes'
       && analysisOpening?.type === 'analysis' && intent.draft?.type === 'analysis' && !sameAnalysisFrame(analysisOpening, intent.draft)
-      ? boundedActionTime(editorAction.time) : undefined;
+      ? boundedCapturedActionTime(editorAction.time) : undefined;
     const planModeCapture = editorAction?.kind === 'sermon-plan-mode' ? editorAction.mode : undefined;
     const planModeRequestId = planModeCapture?.seen.requestId;
     const planMode = planModeCapture && captureSermonPlanMode(baseline, intent.draft, planModeCapture,
@@ -1702,6 +1703,13 @@ export class CommitQueue {
   }
 
   private materialize(record: CommitRequest, owner: string, targets: ResourceSnapshot[]): CommitRequest {
+    const prepared = this.buildCommand(record, owner, targets);
+    if (!prepared.command) return prepared;
+    const command = prepareCommandActionTimes(prepared.command);
+    return command === prepared.command ? prepared : { ...prepared, command };
+  }
+
+  private buildCommand(record: CommitRequest, owner: string, targets: ResourceSnapshot[]): CommitRequest {
     const operationId = record.sequence === 0 ? record.id : `${record.id}-${record.sequence}`;
     let prepared: ReturnType<typeof prepareDomainCommand>;
     const evidence = record.working.resource.collection === 'sermons'

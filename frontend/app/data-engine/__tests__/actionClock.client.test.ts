@@ -6,7 +6,8 @@ function fixture() {
   let elapsedMs = 0;
   let wallOffset = 5 * 60 * 60 * 1000;
   let originMs = 1;
-  const clock = createActionClock(() => ({ elapsedMs, wallMs: elapsedMs + wallOffset, originMs }), () => 'probe');
+  const clock = createActionClock(() => ({ elapsedMs, wallMs: elapsedMs + wallOffset, originMs }), () => 'probe',
+    { getItem: () => null, setItem: () => {} });
   return {
     clock,
     advance: (ms: number) => { elapsedMs += ms; },
@@ -90,4 +91,82 @@ it('takes any accepted answer when the held sample no longer yields a time', () 
   advance(1400);
   slow.receive('owner', serverMs + 1500);
   expect(clock.capture('owner')).toEqual(expect.objectContaining({ earliestMs: expect.any(Number) }));
+});
+
+describe('cold offline action time', () => {
+  const owner = 'owner';
+  const ahead = 7 * 60_000;
+  const hour = 60 * 60_000;
+  const week = 7 * 24 * hour;
+
+  function device() {
+    let now = serverMs;
+    let offset = ahead;
+    let origin = 0;
+    let blocked = false;
+    let full = false;
+    const rows = new Map<string, string>();
+    const store = {
+      getItem(key: string) {
+        if (blocked) throw new Error('Storage is blocked');
+        return rows.get(key) ?? null;
+      },
+      setItem(key: string, value: string) {
+        if (blocked || full) throw new Error('Storage is unavailable');
+        rows.set(key, value);
+      },
+    };
+    return {
+      boot: () => {
+        const started = now, boot = ++origin;
+        return createActionClock(() => ({ wallMs: now + offset, elapsedMs: now - started, originMs: boot }), () => 'probe', store);
+      },
+      advance: (ms: number) => { now += ms; },
+      moveWall: (ms: number) => { offset += ms; },
+      fail: (mode: string) => {
+        blocked = mode === 'blocked';
+        full = mode === 'full';
+        if (mode === 'cleared') rows.clear();
+        if (mode === 'corrupted') for (const key of rows.keys()) rows.set(key, '{"offsetMs":');
+      },
+    };
+  }
+
+  it('keeps calibration across cold boots and corrects a device seven minutes ahead', () => {
+    const ipad = device();
+    const probe = ipad.boot().begin();
+    ipad.advance(100);
+    probe.receive(owner, serverMs + 50);
+    ipad.advance(hour);
+    const cold = ipad.boot();
+    expect(cold.capture('different-owner')).toBeUndefined();
+    const center = serverMs + 100 + hour;
+    expect(cold.capture(owner)).toEqual({
+      earliestMs: center - 30_052, latestMs: center + 30_052, provisionalOffsetMs: -ahead,
+    });
+    expect(ipad.boot().capture(owner)).toBeDefined();
+  });
+
+  it.each(['too old', 'backwards', 'blocked', 'full', 'corrupted', 'cleared'])(
+    'falls back to no time when calibration is %s', condition => {
+      const ipad = device();
+      const online = ipad.boot();
+      online.begin().receive(owner, serverMs);
+      ipad.advance(condition === 'too old' ? week + 1 : hour);
+      if (condition === 'backwards') {
+        expect(ipad.boot().capture(owner)).toBeDefined();
+        ipad.moveWall(-1_000);
+      }
+      ipad.fail(condition);
+      expect(ipad.boot().capture(owner)).toBeUndefined();
+    },
+  );
+
+  it('keeps using the live clock when storage is blocked', () => {
+    const ipad = device();
+    ipad.fail('blocked');
+    const clock = ipad.boot();
+    clock.begin().receive(owner, serverMs);
+    expect(clock.capture(owner)).toEqual({ earliestMs: serverMs - 2, latestMs: serverMs + 2 });
+  });
 });
