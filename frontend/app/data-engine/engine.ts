@@ -50,7 +50,7 @@ import { LocalWriteback, type LocalWriteHandoff } from './localWriteback';
 import { exactManualRequest, exactManualWords, recoverManualChoiceCopy } from './manualChoice';
 import { assertDurableManualChoice, assertManualChoiceInput, assertManualComparison, manualComparison, type ManualComparison } from './manualComparison';
 import { manualReturnSources, markBorrowedManualSources, reopenedManualAnswerScope, shouldFollowReopenedManualStage } from './manualReturnSources';
-import { ManualScope, awaitingManualReceipt, projectManualSelection, queuedManualSelectionMatches, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
+import { ManualScope, awaitingManualReceipt, queuedManualSelectionMatches, recoverManualScopeRecord, reconcileManualCaptures, sameManualSelection, type ManualCapture, type ManualFieldInput, type ManualObservedOpening, type ManualPath, type ManualSavedIntent, type ManualSaveOptions, type ManualDocumentMetadataSave } from './manualScope';
 import { captureMembershipPins } from './membershipCapture';
 import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, catalogSeries, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, matchesReorderCapture, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
@@ -81,7 +81,7 @@ import { matchesStoredSketchAppend, readPlacedSketchComparison, rebaseRecoveredP
 import { planCellOpening, readPlanCellText, type PlanCellAlternative, type PlanCellEdit, type PlanCellOpening, type StagedPlanCells } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
 import { changedPreparationChecks } from './sermonPreparationCheckRecovery';
-import { exactAmendedScratchAppend, onlyIndependentScratchAdds, sameScratchNoteWords, separateScratchAdd, sketchRows } from './sermonScratchFrame';
+import { exactAmendedScratchAppend } from './sermonScratchFrame';
 import { pendingScratchRemoval, recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
 import { changedSermonTextFields, readSermonTextDraftComparison } from './sermonTextRecovery';
 import { recoveredThoughtLock, reviewUnavailableThoughtLock, unresolvedThoughtLock } from './sermonThoughtLockRecovery';
@@ -3609,20 +3609,6 @@ export class DataEngine {
           throw Object.assign(new Error('The shown sermon changed'), { code: 'decision-changed' });
         }
         const next = updater(checkpoint.draft, checkpoint.confirmed);
-        if (action?.kind === 'sermon-scratch-add' && !onCaptured && (checkpoint.conflicts.length || checkpoint.guardedScratchText)) {
-          const added = separateScratchAdd(checkpoint, next, action.noteId, action.noteCreatedAt);
-          if (!added) throw Object.assign(
-            new Error('Finish comparing the saved version before changing this sketch'), { code: 'resolve-version-first' });
-          return controller.edit(next).then(() => {
-            active();
-            const { durable, checkpoint: stored } = controller.getState();
-            if (!durable) throw Object.assign(new Error('The scratch draft is still being written'), { code: 'pending-delivery-first' });
-            const row = stored.draft && sketchRows(stored.draft)?.find(note => note.id === added.id);
-            if (!sameScratchNoteWords(row ?? undefined, added) || stored.confirmed.metadata?.generation !== checkpoint.confirmed.metadata?.generation) {
-              throw Object.assign(new Error('The scratch draft changed'), { code: 'decision-changed' });
-            }
-          });
-        }
         let captured = next === checkpoint.draft && (action?.kind === 'document-tags' || action?.kind === 'prayer-text'
           || action?.kind === 'sermon-plan-text' && action.transfer) ? undefined : action;
         if (action?.kind === 'service-order-placement'
@@ -4698,13 +4684,7 @@ export class DataEngine {
             seriesFieldReview: { fields: comparedSeries, original: request.seriesFieldActions ?? {} },
           } : choice === 'remote' && keepSeriesDescription ? { kind: 'document-metadata', time: null } : action;
           const reviewScope = field && field !== 'title' ? shown.record.scopeId : undefined;
-          const chosen = controller.getState().checkpoint;
-          const scoped = chosen.draft && chosen.confirmed.value && projectManualSelection(chosen.confirmed.value, chosen.draft, selection);
-          if (onlyIndependentScratchAdds(chosen, scoped)) {
-            if (equalValues(scoped, chosen.confirmed.value)) await controller.save();
-            else await controller.save({ ...chosen, keepScratchSeparate: true }, selection, undefined, reviewScope, checkedAction);
-          } else await controller.save(undefined, selection, undefined, reviewScope, checkedAction);
-          active();
+          await controller.save(undefined, selection, undefined, reviewScope, checkedAction); active();
           this.prepareCommitsInBackground(); this.backgroundDrain();
         }
         const latest = scope.getState();

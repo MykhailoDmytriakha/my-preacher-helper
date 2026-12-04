@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { useState } from 'react';
 
 import { useSermonCoreDataDocument } from '@/(pages)/(private)/sermons/[id]/hooks/useSermonCoreDataDocument';
-import { useScratchDataDocument } from '@/(pages)/(private)/sermons/[id]/hooks/useScratchDataDocument';
 import { EnginePreachDateModal } from '@/components/calendar/EnginePreachDateModal';
 import { EngineEditSermonModal } from '@/components/sermon/EngineEditSermonModal';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
@@ -828,23 +827,11 @@ it('cancels typed metadata and planned dates without submitting or offering canc
   expect(await harness.commits.list('owner')).toEqual([]); expect(harness.transport.send).not.toHaveBeenCalled(); view.unmount();
 });
 
-const scratchNoteDuringReview = { id: 'separate-note', text: 'New scratch words during review', createdAt: '2026-12-03T00:00:00Z' };
-
-function AddScratchDuringChoice() {
-  const scratch = useScratchDataDocument(resource.id);
-  const [accepted, setAccepted] = useState(false);
-  return <>
-    <button onClick={() => { void scratch.addScratchNote(scratchNoteDuringReview).then(() => setAccepted(true), () => undefined); }}>Add scratch during review</button>
-    {accepted && <p>{scratchNoteDuringReview.text}</p>}
-  </>;
-}
-
 it.each([
-  { choice: 'local', verseOrder: 'none', addsScratch: true }, { choice: 'stored', verseOrder: 'none', addsScratch: true },
   { choice: 'local', verseOrder: 'none' }, { choice: 'stored', verseOrder: 'none' },
   { choice: 'local', verseOrder: 'settled' }, { choice: 'stored', verseOrder: 'settled' },
   { choice: 'local', verseOrder: 'queued' }, { choice: 'stored', verseOrder: 'queued' },
-])('shows a returned title and keeps $choice without changing independent chronology ($verseOrder, scratch $addsScratch)', async ({ choice, verseOrder, addsScratch }) => {
+])('shows a returned title and keeps $choice without changing independent chronology ($verseOrder)', async ({ choice, verseOrder }) => {
   const mine = 'Title written on the phone';
   const newVerse = 'John 3:16';
   const firstDay = '2099-10-08';
@@ -888,40 +875,25 @@ it.each([
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
   render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
     <EngineEditSermonModal sermonId="sermon" onClose={jest.fn()} />
-    {addsScratch && <AddScratchDuringChoice />}
   </DataDocumentProvider></DataEngineProvider>);
   expect(await screen.findByDisplayValue(mine)).toBeInTheDocument();
   fireEvent.click(await screen.findByRole('button', { name: 'dataSync.reviewSavedChange' }));
   const panel = await screen.findByRole('region', { name: 'dataSync.versionComparison' });
   expect(within(panel).getByText(mine)).toBeVisible();
   expect(within(panel).getByText(String(original.value!.title))).toBeVisible();
-  if (addsScratch) {
-    fireEvent.click(screen.getByRole('button', { name: 'Add scratch during review' }));
-    expect(await screen.findByText(scratchNoteDuringReview.text)).toBeInTheDocument();
-    expect(harness.read(resource).value?.scratch).toBeUndefined();
-  }
   const readChoiceTime = jest.spyOn(actionClock, 'capture').mockReturnValue(choiceTime);
   try {
     fireEvent.click(within(panel).getByRole('button', { name: choice === 'local' ? 'freshness.conflictKeepMine' : 'dataSync.useStoredVersion' }));
     if (choice === 'stored') fireEvent.click(await screen.findByRole('button', { name: 'dataSync.confirmStoredField.confirm' }));
     await waitFor(() => expect(harness.read(resource).value).toMatchObject({ title: choice === 'local' ? mine : original.value!.title,
       verse: verseOrder === 'settled' ? deskVerse : newVerse, church: deskChurch,
-      preachDates: [{ ...openingRow, date: verseOrder === 'settled' ? deskDay : firstDay }, originalDates[1]],
-      ...(addsScratch && { scratch: [scratchNoteDuringReview] }) }));
+      preachDates: [{ ...openingRow, date: verseOrder === 'settled' ? deskDay : firstDay }, originalDates[1]] }));
     if (choice === 'stored' && verseOrder === 'settled') {
       await waitFor(() => expect(panel).not.toBeInTheDocument());
       expect(harness.transport.send).toHaveBeenCalledTimes(1);
       return;
     }
-    const sent = jest.mocked(harness.transport.send).mock.calls.map(([command]) => command);
-    if (addsScratch) {
-      const scratchWrite = sent.find(command => command.kind === 'update' && command.changes.some(change => change.path[0] === 'scratch'));
-      if (scratchWrite?.kind !== 'update') throw new Error('The separate scratch note was not sent');
-      expect(scratchWrite.changes.map(change => change.path).filter(path => path[0] !== 'updatedAt')).toEqual([['scratch']]);
-    }
-    const replacement = addsScratch
-      ? sent.findLast(command => command.kind === 'update' && command.changes.some(change => change.path[0] === 'verse'))
-      : sent.at(-1);
+    const replacement = jest.mocked(harness.transport.send).mock.calls.at(-1)?.[0];
     if (replacement?.kind !== 'update') throw new Error('Missing replacement command');
     expect(replacement.sermonTitleAction?.time).toEqual(choice === 'local' ? choiceTime : undefined);
     expect(replacement.sermonVerseAction).toEqual(verseOrder === 'settled' ? undefined : { time: oldTime, observedRevision: 1 });
@@ -938,8 +910,7 @@ it.each([
   { choice: 'stored', titleOrder: 'queued', changedDuring: null },
   { choice: 'local', titleOrder: 'settled', changedDuring: 'comparison' },
   { choice: 'local', titleOrder: 'settled', changedDuring: 'delivery' },
-  { choice: 'local', titleOrder: 'settled', changedDuring: 'delivery', addsScratch: true },
-])('compares a restored passage and keeps the ordered title ($choice, $titleOrder, changed during $changedDuring, scratch $addsScratch)', async ({ choice, titleOrder, changedDuring, addsScratch }) => {
+])('compares a restored passage and keeps the ordered title ($choice, $titleOrder, changed during $changedDuring)', async ({ choice, titleOrder, changedDuring }) => {
   const mine = 'Romans 8:1 — A note from the phone';
   const previousTime = { earliestMs: 1_800_000_000_005, latestMs: 1_800_000_000_012 };
   const chosenTime = { earliestMs: 1_800_000_000_080, latestMs: 1_800_000_000_090 };
@@ -973,16 +944,11 @@ it.each([
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
   render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
     <EngineEditSermonModal sermonId="sermon" onClose={jest.fn()} />
-    {addsScratch && <AddScratchDuringChoice />}
   </DataDocumentProvider></DataEngineProvider>);
   expect(await screen.findByDisplayValue(mine)).toBeInTheDocument();
   const panel = await screen.findByRole('region', { name: 'dataSync.versionComparison' });
   expect(within(panel).getByText(mine)).toBeVisible();
   expect(within(panel).getByText('Romans 1')).toBeVisible();
-  if (addsScratch) {
-    fireEvent.click(screen.getByRole('button', { name: 'Add scratch during review' }));
-    expect(await screen.findByText(scratchNoteDuringReview.text)).toBeInTheDocument();
-  }
   const clock = jest.spyOn(actionClock, 'capture').mockReturnValue(chosenTime);
   try {
     const newerPassage = 'Mark 1:2';
@@ -1004,21 +970,13 @@ it.each([
       expect(await within(updated).findByText(newerPassage)).toBeVisible();
       expect(harness.transport.send).toHaveBeenCalledTimes(changedDuring === 'comparison' ? 1 : 2);
       expect(harness.read(resource).value?.verse).toBe(newerPassage);
-      if (addsScratch) expect(harness.read(resource).value?.scratch).toBeUndefined();
       fireEvent.click(within(updated).getByRole('button', { name: 'freshness.conflictKeepMine' }));
     }
     await waitFor(() => expect(harness.read(resource).value).toMatchObject({
       verse: choice === 'local' ? mine : 'Romans 1', title: titleOrder === 'queued' ? phoneTitle : desktopTitle,
       preachDates: [laterDate, originalDates[1]],
-      ...(addsScratch && { scratch: [scratchNoteDuringReview] }),
     }));
-    const commands = jest.mocked(harness.transport.send).mock.calls.map(([command]) => command);
-    if (addsScratch) expect(commands.filter(command => command.kind === 'update'
-      && command.changes.some(change => change.path[0] === 'scratch')).map(command => command.kind === 'update'
-      && command.changes.filter(change => change.path[0] !== 'updatedAt').map(change => change.path))).toEqual([[['scratch']]]);
-    const replacement = addsScratch
-      ? commands.findLast(command => command.kind === 'update' && command.changes.some(change => change.path[0] === 'verse'))
-      : commands.at(-1);
+    const replacement = jest.mocked(harness.transport.send).mock.calls.at(-1)?.[0];
     if (replacement?.kind !== 'update') throw new Error('No replacement');
     expect(replacement.sermonVerseAction).toEqual(choice === 'local'
       ? { time: chosenTime, observedRevision: changedDuring ? 4 : 3, reviewed: true } : undefined);
