@@ -7,7 +7,12 @@ const words = (value: unknown) => Array.isArray(value) ? value.join(', ') : type
 export function useServiceOrderInputDraft(orderId: string) {
   const document = useDataDocument(orderId ? { collection: 'serviceOrders', id: orderId } : null,
     { slot: SLOT, autoSave: false, readOnlyCopy: true });
-  const ready = Boolean(document.state?.checkpoint.draft && !document.readOnly);
+  // A field is saved against the saved copy this editor holds. Until the server has answered the rite's creation
+  // the editor holds none: a save is refused and the words are lost
+  // (BUG-20261203-new-service-name-lost-before-creation-confirmed). The fields open when that copy arrives.
+  // The test is the copy's value, not its engine metadata: a rite saved before the engine carries none.
+  const holdsSavedCopy = Boolean(document.state?.checkpoint.confirmed.value);
+  const ready = Boolean(document.state?.checkpoint.draft && !document.readOnly && holdsSavedCopy);
   const stage = (edit: ServiceOrderInput) => document.update(current => {
     if (!current) return current;
     if (edit.field === 'orderTitle') return { ...current, title: edit.value };
