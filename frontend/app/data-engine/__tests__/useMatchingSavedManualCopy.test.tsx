@@ -117,6 +117,80 @@ it('keeps the proof at revision 3 when a late observation still shows revision 2
   expect(result.current[0].keepServer).toBeUndefined();
 });
 
+it.each([true, false])('rechecks a delayed matching observation after Keep fails (still saved: %s)', async stillSaved => {
+  const check = jest.fn().mockResolvedValueOnce(proofAt(3)).mockResolvedValueOnce(stillSaved ? proofAt(3) : null);
+  const failedKeep = jest.fn().mockRejectedValueOnce(new Error('Could not complete the check'));
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, failedKeep),
+    { initialProps: observed(1, originalVerse) });
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  await act(async () => { await expect(result.current[0].keepServer!()).rejects.toThrow('Could not complete the check'); });
+  expect(result.current[0].keepServer).toBeUndefined();
+
+  rerender(observed(2, refusedVerse));
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+  if (stillSaved) await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  else expect(result.current[0].keepServer).toBeUndefined();
+});
+
+it('waits for another observation before retrying the same matching words after Keep fails', async () => {
+  const check = jest.fn(async () => proofAt(3));
+  const failedKeep = jest.fn().mockRejectedValueOnce(new Error('Could not complete the check'));
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, failedKeep),
+    { initialProps: observed(1, refusedVerse) });
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  await act(async () => { await expect(result.current[0].keepServer!()).rejects.toThrow('Could not complete the check'); });
+
+  await act(async () => { rerender(observed(1, refusedVerse)); });
+  expect(check).toHaveBeenCalledTimes(1);
+  expect(result.current[0].keepServer).toBeUndefined();
+
+  rerender(observed(2, refusedVerse));
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+});
+
+it('rechecks a matching observation that arrived while the failed Keep was still in flight', async () => {
+  let failKeep!: (error: Error) => void;
+  const saving = new Promise<void>((_, reject) => { failKeep = reject; });
+  const check = jest.fn(async () => proofAt(3));
+  const pendingKeep = jest.fn(() => saving);
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, pendingKeep),
+    { initialProps: observed(1, refusedVerse) });
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  const pending = result.current[0].keepServer!();
+
+  rerender(observed(2, refusedVerse));
+  expect(check).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    failKeep(new Error('Could not complete the check'));
+    await expect(pending).rejects.toThrow('Could not complete the check');
+  });
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+});
+
+it('keeps a new direct proof when an earlier Keep fails late', async () => {
+  let rejectEarlier!: (error: Error) => void;
+  const earlier = new Promise<void>((_, reject) => { rejectEarlier = reject; });
+  const check = jest.fn().mockResolvedValueOnce(proofAt(3)).mockResolvedValueOnce(proofAt(4));
+  const overlappingKeep = jest.fn().mockReturnValueOnce(earlier).mockResolvedValueOnce(undefined);
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, overlappingKeep),
+    { initialProps: observed(1, originalVerse) });
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  const priorKeep = result.current[0].keepServer!();
+
+  rerender(observed(4, refusedVerse));
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  await act(async () => {
+    rejectEarlier(new Error('The earlier check failed'));
+    await expect(priorKeep).rejects.toThrow('The earlier check failed');
+  });
+  expect(result.current[0].keepServer).toBeDefined();
+  await act(async () => { await result.current[0].keepServer!(); });
+  expect(overlappingKeep).toHaveBeenCalledTimes(2);
+});
+
 it('uses a proved match when an older observation arrived while the proof was in flight', async () => {
   let finishRead!: (proof: ClosedManualMatch) => void;
   const read = new Promise<ClosedManualMatch>(resolve => { finishRead = resolve; });

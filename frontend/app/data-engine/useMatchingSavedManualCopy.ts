@@ -12,7 +12,8 @@ import type { ResourceSnapshot } from '@/data-engine/types';
 
 type ClosedManualSave = { source: StoredManualScope } & ClosedManualDetails;
 type ManualRecoveryChoice = RecoveryChoice & { closedManual?: ClosedManualSave };
-type Attempt = { observation: string; observed: ResourceSnapshot['metadata']; readToken?: object; proof?: ClosedManualMatch };
+type Attempt = { observation: string; observed: ResourceSnapshot['metadata']; readToken?: object; proof?: ClosedManualMatch;
+  failedKeepAt?: { observation: string; revision: number | undefined } };
 type Checks = { identity: object; attempts: Map<string, Attempt> };
 type Matches = { checks: Checks; copies: ReadonlyMap<string, Attempt> };
 
@@ -42,6 +43,7 @@ export function useMatchingSavedManualCopy(identity: object, choices: readonly M
   useEffect(() => { checker.current = check; }, [check]);
   const running = useRef<Checks | null>(null);
   const [matches, setMatches] = useState<Matches | null>(null);
+  const [keepFailures, setKeepFailures] = useState(0);
   const forget = useCallback((checks: Checks, key: string, attempt: Attempt) => {
     setMatches(previous => {
       if (previous?.checks !== checks || previous.copies.get(key) !== attempt) return previous;
@@ -73,7 +75,10 @@ export function useMatchingSavedManualCopy(identity: object, choices: readonly M
       const currentMetadata = observed?.metadata ?? null, previousMetadata = previous?.observed;
       const sameGeneration = previousMetadata && currentMetadata && previousMetadata.generation === currentMetadata.generation;
       const newest = sameGeneration && previousMetadata.revision > currentMetadata.revision ? previousMetadata : currentMetadata;
-      if (previous?.observation === observation) {
+      const failedAt = previous?.failedKeepAt;
+      const unchanged = failedAt ? failedAt.observation === observation && failedAt.revision === currentMetadata?.revision
+        : previous?.observation === observation;
+      if (previous && unchanged) {
         previous.observed = newest;
         continue;
       }
@@ -101,7 +106,7 @@ export function useMatchingSavedManualCopy(identity: object, choices: readonly M
       checks.attempts.delete(key);
       forget(checks, key, attempt);
     }
-  }, [choices, forget, identity, observed, online]);
+  }, [choices, forget, identity, keepFailures, observed, online]);
 
   const current = online && matches?.checks.identity === identity ? matches : null;
   return choices.map(choice => {
@@ -109,10 +114,18 @@ export function useMatchingSavedManualCopy(identity: object, choices: readonly M
     const key = captureKey(save);
     const attempt = key ? current?.copies.get(key) : undefined;
     if (!current || !save || !key || !attempt) return choice;
-    if (attempt.observation !== fieldObservation(observed, save).key && !predatesMatch(observed?.metadata, attempt.proof)) return choice;
+    const { key: observation } = fieldObservation(observed, save);
+    if (attempt.observation !== observation && !predatesMatch(observed?.metadata, attempt.proof)) return choice;
     return { ...choice, keepServer: async () => {
       try { await keep(save.source, save.revision); }
       catch (error) {
+        // The failed Keep no longer proves this copy. A newer check still owns its own result.
+        if (running.current === current.checks && current.checks.attempts.get(key) === attempt) {
+          attempt.proof = undefined;
+          attempt.readToken = undefined;
+          attempt.failedKeepAt = { observation, revision: observed?.metadata?.revision };
+          setKeepFailures(count => count + 1);
+        }
         forget(current.checks, key, attempt);
         throw error;
       }

@@ -13427,3 +13427,11 @@ In Heart Matters → Brothers’ Council, reopening a council offline already re
 The queued cases went red to green. A separate red test caught two hidden alternatives in the first candidate and passed after the visibility proof was added. All 327 tests in the engine and council hook suites passed. Production build, TypeScript, scoped lint and independent review passed. Hidden Chrome checked a reload after 30 title changes and received all 31 acknowledgements. It also checked the Conduct screen, a controlled refusal with its words still available, and two independently queued alternatives in separate tabs. Evidence is in `artifacts/dec03-existing-council-queued-recovery/acceptance/`.
 
 After authorized release, edit the section of a disposable existing council and reopen it to verify the saved title. Run offline reload, competing tab edits and controlled delivery failures on the isolated emulator.
+
+### BUG-20261203-saved-choice-recheck-suppressed-after-failed-keep · Recheck a matching saved version after a failed confirmation
+
+In Series → Edit Series and in the sermon header, a failed “Keep the server version” now clears the proof for that particular check. A different matching observation, including one that arrived while the action was pending, can start one fresh check. The same observation does not retry. If a new check had already replaced the earlier one, an earlier failure leaves its result available.
+
+Three regressions failed on the previous code and an additional timing case failed on the first candidate. All four passed on the fixed version. The overlapping confirmation control and all 169 related tests passed. Production build, TypeScript, scoped lint and independent review passed. Hidden Chrome reproduced the missed check on the previous exact commit and verified the fixed Series screen with a temporary read error. When the server still matched, the button returned and completed with no further Save. With genuinely different newer server words, ordinary recovery stayed available. Evidence is in `artifacts/dec04-r3-keep-failure/`.
+
+After authorized release, verify an ordinary series description edit and a sermon field edit on disposable data. If a matching recovery appears during normal use, confirm and reload. Keep timing and transport fault scenarios on the isolated emulator.
