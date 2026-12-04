@@ -14,7 +14,9 @@ import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { editorIdentity } from '@/data-engine/editorIdentity';
 import { object } from '@/data-engine/fieldValues';
 import { createIndexedDbManualScopes } from '@/data-engine/manualScopes.client';
-import { DataDocumentProvider, DataEngineProvider } from '@/data-engine/react.client';
+import { DataDocumentProvider, DataEngineProvider, useDataDocument, useDataForm } from '@/data-engine/react.client';
+import { useRecoveryDiscovery } from '@/data-engine/useRecoveryDiscovery';
+import { request, seedRequest } from '../../test-utils/checkpointFixtures';
 import { deferred } from '../../test-utils/deferred';
 import { settleEngine } from '../../test-utils/documentEngineHarness';
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
@@ -77,6 +79,66 @@ function CalendarEditor({ rowId }: { rowId: string }) {
     {open && <EnginePreachDateModal sermonId={resource.id} action={{ kind: 'edit', dateId: rowId }} onClose={() => setOpen(false)} />}
   </DataEngineProvider>;
 }
+
+it('offers a closed metadata Save that is refused while the open window already has another refusal', async () => {
+  const harness = membershipEngineHarness([original]);
+  const producer = harness.createBrowser();
+  producer.engine.setOwner('owner');
+  producer.engine.setOnline(false);
+  const words = 'Title from the previously closed window';
+  try {
+    const editor = await producer.engine.openEditor(resource, editorIdentity('earlier-tab', resource, 'sermon', 'title-source'));
+    const form = editor.form('sermon-metadata', SERMON_METADATA_SELECTION);
+    await form.begin();
+    await form.save(value => ({ ...value, title: words }), { documentMetadata: { time: null } });
+    editor.close({ flush: false });
+    await settleEngine();
+  } finally { producer.dispose(); }
+  const [queued] = await harness.commits.list('owner');
+  expect(queued.value?.title).toBe(words);
+  expect(['queued', 'prepared']).toContain(queued.state);
+
+  const reviewer = editorIdentity('current-tab', resource, 'sermon', 'reviewer');
+  const earlier = request('older-point-refusal', reviewer);
+  const point = { ...original.value!, preparation: { exegeticalPlan: [{ id: 'point', title: 'Earlier point', children: [] }] } };
+  seedRequest(harness.disk, { ...earlier, baseline: original, working: original, intended: point, value: point,
+    state: 'refused', result: { kind: 'refused', operationId: earlier.id, code: 'decision-changed' } });
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => {
+    const browser = harness.createBrowser();
+    browser.engine.setOnline(false);
+    return { ...browser, editorId: () => reviewer };
+  });
+  function CurrentPhase() {
+    const document = useDataDocument(resource, { autoSave: false });
+    return <output data-testid="document-phase">{document.status?.phase}</output>;
+  }
+  function SecondRecoveryReader() {
+    const form = useDataForm(resource, 'sermon-metadata', SERMON_METADATA_SELECTION);
+    const recovery = useRecoveryDiscovery({ identity: form.recoveryIdentity, enabled: form.recoveryReady, version: form.recoveryVersion,
+      list: form.listRecoverable, recover: form.recover });
+    return <output data-testid="second-recovery-reader">{recovery.choices.length}</output>;
+  }
+  render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', autoSave: false }}>
+    <CurrentPhase /><SecondRecoveryReader /><EngineEditSermonModal sermonId="sermon" onClose={jest.fn()} />
+  </DataDocumentProvider></DataEngineProvider>);
+  await ready();
+  await waitFor(() => expect(screen.getByTestId('document-phase')).toHaveTextContent('refused'));
+  await act(settleEngine);
+  expect(screen.queryByRole('option', { name: /^Opening$/ })).not.toBeInTheDocument();
+
+  await act(async () => {
+    const current = (await harness.commits.list('owner')).find(row => row.id === queued.id)!;
+    await harness.commits.compareAndSet(current, { ...current, state: 'refused',
+      result: { kind: 'refused', operationId: queued.id, code: 'decision-changed' } });
+    harness.engine.setVisible(true);
+    await settleEngine();
+  });
+  expect(screen.getByTestId('document-phase')).toHaveTextContent('refused');
+  const choice = await screen.findByRole<HTMLOptionElement>('option', { name: /^Opening$/ });
+  fireEvent.change(choice.parentElement!, { target: { value: choice.value } });
+  expect(await screen.findByText(words, { exact: false })).toBeInTheDocument();
+  expect(screen.getByTestId('second-recovery-reader')).toHaveTextContent('1');
+});
 
 it.each(['matching day', 'cleared day', 'stored legacy day', 'settled conflict', 'different day', 'replacement row', 'day and unsaved notes'] as const)(
   'recognizes a day saved through the calendar entry editor only on the same row (%s)', async outcome => {

@@ -2107,7 +2107,7 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
   const getManualForm = document.getManualForm;
   const identity = useMemo(() => ({ owner, browser, key, editor: document.getManualForm }), [owner, browser, key, document.getManualForm]);
   const currentIdentity = useRef(identity); currentIdentity.current = identity;
-  const [opened, setOpened] = useState<{ identity: object; form: ManagedManualForm; state: ReturnType<ManagedManualForm['getState']> } | null>(null);
+  const [opened, setOpened] = useState<{ identity: object; form: ManagedManualForm; state: ReturnType<ManagedManualForm['getState']>; recoveryRevision: number } | null>(null);
   const [failure, setFailure] = useState<{ identity: object; words: FailureWords } | null>(null);
   const say = useSayFailure();
   const [working, setWorking] = useState<{ identity: object; count: number }>({ identity, count: 0 });
@@ -2118,12 +2118,15 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
     if (!hasResource || !owner || !browser || !documentReady) return;
     let active = true;
     let stop: (() => void) | undefined;
+    let stopRecovery: (() => void) | undefined;
     try {
       const form = getManualForm(slot, fields, recovery);
-      const update = () => { if (active && current()) setOpened({ identity, form, state: form.getState() }); };
+      let recoveryRevision = 0;
+      const update = () => { if (active && current()) setOpened({ identity, form, state: form.getState(), recoveryRevision }); };
       stop = form.subscribe(update); update();
+      stopRecovery = form.subscribeRecovery?.(() => { recoveryRevision += 1; update(); });
     } catch (error) { if (current()) setFailure({ identity, words: refusalWords(error, DOCUMENT_FAILED) }); }
-    return () => { active = false; stop?.(); };
+    return () => { active = false; stop?.(); stopRecovery?.(); };
   }, [identity, owner, browser, hasResource, documentReady, getManualForm, slot, fields, recovery, current]);
   const target = opened?.identity === identity ? opened : null;
   const targetForm = target?.form;
@@ -2174,7 +2177,7 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
     ...(shownObservation && { showsObservedOpening: true as const }),
     /** Settled loading can mean an opening failed; only an acquired manual form can list its drafts. */
     recoveryReady: Boolean(targetForm),
-    recoveryVersion: JSON.stringify([Boolean(stage?.record.active), Boolean(stage?.documentChoiceRequired), document.status?.phase]),
+    recoveryVersion: JSON.stringify([Boolean(stage?.record.active), Boolean(stage?.documentChoiceRequired), document.status?.phase, target?.recoveryRevision]),
     borrowedRecoveryIds: [...new Set((document.state?.borrowedManualAnswers ?? []).filter(id => readManualScopeIdentity(id)?.slot === slot))],
     exactChoice: target?.state?.exactChoice ?? false,
     // An opening can include submitted predecessors and must not be used as server proof.

@@ -172,6 +172,7 @@ export interface ManagedManualForm {
   getState(): (ReturnType<ManualScope['getState']> & { comparison?: ManualComparison; exactChoice?: true; documentChoiceRequired?: true;
     independentOfParentAnswer?: true; requestedRecovery?: true }) | null;
   subscribe(listener: () => void): () => void;
+  subscribeRecovery?(listener: () => void): () => void;
   begin(): Promise<void>;
   follow(): Promise<void>;
   update(updater: (value: DocumentData) => DocumentData, fieldInput?: ManualFieldInput, autosaveGroupMeeting?: true,
@@ -4462,6 +4463,10 @@ export class DataEngine {
     this.manualForms.set(registryKey, state);
     let opening: Promise<void> | null = null;
     let requestedRecovery: { scope: ManualScope; generation: number } | undefined;
+    let recoveryScan = 0;
+    let recoveryRequests = new Map<string, number>();
+    const recoveryListeners = new Set<() => void>();
+    let stopRecoveryChanges: (() => void) | undefined;
     const active = () => { this.assertCurrent(owner, generation); if (parent.closed || this.manualForms.get(registryKey) !== state) throw new Error('Manual parent editor changed'); };
     const intent = (request: CommitRequest): ManualSavedIntent => ({ id: request.id, owner: request.owner, resource: request.baseline.resource, value: copy(request.value!), predecessorId: request.predecessor });
     const capture = (): ManualCapture => { active(); return this.captureManual(parent, owner, selection); };
@@ -4818,6 +4823,27 @@ export class DataEngine {
             ? manualComparison(form, checkpoint, this.commitRecords, exact ? request : undefined) : undefined };
       },
       subscribe: listener => { active(); listeners.add(listener); return () => { listeners.delete(listener); }; },
+      subscribeRecovery: listener => {
+        active();
+        recoveryListeners.add(listener);
+        stopRecoveryChanges ??= this.subscribeCommitViewChanges(() => {
+          if (parent.closed || !this.current(owner, generation)) return;
+          for (const notify of recoveryListeners) { try { notify(); } catch { /* Rendering cannot change delivery state. */ } }
+        }, request => {
+          if (parent.closed || request.owner !== owner || !this.current(owner, generation)) return false;
+          const seen = recoveryRequests.get(request.id);
+          if (seen === undefined || seen >= request.revision
+            || !['conflict', 'refused', 'acknowledged', 'cancelled'].includes(request.state)) return false;
+          recoveryRequests.set(request.id, request.revision);
+          return true;
+        });
+        return () => {
+          recoveryListeners.delete(listener);
+          if (recoveryListeners.size) return;
+          stopRecoveryChanges?.();
+          stopRecoveryChanges = undefined;
+        };
+      },
       begin: () => start(),
       follow: () => execute(() => requireScope().follow(capture())),
       update: (updater, fieldInput, autosaveGroupMeeting, opening) => execute(() => {
@@ -4916,6 +4942,7 @@ export class DataEngine {
       }),
       listRecoverable: async () => {
         active();
+        const scan = ++recoveryScan;
         const repairing = this.localWriteback.retry(owner, address => address.kind === 'manual' && Boolean(address.resource && sameResource(address.resource, resource)));
         if (repairing) await repairing; active();
         const values = await store.list(owner, resource); active();
@@ -4931,6 +4958,8 @@ export class DataEngine {
           return [{ value, predecessorId }];
         });
         // Unsaved edits are recoverable on their own. Only saved stages need the previous Save's status.
+        // Watch those exact answers even when the mounted parent already shows another refusal.
+        if (scan === recoveryScan) recoveryRequests = new Map([...requestIds].map(id => [id, recoveryRequests.get(id) ?? -1]));
         const requests = await this.commits.listByIds(requestIds);
         active();
         if (canChooseMatchingSavedCopy) requests.forEach(request => this.rememberCommit(request));
