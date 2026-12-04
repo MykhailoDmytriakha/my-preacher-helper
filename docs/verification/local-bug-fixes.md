@@ -13375,3 +13375,11 @@ In Calendar → sermon → date chip → Edit, one confirmed choice now covers t
 Matching saves and the blank-field case each went red to green. Nine related suites passed all 688 tests. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome checked a desktop edit of both fields, a mobile edit including the date, a different stored audience and clearing a note that was absent on the server. The editor reopened with the server copy and the choice sent no additional Save. Evidence is in artifacts/dec03-closed-calendar-audience-notes/README.md.
 
 After authorized release, open an existing date from Calendar, change the audience and note, and verify both after reopening. Clear the note once and confirm that the same entry remains. If a matching refusal occurs naturally, confirm it from the sermon header. Controlled refusals stay on the emulator.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Confirm the church and city from the Calendar
+
+In Calendar → sermon → date chip → Edit, a city can be confirmed when the same calendar entry and the same church already hold it. A Save of a whole church checks the saved city as part of that church. A blank city on the same church also matches its absent optional field. For a different church or city, ordinary recovery remains available and its preview includes the city typed by the person.
+
+The three matching cases and the missing city in the recovery preview each went red to green. Nine related suites passed all 693 tests. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome confirmed a city at 1180 px, a whole church at 390 px, a cleared city and ordinary recovery for a same-city different church. A later date and note survived, and confirming did not send an extra Save. Evidence is in artifacts/dec03-closed-calendar-place/README.md.
+
+After authorized release, open a disposable existing calendar entry and change its city. Reopen it and check the original church, the new city and the note. Separately change the whole church with its city and reopen again. If a matching refusal occurs naturally, confirm the saved copy. Controlled refusals stay on the emulator.

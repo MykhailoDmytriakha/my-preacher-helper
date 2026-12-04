@@ -3,27 +3,30 @@ import { isDateOnlyKey, shownDayOf } from '@/utils/dateOnly';
 import { isChurchValue } from './churchFieldValue';
 import { existingRowDate, isCapturedDateConflict, matchesDatedRowChange, PREACH_DATE_TARGET, replaceExistingDate } from './datedRowAction';
 import { equalValues, object, readField } from './fieldValues';
-import { expandPreachDateNotes, PREACH_ROW_BIRTH, preachDateFieldTarget } from './preachDateFieldAction';
+import { churchIdentity, expandPreachDateNotes, isCapturedPreachDateFieldConflict, PREACH_DATE_FIELDS, PREACH_ROW_BIRTH, preachDateFieldTarget } from './preachDateFieldAction';
 import { PREACH_STATUS_TARGET } from './preachStatusAction';
-import { boundedRowId, existingRowField, isCapturedRowConflict, replaceExistingRowField, rowConflictPath } from './rowFieldAction';
+import { boundedRowId, existingRowField, replaceExistingRowField, rowConflictPath } from './rowFieldAction';
 import { fillExistingSermonDate, isSermonChurchFill } from './sermonChurchFill';
 
 import type { CommitRequest } from './commits';
+import type { PreachDateField } from './preachDateFieldAction';
 import type { ConflictDetail, DataCommand, DocumentData, FieldChange, FieldValue, Json } from './types';
 
-const DIRECT_TEXT_FIELDS = ['audience', 'notes'] as const;
-type DirectTextField = typeof DIRECT_TEXT_FIELDS[number];
+type CalendarRowIdentity = { id: string; createdAt: string };
 
-export type ClosedSermonCalendarRow = { id: string; createdAt: string; field: 'date' | 'church' | 'status' | DirectTextField };
+export type ClosedSermonCalendarRow = CalendarRowIdentity & (
+  { field: 'date' | 'status' | Exclude<PreachDateField, 'churchCity'> } | { field: 'churchCity'; churchOpening: DocumentData }
+);
 
 function confirmedCalendarValue(field: ClosedSermonCalendarRow['field'], value: string | DocumentData | null) {
-  // The editor displays an absent audience or note as an empty input on the same existing row.
-  return value === null && (field === 'audience' || field === 'notes') ? '' : value;
+  // The editor displays absent optional text as an empty input on the same existing row.
+  return value === null && (field === 'audience' || field === 'notes' || field === 'churchCity') ? '' : value;
 }
 
-function closedCalendarField(row: Omit<ClosedSermonCalendarRow, 'field'>, field: ClosedSermonCalendarRow['field'], value: string | DocumentData | null) {
+function closedCalendarField(row: ClosedSermonCalendarRow, value: string | DocumentData | null) {
+  const { field } = row;
   const target = field === 'date' ? PREACH_DATE_TARGET : field === 'status' ? PREACH_STATUS_TARGET : preachDateFieldTarget(field);
-  return { path: rowConflictPath(row.id, target), after: { exists: true, value: confirmedCalendarValue(field, value) }, calendarRow: { ...row, field } };
+  return { path: rowConflictPath(row.id, target), after: { exists: true, value: confirmedCalendarValue(field, value) }, calendarRow: row };
 }
 
 /** A reschedule or clearance can cover one existing entry. A new or replaced row requires recovery. */
@@ -104,42 +107,55 @@ export function closedSermonCalendarProof(change: FieldChange | undefined, reque
   if (fill !== undefined && !church && !(added && matchesAddedSermonChurch(added, churchValue, matchingFill))) return;
   if (church ? textOpening !== request.baseline.metadata?.revision : textOpening !== undefined) return;
   if (!matchesClosedCalendarDayAction(command, date)) return;
-  const fields = added ? [closedCalendarField(added.row, 'date', added.day), closedCalendarField(added.row, 'church', added.church),
-    closedCalendarField(added.row, 'status', added.status)] : [
-    ...(date ? [closedCalendarField(date.row, 'date', date.day)] : []),
-    ...(church ? [closedCalendarField(church.row, 'church', church.church)] : []),
+  const fields = added ? [closedCalendarField({ ...added.row, field: 'date' }, added.day), closedCalendarField({ ...added.row, field: 'church' }, added.church),
+    closedCalendarField({ ...added.row, field: 'status' }, added.status)] : [
+    ...(date ? [closedCalendarField({ ...date.row, field: 'date' }, date.day)] : []),
+    ...(church ? [closedCalendarField({ ...church.row, field: 'church' }, church.church)] : []),
   ];
   const matchesConflict = (conflict: ConflictDetail) => Boolean((church && isClosedCalendarChurchConflict(conflict, church))
     || (date && dateAction && isCapturedDateConflict(conflict, dateAction, PREACH_DATE_TARGET)));
   return { fields, matchesConflict };
 }
 
+function calendarChurchIdentity(rows: Json | undefined, id: string) {
+  return churchIdentity(existingRowField(rows, id, preachDateFieldTarget('church')));
+}
+
+function closedDetailRow(field: PreachDateField, row: CalendarRowIdentity, change: FieldChange): ClosedSermonCalendarRow | undefined {
+  if (field === 'audience' || field === 'notes') return { ...row, field };
+  const opening = calendarChurchIdentity(change.before.value, row.id);
+  const unchanged = Boolean(opening && equalValues(opening, calendarChurchIdentity(change.after.value, row.id)));
+  if (field === 'churchCity') return opening && unchanged ? { ...row, field, churchOpening: opening } : undefined;
+  if (!unchanged) return { ...row, field };
+}
+
 /** Prove the exact field capture before projecting it onto the opening row. */
-function directCalendarText(field: DirectTextField, change: FieldChange, row: { id: string; createdAt: string }, request: CommitRequest,
+function directCalendarDetail(field: PreachDateField, change: FieldChange, row: CalendarRowIdentity, request: CommitRequest,
   command: Extract<DataCommand, { kind: 'update' }>) {
   const target = preachDateFieldTarget(field);
   const before = existingRowField(change.before.value, row.id, target), after = existingRowField(change.after.value, row.id, target);
   const saved = request.preachDateFieldActions?.[field];
-  const wire = field === 'notes' ? expandPreachDateNotes(command) : command.preachDateFieldActions?.audience;
+  const wire = field === 'notes' ? expandPreachDateNotes(command) : command.preachDateFieldActions?.[field];
   if (!saved || !wire || wire.rowId !== row.id || wire.rowCreatedAt !== row.createdAt || wire.predecessorOperationId
     || wire.observedRevision !== request.baseline.metadata?.revision || before === undefined || after === undefined
     || equalValues(before, after) || !equalValues(wire.before, before) || !equalValues(wire.after, after)) return;
   const { time: _wireTime, ...sent } = wire;
   const { time: _savedTime, ...captured } = saved;
-  if (!equalValues(sent, captured)) return;
-  return { field: closedCalendarField(row, field, after),
+  const detailRow = closedDetailRow(field, row, change);
+  if (!detailRow || !equalValues(sent, captured)) return;
+  return { field: closedCalendarField(detailRow, after),
     project: (rows: Json | undefined) => replaceExistingRowField(rows, row.id, after, target),
-    matchesConflict: (conflict: ConflictDetail) => isCapturedRowConflict(conflict, wire, target) };
+    matchesConflict: (conflict: ConflictDetail) => isCapturedPreachDateFieldConflict(conflict, { [field]: wire }) };
 }
 
-/** Editing an existing date can safely certify its day, audience and notes together. */
+/** Certify only the fields authored together while editing one existing calendar entry. */
 export function closedDirectCalendarProof(rowId: string, change: FieldChange, request: CommitRequest, command: Extract<DataCommand, { kind: 'update' }>) {
   const before = change.before.value, after = change.after.value;
   const createdAt = existingRowField(before, rowId, PREACH_ROW_BIRTH);
   if (!change.before.exists || !change.after.exists || !createdAt || existingRowField(after, rowId, PREACH_ROW_BIRTH) !== createdAt) return;
   const row = { id: rowId, createdAt };
-  const details = DIRECT_TEXT_FIELDS.flatMap(key => {
-    const captured = directCalendarText(key, change, row, request, command);
+  const details = PREACH_DATE_FIELDS.flatMap(key => {
+    const captured = directCalendarDetail(key, change, row, request, command);
     return captured ? [captured] : [];
   });
   if (Object.keys(command.preachDateFieldActions ?? {}).length !== details.length) return;
@@ -149,7 +165,7 @@ export function closedDirectCalendarProof(rowId: string, change: FieldChange, re
   const dateChange = equalValues(projected, after) ? undefined : { ...change, before: { exists: true, value: projected } };
   const date = dateChange && closedSermonDate(dateChange);
   if ((dateChange && date?.row.id !== rowId) || !matchesClosedCalendarDayAction(command, date)) return;
-  const fields = [...(date ? [closedCalendarField(row, 'date', date.day)] : []), ...details.map(({ field }) => field)];
+  const fields = [...(date ? [closedCalendarField({ ...row, field: 'date' }, date.day)] : []), ...details.map(({ field }) => field)];
   const timePaths = [
     ...(date ? [['preachDateAction', 'time']] : []),
     ...details.map(({ field }) => ['preachDateFieldActions', field.calendarRow.field, 'time']),
@@ -161,6 +177,7 @@ export function closedDirectCalendarProof(rowId: string, change: FieldChange, re
 
 export function readClosedSermonCalendarField(rows: Json | undefined, row: ClosedSermonCalendarRow): FieldValue {
   if (existingRowField(rows, row.id, PREACH_ROW_BIRTH) !== row.createdAt) return { exists: false };
+  if (row.field === 'churchCity' && !equalValues(row.churchOpening, calendarChurchIdentity(rows, row.id))) return { exists: false };
   if (row.field === 'date') {
     const day = existingRowDate(rows, row.id, PREACH_DATE_TARGET);
     return day === undefined ? { exists: false } : { exists: true, value: shownDayOf(day) };

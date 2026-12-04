@@ -13,10 +13,12 @@ import { useTranslation } from '@locales/useTranslation';
 import { useSermonPreparationFields } from './useSermonPreparationFields';
 
 import type { ManualTextBinding } from '@/components/common/manualTextBinding';
+import type { ClosedManualField } from '@/data-engine/closedManualSave';
 import type { ExegeticalPointHistoryEntry } from '@/data-engine/exegeticalPointAction';
 import type { StoredManualScope } from '@/data-engine/manualScopes.client';
 import type { DocumentData, Json } from '@/data-engine/types';
 import type { Preparation, Sermon } from '@/models/models';
+import type { TFunction } from 'i18next';
 
 export type SermonCorePatch = Partial<Pick<Sermon, 'title' | 'verse' | 'date' | 'church' | 'isPreached' | 'sourceNoteIds'>>;
 export interface QueuedCoreDelivery { delivery: 'queued' }
@@ -25,6 +27,23 @@ const CORE_SLOT = 'core';
 const METADATA_SLOT = 'sermon-metadata';
 export const SERMON_WORKSPACE_SLOT = 'sermon';
 const NOT_EDITABLE = 'The sermon is not available for editing';
+
+function savedSermonFieldPreview({ path: [field], after, calendarRow }: ClosedManualField, slot: string, t: TFunction, language: string) {
+  if (calendarRow?.field === 'church') return [t('calendar.title'), t('calendar.church'), churchFieldWords(after.value)].join(' · ');
+  if (calendarRow?.field === 'churchCity' || calendarRow?.field === 'audience' || calendarRow?.field === 'notes') {
+    const words = typeof after.value === 'string' && after.value;
+    const label = calendarRow.field === 'churchCity' ? t('calendar.city') : t(`calendar.${calendarRow.field}`);
+    const context = calendarRow.field === 'churchCity' ? [calendarRow.churchOpening.name] : [];
+    return [...context, label, words || t('dataSync.emptyField')].join(' · ');
+  }
+  if (field === 'preachDates') {
+    const day = typeof after.value === 'string' && formatDay(after.value, dateFnsLocaleFor(language));
+    return day ? [t(plainPreachDateEditRow(slot) ? 'calendar.date' : 'addSermon.plannedDateLabel'), day].join(' · ') : t('calendar.dateNotSet');
+  }
+  if (field !== 'church') return String(after.value ?? '');
+  const words = churchFieldWords(after.value);
+  return words ? [t('calendar.church'), words].join(' · ') : t('calendar.unspecifiedChurch');
+}
 
 /** Apply only supplied fields; undefined explicitly removes an optional field. */
 function patchFields(current: DocumentData, patch: Record<string, unknown>, nested = false): DocumentData {
@@ -196,20 +215,8 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     try {
       const details = metadataForm.matchingSavedCopyDetails(source);
       if (details?.revision !== revision) return [];
-      const preview = details.fields.filter(({ calendarRow }) => calendarRow?.field !== 'status').map(({ path: [field], after, calendarRow }) => {
-        if (calendarRow?.field === 'church') return [t('calendar.title'), t('calendar.church'), churchFieldWords(after.value)].join(' · ');
-        if (calendarRow?.field === 'audience' || calendarRow?.field === 'notes') {
-          const words = typeof after.value === 'string' && after.value;
-          return [t(`calendar.${calendarRow.field}`), words || t('dataSync.emptyField')].join(' · ');
-        }
-        if (field === 'preachDates') {
-          const day = typeof after.value === 'string' && formatDay(after.value, dateFnsLocaleFor(language));
-          return day ? [t(plainPreachDateEditRow(source.slot) ? 'calendar.date' : 'addSermon.plannedDateLabel'), day].join(' · ') : t('calendar.dateNotSet');
-        }
-        if (field !== 'church') return String(after.value ?? '');
-        const words = churchFieldWords(after.value);
-        return words ? [t('calendar.church'), words].join(' · ') : t('calendar.unspecifiedChurch');
-      }).join('\n');
+      const preview = details.fields.filter(({ calendarRow }) => calendarRow?.field !== 'status')
+        .map(field => savedSermonFieldPreview(field, source.slot, t, language)).join('\n');
       return [{ ...choice, preview, closedManual: { source, ...details } }];
     } catch { return []; }
   }) : [];

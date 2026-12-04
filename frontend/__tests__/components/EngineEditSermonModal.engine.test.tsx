@@ -211,6 +211,76 @@ it.each([
   reopened.unmount();
 });
 
+it.each([
+  { scenario: 'matching city of the same church', field: 'churchCity', accepted: true, clearsCity: false },
+  { scenario: 'cleared city of the same church', field: 'churchCity', accepted: true, clearsCity: true },
+  { scenario: 'the same city of another church', field: 'churchCity', accepted: false, clearsCity: false },
+  { scenario: 'the whole church and its city', field: 'church', accepted: true, clearsCity: false },
+  { scenario: 'the same church with a different city', field: 'church', accepted: false, clearsCity: false },
+] as const)('confirms the calendar church only with the exact selected place ($scenario)', async ({ field, accepted, clearsCity }) => {
+  const row = { ...originalDates[0], church: { ...church, city: 'Town' } };
+  const opening = { ...original, value: { ...original.value!, preachDates: [row, originalDates[1]], isPreached: false } };
+  const harness = membershipEngineHarness([opening]);
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+    recoveryPresence: { hold: () => () => undefined, held: async () => false },
+  }));
+  jest.mocked(harness.transport.send).mockImplementationOnce(async command =>
+    ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+  const view = render(<CalendarEditor rowId={row.id} />);
+  const city = await screen.findByLabelText('calendar.city');
+  await waitFor(() => expect(city).toBeEnabled());
+  const newCity = clearsCity ? '' : 'Boston';
+  if (field === 'churchCity') {
+    fireEvent.change(city, { target: { value: newCity } });
+  } else {
+    fireEvent.change(screen.getByRole('combobox', { name: 'calendar.church' }), { target: { value: 'O' } });
+    fireEvent.pointerDown(await screen.findByRole('option', { name: /Other chapel/ }));
+  }
+  await waitFor(() => expect(screen.getByRole('button', { name: 'buttons.save' })).toBeEnabled());
+  await save();
+  await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
+    expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
+  const [request] = await harness.commits.list('owner');
+  expect(request.command).toMatchObject({ preachDateFieldActions: { [field]: { rowId: row.id,
+    after: field === 'churchCity' ? newCity : mockOtherChurch } } });
+  view.unmount();
+  await act(settleEngine);
+
+  const storedChurch = field === 'churchCity'
+    ? { ...(accepted ? church : mockOtherChurch), ...(!clearsCity && { city: newCity }) }
+    : { ...mockOtherChurch, ...(!accepted && { city: 'A later city' }) };
+  const stored = { ...opening, metadata: { ...opening.metadata!, revision: 2 }, value: { ...opening.value!,
+    preachDates: [{ ...row, church: storedChurch, notes: 'Keep the separately saved note' }, originalDates[1]] } };
+  harness.replace(stored);
+  const reopened = render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+    <ReopenedSermonHeader capture={() => undefined} />
+    {!accepted && <EnginePreachDateModal sermonId={resource.id} action={{ kind: 'edit', dateId: row.id }} onClose={() => undefined} />}
+  </DataDocumentProvider></DataEngineProvider>);
+  const readRequest = async () => (await harness.commits.list('owner')).find(item => item.id === request.id);
+  if (accepted) {
+    const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+    const preview = field === 'churchCity' ? `Named church · calendar.city · ${newCity || 'dataSync.emptyField'}` : 'calendar.church · Other chapel, Other city';
+    expect(keep.parentElement?.parentElement).toHaveTextContent(preview);
+    fireEvent.click(keep);
+    await waitFor(async () => expect(await readRequest()).toMatchObject({ state: 'cancelled' }));
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    expect(harness.read(resource)).toEqual(stored);
+  } else {
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByText('dataSync.phase.refused');
+    await act(settleEngine);
+    expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+    expect(await readRequest()).toMatchObject({ state: 'refused' });
+    if (field === 'churchCity') {
+      const choices = await dialog.findByRole('combobox', { name: 'dataSync.recoveryLabel' });
+      const draft = within(choices).getByRole('option', { name: 'Opening' });
+      fireEvent.change(choices, { target: { value: (draft as HTMLOptionElement).value } });
+      expect(await dialog.findByText(/Named church, Boston/)).toBeVisible();
+    }
+  }
+  reopened.unmount();
+});
+
 it.each(['both saved', 'both saved with provisional time', 'verse differs', 'date and both texts match', 'mixed date differs',
   'mixed verse differs', 'date changed before choosing', 'a later heading draft', 'heading opened during discovery'] as const)(
   'offers the saved title and verse together only if both fields match (%s)', async outcome => {

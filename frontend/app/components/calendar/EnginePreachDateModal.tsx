@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import FormDialog, { FormActions } from '@/components/ui/FormDialog';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
-import { readChangedPreachDateFieldVersions, useDataForm, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { churchFieldWords, readChangedPreachDateFieldVersions, useDataForm, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { newClientId } from '@/utils/clientId';
 import { contentFingerprint } from '@/utils/contentFingerprint';
 import { getTodayDateOnlyKey, toDateOnlyKey } from '@/utils/dateOnly';
@@ -66,7 +66,7 @@ export function EnginePreachDateModal({ sermonId, action, onClose }: {
   const recovery = useRecoveryDiscovery({ identity: form.recoveryIdentity, enabled: !loading && form.recoveryReady, version: form.recoveryVersion,
     list: async () => (await form.listRecoverable()).map(source => ({ id: source.scopeId,
       title: String(source.record.baseline.value?.title ?? sermonId), preview: ((source.record.stage[0]?.value ?? []) as unknown as PreachDate[])
-        .map(date => [date.date, date.church.name, date.audience, date.notes].filter(Boolean).join(' · ')).join('\n').slice(0, 500),
+        .map(date => [date.date, churchFieldWords(date.church) ?? date.church?.name, date.audience, date.notes].filter(Boolean).join(' · ')).join('\n').slice(0, 500),
       discard: () => form.discardRecovery(source) })), recover: form.recover });
   const shown = form.comparison;
   const versions = shown?.stored.value ? shown.conflictPaths.flatMap(path => {
