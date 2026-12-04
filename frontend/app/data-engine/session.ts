@@ -40,7 +40,7 @@ import { readPrivateDocumentReview } from './privateDocumentReview';
 import { privateFieldDecision, type PrivateFieldDecision } from './privateFieldReview';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
 import { compactRowTextStamps } from './rowDetailAction';
-import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, clearRowFieldDrafts, hasUncapturedAutosaveRowField, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
+import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
 import { keepReselectedRowFields } from './rowReselectionChoice';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
 import { chooseSermonThoughtText, readSermonPlanModeComparison, readSermonPreparationConfirmation, readSermonThoughtTextReview, refreshSermonThoughtTextReview } from './sermonFieldChoice';
@@ -75,7 +75,7 @@ import type { AutosaveFieldActions, AutosaveFieldDrafts, AutosaveFieldStamp } fr
 import type { GroupMeetingReview } from './groupMeetingReview';
 import type { GroupTextDecision } from './groupTextReview';
 import type { PreachStatusAction } from './preachStatusAction';
-import type { AutosaveRowFieldActions, RowFieldDrafts } from './rowFieldAutosave';
+import type { AutosaveRowFieldActions, RowFieldDrafts, RowTextReceipts } from './rowFieldAutosave';
 import type { PlanCellDraft, PlanCellEdit, PlanCellOpening } from './sermonPlanCellSession';
 import type { SourceNoteLinkCapture } from './sourceNoteLinkCapture';
 import type { CommandResult, ConflictDetail, CouncilTopicPlacementCapture, DataCommand, DocumentData, ResourceSnapshot, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture, ServiceOrderPlacementCapture, ServiceOrderPlacementComparison, ServiceOrderStepPlacementCapture } from './types';
@@ -177,6 +177,7 @@ export class DataSession {
   private reservedEditGeneration = 0;
   private observedWhileAwaitingHeldFields?: ResourceSnapshot;
   private latestStudyNoteServer?: ResourceSnapshot;
+  private rowTextReceipts?: RowTextReceipts;
 
   constructor(snapshot: ResourceSnapshot) {
     this.state = { confirmed: copy(snapshot), draft: copy(snapshot.value), dirty: false, editGeneration: 0, remoteCandidate: null, conflicts: [], pending: {} };
@@ -584,6 +585,7 @@ export class DataSession {
     // Two private local branches are not a server answer. Keep them separate until delivery or recovery.
     if (merged.conflicts.length) return false;
     const draft = merged.value.exists ? merged.value.value as DocumentData : null;
+    this.rowTextReceipts = undefined;
     this.edit(draft);
     this.registerCommit(request.id, this.state.editGeneration, request.value, request.command?.operationId, request);
     if (borrowedManualScope) this.state.pending[request.id].borrowedManualScope = borrowedManualScope;
@@ -592,8 +594,10 @@ export class DataSession {
     return true;
   }
 
+  getRowTextReceipts(): RowTextReceipts | undefined { return this.rowTextReceipts; }
+
   /** One projection rule for mounted editors and recovery of editors that already closed. */
-  applyCommit(request: CommitRequest): boolean {
+  applyCommit(request: CommitRequest, knownRequest = false): boolean {
     if (request.state === 'cancelled') {
       const held = this.state.pending[request.id];
       if (this.state.groupTextReview?.requestId === request.id) delete this.state.groupTextReview;
@@ -694,7 +698,7 @@ export class DataSession {
       const scratchPath = capturedScratchRemovalPath(request) ?? capturedGuardedScratchTextPath(request);
       const otherConflicts = scratchPath ? this.state.conflicts.filter(({ path }) =>
         !equalValues(path, scratchPath) && !equalValues(path, scratchPath.slice(0, 2))) : [];
-      this.accept(request.result, request.atomic?.kind === 'analysis-reshape', request);
+      this.accept(request.result, request.atomic?.kind === 'analysis-reshape', request, knownRequest);
       // A scoped scratch answer cannot resolve another question already in the editor.
       if (otherConflicts.length) {
         const paths = this.state.conflicts.map(conflict => conflict.path);
@@ -774,7 +778,7 @@ export class DataSession {
    * Queued, sending and unknown operations must retain their identity until acknowledged. */
   release(operationId: string): void { delete this.state.pending[operationId]; }
 
-  accept(result: CommandResult, wholeAnalysisFrame = false, request?: CommitRequest): void {
+  accept(result: CommandResult, wholeAnalysisFrame = false, request?: CommitRequest, knownRequest = false): void {
     const submitted = this.state.pending[result.operationId];
     if (!submitted) return;
     if (result.kind !== 'acknowledged') {
@@ -852,6 +856,7 @@ export class DataSession {
     const newerSubmitted = acceptedOperation && Object.entries(this.state.pending).find(([id, pending]) =>
       pending.generation > submitted.generation && (id === acceptedOperation || pending.operations?.includes(acceptedOperation)))?.[1];
     const ancestor = newerSubmitted ? newerSubmitted.value : submitted.value;
+    this.rowTextReceipts = carryRowTextReceipts(this.state, accepted, this.rowTextReceipts, request, knownRequest);
     adoptAcknowledgedStudyNoteFields(this.state, submitted, accepted, result.operationId);
     if (equalValues(accepted, result.snapshot) || equalValues(accepted, this.latestStudyNoteServer)) this.activateStudyNoteReturn(accepted);
     // The merge may transport a sibling's receipt without asserting that the person observed its body.

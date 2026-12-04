@@ -93,6 +93,7 @@ import type { PrayerStatusObservations } from './prayerStatusAction';
 import type { PrayerTextObservations } from './prayerTextAction';
 import type { PreachDateFieldActions, PreachDateFieldSave } from './preachDateFieldAction';
 import type { PreachStatusAction, PreachStatusCapture } from './preachStatusAction';
+import type { RowTextReceipts } from './rowFieldAutosave';
 import type { AutosaveRowFieldActions } from './rowFieldAutosave';
 import type { DataEngineRuntime } from './runtime';
 import type { SeriesFieldObservations } from './seriesFieldAction';
@@ -504,6 +505,8 @@ function ordinaryDeliveryChains(records: readonly CommitRequest[]): DeliveryChai
 
 type CommitSaveOptions = { scratchTextRecovery?: true; scratchRemoval?: true; noteContent?: StudyNoteContentCapture | null; commentCompanions?: CommentCompanionProofs; predecessorId?: string | null; predecessorIds?: readonly string[]; retentionScope?: string;
   pendingRemoval?: PendingRemovalOpening;
+  rowTextReceipts?: RowTextReceipts;
+  knowsRowTextRequest?: (request: CommitRequest) => boolean;
   seriesMembership?: SeriesMembershipCapture;
   preachDateAction?: DatedRowActionCapture;
   meetingDateAction?: DatedRowActionCapture;
@@ -1146,7 +1149,8 @@ export class CommitQueue {
       ? { [editorAction.homileticPositionReview]: baseline.metadata.revision } : undefined;
     const autosaveFields = groupMove || councilMove ? {} : uncapturedAutosaveFields(intent, baseline, predecessor, records, editorId);
     const rowFields = groupMove || councilMove ? {}
-      : captureRowFields(intent, baseline, predecessor, records, frozenOptions?.documentMetadataTime, frozenOptions?.thoughtPlacementIds, frozenOptions?.thoughtTextId);
+      : captureRowFields(intent, baseline, predecessor, records, frozenOptions?.documentMetadataTime, frozenOptions?.thoughtPlacementIds, frozenOptions?.thoughtTextId,
+        { knows: frozenOptions?.knowsRowTextRequest ?? (request => request.editorId === editorId), receipts: frozenOptions?.rowTextReceipts });
     const creationRowOpening = predecessor && baseline.value === null && baseline.metadata === null && hasQueuedCreationRowFields(baseline.resource.collection)
       && equalValues(intent.pending[predecessor.id]?.value, predecessor.value)
       ? captureQueuedCreationRowFields(baseline, intent.draft, predecessor, records) : undefined;

@@ -314,21 +314,41 @@ export class EditorController {
   private clearedCommits = 0;
   private atomicPending = new Map<string, AtomicCommitIdentity>();
 
-  private constructor(private readonly options: ControllerOptions) {
-    this.session = new DataSession(options.snapshot);
+  private readonly openingRequests: ReadonlySet<string>;
+
+  private constructor(private readonly options: ControllerOptions, saved?: EditorRecord | null) {
+    const checkpoint = saved?.checkpoint ?? options.submittedCheckpoint;
+    this.session = checkpoint ? DataSession.restore(checkpoint) : new DataSession(options.snapshot);
+    // A restored private draft can mask the submitted projection. It grants no
+    // new authority over requests from other openings.
+    const pending = checkpoint?.pending ?? {};
+    const intents = Object.values(pending);
+    const latestGeneration = intents.reduce((latest, intent) => Math.max(latest, intent.generation), 0);
+    const masked = saved && intents.some(intent => intent.generation === latestGeneration
+      && !equalValues(saved.checkpoint.draft, intent.value));
+    this.openingRequests = new Set(masked ? [] : Object.keys(pending));
   }
 
+  private readonly knowsRowTextRequest = (request: CommitRequest): boolean =>
+    request.editorId === this.options.editorId || this.openingRequests.has(request.id);
+
   static async open(options: ControllerOptions): Promise<EditorController> {
-    const controller = new EditorController(options);
     const saved = await options.store.read(options.owner, options.editorId);
-    controller.assertCurrent();
+    if (!options.isCurrentOwner(options.owner)) throw new InactiveEditorError();
     if (saved) {
       const resource = saved.checkpoint.confirmed.resource;
       if (saved.owner !== options.owner || saved.editorId !== options.editorId
         || resource.collection !== options.snapshot.resource.collection || resource.id !== options.snapshot.resource.id) {
         throw new Error('Checkpoint identity mismatch');
       }
-      controller.session = DataSession.restore(saved.checkpoint);
+    } else if (options.submittedCheckpoint) {
+      const resource = options.submittedCheckpoint.confirmed.resource;
+      if (resource.collection !== options.snapshot.resource.collection || resource.id !== options.snapshot.resource.id) {
+        throw new Error('Submitted checkpoint identity mismatch');
+      }
+    }
+    const controller = new EditorController(options, saved);
+    if (saved) {
       controller.prepared = saved.prepared;
       controller.unfinalized = saved.unfinalized ?? [];
       controller.completedCommits = saved.completedCommits ?? [];
@@ -337,12 +357,6 @@ export class EditorController {
       options.onRecoverySources?.(controller.recoverySources);
       controller.held = true;
       controller.clearedCommits = controller.completedCommits.length;
-    }
-    if (!saved && options.submittedCheckpoint) {
-      const checkpoint = options.submittedCheckpoint;
-      if (checkpoint.confirmed.resource.collection !== options.snapshot.resource.collection
-        || checkpoint.confirmed.resource.id !== options.snapshot.resource.id) throw new Error('Submitted checkpoint identity mismatch');
-      controller.session = DataSession.restore(checkpoint);
     }
     controller.unsubscribe = options.runtime.subscribe(event => controller.onRuntime(event));
     if (options.commits) controller.stopCommits = options.commits.subscribe(({ request }) => controller.onCommit(request));
@@ -768,6 +782,7 @@ export class EditorController {
           return { ...record, checkpoint: session.checkpoint(), completedCommits: completed };
         };
         const options = { ...captureSaveOptions(submission, pending, captureScope, pendingRemoval), checkpoint: projectCheckpoint,
+          rowTextReceipts: this.session.getRowTextReceipts(), knowsRowTextRequest: this.knowsRowTextRequest,
           ...(capturedAction && !captured.guardedScratchText && { action: capturedAction }), ...(scratchRemovalValue && { scratchRemoval: true as const }), noteContent: capturedContent, planCellSaveIds, serviceOrderInput, serviceOrderComparison };
         const saved = async () => {
           const capture = onCaptured ? await this.options.commits!.saveWithReceipt(this.options.editorId, submission, options) : null;
@@ -1365,7 +1380,7 @@ export class EditorController {
       }
     }
     if (request.result && ['acknowledged', 'conflict', 'refused'].includes(request.state)) this.result = request.result;
-    if (this.session.applyCommit(request)) this.completedCommits.push(request.id);
+    if (this.session.applyCommit(request, this.knowsRowTextRequest(request))) this.completedCommits.push(request.id);
     if (request.state === 'acknowledged') this.followReplacementAfterDelivery();
     // Cancelled elsewhere with nothing of ours left in flight: the old refusal or conflict answers nothing.
     if (request.state === 'cancelled' && !this.prepared && !Object.keys(this.session.checkpoint().pending).length) this.result = null;

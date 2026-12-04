@@ -151,18 +151,20 @@ function retainAtomicParticipants(requests: readonly CommitRequest[], references
   } while (expanded);
 }
 
-/** An old-format edit derives its row opening before releasing the earlier queued writes. */
-function retainLegacyCreationRowHistory(requests: readonly CommitRequest[], references: Set<string>): void {
-  const pending = requests.filter(request => request.state === 'queued' && !request.initialized && request.predecessor
+/** While a pre-acknowledgement row save is pending, later typing can still need its creation chain. */
+function retainCreationRowHistory(requests: readonly CommitRequest[], references: Set<string>): void {
+  // An empty capture can be a row addition. Missing captures still use the legacy initialization rule.
+  const pending = requests.filter(request => (request.state === 'queued' || request.state === 'prepared') && request.predecessor
     && !request.atomic && request.value !== null && request.baseline.value === null && request.baseline.metadata === null
-    && request.creationRowOpening === undefined && hasQueuedCreationRowFields(request.baseline.resource.collection));
+    && hasQueuedCreationRowFields(request.baseline.resource.collection)
+    && (request.creationRowOpening || (request.state === 'queued' && !request.initialized)));
   if (!pending.length) return;
   const byId = new Map(requests.map(request => [request.id, request]));
   const visited = new Set<string>();
   for (const request of pending) {
     const { collection, id } = request.baseline.resource;
     let prior = byId.get(request.predecessor!);
-    if (!prior || !sharesEditorOpening(prior.editorId, request.editorId)) continue;
+    if (!prior || (!request.creationRowOpening && !sharesEditorOpening(prior.editorId, request.editorId))) continue;
     while (prior && !visited.has(prior.id) && !prior.atomic && prior.owner === request.owner
       && prior.baseline.value === null && prior.baseline.metadata === null
       && prior.baseline.resource.collection === collection && prior.baseline.resource.id === id
@@ -223,7 +225,7 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
   };
   const finish = () => {
     if (--remaining) return;
-    retainLegacyCreationRowHistory(requests, references);
+    retainCreationRowHistory(requests, references);
     for (const request of requests) {
       if (!request.initialized && request.predecessor) references.add(request.predecessor);
       const stage = meetingStages.get(request.editorId);

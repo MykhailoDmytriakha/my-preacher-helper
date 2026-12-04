@@ -129,7 +129,7 @@ it('collects released rows on a later pass and keeps an answered row whose snaps
   await abandoned();
 });
 
-it.each([false, true])('keeps the ancestry of old queued row edits only while needed (opening captured: %s)', async openingCaptured => {
+it.each([false, true])('keeps queued row ancestry only while needed (opening captured: %s)', async openingCaptured => {
   const commits = createIndexedDbCommitStore();
   const baseline: ResourceSnapshot = { resource: { collection: 'councils', id: 'council' }, value: null, metadata: null };
   const enqueue = (id: string, generation: number, predecessor: string | null, captured = false) => commits.create({
@@ -147,11 +147,15 @@ it.each([false, true])('keeps the ancestry of old queued row edits only while ne
     await commits.compareAndSet(saved, { ...saved, initialized: true, state: 'acknowledged', result });
     await commits.releaseProjection!('owner', [saved.id]);
   }
-  expect((await commits.list('owner')).map(saved => saved.id)).toEqual(openingCaptured
-    ? [first.id, later.id] : [create.id, first.id, later.id]);
+  const chain = [create.id, first.id, later.id];
+  expect((await commits.list('owner')).map(saved => saved.id)).toEqual(chain);
 
-  await commits.compareAndSet(later, { ...later, initialized: true, creationRowOpening: {} });
-  expect((await commits.list('owner')).map(saved => saved.id)).toEqual([later.id]);
+  const initialized = await commits.compareAndSet(later, { ...later, initialized: true });
+  expect((await commits.list('owner')).map(saved => saved.id)).toEqual(openingCaptured ? chain : [later.id]);
+
+  await commits.compareAndSet(initialized, acknowledge(initialized));
+  await commits.releaseProjection!('owner', [later.id]);
+  expect(await commits.list('owner')).toEqual([]);
 });
 
 it('bounds full payloads over a thousand acknowledged autosaves and factory reloads, retaining small dedupe markers', async () => {

@@ -1,0 +1,1006 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`bridges only the opening chain (n1 A1 was pending at construction) 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": null,
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-6",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Continued words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Continued words",
+  "sha256": [
+    "5ed3b9680d510236acb111e57a59d64d3d2b041c4a197ef5944e8b80ae2fd5a8",
+    "96320098b47f7e84c787317cddbc7c72f955a9cbb4cbc3dea8c6d2f9953a9cbe",
+    "d641d6dc91bc22ff4ef2caf86b978d8c5efd5d4db5b9fb51bddff6d10e19700c",
+  ],
+}
+`;
+
+exports[`bridges only the opening chain (n1 a competing writer saved after A1) 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": null,
+      },
+    ],
+    [
+      {
+        "after": "Unseen competing words",
+        "before": "Adopted words",
+        "observedRevision": 2,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800748,
+          "latestMs": 1794484800752,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-6",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Unseen competing words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Unseen competing words",
+  "sha256": [
+    "5ed3b9680d510236acb111e57a59d64d3d2b041c4a197ef5944e8b80ae2fd5a8",
+    "96320098b47f7e84c787317cddbc7c72f955a9cbb4cbc3dea8c6d2f9953a9cbe",
+    "6325c12f5edbc3c3be4f42911f9f4801953e5ac72149ba219f7f8477ef8dbb03",
+    "d641d6dc91bc22ff4ef2caf86b978d8c5efd5d4db5b9fb51bddff6d10e19700c",
+  ],
+}
+`;
+
+exports[`bridges only the opening chain (n3 A1 was adopted before the first render) 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": null,
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "conflict",
+  ],
+  "local": "Continued words",
+  "pending": [
+    "conflict",
+  ],
+  "questions": [
+    "conflict",
+    true,
+    true,
+  ],
+  "queue": [
+    "conflict",
+  ],
+  "server": "Adopted words",
+  "sha256": [
+    "5ed3b9680d510236acb111e57a59d64d3d2b041c4a197ef5944e8b80ae2fd5a8",
+    "05c2494c537520734660b1e83a8426e347e58b61ecf4b996a4b26d1556cabaac",
+    "60cbbdcb216bf2236885ec1d2e906eb2aad0e754c3c570b1a2bf61891308d18d",
+  ],
+}
+`;
+
+exports[`matches released client P1a-1 own typing on a stale render 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "First edit",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "First edit",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Continued words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Continued words",
+  "sha256": [
+    "192ff21cc7883baf1dc128760adf054070768668d100dd516df26cd44b3d5005",
+    "0525c087500985bc0dc0ad9cbbffb84f027ac01e2b8533a2366e7e568b6233eb",
+  ],
+}
+`;
+
+exports[`matches released client P1a-2 own undo on a stale render 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "First edit",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Opening",
+        "before": "First edit",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800297,
+          "latestMs": 1794484800303,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Opening",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Opening",
+  "sha256": [
+    "192ff21cc7883baf1dc128760adf054070768668d100dd516df26cd44b3d5005",
+    "b1f85d687dc86409e6ca86e983414f015196c0da672dab189388108b1e8b1782",
+  ],
+}
+`;
+
+exports[`matches released client P1b adopted creation save not rendered after creation ACK 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": null,
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800297,
+          "latestMs": 1794484800303,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "conflict",
+  ],
+  "local": "Continued words",
+  "pending": [
+    "conflict",
+  ],
+  "questions": [
+    "conflict",
+    true,
+    true,
+  ],
+  "queue": [
+    "conflict",
+  ],
+  "server": "Adopted words",
+  "sha256": [
+    "8b5627aaf6cbad8400e2e0fa59a25c787075d48f9fbac534fed826e9d0233a64",
+    "2eb828720f9ea094b7df5343c06e3aa61696e8db9ec831271dad3e8b8ff00ccd",
+    "094ec13fd3638b20daae3f86e8cdb5304a7aef86884053228dc7f5765bf733b5",
+  ],
+}
+`;
+
+exports[`matches released client P1c adopted creation save rendered before creation ACK 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": null,
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-6",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": null,
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Continued words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Continued words",
+  "sha256": [
+    "8b5627aaf6cbad8400e2e0fa59a25c787075d48f9fbac534fed826e9d0233a64",
+    "2eb828720f9ea094b7df5343c06e3aa61696e8db9ec831271dad3e8b8ff00ccd",
+    "777ab92668aff489a0558de0d4008c5daf967ca51a8fd83916b3c19c160fd9d1",
+  ],
+}
+`;
+
+exports[`matches released client c adopted action after ACK 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800298,
+          "latestMs": 1794484800302,
+        },
+        "unseenRevision": 2,
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "conflict",
+  ],
+  "local": "Continued words",
+  "pending": [
+    "conflict",
+  ],
+  "questions": [
+    "conflict",
+    true,
+    true,
+  ],
+  "queue": [
+    "conflict",
+  ],
+  "server": "Adopted words",
+  "sha256": [
+    "5c8755d27bc08bd188ae3ac5ff4e0a16e02ecb10ae6cc6de0f835bae0021a4be",
+    "edc7a6236c10e0954995e0a3c629dc40318408c5388266bba8830bd03170f43c",
+  ],
+}
+`;
+
+exports[`matches released client c adopted action typed before ACK 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800297,
+          "latestMs": 1794484800303,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Continued words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Continued words",
+  "sha256": [
+    "5c8755d27bc08bd188ae3ac5ff4e0a16e02ecb10ae6cc6de0f835bae0021a4be",
+    "13e91c2652b40511c0a034cf352cb6c388b9886dd5ee3bf09f87de541d35a49b",
+  ],
+}
+`;
+
+exports[`matches released client c adopted same-page save after ACK 1`] = `
+{
+  "actions": [
+    null,
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800298,
+          "latestMs": 1794484800302,
+        },
+        "unseenRevision": 3,
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "conflict",
+  ],
+  "local": "Continued words",
+  "pending": [
+    "conflict",
+  ],
+  "questions": [
+    "conflict",
+    true,
+    true,
+  ],
+  "queue": [
+    "conflict",
+  ],
+  "server": "Adopted words",
+  "sha256": [
+    "d7d61c2c9df22acb420f9c255bf90567c9e28eee89d54c1b7beb254b2e5935c4",
+    "7cc4d35391016f8adc784a93ce0a5bad04ab35c1a8ce96320d68ea2b8feafe21",
+    "26b01d6367f0831043538a8e696ed3b880f9b8a2f1c5e5afcd892767287e95c7",
+  ],
+}
+`;
+
+exports[`matches released client c adopted tab save after ACK 1`] = `
+{
+  "actions": [
+    null,
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800298,
+          "latestMs": 1794484800302,
+        },
+        "unseenRevision": 3,
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "conflict",
+  ],
+  "local": "Continued words",
+  "pending": [
+    "conflict",
+  ],
+  "questions": [
+    "conflict",
+    true,
+    true,
+  ],
+  "queue": [
+    "conflict",
+  ],
+  "server": "Adopted words",
+  "sha256": [
+    "d7d61c2c9df22acb420f9c255bf90567c9e28eee89d54c1b7beb254b2e5935c4",
+    "7cc4d35391016f8adc784a93ce0a5bad04ab35c1a8ce96320d68ea2b8feafe21",
+    "26b01d6367f0831043538a8e696ed3b880f9b8a2f1c5e5afcd892767287e95c7",
+  ],
+}
+`;
+
+exports[`matches released client c adopted tab save while creation is queued 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": null,
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-6",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": null,
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Continued words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Continued words",
+  "sha256": [
+    "8b5627aaf6cbad8400e2e0fa59a25c787075d48f9fbac534fed826e9d0233a64",
+    "2eb828720f9ea094b7df5343c06e3aa61696e8db9ec831271dad3e8b8ff00ccd",
+    "777ab92668aff489a0558de0d4008c5daf967ca51a8fd83916b3c19c160fd9d1",
+  ],
+}
+`;
+
+exports[`matches released client d undo then stale typing after adoption 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Opening",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800297,
+          "latestMs": 1794484800303,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Final local words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800447,
+          "latestMs": 1794484800453,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Final local words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Final local words",
+  "sha256": [
+    "5c8755d27bc08bd188ae3ac5ff4e0a16e02ecb10ae6cc6de0f835bae0021a4be",
+    "3e3c6f518f0ea3c40ff983f292a325e4926ea640eac6ad57c27104bb476e31ba",
+    "aec1637c80ee37e1d81c482c067c10a08d1d733922d8bf7ef8baa068ef02c0e2",
+  ],
+}
+`;
+
+exports[`matches released client f equal question over a timed adopted save 1`] = `
+{
+  "actions": [
+    [
+      {
+        "observedRevision": 1,
+        "rowCreatedAt": "["topic","question","question"]",
+        "rowId": "["topic","question","question"]",
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
+      },
+    ],
+    [
+      {
+        "observedRevision": 1,
+        "rowCreatedAt": "["topic","question","question"]",
+        "rowId": "["topic","question","question"]",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+    [
+      {
+        "observedRevision": 1,
+        "predecessorOperationId": "A-7",
+        "rowCreatedAt": "["topic","question","question"]",
+        "rowId": "["topic","question","question"]",
+        "time": {
+          "earliestMs": 1794484800297,
+          "latestMs": 1794484800303,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Earlier words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Adopted words",
+  "sha256": [
+    "4ed1f17ce1fac787a769b416b238d7a056885680e2a8bab668019a4c8a6c8342",
+    "8ce51b7b9fb5354ce7517a76a2dfc1540f51511496e1a0e8c6d4b2b2af12791d",
+    "73418e5b29286accf8265489a10e85c533c3f92ed36446b2d0daabd23c79c44d",
+  ],
+}
+`;
+
+exports[`matches released client f equal title over a timed adopted save 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Earlier words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Earlier words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Adopted words",
+  "sha256": [
+    "27d1a8bb4f1dc571fc7c314a7412eaec1ffc8285b6abfbbe3eba48de04f7814f",
+    "d05e323a93cd1ba59b97f512dad247af6af461d56ecd60f984ae6cb204cd625f",
+  ],
+}
+`;
+
+exports[`matches released client n4 one-shot action adopted while queued 1`] = `
+{
+  "actions": [
+    [
+      {
+        "after": "Adopted words",
+        "before": "Opening",
+        "observedRevision": 1,
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
+      },
+    ],
+    [
+      {
+        "after": "Continued words",
+        "before": "Adopted words",
+        "observedRevision": 1,
+        "predecessorOperationId": "A-4",
+        "rowCreatedAt": "topic",
+        "rowId": "topic",
+        "time": {
+          "earliestMs": 1794484800297,
+          "latestMs": 1794484800303,
+        },
+      },
+    ],
+  ],
+  "answers": [
+    "acknowledged",
+    "acknowledged",
+  ],
+  "local": "Continued words",
+  "pending": [],
+  "questions": [
+    "saved",
+    false,
+    false,
+  ],
+  "queue": [],
+  "server": "Continued words",
+  "sha256": [
+    "5c8755d27bc08bd188ae3ac5ff4e0a16e02ecb10ae6cc6de0f835bae0021a4be",
+    "bf8bb259c736d234993592f03bacfda6f73cb18bf21fa781c93f089b11b4b969",
+  ],
+}
+`;
+
+exports[`pins the browser trace across separate creation and editing openings 1`] = `
+{
+  "pending": [],
+  "questions": {
+    "canAcceptRemote": false,
+    "canKeepLocal": false,
+    "phase": "saved",
+  },
+  "queue": [],
+  "server": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6 wMX90FO8X7",
+  "sha256": [
+    "ce8650fda844ba8f828e9fd2ab93cd66c5a2c45eb3c2476937689b11737ab4b3",
+    "44f199f7f168a9ccf64d7fcf0cc1ca48d8c7b5e054057e0e17b1aab115553f56",
+    "2785dd461bc60a0a770775b297ddc26ae568e31c2399f41bd4deccbb75f6d9db",
+    "676b4998d4c65dc8cb7eebe9a7d4a8b76a31b40ecd1faae7642acf99ce54c1c2",
+    "0988b0529fa48639301ee3e37384282633850ad37ccfdf3f50a2778d40ab2288",
+    "c61f489d05a295ded585d60f2009249ad23b5d85ebc78679a76d4bb89215ef31",
+    "14b481b780c6265aa8f70affe19e5500e5ac511b26f742e775cf065abf3ddb02",
+    "ddacce6d81f9711acf8ded83956427847f7678e52519895f98af438f584e8ff1",
+    "2816a35bd9c71a5d149f2f67f95f48965b3f97a717825731906bd883a1d00c84",
+  ],
+  "wire": [
+    {
+      "actions": null,
+      "kind": "create",
+      "result": "acknowledged",
+    },
+    {
+      "actions": null,
+      "kind": "update",
+      "result": "acknowledged",
+    },
+    {
+      "actions": [
+        {
+          "after": "wMX90FO8X1",
+          "before": "",
+          "observed": 1,
+          "predecessor": 2,
+          "time": null,
+          "unseen": undefined,
+        },
+      ],
+      "kind": "update",
+      "result": "acknowledged",
+    },
+    {
+      "actions": [
+        {
+          "after": "wMX90FO8X1 wMX90FO8X2",
+          "before": "wMX90FO8X1",
+          "observed": 1,
+          "predecessor": 3,
+          "time": null,
+          "unseen": undefined,
+        },
+      ],
+      "kind": "update",
+      "result": "acknowledged",
+    },
+    {
+      "actions": [
+        {
+          "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3",
+          "before": "wMX90FO8X1 wMX90FO8X2",
+          "observed": 1,
+          "predecessor": 4,
+          "time": null,
+          "unseen": undefined,
+        },
+      ],
+      "kind": "update",
+      "result": "acknowledged",
+    },
+    {
+      "actions": [
+        {
+          "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4",
+          "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3",
+          "observed": 1,
+          "predecessor": 5,
+          "time": null,
+          "unseen": undefined,
+        },
+      ],
+      "kind": "update",
+      "result": "acknowledged",
+    },
+    {
+      "actions": [
+        {
+          "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5",
+          "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4",
+          "observed": 1,
+          "predecessor": 6,
+          "time": null,
+          "unseen": undefined,
+        },
+      ],
+      "kind": "update",
+      "result": "acknowledged",
+    },
+    {
+      "actions": [
+        {
+          "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6",
+          "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5",
+          "observed": 1,
+          "predecessor": 7,
+          "time": null,
+          "unseen": undefined,
+        },
+      ],
+      "kind": "update",
+      "result": "acknowledged",
+    },
+    {
+      "actions": [
+        {
+          "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6 wMX90FO8X7",
+          "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6",
+          "observed": 6,
+          "predecessor": 8,
+          "time": "timed",
+          "unseen": 7,
+        },
+      ],
+      "kind": "update",
+      "result": "acknowledged",
+    },
+  ],
+}
+`;

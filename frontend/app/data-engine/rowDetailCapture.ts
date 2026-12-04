@@ -1,4 +1,5 @@
 import { boundedCapturedActionTime } from './actionClock';
+import { provesStandaloneCreation } from './deletionOrdering';
 import { equalValues, object } from './fieldValues';
 import { matchesRowDetailBirth } from './rowDetailAction';
 import { boundedRowId, existingRowField, matchesRowAction, proofRevision } from './rowFieldAction';
@@ -13,21 +14,48 @@ export type RowDetailCaptures<Field extends string, Value extends RowValue, Time
   rowId: string; rowCreatedAt: string; after: Value; time: Time;
 }>>;
 
+/** Crossing the creation ACK requires every request, including the create, known to this opening. */
+export function followsAcknowledgedCreation(request: CommitRequest, requests: ReadonlyMap<string, CommitRequest>,
+  baseline: ResourceSnapshot, knows: (request: CommitRequest) => boolean): boolean {
+  const generation = baseline.metadata?.generation;
+  if (!generation || baseline.metadata?.deleted || baseline.value?.userId !== request.owner) return false;
+  const visited = new Set<string>();
+  for (let prior: CommitRequest | undefined = request; prior && !visited.has(prior.id); prior = requests.get(prior.predecessor ?? '')) {
+    if (!knows(prior) || prior.owner !== request.owner || !equalValues(prior.baseline.resource, baseline.resource) || prior.atomic
+      || prior.baseline.value !== null || prior.baseline.metadata !== null || !prior.value
+      || ['cancelled', 'refused', 'conflict'].includes(prior.state)) return false;
+    if (prior.predecessor === null) return prior.id === generation && prior.state === 'acknowledged'
+      && provesStandaloneCreation(prior);
+    visited.add(prior.id);
+  }
+  return false;
+}
+
 export function knownRowDetailPredecessor<Field extends string, Value extends RowValue>(predecessor: CommitRequest | undefined,
   requests: ReadonlyMap<string, CommitRequest>, baseline: ResourceSnapshot, policy: RowDetailPolicy<Field, Value>,
-  actionFor: (request: CommitRequest) => Pick<RowDetailObservation<Value>, 'rowId' | 'rowCreatedAt' | 'after'> | undefined,
+  actionFor: (request: CommitRequest, bridged: boolean) => Pick<RowDetailObservation<Value>, 'rowId' | 'rowCreatedAt' | 'after'> | undefined,
   field: Field, rowId: string, rowCreatedAt: string, value: Value, scope: RowValue | undefined,
-  rowsAt: (value: CommitRequest['value']) => unknown = draft => draft?.[policy.target(field).field]): string | undefined {
+  rowsAt: (value: CommitRequest['value']) => unknown = draft => draft?.[policy.target(field).field],
+  knows?: (request: CommitRequest) => boolean): string | undefined {
   const visited = new Set<string>();
   const target = policy.target(field);
-  for (let request = predecessor; request && !visited.has(request.id); request = requests.get(request.predecessor ?? '')) {
+  let checkedCreation = false;
+  let bridgeKnows = policy.compareUnseenText ? knows : undefined;
+  for (let request = predecessor; request && !visited.has(request.id);
+    request = request.predecessor ? requests.get(request.predecessor) : undefined) {
     const saved = request.baseline;
     const rows = rowsAt(request.value);
     if (saved.resource.collection !== baseline.resource.collection || saved.resource.id !== baseline.resource.id
-      || saved.metadata?.generation !== baseline.metadata?.generation || request.state === 'cancelled' || request.state === 'refused'
+      || request.state === 'cancelled' || request.state === 'refused'
       || existingRowField(rows, rowId, policy.birth) !== rowCreatedAt || !equalValues(existingRowField(rows, rowId, target), value)
       || !equalValues(policy.scopes?.(rows, field)?.get(rowId), scope)) break;
-    const authored = actionFor(request);
+    if (bridgeKnows && (!bridgeKnows(request) || request.atomic || request.owner !== baseline.value?.userId
+      || request.state === 'conflict')) bridgeKnows = undefined;
+    if (saved.metadata?.generation !== baseline.metadata?.generation) {
+      if (!bridgeKnows || (!checkedCreation && !followsAcknowledgedCreation(request, requests, baseline, bridgeKnows))) break;
+      checkedCreation = true;
+    }
+    const authored = actionFor(request, checkedCreation);
     if (authored?.rowId === rowId) return authored.rowCreatedAt === rowCreatedAt && equalValues(authored.after, value) ? request.id : undefined;
     visited.add(request.id);
   }

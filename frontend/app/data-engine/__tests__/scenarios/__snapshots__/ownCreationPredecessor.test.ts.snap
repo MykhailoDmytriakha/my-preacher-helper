@@ -1,0 +1,173 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`continues the durable queue when opening a fresh editor after A1 ACK 1`] = `
+{
+  "actions": [
+    {
+      "observedRevision": 2,
+      "predecessorOperationId": "A-6",
+      "rowCreatedAt": "["topic","question","question"]",
+      "rowId": "["topic","question","question"]",
+      "time": null,
+    },
+  ],
+  "answers": [
+    [
+      "A-4",
+      "acknowledged",
+    ],
+    [
+      "A-5",
+      "acknowledged",
+    ],
+    [
+      "A-6",
+      "acknowledged",
+    ],
+    [
+      "A-9",
+      "acknowledged",
+    ],
+  ],
+  "local": "After ACK",
+  "pending": [],
+  "questions": [],
+  "queue": [],
+  "server": "After ACK",
+  "sha256": [
+    "3a4272a4b3decb34d4f7d245645799442e7a38cc74cc22a0889fcab5aae0f03c",
+    "e1aea9397648f96f96bbe4faa7aa36e8bec5fa586fa8ce513c185f310aa76db3",
+    "e57eb0168c0063eac179c8d3680b088065383b5725826c23269824943ffad17e",
+    "01f653d9a32424deb6d5475c17fd7df9b04c13c33f4b77046a6e79f3c534f34b",
+  ],
+}
+`;
+
+exports[`continues the durable queue when opening a fresh editor after retiring the editor 1`] = `
+{
+  "actions": [
+    {
+      "observedRevision": 2,
+      "predecessorOperationId": "A-6",
+      "rowCreatedAt": "["topic","question","question"]",
+      "rowId": "["topic","question","question"]",
+      "time": {
+        "earliestMs": 1794484799998,
+        "latestMs": 1794484800002,
+      },
+    },
+  ],
+  "answers": [
+    [
+      "A-4",
+      "acknowledged",
+    ],
+    [
+      "A-5",
+      "acknowledged",
+    ],
+    [
+      "A-6",
+      "acknowledged",
+    ],
+    [
+      "A-9",
+      "acknowledged",
+    ],
+  ],
+  "local": "After ACK",
+  "pending": [],
+  "questions": [],
+  "queue": [],
+  "server": "After ACK",
+  "sha256": [
+    "3a4272a4b3decb34d4f7d245645799442e7a38cc74cc22a0889fcab5aae0f03c",
+    "e1aea9397648f96f96bbe4faa7aa36e8bec5fa586fa8ce513c185f310aa76db3",
+    "e57eb0168c0063eac179c8d3680b088065383b5725826c23269824943ffad17e",
+    "223b13ffb3c4348d35adbcfbd1916b35b536eb0ff8dcef94b8f5aca101cffe83",
+  ],
+}
+`;
+
+exports[`continues the durable queue when opening a fresh editor before creation ACK 1`] = `
+{
+  "actions": [
+    {
+      "observedRevision": 1,
+      "predecessorOperationId": "A-6",
+      "rowCreatedAt": "["topic","question","question"]",
+      "rowId": "["topic","question","question"]",
+      "time": null,
+    },
+  ],
+  "answers": [
+    [
+      "A-4",
+      "acknowledged",
+    ],
+    [
+      "A-5",
+      "acknowledged",
+    ],
+    [
+      "A-6",
+      "acknowledged",
+    ],
+    [
+      "A-8",
+      "acknowledged",
+    ],
+  ],
+  "local": "After ACK",
+  "pending": [],
+  "questions": [],
+  "queue": [],
+  "server": "After ACK",
+  "sha256": [
+    "3a4272a4b3decb34d4f7d245645799442e7a38cc74cc22a0889fcab5aae0f03c",
+    "e1aea9397648f96f96bbe4faa7aa36e8bec5fa586fa8ce513c185f310aa76db3",
+    "e57eb0168c0063eac179c8d3680b088065383b5725826c23269824943ffad17e",
+    "3972fffbebb333dc0bf9d1b0548c743a7e16f210e99405c54ce7327663539e40",
+  ],
+}
+`;
+
+exports[`keeps the queued addition of a new group block title after reload when a prepared save drops offline 1`] = `
+{
+  "actions": [
+    {
+      "after": "After ACK",
+      "before": "Opening",
+      "observedRevision": 1,
+      "predecessorOperationId": "A-5",
+      "rowCreatedAt": "2026-11-12T12:00:00.000Z",
+      "rowId": "block",
+      "time": null,
+    },
+  ],
+  "answers": [
+    [
+      "A-4",
+      "acknowledged",
+    ],
+    [
+      "A-5",
+      "acknowledged",
+    ],
+    [
+      "A-7",
+      "acknowledged",
+    ],
+  ],
+  "local": "After ACK",
+  "pending": [],
+  "questions": [],
+  "queue": [],
+  "server": "After ACK",
+  "sha256": [
+    "b7fca98749b172c63a5680cccca5c7f1978da5ea3be1f89fe2b2b984c3202221",
+    "34608bb3ae67acb3ebeccc93c02e8922b8970fde2222d87b5bea237052c0d4f2",
+    "9124f965f086eb50eb2f68763d7bb49be7c44fe2c393943fbb970bf904429d3d",
+  ],
+}
+`;
