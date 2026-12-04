@@ -13313,3 +13313,9 @@ In Sermons → card menu → Edit → Church, the opened sermon now offers Keep 
 The named church, clearance and provisional clock cases failed before the fix. A second failing test showed the missing church preview. All 678 related tests passed. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome confirmed the named church at 1180 px and the cleared field at 390 px. Both checks preserved the named calendar church, date and note. A different city kept the refusal, and separate title and Scripture and series metadata checks passed. The choice sent no extra Save. Evidence is in artifacts/dec03-saved-church-proof/README.md.
 
 After an authorized release, use a disposable sermon with a separately named calendar church. Change the church in Edit Sermon, then clear it in another Save. Reopen and verify the calendar entry after each action. If a matching refusal occurs naturally, use the saved choice and reopen again. Controlled refusals stay on the emulator.
+
+### BUG-20261203-confirmed-choice-labeled-unsaved · Describe the sole confirmed result
+
+The recovery card on an opened sermon put “Unsaved changes” above a result the server already held. A sole confirmed result now shows the affected field and one button. If other drafts are available, the picker still lets the person choose a draft and reopen it.
+
+The component regression failed on the misleading label. All 198 related tests passed, and TypeScript, production compilation and scoped lint passed. Hidden Chrome showed the corrected card at 1180 and 390 px. The button closed the old refusal without a second Save, and the form reopened with its stored value after reload. Evidence is in artifacts/dec03-confirmed-choice-label/README.md. After authorized release, verify the wording if a matching refusal occurs naturally on a disposable sermon. Use the emulator to force the condition.

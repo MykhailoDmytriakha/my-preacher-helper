@@ -245,6 +245,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
   // choice until the owner decides how «keep mine» shows later words (SYNC-20261117-keep-mine-moves-later-words-to-saved-drafts).
   const selected = review ?? recoveryChoices.find(choice => choice.id === selectedId)
     ?? (selectSingleChoice && recoveryChoices.length === 1 ? recoveryChoices[0] : undefined);
+  const confirmedOnly = selectSingleChoice && recoveryChoices.length === 1 && selected?.canOpen === false && selected.keepServer;
   const discard = selected?.discard, discardId = discard ? selected.id : undefined;
   const selectedDiscard = useRef({ id: discardId, discard });
   useLayoutEffect(() => {
@@ -351,7 +352,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
     </div>}
     {recoveryError && <p role="alert" className="text-rose-700 dark:text-rose-300">{recoveryError}</p>}
     {recoveryChoices.length > 0 && <div className="space-y-2 rounded-lg border border-gray-300 p-3 dark:border-gray-600">
-      {!review && <label className="block"><span>{t('dataSync.recoveryLabel')}</span>
+      {!review && !confirmedOnly && <label className="block"><span>{t('dataSync.recoveryLabel')}</span>
         <select className="mt-1 block w-full rounded border border-gray-300 bg-transparent px-2 py-1 dark:border-gray-600" value={selected?.id ?? ''} disabled={busy || recoveryLoading} onChange={event => setSelectedId(event.target.value)}>
           <option value="">{t('dataSync.chooseRecovery')}</option>
           {recoveryChoices.map(choice => <option key={choice.id} value={choice.id}>{choice.title}</option>)}

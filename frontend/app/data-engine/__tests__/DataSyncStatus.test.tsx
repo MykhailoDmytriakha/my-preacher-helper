@@ -411,6 +411,30 @@ describe('DataSyncStatus', () => {
     expect(ru.dataSync.keepServerVersion).toBe('Оставить как на сервере'); expect(uk.dataSync.keepServerVersion).toBeTruthy();
   });
 
+  it('shows a sole confirmed result without labeling it an unsaved change', async () => {
+    const keepServer = jest.fn(async () => undefined);
+    const confirmed = { id: 'church', title: 'Sermon', preview: 'Church not specified', canOpen: false, keepServer };
+    const draft = { id: 'draft', title: 'A new draft', preview: 'Later words' };
+    const recover = jest.fn();
+    const { rerender } = render(<DataSyncStatus subject="sermon" status={null} selectSingleChoice onRecover={recover}
+      recoveryChoices={[confirmed]} />);
+    expect(screen.getByText(confirmed.preview)).toBeInTheDocument();
+    expect(screen.getByText(en.dataSync.serverAlreadyHolds)).toBeInTheDocument();
+    expect(screen.queryByLabelText(en.dataSync.recoveryLabel)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: en.dataSync.keepServerVersion }));
+    await act(async () => { await Promise.resolve(); });
+    expect(keepServer).toHaveBeenCalledTimes(1);
+
+    rerender(<DataSyncStatus subject="sermon" status={null} selectSingleChoice onRecover={recover}
+      recoveryChoices={[confirmed, draft]} />);
+    const choices = screen.getByLabelText(en.dataSync.recoveryLabel);
+    fireEvent.change(choices, { target: { value: draft.id } });
+    expect(screen.getByText(draft.preview)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: en.dataSync.recover }));
+    await act(async () => { await Promise.resolve(); });
+    expect(recover).toHaveBeenCalledWith(draft.id);
+  });
+
   /*
    * Drafts are discovered by `useRecoveryDiscovery` when a screen opens, so a "Find saved drafts"
    * button only repeated that search and sat on every engine screen as an unexplained control
