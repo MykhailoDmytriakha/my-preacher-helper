@@ -22,7 +22,7 @@ import { mergeGroupFlowRebase, projectGroupStepOnDocument } from './groupStepPla
 import { appendHardQuestionGroup, HARD_QUESTION_GROUP_CREATE } from './hardQuestionGroupCreation';
 import { HARD_QUESTION_GROUP_TITLE } from './hardQuestionGroupTitleAction';
 import { hardQuestionRankOpening, HARD_QUESTION_REORDER, type CapturedHardQuestionRankWitness, type HardQuestionRankScope, type HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
-import { projectCapturedMembership, seriesCommandParticipant } from './membershipIntent';
+import { membershipEditorId, projectCapturedMembership, seriesCommandParticipant } from './membershipIntent';
 import { membershipStageChanged } from './membershipStageKey';
 import { mergeOutlineAfterAcknowledgement } from './outlinePlacementRepair';
 import { outlinePlacementField } from './outlinePlacementResource';
@@ -140,8 +140,16 @@ function continueAfterRefusedRank(record: CommitRequest, previous: CommitRequest
 export function initializeCommit(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest | null {
   if (record.removalLineage) return initializePendingRemoval(record, records);
   const predecessor = record.predecessor && records.find(candidate => candidate.id === record.predecessor);
-  if (!record.atomic && predecessor && predecessor.atomic?.kind === HARD_QUESTION_REORDER
-    && ['refused', 'conflict', 'cancelled'].includes(predecessor.state)) return continueAfterRefusedRank(record, predecessor);
+  if (!record.atomic && predecessor && ['refused', 'conflict', 'cancelled'].includes(predecessor.state)) {
+    if (predecessor.atomic?.kind === HARD_QUESTION_REORDER) return continueAfterRefusedRank(record, predecessor);
+    const resource = record.baseline.resource;
+    if (resource.collection === 'series' && record.retentionScope && record.editorId === membershipEditorId(record.retentionScope, resource.id)
+      && predecessor.owner === record.owner && sameResource(predecessor.baseline.resource, resource)) {
+      // A single-series action waits for the same earlier Save as an atomic move.
+      return { ...record, initialized: true, state: 'refused',
+        result: { kind: 'refused', operationId: record.id, code: 'atomic-predecessor-conflict' } };
+    }
+  }
   if (predecessor && isRemovalAfterStandaloneCreation(record)
     && !['queued', 'prepared'].includes(predecessor.state)
     && !(followsStandaloneCreation(record, predecessor) && provesStandaloneCreation(predecessor))) {

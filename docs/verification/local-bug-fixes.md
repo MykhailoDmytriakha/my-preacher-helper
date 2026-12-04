@@ -13391,3 +13391,9 @@ In Sermons → open a sermon → Scratch → Write a scratch note → Add, a new
 The original Add and repeat-return regressions went from red to green. All 787 related tests, TypeScript, scoped lint and independent review passed. Hidden Chrome verified both title choices at desktop and touch widths and a second title conflict on a local emulator. The original note and exactly one new note survived reload. Evidence is in artifacts/dec03-radio-f1-scratch/README.md. Full production compilation belongs to the next pinned handoff.
 
 After authorized release, add a scratch note to a disposable sermon and verify it after reload. If a comparison occurs naturally, add a note during that comparison, make the choice and reopen the sermon. Force repeated conflicts only on the emulator.
+
+### BUG-20261203-series-membership-hidden-after-earlier-refusal · Show a blocked series action in recovery
+
+In Series → open a series → Edit Series, a failed title Save can prevent a later Add Sermon or Remove from Series from reaching the server. The later one-series action now has a durable refusal with the same explanation as a multi-series move. The normal offline queue stays quiet while its earlier Save can still be delivered. Once that Save fails, the later action can be opened and discarded separately from the earlier title.
+
+Two native regressions went from red to green, and a second membership action was verified separately. All 379 related tests, TypeScript, scoped lint and independent review passed. Hidden Chrome verified the ordinary queue, the new recovery entry, and discarding the opened action on local emulators. The server received no membership command. Evidence is in artifacts/dec03-radio-f2-membership/README.md. After authorized release, check a normal series Save on disposable fixtures. Force prerequisite conflicts only on the emulator.

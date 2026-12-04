@@ -905,6 +905,85 @@ describe('DataEngine membership ownership', () => {
     t.engine.setOwner('other'); await expect(t.engine.discardMembership(scopeId)).rejects.toThrow('pending Save');
     t.engine.dispose();
   });
+
+  it.each(['conflict', 'refused'] as const)('offers a closed member removal whose earlier series title returned %s', async state => {
+    const t = engineFixture();
+    try {
+      const opening = snapshot('a', true);
+      const editor = await t.engine.openEditor(opening.resource, 'series-title-editor');
+      await editor.edit({ ...opening.value!, title: 'Edited title while offline' });
+      await editor.save();
+      const removal = await t.engine.beginMembership();
+      await removal.update({ kind: 'remove', refs: [ref] });
+      const [id] = await removal.save(null);
+      const { scopeId } = removal.getState().record;
+      t.engine.releaseMembership(scopeId);
+      await t.engine.retry();
+      await settleEngine();
+
+      const requests = await t.commits.list('owner');
+      const queued = requests.find(row => row.id === id)!;
+      const prior = requests.find(row => row.id === queued.predecessor)!;
+      expect(prior.value?.title).toBe('Edited title while offline');
+      expect(queued).toMatchObject({ state: 'queued', initialized: false });
+      expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+      expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'queued', canDiscard: false });
+
+      const stored = { ...opening, metadata: { ...opening.metadata!, revision: 2 }, value: { ...opening.value!, title: 'Title saved elsewhere' } };
+      t.server.set('a', stored);
+      await t.commits.compareAndSet(prior, { ...prior, state, result: state === 'refused'
+        ? { kind: 'refused', operationId: prior.id, code: 'decision-changed' }
+        : { kind: 'conflict', operationId: prior.id, snapshot: stored, conflicts: [{ path: ['title'],
+          base: { exists: true, value: 'a' }, mine: { exists: true, value: 'Edited title while offline' },
+          theirs: { exists: true, value: 'Title saved elsewhere' } }] } });
+      t.engine.setOnline(true);
+      await t.engine.retry();
+      await settleEngine();
+
+      expect(await t.engine.listMembershipRecoveryChoices()).toMatchObject([{ scopeId, requestIds: [id] }]);
+      expect(await t.engine.membershipDelivery(scopeId)).toMatchObject({ phase: 'refused', canDiscard: true, code: 'atomic-predecessor-conflict' });
+      expect(t.send).not.toHaveBeenCalled();
+      await t.engine.discardMembership(scopeId);
+      expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+      expect((await t.commits.list('owner')).find(row => row.id === prior.id)?.state).toBe(state);
+    } finally { t.engine.dispose(); }
+  });
+
+  it('offers both closed membership actions after the first action is refused', async () => {
+    const t = engineFixture();
+    try {
+      const clear = await t.engine.beginMembership();
+      await clear.update({ kind: 'remove', refs: [ref] });
+      const [earlier] = await clear.save(null);
+      const earlierScope = clear.getState().record.scopeId;
+      t.engine.releaseMembership(earlierScope);
+      const assign = await t.engine.beginMembership();
+      const action = { kind: 'assign' as const, targetId: 'a', refs: [ref] };
+      await assign.update(action);
+      const [later] = await assign.save(null);
+      const laterScope = assign.getState().record.scopeId;
+      t.engine.releaseMembership(laterScope);
+      await t.engine.retry(); await settleEngine();
+
+      const requests = await t.commits.list('owner');
+      const prior = requests.find(row => row.id === earlier)!;
+      expect(requests.find(row => row.id === later)).toMatchObject({ predecessor: earlier, initialized: false });
+      expect(await t.engine.listMembershipRecoveryChoices()).toEqual([]);
+      await t.commits.compareAndSet(prior, { ...prior, state: 'refused',
+        result: { kind: 'refused', operationId: prior.id, code: 'decision-changed' } });
+      t.engine.setOnline(true);
+      await t.engine.retry(); await settleEngine();
+
+      const choices = await t.engine.listMembershipRecoveryChoices();
+      expect(choices.map(record => record.scopeId).sort()).toEqual([earlierScope, laterScope].sort());
+      const reopened = await t.engine.recoverMembership(laterScope, { exclusive: true });
+      expect(reopened.getState().record.action).toEqual(action);
+      await t.engine.discardMembership(laterScope);
+      expect(await t.engine.listMembershipRecoveryChoices()).toMatchObject([{ scopeId: earlierScope, requestIds: [earlier] }]);
+      expect(t.send).not.toHaveBeenCalled();
+    } finally { t.engine.dispose(); }
+  });
+
   // BUG-20261202-settled-series-action-still-offered: the owner's iPad kept «Изменения в сериях не
   // сохранились» for an add the server had refused, after he made the same add on his computer.
   describe('a refused series action the server already holds', () => {
