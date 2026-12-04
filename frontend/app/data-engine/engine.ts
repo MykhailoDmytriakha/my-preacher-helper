@@ -25,7 +25,7 @@ import { captureCouncilCarry, pinCouncilDestination } from './councilCarry';
 import { readCouncilSummaryChoice } from './councilPrivateFields';
 import { plainPreachDateEditRow } from './datedRowAction';
 import { creationsAwaitingRemoval } from './deletionOrdering';
-import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, requiresWholeActionResolution, savedDocumentAnswer } from './documentDelivery';
+import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, journalNeedsRecovery, savedDocumentAnswer, wholeActionDelivery } from './documentDelivery';
 import { capturePlanTemplateName, capturePrayerTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, hasHeldAutosaveFields, matchesPlanTemplateNameRequest, matchesPrayerStatusOpening, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, sermonPlanModeOpening, studyNoteTitleValue, studyNoteTypeValue, validatedTitleCapture } from './documentFieldAction';
 import { manualSeriesTextChoiceFields, seriesTextChoiceFields } from './documentTextChoice';
 import { ACTION_SLOT, areDifferentTabManualParents, editorIdentity, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, isResourceActionEditor, isRetirableOrdinaryEditor, isSermonChoiceRecoveryIdentity, leasedAtomicEditorId, manualScopeIdentity, protectSermonRecoveryEditor, protectedSermonRecoveryKind, readManualScopeIdentity, recoveryEditorIdentity, retirableManualParent, retirableManualScopeIdentity, readRetirableActionEditor, type ExistingActionOpening, type LeasedAtomicAction } from './editorIdentity';
@@ -1771,19 +1771,19 @@ export class DataEngine {
     const candidates = records.filter(({ record }) => !this.editors.has(record.editorId)
       && (!removingCreations?.size || !isOnlyRemovedCreationCopy(record, removingCreations)));
     return reconcileRecoveryRecords(candidates, requests)
-      .map(({ source: { id, record }, reconciled }) => {
+      .flatMap(({ source: { id, record }, reconciled }) => {
+        if (!isRecoverableCheckpoint(reconciled) || isPassiveManualContinuation(reconciled)) return [];
         const pendingIds = Object.keys(reconciled.checkpoint.pending);
         const answer = Object.values(reconciled.checkpoint.pending).some(intent => intent.borrowedManualScope)
           ? null : savedDocumentAnswer(owner, reconciled.checkpoint.confirmed.resource, pendingIds, requests, this.pending);
-        const actionResolutionRequired = requiresWholeActionResolution(owner, record.editorId, pendingIds, requests);
+        const action = wholeActionDelivery(owner, record.editorId, pendingIds, requests, this.pending);
+        if (queued?.size && !answer && action !== 'resolution-required' && isOnlyQueuedCreationCopy(reconciled, queued)) return [];
         const fieldAnswer = pendingIds.length ? fieldAnswers.find(candidate => pendingIds.every(id => candidate.requests.has(id))) : undefined;
-        return { id, record: reconciled, ...(!record.recoveryVersion && !equalValues(record, reconciled) ? { discardRecord: copy(record) } : {}),
-          ...(answer ? { answer } : {}), ...(actionResolutionRequired ? { actionResolutionRequired: true } : {}),
+        return [{ id, record: reconciled, ...(!record.recoveryVersion && !equalValues(record, reconciled) ? { discardRecord: copy(record) } : {}),
+          ...(answer ? { answer } : {}), ...(action !== 'none' ? { actionResolutionRequired: true } : {}),
           ...(fieldAnswer?.kind === 'source-notes' && { sourceNoteChoiceEditorId: fieldAnswer.editorId }),
-          ...(fieldAnswer?.kind === 'comment-place' && { commentPlaceChoiceEditorId: fieldAnswer.editorId }) };
-      })
-      .filter(({ record, answer, actionResolutionRequired }) => isRecoverableCheckpoint(record) && !isPassiveManualContinuation(record)
-        && (!queued?.size || answer || actionResolutionRequired || !isOnlyQueuedCreationCopy(record, queued)));
+          ...(fieldAnswer?.kind === 'comment-place' && { commentPlaceChoiceEditorId: fieldAnswer.editorId }) }];
+      });
   }
 
   /** Import only a closed writer's exact reserve. A live writer still owns its in-flight checkpoint. */
@@ -3107,6 +3107,25 @@ export class DataEngine {
   subscribeSavedWork(listener: () => void): () => void {
     const stopPending = this.subscribePending(listener);
     const stopCommits = this.subscribeCommitViewChanges(listener);
+    return () => { stopPending(); stopCommits(); };
+  }
+
+  /** Durable answers and reported delivery problems can change which local copies to show. */
+  subscribeCollectionRecoveryChanges(collection: string, listener: () => void): () => void {
+    const owner = this.requireOwner(), generation = this.generation;
+    const deliveryProblems = () => this.pending.filter(entry => entry.command.resource.collection === collection
+      && journalNeedsRecovery(entry)).map(entry => entry.command.operationId).sort();
+    let previous = deliveryProblems();
+    const stopPending = this.subscribePending(() => {
+      if (!this.current(owner, generation)) return;
+      const next = deliveryProblems();
+      if (equalValues(previous, next)) return;
+      previous = next;
+      listener();
+    });
+    const stopCommits = this.subscribeCommitViewChanges(listener, request => request.owner === owner
+      && request.baseline.resource.collection === collection
+      && request.state !== 'queued' && request.state !== 'prepared');
     return () => { stopPending(); stopCommits(); };
   }
 

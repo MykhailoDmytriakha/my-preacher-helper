@@ -13403,3 +13403,11 @@ Two native regressions went from red to green, and a second membership action wa
 In Sermons → card menu → Edit, a saved draft from an earlier window now appears in recovery if its own refusal arrives while the current window already shows one for other work. The form follows answers for the specific saves it discovered. An unchanged request revision and a normal queued save leave the recovery display quiet. Two views using the same form both receive a new answer.
 
 The missing recovery entry and the two-reader regression went red to green. All 614 related tests, TypeScript, scoped lint and independent review passed. Hidden Chrome showed the recovery entry and its proposed title in the same open window after the second refusal. Evidence is in artifacts/dec03-radio-f3-manual/README.md. After authorized release, verify an ordinary title edit and reopen. Use a local emulator to force both refusals.
+
+### BUG-20261203-offline-series-move-shows-saved-work-as-unsaved · Keep ordinary series delivery out of recovery
+
+In Series → New Series → Edit Series → Add Sermon, an offline transfer from an existing series can depend on both the creation and the rename. Copies that match those queued saves exactly stay out of recovery. Closure or refusal of a write refreshes the open series list from local storage. The first three unanswered attempts still appear as delivery in progress. A reported failure can refresh the list even while the underlying write awaits its answer.
+
+The restart and mounted list regressions went red to green. Six related suites passed 499 tests, including the earlier membership refusal and the unanswered delivery threshold. TypeScript, scoped ESLint and independent review passed. Hidden Chrome on a local production build and isolated emulators checked both a transfer and adding an unassigned sermon. The target title and membership survived an offline reload and reached the emulator when the connection returned. The source lost the transferred item. Recovery stayed clear in the detail and list. Evidence is in artifacts/dec03-radio-f6-series/README.md.
+
+After authorized release, transfer a disposable sermon between two disposable series during ordinary online use and verify their contents after reopening. Keep the repeated offline and unanswered scenarios on the emulator.

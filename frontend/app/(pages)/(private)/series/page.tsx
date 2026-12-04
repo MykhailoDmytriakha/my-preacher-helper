@@ -12,7 +12,7 @@ import {
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { ListReadFeedback } from '@/components/ListReadFeedback';
 import { EngineCreateSeriesModal } from '@/components/series/EngineCreateSeriesModal';
@@ -54,6 +54,11 @@ function EngineSeriesPage() {
       if (!selected) throw Object.assign(new Error('Series draft no longer exists'), { code: 'draft-gone' });
       setCreation({ id: selected.record.checkpoint.confirmed.resource.id, recoveryId: id });
     } });
+  const { refresh: refreshRecovery } = recovery;
+  useEffect(() => {
+    if (!browser || !owner) return;
+    return browser.engine.subscribeCollectionRecoveryChanges('series', () => { void refreshRecovery(); });
+  }, [browser, owner, refreshRecovery]);
   return <>
     <SeriesView source={source} onCreate={() => setCreation({ id: newClientId() })}
       feedback={<><DataCollectionStatus state={source.state} /><DataSyncStatus subject={owner} status={null} recoveryChoices={recovery.choices}

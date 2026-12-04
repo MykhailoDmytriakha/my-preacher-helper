@@ -1,7 +1,8 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
 import React from 'react';
 
 import SeriesPage from '@/(pages)/(private)/series/page';
+import { useDataEngine } from '@/data-engine/react.client';
 import '@testing-library/jest-dom';
 
 // Mock next/link
@@ -52,8 +53,8 @@ jest.mock('@/utils/clientId', () => ({
 
 // The page reads the engine through these; there is no DataEngineProvider in this test.
 jest.mock('@/data-engine/react.client', () => ({
-    useDataEngine: jest.fn(() => ({ browser: null, owner: 'test-user-id' })),
-    useRecoveryDiscovery: jest.fn(() => ({ choices: [], loading: false, error: null, recover: jest.fn() })),
+    useDataEngine: jest.fn(),
+    useRecoveryDiscovery: jest.requireActual('@/data-engine/useRecoveryDiscovery').useRecoveryDiscovery,
 }));
 
 jest.mock('@/data-engine/DataCollectionStatus', () => ({
@@ -61,7 +62,12 @@ jest.mock('@/data-engine/DataCollectionStatus', () => ({
 }));
 
 jest.mock('@/data-engine/DataSyncStatus', () => ({
-    DataSyncStatus: ({ subject }: { subject: unknown }) => <div data-testid="sync-status">{String(subject)}</div>,
+    DataSyncStatus: ({ subject, recoveryChoices }: { subject: unknown; recoveryChoices: { id: string; title: string }[] }) => (
+        <div data-testid="sync-status">
+            {String(subject)}
+            {recoveryChoices.map(choice => <button key={choice.id}>{choice.title}</button>)}
+        </div>
+    ),
 }));
 
 // Mock Auth Provider
@@ -154,11 +160,40 @@ const withCollection = (patch: Record<string, unknown> = {}) =>
 describe('Series Page', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        jest.mocked(useDataEngine).mockReturnValue({ browser: null, owner: 'test-user-id', failures: {} });
         withCollection({ series: mockSeries });
     });
 
     afterEach(() => {
         cleanup();
+    });
+
+    it('refreshes creation recovery in the open list when a series write finishes', async () => {
+        const queuedRecovery = { id: 'local-recovery', record: { checkpoint: {
+            confirmed: { resource: { collection: 'series', id: 'draft-id' }, value: null },
+            draft: { title: 'Saved after reconnect' },
+        } } };
+        const listRecoveryChoices = jest.fn().mockResolvedValue([queuedRecovery]);
+        let onDelivery: (() => void) | undefined;
+        const unsubscribe = jest.fn();
+        const subscribeCollectionRecoveryChanges = jest.fn((_collection: string, listener: () => void) => {
+            onDelivery = listener;
+            return unsubscribe;
+        });
+        const browser = { engine: { listRecoveryChoices, subscribeCollectionRecoveryChanges } };
+        jest.mocked(useDataEngine).mockReturnValue({
+            browser: browser as unknown as ReturnType<typeof useDataEngine>['browser'], owner: 'test-user-id', failures: {},
+        });
+
+        const { unmount } = render(<SeriesPage />);
+        expect(await screen.findByRole('button', { name: 'Saved after reconnect' })).toBeInTheDocument();
+        listRecoveryChoices.mockResolvedValue([]);
+        await act(async () => { onDelivery?.(); });
+
+        expect(screen.queryByRole('button', { name: 'Saved after reconnect' })).not.toBeInTheDocument();
+        expect(subscribeCollectionRecoveryChanges).toHaveBeenCalledWith('series', expect.any(Function));
+        unmount();
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
 
     describe('Basic Rendering', () => {

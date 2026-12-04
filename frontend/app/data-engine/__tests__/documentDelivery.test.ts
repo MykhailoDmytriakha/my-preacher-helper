@@ -1,4 +1,4 @@
-import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, requiresWholeActionResolution, savedDocumentAnswer } from '../documentDelivery';
+import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, savedDocumentAnswer, wholeActionDelivery } from '../documentDelivery';
 
 import type { CommitRequest } from '../commits';
 import type { JournalEntry } from '../types';
@@ -47,17 +47,22 @@ it('leaves complete and incomplete atomic scopes to their action owner', () => {
   expect(canReplace([request(), unrelated, { ...unrelated, id: 'other', editorId: 'other' }])).toBe(true);
 });
 
-it('marks only a pending atomic action scope as requiring whole-action resolution', () => {
+it('keeps a pending whole action quiet until its delivery needs attention', () => {
   const atomic = { id: 'request', participants: ['request', 'atomic-b'], kind: 'council-carry' as const };
   const source = { ...request(), editorId: 'action-source', atomic, state: 'refused' as const };
   const destination = { ...request('atomic-b'), editorId: 'action-target', atomic, state: 'refused' as const };
-  expect(requiresWholeActionResolution('owner', 'editor', ['request'], [source, destination])).toBe(true);
-  expect(requiresWholeActionResolution('owner', 'editor', ['request'], [source])).toBe(true);
+  const queued = [{ ...source, state: 'prepared' as const, result: null }, { ...destination, state: 'queued' as const, result: null }];
+  expect(wholeActionDelivery('owner', 'editor', ['request'], queued, [receipt('sending')])).toBe('queued');
+  expect(wholeActionDelivery('owner', 'editor', ['request'], queued, [receipt('unknown')])).toBe('queued');
+  expect(wholeActionDelivery('owner', 'editor', ['request'], queued, [{ ...receipt('unknown'), attempts: 4 }])).toBe('resolution-required');
+  expect(wholeActionDelivery('owner', 'editor', ['request'], queued, [receipt('blocked')])).toBe('resolution-required');
+  expect(wholeActionDelivery('owner', 'editor', ['request'], [source, destination], [])).toBe('resolution-required');
+  expect(wholeActionDelivery('owner', 'editor', ['request'], [queued[0]], [])).toBe('resolution-required');
 
   const acknowledgedSource = { ...source, state: 'acknowledged' as const };
   const acknowledgedDestination = { ...destination, state: 'acknowledged' as const };
   const later = { ...request('later'), predecessor: source.id, editGeneration: 2, state: 'conflict' as const };
-  expect(requiresWholeActionResolution('owner', 'editor', ['later'], [acknowledgedSource, acknowledgedDestination, later])).toBe(false);
+  expect(wholeActionDelivery('owner', 'editor', ['later'], [acknowledgedSource, acknowledgedDestination, later], [])).toBe('none');
 });
 
 
