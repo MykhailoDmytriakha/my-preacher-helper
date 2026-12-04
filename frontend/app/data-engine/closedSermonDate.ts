@@ -1,24 +1,25 @@
 import { isDateOnlyKey, shownDayOf } from '@/utils/dateOnly';
 
 import { isChurchValue } from './churchFieldValue';
-import { existingRowDate, PREACH_DATE_TARGET, replaceExistingDate } from './datedRowAction';
-import { equalValues, object } from './fieldValues';
+import { existingRowDate, isCapturedDateConflict, matchesDatedRowChange, PREACH_DATE_TARGET, replaceExistingDate } from './datedRowAction';
+import { equalValues, object, readField } from './fieldValues';
 import { PREACH_ROW_BIRTH, preachDateFieldTarget } from './preachDateFieldAction';
 import { PREACH_STATUS_TARGET } from './preachStatusAction';
 import { boundedRowId, existingRowField, rowConflictPath } from './rowFieldAction';
 import { fillExistingSermonDate, isSermonChurchFill } from './sermonChurchFill';
 
-import type { ConflictDetail, FieldChange, FieldValue, Json } from './types';
+import type { CommitRequest } from './commits';
+import type { ConflictDetail, DataCommand, FieldChange, FieldValue, Json } from './types';
 
 export type ClosedSermonCalendarRow = { id: string; createdAt: string; field: 'date' | 'church' | 'status' };
 
-export function closedCalendarField(row: Omit<ClosedSermonCalendarRow, 'field'>, field: ClosedSermonCalendarRow['field'], value: Json) {
+function closedCalendarField(row: Omit<ClosedSermonCalendarRow, 'field'>, field: ClosedSermonCalendarRow['field'], value: Json) {
   const target = field === 'date' ? PREACH_DATE_TARGET : field === 'church' ? preachDateFieldTarget('church') : PREACH_STATUS_TARGET;
   return { path: rowConflictPath(row.id, target), after: { exists: true, value }, calendarRow: { ...row, field } };
 }
 
 /** A reschedule or clearance can cover one existing entry. A new or replaced row requires recovery. */
-export function closedSermonDate(change: FieldChange) {
+function closedSermonDate(change: FieldChange) {
   const before = change.before.value, after = change.after.value;
   if (!change.before.exists || !change.after.exists || !Array.isArray(before) || !Array.isArray(after)
     || before.length !== after.length) return;
@@ -34,7 +35,7 @@ export function closedSermonDate(change: FieldChange) {
 }
 
 /** The sermon form appends one planned entry with these defaults and leaves every earlier row intact. */
-export function closedAddedSermonDate(change: FieldChange) {
+function closedAddedSermonDate(change: FieldChange) {
   const before = change.before.exists ? change.before.value : [];
   const after = change.after.value;
   if (!change.after.exists || !Array.isArray(before) || !Array.isArray(after)
@@ -48,26 +49,56 @@ export function closedAddedSermonDate(change: FieldChange) {
   return { row: { id, createdAt }, day: date, status, church };
 }
 
-export function matchesAddedSermonChurch(entry: NonNullable<ReturnType<typeof closedAddedSermonDate>>, church: FieldValue, fill: unknown): boolean {
+function matchesAddedSermonChurch(entry: NonNullable<ReturnType<typeof closedAddedSermonDate>>, church: FieldValue, fill: unknown): boolean {
   return isSermonChurchFill(fill) && fill.rowId === entry.row.id && fill.rowCreatedAt === entry.row.createdAt
     && equalValues(fill.church, entry.church) && equalValues(church, { exists: true, value: fill.church });
 }
 
-/** Only the church inferred into a previously unnamed existing entry belongs to this proof. */
-export function closedSermonCalendarChurch(change: FieldChange, church: FieldValue | undefined, fill: unknown) {
-  if (!change.before.exists || !change.after.exists || !church?.exists
+/** The form can also change the day of the entry whose previously unnamed church it fills. */
+function closedSermonCalendarChurch(change: FieldChange, church: FieldValue, fill: unknown) {
+  if (!change.before.exists || !change.after.exists || !church.exists
     || !isSermonChurchFill(fill) || !equalValues(church.value, fill.church)) return;
   const projected = fillExistingSermonDate(change.before.value, fill);
-  if (projected === undefined || !equalValues(projected, change.after.value)) return;
+  if (projected === undefined) return;
   const row = { id: fill.rowId, createdAt: fill.rowCreatedAt };
   const opening = readClosedSermonCalendarField(change.before.value, { ...row, field: 'church' });
-  return { row, church: fill.church, opening };
+  const onlyChurch = equalValues(projected, change.after.value);
+  const rescheduled = onlyChurch ? undefined : closedSermonDate({ ...change, before: { exists: true, value: projected } });
+  if (!onlyChurch && (!rescheduled || !equalValues(rescheduled.row, row))) return;
+  return { row, church: fill.church, opening, rescheduled };
 }
 
-export function isClosedCalendarChurchConflict(conflict: ConflictDetail, fill: NonNullable<ReturnType<typeof closedSermonCalendarChurch>>): boolean {
+function isClosedCalendarChurchConflict(conflict: ConflictDetail, fill: NonNullable<ReturnType<typeof closedSermonCalendarChurch>>): boolean {
   return equalValues(conflict.path, rowConflictPath(fill.row.id, preachDateFieldTarget('church')))
     && equalValues(conflict.base, fill.opening) && equalValues(conflict.mine, { exists: true, value: fill.church })
     && conflict.theirs.exists && isChurchValue(conflict.theirs.value);
+}
+
+/** Accept only the calendar effects of one closed sermon form and the wire proofs that belong to them. */
+export function closedSermonCalendarProof(change: FieldChange | undefined, request: CommitRequest, command: Extract<DataCommand, { kind: 'update' }>) {
+  const { sermonChurchFill: fill, preachDateAction: dateAction, sermonTextObservedRevision: textOpening } = command;
+  if (!change) {
+    if (fill !== undefined || dateAction !== undefined || textOpening !== undefined) return;
+    return { fields: [], matchesConflict: () => false };
+  }
+  const churchValue = readField(request.value ?? {}, ['church']);
+  const matchingFill = equalValues(fill, request.sermonChurchFill) ? fill : undefined;
+  const church = closedSermonCalendarChurch(change, churchValue, matchingFill);
+  const date = church?.rescheduled ?? closedSermonDate(change);
+  const added = closedAddedSermonDate(change);
+  if (!date && !church && !added) return;
+  if (fill !== undefined && !church && !(added && matchesAddedSermonChurch(added, churchValue, matchingFill))) return;
+  if (church ? textOpening !== request.baseline.metadata?.revision : textOpening !== undefined) return;
+  if (dateAction !== undefined && (!date || !dateAction || dateAction.rowId !== date.row.id
+    || dateAction.predecessorOperationId || !matchesDatedRowChange(command.changes, dateAction, PREACH_DATE_TARGET))) return;
+  const fields = added ? [closedCalendarField(added.row, 'date', added.day), closedCalendarField(added.row, 'church', added.church),
+    closedCalendarField(added.row, 'status', added.status)] : [
+    ...(date ? [closedCalendarField(date.row, 'date', date.day)] : []),
+    ...(church ? [closedCalendarField(church.row, 'church', church.church)] : []),
+  ];
+  const matchesConflict = (conflict: ConflictDetail) => Boolean((church && isClosedCalendarChurchConflict(conflict, church))
+    || (date && dateAction && isCapturedDateConflict(conflict, dateAction, PREACH_DATE_TARGET)));
+  return { fields, matchesConflict };
 }
 
 export function readClosedSermonCalendarField(rows: Json | undefined, row: ClosedSermonCalendarRow): FieldValue {

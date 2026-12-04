@@ -1,7 +1,6 @@
 import { isSermonChurch } from './churchFieldValue';
-import { closedAddedSermonDate, closedCalendarField, closedSermonCalendarChurch, closedSermonDate, isClosedCalendarChurchConflict, matchesAddedSermonChurch, readClosedSermonCalendarField } from './closedSermonDate';
+import { closedSermonCalendarProof, readClosedSermonCalendarField } from './closedSermonDate';
 import { restoreCommandActionTimes } from './commandActionTimes';
-import { isCapturedDateConflict, matchesDatedRowChange, PREACH_DATE_TARGET } from './datedRowAction';
 import { readManualScopeIdentity } from './editorIdentity';
 import { diffFields, equalValues, readField } from './protocol';
 import { SERIES_FIELD_TARGETS } from './seriesFieldAction';
@@ -77,20 +76,14 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   const reaches = (paths: readonly FieldChange[], path: readonly string[]) => paths.filter(change => equalValues(change.path, path));
   const title = reaches(changes, ['title'])[0], theme = reaches(changes, ['theme'])[0];
   const calendarChange = sermonMetadata ? reaches(changes, ['preachDates'])[0] : undefined;
-  const date = calendarChange && closedSermonDate(calendarChange);
-  const added = calendarChange && closedAddedSermonDate(calendarChange);
-  const fill = command.sermonChurchFill;
-  const calendarChurch = calendarChange && fill && equalValues(fill, request.sermonChurchFill)
-    ? closedSermonCalendarChurch(calendarChange, reaches(changes, ['church'])[0]?.after, fill) : undefined;
-  const addedChurch = added && fill && equalValues(fill, request.sermonChurchFill)
-    && matchesAddedSermonChurch(added, readField(request.value, ['church']), fill);
+  const calendar = sermonMetadata ? closedSermonCalendarProof(calendarChange, request, command) : undefined;
+  if (sermonMetadata && !calendar) return;
   // The form can rename a series whose legacy theme already holds the new title.
   const savedTheme = theme?.after ?? readField(request.baseline.value, ['theme']);
   const pairedTitle = Boolean(title?.after.exists && equalValues(title.after, savedTheme));
   const belongsToSave = (conflict: ConflictDetail) => {
-    if (!calendarChange || conflict.path[0] !== 'preachDates') return reaches(changes, conflict.path).length === 1;
-    if (calendarChurch) return isClosedCalendarChurchConflict(conflict, calendarChurch);
-    return Boolean(date && command.preachDateAction && isCapturedDateConflict(conflict, command.preachDateAction, PREACH_DATE_TARGET));
+    if (calendarChange && conflict.path[0] === 'preachDates') return calendar?.matchesConflict(conflict);
+    return reaches(changes, conflict.path).length === 1;
   };
   const exact = changes.every(change => {
     const [field] = change.path;
@@ -100,7 +93,7 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
       || sent.length !== 1 || !equalValues(sent[0].after, change.after)) return false;
     if (series) return matchesSeriesMetadataField(change, pairedTitle);
     if (sermonMetadata && field === 'church') return isSermonChurch(change.after);
-    if (field === 'preachDates') return Boolean((date || calendarChurch || added) && equalValues(sent[0].before, change.before));
+    if (field === 'preachDates') return Boolean(calendar?.fields.length && equalValues(sent[0].before, change.before));
     return (sermonMetadata ? SERMON_TEXT_FIELDS.includes(field) : field === source.slot)
       && change.after.exists && typeof change.after.value === 'string';
   });
@@ -110,11 +103,6 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
         !SERIES_FIELD_TARGETS.some(target => target.field === field) || reaches(changes, [field]).length !== 1)))
     || (sermonMetadata && (Object.entries(command).some(([key, value]) => value !== undefined && !SERMON_METADATA_UPDATE_COMMAND_KEYS.has(key))
       || SERMON_METADATA_ACTIONS.some(([field, action]) => command[action] && reaches(changes, [field]).length !== 1)))
-    || (sermonMetadata && fill !== undefined && !calendarChurch && !addedChurch)
-    || (sermonMetadata && (calendarChurch ? command.sermonTextObservedRevision !== request.baseline.metadata?.revision
-      : command.sermonTextObservedRevision !== undefined))
-    || (sermonMetadata && command.preachDateAction && (!date || command.preachDateAction.rowId !== date.row.id || command.preachDateAction.predecessorOperationId
-      || !matchesDatedRowChange(submitted, command.preachDateAction, PREACH_DATE_TARGET)))
     || (request.result.kind === 'conflict' && !request.result.conflicts.every(belongsToSave))) return;
   const provisional = command.provisionalActionTimes;
   if (provisional !== undefined) {
@@ -124,12 +112,8 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
       : SERMON_METADATA_ACTIONS.filter(([field]) => reaches(changes, [field]).length === 1).map(([, action]) => [action, 'time']);
     if (!provisional.every(({ path }) => allowed.some(candidate => equalValues(candidate, path)))) return;
   }
-  const calendarFields = date ? [closedCalendarField(date.row, 'date', date.day)]
-    : calendarChurch ? [closedCalendarField(calendarChurch.row, 'church', calendarChurch.church)]
-      : added ? [closedCalendarField(added.row, 'date', added.day), closedCalendarField(added.row, 'church', added.church),
-        closedCalendarField(added.row, 'status', added.status)] : undefined;
-  const compared: ClosedManualField[] = calendarFields
-    ? changes.flatMap<ClosedManualField>(change => change === calendarChange ? calendarFields : [change])
+  const compared: ClosedManualField[] = calendarChange && calendar
+    ? changes.flatMap<ClosedManualField>(change => change === calendarChange ? calendar.fields : [change])
     : series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;
   return { request, compared, generation, value: request.value };
 }

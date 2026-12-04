@@ -213,37 +213,46 @@ it('pins the actual document, keeps the selected date identity across reorder an
 
 it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'different city', 'saved church and day',
   'calendar church filled exactly', 'calendar fill conflict was settled', 'calendar church differs', 'calendar fill row replaced',
-  'calendar fill also reschedules'] as const)(
+  'calendar fill and new day match', 'calendar fill with a different stored day', 'calendar fill and day conflict settled',
+  'calendar day fills a church already named on the sermon'] as const)(
   'keeps an already saved closed church edit only with its exact scope (%s)', async outcome => {
     const clears = outcome === 'saved clearance';
-    const fillConflict = outcome === 'calendar fill conflict was settled';
-    const exactFill = outcome === 'calendar church filled exactly' || fillConflict;
+    const dayConflict = outcome === 'calendar fill and day conflict settled';
+    const fillConflict = outcome === 'calendar fill conflict was settled' || dayConflict;
+    const impliedChurch = outcome === 'calendar day fills a church already named on the sermon';
+    const exactFill = outcome === 'calendar church filled exactly' || outcome === 'calendar fill and new day match' || fillConflict || impliedChurch;
     const fillsDate = outcome.startsWith('calendar ');
-    const changesDay = outcome === 'saved church and day' || outcome === 'calendar fill also reschedules';
+    const changesDay = outcome === 'saved church and day' || outcome === 'calendar fill and new day match'
+      || outcome === 'calendar fill with a different stored day' || dayConflict || impliedChurch;
     const openingDates = [{ ...originalDates[0], church: fillsDate ? unspecifiedChurch : church }, originalDates[1]];
-    const opening = { ...original, value: { ...original.value!, church, preachDates: openingDates } };
+    const opening = { ...original, value: { ...original.value!, church: impliedChurch ? mockOtherChurch : church, preachDates: openingDates } };
     const { harness, view } = setup(opening);
     await ready();
     const picker = screen.getByRole('combobox', { name: 'calendar.church' });
-    fireEvent.change(picker, { target: { value: clears ? '' : 'O' } });
-    if (!clears) fireEvent.pointerDown(await screen.findByRole('option', { name: /Other chapel/ }));
+    if (!impliedChurch) {
+      fireEvent.change(picker, { target: { value: clears ? '' : 'O' } });
+      if (!clears) fireEvent.pointerDown(await screen.findByRole('option', { name: /Other chapel/ }));
+    }
     if (changesDay) fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: '2099-10-06' } });
     jest.mocked(harness.transport.send).mockImplementationOnce(async command => fillConflict
       ? { kind: 'conflict', operationId: command.operationId, snapshot: { ...opening, metadata: { ...original.metadata!, revision: 2 } },
-        conflicts: [{ path: ['preachDates', 'id:first', 'church'], base: { exists: true, value: unspecifiedChurch },
-          mine: { exists: true, value: mockOtherChurch }, theirs: { exists: true, value: unspecifiedChurch } }] }
+        conflicts: dayConflict ? [{ path: ['preachDates', 'id:first', 'date'], base: { exists: true, value: originalDates[0].date },
+          mine: { exists: true, value: '2099-10-06' }, theirs: { exists: true, value: originalDates[0].date } }]
+          : [{ path: ['preachDates', 'id:first', 'church'], base: { exists: true, value: unspecifiedChurch },
+            mine: { exists: true, value: mockOtherChurch }, theirs: { exists: true, value: unspecifiedChurch } }] }
       : { kind: 'refused', operationId: command.operationId, code: 'invalid-document' });
     const provisional = outcome === 'saved with a provisional clock';
-    const time = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, provisionalOffsetMs: 0 };
-    const clock = provisional ? jest.spyOn(actionClock, 'capture').mockReturnValue(time) : undefined;
+    const time = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, ...(provisional && { provisionalOffsetMs: 0 }) };
+    const clock = provisional || dayConflict ? jest.spyOn(actionClock, 'capture').mockReturnValue(time) : undefined;
     try { await save(); } finally { clock?.mockRestore(); }
     const failedState = fillConflict ? 'conflict' : 'refused';
     await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
       expect.arrayContaining([expect.objectContaining({ state: failedState })])));
     const sent = jest.mocked(harness.transport.send).mock.calls[0][0];
-    expect(sent).toMatchObject({ kind: 'update', changes: expect.arrayContaining([expect.objectContaining({ path: ['church'],
+    if (!impliedChurch) expect(sent).toMatchObject({ kind: 'update', changes: expect.arrayContaining([expect.objectContaining({ path: ['church'],
       after: clears ? { exists: false } : { exists: true, value: mockOtherChurch },
     })]) });
+    if (impliedChurch) expect(sent).not.toMatchObject({ changes: expect.arrayContaining([expect.objectContaining({ path: ['church'] })]) });
     if (fillsDate) expect(sent).toMatchObject({ sermonChurchFill: { rowId: 'first', church: mockOtherChurch }, sermonTextObservedRevision: 1 });
     if (changesDay) expect(sent).toMatchObject({ changes: expect.arrayContaining([expect.objectContaining({ path: ['preachDates'],
       after: { exists: true, value: expect.arrayContaining([expect.objectContaining({ id: 'first', date: '2099-10-06',
@@ -255,12 +264,14 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
 
     const storedDate = fillsDate ? { ...openingDates[0], notes: 'An independent note on this calendar entry',
       church: outcome === 'calendar church differs' ? { ...mockOtherChurch, city: 'Different calendar city' } : mockOtherChurch,
-      ...(outcome === 'calendar fill row replaced' && { createdAt: 'a new entry' }), ...(changesDay && { date: '2099-10-06' }) }
+      ...(outcome === 'calendar fill row replaced' && { createdAt: 'a new entry' }),
+      ...(changesDay && { date: outcome === 'calendar fill with a different stored day' ? '2099-10-07' : '2099-10-06' }) }
       : { ...openingDates[0], notes: 'A note stored in Calendar', ...(changesDay && { date: '2099-10-06',
         church: { id: 'calendar-church', name: 'Independently named in Calendar' } }) };
     const storedDates = [storedDate, openingDates[1]];
     const value: DocumentData = { ...opening.value, preachDates: storedDates };
     if (clears) delete value.church;
+    else if (impliedChurch) value.church = { id: 'later-church', name: 'Sermon church chosen later' };
     else value.church = outcome === 'different city' ? { ...mockOtherChurch, city: 'Different city' } : mockOtherChurch;
     const stored = { ...opening, metadata: { ...original.metadata!, revision: fillConflict ? 3 : 2 }, value };
     if (exactFill) {
@@ -276,8 +287,9 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
     jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
       recoveryPresence: { hold: () => () => undefined, held: async () => false },
     }));
+    let reopenedState: ReturnType<typeof useSermonCoreDataDocument> | undefined;
     const reopened = render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
-      <ReopenedSermonHeader capture={() => undefined} />
+      <ReopenedSermonHeader capture={state => { reopenedState = state; }} />
     </DataDocumentProvider></DataEngineProvider>);
     try {
       if (outcome === 'different city' || (fillsDate && !exactFill)) {
@@ -290,10 +302,12 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
         if (changesDay || exactFill) expect(keep.parentElement?.parentElement).toHaveTextContent(preview);
         else expect(screen.getByText(preview)).toBeVisible();
         if (exactFill) expect(keep.parentElement?.parentElement).toHaveTextContent('calendar.title · calendar.church · Other chapel, Other city');
+        if (exactFill && changesDay) expect(keep.parentElement?.parentElement).toHaveTextContent('addSermon.plannedDateLabel · 6 Oct 2099');
         fireEvent.click(keep);
         await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
           expect.arrayContaining([expect.objectContaining({ state: failedState })])));
         await waitFor(() => expect(keep).not.toBeInTheDocument());
+        if (impliedChurch) expect(reopenedState?.confirmed?.value?.church).toEqual(value.church);
       }
       expect(harness.read(resource)).toEqual(stored);
       expect(harness.transport.send).toHaveBeenCalledTimes(1);
