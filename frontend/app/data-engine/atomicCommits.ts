@@ -14,6 +14,7 @@ import { followsStandaloneCreation, initializePendingRemoval, isRemovalAfterStan
 import { capturedDocumentField, documentFieldPath, documentFieldTargets, isLongTextDocumentField, pendingDocumentFieldAncestor } from './documentFieldAction';
 import { rebaseOptionalPrayerTags } from './documentTagMembership';
 import { prepareAtomicDomainCommand } from './domainPolicy';
+import { sharesEditorOpening } from './editorIdentity';
 import { rebaseQueuedExegeticalPoint } from './exegeticalPointCapture';
 import { readField, writeField } from './fieldValues';
 import { groupFlowCopySources, groupFlowRetirementSources } from './groupFlowTopology';
@@ -31,7 +32,7 @@ import { isCapturedPreachDateFieldConflict, preachDateRebaseChoices, retainAutho
 import { alignImplicitPreachStatuses, isCapturedPreachStatusConflict, replacedPreachStatusRows, retainPreachStatusIntent } from './preachStatusAction';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, MAX_RELATION_RESOURCES } from './protocol';
 import { isCapturedRowConflict } from './rowFieldAction';
-import { isCapturedAutosaveRowFieldConflict, retainQueuedThoughtPlacements } from './rowFieldAutosave';
+import { captureQueuedCreationRowFields, isCapturedAutosaveRowFieldConflict, retainQueuedThoughtPlacements } from './rowFieldAutosave';
 import { rebaseSermonChurchFill } from './sermonChurchFill';
 import { SERMON_TEXT_ROOTS, sermonTextLeaves } from './sermonTextOpenings';
 import { SERVICE_ORDER_FLAG_TARGET, SERVICE_ORDER_STEP_BODY_TARGET, SERVICE_ORDER_STEP_TITLE_TARGET } from './serviceOrderStepAction';
@@ -362,7 +363,12 @@ export function initializeCommit(record: CommitRequest, records: readonly Commit
         && equalValues(live.get(key)?.value ?? { exists: false }, after))
         .map(({ key }) => [key, committed.revision]);
     })) : undefined;
+    // Older captures have no saved row lineage. Recover it only inside the same editor's known queue.
+    const creationRowOpening = record.baseline.value === null && !record.creationRowOpening && predecessor.owner === record.owner
+      && sharesEditorOpening(record.editorId, predecessor.editorId)
+      ? captureQueuedCreationRowFields(record.baseline, record.value, predecessor, records) : undefined;
     return { ...record, initialized: true, working: snapshot, ...legacyLineage,
+      ...(creationRowOpening && Object.keys(creationRowOpening).length && { creationRowOpening }),
       ...(sermonTextPredecessorRevision !== undefined && { sermonTextPredecessorRevision }),
       ...(sermonTextContinuation && Object.keys(sermonTextContinuation).length && { sermonTextContinuation }),
       ...(studyNoteReferenceChange && { studyNoteReferenceChange }),

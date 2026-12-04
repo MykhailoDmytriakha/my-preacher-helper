@@ -129,6 +129,31 @@ it('collects released rows on a later pass and keeps an answered row whose snaps
   await abandoned();
 });
 
+it.each([false, true])('keeps the ancestry of old queued row edits only while needed (opening captured: %s)', async openingCaptured => {
+  const commits = createIndexedDbCommitStore();
+  const baseline: ResourceSnapshot = { resource: { collection: 'councils', id: 'council' }, value: null, metadata: null };
+  const enqueue = (id: string, generation: number, predecessor: string | null, captured = false) => commits.create({
+    ...request(id, 'council-editor', generation), baseline, working: baseline, predecessor, initialized: !predecessor,
+    value: { userId: 'owner', title: 'Council', topics: [{ id: 'topic', title: id }] },
+    ...(captured && { creationRowOpening: {} }),
+  });
+  const create = await enqueue('create', 1, null);
+  const first = await enqueue('first-words', 2, create.id);
+  const later = await enqueue('later-words', 3, first.id, openingCaptured);
+  for (const saved of [create, first]) {
+    const result = { kind: 'acknowledged' as const, operationId: saved.id, snapshot: {
+      ...baseline, value: saved.value, metadata: { protocol: 1 as const, generation: create.id, revision: saved.editGeneration, deleted: false, operationId: saved.id },
+    } };
+    await commits.compareAndSet(saved, { ...saved, initialized: true, state: 'acknowledged', result });
+    await commits.releaseProjection!('owner', [saved.id]);
+  }
+  expect((await commits.list('owner')).map(saved => saved.id)).toEqual(openingCaptured
+    ? [first.id, later.id] : [create.id, first.id, later.id]);
+
+  await commits.compareAndSet(later, { ...later, initialized: true, creationRowOpening: {} });
+  expect((await commits.list('owner')).map(saved => saved.id)).toEqual([later.id]);
+});
+
 it('bounds full payloads over a thousand acknowledged autosaves and factory reloads, retaining small dedupe markers', async () => {
   const commits = createIndexedDbCommitStore(), checkpoints = createIndexedDbCheckpoints();
   for (let i = 0; i < 1000; i += 1) {

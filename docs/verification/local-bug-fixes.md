@@ -13411,3 +13411,11 @@ In Series → New Series → Edit Series → Add Sermon, an offline transfer fro
 The restart and mounted list regressions went red to green. Six related suites passed 499 tests, including the earlier membership refusal and the unanswered delivery threshold. TypeScript, scoped ESLint and independent review passed. Hidden Chrome on a local production build and isolated emulators checked both a transfer and adding an unassigned sermon. The target title and membership survived an offline reload and reached the emulator when the connection returned. The source lost the transferred item. Recovery stayed clear in the detail and list. Evidence is in artifacts/dec03-radio-f6-series/README.md.
 
 After authorized release, transfer a disposable sermon between two disposable series during ordinary online use and verify their contents after reopening. Keep the repeated offline and unanswered scenarios on the emulator.
+
+### Intake N1 · Deliver edits queued after creating a council offline
+
+In Heart matters → Council → New council, create a council offline, add a section and pause between edits to its title. Each queued edit can name the exact earlier action that supplied its words, even when a separate Save changed the explanation in between. After reopening offline, the editor can keep typing from the same stored opening. The server still compares competing changes when another device wrote the field after that earlier action.
+
+The 12-save and 30-save regressions, the mixed title-and-explanation regression, and the older queue retention test went red to green. Seventeen focused tests and 261 related tests passed. TypeScript, scoped lint and independent review passed. In hidden Chrome on a local production build with emulators, 14 and 32 commands were acknowledged for the two new councils. The mixed case delivered 35 commands including an extra edit after reopening offline. The existing-council control delivered 31 commands. The final words reached the emulator in all four cases. Evidence is in artifacts/dec03-radio-n1-council/README.md.
+
+After authorized release, verify an ordinary title and explanation edit on a disposable council and reopen it. Keep the repeated offline queue, deliberately competing writes and old-format storage checks on the emulator.

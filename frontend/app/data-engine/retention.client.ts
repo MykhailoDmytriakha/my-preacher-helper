@@ -2,11 +2,12 @@
 
 import { CHECKPOINT_ROW, PROTECTED_CHECKPOINT_ROW_KINDS } from './checkpointKeys';
 import { captureLifetimeEditor, manualScopeParentPrefix, protectedSermonRecoveryKind, retirableManualParent,
-  RETIRABLE_EDITOR_PREFIX, RETIRABLE_MANUAL_SCOPE_PREFIX } from './editorIdentity';
+  RETIRABLE_EDITOR_PREFIX, RETIRABLE_MANUAL_SCOPE_PREFIX, sharesEditorOpening } from './editorIdentity';
 import { HARD_QUESTION_GROUP_TITLE_CAPABILITY, hasHardQuestionEvidence } from './hardQuestionEvidence';
 import { collectReleasedAtomicGenerations } from './leasedAtomicRetention.client';
 import { awaitingManualReceipt, type ManualScopeRecord } from './manualScope';
 import { usesGuardedCreationStage } from './membershipStageKey';
+import { hasQueuedCreationRowFields } from './rowFieldAutosave';
 import { createEngineStorageTransaction, engineOwnerRange, type StorageRead } from './storage.client';
 import { readDraftActionTimes } from './storedActionTimes';
 
@@ -150,6 +151,29 @@ function retainAtomicParticipants(requests: readonly CommitRequest[], references
   } while (expanded);
 }
 
+/** An old-format edit derives its row opening before releasing the earlier queued writes. */
+function retainLegacyCreationRowHistory(requests: readonly CommitRequest[], references: Set<string>): void {
+  const pending = requests.filter(request => request.state === 'queued' && !request.initialized && request.predecessor
+    && !request.atomic && request.value !== null && request.baseline.value === null && request.baseline.metadata === null
+    && request.creationRowOpening === undefined && hasQueuedCreationRowFields(request.baseline.resource.collection));
+  if (!pending.length) return;
+  const byId = new Map(requests.map(request => [request.id, request]));
+  const visited = new Set<string>();
+  for (const request of pending) {
+    const { collection, id } = request.baseline.resource;
+    let prior = byId.get(request.predecessor!);
+    if (!prior || !sharesEditorOpening(prior.editorId, request.editorId)) continue;
+    while (prior && !visited.has(prior.id) && !prior.atomic && prior.owner === request.owner
+      && prior.baseline.value === null && prior.baseline.metadata === null
+      && prior.baseline.resource.collection === collection && prior.baseline.resource.id === id
+      && !['conflict', 'refused', 'cancelled'].includes(prior.state)) {
+      visited.add(prior.id);
+      references.add(prior.id);
+      prior = prior.predecessor ? byId.get(prior.predecessor) : undefined;
+    }
+  }
+}
+
 /** Leave payload collection to an existing maintenance pass; keep all reference mutations immediate. */
 export const deferCollection: typeof collectCommitRows = (_store, _read, _owner, finish) => finish();
 
@@ -199,6 +223,7 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
   };
   const finish = () => {
     if (--remaining) return;
+    retainLegacyCreationRowHistory(requests, references);
     for (const request of requests) {
       if (!request.initialized && request.predecessor) references.add(request.predecessor);
       const stage = meetingStages.get(request.editorId);

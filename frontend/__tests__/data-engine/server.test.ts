@@ -1,12 +1,14 @@
 /** @jest-environment node */
 import { createHash } from 'node:crypto';
 
+import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 import { POST as commandPost } from '@/api/data-engine/commands/route';
 import { adminDb } from '@/config/firebaseAdminConfig';
 import { createActionClock } from '@/data-engine/actionClock.client';
 import { isCollectionServed } from '@/data-engine/activation';
 import { prepareCommandActionTimes } from '@/data-engine/commandActionTimes';
 import { prepareAtomicSeriesCommand, prepareDomainCommand } from '@/data-engine/domainPolicy';
+import { retirableEditorIdentity } from '@/data-engine/editorIdentity';
 import { readField, writeField } from '@/data-engine/fieldValues';
 import { captureSeriesMembership, projectMembershipAction, type MembershipAction } from '@/data-engine/membershipIntent';
 import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletion';
@@ -21,7 +23,7 @@ import { outlinePointGap, outlinePointOrder } from '@/utils/outlineDnd';
 import { stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import type { ActionTime } from '@/data-engine/actionClock';
-import type { DataCommand, DocumentData, FieldValue, Json, ResourceSnapshot } from '@/data-engine/types';
+import type { CommandResult, DataCommand, DocumentData, FieldValue, Json, ResourceSnapshot } from '@/data-engine/types';
 import type { SermonOutline } from '@/models/models';
 
 jest.mock('@/api/auth/requireAuthenticatedUid.server', () => ({ getRequiredAuthenticatedUid: async () => 'owner-1' }));
@@ -29,6 +31,7 @@ jest.mock('@/services/storeAvailability.server', () => ({
   ...jest.requireActual('@/services/storeAvailability.server'), withStore: (run: () => unknown) => run(),
 }));
 jest.mock('@/data-engine/activation', () => ({ ...jest.requireActual('@/data-engine/activation'), isCollectionServed: jest.fn(() => true) }));
+jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
 jest.mock('@/config/firebaseAdminConfig', () => ({
   adminDb: { collection: jest.fn(), runTransaction: jest.fn() },
@@ -4689,6 +4692,110 @@ describe('transactional DataEngine server', () => {
       expect(history).toHaveLength(1);
       expect(history[0][1]).toMatchObject({ fields: [{ rowId: topic.id, field: 'forAssembly', value: !winner, winnerValue: winner }] });
     }
+  });
+
+  it.each<{ label: string; count: number; existing?: boolean; competing?: boolean; mixed?: boolean; previousFormat?: boolean }>([
+    { label: 'new council, 12 saves', count: 12 },
+    { label: 'new council, 30 saves', count: 30 },
+    { label: 'existing council, 30 saves', count: 30, existing: true },
+    { label: 'another device changed and returned the title', count: 12, competing: true },
+    { label: 'title and summary alternate, then typing resumes after reload', count: 30, mixed: true },
+    { label: 'queue captured by the previous version', count: 12, previousFormat: true },
+  ])('delivers offline council section edits after reopening: $label', async ({ count, existing, competing, mixed, previousFormat }) => {
+    const address = { collection: 'councils', id: 'offline-council' };
+    const owner = 'owner-1', at = '2026-12-03T00:00:00.000Z';
+    const council = { userId: owner, title: 'Meeting', status: 'preparing', createdAt: at, updatedAt: at, topics: [] };
+    const command = { protocol: 1 as const, owner, resource: address, dependsOn: [], kind: 'create' as const,
+      generation: null, operationId: 'existing-council', value: council };
+    if (existing) expect((await processCommand(owner, command)).kind).toBe('acknowledged');
+    const initial = await readDocument(owner, address);
+    const topic = { id: 'opening', title: '', questions: [], options: [] };
+    const title = (index: number) => Array.from({ length: index }, (_, word) => ` item${word + 1}`).join('');
+    let summary: string | undefined;
+    const topics = (index: number) => [{ ...topic, title: title(index), ...(summary && { summary }) }];
+    const results: CommandResult[] = [];
+    const competingWrite = async (operationId: string, before: string, after: string) => {
+      const { metadata } = await readDocument(owner, address);
+      expect(await processCommand(owner, { protocol: 1, kind: 'update', owner, operationId, resource: address,
+        generation: metadata!.generation, dependsOn: [], changes: [{ path: ['topics'],
+          before: { exists: true, value: [{ ...topic, title: before }] }, after: { exists: true, value: [{ ...topic, title: after }] } }],
+        councilTopicTitleActions: [{ rowId: topic.id, rowCreatedAt: topic.id, before, after, observedRevision: metadata!.revision, time: null }],
+      })).toMatchObject({ kind: 'acknowledged' });
+    };
+    const harness = documentEngineHarness(initial, { apply: async command => {
+      const sent = command.kind === 'update' && command.changes.find(({ path }) => path[0] === 'topics');
+      if (competing && sent && JSON.stringify(sent.after.value) === JSON.stringify(topics(10))) {
+        // Another device saved its own action, then deliberately returned to the same words.
+        await competingWrite('other-device-rename', title(9), 'Other title');
+        await competingWrite('other-device-return', 'Other title', title(9));
+      }
+      const result = await processCommand(owner, command);
+      results.push(result);
+      return result;
+    } });
+
+    const first = harness.createBrowser();
+    first.engine.setOnline(false);
+    first.engine.setOwner(owner);
+    try {
+      if (!existing) {
+        const creator = await first.engine.createEditor(address, retirableEditorIdentity('first-tab', address, 'council-create', 'create'));
+        await creator.commit(() => council);
+        creator.close({ flush: false });
+      }
+      const editor = await first.engine.openEditor(address, retirableEditorIdentity('first-tab', address, 'council', 'detail'));
+      await editor.commit(current => ({ ...current, topics: topics(0) }));
+      for (let index = 1; index <= count; index += 1) {
+        await editor.edit({ ...editor.getState().checkpoint.draft, topics: topics(index) }, undefined,
+          { field: 'council-topic-title', rowId: topic.id, time: null });
+        await editor.save();
+        if (mixed && (index === 2 || index === 9)) {
+          summary = `Summary after edit ${index}`;
+          await editor.edit({ ...editor.getState().checkpoint.draft, topics: topics(index) }, undefined,
+            { field: 'council-topic-summary', rowId: topic.id, time: null });
+          await editor.save();
+        }
+      }
+      expect(editor.getState().checkpoint.draft?.topics).toEqual(topics(count));
+      expect(results).toEqual([]);
+    } finally { first.dispose(); }
+
+    if (previousFormat) {
+      let converted = 0;
+      for (const [key, row] of harness.storage.rows) {
+        if (!row || typeof row !== 'object' || !('creationRowOpening' in row)) continue;
+        const { creationRowOpening: _opening, ...older } = row;
+        harness.storage.rows.set(key, older);
+        converted += 1;
+      }
+      expect(converted).toBeGreaterThan(0);
+    }
+
+    const reopened = harness.createBrowser();
+    reopened.engine.setOnline(false);
+    reopened.engine.setOwner(owner);
+    try {
+      const editor = await reopened.engine.openEditor(address, retirableEditorIdentity('reopened-tab', address, 'council', 'detail'));
+      expect(editor.getState().checkpoint.draft?.topics).toEqual(topics(count));
+      const final = mixed ? count + 1 : count;
+      if (mixed) {
+        await editor.edit({ ...editor.getState().checkpoint.draft, topics: topics(final) }, undefined,
+          { field: 'council-topic-title', rowId: topic.id, time: null });
+        await editor.save();
+      }
+      reopened.engine.setOnline(true);
+      await reopened.engine.retry();
+      await settleEngine();
+      if (competing) {
+        expect(results.at(-1)).toMatchObject({ kind: 'conflict', conflicts: [{ path: ['topics', 'id:' + topic.id, 'title'] }] });
+        expect((await readDocument(owner, address)).value?.topics).toEqual(topics(9));
+      } else {
+        const savedEdits = final + (mixed ? 2 : 0) + (existing ? 1 : 2);
+        expect(results.map(result => result.kind)).toEqual(Array(savedEdits).fill('acknowledged'));
+        expect((await readDocument(owner, address)).value?.topics).toEqual(topics(final));
+        expect(editor.getState().checkpoint.conflicts).toEqual([]);
+      }
+    } finally { reopened.dispose(); }
   });
 
   it.each([

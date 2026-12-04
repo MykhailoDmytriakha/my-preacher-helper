@@ -74,6 +74,7 @@ const TARGETS: readonly Target[] = [
 ];
 
 const targetsFor = (collection: string) => TARGETS.filter(target => target.policy.collection === collection);
+export const hasQueuedCreationRowFields = (collection: string) => targetsFor(collection).some(target => target.policy.compareUnseenText);
 export const PREACH_DATE_REVIEW_FIELDS = ['preach-date-notes', 'preach-date-audience', 'preach-date-city', 'preach-date-church'] as const;
 const scopeAt = (rows: unknown, rowId: string, target: Target) => target.policy.scopes?.(rows, target.field)?.get(rowId);
 const matchesScope = (rows: unknown, action: Action, target: Target) =>
@@ -536,6 +537,45 @@ export function matchingRowFields(changes: FieldChange[], captured: AutosaveRowF
     if (actions?.length) result[target.action] = actions;
   }
   return result;
+}
+
+/** Name the earlier queued write that supplied these exact words before the document reached the server. */
+export function captureQueuedCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData | null, predecessor: CommitRequest,
+  records: readonly CommitRequest[]): AutosaveRowFieldActions {
+  if (baseline.value !== null || baseline.metadata !== null || !draft || !predecessor.value) return {};
+  const targets = targetsFor(baseline.resource.collection).filter(target => target.policy.compareUnseenText);
+  if (!targets.length) return {};
+  const eligible = (request: CommitRequest) => request.owner === predecessor.owner && !request.atomic
+    && request.baseline.value === null && request.baseline.metadata === null
+    && equalValues(request.baseline.resource, baseline.resource) && !['conflict', 'refused', 'cancelled'].includes(request.state);
+  if (!eligible(predecessor)) return {};
+  const chain = new Map(records.filter(eligible).map(request => [request.id, request]));
+  const captured: AutosaveRowFieldActions = {};
+  for (const target of targets) {
+    const field = target.policy.target(target.field);
+    const opening = existingRowFields(predecessor.value?.[field.field], field);
+    const openingBirths = existingRowFields(predecessor.value?.[field.field], target.policy.birth);
+    const authored = existingRowFields(draft[field.field], field);
+    const authoredBirths = existingRowFields(draft[field.field], target.policy.birth);
+    const actions = [...opening].flatMap(([rowId, before]) => {
+      const rowCreatedAt = openingBirths.get(rowId);
+      const after = authored.get(rowId);
+      if (!rowCreatedAt || before === undefined || after === undefined || equalValues(before, after)
+        || authoredBirths.get(rowId) !== rowCreatedAt) return [];
+      const scope = scopeAt(predecessor.value?.[field.field], rowId, target);
+      const predecessorOperationId = knownRowDetailPredecessor(predecessor, chain, baseline, target.policy, request => {
+        const previous = request.predecessor ? chain.get(request.predecessor) : undefined;
+        if (request.predecessor && !previous) return;
+        if (birthAt(previous?.value, rowId, target) !== rowCreatedAt || !equalValues(fieldAt(previous?.value, rowId, target), before)) {
+          return { rowId, rowCreatedAt, after: before };
+        }
+      }, target.field, rowId, rowCreatedAt, before, scope);
+      // The server still verifies that this exact operation last wrote the row.
+      return predecessorOperationId ? [{ rowId, rowCreatedAt, before, after, time: null, observedRevision: 1, predecessorOperationId }] : [];
+    });
+    if (actions.length) captured[target.action] = actions;
+  }
+  return captured;
 }
 
 export function registerRowFields(pending: AutosaveRowFieldActions, captured: AutosaveRowFieldActions | undefined, collection: string): void {
