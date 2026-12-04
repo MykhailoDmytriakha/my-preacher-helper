@@ -2251,7 +2251,7 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
     },
     recover: (scopeId: string) => run(form => form.recover(scopeId)),
     discardRecovery: (source: StoredManualScope) => run(form => form.discardRecovery(source)),
-    matchingSavedCopyRevision: (source: StoredManualScope) => current() ? targetForm?.matchingSavedCopyRevision?.(source) : undefined,
+    matchingSavedCopyDetails: (source: StoredManualScope) => current() ? targetForm?.matchingSavedCopyDetails?.(source) : undefined,
     checkMatchingSavedCopy: async (source: StoredManualScope, revision: number) =>
       current() && (await targetForm?.checkMatchingSavedCopy?.(source, revision) ?? false),
     keepMatchingSavedCopy: (source: StoredManualScope, revision: number) => run(form => {

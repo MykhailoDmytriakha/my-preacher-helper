@@ -115,7 +115,7 @@ import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { SessionCheckpoint, ShownCopy } from './session';
 import type { LegacyStudyNoteImport } from './studyNoteLegacyDraft';
 import type { EditorCommitAction, StudyNoteContentCapture } from './types';
-import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, JournalEntry, ResourceRef, ResourceSnapshot, SeriesCatalogProof } from './types';
+import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, FieldChange, JournalEntry, ResourceRef, ResourceSnapshot, SeriesCatalogProof } from './types';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BookText } from '@/utils/bibleText';
 import type { PlanDraftBinding } from '@/utils/planDraftCapture.client';
@@ -184,7 +184,7 @@ export interface ManagedManualForm {
   listRecoverable(): Promise<StoredManualScope[]>;
   recover(sourceScopeId: string): Promise<void>;
   discardRecovery(source: StoredManualScope): Promise<void>;
-  matchingSavedCopyRevision?(source: StoredManualScope): number | undefined;
+  matchingSavedCopyDetails?(source: StoredManualScope): { revision: number; fields: readonly Pick<FieldChange, 'path' | 'after'>[] } | undefined;
   checkMatchingSavedCopy?(source: StoredManualScope, revision: number): Promise<boolean>;
   keepMatchingSavedCopy?(source: StoredManualScope, revision: number): Promise<void>;
 }
@@ -4933,9 +4933,10 @@ export class DataEngine {
       },
       recover: sourceScopeId => start(sourceScopeId),
       ...(canChooseMatchingSavedCopy && {
-        matchingSavedCopyRevision: (source: StoredManualScope) => {
+        matchingSavedCopyDetails: (source: StoredManualScope) => {
           active();
-          return matchingSaveSource(source)?.request.revision;
+          const proof = matchingSaveSource(source);
+          if (proof) return { revision: proof.request.revision, fields: copy(proof.compared) };
         },
         checkMatchingSavedCopy: async (source: StoredManualScope, revision: number) => {
           active();

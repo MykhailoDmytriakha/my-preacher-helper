@@ -2,7 +2,7 @@ import { manualFormDecision } from '@/components/common/manualTextBinding';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
-import { exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { churchFieldWords, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { preparationConfirmationPaths, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
 import { useTranslation } from '@locales/useTranslation';
@@ -117,10 +117,9 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     enabled: metadataReady,
     version: JSON.stringify([metadataRequest, metadataForm.recoveryVersion, metadataForm.dirty]),
     list: async () => (await metadataForm.listRecoverable()).flatMap(source => {
-      const revision = metadataForm.matchingSavedCopyRevision(source);
+      const revision = metadataForm.matchingSavedCopyDetails(source)?.revision;
       if (revision === undefined) return [];
       return [{ id: source.scopeId, title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
-        preview: source.record.stage.slice(0, 2).flatMap(field => field.exists ? [String(field.value ?? '')] : []).join(' · '),
         canOpen: false, closedManual: { source, revision } }];
     }),
     recover: metadataForm.recover,
@@ -136,7 +135,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       const forms = recoveringHeader ? Object.values(headerForms).map(async form => {
         if (!form.borrowedRecoveryIds?.length) return [];
         return (await form.listRecoverable()).filter(source => form.borrowedRecoveryIds.includes(source.scopeId)).map(source => {
-          const revision = form.matchingSavedCopyRevision(source);
+          const revision = form.matchingSavedCopyDetails(source)?.revision;
           return { id: source.scopeId, title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
             preview: source.record.stage[0]?.exists ? String(source.record.stage[0].value ?? '') : '',
             ...(revision === undefined ? {} : { closedManual: { source, revision } }) };
@@ -182,9 +181,18 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     if (source.slot === 'sermon-metadata') return metadataForm;
     return source.slot === 'verse' ? verseForm : titleForm;
   };
-  const currentMetadata = metadataReady ? savedMetadata.choices.filter(({ closedManual: { source, revision } }) => {
-    try { return metadataForm.matchingSavedCopyRevision(source) === revision; }
-    catch { return false; }
+  const currentMetadata = metadataReady ? savedMetadata.choices.flatMap(choice => {
+    const { source, revision } = choice.closedManual;
+    try {
+      const details = metadataForm.matchingSavedCopyDetails(source);
+      if (details?.revision !== revision) return [];
+      const preview = details.fields.map(({ path: [field], after }) => {
+        if (field !== 'church') return String(after.value ?? '');
+        const words = churchFieldWords(after.value);
+        return words ? [t('calendar.church'), words].join(' · ') : t('calendar.unspecifiedChurch');
+      }).join('\n');
+      return [{ ...choice, preview }];
+    } catch { return []; }
   }) : [];
   const currentChoices = [...recovery.choices, ...currentMetadata];
   const matchedChoices = useMatchingSavedManualCopy(document.recoveryIdentity, currentChoices, document.confirmed, document.remote,

@@ -194,6 +194,68 @@ it('pins the actual document, keeps the selected date identity across reorder an
   view.unmount();
 });
 
+it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'different city', 'also fills a planned date'] as const)(
+  'keeps an already saved closed church edit only with its exact scope (%s)', async outcome => {
+    const clears = outcome === 'saved clearance';
+    const fillsDate = outcome === 'also fills a planned date';
+    const openingDates = [{ ...originalDates[0], church: fillsDate ? unspecifiedChurch : church }, originalDates[1]];
+    const opening = { ...original, value: { ...original.value!, church, preachDates: openingDates } };
+    const { harness, view } = setup(opening);
+    await ready();
+    const picker = screen.getByRole('combobox', { name: 'calendar.church' });
+    fireEvent.change(picker, { target: { value: clears ? '' : 'O' } });
+    if (!clears) fireEvent.pointerDown(await screen.findByRole('option', { name: /Other chapel/ }));
+    jest.mocked(harness.transport.send).mockImplementationOnce(async command =>
+      ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+    const provisional = outcome === 'saved with a provisional clock';
+    const time = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, provisionalOffsetMs: 0 };
+    const clock = provisional ? jest.spyOn(actionClock, 'capture').mockReturnValue(time) : undefined;
+    try { await save(); } finally { clock?.mockRestore(); }
+    await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
+    const sent = jest.mocked(harness.transport.send).mock.calls[0][0];
+    expect(sent).toMatchObject({ kind: 'update', changes: expect.arrayContaining([expect.objectContaining({ path: ['church'],
+      after: clears ? { exists: false } : { exists: true, value: mockOtherChurch },
+    })]) });
+    if (fillsDate) expect(sent).toMatchObject({ sermonChurchFill: { rowId: 'first', church: mockOtherChurch } });
+    if (provisional) expect(sent).toMatchObject({ provisionalActionTimes: [{ path: ['sermonChurchAction', 'time'], stamp: time }] });
+    view.unmount();
+    await act(async () => { await settleEngine(); });
+
+    const storedDate = fillsDate ? { ...openingDates[0], church: mockOtherChurch }
+      : { ...openingDates[0], notes: 'A note stored in Calendar' };
+    const storedDates = [storedDate, openingDates[1]];
+    const value: DocumentData = { ...opening.value, preachDates: storedDates };
+    if (clears) delete value.church;
+    else value.church = outcome === 'different city' ? { ...mockOtherChurch, city: 'Different city' } : mockOtherChurch;
+    const stored = { ...opening, metadata: { ...original.metadata!, revision: 2 }, value };
+    harness.replace(stored);
+    jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+      recoveryPresence: { hold: () => () => undefined, held: async () => false },
+    }));
+    const reopened = render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+      <ReopenedSermonHeader capture={() => undefined} />
+    </DataDocumentProvider></DataEngineProvider>);
+    try {
+      if (outcome === 'different city' || fillsDate) {
+        expect(await screen.findByRole('button', { name: 'dataSync.acceptRemote' })).toBeEnabled();
+        await act(async () => { await settleEngine(); });
+        expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+      } else {
+        const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+        const preview = clears ? 'calendar.unspecifiedChurch' : 'calendar.church · Other chapel, Other city';
+        expect(screen.getByText(preview)).toBeVisible();
+        fireEvent.click(keep);
+        await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
+          expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
+        await waitFor(() => expect(keep).not.toBeInTheDocument());
+      }
+      expect(harness.read(resource)).toEqual(stored);
+      expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    } finally { reopened.unmount(); }
+  },
+);
+
 it.each([
   { scenario: 'an existing unnamed date', openingChurch: unspecifiedChurch, expected: mockOtherChurch },
   { scenario: 'a newly staged date', openingChurch: undefined, expected: mockOtherChurch },

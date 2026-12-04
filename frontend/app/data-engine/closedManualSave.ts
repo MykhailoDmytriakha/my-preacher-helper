@@ -1,3 +1,4 @@
+import { isSermonChurch } from './churchFieldValue';
 import { restoreCommandActionTimes } from './commandActionTimes';
 import { readManualScopeIdentity } from './editorIdentity';
 import { diffFields, equalValues, readField } from './protocol';
@@ -12,8 +13,11 @@ import type { FieldChange, ResourceRef, ResourceSnapshot } from './types';
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
 const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes', 'provisionalActionTimes'];
 const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
-const SERMON_TEXT_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'sermonTitleAction', 'sermonVerseAction']);
 const SERMON_TEXT_FIELDS = ['title', 'verse'];
+const SERMON_METADATA_ACTIONS = [
+  ['title', 'sermonTitleAction'], ['verse', 'sermonVerseAction'], ['church', 'sermonChurchAction'],
+] as const;
+const SERMON_METADATA_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, ...SERMON_METADATA_ACTIONS.map(([, action]) => action)]);
 
 export function canCheckClosedManualSave(resource: ResourceRef, slot: string, selection: readonly ManualPath[]): boolean {
   if (resource.collection === 'sermons') {
@@ -69,7 +73,8 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
     return change.path.length === 1 && selected >= 0
       && equalValues(record.stage[selected], change.after)
       && (series ? matchesSeriesMetadataField(change, pairedTitle)
-        : (sermonMetadata ? SERMON_TEXT_FIELDS.includes(field) : field === source.slot)
+        : sermonMetadata && field === 'church' ? isSermonChurch(change.after)
+          : (sermonMetadata ? SERMON_TEXT_FIELDS.includes(field) : field === source.slot)
           && change.after.exists && typeof change.after.value === 'string')
       && sent.length === 1 && equalValues(sent[0].after, change.after);
   });
@@ -77,18 +82,15 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
     || (series && (Object.entries(command).some(([key, value]) => value !== undefined && !SERIES_UPDATE_COMMAND_KEYS.has(key))
       || Object.keys(command.seriesFieldActions ?? {}).some(field =>
         !SERIES_FIELD_TARGETS.some(target => target.field === field) || reaches(changes, [field]).length !== 1)))
-    || (sermonMetadata && (Object.entries(command).some(([key, value]) => value !== undefined && !SERMON_TEXT_UPDATE_COMMAND_KEYS.has(key))
-      || (command.sermonTitleAction && !title) || (command.sermonVerseAction && reaches(changes, ['verse']).length !== 1)))
+    || (sermonMetadata && (Object.entries(command).some(([key, value]) => value !== undefined && !SERMON_METADATA_UPDATE_COMMAND_KEYS.has(key))
+      || SERMON_METADATA_ACTIONS.some(([field, action]) => command[action] && reaches(changes, [field]).length !== 1)))
     || (request.result.kind === 'conflict' && !request.result.conflicts.every(item => reaches(changes, item.path).length === 1))) return;
   const provisional = command.provisionalActionTimes;
   if (provisional !== undefined) {
     // The clock codec discards malformed or unbound witnesses. No time is resolved by this read.
     if (restoreCommandActionTimes(command, () => undefined) !== command) return;
-    const allowed = changes.flatMap(({ path: [field] }) => {
-      if (series) return [['seriesFieldActions', field, 'time']];
-      const stamp = field === 'title' ? 'sermonTitleAction' : 'sermonVerseAction';
-      return [[stamp, 'time']];
-    });
+    const allowed = series ? changes.map(({ path: [field] }) => ['seriesFieldActions', field, 'time'])
+      : SERMON_METADATA_ACTIONS.filter(([field]) => reaches(changes, [field]).length === 1).map(([, action]) => [action, 'time']);
     if (!provisional.every(({ path }) => allowed.some(candidate => equalValues(candidate, path)))) return;
   }
   const compared = series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;

@@ -13305,3 +13305,11 @@ In Sermons → card menu → Edit, a refused Save of the title and Scripture ver
 The direct choice, later heading, delayed completion and interrupted discovery were reproduced in failing tests. Seven related suites passed 141 tests after the fix. Scoped lint, TypeScript, production compilation and independent review passed. Hidden Chrome on desktop and touch opened the same card form, used the confirmed choice and reopened the saved result. The different verse kept its refusal, and independently typed heading words stayed on screen. The choice sent no extra Save.
 
 After authorized release, use a disposable sermon and edit both fields through the card menu. Reopen and verify both values. If a matching refusal occurs naturally, verify the saved choice and reopen again. Controlled refusals stay on the emulator. Evidence is in artifacts/dec03-metadata-title-verse-proof/README.md.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Confirm the exact church in a closed sermon Save
+
+In Sermons → card menu → Edit → Church, the opened sermon now offers Keep the server version when the church sent by the closed Save matches the latest stored church. The preview shows the confirmed church and city, or says the church is unspecified. A different city or a Save that also changes a calendar entry keeps ordinary recovery.
+
+The named church, clearance and provisional clock cases failed before the fix. A second failing test showed the missing church preview. All 678 related tests passed. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome confirmed the named church at 1180 px and the cleared field at 390 px. Both checks preserved the named calendar church, date and note. A different city kept the refusal, and separate title and Scripture and series metadata checks passed. The choice sent no extra Save. Evidence is in artifacts/dec03-saved-church-proof/README.md.
+
+After an authorized release, use a disposable sermon with a separately named calendar church. Change the church in Edit Sermon, then clear it in another Save. Reopen and verify the calendar entry after each action. If a matching refusal occurs naturally, use the saved choice and reopen again. Controlled refusals stay on the emulator.
