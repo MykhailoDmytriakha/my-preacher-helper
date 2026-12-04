@@ -13343,3 +13343,11 @@ In Sermons → card menu → Edit → Church, filling an initially unnamed calen
 The exact fill and the stored result after a calendar church conflict failed before the fix. Nine related suites passed 797 tests. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome at 1180 and 390 px confirmed both values after refusal or conflict, preserved an independent note and sent no extra Save. A different city kept the refusal. Evidence is in artifacts/dec03-saved-calendar-church/README.md.
 
 After authorized release, use a disposable sermon whose existing calendar entry has no named church. Name the church in Edit Sermon and verify both values and the calendar note. If a matching refusal occurs naturally, confirm the stored copy and reopen the sermon. Use the emulator for controlled conflicts.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Confirm a new calendar entry by its own identity
+
+In Sermons → card menu → Edit → Planned preaching date, the confirmed choice now covers a single new planned entry if the server holds its original ID, creation time, day, church and status. It preserves the later note and earlier calendar entries. A different entry on the same day, a different creation time, church or status keeps ordinary recovery.
+
+Both unnamed and named new entries failed before the fix. Nine related suites passed 804 tests, and eight final entry scenarios passed again after the TypeScript corrections. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome checked the first date of a sermon at 390 px and a new date alongside an earlier preaching at 1180 px. The same-day comparison with a different entry stayed ordinary. Neither confirmed choice sent another Save. Evidence is in artifacts/dec03-saved-new-calendar-row/README.md.
+
+After an authorized release, add a first planned entry from Edit Sermon and repeat for a disposable sermon with an earlier preached entry. Verify the new entry, old entry and calendar note after reopening. If a matching refusal occurs naturally, confirm it and reload. Use the emulator for controlled refusals and identity mismatches.

@@ -10,6 +10,7 @@ import { closedManualSave, latestMatchingManualSave } from '@/data-engine/closed
 import { CommitQueue } from '@/data-engine/commits';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { editorIdentity } from '@/data-engine/editorIdentity';
+import { object } from '@/data-engine/fieldValues';
 import { createIndexedDbManualScopes } from '@/data-engine/manualScopes.client';
 import { DataDocumentProvider, DataEngineProvider } from '@/data-engine/react.client';
 import { deferred } from '../../test-utils/deferred';
@@ -302,11 +303,22 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
 
 it.each(['saved day', 'cleared day', 'saved provisional day', 'saved without a clock', 'saved legacy day', 'resolved conflict',
   'verse conflict with the same legacy day',
-  'different day', 'replaced row', 'missing row', 'new row'] as const)(
+  'different day', 'replaced row', 'missing row', 'new saved row', 'new named row', 'new row without an opening list',
+  'new row beside an older entry', 'new row with a different identity', 'new row with a different birth',
+  'new row with a different church', 'new row with a different status'] as const)(
   'settles a closed planned-day Save only for the same calendar entry (%s)', async outcome => {
-    const clear = outcome === 'cleared day', adds = outcome === 'new row';
+    const clear = outcome === 'cleared day', adds = outcome.startsWith('new ');
+    const namedRow = outcome === 'new named row';
+    const noOpeningList = outcome === 'new row without an opening list';
+    const afterOlderEntry = outcome === 'new row beside an older entry';
+    const savedNew = outcome === 'new saved row' || namedRow || noOpeningList || afterOlderEntry;
     const day = clear ? '' : '2099-10-06';
-    const opening = adds ? { ...original, value: { ...original.value!, preachDates: [] } } : original;
+    const initialValue: DocumentData = { ...original.value!, ...(adds && {
+      preachDates: afterOlderEntry ? [{ ...originalDates[0], date: '2000-10-03', status: 'preached' }] : [],
+      ...(namedRow && { church }),
+    }) };
+    if (noOpeningList) delete initialValue.preachDates;
+    const opening = { ...original, value: initialValue };
     const { harness, view } = setup(opening);
     await ready();
     fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: day } });
@@ -340,14 +352,25 @@ it.each(['saved day', 'cleared day', 'saved provisional day', 'saved without a c
     if (clockless) expect(sent.preachDateAction).toBeUndefined();
     else if (!adds) expect(sent.preachDateAction).toMatchObject({ rowId: 'first', after: day });
     if (provisional) expect(sent.provisionalActionTimes).toEqual([{ path: ['preachDateAction', 'time'], stamp: time }]);
+    if (namedRow) expect(sent.sermonChurchFill).toMatchObject({ church });
     view.unmount();
     await act(async () => { await settleEngine(); });
 
     const savedDay = outcome === 'different day' ? '2099-10-07' : legacy ? day + 'T00:00:00.000Z' : day;
     const storedDate = { ...originalDates[0], date: savedDay,
       notes: 'Independently updated in Calendar', ...(outcome === 'replaced row' && { createdAt: 'another time' }) };
+    const storedNewDates = sentDates.map((row, index) => {
+      if (index !== sentDates.length - 1) return row;
+      if (!object(row)) throw new Error('The form did not send a calendar entry');
+      return { ...row, notes: 'Calendar note added later',
+        ...(outcome === 'new row with a different identity' && { id: 'different-entry' }),
+        ...(outcome === 'new row with a different birth' && { createdAt: 'a different time' }),
+        ...(outcome === 'new row with a different church' && { church: mockOtherChurch }),
+        ...(outcome === 'new row with a different status' && { status: 'preached' }),
+      };
+    });
     const stored = { ...opening, metadata: { ...original.metadata!, revision: conflicted ? 3 : 2 }, value: { ...opening.value!,
-      preachDates: adds ? sentDates : [...(outcome === 'missing row' ? [] : [storedDate]), originalDates[1]],
+      preachDates: adds ? storedNewDates : [...(outcome === 'missing row' ? [] : [storedDate]), originalDates[1]],
       ...(mixedConflict && { verse: 'Luke 5:4' }),
     } };
     if (outcome === 'saved day') {
@@ -368,10 +391,10 @@ it.each(['saved day', 'cleared day', 'saved provisional day', 'saved without a c
       <ReopenedSermonHeader capture={() => undefined} />
     </DataDocumentProvider></DataEngineProvider>);
     try {
-      if (outcome === 'saved day' || clear || provisional || clockless || legacy || conflicted) {
+      if (outcome === 'saved day' || clear || provisional || clockless || legacy || conflicted || savedNew) {
         const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
         const preview = clear ? 'calendar.dateNotSet' : 'addSermon.plannedDateLabel · 6 Oct 2099';
-        if (mixedConflict) expect(keep.parentElement?.parentElement).toHaveTextContent(preview);
+        if (mixedConflict || savedNew) expect(keep.parentElement?.parentElement).toHaveTextContent(preview);
         else expect(screen.getByText(preview)).toBeVisible();
         fireEvent.click(keep);
         await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
