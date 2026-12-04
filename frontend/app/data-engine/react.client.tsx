@@ -33,6 +33,7 @@ import { councilTopicTextConflict, councilTopicTextId as topicTextId, replaceCou
 import { readCouncilTopicTextComparison as councilTopicTextComparison } from './councilTopicTextReview';
 import { councilTopicTitleRow } from './councilTopicTitleAction';
 import { councilTopicConflictCode, councilTopicRefusalCode } from './councilTopicTransition';
+import { plainPreachDateEditRow as calendarEditRow, PREACH_DATE_SELECTION as calendarEditSelection } from './datedRowAction';
 import { isDirectLegacyDocumentIntent, savedDocumentAnswer, type DocumentAnswer } from './documentDelivery';
 import { isSermonPlanMode as validSermonPlanMode } from './documentFieldAction';
 import { makeDocumentTagIntents, observeDocumentTagBasis, validDocumentTagIntents } from './documentTagCapture';
@@ -176,6 +177,8 @@ export function councilTopicTextId(...args: Parameters<typeof topicTextId>) { re
 export function replaceCouncilTopicText(...args: Parameters<typeof replaceTopicText>) { return replaceTopicText(...args); }
 export function readCouncilTopicTextComparison(checkpoint: SessionCheckpoint) { return councilTopicTextComparison(checkpoint); }
 export function readThoughtBirth(...args: Parameters<typeof thoughtBirth>) { return thoughtBirth(...args); }
+export const PREACH_DATE_SELECTION = calendarEditSelection;
+export function plainPreachDateEditRow(slot?: string) { return calendarEditRow(slot); }
 export function readChangedPreachDateFieldVersions(...args: Parameters<typeof changedDateFieldVersions>) { return changedDateFieldVersions(...args); }
 
 export function readCouncilSummaryChoice(checkpoint: SessionCheckpoint) { return councilSummaryChoice(checkpoint); }
