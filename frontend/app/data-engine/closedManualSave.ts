@@ -75,8 +75,8 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   const submitted = command.changes.filter(authored);
   const reaches = (paths: readonly FieldChange[], path: readonly string[]) => paths.filter(change => equalValues(change.path, path));
   const title = reaches(changes, ['title'])[0], theme = reaches(changes, ['theme'])[0];
-  const date = sermonMetadata && changes.length === 1 && equalValues(changes[0].path, ['preachDates'])
-    ? closedSermonDate(changes[0]) : undefined;
+  const calendarChange = sermonMetadata ? reaches(changes, ['preachDates'])[0] : undefined;
+  const date = calendarChange && closedSermonDate(calendarChange);
   // The form can rename a series whose legacy theme already holds the new title.
   const savedTheme = theme?.after ?? readField(request.baseline.value, ['theme']);
   const pairedTitle = Boolean(title?.after.exists && equalValues(title.after, savedTheme));
@@ -100,7 +100,7 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
       || SERMON_METADATA_ACTIONS.some(([field, action]) => command[action] && reaches(changes, [field]).length !== 1)))
     || (date && command.preachDateAction && (command.preachDateAction.rowId !== date.row.id || command.preachDateAction.predecessorOperationId
       || !matchesDatedRowChange(submitted, command.preachDateAction, PREACH_DATE_TARGET)))
-    || (request.result.kind === 'conflict' && !request.result.conflicts.every(item => date
+    || (request.result.kind === 'conflict' && !request.result.conflicts.every(item => date && item.path[0] === 'preachDates'
       ? command.preachDateAction && isCapturedDateConflict(item, command.preachDateAction, PREACH_DATE_TARGET)
       : reaches(changes, item.path).length === 1))) return;
   const provisional = command.provisionalActionTimes;
@@ -112,7 +112,9 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
     if (!provisional.every(({ path }) => allowed.some(candidate => equalValues(candidate, path)))) return;
   }
   const compared: ClosedManualField[] = date
-    ? [{ path: rowConflictPath(date.row.id, PREACH_DATE_TARGET), after: { exists: true, value: date.day }, dateRow: date.row }]
+    ? changes.map(change => change === calendarChange
+      ? { path: rowConflictPath(date.row.id, PREACH_DATE_TARGET), after: { exists: true, value: date.day }, dateRow: date.row }
+      : change)
     : series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;
   return { request, compared, generation, value: request.value };
 }

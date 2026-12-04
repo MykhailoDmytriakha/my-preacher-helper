@@ -68,18 +68,20 @@ function ReopenedSermonHeader({ capture }: { capture: (core: ReturnType<typeof u
       onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} {...core.headerRecovery} /></>;
 }
 
-it.each(['both saved', 'both saved with provisional time', 'verse differs', 'the plan date was also edited', 'a later heading draft', 'heading opened during discovery'] as const)(
+it.each(['both saved', 'both saved with provisional time', 'verse differs', 'date and both texts match', 'mixed date differs',
+  'mixed verse differs', 'date changed before choosing', 'a later heading draft', 'heading opened during discovery'] as const)(
   'offers the saved title and verse together only if both fields match (%s)', async outcome => {
   const { harness, view } = setup();
   const title = await ready();
   const edited = { title: 'The new sermon title', verse: 'Luke 5:4' };
-  const withDate = outcome === 'the plan date was also edited';
+  const lateDate = outcome === 'date changed before choosing';
+  const withDate = lateDate || outcome === 'date and both texts match' || outcome === 'mixed date differs' || outcome === 'mixed verse differs';
   jest.mocked(harness.transport.send).mockImplementationOnce(async command =>
     ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
   fireEvent.change(title, { target: { value: edited.title } });
   fireEvent.change(screen.getByLabelText('addSermon.verseLabel'), { target: { value: edited.verse } });
   if (withDate) fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: '2099-10-06' } });
-  const provisional = outcome === 'both saved with provisional time';
+  const provisional = outcome === 'both saved with provisional time' || outcome === 'date and both texts match';
   const time = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, provisionalOffsetMs: 0 };
   const clock = provisional ? jest.spyOn(actionClock, 'capture').mockReturnValue(time) : undefined;
   try { await save(); } finally { clock?.mockRestore(); }
@@ -91,12 +93,17 @@ it.each(['both saved', 'both saved with provisional time', 'verse differs', 'the
       expect.objectContaining({ path: [field], after: { exists: true, value } }))) });
   if (provisional) expect(jest.mocked(harness.transport.send).mock.calls[0][0]).toMatchObject({ provisionalActionTimes: expect.arrayContaining([
     { path: ['sermonTitleAction', 'time'], stamp: time }, { path: ['sermonVerseAction', 'time'], stamp: time },
+    ...(withDate ? [{ path: ['preachDateAction', 'time'], stamp: time }] : []),
   ]) });
   view.unmount();
   await act(async () => { await settleEngine(); });
   const saved = { ...original, metadata: { ...original.metadata!, revision: 2 }, value: { ...original.value!, ...edited,
-    ...(outcome === 'verse differs' && { verse: 'Luke 5:5' }),
-    ...(withDate && { preachDates: [{ ...originalDates[0], date: '2099-10-06' }, originalDates[1]] }) } };
+    ...((outcome === 'verse differs' || outcome === 'mixed verse differs') && { verse: 'Luke 5:5' }),
+    ...(withDate && { preachDates: [{ ...originalDates[0], date: outcome === 'mixed date differs' ? '2099-10-07' : '2099-10-06',
+      notes: 'Independent Calendar note' }, originalDates[1]] }) } };
+  const newer = { ...saved, metadata: { ...saved.metadata, revision: 3 }, value: { ...saved.value,
+    preachDates: [{ ...originalDates[0], date: '2099-10-09', notes: 'A newer calendar note' }, originalDates[1]],
+  } };
   harness.replace(saved);
   const manualScopes = createIndexedDbManualScopes();
   const releaseList = deferred();
@@ -121,8 +128,16 @@ it.each(['both saved', 'both saved with provisional time', 'verse differs', 'the
     <ReopenedSermonHeader capture={core => { current = core; }} />
   </DataDocumentProvider></DataEngineProvider>);
   try {
-    if (outcome === 'both saved' || provisional) {
+    if (lateDate) {
+      await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+      const keep = current!.headerRecovery!.recoveryChoices.find(choice => choice.keepServer)?.keepServer;
+      expect(keep).toBeDefined();
+      harness.replace(newer);
+      await act(async () => { await expect(keep!()).rejects.toMatchObject({ code: 'decision-changed' }); });
+      expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'refused' })]));
+    } else if (outcome === 'both saved' || provisional) {
       const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+      if (withDate) expect(keep.parentElement?.parentElement).toHaveTextContent('addSermon.plannedDateLabel · 6 Oct 2099');
       expect(screen.queryByRole('button', { name: 'dataSync.acceptRemote' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'dataSync.recover' })).not.toBeInTheDocument();
       const entered = deferred(), release = deferred();
@@ -174,7 +189,7 @@ it.each(['both saved', 'both saved with provisional time', 'verse differs', 'the
       expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
       expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'refused' })]));
     }
-    expect(harness.read(resource)).toEqual(saved);
+    expect(harness.read(resource)).toEqual(lateDate ? newer : saved);
     expect(harness.transport.send).toHaveBeenCalledTimes(1);
   } finally { releaseList.resolve(); reopened.unmount(); }
 });
@@ -195,10 +210,12 @@ it('pins the actual document, keeps the selected date identity across reorder an
   view.unmount();
 });
 
-it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'different city', 'also fills a planned date'] as const)(
+it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'different city', 'also fills a planned date',
+  'saved church and day'] as const)(
   'keeps an already saved closed church edit only with its exact scope (%s)', async outcome => {
     const clears = outcome === 'saved clearance';
     const fillsDate = outcome === 'also fills a planned date';
+    const changesDay = outcome === 'saved church and day';
     const openingDates = [{ ...originalDates[0], church: fillsDate ? unspecifiedChurch : church }, originalDates[1]];
     const opening = { ...original, value: { ...original.value!, church, preachDates: openingDates } };
     const { harness, view } = setup(opening);
@@ -206,6 +223,7 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
     const picker = screen.getByRole('combobox', { name: 'calendar.church' });
     fireEvent.change(picker, { target: { value: clears ? '' : 'O' } });
     if (!clears) fireEvent.pointerDown(await screen.findByRole('option', { name: /Other chapel/ }));
+    if (changesDay) fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: '2099-10-06' } });
     jest.mocked(harness.transport.send).mockImplementationOnce(async command =>
       ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
     const provisional = outcome === 'saved with a provisional clock';
@@ -219,12 +237,16 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
       after: clears ? { exists: false } : { exists: true, value: mockOtherChurch },
     })]) });
     if (fillsDate) expect(sent).toMatchObject({ sermonChurchFill: { rowId: 'first', church: mockOtherChurch } });
+    if (changesDay) expect(sent).toMatchObject({ changes: expect.arrayContaining([expect.objectContaining({ path: ['preachDates'],
+      after: { exists: true, value: expect.arrayContaining([expect.objectContaining({ id: 'first', date: '2099-10-06', church })]) },
+    })]) });
     if (provisional) expect(sent).toMatchObject({ provisionalActionTimes: [{ path: ['sermonChurchAction', 'time'], stamp: time }] });
     view.unmount();
     await act(async () => { await settleEngine(); });
 
     const storedDate = fillsDate ? { ...openingDates[0], church: mockOtherChurch }
-      : { ...openingDates[0], notes: 'A note stored in Calendar' };
+      : { ...openingDates[0], notes: 'A note stored in Calendar', ...(changesDay && { date: '2099-10-06',
+        church: { id: 'calendar-church', name: 'Independently named in Calendar' } }) };
     const storedDates = [storedDate, openingDates[1]];
     const value: DocumentData = { ...opening.value, preachDates: storedDates };
     if (clears) delete value.church;
@@ -245,7 +267,8 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
       } else {
         const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
         const preview = clears ? 'calendar.unspecifiedChurch' : 'calendar.church · Other chapel, Other city';
-        expect(screen.getByText(preview)).toBeVisible();
+        if (changesDay) expect(keep.parentElement?.parentElement).toHaveTextContent(preview);
+        else expect(screen.getByText(preview)).toBeVisible();
         fireEvent.click(keep);
         await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
           expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
@@ -258,6 +281,7 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
 );
 
 it.each(['saved day', 'cleared day', 'saved provisional day', 'saved without a clock', 'saved legacy day', 'resolved conflict',
+  'verse conflict with the same legacy day',
   'different day', 'replaced row', 'missing row', 'new row'] as const)(
   'settles a closed planned-day Save only for the same calendar entry (%s)', async outcome => {
     const clear = outcome === 'cleared day', adds = outcome === 'new row';
@@ -266,17 +290,22 @@ it.each(['saved day', 'cleared day', 'saved provisional day', 'saved without a c
     const { harness, view } = setup(opening);
     await ready();
     fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: day } });
-    const conflicted = outcome === 'resolved conflict';
+    const mixedConflict = outcome === 'verse conflict with the same legacy day';
+    if (mixedConflict) fireEvent.change(screen.getByLabelText('addSermon.verseLabel'), { target: { value: 'Luke 5:4' } });
+    const conflicted = outcome === 'resolved conflict' || mixedConflict;
     const returned = { ...opening, metadata: { ...original.metadata!, revision: 2 },
-      value: { ...opening.value!, preachDates: [{ ...originalDates[0], date: '2099-10-07' }, originalDates[1]] } };
+      value: mixedConflict ? { ...opening.value!, verse: 'Luke 5:5' }
+        : { ...opening.value!, preachDates: [{ ...originalDates[0], date: '2099-10-07' }, originalDates[1]] } };
     jest.mocked(harness.transport.send).mockImplementationOnce(async command => conflicted
       ? { kind: 'conflict', operationId: command.operationId, snapshot: returned,
-        conflicts: [{ path: ['preachDates', 'id:first', 'date'], base: { exists: true, value: originalDates[0].date },
+        conflicts: mixedConflict ? [{ path: ['verse'], base: { exists: true, value: 'Romans 1' },
+          mine: { exists: true, value: 'Luke 5:4' }, theirs: { exists: true, value: 'Luke 5:5' } }]
+        : [{ path: ['preachDates', 'id:first', 'date'], base: { exists: true, value: originalDates[0].date },
           mine: { exists: true, value: day }, theirs: { exists: true, value: '2099-10-07' } }] }
       : { kind: 'refused', operationId: command.operationId, code: 'invalid-document' });
     const provisional = outcome === 'saved provisional day';
     const clockless = outcome === 'saved without a clock';
-    const legacy = outcome === 'saved legacy day';
+    const legacy = outcome === 'saved legacy day' || mixedConflict;
     const time = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, ...(provisional && { provisionalOffsetMs: 0 }) };
     const clock = jest.spyOn(actionClock, 'capture').mockReturnValue(clockless ? undefined : time);
     try { await save(); } finally { clock.mockRestore(); }
@@ -299,6 +328,7 @@ it.each(['saved day', 'cleared day', 'saved provisional day', 'saved without a c
       notes: 'Independently updated in Calendar', ...(outcome === 'replaced row' && { createdAt: 'another time' }) };
     const stored = { ...opening, metadata: { ...original.metadata!, revision: conflicted ? 3 : 2 }, value: { ...opening.value!,
       preachDates: adds ? sentDates : [...(outcome === 'missing row' ? [] : [storedDate]), originalDates[1]],
+      ...(mixedConflict && { verse: 'Luke 5:4' }),
     } };
     if (outcome === 'saved day') {
       const [source] = await createIndexedDbManualScopes().list('owner', resource);
@@ -320,7 +350,9 @@ it.each(['saved day', 'cleared day', 'saved provisional day', 'saved without a c
     try {
       if (outcome === 'saved day' || clear || provisional || clockless || legacy || conflicted) {
         const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
-        expect(screen.getByText(clear ? 'calendar.dateNotSet' : 'addSermon.plannedDateLabel · 6 Oct 2099')).toBeVisible();
+        const preview = clear ? 'calendar.dateNotSet' : 'addSermon.plannedDateLabel · 6 Oct 2099';
+        if (mixedConflict) expect(keep.parentElement?.parentElement).toHaveTextContent(preview);
+        else expect(screen.getByText(preview)).toBeVisible();
         fireEvent.click(keep);
         await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
           expect.arrayContaining([expect.objectContaining({ state: failedState })])));

@@ -170,6 +170,12 @@ export function projectExactManualChoice(record: EditorRecord, decision: ExactMa
     throw Object.assign(new Error('Remote document was deleted; use a new copy to preserve this draft'), { code: 'use-new-copy' });
   }
   const { request, stored } = decision;
+  const completedCommits = [...new Set([...(record.completedCommits ?? []), ...ids])];
+  if (decision.closedManualSource && decision.choice === 'remote' && retired.length === 1) {
+    // Every authored field was confirmed at the current version. Replaying old conflict frames
+    // could recreate a draft from an equivalent stored day or other already confirmed content.
+    return [{ ...record, checkpoint: afterChoice(stored, stored.value, checkpoint.editGeneration + 1), completedCommits }];
+  }
   let draft = stored.value;
   const prepared = request.initialized && request.command;
   const { basis, reviewed: intended, conflicts: reviewedConflicts } = manualChoiceFrames(request, decision.value, stored);
@@ -259,8 +265,7 @@ export function projectExactManualChoice(record: EditorRecord, decision: ExactMa
     stageReviewedRowFields(resolved, selectedPaths, decision.choiceTime ?? null, ['thought-text', ...PREACH_DATE_REVIEW_FIELDS]);
   }
   if (decision.titles) stageReviewedOutlineTitleIds(resolved, decision.titles.filter(title => title.side === 'local' && !title.field).map(title => title.id), null);
-  const decided = { ...record, checkpoint: resolved,
-    completedCommits: [...new Set([...(record.completedCommits ?? []), ...ids])] };
+  const decided = { ...record, checkpoint: resolved, completedCommits };
   return [decided, ...projectSavedChoiceDependents(record.owner, decision.request, decision.stored, draft, retired,
     decision.choice === 'local' ? record.editorId : undefined, decision.privateStage)];
 }
