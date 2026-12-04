@@ -6,6 +6,7 @@ import { EngineEditSermonModal } from '@/components/sermon/EngineEditSermonModal
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
 import { actionClock } from '@/data-engine/actionClock.client';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
+import { closedManualSave, latestMatchingManualSave } from '@/data-engine/closedManualSave';
 import { CommitQueue } from '@/data-engine/commits';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { editorIdentity } from '@/data-engine/editorIdentity';
@@ -249,6 +250,85 @@ it.each(['saved church', 'saved clearance', 'saved with a provisional clock', 'd
         await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
           expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
         await waitFor(() => expect(keep).not.toBeInTheDocument());
+      }
+      expect(harness.read(resource)).toEqual(stored);
+      expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    } finally { reopened.unmount(); }
+  },
+);
+
+it.each(['saved day', 'cleared day', 'saved provisional day', 'saved without a clock', 'saved legacy day', 'resolved conflict',
+  'different day', 'replaced row', 'missing row', 'new row'] as const)(
+  'settles a closed planned-day Save only for the same calendar entry (%s)', async outcome => {
+    const clear = outcome === 'cleared day', adds = outcome === 'new row';
+    const day = clear ? '' : '2099-10-06';
+    const opening = adds ? { ...original, value: { ...original.value!, preachDates: [] } } : original;
+    const { harness, view } = setup(opening);
+    await ready();
+    fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: day } });
+    const conflicted = outcome === 'resolved conflict';
+    const returned = { ...opening, metadata: { ...original.metadata!, revision: 2 },
+      value: { ...opening.value!, preachDates: [{ ...originalDates[0], date: '2099-10-07' }, originalDates[1]] } };
+    jest.mocked(harness.transport.send).mockImplementationOnce(async command => conflicted
+      ? { kind: 'conflict', operationId: command.operationId, snapshot: returned,
+        conflicts: [{ path: ['preachDates', 'id:first', 'date'], base: { exists: true, value: originalDates[0].date },
+          mine: { exists: true, value: day }, theirs: { exists: true, value: '2099-10-07' } }] }
+      : { kind: 'refused', operationId: command.operationId, code: 'invalid-document' });
+    const provisional = outcome === 'saved provisional day';
+    const clockless = outcome === 'saved without a clock';
+    const legacy = outcome === 'saved legacy day';
+    const time = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, ...(provisional && { provisionalOffsetMs: 0 }) };
+    const clock = jest.spyOn(actionClock, 'capture').mockReturnValue(clockless ? undefined : time);
+    try { await save(); } finally { clock.mockRestore(); }
+    const failedState = conflicted ? 'conflict' : 'refused';
+    await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: failedState })])));
+    const sent = jest.mocked(harness.transport.send).mock.calls[0][0];
+    if (sent.kind !== 'update') throw new Error('The form did not update the sermon');
+    const sentDates = sent.changes.find(change => change.path[0] === 'preachDates')?.after.value;
+    if (!Array.isArray(sentDates)) throw new Error('The form did not send calendar entries');
+    expect(sentDates).toEqual(expect.arrayContaining([expect.objectContaining({ date: day })]));
+    if (clockless) expect(sent.preachDateAction).toBeUndefined();
+    else if (!adds) expect(sent.preachDateAction).toMatchObject({ rowId: 'first', after: day });
+    if (provisional) expect(sent.provisionalActionTimes).toEqual([{ path: ['preachDateAction', 'time'], stamp: time }]);
+    view.unmount();
+    await act(async () => { await settleEngine(); });
+
+    const savedDay = outcome === 'different day' ? '2099-10-07' : legacy ? day + 'T00:00:00.000Z' : day;
+    const storedDate = { ...originalDates[0], date: savedDay,
+      notes: 'Independently updated in Calendar', ...(outcome === 'replaced row' && { createdAt: 'another time' }) };
+    const stored = { ...opening, metadata: { ...original.metadata!, revision: conflicted ? 3 : 2 }, value: { ...opening.value!,
+      preachDates: adds ? sentDates : [...(outcome === 'missing row' ? [] : [storedDate]), originalDates[1]],
+    } };
+    if (outcome === 'saved day') {
+      const [source] = await createIndexedDbManualScopes().list('owner', resource);
+      const failed = (await harness.commits.list('owner')).find(request => request.id === sent.operationId);
+      const proof = closedManualSave(source, failed);
+      expect(proof).toBeDefined();
+      const sameRevisionCache = { ...stored, value: { ...stored.value,
+        preachDates: [{ ...storedDate, notes: 'Stale local note under the same revision' }, originalDates[1]],
+      } };
+      expect(latestMatchingManualSave(source, proof!, stored, [sameRevisionCache])).toEqual(stored);
+    }
+    harness.replace(stored);
+    jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+      recoveryPresence: { hold: () => () => undefined, held: async () => false },
+    }));
+    const reopened = render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+      <ReopenedSermonHeader capture={() => undefined} />
+    </DataDocumentProvider></DataEngineProvider>);
+    try {
+      if (outcome === 'saved day' || clear || provisional || clockless || legacy || conflicted) {
+        const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+        expect(screen.getByText(clear ? 'calendar.dateNotSet' : 'addSermon.plannedDateLabel · 6 Oct 2099')).toBeVisible();
+        fireEvent.click(keep);
+        await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
+          expect.arrayContaining([expect.objectContaining({ state: failedState })])));
+        await waitFor(() => expect(keep).not.toBeInTheDocument());
+      } else {
+        expect(await screen.findByRole('button', { name: 'dataSync.acceptRemote' })).toBeEnabled();
+        await act(async () => { await settleEngine(); });
+        expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
       }
       expect(harness.read(resource)).toEqual(stored);
       expect(harness.transport.send).toHaveBeenCalledTimes(1);

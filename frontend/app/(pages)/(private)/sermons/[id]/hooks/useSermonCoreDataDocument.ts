@@ -3,6 +3,7 @@ import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
 import { churchFieldWords, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { dateFnsLocaleFor, formatDay } from '@/utils/appLocale';
 import { preparationConfirmationPaths, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
 import { useTranslation } from '@locales/useTranslation';
@@ -135,10 +136,10 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       const forms = recoveringHeader ? Object.values(headerForms).map(async form => {
         if (!form.borrowedRecoveryIds?.length) return [];
         return (await form.listRecoverable()).filter(source => form.borrowedRecoveryIds.includes(source.scopeId)).map(source => {
-          const revision = form.matchingSavedCopyDetails(source)?.revision;
+          const details = form.matchingSavedCopyDetails(source);
           return { id: source.scopeId, title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
             preview: source.record.stage[0]?.exists ? String(source.record.stage[0].value ?? '') : '',
-            ...(revision === undefined ? {} : { closedManual: { source, revision } }) };
+            ...(details && { closedManual: { source, ...details } }) };
         });
       }) : [];
       const [copies, ...records] = await Promise.all([preserved, ...forms]);
@@ -187,11 +188,15 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       const details = metadataForm.matchingSavedCopyDetails(source);
       if (details?.revision !== revision) return [];
       const preview = details.fields.map(({ path: [field], after }) => {
+        if (field === 'preachDates') {
+          const day = typeof after.value === 'string' && formatDay(after.value, dateFnsLocaleFor(language));
+          return day ? [t('addSermon.plannedDateLabel'), day].join(' · ') : t('calendar.dateNotSet');
+        }
         if (field !== 'church') return String(after.value ?? '');
         const words = churchFieldWords(after.value);
         return words ? [t('calendar.church'), words].join(' · ') : t('calendar.unspecifiedChurch');
       }).join('\n');
-      return [{ ...choice, preview }];
+      return [{ ...choice, preview, closedManual: { source, ...details } }];
     } catch { return []; }
   }) : [];
   const currentChoices = [...recovery.choices, ...currentMetadata];

@@ -1,21 +1,33 @@
 import { isSermonChurch } from './churchFieldValue';
+import { closedSermonDate, readClosedSermonDate } from './closedSermonDate';
 import { restoreCommandActionTimes } from './commandActionTimes';
+import { isCapturedDateConflict, matchesDatedRowChange, PREACH_DATE_TARGET } from './datedRowAction';
 import { readManualScopeIdentity } from './editorIdentity';
 import { diffFields, equalValues, readField } from './protocol';
+import { rowConflictPath } from './rowFieldAction';
 import { SERIES_FIELD_TARGETS } from './seriesFieldAction';
 import { canReplaceSnapshot } from './snapshotFreshness';
 
+import type { ClosedDateRow } from './closedSermonDate';
 import type { CommitRequest } from './commits';
 import type { ManualPath } from './manualScope';
 import type { StoredManualScope } from './manualScopes.client';
-import type { FieldChange, ResourceRef, ResourceSnapshot } from './types';
+import type { DocumentData, FieldChange, ResourceRef, ResourceSnapshot } from './types';
+
+export type ClosedManualField = Pick<FieldChange, 'path' | 'after'> & { dateRow?: ClosedDateRow };
+
+export type ClosedManualDetails = { revision: number; fields: readonly ClosedManualField[] };
+
+export function readClosedManualField(value: DocumentData, { path, dateRow }: ClosedManualField) {
+  return dateRow ? readClosedSermonDate(value.preachDates, dateRow) : readField(value, path);
+}
 
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
 const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes', 'provisionalActionTimes'];
 const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
 const SERMON_TEXT_FIELDS = ['title', 'verse'];
 const SERMON_METADATA_ACTIONS = [
-  ['title', 'sermonTitleAction'], ['verse', 'sermonVerseAction'], ['church', 'sermonChurchAction'],
+  ['title', 'sermonTitleAction'], ['verse', 'sermonVerseAction'], ['church', 'sermonChurchAction'], ['preachDates', 'preachDateAction'],
 ] as const;
 const SERMON_METADATA_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, ...SERMON_METADATA_ACTIONS.map(([, action]) => action)]);
 
@@ -63,6 +75,8 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   const submitted = command.changes.filter(authored);
   const reaches = (paths: readonly FieldChange[], path: readonly string[]) => paths.filter(change => equalValues(change.path, path));
   const title = reaches(changes, ['title'])[0], theme = reaches(changes, ['theme'])[0];
+  const date = sermonMetadata && changes.length === 1 && equalValues(changes[0].path, ['preachDates'])
+    ? closedSermonDate(changes[0]) : undefined;
   // The form can rename a series whose legacy theme already holds the new title.
   const savedTheme = theme?.after ?? readField(request.baseline.value, ['theme']);
   const pairedTitle = Boolean(title?.after.exists && equalValues(title.after, savedTheme));
@@ -70,13 +84,13 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
     const [field] = change.path;
     const selected = record.selection.findIndex(path => equalValues(path, change.path));
     const sent = reaches(submitted, change.path);
-    return change.path.length === 1 && selected >= 0
-      && equalValues(record.stage[selected], change.after)
-      && (series ? matchesSeriesMetadataField(change, pairedTitle)
-        : sermonMetadata && field === 'church' ? isSermonChurch(change.after)
-          : (sermonMetadata ? SERMON_TEXT_FIELDS.includes(field) : field === source.slot)
-          && change.after.exists && typeof change.after.value === 'string')
-      && sent.length === 1 && equalValues(sent[0].after, change.after);
+    if (change.path.length !== 1 || selected < 0 || !equalValues(record.stage[selected], change.after)
+      || sent.length !== 1 || !equalValues(sent[0].after, change.after)) return false;
+    if (series) return matchesSeriesMetadataField(change, pairedTitle);
+    if (sermonMetadata && field === 'church') return isSermonChurch(change.after);
+    if (field === 'preachDates') return Boolean(date && equalValues(sent[0].before, change.before));
+    return (sermonMetadata ? SERMON_TEXT_FIELDS.includes(field) : field === source.slot)
+      && change.after.exists && typeof change.after.value === 'string';
   });
   if (!changes.length || changes.length !== submitted.length || !exact
     || (series && (Object.entries(command).some(([key, value]) => value !== undefined && !SERIES_UPDATE_COMMAND_KEYS.has(key))
@@ -84,7 +98,11 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
         !SERIES_FIELD_TARGETS.some(target => target.field === field) || reaches(changes, [field]).length !== 1)))
     || (sermonMetadata && (Object.entries(command).some(([key, value]) => value !== undefined && !SERMON_METADATA_UPDATE_COMMAND_KEYS.has(key))
       || SERMON_METADATA_ACTIONS.some(([field, action]) => command[action] && reaches(changes, [field]).length !== 1)))
-    || (request.result.kind === 'conflict' && !request.result.conflicts.every(item => reaches(changes, item.path).length === 1))) return;
+    || (date && command.preachDateAction && (command.preachDateAction.rowId !== date.row.id || command.preachDateAction.predecessorOperationId
+      || !matchesDatedRowChange(submitted, command.preachDateAction, PREACH_DATE_TARGET)))
+    || (request.result.kind === 'conflict' && !request.result.conflicts.every(item => date
+      ? command.preachDateAction && isCapturedDateConflict(item, command.preachDateAction, PREACH_DATE_TARGET)
+      : reaches(changes, item.path).length === 1))) return;
   const provisional = command.provisionalActionTimes;
   if (provisional !== undefined) {
     // The clock codec discards malformed or unbound witnesses. No time is resolved by this read.
@@ -93,7 +111,9 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
       : SERMON_METADATA_ACTIONS.filter(([field]) => reaches(changes, [field]).length === 1).map(([, action]) => [action, 'time']);
     if (!provisional.every(({ path }) => allowed.some(candidate => equalValues(candidate, path)))) return;
   }
-  const compared = series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;
+  const compared: ClosedManualField[] = date
+    ? [{ path: rowConflictPath(date.row.id, PREACH_DATE_TARGET), after: { exists: true, value: date.day }, dateRow: date.row }]
+    : series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;
   return { request, compared, generation, value: request.value };
 }
 
@@ -105,7 +125,7 @@ export function serverMatchesClosedManualSave(source: StoredManualScope, proof: 
   return Boolean(snapshot?.metadata && !snapshot.metadata.deleted && snapshot.metadata.generation === proof.generation
     && snapshot.metadata.revision >= (proof.request.baseline.metadata?.revision ?? 0)
     && equalValues(snapshot.resource, source.record.resource) && value?.userId === source.owner
-    && proof.compared.every(change => equalValues(readField(value, change.path), change.after)));
+    && proof.compared.every(change => equalValues(readClosedManualField(value, change), change.after)));
 }
 
 export function latestMatchingManualSave(source: StoredManualScope, proof: Proof,
@@ -115,8 +135,12 @@ export function latestMatchingManualSave(source: StoredManualScope, proof: Proof
     if (!candidate?.metadata) continue;
     if (candidate.metadata.generation !== proof.generation) return;
     if (!canReplaceSnapshot(newest, candidate)) continue;
-    if (candidate.metadata.revision === newest.metadata?.revision && proof.compared.some(({ path }) =>
-      !equalValues(readField(candidate.value ?? {}, path), readField(newest.value ?? {}, path)))) return;
+    if (candidate.metadata.revision === newest.metadata?.revision) {
+      if (candidate.metadata.deleted !== newest.metadata.deleted || proof.compared.some(field =>
+        !equalValues(readClosedManualField(candidate.value ?? {}, field), readClosedManualField(newest.value ?? {}, field)))) return;
+      // The server read owns the rest of that revision. Comparison only proves these fields.
+      continue;
+    }
     newest = candidate;
   }
   return serverMatchesClosedManualSave(source, proof, newest) ? newest : undefined;

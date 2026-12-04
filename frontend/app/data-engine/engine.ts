@@ -100,6 +100,7 @@ import { canSaveReviewedThoughtRows, hasUnreadablePreparationCheck, hasUnreadabl
 
 
 import type { ActionTime } from './actionClock';
+import type { ClosedManualDetails } from './closedManualSave';
 import type { CollectionReader, CollectionState } from './collections';
 import type { DocumentWriteReceipt } from './commitReceipt';
 import type { DatedRowActionCapture } from './datedRowAction';
@@ -115,7 +116,7 @@ import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { SessionCheckpoint, ShownCopy } from './session';
 import type { LegacyStudyNoteImport } from './studyNoteLegacyDraft';
 import type { EditorCommitAction, StudyNoteContentCapture } from './types';
-import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, FieldChange, JournalEntry, ResourceRef, ResourceSnapshot, SeriesCatalogProof } from './types';
+import type { CommandResult, DataCommand, OccasionPlaceDeletionTarget, DocumentData, EngineMetadata, EngineReadOptions, EngineTransport, FailureAddress, JournalEntry, ResourceRef, ResourceSnapshot, SeriesCatalogProof } from './types';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BookText } from '@/utils/bibleText';
 import type { PlanDraftBinding } from '@/utils/planDraftCapture.client';
@@ -184,7 +185,7 @@ export interface ManagedManualForm {
   listRecoverable(): Promise<StoredManualScope[]>;
   recover(sourceScopeId: string): Promise<void>;
   discardRecovery(source: StoredManualScope): Promise<void>;
-  matchingSavedCopyDetails?(source: StoredManualScope): { revision: number; fields: readonly Pick<FieldChange, 'path' | 'after'>[] } | undefined;
+  matchingSavedCopyDetails?(source: StoredManualScope): ClosedManualDetails | undefined;
   checkMatchingSavedCopy?(source: StoredManualScope, revision: number): Promise<boolean>;
   keepMatchingSavedCopy?(source: StoredManualScope, revision: number): Promise<void>;
 }

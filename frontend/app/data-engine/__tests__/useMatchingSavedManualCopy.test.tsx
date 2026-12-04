@@ -20,7 +20,8 @@ const source: StoredManualScope = {
     selection: [['verse']], baseline: observed(1, originalVerse), predecessor: null,
     stage: savedSelection, savedSelection, generation: 1, savedGeneration: 1, active: false },
 };
-const choices = [{ id: source.scopeId, title: 'Sermon', closedManual: { source, revision: 3 } }];
+const fields = [{ path: ['verse'], after: savedSelection[0] }];
+const choices = [{ id: source.scopeId, title: 'Sermon', closedManual: { source, revision: 3, fields } }];
 const keep = jest.fn(async () => undefined);
 
 it('withdraws an earlier match when the observer skips it and returns the original text at a later revision', async () => {
@@ -52,6 +53,30 @@ it('ignores a successful older read after a subsequent match is checked and foun
   expect(result.current[0].keepServer).toBeUndefined();
 });
 
+it('rechecks the authored day when the same calendar entry arrives with an independent note', async () => {
+  const row = { id: 'first', createdAt: 'old entry', date: '2099-10-03' };
+  const wantedDay = '2099-10-06';
+  const opening = { ...observed(1, originalVerse), value: { userId: 'owner', preachDates: [row] } };
+  const selection = [{ exists: true, value: [{ ...row, date: wantedDay }] }];
+  const retained = { ...source, slot: 'sermon-metadata', record: { ...source.record, baseline: opening,
+    selection: [['preachDates']], stage: selection, savedSelection: selection } };
+  const available = [{ id: retained.scopeId, title: 'Sermon', closedManual: { source: retained, revision: 3, fields: [
+    { path: ['preachDates', 'id:first', 'date'], after: { exists: true, value: wantedDay }, dateRow: { id: row.id, createdAt: row.createdAt } },
+  ] } }];
+  const check = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, available, snapshot, null, check, keep),
+    { initialProps: opening as ResourceSnapshot });
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+  const last = { ...opening, metadata: { ...opening.metadata!, revision: 2 },
+    value: { userId: 'owner', preachDates: [{ ...row, date: wantedDay, notes: 'Calendar text' }] } };
+  rerender(last);
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  rerender({ ...last, metadata: { ...last.metadata, revision: 3 },
+    value: { ...last.value, preachDates: [{ ...last.value.preachDates[0], notes: 'Newer calendar text' }] } });
+  expect(result.current[0].keepServer).toBeDefined();
+  expect(check).toHaveBeenCalledTimes(2);
+});
+
 
 it('only reads an eligible request and ignores a result for a superseded revision of the same copy', async () => {
   let finishOld!: (matches: boolean) => void;
@@ -59,7 +84,7 @@ it('only reads an eligible request and ignores a result for a superseded revisio
   const check = jest.fn().mockReturnValueOnce(old).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   const stored = observed(4, refusedVerse);
   const { result, rerender } = renderHook((revision?: number) => useMatchingSavedManualCopy(identity,
-    [{ id: source.scopeId, title: 'Sermon', ...(revision === undefined ? {} : { closedManual: { source, revision } }) }],
+    [{ id: source.scopeId, title: 'Sermon', ...(revision === undefined ? {} : { closedManual: { source, revision, fields } }) }],
     stored, null, check, keep), { initialProps: undefined as number | undefined });
   expect(check).not.toHaveBeenCalled();
 

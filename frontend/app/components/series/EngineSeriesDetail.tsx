@@ -63,10 +63,10 @@ function SeriesWorkspace({ seriesId }: { seriesId: string }) {
   const metadataRecovery = useRecoveryDiscovery({ identity: metadata.recoveryIdentity, enabled: metadataReady,
     version: JSON.stringify([editing, metadata.recoveryVersion, metadata.dirty]),
     list: async () => (await metadata.listRecoverable()).map(source => {
-      const revision = metadata.matchingSavedCopyDetails(source)?.revision;
+      const details = metadata.matchingSavedCopyDetails(source);
       return { id: source.scopeId, title: String(source.record.baseline.value?.title ?? t(SERIES_LABEL)),
         preview: source.record.stage.filter(field => field.exists && typeof field.value === 'string').map(field => String(field.value)).join('\n').slice(0, 500),
-        ...(revision === undefined ? {} : { closedManual: { source, revision } }), discard: () => metadata.discardRecovery(source) };
+        ...(details && { closedManual: { source, ...details } }), discard: () => metadata.discardRecovery(source) };
     }),
     recover: async id => { await metadata.recover(id); setEditing(true); } });
   const metadataChoices = useMatchingSavedManualCopy(metadata.recoveryIdentity, metadataRecovery.choices, document.confirmed, document.remote,
