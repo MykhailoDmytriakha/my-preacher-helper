@@ -23,6 +23,7 @@ import { CommitQueue, type AtomicCapture, type CommitRequest, type CommitStore, 
 import { EditorController, InactiveEditorError, type CheckpointRecoveryStore, type CheckpointStore, type EditorRecord, type EditorState, type RecoveryCheckpoint } from './controller';
 import { captureCouncilCarry, pinCouncilDestination } from './councilCarry';
 import { readCouncilSummaryChoice } from './councilPrivateFields';
+import { plainPreachDateEditRow } from './datedRowAction';
 import { creationsAwaitingRemoval } from './deletionOrdering';
 import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, requiresWholeActionResolution, savedDocumentAnswer } from './documentDelivery';
 import { capturePlanTemplateName, capturePrayerTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, hasHeldAutosaveFields, matchesPlanTemplateNameRequest, matchesPrayerStatusOpening, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, sermonPlanModeOpening, studyNoteTitleValue, studyNoteTypeValue, validatedTitleCapture } from './documentFieldAction';
@@ -3959,6 +3960,9 @@ export class DataEngine {
           active();
           const state = controller.getState();
           const pendingIds = Object.keys(state.checkpoint.pending);
+          const onlyRequest = pendingIds.length === 1 ? this.commitRecords.get(pendingIds[0]) : undefined;
+          const failedManualSaveSlot = onlyRequest && (onlyRequest.state === 'refused' || onlyRequest.state === 'conflict')
+            ? readManualScopeIdentity(onlyRequest.editorId)?.slot : undefined;
           // Directly owned legacy commands keep their existing terminal-journal proof.
           const legacy = isDirectLegacyDocumentIntent(pendingIds, state.preparedOperationId);
           const borrowedManualAnswers = Object.entries(state.checkpoint.pending).flatMap(([id, intent]) => {
@@ -3968,7 +3972,7 @@ export class DataEngine {
               this.editorRequests.forResource(owner, frozen), this.commitRecords);
             return scope ? [scope] : [];
           });
-          return { ...state, borrowedManualAnswers, savedIntentReplaceable: legacy ? undefined : !loadingBranchAnswer && !borrowedManualAnswers.length && controller.hasChoiceAuthority(state.checkpoint)
+          return { ...state, borrowedManualAnswers, failedManualSaveSlot, savedIntentReplaceable: legacy ? undefined : !loadingBranchAnswer && !borrowedManualAnswers.length && controller.hasChoiceAuthority(state.checkpoint)
             && this.canReplaceOpenIntent(owner, editorId, pendingIds) };
         },
         getObservation: () => { active(); return copy(entry.observation); },
@@ -4730,6 +4734,7 @@ export class DataEngine {
       }, GROUP_MEETING_SAVE_DELAY);
     }
     const canChooseMatchingSavedCopy = canCheckClosedManualSave(resource, slot, selection) && this.options.commits.validatesClosedManualSource && store.pinRecovery;
+    const protectsOtherManualStages = slot === 'sermon-metadata' || Boolean(plainPreachDateEditRow(slot));
     const matchingSaveSource = (source: StoredManualScope) => {
       const checkpoint = parent.controller?.getState().checkpoint;
       const predecessor = source.record.predecessor?.id;
@@ -4738,7 +4743,7 @@ export class DataEngine {
         || !checkpoint.pending[predecessor] || !equalValues(checkpoint.pending[predecessor].value, checkpoint.draft)) return;
       const stage = state.scope?.getState();
       if (stage?.dirty || stage?.record.active) return;
-      if (slot === 'sermon-metadata' && (this.manualFormsAffectedByChoice(parent, checkpoint.pending).length
+      if (protectsOtherManualStages && (this.manualFormsAffectedByChoice(parent, checkpoint.pending).length
         || [...this.manualForms.values()].some(form => form !== state && form.parent === parent && form.opening))) return;
       return closedManualSave(source, this.commitRecords.get(predecessor));
     };

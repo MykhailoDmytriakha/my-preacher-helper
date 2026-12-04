@@ -1,6 +1,7 @@
 import { isSermonChurch } from './churchFieldValue';
 import { closedSermonCalendarProof, readClosedSermonCalendarField } from './closedSermonDate';
 import { restoreCommandActionTimes } from './commandActionTimes';
+import { plainPreachDateEditRow, PREACH_DATE_SELECTION } from './datedRowAction';
 import { readManualScopeIdentity } from './editorIdentity';
 import { diffFields, equalValues, readField } from './protocol';
 import { SERIES_FIELD_TARGETS } from './seriesFieldAction';
@@ -23,6 +24,7 @@ export function readClosedManualField(value: DocumentData, { path, calendarRow }
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
 const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes', 'provisionalActionTimes'];
 const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
+const PREACH_DATE_EDITOR_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'preachDateAction']);
 const SERMON_TEXT_FIELDS = ['title', 'verse'];
 const SERMON_METADATA_ACTIONS = [
   ['title', 'sermonTitleAction'], ['verse', 'sermonVerseAction'], ['church', 'sermonChurchAction'], ['preachDates', 'preachDateAction'],
@@ -33,12 +35,27 @@ const SERMON_METADATA_UPDATE_COMMAND_KEYS = new Set([
 
 export function canCheckClosedManualSave(resource: ResourceRef, slot: string, selection: readonly ManualPath[]): boolean {
   if (resource.collection === 'sermons') {
+    if (plainPreachDateEditRow(slot)) return equalValues(selection, PREACH_DATE_SELECTION);
     return slot === 'sermon-metadata'
       ? SERMON_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])))
       : SERMON_TEXT_FIELDS.includes(slot) && equalValues(selection, [[slot]]);
   }
   return resource.collection === 'series' && slot === 'series-metadata'
     && SERIES_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])));
+}
+
+function closedPreachDateEditorSave(rowId: string, stage: readonly FieldChange['after'][], changes: FieldChange[], submitted: FieldChange[],
+  request: CommitRequest, command: Extract<NonNullable<CommitRequest['command']>, { kind: 'update' }>): ClosedManualField[] | undefined {
+  const [change] = changes;
+  if (changes.length !== 1 || !equalValues(change.path, ['preachDates']) || !equalValues(stage[0], change.after)
+    || !equalValues(changes, submitted)
+    || Object.entries(command).some(([key, value]) => value !== undefined && !PREACH_DATE_EDITOR_COMMAND_KEYS.has(key))) return;
+  const proof = closedSermonCalendarProof(change, request, command);
+  if (!proof || proof.fields.length !== 1 || proof.fields[0].calendarRow.id !== rowId || proof.fields[0].calendarRow.field !== 'date'
+    || (request.result?.kind === 'conflict' && !request.result.conflicts.every(proof.matchesConflict))) return;
+  if (command.provisionalActionTimes !== undefined && (restoreCommandActionTimes(command, () => undefined) !== command
+    || !command.provisionalActionTimes.every(({ path }) => equalValues(path, ['preachDateAction', 'time'])))) return;
+  return proof.fields;
 }
 
 function matchesSeriesMetadataField(change: FieldChange, pairedTitle: boolean): boolean {
@@ -68,18 +85,27 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   const command = request.command;
   if (command?.kind !== 'update' || command.owner !== source.owner || command.generation !== generation
     || command.operationId !== request.id || command.dependsOn.length || !equalValues(command.resource, record.resource)) return;
-  const series = record.resource.collection === 'series';
-  const sermonMetadata = source.slot === 'sermon-metadata';
   const authored = ({ path }: FieldChange) => !equalValues(path, ['updatedAt']);
   const changes = diffFields(request.baseline.value, request.value).filter(authored);
   const submitted = command.changes.filter(authored);
+  const plainDate = plainPreachDateEditRow(source.slot);
+  const compared = plainDate ? closedPreachDateEditorSave(plainDate, record.stage, changes, submitted, request, command)
+    : closedDocumentSaveFields(source, request, command, changes, submitted);
+  if (compared) return { request, compared, generation, value: request.value };
+}
+
+function closedDocumentSaveFields(source: StoredManualScope, request: CommitRequest,
+  command: Extract<NonNullable<CommitRequest['command']>, { kind: 'update' }>, changes: FieldChange[], submitted: FieldChange[]): ClosedManualField[] | undefined {
+  const { record } = source;
+  const series = record.resource.collection === 'series';
+  const sermonMetadata = source.slot === 'sermon-metadata';
   const reaches = (paths: readonly FieldChange[], path: readonly string[]) => paths.filter(change => equalValues(change.path, path));
   const title = reaches(changes, ['title'])[0], theme = reaches(changes, ['theme'])[0];
   const calendarChange = sermonMetadata ? reaches(changes, ['preachDates'])[0] : undefined;
   const calendar = sermonMetadata ? closedSermonCalendarProof(calendarChange, request, command) : undefined;
   if (sermonMetadata && !calendar) return;
   // The form can rename a series whose legacy theme already holds the new title.
-  const savedTheme = theme?.after ?? readField(request.baseline.value, ['theme']);
+  const savedTheme = theme?.after ?? readField(request.baseline.value ?? {}, ['theme']);
   const pairedTitle = Boolean(title?.after.exists && equalValues(title.after, savedTheme));
   const belongsToSave = (conflict: ConflictDetail) => {
     if (calendarChange && conflict.path[0] === 'preachDates') return calendar?.matchesConflict(conflict);
@@ -103,7 +129,7 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
         !SERIES_FIELD_TARGETS.some(target => target.field === field) || reaches(changes, [field]).length !== 1)))
     || (sermonMetadata && (Object.entries(command).some(([key, value]) => value !== undefined && !SERMON_METADATA_UPDATE_COMMAND_KEYS.has(key))
       || SERMON_METADATA_ACTIONS.some(([field, action]) => command[action] && reaches(changes, [field]).length !== 1)))
-    || (request.result.kind === 'conflict' && !request.result.conflicts.every(belongsToSave))) return;
+    || (request.result?.kind === 'conflict' && !request.result.conflicts.every(belongsToSave))) return;
   const provisional = command.provisionalActionTimes;
   if (provisional !== undefined) {
     // The clock codec discards malformed or unbound witnesses. No time is resolved by this read.
@@ -112,10 +138,9 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
       : SERMON_METADATA_ACTIONS.filter(([field]) => reaches(changes, [field]).length === 1).map(([, action]) => [action, 'time']);
     if (!provisional.every(({ path }) => allowed.some(candidate => equalValues(candidate, path)))) return;
   }
-  const compared: ClosedManualField[] = calendarChange && calendar
+  return calendarChange && calendar
     ? changes.flatMap<ClosedManualField>(change => change === calendarChange ? calendar.fields : [change])
     : series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;
-  return { request, compared, generation, value: request.value };
 }
 
 type Proof = NonNullable<ReturnType<typeof closedManualSave>>;

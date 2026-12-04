@@ -41,6 +41,13 @@ export const PREACH_DATE_TARGET: DatedRowTarget = {
   leaf: 'date', accepts: (value): value is string => typeof value === 'string' && value.length <= 128 && (value === '' || isDateOnlyKey(shownDayOf(value))),
 };
 
+export const PREACH_DATE_SELECTION = [['preachDates'], ['isPreached']] as const;
+
+/** A plain edit has one row in its address. History restores have an additional suffix. */
+export function plainPreachDateEditRow(slot?: string): string | undefined {
+  return slot?.match(/^preach-date:edit:([^:]{1,128})$/)?.[1];
+}
+
 export const MEETING_DATE_TARGET: DatedRowTarget = {
   field: 'meetingDates', birth: MEETING_ROW_BIRTH, evidence: 'meetingDateAction', proofs: 'meetingDateActions', history: '_meetingDateHistory',
   leaf: 'date', accepts: (value): value is string => typeof value === 'string' && value.length <= 128 && (value === '' || groupMeetingDay(value) !== null),

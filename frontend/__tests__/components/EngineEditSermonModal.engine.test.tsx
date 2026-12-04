@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { useState } from 'react';
 
 import { useSermonCoreDataDocument } from '@/(pages)/(private)/sermons/[id]/hooks/useSermonCoreDataDocument';
+import { EnginePreachDateModal } from '@/components/calendar/EnginePreachDateModal';
 import { EngineEditSermonModal } from '@/components/sermon/EngineEditSermonModal';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
 import { actionClock } from '@/data-engine/actionClock.client';
@@ -68,6 +69,75 @@ function ReopenedSermonHeader({ capture }: { capture: (core: ReturnType<typeof u
     <DataSyncStatus subject={core.syncSubject ?? core.recoveryIdentity} status={core.status} comparison={core.syncComparison}
       onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} {...core.headerRecovery} /></>;
 }
+
+it.each(['matching day', 'cleared day', 'stored legacy day', 'settled conflict', 'different day', 'replacement row', 'day and unsaved notes'] as const)(
+  'recognizes a day saved through the calendar entry editor only on the same row (%s)', async outcome => {
+    const row = { ...originalDates[0], church: { ...church, city: 'Town' } };
+    const opening = { ...original, value: { ...original.value!, preachDates: [row, originalDates[1]], isPreached: false } };
+    const harness = membershipEngineHarness([opening]);
+    jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
+    const day = outcome === 'cleared day' ? '' : '2099-10-06';
+    const conflict = outcome === 'settled conflict';
+    const previouslyStoredDay = '2099-10-07';
+    const returned = { ...opening, metadata: { ...opening.metadata!, revision: 2 },
+      value: { ...opening.value, preachDates: [{ ...row, date: previouslyStoredDay }, originalDates[1]] } };
+    jest.mocked(harness.transport.send).mockImplementationOnce(async command => conflict
+      ? { kind: 'conflict', operationId: command.operationId, snapshot: returned,
+        conflicts: [{ path: ['preachDates', 'id:first', 'date'], base: { exists: true, value: row.date },
+          mine: { exists: true, value: day }, theirs: { exists: true, value: previouslyStoredDay } }] }
+      : { kind: 'refused', operationId: command.operationId, code: 'invalid-document' });
+    const action = { kind: 'edit', dateId: row.id } as const;
+    function CalendarEditor() {
+      const [open, setOpen] = useState(true);
+      return <DataEngineProvider>
+        {open && <EnginePreachDateModal sermonId={resource.id} action={action} onClose={() => setOpen(false)} />}
+      </DataEngineProvider>;
+    }
+    const view = render(<CalendarEditor />);
+    const field = await screen.findByLabelText('Planned date');
+    await waitFor(() => expect(field).toBeEnabled());
+    fireEvent.change(field, { target: { value: day } });
+    if (outcome === 'day and unsaved notes') fireEvent.change(screen.getByLabelText('calendar.notes'), { target: { value: 'New draft note' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'buttons.save' })).toBeEnabled());
+    const clock = conflict ? jest.spyOn(actionClock, 'capture').mockReturnValue({ earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004 }) : undefined;
+    try { await save(); } finally { clock?.mockRestore(); }
+    await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: conflict ? 'conflict' : 'refused' })])));
+    const [request] = await harness.commits.list('owner');
+    const readRequest = async () => (await harness.commits.list('owner')).find(item => item.id === request.id);
+    const [source] = await createIndexedDbManualScopes().list('owner', resource);
+    expect(source).toMatchObject({ slot: 'preach-date:edit:first', record: { active: false, predecessor: { id: request.id } } });
+    view.unmount();
+    await act(settleEngine);
+
+    const storedDay = outcome === 'different day' ? '2099-10-07' : outcome === 'stored legacy day' ? `${day}T00:00:00.000Z` : day;
+    const storedRow = { ...row, date: storedDay,
+      notes: 'Later calendar note', ...(outcome === 'replacement row' && { createdAt: '2099-10-02T10:30:00Z' }) };
+    const stored = { ...opening, metadata: { ...opening.metadata!, revision: conflict ? 3 : 2 }, value: { ...opening.value!, preachDates: [storedRow, originalDates[1]] } };
+    harness.replace(stored);
+    jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+      recoveryPresence: { hold: () => () => undefined, held: async () => false },
+    }));
+    const reopened = render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+      <ReopenedSermonHeader capture={() => undefined} />
+    </DataDocumentProvider></DataEngineProvider>);
+    if (['matching day', 'cleared day', 'stored legacy day', 'settled conflict'].includes(outcome)) {
+      const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+      expect(screen.getByText(day ? /calendar.date.*6 Oct 2099/ : 'calendar.dateNotSet')).toBeVisible();
+      expect(screen.queryByRole('region', { name: 'dataSync.versionComparison' })).not.toBeInTheDocument();
+      fireEvent.click(keep);
+      await waitFor(async () => expect(await readRequest()).toMatchObject({ state: 'cancelled' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument());
+      expect(harness.transport.send).toHaveBeenCalledTimes(1);
+      expect(harness.read(resource)).toEqual(stored);
+    } else {
+      await screen.findByText('dataSync.phase.refused');
+      await act(settleEngine);
+      expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+      expect(await readRequest()).toMatchObject({ state: 'refused' });
+    }
+    reopened.unmount();
+  });
 
 it.each(['both saved', 'both saved with provisional time', 'verse differs', 'date and both texts match', 'mixed date differs',
   'mixed verse differs', 'date changed before choosing', 'a later heading draft', 'heading opened during discovery'] as const)(

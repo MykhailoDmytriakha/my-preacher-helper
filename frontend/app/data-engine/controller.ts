@@ -252,6 +252,8 @@ export interface EditorState {
   savedIntentReplaceable?: boolean;
   /** Borrowed form scopes with actual terminal answers, available for explicit recovery. */
   borrowedManualAnswers?: readonly string[];
+  /** Address of the only failed manual Save, whether adopted or recovered as the parent draft. */
+  failedManualSaveSlot?: string;
   /** A legacy checkpoint may still own a command directly rather than a commit request. */
   preparedOperationId?: string;
   /** A form's save is among the pending work: dropping a refusal of the whole document is not offered. */

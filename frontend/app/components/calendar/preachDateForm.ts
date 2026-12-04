@@ -40,7 +40,7 @@ export function preachDateComparison(versions: DateVersion[], identity: string, 
     actions: { local: t('dataSync.useLocalVersion'), stored: t('dataSync.confirmStoredFields.confirm'), confirmStored: 'dataSync.confirmStoredFields' } };
 }
 
-export const PREACH_DATE_SELECTION = [['preachDates'], ['isPreached']] as const;
+export { PREACH_DATE_SELECTION } from '@/data-engine/datedRowAction';
 
 function writeDates(source: Sermon, dates: PreachDate[]): DocumentData {
   // Materialize legacy statuses before changing their fallback flag.
