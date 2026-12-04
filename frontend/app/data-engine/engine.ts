@@ -2,6 +2,7 @@ import debounce from 'lodash/debounce';
 import { v5 as uuidV5 } from 'uuid';
 
 import { isConnectionFailure } from '@/utils/connectionFailure';
+import { answerWithin } from '@/utils/deviceStorage';
 import { noteCaptureWriter } from '@/utils/draftCaptureRecovery.client';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
@@ -1750,7 +1751,18 @@ export class DataEngine {
     }
     const requests = scopedRequests ?? await this.commits.list();
     this.assertCurrent(owner, generation);
-    return this.projectRecoverable(owner, records, requests, forRecoveryChoices);
+    let councilJournal: OpenEditorJournal | undefined;
+    if (forRecoveryChoices && resource?.collection === 'councils'
+      && records.some(({ record }) => record.checkpoint.confirmed.value && record.autoSaveOnResume)
+      && requests.some(request => request.command && (request.state === 'prepared' || request.state === 'queued')
+        && sameResource(request.baseline.resource, resource))) {
+      // A prepared command may have an interruption the startup journal hasn't published yet.
+      // The optional proof must leave the already-read draft visible if the journal is slow.
+      const read = await answerWithin(this.options.runtime.list().catch(() => null), 250);
+      this.assertCurrent(owner, generation);
+      if (read.answered && read.value) councilJournal = new OpenEditorJournal(read.value);
+    }
+    return this.projectRecoverable(owner, records, requests, forRecoveryChoices, councilJournal);
   }
 
   private async readRecoveryRecords(owner: string, generation: number, resource?: ResourceRef, matches?: (record: EditorRecord) => boolean) {
@@ -1763,7 +1775,7 @@ export class DataEngine {
   }
 
   private projectRecoverable(owner: string, records: readonly RecoveryCheckpoint[], requests: CommitRequest[],
-    forRecoveryChoices = false): RecoveryCheckpoint[] {
+    forRecoveryChoices = false, councilJournal?: OpenEditorJournal): RecoveryCheckpoint[] {
     const fieldAnswers = singleFieldAnswerScopes(requests);
     const removingCreations = forRecoveryChoices ? creationsAwaitingRemoval(requests) : undefined;
     const queued = forRecoveryChoices ? new Map(requests.filter(request => request.state === 'queued' || request.state === 'prepared')
@@ -1792,8 +1804,11 @@ export class DataEngine {
           if (isOnlyQueuedCreationCopy(reconciled, queued)) return [];
           const resource = reconciled.checkpoint.confirmed.resource;
           const shown = resource.collection === 'councils' ? shownCouncils.get(resource.id) : undefined;
-          if (shown?.some(checkpoint => isOnlyQueuedCouncilCopy(reconciled, checkpoint, queued, operationId =>
-            this.pendingByOperation.forOperations([operationId]).some(entry => entry.command.owner === owner && journalNeedsRecovery(entry))))) return [];
+          if (shown?.some(checkpoint => isOnlyQueuedCouncilCopy(reconciled, checkpoint, queued, operationId => {
+            if (!councilJournal) return true;
+            const entries = [...this.pendingByOperation.forOperations([operationId]), ...councilJournal.forOperations([operationId])];
+            return entries.some(entry => entry.command.owner === owner && journalNeedsRecovery(entry));
+          }))) return [];
         }
         const fieldAnswer = pendingIds.length ? fieldAnswers.find(candidate => pendingIds.every(id => candidate.requests.has(id))) : undefined;
         return [{ id, record: reconciled, ...(!record.recoveryVersion && !equalValues(record, reconciled) ? { discardRecord: copy(record) } : {}),

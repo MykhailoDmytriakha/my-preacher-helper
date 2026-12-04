@@ -4327,6 +4327,52 @@ describe('DataEngine composition', () => {
     } finally { s.engine.dispose(); }
   });
 
+  it.each(['answered', 'failed', 'silent', 'healthy'] as const)('uses the durable journal before suppressing a prepared council copy (%s)', async journalRead => {
+    const s = setup({ online: false, nativeChoice: true });
+    const ref = { collection: 'councils', id: 'council-awaiting-journal' };
+    const snapshot: ResourceSnapshot = {
+      resource: ref,
+      value: { userId: 'owner', title: 'Council', status: 'preparing', topics: [], createdAt: '2026-12-03', updatedAt: '2026-12-03' },
+      metadata: { protocol: 1, generation: 'council-on-server', revision: 1, deleted: false },
+    };
+    const open = (tab: string) => s.engine.openEditor(ref, retirableEditorIdentity(tab, ref, 'default', 'opening'), { autoSaveOnResume: true });
+    s.cache.set(keyOf('owner', ref), snapshot);
+    s.server.set(keyOf('owner', ref), snapshot);
+    const startup = deferred<JournalEntry[]>();
+    try {
+      const writer = await open('writer');
+      await writer.edit({ ...snapshot.value!, title: 'Waiting for a delivery answer' });
+      await writer.save();
+      jest.mocked(s.transport.send).mockRejectedValue(new Error('No delivery answer'));
+      s.engine.setOnline(true);
+      await s.engine.retry();
+      s.engine.setOnline(false);
+      const [attempt] = await s.runtime.list();
+      expect(attempt).toMatchObject({ state: 'unknown' });
+      expect(await s.commits.list('owner')).toMatchObject([{ state: 'prepared', command: { operationId: attempt.command.operationId } }]);
+      await s.journal.put({ ...attempt, attempts: journalRead === 'healthy' ? 1 : 4 });
+      writer.close();
+      await drainMicrotasks();
+
+      s.engine.setOwner(null);
+      const journal = jest.mocked(s.journal.list);
+      const listSaved = journal.getMockImplementation()!;
+      journal.mockImplementation(() => startup.promise);
+      s.engine.setOwner('owner');
+      const reopened = await open('returning');
+      expect(reopened.getState().checkpoint.draft?.title).toBe('Waiting for a delivery answer');
+      expect(s.engine.getPending()).toEqual([]);
+      const drafts = [{ record: { checkpoint: { draft: { title: 'Waiting for a delivery answer' } } } }];
+      // A council's journal cannot delay a library that lists recovery without a document scope.
+      expect(await s.engine.listRecoveryChoices()).toMatchObject(drafts);
+      if (journalRead !== 'silent') journal.mockImplementation(listSaved);
+      if (journalRead === 'failed') journal.mockRejectedValueOnce(new Error('Could not read the delivery journal'));
+      const choices = s.engine.listRecoveryChoices(ref);
+      await jest.advanceTimersByTimeAsync(1000);
+      expect(await choices).toMatchObject(journalRead === 'healthy' ? [] : drafts);
+    } finally { startup.resolve([]); s.engine.dispose(); }
+  });
+
   it.each(['queued', 'outside queue', 'refused', 'unanswered', 'manual'] as const)(
     'offers an existing council after offline reopen only if it needs recovery: %s', async scenario => {
       const s = setup({ online: false, nativeChoice: true });

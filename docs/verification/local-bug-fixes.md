@@ -13426,6 +13426,8 @@ In Heart Matters → Brothers’ Council, reopening a council offline already re
 
 The queued cases went red to green. A separate red test caught two hidden alternatives in the first candidate and passed after the visibility proof was added. All 327 tests in the engine and council hook suites passed. Production build, TypeScript, scoped lint and independent review passed. Hidden Chrome checked a reload after 30 title changes and received all 31 acknowledgements. It also checked the Conduct screen, a controlled refusal with its words still available, and two independently queued alternatives in separate tabs. Evidence is in `artifacts/dec03-existing-council-queued-recovery/acceptance/`.
 
+The follow-up review caught an interrupted prepared command before the local journal had finished loading. Council recovery now keeps the choice when the journal cannot promptly prove that delivery is still in progress. The test checks an unanswered command, a rejected read, a silent read, and a normal still-waiting command. Hidden Chrome confirmed that a command which had used all four attempts remained available after an offline reload with delayed journal reads. The older title can still be offered again after a new edit of a resumed queue, recorded as `BUG-20261204-council-reopened-queue-shows-superseded-title`. Evidence is in `artifacts/dec04-council-durable-recovery/`.
+
 After authorized release, edit the section of a disposable existing council and reopen it to verify the saved title. Run offline reload, competing tab edits and controlled delivery failures on the isolated emulator.
 
 ### BUG-20261203-saved-choice-recheck-suppressed-after-failed-keep · Recheck a matching saved version after a failed confirmation

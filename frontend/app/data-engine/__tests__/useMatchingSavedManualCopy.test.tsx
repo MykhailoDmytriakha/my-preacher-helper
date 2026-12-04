@@ -149,6 +149,20 @@ it('waits for another observation before retrying the same matching words after 
   await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
 });
 
+it('keeps ordinary recovery when a matching revision 2 follows a failed choice on revision 3 but the fresh check differs', async () => {
+  const check = jest.fn().mockResolvedValueOnce(proofAt(3)).mockResolvedValueOnce(null);
+  const failedKeep = jest.fn().mockRejectedValueOnce(new Error('Could not complete the check'));
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, failedKeep),
+    { initialProps: observed(3, refusedVerse) });
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  await act(async () => { await expect(result.current[0].keepServer!()).rejects.toThrow('Could not complete the check'); });
+
+  rerender(observed(2, refusedVerse));
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+  expect(result.current[0]).toMatchObject({ id: source.scopeId, title: 'Sermon' });
+  expect(result.current[0].keepServer).toBeUndefined();
+});
+
 it('rechecks a matching observation that arrived while the failed Keep was still in flight', async () => {
   let failKeep!: (error: Error) => void;
   const saving = new Promise<void>((_, reject) => { failKeep = reject; });
