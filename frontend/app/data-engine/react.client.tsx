@@ -2259,7 +2259,7 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
     discardRecovery: (source: StoredManualScope) => run(form => form.discardRecovery(source)),
     matchingSavedCopyDetails: (source: StoredManualScope) => current() ? targetForm?.matchingSavedCopyDetails?.(source) : undefined,
     checkMatchingSavedCopy: async (source: StoredManualScope, revision: number) =>
-      current() && (await targetForm?.checkMatchingSavedCopy?.(source, revision) ?? false),
+      current() ? await targetForm?.checkMatchingSavedCopy?.(source, revision) ?? null : null,
     keepMatchingSavedCopy: (source: StoredManualScope, revision: number) => run(form => {
       if (!form.keepMatchingSavedCopy) throw new Error('The matching saved copy is unavailable');
       return form.keepMatchingSavedCopy(source, revision);

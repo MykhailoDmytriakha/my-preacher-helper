@@ -101,7 +101,7 @@ import { canSaveReviewedThoughtRows, hasUnreadablePreparationCheck, hasUnreadabl
 
 
 import type { ActionTime } from './actionClock';
-import type { ClosedManualDetails } from './closedManualSave';
+import type { ClosedManualDetails, ClosedManualMatch } from './closedManualSave';
 import type { CollectionReader, CollectionState } from './collections';
 import type { DocumentWriteReceipt } from './commitReceipt';
 import type { DatedRowActionCapture } from './datedRowAction';
@@ -188,7 +188,7 @@ export interface ManagedManualForm {
   recover(sourceScopeId: string): Promise<void>;
   discardRecovery(source: StoredManualScope): Promise<void>;
   matchingSavedCopyDetails?(source: StoredManualScope): ClosedManualDetails | undefined;
-  checkMatchingSavedCopy?(source: StoredManualScope, revision: number): Promise<boolean>;
+  checkMatchingSavedCopy?(source: StoredManualScope, revision: number): Promise<ClosedManualMatch | null>;
   keepMatchingSavedCopy?(source: StoredManualScope, revision: number): Promise<void>;
 }
 
@@ -4996,16 +4996,16 @@ export class DataEngine {
           active();
           const proof = matchingSaveSource(source);
           if (!proof || proof.request.revision !== revision || !this.canRead()
-            || await this.recoveryPresence.held(owner, 'manual', source.scopeId) !== false) return false;
+            || await this.recoveryPresence.held(owner, 'manual', source.scopeId) !== false) return null;
           active();
           const current = await store.read(owner, source.scopeId);
           active();
-          if (!equalValues(current, source)) return false;
+          if (!equalValues(current, source)) return null;
           const stored = await this.readWriteTarget(resource).catch(() => null);
           active();
-          return matchingSaveSource(source)?.request.revision === proof.request.revision
-            && serverMatchesClosedManualSave(source, proof, stored)
-            && Boolean(latestMatchingManualSave(source, proof, stored, saveObservations()));
+          if (matchingSaveSource(source)?.request.revision !== proof.request.revision || !serverMatchesClosedManualSave(source, proof, stored)) return null;
+          const metadata = latestMatchingManualSave(source, proof, stored, saveObservations())?.metadata;
+          return metadata ? { generation: metadata.generation, revision: metadata.revision } : null;
         },
         keepMatchingSavedCopy: chooseMatchingSavedCopy,
       }),

@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { useMatchingSavedManualCopy } from '@/data-engine/useMatchingSavedManualCopy';
 
+import type { ClosedManualMatch } from '@/data-engine/closedManualSave';
 import type { StoredManualScope } from '@/data-engine/manualScopes.client';
 import type { ResourceSnapshot } from '@/data-engine/types';
 
@@ -10,6 +11,7 @@ const identity = {};
 const observed = (revision: number, verse: string): ResourceSnapshot => ({
   resource, metadata: { protocol: 1, generation: 'g', revision, deleted: false }, value: { userId: 'owner', verse },
 });
+const proofAt = (revision: number): ClosedManualMatch => ({ generation: 'g', revision });
 const refusedVerse = 'Ruth 1:2';
 const originalVerse = 'Ruth 1:1';
 const savedSelection = [{ exists: true, value: refusedVerse }];
@@ -25,7 +27,7 @@ const choices = [{ id: source.scopeId, title: 'Sermon', closedManual: { source, 
 const keep = jest.fn(async () => undefined);
 
 it('withdraws an earlier match when the observer skips it and returns the original text at a later revision', async () => {
-  const check = jest.fn(async () => true);
+  const check = jest.fn(async () => proofAt(2));
   const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, keep),
     { initialProps: observed(1, originalVerse) });
   // The additional read can see revision 2 while the normal observer still shows revision 1.
@@ -36,9 +38,9 @@ it('withdraws an earlier match when the observer skips it and returns the origin
 });
 
 it('ignores a successful older read after a subsequent match is checked and found no longer current', async () => {
-  let finishOld!: (matches: boolean) => void;
-  const old = new Promise<boolean>(resolve => { finishOld = resolve; });
-  const check = jest.fn().mockResolvedValueOnce(false).mockReturnValueOnce(old).mockResolvedValueOnce(false);
+  let finishOld!: (matches: ClosedManualMatch | null) => void;
+  const old = new Promise<ClosedManualMatch | null>(resolve => { finishOld = resolve; });
+  const check = jest.fn().mockResolvedValueOnce(null).mockReturnValueOnce(old).mockResolvedValueOnce(null);
   const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, keep),
     { initialProps: observed(1, originalVerse) });
   await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
@@ -49,7 +51,7 @@ it('ignores a successful older read after a subsequent match is checked and foun
   rerender(observed(4, refusedVerse));
   await waitFor(() => expect(check).toHaveBeenCalledTimes(3));
 
-  await act(async () => { finishOld(true); });
+  await act(async () => { finishOld(proofAt(2)); });
   expect(result.current[0].keepServer).toBeUndefined();
 });
 
@@ -64,7 +66,7 @@ it('rechecks the authored day when the same calendar entry arrives with an indep
     { path: ['preachDates', 'id:first', 'date'], after: { exists: true, value: wantedDay },
       calendarRow: { id: row.id, createdAt: row.createdAt, field: 'date' as const } },
   ] } }];
-  const check = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const check = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(proofAt(2));
   const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, available, snapshot, null, check, keep),
     { initialProps: opening as ResourceSnapshot });
   await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
@@ -80,9 +82,9 @@ it('rechecks the authored day when the same calendar entry arrives with an indep
 
 
 it('only reads an eligible request and ignores a result for a superseded revision of the same copy', async () => {
-  let finishOld!: (matches: boolean) => void;
-  const old = new Promise<boolean>(resolve => { finishOld = resolve; });
-  const check = jest.fn().mockReturnValueOnce(old).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  let finishOld!: (matches: ClosedManualMatch | null) => void;
+  const old = new Promise<ClosedManualMatch | null>(resolve => { finishOld = resolve; });
+  const check = jest.fn().mockReturnValueOnce(old).mockResolvedValueOnce(null).mockResolvedValueOnce(proofAt(4));
   const stored = observed(4, refusedVerse);
   const { result, rerender } = renderHook((revision?: number) => useMatchingSavedManualCopy(identity,
     [{ id: source.scopeId, title: 'Sermon', ...(revision === undefined ? {} : { closedManual: { source, revision, fields } }) }],
@@ -93,10 +95,80 @@ it('only reads an eligible request and ignores a result for a superseded revisio
   await waitFor(() => expect(check).toHaveBeenNthCalledWith(1, source, 4));
   rerender(5);
   await waitFor(() => expect(check).toHaveBeenNthCalledWith(2, source, 5));
-  await act(async () => { finishOld(true); });
+  await act(async () => { finishOld(proofAt(2)); });
   expect(result.current[0].keepServer).toBeUndefined();
   rerender(6);
   await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
   await act(async () => { await result.current[0].keepServer?.(); });
   expect(keep).toHaveBeenLastCalledWith(source, 6);
+});
+
+it('keeps the proof at revision 3 when a late observation still shows revision 2', async () => {
+  // The direct read saw the intended words at 3 while the ordinary observer still showed 1.
+  const check = jest.fn(async () => proofAt(3));
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, keep),
+    { initialProps: observed(1, originalVerse) });
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  rerender(observed(2, originalVerse));
+  expect(result.current[0].keepServer).toBeDefined();
+  expect(check).toHaveBeenCalledTimes(1);
+
+  rerender(observed(4, originalVerse));
+  expect(result.current[0].keepServer).toBeUndefined();
+});
+
+it('uses a proved match when an older observation arrived while the proof was in flight', async () => {
+  let finishRead!: (proof: ClosedManualMatch) => void;
+  const read = new Promise<ClosedManualMatch>(resolve => { finishRead = resolve; });
+  const check = jest.fn(() => read);
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, keep),
+    { initialProps: observed(1, originalVerse) });
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+  rerender(observed(2, originalVerse));
+  await act(async () => { finishRead(proofAt(3)); });
+  expect(result.current[0].keepServer).toBeDefined();
+  expect(check).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])('keeps a newer negative check authoritative over an earlier proof (negative first: %s)', async negativeFirst => {
+  let finishEarlier!: (proof: ClosedManualMatch) => void;
+  let finishLater!: (proof: null) => void;
+  const earlier = new Promise<ClosedManualMatch>(resolve => { finishEarlier = resolve; });
+  const later = new Promise<null>(resolve => { finishLater = resolve; });
+  const check = jest.fn().mockReturnValueOnce(earlier).mockReturnValueOnce(later);
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, keep),
+    { initialProps: observed(1, originalVerse) });
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+  rerender(observed(2, refusedVerse));
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+
+  if (negativeFirst) await act(async () => { finishLater(null); });
+  await act(async () => { finishEarlier(proofAt(3)); });
+  expect(result.current[0].keepServer).toBeUndefined();
+  if (!negativeFirst) await act(async () => { finishLater(null); });
+  expect(result.current[0].keepServer).toBeUndefined();
+});
+
+it('does not restore a proof older than a different observation already seen', async () => {
+  let finishRead!: (proof: ClosedManualMatch) => void;
+  const read = new Promise<ClosedManualMatch>(resolve => { finishRead = resolve; });
+  const check = jest.fn(() => read);
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, keep),
+    { initialProps: observed(1, originalVerse) });
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+  rerender(observed(4, 'Newer verse'));
+  rerender(observed(2, originalVerse));
+  await act(async () => { finishRead(proofAt(3)); });
+  expect(result.current[0].keepServer).toBeUndefined();
+});
+
+it('withdraws the earlier match when a lower revision belongs to a replacement', async () => {
+  const check = jest.fn(async () => proofAt(3));
+  const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, choices, snapshot, null, check, keep),
+    { initialProps: observed(1, originalVerse) });
+  await waitFor(() => expect(result.current[0].keepServer).toBeDefined());
+  const replacement = observed(2, originalVerse);
+  rerender({ ...replacement, metadata: { ...replacement.metadata!, generation: 'replacement' } });
+  expect(result.current[0].keepServer).toBeUndefined();
+  expect(check).toHaveBeenCalledTimes(1);
 });

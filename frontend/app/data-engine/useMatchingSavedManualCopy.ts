@@ -5,14 +5,14 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { readClosedManualField } from './closedManualSave';
 import { equalValues } from './fieldValues';
 
-import type { ClosedManualDetails } from './closedManualSave';
+import type { ClosedManualDetails, ClosedManualMatch } from './closedManualSave';
 import type { RecoveryChoice } from '@/data-engine/DataSyncStatus';
 import type { StoredManualScope } from '@/data-engine/manualScopes.client';
 import type { ResourceSnapshot } from '@/data-engine/types';
 
 type ClosedManualSave = { source: StoredManualScope } & ClosedManualDetails;
 type ManualRecoveryChoice = RecoveryChoice & { closedManual?: ClosedManualSave };
-type Attempt = { observation: string };
+type Attempt = { observation: string; observed: ResourceSnapshot['metadata']; readToken?: object; proof?: ClosedManualMatch };
 type Checks = { identity: object; attempts: Map<string, Attempt> };
 type Matches = { checks: Checks; copies: ReadonlyMap<string, Attempt> };
 
@@ -29,10 +29,14 @@ function fieldObservation(snapshot: ResourceSnapshot | null, save: ClosedManualS
   return { key, matches };
 }
 
+function predatesMatch(metadata: ResourceSnapshot['metadata'] | undefined, proof?: ClosedManualMatch): boolean {
+  return Boolean(proof && metadata && !metadata.deleted && metadata.generation === proof.generation && metadata.revision < proof.revision);
+}
+
 /** A slow proof keeps ordinary recovery visible. Only a successful read adds the shortcut. */
 export function useMatchingSavedManualCopy(identity: object, choices: readonly ManualRecoveryChoice[],
   confirmed: ResourceSnapshot | null, remote: ResourceSnapshot | null,
-  check: (source: StoredManualScope, revision: number) => Promise<boolean>, keep: (source: StoredManualScope, revision: number) => Promise<void>): RecoveryChoice[] {
+  check: (source: StoredManualScope, revision: number) => Promise<ClosedManualMatch | null>, keep: (source: StoredManualScope, revision: number) => Promise<void>): RecoveryChoice[] {
   const online = useOnlineStatus();
   const checker = useRef(check);
   useEffect(() => { checker.current = check; }, [check]);
@@ -66,17 +70,30 @@ export function useMatchingSavedManualCopy(identity: object, choices: readonly M
       active.add(key);
       const { key: observation, matches } = fieldObservation(observed, closedManual);
       const previous = checks.attempts.get(key);
-      if (previous?.observation === observation) continue;
-      const attempt = { observation };
-      checks.attempts.set(key, attempt);
-      if (previous) {
-        forget(checks, key, previous);
-        if (!matches) continue;
+      const currentMetadata = observed?.metadata ?? null, previousMetadata = previous?.observed;
+      const sameGeneration = previousMetadata && currentMetadata && previousMetadata.generation === currentMetadata.generation;
+      const newest = sameGeneration && previousMetadata.revision > currentMetadata.revision ? previousMetadata : currentMetadata;
+      if (previous?.observation === observation) {
+        previous.observed = newest;
+        continue;
       }
-      const current = () => running.current === checks && checks.attempts.get(key) === attempt;
-      void Promise.resolve().then(() => current() && read(closedManual.source, closedManual.revision)).then(matches => {
-        if (matches && current()) setMatches(previous => ({ checks,
-          copies: new Map([...(previous?.checks === checks ? previous.copies : []), [key, attempt]]) }));
+      if (predatesMatch(currentMetadata, previous?.proof)) continue;
+      const reads = !previous || matches;
+      const continuing = currentMetadata && !currentMetadata.deleted && (!previousMetadata || (sameGeneration && !previousMetadata.deleted));
+      const readToken = reads ? {} : continuing ? previous?.readToken : undefined;
+      const attempt: Attempt = { observation, observed: newest, readToken };
+      checks.attempts.set(key, attempt);
+      if (previous) forget(checks, key, previous);
+      if (!reads) continue;
+      const current = () => running.current === checks && checks.attempts.get(key)?.readToken === readToken;
+      void Promise.resolve().then(() => current() ? read(closedManual.source, closedManual.revision) : null).then(proof => {
+        if (!proof || !current()) return;
+        const latest = checks.attempts.get(key);
+        // Only an observation that did not start a new read can inherit this direct check.
+        if (!latest || (latest !== attempt && !predatesMatch(latest.observed, proof))) return;
+        latest.proof = proof;
+        setMatches(previous => ({ checks,
+          copies: new Map([...(previous?.checks === checks ? previous.copies : []), [key, latest]]) }));
       }).catch(() => undefined);
     }
     for (const [key, attempt] of checks.attempts) {
@@ -91,7 +108,8 @@ export function useMatchingSavedManualCopy(identity: object, choices: readonly M
     const save = choice.closedManual;
     const key = captureKey(save);
     const attempt = key ? current?.copies.get(key) : undefined;
-    if (!current || !save || !key || !attempt || attempt.observation !== fieldObservation(observed, save).key) return choice;
+    if (!current || !save || !key || !attempt) return choice;
+    if (attempt.observation !== fieldObservation(observed, save).key && !predatesMatch(observed?.metadata, attempt.proof)) return choice;
     return { ...choice, keepServer: async () => {
       try { await keep(save.source, save.revision); }
       catch (error) {

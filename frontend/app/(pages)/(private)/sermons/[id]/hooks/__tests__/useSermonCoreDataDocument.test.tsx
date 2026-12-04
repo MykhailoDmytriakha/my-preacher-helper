@@ -52,7 +52,7 @@ function setup(value: DocumentData | null = { userId: 'owner', title: 'Original'
     propose: jest.fn(), keepLocal: jest.fn(), acceptRemote: jest.fn(), resolveOutlineReview: jest.fn(), begin: jest.fn(async () => undefined), follow: jest.fn(async () => undefined), update: jest.fn(), captureOutlineSubpoint: jest.fn(),
       captureDocumentMetadataAction: jest.fn(), captureMeetingDateInput: jest.fn(), captureDateAction: jest.fn(), captureMeetingField: jest.fn(), save: jest.fn(), cancel: jest.fn(), retry: jest.fn(), listRecoverable: jest.fn(), recover: jest.fn(), discardRecovery: jest.fn(),
   matchingSavedCopyDetails: jest.fn(),
-    checkMatchingSavedCopy: jest.fn(async () => false), keepMatchingSavedCopy: jest.fn(),
+    checkMatchingSavedCopy: jest.fn(async () => null), keepMatchingSavedCopy: jest.fn(),
   }));
   return { api, session, defer: (promise: Promise<void>) => { durable = promise; } };
 }

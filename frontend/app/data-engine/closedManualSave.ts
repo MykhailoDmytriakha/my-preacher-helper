@@ -11,11 +11,12 @@ import type { ClosedSermonCalendarRow } from './closedSermonDate';
 import type { CommitRequest } from './commits';
 import type { ManualPath } from './manualScope';
 import type { StoredManualScope } from './manualScopes.client';
-import type { ConflictDetail, DocumentData, FieldChange, ResourceRef, ResourceSnapshot } from './types';
+import type { ConflictDetail, DocumentData, EngineMetadata, FieldChange, ResourceRef, ResourceSnapshot } from './types';
 
 export type ClosedManualField = Pick<FieldChange, 'path' | 'after'> & { calendarRow?: ClosedSermonCalendarRow };
 
 export type ClosedManualDetails = { revision: number; fields: readonly ClosedManualField[] };
+export type ClosedManualMatch = Pick<EngineMetadata, 'generation' | 'revision'>;
 
 export function readClosedManualField(value: DocumentData, { path, calendarRow }: ClosedManualField) {
   return calendarRow ? readClosedSermonCalendarField(value.preachDates, calendarRow) : readField(value, path);

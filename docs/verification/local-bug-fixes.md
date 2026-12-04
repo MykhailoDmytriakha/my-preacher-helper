@@ -13411,3 +13411,11 @@ In Heart matters → Council → New council, create a council offline, add a se
 The 12-save and 30-save regressions, the mixed title-and-explanation regression, and the older queue retention test went red to green. Seventeen focused tests and 261 related tests passed. TypeScript, scoped lint and independent review passed. In hidden Chrome on a local production build with emulators, 14 and 32 commands were acknowledged for the two new councils. The mixed case delivered 35 commands including an extra edit after reopening offline. The existing-council control delivered 31 commands. The final words reached the emulator in all four cases. Evidence is in artifacts/dec03-radio-n1-council/README.md.
 
 After authorized release, verify an ordinary title and explanation edit on a disposable council and reopen it. Keep the repeated offline queue, deliberately competing writes and old-format storage checks on the emulator.
+
+### BUG-20261203-older-observation-hides-saved-choice · Keep a proved server choice through a delayed read
+
+In Series → open a series → Edit Series, the recovery option to keep words already confirmed by a fresh read remains available when an ordinary read delivers an earlier revision of the same series. A newer direct check supersedes the earlier check even when its answer comes back first. A newer revision with different words or a replacement document removes the shortcut. Pressing the shortcut rechecks the exact saved copy before using it.
+
+The revision and response-order regressions went red to green. All 64 related tests and the independent review passed. Hidden Chrome reproduced the loss of the shortcut on the previous local production build. On the fixed build, the same earlier revision left the choice available and the action kept the confirmed words without another write. A genuinely newer differing revision left ordinary recovery available. Both checks used local emulators. Evidence is in artifacts/dec03-radio-f5-observation/.
+
+After authorized release, use ordinary series and sermon editing on disposable data and verify the saved words after reopening. Keep controlled delayed observations and overlapping checks on the emulator.
