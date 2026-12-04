@@ -13419,3 +13419,11 @@ In Series → open a series → Edit Series, the recovery option to keep words a
 The revision and response-order regressions went red to green. All 64 related tests and the independent review passed. Hidden Chrome reproduced the loss of the shortcut on the previous local production build. On the fixed build, the same earlier revision left the choice available and the action kept the confirmed words without another write. A genuinely newer differing revision left ordinary recovery available. Both checks used local emulators. Evidence is in artifacts/dec03-radio-f5-observation/.
 
 After authorized release, use ordinary series and sermon editing on disposable data and verify the saved words after reopening. Keep controlled delayed observations and overlapping checks on the emulator.
+
+### BUG-20261203-existing-council-reload-offers-queued-title · Reopen a council without offering the same queued words again
+
+In Heart Matters → Brothers’ Council, reopening a council offline already restores the queued title. The recovery list now skips a closed copy only when the open editor shows the whole same draft and holds its same queued requests for the same council generation. The closed copy stays on the device while it waits for receipts. A separate draft, competing copies, a refused delivery, and an unanswered delivery after retries stay available for recovery.
+
+The queued cases went red to green. A separate red test caught two hidden alternatives in the first candidate and passed after the visibility proof was added. All 327 tests in the engine and council hook suites passed. Production build, TypeScript, scoped lint and independent review passed. Hidden Chrome checked a reload after 30 title changes and received all 31 acknowledgements. It also checked the Conduct screen, a controlled refusal with its words still available, and two independently queued alternatives in separate tabs. Evidence is in `artifacts/dec03-existing-council-queued-recovery/acceptance/`.
+
+After authorized release, edit the section of a disposable existing council and reopen it to verify the saved title. Run offline reload, competing tab edits and controlled delivery failures on the isolated emulator.

@@ -12,7 +12,7 @@ import { createMemoryCommitStore } from '../commits';
 import { createIndexedDbCommitStore } from '../commits.client';
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { installStorageHarness } from './storageHarness';
-import { editorIdentity, protectSermonRecoveryEditor } from '../editorIdentity';
+import { editorIdentity, protectSermonRecoveryEditor, retirableEditorIdentity } from '../editorIdentity';
 import { AddressedFailures, PausedReadFailure } from '../failures';
 import { readField } from '../fieldValues';
 import { ResourceObserver, type SnapshotEvent } from '../observer';
@@ -4292,6 +4292,117 @@ describe('DataEngine composition', () => {
     expect(await s.engine.read(resource)).toEqual(deleted);
     s.engine.dispose();
   });
+
+  it('keeps two separately queued council titles available when neither was reopened', async () => {
+    const s = setup({ online: false, nativeChoice: true });
+    const ref = { collection: 'councils', id: 'council-with-two-local-copies' };
+    const section = { id: 'existing-section', title: 'Confirmed title', questions: [], options: [] };
+    const snapshot: ResourceSnapshot = {
+      resource: ref,
+      value: { userId: 'owner', title: 'Council', status: 'preparing', topics: [section], createdAt: '2026-12-03', updatedAt: '2026-12-03' },
+      metadata: { protocol: 1, generation: 'council-on-server', revision: 1, deleted: false },
+    };
+    const open = (tab: string) => s.engine.openEditor(ref, retirableEditorIdentity(tab, ref, 'default', 'opening'), { autoSaveOnResume: true });
+    s.cache.set(keyOf('owner', ref), snapshot);
+    s.server.set(keyOf('owner', ref), snapshot);
+    try {
+      const first = await open('first-tab');
+      const second = await open('second-tab');
+      await first.edit({ ...snapshot.value!, topics: [{ ...section, title: 'First local title' }] });
+      await second.edit({ ...snapshot.value!, topics: [{ ...section, title: 'Second local title' }] });
+      await first.save();
+      await second.save();
+      first.close();
+      second.close();
+      await drainMicrotasks();
+
+      const reopened = await open('reopened-tab');
+      expect(reopened.getState().checkpoint.draft?.topics).toEqual([section]);
+      const choices = await s.engine.listRecoveryChoices(ref);
+      expect(choices.map(({ record }) => record.checkpoint.draft?.topics)).toEqual(expect.arrayContaining([
+        [{ ...section, title: 'First local title' }], [{ ...section, title: 'Second local title' }],
+      ]));
+      expect(choices).toHaveLength(2);
+      expect(s.transport.send).not.toHaveBeenCalled();
+    } finally { s.engine.dispose(); }
+  });
+
+  it.each(['queued', 'outside queue', 'refused', 'unanswered', 'manual'] as const)(
+    'offers an existing council after offline reopen only if it needs recovery: %s', async scenario => {
+      const s = setup({ online: false, nativeChoice: true });
+      const ref = { collection: 'councils', id: 'council-offline-reopen' };
+      const snapshot: ResourceSnapshot = {
+        resource: ref,
+        value: { userId: 'owner', title: 'Council', status: 'preparing', topics: [], createdAt: '2026-12-03', updatedAt: '2026-12-03' },
+        metadata: { protocol: 1, generation: 'council-on-server', revision: 1, deleted: false },
+      };
+      const address = keyOf('owner', ref);
+      s.cache.set(address, snapshot);
+      s.server.set(address, snapshot);
+      const slot = scenario === 'queued' ? 'default' : 'council';
+      const open = (tab: string) => s.engine.openEditor(ref, retirableEditorIdentity(tab, ref, slot, 'opening'), { autoSaveOnResume: scenario !== 'manual' });
+      const writer = await open('page-first');
+      const section = { id: 'new-section', title: '', questions: [], options: [] };
+      const rename = async (title: string) => {
+        const shown = writer.getState().checkpoint;
+        await writer.edit({ ...shown.draft!, topics: [{ ...section, title }] }, shown,
+          { field: 'council-topic-title', rowId: section.id, time: null });
+      };
+      try {
+        await writer.edit({ ...snapshot.value!, topics: [section] });
+        await writer.save();
+        const edits = scenario === 'queued' ? 30 : 2;
+        const finalTitle = `Saved title ${edits}`;
+        for (let edit = 1; edit <= edits; edit += 1) {
+          await rename(`Saved title ${edit}`);
+          await writer.save();
+        }
+        if (scenario === 'outside queue') await rename('Words outside the queue');
+        writer.close();
+        await drainMicrotasks();
+        expect(await s.engine.listRecoverable(ref)).toHaveLength(1);
+        if (scenario === 'queued') expect(await s.engine.listRecoveryChoices(ref)).toHaveLength(1);
+        const reopened = await open('page-reload');
+        expect(s.transport.send).not.toHaveBeenCalled();
+        if (scenario === 'manual') {
+          expect(await s.engine.listRecoveryChoices(ref)).toHaveLength(1);
+          return;
+        }
+        expect(reopened.getState().checkpoint.draft?.topics).toEqual([{ ...section, title: finalTitle }]);
+        if (scenario === 'outside queue') {
+          expect(await s.engine.listRecoveryChoices(ref)).toMatchObject([
+            { record: { checkpoint: { draft: { topics: [{ ...section, title: 'Words outside the queue' }] } } } },
+          ]);
+          return;
+        }
+        if (scenario === 'refused') {
+          jest.mocked(s.transport.send).mockImplementationOnce(async command => ({
+            kind: 'refused', operationId: command.operationId, code: 'invalid-document',
+          }));
+        }
+        if (scenario === 'unanswered') {
+          jest.mocked(s.transport.send).mockRejectedValue(new Error('Response did not arrive'));
+        }
+        const offlineChoices = await s.engine.listRecoveryChoices(ref);
+        s.engine.setOnline(true);
+        await s.engine.retry();
+        if (scenario === 'unanswered') {
+          for (let retry = 0; retry < 4; retry++) await s.engine.retry();
+          expect(s.engine.getPending()[0]).toMatchObject({ state: 'unknown', attempts: expect.any(Number) });
+          expect(s.engine.getPending()[0].attempts).toBeGreaterThanOrEqual(4);
+          expect(await s.engine.listRecoveryChoices(ref)).toHaveLength(1);
+          expect(offlineChoices).toEqual([]);
+          return;
+        }
+        if (scenario === 'refused') {
+          expect((await s.engine.listRecoveryChoices(ref)).map(source => source.answer)).toContain('refused');
+        } else {
+          expect(s.server.get(address)?.value?.topics).toEqual([{ ...section, title: finalTitle }]);
+          expect(await s.engine.listRecoveryChoices(ref)).toEqual([]);
+        }
+        expect(offlineChoices).toEqual([]);
+      } finally { s.engine.dispose(); }
+    });
 
   it('creates explicit absent intent offline and begins observation only after creation succeeds', async () => {
     const s = setup({ online: false }); const ref = { ...resource, id: 'domain-prefix-new' };

@@ -746,6 +746,31 @@ export function isOnlyQueuedCreationCopy(record: EditorRecord, queued: ReadonlyM
   });
 }
 
+/**
+ * Suppress only a closed council copy that the open editor has already resumed.
+ * Independent branches are still offered when neither is shown in the returning editor.
+ */
+export function isOnlyQueuedCouncilCopy(record: EditorRecord, shown: SessionCheckpoint, queued: ReadonlyMap<string, CommitRequest>,
+  needsRecovery: (operationId: string) => boolean): boolean {
+  const { checkpoint, retainedManualChoice } = record;
+  const { confirmed, conflicts, remoteCandidate, pending } = checkpoint;
+  if (confirmed.resource.collection !== 'councils' || !confirmed.value || confirmed.metadata?.deleted
+    || !record.autoSaveOnResume || conflicts.length || remoteCandidate || retainedManualChoice || hasUnreadableDraftProof(checkpoint)
+    || checkpoint.councilTopicPlacementRetry || checkpoint.serviceOrderPlacementComparison
+    || !sameResource(shown.confirmed.resource, confirmed.resource) || shown.confirmed.metadata?.generation !== confirmed.metadata?.generation
+    || shown.conflicts.length || shown.remoteCandidate || !equalValues(shown.draft, checkpoint.draft)) return false;
+
+  return isOnlySubmittedCopy(record, id => {
+    const request = queued.get(id);
+    return Boolean(request && request.owner === record.owner && request.editorId === record.editorId
+      && sameResource(request.baseline.resource, confirmed.resource)
+      && request.baseline.metadata?.generation === confirmed.metadata?.generation
+      && !request.atomic && !request.retentionScope && !request.result && !request.unfinalized.length && !pending[id].borrowedManualScope
+      && request.value !== null && equalValues(request.value, pending[id].value) && equalValues(request.value, shown.pending[id]?.value)
+      && (!request.command || !needsRecovery(request.command.operationId)));
+  });
+}
+
 /** A saved projection still pins its receipts, but offers no competing recovery copy. */
 export function isPassiveManualContinuation(record: EditorRecord): boolean {
   return isOnlySubmittedCopy(record, id => Boolean(record.checkpoint.pending[id].borrowedManualScope));

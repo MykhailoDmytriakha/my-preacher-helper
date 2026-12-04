@@ -28,7 +28,7 @@ import { creationsAwaitingRemoval } from './deletionOrdering';
 import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, journalNeedsRecovery, savedDocumentAnswer, wholeActionDelivery } from './documentDelivery';
 import { capturePlanTemplateName, capturePrayerTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, hasHeldAutosaveFields, matchesPlanTemplateNameRequest, matchesPrayerStatusOpening, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, sermonPlanModeOpening, studyNoteTitleValue, studyNoteTypeValue, validatedTitleCapture } from './documentFieldAction';
 import { manualSeriesTextChoiceFields, seriesTextChoiceFields } from './documentTextChoice';
-import { ACTION_SLOT, areDifferentTabManualParents, editorIdentity, editorSlot, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, isResourceActionEditor, isRetirableOrdinaryEditor, isSermonChoiceRecoveryIdentity, leasedAtomicEditorId, manualScopeIdentity, protectSermonRecoveryEditor, protectedSermonRecoveryKind, readManualScopeIdentity, recoveryEditorIdentity, retirableManualParent, retirableManualScopeIdentity, readRetirableActionEditor, type ExistingActionOpening, type LeasedAtomicAction } from './editorIdentity';
+import { ACTION_SLOT, areDifferentTabManualParents, editorIdentity, editorResourceFromIdentity, editorSlot, isDocumentEditor, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, isResourceActionEditor, isRetirableOrdinaryEditor, isSermonChoiceRecoveryIdentity, leasedAtomicEditorId, manualScopeIdentity, protectSermonRecoveryEditor, protectedSermonRecoveryKind, readManualScopeIdentity, recoveryEditorIdentity, retirableManualParent, retirableManualScopeIdentity, readRetirableActionEditor, type ExistingActionOpening, type LeasedAtomicAction } from './editorIdentity';
 import { AddressedFailures, eachFailure, PausedReadFailure } from './failures';
 import { collectionHeadRef } from './feed';
 import { firstGroupMeetingReview } from './groupFirstMeeting';
@@ -68,7 +68,7 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { getResourcePolicy, equalValues, isValidIdentifier, MAX_RELATION_RESOURCES, readField } from './protocol';
 import { documentRecordPresence, type RecordPresence } from './recordPresence';
-import { forkCheckpoint, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
+import { forkCheckpoint, isOnlyQueuedCouncilCopy, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
 import { readPlanTemplateNameConflict, readTagColorConflict } from './rowConflictDetails';
@@ -1770,6 +1770,17 @@ export class DataEngine {
       .map(request => [request.id, request])) : undefined;
     const candidates = records.filter(({ record }) => !this.editors.has(record.editorId)
       && (!removingCreations?.size || !isOnlyRemovedCreationCopy(record, removingCreations)));
+    const shownCouncils = new Map<string, SessionCheckpoint[]>();
+    if (queued?.size && candidates.some(({ record }) => record.checkpoint.confirmed.resource.collection === 'councils')) {
+      for (const [editorId, { closed, controller }] of this.editors) {
+        if (closed || !controller) continue;
+        const resource = editorResourceFromIdentity(editorId);
+        if (resource?.collection !== 'councils' || !isDocumentEditor(editorId, resource)) continue;
+        const copies = shownCouncils.get(resource.id) ?? [];
+        copies.push(controller.getState().checkpoint);
+        shownCouncils.set(resource.id, copies);
+      }
+    }
     return reconcileRecoveryRecords(candidates, requests)
       .flatMap(({ source: { id, record }, reconciled }) => {
         if (!isRecoverableCheckpoint(reconciled) || isPassiveManualContinuation(reconciled)) return [];
@@ -1777,7 +1788,13 @@ export class DataEngine {
         const answer = Object.values(reconciled.checkpoint.pending).some(intent => intent.borrowedManualScope)
           ? null : savedDocumentAnswer(owner, reconciled.checkpoint.confirmed.resource, pendingIds, requests, this.pending);
         const action = wholeActionDelivery(owner, record.editorId, pendingIds, requests, this.pending);
-        if (queued?.size && !answer && action !== 'resolution-required' && isOnlyQueuedCreationCopy(reconciled, queued)) return [];
+        if (queued?.size && !answer && action !== 'resolution-required') {
+          if (isOnlyQueuedCreationCopy(reconciled, queued)) return [];
+          const resource = reconciled.checkpoint.confirmed.resource;
+          const shown = resource.collection === 'councils' ? shownCouncils.get(resource.id) : undefined;
+          if (shown?.some(checkpoint => isOnlyQueuedCouncilCopy(reconciled, checkpoint, queued, operationId =>
+            this.pendingByOperation.forOperations([operationId]).some(entry => entry.command.owner === owner && journalNeedsRecovery(entry))))) return [];
+        }
         const fieldAnswer = pendingIds.length ? fieldAnswers.find(candidate => pendingIds.every(id => candidate.requests.has(id))) : undefined;
         return [{ id, record: reconciled, ...(!record.recoveryVersion && !equalValues(record, reconciled) ? { discardRecord: copy(record) } : {}),
           ...(answer ? { answer } : {}), ...(action !== 'none' ? { actionResolutionRequired: true } : {}),
