@@ -13367,3 +13367,11 @@ From Calendar, open a sermon and use the pencil on its date chip. If a closed Sa
 The original Save and the old comparison each failed their regression before the fix. Nine related suites passed all 684 tests. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome started from Calendar, opened the date editor and verified the original behavior, the fixed behavior at 1180 and 390 px, a different saved day and a returned conflict. The independent note was visible after reloading and reopening the editor. Evidence is in artifacts/dec03-closed-calendar-editor/README.md.
 
 After authorized release, open a disposable sermon from Calendar, edit its existing date, then reopen it and check the day and note. If a matching refusal occurs naturally, confirm it from the sermon header and reload. Controlled refusals and conflicts stay on the emulator.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Confirm audience and notes from the Calendar
+
+In Calendar → sermon → date chip → Edit, one confirmed choice now covers the audience and notes, with or without a reschedule in the same Save. It checks the exact entries and their original row. It retains an independently changed church and a later date when the Save only changed words. An absent optional field has the same meaning as an empty input on that row. If only the note matches, ordinary recovery remains available in the editor.
+
+Matching saves and the blank-field case each went red to green. Nine related suites passed all 688 tests. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome checked a desktop edit of both fields, a mobile edit including the date, a different stored audience and clearing a note that was absent on the server. The editor reopened with the server copy and the choice sent no additional Save. Evidence is in artifacts/dec03-closed-calendar-audience-notes/README.md.
+
+After authorized release, open an existing date from Calendar, change the audience and note, and verify both after reopening. Clear the note once and confirm that the same entry remains. If a matching refusal occurs naturally, confirm it from the sermon header. Controlled refusals stay on the emulator.

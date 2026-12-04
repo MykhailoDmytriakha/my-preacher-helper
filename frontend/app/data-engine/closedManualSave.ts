@@ -1,5 +1,5 @@
 import { isSermonChurch } from './churchFieldValue';
-import { closedSermonCalendarProof, readClosedSermonCalendarField } from './closedSermonDate';
+import { closedDirectCalendarProof, closedSermonCalendarProof, readClosedSermonCalendarField } from './closedSermonDate';
 import { restoreCommandActionTimes } from './commandActionTimes';
 import { plainPreachDateEditRow, PREACH_DATE_SELECTION } from './datedRowAction';
 import { readManualScopeIdentity } from './editorIdentity';
@@ -24,7 +24,7 @@ export function readClosedManualField(value: DocumentData, { path, calendarRow }
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
 const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes', 'provisionalActionTimes'];
 const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
-const PREACH_DATE_EDITOR_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'preachDateAction']);
+const PREACH_DATE_EDITOR_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'preachDateAction', 'preachDateFieldActions', 'sermonTextObservedRevision']);
 const SERMON_TEXT_FIELDS = ['title', 'verse'];
 const SERMON_METADATA_ACTIONS = [
   ['title', 'sermonTitleAction'], ['verse', 'sermonVerseAction'], ['church', 'sermonChurchAction'], ['preachDates', 'preachDateAction'],
@@ -50,11 +50,11 @@ function closedPreachDateEditorSave(rowId: string, stage: readonly FieldChange['
   if (changes.length !== 1 || !equalValues(change.path, ['preachDates']) || !equalValues(stage[0], change.after)
     || !equalValues(changes, submitted)
     || Object.entries(command).some(([key, value]) => value !== undefined && !PREACH_DATE_EDITOR_COMMAND_KEYS.has(key))) return;
-  const proof = closedSermonCalendarProof(change, request, command);
-  if (!proof || proof.fields.length !== 1 || proof.fields[0].calendarRow.id !== rowId || proof.fields[0].calendarRow.field !== 'date'
+  const proof = closedDirectCalendarProof(rowId, change, request, command);
+  if (!proof?.fields.length
     || (request.result?.kind === 'conflict' && !request.result.conflicts.every(proof.matchesConflict))) return;
   if (command.provisionalActionTimes !== undefined && (restoreCommandActionTimes(command, () => undefined) !== command
-    || !command.provisionalActionTimes.every(({ path }) => equalValues(path, ['preachDateAction', 'time'])))) return;
+    || !command.provisionalActionTimes.every(({ path }) => proof.timePaths.some(allowed => equalValues(path, allowed))))) return;
   return proof.fields;
 }
 

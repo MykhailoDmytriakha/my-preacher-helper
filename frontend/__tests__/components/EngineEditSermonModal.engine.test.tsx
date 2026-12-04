@@ -70,6 +70,13 @@ function ReopenedSermonHeader({ capture }: { capture: (core: ReturnType<typeof u
       onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} {...core.headerRecovery} /></>;
 }
 
+function CalendarEditor({ rowId }: { rowId: string }) {
+  const [open, setOpen] = useState(true);
+  return <DataEngineProvider>
+    {open && <EnginePreachDateModal sermonId={resource.id} action={{ kind: 'edit', dateId: rowId }} onClose={() => setOpen(false)} />}
+  </DataEngineProvider>;
+}
+
 it.each(['matching day', 'cleared day', 'stored legacy day', 'settled conflict', 'different day', 'replacement row', 'day and unsaved notes'] as const)(
   'recognizes a day saved through the calendar entry editor only on the same row (%s)', async outcome => {
     const row = { ...originalDates[0], church: { ...church, city: 'Town' } };
@@ -86,14 +93,7 @@ it.each(['matching day', 'cleared day', 'stored legacy day', 'settled conflict',
         conflicts: [{ path: ['preachDates', 'id:first', 'date'], base: { exists: true, value: row.date },
           mine: { exists: true, value: day }, theirs: { exists: true, value: previouslyStoredDay } }] }
       : { kind: 'refused', operationId: command.operationId, code: 'invalid-document' });
-    const action = { kind: 'edit', dateId: row.id } as const;
-    function CalendarEditor() {
-      const [open, setOpen] = useState(true);
-      return <DataEngineProvider>
-        {open && <EnginePreachDateModal sermonId={resource.id} action={action} onClose={() => setOpen(false)} />}
-      </DataEngineProvider>;
-    }
-    const view = render(<CalendarEditor />);
+    const view = render(<CalendarEditor rowId={row.id} />);
     const field = await screen.findByLabelText('Planned date');
     await waitFor(() => expect(field).toBeEnabled());
     fireEvent.change(field, { target: { value: day } });
@@ -138,6 +138,78 @@ it.each(['matching day', 'cleared day', 'stored legacy day', 'settled conflict',
     }
     reopened.unmount();
   });
+
+it.each([
+  { changes: 'audience and notes', editDay: false, sameAudience: true, clearNotes: false },
+  { changes: 'day, audience and notes', editDay: true, sameAudience: true, clearNotes: false },
+  { changes: 'cleared notes stored as absent', editDay: false, sameAudience: true, clearNotes: true },
+  { changes: 'only the note matches', editDay: false, sameAudience: false, clearNotes: false },
+])('confirms calendar details from the same closed Save ($changes)', async ({ editDay, sameAudience, clearNotes }) => {
+  const row = { ...originalDates[0], church: { ...church, city: 'Town' }, audience: 'Opening audience', notes: 'Opening note' };
+  const opening = { ...original, value: { ...original.value!, preachDates: [row, originalDates[1]], isPreached: false } };
+  const harness = membershipEngineHarness([opening]);
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+    recoveryPresence: { hold: () => () => undefined, held: async () => false },
+  }));
+  jest.mocked(harness.transport.send).mockImplementationOnce(async command =>
+    ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+  const view = render(<CalendarEditor rowId={row.id} />);
+  const audience = 'Tuesday group', notes = clearNotes ? '' : 'Bring the second outline', day = '2099-10-06';
+  const input = await screen.findByLabelText('calendar.audience');
+  await waitFor(() => expect(input).toBeEnabled());
+  fireEvent.change(input, { target: { value: audience } });
+  fireEvent.change(screen.getByLabelText('calendar.notes'), { target: { value: notes } });
+  if (editDay) fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: day } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'buttons.save' })).toBeEnabled());
+  const stamp = { earliestMs: 1_800_000_000_000, latestMs: 1_800_000_060_004, provisionalOffsetMs: 0 };
+  const clock = editDay ? jest.spyOn(actionClock, 'capture').mockReturnValue(stamp) : undefined;
+  try { await save(); } finally { clock?.mockRestore(); }
+  await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
+    expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
+  const [request] = await harness.commits.list('owner');
+  const command = request.command;
+  if (command?.kind !== 'update') throw new Error('Calendar Save did not send an update');
+  expect(command.preachDateFieldActions).toMatchObject({ audience: { rowId: row.id, after: audience }, notes: { rowId: row.id } });
+  if (editDay) expect(command.provisionalActionTimes).toEqual(expect.arrayContaining([
+    { path: ['preachDateAction', 'time'], stamp },
+    { path: ['preachDateFieldActions', 'audience', 'time'], stamp },
+    { path: ['preachDateFieldActions', 'notes', 'time'], stamp },
+  ]));
+  const [source] = await createIndexedDbManualScopes().list('owner', resource);
+  expect(closedManualSave(source, request)).toBeDefined();
+  expect(closedManualSave(source, { ...request, command: { ...command, sermonTextObservedRevision: 2 } })).toBeUndefined();
+  expect(closedManualSave(source, { ...request, command: { ...command, preachDateFieldActions: { notes: command.preachDateFieldActions?.notes } } })).toBeUndefined();
+  view.unmount();
+  await act(settleEngine);
+
+  const { notes: _openingNotes, ...storedBasis } = row;
+  const storedRow = { ...storedBasis, date: editDay ? day : '2099-10-08', audience: sameAudience ? audience : 'Wednesday group',
+    ...(!clearNotes && { notes }),
+    church: { ...row.church, city: 'City from a later edit' } };
+  const stored = { ...opening, metadata: { ...opening.metadata!, revision: 2 }, value: { ...opening.value!, preachDates: [storedRow, originalDates[1]] } };
+  harness.replace(stored);
+  const reopened = render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+    <ReopenedSermonHeader capture={() => undefined} />
+  </DataDocumentProvider></DataEngineProvider>);
+  const readRequest = async () => (await harness.commits.list('owner')).find(item => item.id === request.id);
+  if (sameAudience) {
+    const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+    const panel = keep.parentElement?.parentElement;
+    expect(panel).toHaveTextContent('calendar.audience · ' + audience);
+    expect(panel).toHaveTextContent('calendar.notes · ' + (notes || 'dataSync.emptyField'));
+    if (editDay) expect(panel).toHaveTextContent('calendar.date · 6 Oct 2099');
+    fireEvent.click(keep);
+    await waitFor(async () => expect(await readRequest()).toMatchObject({ state: 'cancelled' }));
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    expect(harness.read(resource)).toEqual(stored);
+  } else {
+    await screen.findByText('dataSync.phase.refused');
+    await act(settleEngine);
+    expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+    expect(await readRequest()).toMatchObject({ state: 'refused' });
+  }
+  reopened.unmount();
+});
 
 it.each(['both saved', 'both saved with provisional time', 'verse differs', 'date and both texts match', 'mixed date differs',
   'mixed verse differs', 'date changed before choosing', 'a later heading draft', 'heading opened during discovery'] as const)(

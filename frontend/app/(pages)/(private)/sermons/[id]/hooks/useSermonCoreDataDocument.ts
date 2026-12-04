@@ -198,6 +198,10 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       if (details?.revision !== revision) return [];
       const preview = details.fields.filter(({ calendarRow }) => calendarRow?.field !== 'status').map(({ path: [field], after, calendarRow }) => {
         if (calendarRow?.field === 'church') return [t('calendar.title'), t('calendar.church'), churchFieldWords(after.value)].join(' · ');
+        if (calendarRow?.field === 'audience' || calendarRow?.field === 'notes') {
+          const words = typeof after.value === 'string' && after.value;
+          return [t(`calendar.${calendarRow.field}`), words || t('dataSync.emptyField')].join(' · ');
+        }
         if (field === 'preachDates') {
           const day = typeof after.value === 'string' && formatDay(after.value, dateFnsLocaleFor(language));
           return day ? [t(plainPreachDateEditRow(source.slot) ? 'calendar.date' : 'addSermon.plannedDateLabel'), day].join(' · ') : t('calendar.dateNotSet');
