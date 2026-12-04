@@ -1,6 +1,7 @@
 import { manualFormDecision } from '@/components/common/manualTextBinding';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
+import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
 import { exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { preparationConfirmationPaths, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
@@ -43,6 +44,11 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
   const titleForm = useDataForm(sermonId ? { collection: 'sermons', id: sermonId } : null, 'title', [['title']]);
   const verseForm = useDataForm(sermonId ? { collection: 'sermons', id: sermonId } : null, 'verse', [['verse']]);
   const prepResource = sermonId ? { collection: 'sermons', id: sermonId } : null;
+  const pending = Object.keys(document.state?.checkpoint.pending ?? {});
+  const metadataRequest = (document.status?.phase === 'refused' || document.status?.phase === 'conflict')
+    && pending.length === 1 ? pending[0] : undefined;
+  // Keep the form identity until an accepted choice has finished retiring its request.
+  const metadataForm = useDataForm(prepResource, 'sermon-metadata', SERMON_METADATA_SELECTION);
   const preparationFields = useSermonPreparationFields(prepResource);
   const textBinding = (form: typeof titleForm, field: 'title' | 'verse'): ManualTextBinding => ({
     active: form.active, busy: form.busy, ready: form.recoveryReady, value: typeof form.data?.[field] === 'string' ? form.data[field] : '',
@@ -99,10 +105,26 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     await document.commit(update, { kind: 'exegetical-point', nodeId: entry.nodeId, intent: entry.value ? 'title' : 'remove' });
   };
   const headerForms = { title: titleForm, verse: verseForm };
-  const borrowed = [...(titleForm.borrowedRecoveryIds ?? []), ...(verseForm.borrowedRecoveryIds ?? [])];
+  const borrowed = Object.values(headerForms).flatMap(form => form.borrowedRecoveryIds ?? []);
   const recoveringHeader = borrowed.length > 0 && document.state?.savedIntentReplaceable === false
     && !titleForm.exactChoice && !verseForm.exactChoice;
   const recoveryReady = titleForm.recoveryReady && verseForm.recoveryReady;
+  const headingEditing = titleForm.active || titleForm.dirty || titleForm.busy
+    || verseForm.active || verseForm.dirty || verseForm.busy;
+  const metadataReady = Boolean(metadataRequest && metadataForm.recoveryReady && recoveryReady && !headingEditing);
+  const savedMetadata = useRecoveryDiscovery({
+    identity: metadataForm.recoveryIdentity,
+    enabled: metadataReady,
+    version: JSON.stringify([metadataRequest, metadataForm.recoveryVersion, metadataForm.dirty]),
+    list: async () => (await metadataForm.listRecoverable()).flatMap(source => {
+      const revision = metadataForm.matchingSavedCopyRevision(source);
+      if (revision === undefined) return [];
+      return [{ id: source.scopeId, title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
+        preview: source.record.stage.slice(0, 2).flatMap(field => field.exists ? [String(field.value ?? '')] : []).join(' · '),
+        canOpen: false, closedManual: { source, revision } }];
+    }),
+    recover: metadataForm.recover,
+  });
   const canOfferCoreDraft = document.status?.phase === 'saved' && !isReadOnly;
   const canOfferAfterRefusal = document.status?.phase === 'refused' && !isReadOnly;
   const recovery = useRecoveryDiscovery({
@@ -156,8 +178,16 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       return form ? form.recover(id) : document.recover(id);
     },
   });
-  const headerFormFor = (source: StoredManualScope) => source.slot === 'verse' ? verseForm : titleForm;
-  const recoveryChoices = useMatchingSavedManualCopy(document.recoveryIdentity, recovery.choices, document.confirmed, document.remote,
+  const headerFormFor = (source: StoredManualScope) => {
+    if (source.slot === 'sermon-metadata') return metadataForm;
+    return source.slot === 'verse' ? verseForm : titleForm;
+  };
+  const currentMetadata = metadataReady ? savedMetadata.choices.filter(({ closedManual: { source, revision } }) => {
+    try { return metadataForm.matchingSavedCopyRevision(source) === revision; }
+    catch { return false; }
+  }) : [];
+  const currentChoices = [...recovery.choices, ...currentMetadata];
+  const matchedChoices = useMatchingSavedManualCopy(document.recoveryIdentity, currentChoices, document.confirmed, document.remote,
     (source, revision) => headerFormFor(source).checkMatchingSavedCopy(source, revision),
     (source, revision) => headerFormFor(source).keepMatchingSavedCopy(source, revision));
   const recoveredDecision = (slot: 'title' | 'verse') => {
@@ -172,6 +202,9 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     return decision;
   };
   const fieldDecision = recoveredDecision('title') ?? recoveredDecision('verse') ?? preparationFields.decision;
+  // Full-form recovery lives in Edit Sermon. The header can retire the exact saved copy without opening that form.
+  const recoveryChoices = matchedChoices.filter(choice => choice.canOpen !== false || (!fieldDecision && choice.keepServer));
+  const metadataCovered = recoveryChoices.some(choice => choice.canOpen === false);
   const checkpoint = !fieldDecision && document.status?.phase === 'conflict' ? document.state?.checkpoint : undefined;
   const comparison = checkpoint && sermonConflictComparison(checkpoint, t, language, (side, titles) =>
     side === 'local' ? document.keepLocal(checkpoint, titles) : document.acceptRemote(checkpoint, titles));
@@ -182,7 +215,8 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     ...(comparison && { keepLocal: () => document.keepLocal(checkpoint), acceptRemote: () => document.acceptRemote(checkpoint) }),
     syncComparison: fieldDecision?.comparison ?? comparison,
     headerRecovery: recoveryReady ? { recoveryChoices, recoveryLoading: recovery.loading,
-      recoveryError: recovery.error, onRecover: recovery.recover, onDiscardRecovery: recovery.discard } : undefined,
+      recoveryError: recovery.error, onRecover: recovery.recover, onDiscardRecovery: recovery.discard,
+      ...(metadataCovered && { deliveryCovered: true, selectSingleChoice: true }) } : undefined,
     titleForm, verseForm,
     ...preparationFields,
     titleBinding: textBinding(titleForm, 'title'), verseBinding: textBinding(verseForm, 'verse'),

@@ -34,6 +34,8 @@ export interface RecoveryChoice {
   id: string;
   title: string;
   preview?: string;
+  /** The surface can apply the saved copy but has no editor for opening this action. */
+  canOpen?: boolean;
   /** Closes over the exact listed copy; only its engine owns removal authority. */
   discard?: () => Promise<void>;
   /**
@@ -357,14 +359,14 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
       </label>}
       {selected?.preview && <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-gray-600 dark:text-gray-300">{selected.preview}</p>}
       {selected?.keepServer && <p className="text-gray-700 dark:text-gray-200">{t('dataSync.serverAlreadyHolds')}</p>}
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t('dataSync.recoveryHint')}
-        {onDiscardRecovery && recoveryChoices.some(choice => choice.discard) && <> {t('dataSync.recoveryDiscardHint')}</>}</p>
+      {selected?.canOpen !== false && <p className="text-xs text-gray-500 dark:text-gray-400">{t('dataSync.recoveryHint')}
+        {onDiscardRecovery && recoveryChoices.some(choice => choice.discard) && <> {t('dataSync.recoveryDiscardHint')}</>}</p>}
       <div className="flex flex-wrap gap-2">
         {reviewable && !review && onRecover && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
           onClick={() => run(() => onRecover(reviewable.id))}>{t('dataSync.reviewSavedChange')}</button>}
         {selected?.keepServer && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
           onClick={() => run(() => selected.keepServer!())}>{t('dataSync.keepServerVersion')}</button>}
-        {onRecover && <button type="button" className={buttonClass} disabled={!selected || busy || recoveryLoading} onClick={() => { if (selected) run(() => onRecover(selected.id)); }}>{t(review ? 'dataSync.reviewSavedChange' : 'dataSync.recover')}</button>}
+        {onRecover && selected?.canOpen !== false && <button type="button" className={buttonClass} disabled={!selected || busy || recoveryLoading} onClick={() => { if (selected) run(() => onRecover(selected.id)); }}>{t(review ? 'dataSync.reviewSavedChange' : 'dataSync.recover')}</button>}
         {discard && onDiscardRecovery && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
           onClick={() => run(() => askBeforeDiscard(true, () => onDiscardRecovery(discard),
             () => currentSubject.current === subject && selectedDiscard.current.id === discardId

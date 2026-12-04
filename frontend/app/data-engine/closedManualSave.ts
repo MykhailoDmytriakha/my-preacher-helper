@@ -9,12 +9,16 @@ import type { StoredManualScope } from './manualScopes.client';
 import type { FieldChange, ResourceRef, ResourceSnapshot } from './types';
 
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
-const SERIES_UPDATE_COMMAND_KEYS = new Set(['protocol', 'kind', 'operationId', 'owner', 'resource',
-  'generation', 'dependsOn', 'changes', 'seriesFieldActions']);
+const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes'];
+const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
+const SERMON_TEXT_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'sermonTitleAction', 'sermonVerseAction']);
+const SERMON_TEXT_FIELDS = ['title', 'verse'];
 
 export function canCheckClosedManualSave(resource: ResourceRef, slot: string, selection: readonly ManualPath[]): boolean {
   if (resource.collection === 'sermons') {
-    return (slot === 'title' || slot === 'verse') && equalValues(selection, [[slot]]);
+    return slot === 'sermon-metadata'
+      ? SERMON_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])))
+      : SERMON_TEXT_FIELDS.includes(slot) && equalValues(selection, [[slot]]);
   }
   return resource.collection === 'series' && slot === 'series-metadata'
     && SERIES_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])));
@@ -48,6 +52,7 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   if (command?.kind !== 'update' || command.owner !== source.owner || command.generation !== generation
     || command.operationId !== request.id || command.dependsOn.length || !equalValues(command.resource, record.resource)) return;
   const series = record.resource.collection === 'series';
+  const sermonMetadata = source.slot === 'sermon-metadata';
   const authored = ({ path }: FieldChange) => !equalValues(path, ['updatedAt']);
   const changes = diffFields(request.baseline.value, request.value).filter(authored);
   const submitted = command.changes.filter(authored);
@@ -63,13 +68,16 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
     return change.path.length === 1 && selected >= 0
       && equalValues(record.stage[selected], change.after)
       && (series ? matchesSeriesMetadataField(change, pairedTitle)
-        : field === source.slot && change.after.exists && typeof change.after.value === 'string')
+        : (sermonMetadata ? SERMON_TEXT_FIELDS.includes(field) : field === source.slot)
+          && change.after.exists && typeof change.after.value === 'string')
       && sent.length === 1 && equalValues(sent[0].after, change.after);
   });
   if (!changes.length || changes.length !== submitted.length || !exact
     || (series && (Object.entries(command).some(([key, value]) => value !== undefined && !SERIES_UPDATE_COMMAND_KEYS.has(key))
       || Object.keys(command.seriesFieldActions ?? {}).some(field =>
         !SERIES_FIELD_TARGETS.some(target => target.field === field) || reaches(changes, [field]).length !== 1)))
+    || (sermonMetadata && (Object.entries(command).some(([key, value]) => value !== undefined && !SERMON_TEXT_UPDATE_COMMAND_KEYS.has(key))
+      || (command.sermonTitleAction && !title) || (command.sermonVerseAction && reaches(changes, ['verse']).length !== 1)))
     || (request.result.kind === 'conflict' && !request.result.conflicts.every(item => reaches(changes, item.path).length === 1))) return;
   const compared = series && title && !theme ? [...changes, { path: ['theme'], after: savedTheme }] : changes;
   return { request, compared, generation, value: request.value };

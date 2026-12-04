@@ -1,12 +1,17 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 
+import { useSermonCoreDataDocument } from '@/(pages)/(private)/sermons/[id]/hooks/useSermonCoreDataDocument';
 import { EngineEditSermonModal } from '@/components/sermon/EngineEditSermonModal';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
 import { actionClock } from '@/data-engine/actionClock.client';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
+import { CommitQueue } from '@/data-engine/commits';
+import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { editorIdentity } from '@/data-engine/editorIdentity';
+import { createIndexedDbManualScopes } from '@/data-engine/manualScopes.client';
 import { DataDocumentProvider, DataEngineProvider } from '@/data-engine/react.client';
+import { deferred } from '../../test-utils/deferred';
 import { settleEngine } from '../../test-utils/documentEngineHarness';
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
 import type { DocumentData, ResourceSnapshot } from '@/data-engine/types';
@@ -49,6 +54,123 @@ async function save() {
 }
 beforeEach(() => { jest.clearAllMocks(); process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'sermons'; });
 afterEach(() => { delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; });
+
+function ReopenedSermonHeader({ capture }: { capture: (core: ReturnType<typeof useSermonCoreDataDocument>) => void }) {
+  const core = useSermonCoreDataDocument(resource.id);
+  capture(core);
+  return <><h1>{core.coreValues.title}</h1><p>{core.coreValues.verse}</p>
+    <button disabled={!core.titleBinding.ready} onClick={() => { void core.titleBinding.begin(); }}>Edit heading</button>
+    {core.titleBinding.active && <><input aria-label="Heading draft" value={core.titleBinding.value}
+      onChange={event => { void core.titleBinding.update(event.target.value); }} />
+      <button onClick={() => { void core.titleBinding.cancel(); }}>Cancel heading edit</button></>}
+    <DataSyncStatus subject={core.syncSubject ?? core.recoveryIdentity} status={core.status} comparison={core.syncComparison}
+      onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} {...core.headerRecovery} /></>;
+}
+
+it.each(['both saved', 'verse differs', 'the plan date was also edited', 'a later heading draft', 'heading opened during discovery'] as const)(
+  'offers the saved title and verse together only if both fields match (%s)', async outcome => {
+  const { harness, view } = setup();
+  const title = await ready();
+  const edited = { title: 'The new sermon title', verse: 'Luke 5:4' };
+  const withDate = outcome === 'the plan date was also edited';
+  jest.mocked(harness.transport.send).mockImplementationOnce(async command =>
+    ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+  fireEvent.change(title, { target: { value: edited.title } });
+  fireEvent.change(screen.getByLabelText('addSermon.verseLabel'), { target: { value: edited.verse } });
+  if (withDate) fireEvent.change(screen.getByLabelText('Planned date'), { target: { value: '2099-10-06' } });
+  await save();
+  await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
+    expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
+  expect(harness.transport.send).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(harness.transport.send).mock.calls[0][0]).toMatchObject({ kind: 'update',
+    changes: expect.arrayContaining(Object.entries(edited).map(([field, value]) =>
+      expect.objectContaining({ path: [field], after: { exists: true, value } }))) });
+  view.unmount();
+  await act(async () => { await settleEngine(); });
+  const saved = { ...original, metadata: { ...original.metadata!, revision: 2 }, value: { ...original.value!, ...edited,
+    ...(outcome === 'verse differs' && { verse: 'Luke 5:5' }),
+    ...(withDate && { preachDates: [{ ...originalDates[0], date: '2099-10-06' }, originalDates[1]] }) } };
+  harness.replace(saved);
+  const manualScopes = createIndexedDbManualScopes();
+  const releaseList = deferred();
+  let current: ReturnType<typeof useSermonCoreDataDocument> | undefined;
+  let listingStarted = false;
+  if (outcome === 'heading opened during discovery') {
+    const list = manualScopes.list.bind(manualScopes);
+    jest.spyOn(manualScopes, 'list').mockImplementation(async (...args) => {
+      if (current?.titleBinding.ready && !listingStarted) {
+        listingStarted = true;
+        await releaseList.promise;
+      }
+      return list(...args);
+    });
+  }
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+    manualScopes,
+    recoveryPresence: { hold: () => () => undefined, held: async () => false },
+  }));
+
+  const reopened = render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+    <ReopenedSermonHeader capture={core => { current = core; }} />
+  </DataDocumentProvider></DataEngineProvider>);
+  try {
+    if (outcome === 'both saved') {
+      const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+      expect(screen.queryByRole('button', { name: 'dataSync.acceptRemote' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'dataSync.recover' })).not.toBeInTheDocument();
+      const entered = deferred(), release = deferred();
+      const finish = CommitQueue.prototype.finishCancellation;
+      const paused = jest.spyOn(CommitQueue.prototype, 'finishCancellation').mockImplementationOnce(async function (this: CommitQueue, editorId, ids) {
+        entered.resolve();
+        await release.promise;
+        return finish.call(this, editorId, ids);
+      });
+      try {
+        fireEvent.click(keep);
+        await act(async () => { await entered.promise; await settleEngine(); });
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument());
+        await act(async () => { release.resolve(); await settleEngine(); });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      } finally {
+        release.resolve();
+        paused.mockRestore();
+      }
+      await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ state: 'refused' })])));
+      expect(await screen.findByRole('heading', { name: edited.title })).toBeInTheDocument();
+      expect(screen.getByText(edited.verse)).toBeInTheDocument();
+    } else if (outcome === 'heading opened during discovery') {
+      await waitFor(() => expect(listingStarted).toBe(true));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Edit heading' })).toBeEnabled());
+      fireEvent.click(screen.getByRole('button', { name: 'Edit heading' }));
+      await screen.findByRole('textbox', { name: 'Heading draft' });
+      await act(async () => { releaseList.resolve(); await settleEngine(); });
+      expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel heading edit' }));
+      expect(await screen.findByRole('button', { name: 'dataSync.keepServerVersion' })).toBeEnabled();
+    } else if (outcome === 'a later heading draft') {
+      await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+      const keep = current!.headerRecovery!.recoveryChoices.find(choice => choice.keepServer)?.keepServer;
+      expect(keep).toBeDefined();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit heading' }));
+      const newTitle = await screen.findByRole('textbox', { name: 'Heading draft' });
+      fireEvent.change(newTitle, { target: { value: 'Later words in the heading' } });
+      await act(async () => { await settleEngine(); });
+      expect(newTitle).toHaveValue('Later words in the heading');
+      expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+      await act(async () => { await expect(keep!()).rejects.toMatchObject({ code: 'decision-changed' }); });
+      expect(newTitle).toHaveValue('Later words in the heading');
+      expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'refused' })]));
+    } else {
+      expect(await screen.findByRole('button', { name: 'dataSync.acceptRemote' })).toBeEnabled();
+      await act(async () => { await settleEngine(); });
+      expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
+      expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'refused' })]));
+    }
+    expect(harness.read(resource)).toEqual(saved);
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+  } finally { releaseList.resolve(); reopened.unmount(); }
+});
 
 it('pins the actual document, keeps the selected date identity across reorder and saves metadata/date in one command', async () => {
   const { harness, view } = setup(); const title = await ready();

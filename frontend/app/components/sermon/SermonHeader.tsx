@@ -44,7 +44,7 @@ export interface SermonHeaderEditor {
   error?: string | null;
   errorWords?: FailureWords;
   comparison?: TextComparison;
-  recovery?: Pick<DataSyncStatusProps, 'recoveryChoices' | 'recoveryLoading' | 'recoveryError' | 'onRecover' | 'onDiscardRecovery'>;
+  recovery?: Pick<DataSyncStatusProps, 'recoveryChoices' | 'recoveryLoading' | 'recoveryError' | 'onRecover' | 'onDiscardRecovery' | 'deliveryCovered' | 'selectSingleChoice'>;
   titleForm: ManualTextBinding;
   verseForm: ManualTextBinding;
   keepLocal: () => Promise<void>;

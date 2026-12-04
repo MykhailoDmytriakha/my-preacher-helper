@@ -4737,6 +4737,8 @@ export class DataEngine {
         || !checkpoint.pending[predecessor] || !equalValues(checkpoint.pending[predecessor].value, checkpoint.draft)) return;
       const stage = state.scope?.getState();
       if (stage?.dirty || stage?.record.active) return;
+      if (slot === 'sermon-metadata' && (this.manualFormsAffectedByChoice(parent, checkpoint.pending).length
+        || [...this.manualForms.values()].some(form => form !== state && form.parent === parent && form.opening))) return;
       return closedManualSave(source, this.commitRecords.get(predecessor));
     };
     const saveObservations = () => {

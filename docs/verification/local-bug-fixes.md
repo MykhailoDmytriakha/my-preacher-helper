@@ -13297,3 +13297,11 @@ In Series → open a series → Add Sermon, the app could show an already saved 
 Two native list regressions were red, and three late-copy conditions were red before the added guards. All 275 related tests, TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome at desktop and touch widths showed the correct composition before the choice. A removal, a move from two sources and the nonmatching control passed. The check adds no network requests. Evidence is in artifacts/dec03-series-publish-confirmed/README.md.
 
 After authorized release, use a disposable series and for a naturally matching refusal check that the count and composition match the notice. Choose the saved version and reopen the series. Use the emulator for controlled network delays and refusals.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Use the saved title and Scripture from the sermon card form
+
+In Sermons → card menu → Edit, a refused Save of the title and Scripture verse can now be closed with Keep the server version on the opened sermon when both values are already saved. The shortcut checks the exact request and live sermon again on the press. A different field, a changed date, or a later active heading edit keeps the ordinary recovery. Canceling a clean heading opening allows the read to run again.
+
+The direct choice, later heading, delayed completion and interrupted discovery were reproduced in failing tests. Seven related suites passed 141 tests after the fix. Scoped lint, TypeScript, production compilation and independent review passed. Hidden Chrome on desktop and touch opened the same card form, used the confirmed choice and reopened the saved result. The different verse kept its refusal, and independently typed heading words stayed on screen. The choice sent no extra Save.
+
+After authorized release, use a disposable sermon and edit both fields through the card menu. Reopen and verify both values. If a matching refusal occurs naturally, verify the saved choice and reopen again. Controlled refusals stay on the emulator. Evidence is in artifacts/dec03-metadata-title-verse-proof/README.md.
