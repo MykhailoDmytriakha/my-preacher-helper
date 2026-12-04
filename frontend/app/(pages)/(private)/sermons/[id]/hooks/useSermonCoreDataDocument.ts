@@ -187,7 +187,8 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     try {
       const details = metadataForm.matchingSavedCopyDetails(source);
       if (details?.revision !== revision) return [];
-      const preview = details.fields.map(({ path: [field], after }) => {
+      const preview = details.fields.map(({ path: [field], after, calendarRow }) => {
+        if (calendarRow?.field === 'church') return [t('calendar.title'), t('calendar.church'), churchFieldWords(after.value)].join(' · ');
         if (field === 'preachDates') {
           const day = typeof after.value === 'string' && formatDay(after.value, dateFnsLocaleFor(language));
           return day ? [t('addSermon.plannedDateLabel'), day].join(' · ') : t('calendar.dateNotSet');

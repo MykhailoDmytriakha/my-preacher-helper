@@ -61,7 +61,8 @@ it('rechecks the authored day when the same calendar entry arrives with an indep
   const retained = { ...source, slot: 'sermon-metadata', record: { ...source.record, baseline: opening,
     selection: [['preachDates']], stage: selection, savedSelection: selection } };
   const available = [{ id: retained.scopeId, title: 'Sermon', closedManual: { source: retained, revision: 3, fields: [
-    { path: ['preachDates', 'id:first', 'date'], after: { exists: true, value: wantedDay }, dateRow: { id: row.id, createdAt: row.createdAt } },
+    { path: ['preachDates', 'id:first', 'date'], after: { exists: true, value: wantedDay },
+      calendarRow: { id: row.id, createdAt: row.createdAt, field: 'date' as const } },
   ] } }];
   const check = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   const { result, rerender } = renderHook(snapshot => useMatchingSavedManualCopy(identity, available, snapshot, null, check, keep),

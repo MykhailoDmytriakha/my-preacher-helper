@@ -13335,3 +13335,11 @@ In Sermons → card menu → Edit, the confirmed choice can now cover the title,
 The missing button and the repeat draft after a verse conflict failed before the fix. Nine related suites passed 793 tests. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome at 1180 and 390 px verified joint changes and clearance. A different day and a different passage kept recovery available. A controlled verse conflict confirmed the same day stored as a legacy timestamp. The confirmed choice sent no additional Save and preserved the calendar note and other entries. Evidence is in artifacts/dec03-save-mixed-metadata/README.md.
 
 After authorized release, edit a disposable sermon with an existing dated entry. Change its title and passage and move the day in one Save. If a matching refusal occurs naturally, make the confirmed choice and verify all three values and the calendar note after reload. Use the emulator for controlled refusals and conflicts.
+
+### BUG-20261202-refused-document-edit-offered-when-server-equal · Confirm the church filled on an existing calendar entry
+
+In Sermons → card menu → Edit → Church, filling an initially unnamed calendar entry can now be confirmed alongside the sermon church. Both complete values and the existing calendar entry must match. The preview names both places. A different calendar city, a replacement entry or a combined change of the church and day of the same entry keeps ordinary recovery.
+
+The exact fill and the stored result after a calendar church conflict failed before the fix. Nine related suites passed 797 tests. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome at 1180 and 390 px confirmed both values after refusal or conflict, preserved an independent note and sent no extra Save. A different city kept the refusal. Evidence is in artifacts/dec03-saved-calendar-church/README.md.
+
+After authorized release, use a disposable sermon whose existing calendar entry has no named church. Name the church in Edit Sermon and verify both values and the calendar note. If a matching refusal occurs naturally, confirm the stored copy and reopen the sermon. Use the emulator for controlled conflicts.
