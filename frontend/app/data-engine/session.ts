@@ -50,6 +50,7 @@ import { isPlacedSketchConflict, matchesStoredSketchAppend, observePlacedSketchC
 import { acceptPlanCellComparison, adoptFirstPlanCellVersion, preservePlanCellComparisons, projectStoredPlanCellChoice, reservePrivatePlanCells, retainPlanCellDrafts, reviewObservedPlanCells, stagePlanCell } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove, readRootPointOrder, retainedRootOrderChanged, storedSermonPointOrderChoice, unreadableOutlinePointPosition } from './sermonPointMoveRecovery';
 import { capturePreparationCheckRetry, changedPreparationChecks, privatePreparationCheck, validPreparationCheckRetry, type PreparationCheckRetry } from './sermonPreparationCheckRecovery';
+import { onlyIndependentScratchAdds } from './sermonScratchFrame';
 import { capturedScratchRemovalPath, projectRecoveredScratchRemoval, recordScratchRemovalAcknowledgement, recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
 import { observedSermonText } from './sermonTextRecovery';
 import { openingKeepingReviewedThoughtLocks, recoveredThoughtLock, unresolvedThoughtLock } from './sermonThoughtLockRecovery';
@@ -678,7 +679,8 @@ export class DataSession {
     if (this.state.guardedScratchText && request.sermonNoteText
       && equalValues(this.state.guardedScratchText.target, request.sermonNoteText.target)) delete this.state.guardedScratchText;
     const newScopedSave = (request.groupFlowStepPlacement || request.councilTopicPlacement || templateMove
-      || request.scratchRemoval || request.scratchTextRecovery || request.amendedScratchAppend)
+      || request.scratchRemoval || request.scratchTextRecovery || request.amendedScratchAppend
+      || onlyIndependentScratchAdds(this.state, request.value))
       && (!this.state.pending[request.id] || capturedTemplateRetry);
     this.registerCommit(request.id, request.editGeneration, request.value, request.atomic?.id ?? request.command?.operationId, request);
     if (request.amendedScratchAppend) {

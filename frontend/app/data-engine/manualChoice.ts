@@ -27,6 +27,7 @@ import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
 import { carryOutlineTitleActions, carryOrderedPreachDateFields, PREACH_DATE_REVIEW_FIELDS, restoreSavedRowFieldDrafts, stageReviewedOutlineTitleIds, stageReviewedRowFields } from './rowFieldAutosave';
 import { isReturnedSeriesField, seriesReviewFrames } from './seriesFieldAction';
 import { isReturnedSermonTitle, isSermonChurchReview, isSermonVerseReview, keepUncontestedSermonFields, readSermonConflictField, reviewedSermonPreparationField, sermonHeaderReviewFrames, withReviewedSermonChurchDates } from './sermonFieldChoice';
+import { keepIndependentScratchAdds, onlyIndependentScratchAdds } from './sermonScratchFrame';
 import { placementSteps } from './serviceOrderStepPlacement';
 import { canReplaceSnapshot } from './snapshotFreshness';
 import { matchesSourceNoteOpening, projectSourceNoteChoices } from './sourceNoteLinkCapture';
@@ -163,7 +164,8 @@ export function projectExactManualChoice(record: EditorRecord, decision: ExactMa
   const pending = Object.entries(checkpoint.pending);
   const latest = pending.reduce((generation, [, intent]) => Math.max(generation, intent.generation), -1);
   if (record.prepared || !checkpoint.pending[decision.request.id] || pending.some(([id]) => !ids.has(id))
-    || !pending.some(([, intent]) => intent.generation === latest && equalValues(intent.value, checkpoint.draft))) {
+    || !pending.some(([, intent]) => intent.generation === latest && (equalValues(intent.value, checkpoint.draft)
+      || (!decision.closedManualSource && onlyIndependentScratchAdds(checkpoint, intent.value))))) {
     throw Object.assign(new Error('Save or resolve other document changes before resolving this form'), { code: 'other-changes-first' });
   }
   if (decision.choice === 'local' && (!decision.stored.value || decision.stored.metadata?.deleted)) {
@@ -250,6 +252,8 @@ export function projectExactManualChoice(record: EditorRecord, decision: ExactMa
     if (lists) draft = projectManualSelection(stored.value, lists, decision.selection);
   }
   const resolved = afterChoice(decision.stored, draft, checkpoint.editGeneration + 1);
+  const scratch = keepIndependentScratchAdds(checkpoint, resolved);
+  if (scratch) { draft = scratch; resolved.draft = scratch; resolved.dirty = true; }
   if (meeting && request.result?.kind === 'conflict') {
     const review = captureGroupMeetingReview(stored, draft, meeting, request.result.conflicts, decision.choiceTime ?? null, request);
     if (review) resolved.groupMeetingReview = review;

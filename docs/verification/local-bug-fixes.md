@@ -13383,3 +13383,11 @@ In Calendar → sermon → date chip → Edit, a city can be confirmed when the 
 The three matching cases and the missing city in the recovery preview each went red to green. Nine related suites passed all 693 tests. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome confirmed a city at 1180 px, a whole church at 390 px, a cleared city and ordinary recovery for a same-city different church. A later date and note survived, and confirming did not send an extra Save. Evidence is in artifacts/dec03-closed-calendar-place/README.md.
 
 After authorized release, open a disposable existing calendar entry and change its city. Reopen it and check the original church, the new city and the note. Separately change the whole church with its city and reopen again. If a matching refusal occurs naturally, confirm the saved copy. Controlled refusals stay on the emulator.
+
+### BUG-20261203-scratch-add-during-version-review · Keep a new scratch note during an earlier comparison
+
+In Sermons → open a sermon → Scratch → Write a scratch note → Add, a new independent note appears once it is stored on the device, even while an earlier title, passage or note awaits a choice. Resolving a title or passage sends those fields first and leaves the scratch note in the local checkpoint. If the first choice returns for comparison again, the note survives either version and has its own save. An unfinished choice about the whole scratch board still leaves the text in the Add input.
+
+The original Add and repeat-return regressions went from red to green. All 787 related tests, TypeScript, scoped lint and independent review passed. Hidden Chrome verified both title choices at desktop and touch widths and a second title conflict on a local emulator. The original note and exactly one new note survived reload. Evidence is in artifacts/dec03-radio-f1-scratch/README.md. Full production compilation belongs to the next pinned handoff.
+
+After authorized release, add a scratch note to a disposable sermon and verify it after reload. If a comparison occurs naturally, add a note during that comparison, make the choice and reopen the sermon. Force repeated conflicts only on the emulator.

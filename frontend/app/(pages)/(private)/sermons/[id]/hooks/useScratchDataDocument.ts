@@ -136,7 +136,7 @@ export function useScratchDataDocument(sermonId: string | null) {
       }
       captured = { ...prior, text: note.text };
       return withNotes(sermon, notes.map(item => item === prior ? captured : item));
-    }, { kind: 'sermon-scratch-add' });
+    }, { kind: 'sermon-scratch-add', noteId: note.id, noteCreatedAt: note.createdAt });
     return captured;
   };
   const addRecordedScratchNote = async (text: string, recordingId: string): Promise<ScratchNote | null> => {

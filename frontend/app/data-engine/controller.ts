@@ -62,6 +62,7 @@ import { keepUncontestedSermonFields, readSermonSettingComparison } from './serm
 import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, guardedScratchTextSubmission, pendingGuardedScratchTextReview } from './sermonGuardedScratchText';
 import { matchesStoredSketchAppend } from './sermonPlacedSketchRecovery';
 import { canStagePlanCell, planCellOpening, readPlanCellText, removedConflictingPlanCells, settledPlanCellView, type PlanCellDraft, type PlanCellEdit, type PlanCellOpening, type StagedPlanCells } from './sermonPlanCellSession';
+import { choiceWithoutIndependentScratchAdds, keepIndependentScratchAdds, onlyIndependentScratchAdds } from './sermonScratchFrame';
 import { pendingScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
 import { readSermonTextDraftComparison, retryForSermonTextChoice } from './sermonTextRecovery';
 import { unresolvedThoughtLock } from './sermonThoughtLockRecovery';
@@ -722,7 +723,7 @@ export class EditorController {
     return this.enqueue(() => this.persist()).then(() => draft);
   }
 
-  save(capturedIntent?: SessionCheckpoint & { planCellSaveIds?: readonly string[]; serviceOrderInput?: ServiceOrderInput; serviceOrderComparison?: ServiceOrderInputComparison; scratchRemovalValue?: DocumentData }, selection?: readonly ManualPath[], onCaptured?: (receipt: DocumentWriteReceipt) => void, captureScope?: string,
+  save(capturedIntent?: SessionCheckpoint & { planCellSaveIds?: readonly string[]; serviceOrderInput?: ServiceOrderInput; serviceOrderComparison?: ServiceOrderInputComparison; scratchRemovalValue?: DocumentData; keepScratchSeparate?: true }, selection?: readonly ManualPath[], onCaptured?: (receipt: DocumentWriteReceipt) => void, captureScope?: string,
     action?: EditorCommitAction, pendingRemoval?: PendingRemovalOpening, noteContent?: StudyNoteContentCapture | null): Promise<void> {
     this.assertCurrent();
     const capturedAction = action && JSON.parse(JSON.stringify(action)) as EditorCommitAction;
@@ -742,12 +743,16 @@ export class EditorController {
     // This copy needs a decision. Freezing this version as a retry would keep the old question alive.
     if (guardedScratchTextReview(intent) || hasUnreadablePreparationCheck(intent) || unresolvedThoughtPlacement(intent) || unresolvedThoughtRemoval(intent) || unresolvedScratchRemoval(intent) || unresolvedThoughtLock(intent)) return Promise.reject(Object.assign(
       new Error('Resolve the conflict before saving'), { code: 'resolve-version-first' }));
-    const { planCellSaveIds, serviceOrderInput, serviceOrderComparison, scratchRemovalValue, ...captured } = intent;
+    const { planCellSaveIds, serviceOrderInput, serviceOrderComparison, scratchRemovalValue, keepScratchSeparate, ...captured } = intent;
     // The command owns only the reviewed scratch operation. The native checkpoint retains later edits.
     const scopedScratch = scratchRemovalValue ?? guardedScratchTextSubmission(captured);
     if (captured.guardedScratchText && !scopedScratch) return Promise.reject(Object.assign(new Error('The saved sketch changed'), { code: 'decision-changed' }));
-    const submission = scopedScratch ? { ...captured, draft: scopedScratch, conflicts: [], remoteCandidate: null } : captured;
-    this.assertManualResolution(selection, captured);
+    const scopedForm = keepScratchSeparate && selection && captured.confirmed.value && captured.draft
+      ? projectManualSelection(captured.confirmed.value, captured.draft, selection) : undefined;
+    const separateForm = scopedForm && onlyIndependentScratchAdds(captured, scopedForm);
+    const submission = scopedScratch ? { ...captured, draft: scopedScratch, conflicts: [], remoteCandidate: null }
+      : separateForm ? { ...captured, draft: scopedForm } : captured;
+    this.assertManualResolution(selection, separateForm ? submission : captured);
     this.preparations += 1;
     const capture = async (captureComplete: () => void) => {
       if (this.options.commits) {
@@ -962,6 +967,8 @@ export class EditorController {
       const before = this.session.checkpoint();
       if (expected && !selection && !this.prepared && this.session.choosePrivateFields('remote', null)) {
         if (hasUnreadableSermonChurch(before) || hasUnreadablePreparationCheck(before) || unresolvedThoughtPlacement(before) || unresolvedThoughtRemoval(before) || unresolvedScratchRemoval(before)) this.pendingCaptures.retire(captures);
+        const scratch = keepIndependentScratchAdds(before, this.session.checkpoint());
+        if (scratch) this.session.edit(scratch);
         this.result = null;
         await this.persist();
         return;
@@ -1001,6 +1008,10 @@ export class EditorController {
         this.session.stageOutlineReviewTitles(titles);
       }
       if (refusedWork) this.session.dropRefused(atChoice);
+      if (!selection) {
+        const scratch = keepIndependentScratchAdds(before, this.session.checkpoint());
+        if (scratch) this.session.edit(scratch);
+      }
       this.result = null;
       await this.persist();
       if (this.options.commits && cancelled.length) await this.options.commits.finishCancellation(this.options.editorId, cancelled);
@@ -2086,6 +2097,18 @@ export class EditorController {
         if (separateGroupStatus && !replacements.length) {
           const replacement = this.options.commits!.choiceReplacement(record.editorId, session.checkpoint());
           if (replacement) { session.applyCommit(replacement); replacements.push(replacement); }
+        }
+        if (choice === 'local' && !selection && !correction && !replacements.length) {
+          const chosen = session.checkpoint();
+          const fields = choiceWithoutIndependentScratchAdds(source, chosen);
+          if (fields && onlyIndependentScratchAdds(chosen, fields) && !equalValues(fields, chosen.confirmed.value)) {
+            const replacement = this.options.commits!.choiceReplacement(record.editorId, { ...chosen, draft: fields });
+            if (replacement) { session.applyCommit(replacement); replacements.push(replacement); }
+          }
+        }
+        if (choice === 'remote' && !selection) {
+          const scratch = keepIndependentScratchAdds(source, session.checkpoint());
+          if (scratch) session.edit(scratch);
         }
         projected = { ...record, checkpoint: session.checkpoint(), completedCommits: [...completed] };
         if (!ordinary) return replacements.length ? { editorRecords: [projected], manualRecoveries: [], replacements }

@@ -23,6 +23,7 @@ import { commitRowKey } from '../retention.client';
 import { DataEngineRuntime } from '../runtime';
 import { readThoughtPlacementComparison } from '../rowConflictDetails';
 import { orderRowDetails } from '../rowDetailOrder.server';
+import { equalValues } from '../fieldValues';
 import { alignThoughtLockRepresentation, THOUGHT_LOCK_POLICY } from '../thoughtLockAction';
 import { readSermonPlanModeComparison, readSermonPreparationConfirmation } from '../sermonFieldChoice';
 import { compareReturnedSermonText, metadataAfterSermonText } from '../sermonTextOrder.server';
@@ -2553,6 +2554,72 @@ describe('DataEngine composition', () => {
     } finally { s.engine.dispose(); }
   });
 
+  it.each([
+    { choice: 'stored', manual: false, secondReturn: false },
+    { choice: 'local', manual: false, secondReturn: false },
+    { choice: 'stored', manual: false, secondReturn: true },
+    { choice: 'stored', manual: true, secondReturn: true },
+  ])('admits a scratch note before choosing the $choice title (inline form $manual, second return $secondReturn)', async ({ choice, manual, secondReturn }) => {
+    const s = setup({ nativeChoice: true });
+    const resource = { collection: 'sermons', id: 'conflict-before-scratch-add' };
+    const editorId = editorIdentity('active-device', resource, 'sermon', 'title-review');
+    const value = { userId: 'owner', title: 'Earlier title', scratch: [] };
+    const opening = { ...initial(), resource, value };
+    const stored = { ...opening, metadata: { ...opening.metadata!, revision: 2 }, value: { ...value, title: 'Title from the other device' } };
+    s.server.set(keyOf('owner', resource), opening);
+    s.cache.set(keyOf('owner', resource), opening);
+    try {
+      const editor = await s.engine.openEditor(resource, editorId);
+      const mine = 'Title from this device';
+      const form = manual ? editor.form('title', [['title']]) : undefined;
+      if (form) await form.begin();
+      else await editor.edit({ ...value, title: mine });
+      s.server.set(keyOf('owner', resource), stored);
+      jest.mocked(s.transport.send).mockImplementationOnce(async command => ({ kind: 'conflict',
+        operationId: command.operationId, snapshot: stored, conflicts: [{ path: ['title'], base: { exists: true, value: value.title },
+          mine: { exists: true, value: mine }, theirs: { exists: true, value: stored.value.title } }] }));
+      if (form) await form.save(current => ({ ...current, title: mine }));
+      else await editor.save();
+      await s.engine.retry();
+      await drainMicrotasks();
+      expect(editor.getState().checkpoint.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ path: ['title'] })]));
+      const requests = await s.commits.list('owner');
+      const deliveries = jest.mocked(s.transport.send).mock.calls.length;
+      const added = { id: 'new-sketch', createdAt: '2026-12-03T00:00:00Z', text: 'New sketch words' };
+      await expect(editor.commit(current => ({ ...current!, scratch: [added] }), { kind: 'sermon-scratch-add', noteId: added.id, noteCreatedAt: added.createdAt })).resolves.toBeUndefined();
+      const held = editor.getState().checkpoint;
+      expect(held.draft).toMatchObject({ scratch: [added] });
+      expect(held.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ path: ['title'] })]));
+      expect((await s.checkpoints.read('owner', editorId))?.checkpoint).toMatchObject({ draft: held.draft });
+      expect(await s.commits.list('owner')).toEqual(requests);
+      expect(s.transport.send).toHaveBeenCalledTimes(deliveries);
+
+      let finalTitle = choice === 'stored' ? stored.value.title : mine;
+      if (secondReturn) {
+        const newer = { ...stored, metadata: { ...stored.metadata!, revision: 3 }, value: { ...value, title: 'The latest title' } };
+        jest.mocked(s.transport.send).mockImplementationOnce(async command => {
+          s.server.set(keyOf('owner', resource), newer);
+          return { kind: 'conflict', operationId: command.operationId, snapshot: newer, conflicts: [{ path: ['title'],
+            base: { exists: true, value: stored.value.title }, mine: { exists: true, value: mine },
+            theirs: { exists: true, value: newer.value.title } }] };
+        });
+        await editor.keepLocal();
+        const kept = editor.getState().checkpoint;
+        if (!Object.keys(kept.pending).length && !kept.conflicts.length) await editor.save();
+        await s.engine.retry();
+        await drainMicrotasks();
+        expect(editor.getState().checkpoint.remoteCandidate?.value?.title).toBe(newer.value.title);
+        await editor.acceptRemote();
+        finalTitle = newer.value.title;
+      } else if (choice === 'stored') await editor.acceptRemote();
+      else await editor.keepLocal();
+      expect(editor.getState().checkpoint.draft).toMatchObject({ scratch: [added], title: finalTitle });
+      await editor.save();
+      await s.engine.retry();
+      expect(s.server.get(keyOf('owner', resource))?.value).toMatchObject({ scratch: [added], title: finalTitle });
+    } finally { s.engine.dispose(); }
+  });
+
   it('keeps a manual scratch Add separate from a guarded older note still being reviewed', async () => {
     const s = setup({ nativeChoice: true });
     const resource = { collection: 'sermons', id: 'guarded-sketch-before-add' };
@@ -2560,25 +2627,74 @@ describe('DataEngine composition', () => {
     const value = { userId: 'owner', title: 'Sermon', scratch: [target] };
     const opening = { ...initial(), resource, value };
     const draft = { ...value, scratch: [{ ...target, text: 'Recovered words' }] };
+    const remoteNote = { ...target, text: 'Other saved words' };
+    const stored = { ...opening, metadata: { ...opening.metadata!, revision: 2 }, value: { ...value, scratch: [remoteNote] } };
     const sourceId = protectSermonRecoveryEditor(editorIdentity('earlier-device', resource, 'sermon', 'source'), 'sermon-scratch-text');
     const guardedScratchText = { sermonId: resource.id, generation: opening.metadata!.generation, observedRevision: 1,
       pending: [], text: target.text, target: { kind: 'scratch' as const, id: target.id, createdAt: target.createdAt } };
     await s.checkpoints.put({ owner: 'owner', editorId: sourceId, autoSaveOnResume: false, prepared: null, unfinalized: [], checkpoint: {
-      ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 1, guardedScratchText,
+      ...new DataSession(opening).checkpoint(), draft, dirty: true, editGeneration: 1, remoteCandidate: stored, guardedScratchText,
     } });
+    s.server.set(keyOf('owner', resource), stored);
+    s.cache.set(keyOf('owner', resource), stored);
+    const editorId = editorIdentity('active-device', resource, 'sermon', 'review');
+    try {
+      const [choice] = await s.engine.listRecoveryChoices(resource, true);
+      const editor = await s.engine.recoverEditor(resource, editorId, choice.id);
+      expect(editor.getState().checkpoint.guardedScratchText).toEqual(guardedScratchText);
+      const added = { id: 'new-sketch', createdAt: '2026-12-03T00:00:00Z', text: 'New sketch words' };
+      await expect(Promise.resolve().then(() => editor.commit(current => ({ ...current!, title: 'An unrelated title too',
+        scratch: [added, ...draft.scratch] }), { kind: 'sermon-scratch-add', noteId: added.id, noteCreatedAt: added.createdAt }))).rejects.toMatchObject({ code: 'resolve-version-first' });
+      await expect(Promise.resolve().then(() => editor.commit(current => ({ ...current!, scratch: [added, ...draft.scratch] }),
+        { kind: 'sermon-scratch-add', noteId: added.id, noteCreatedAt: added.createdAt }))).resolves.toBeUndefined();
+      expect(editor.getState().checkpoint).toMatchObject({ draft: { ...draft, scratch: [added, ...draft.scratch] }, guardedScratchText });
+      expect(await s.commits.list('owner')).toEqual([]);
+      expect(s.transport.send).not.toHaveBeenCalled();
+
+      editor.close({ flush: false });
+      await drainMicrotasks();
+      const held = (await s.engine.listRecoveryChoices(resource, true)).find(item =>
+        equalValues(item.record.checkpoint.draft?.scratch, [added, ...draft.scratch]));
+      expect(held).toBeDefined();
+      const reopened = await s.engine.recoverEditor(resource, editorIdentity('active-device', resource, 'sermon', 'review-reopened'), held!.id);
+      const compared = reopened.getState().checkpoint;
+      expect(compared).toMatchObject({ draft: { scratch: [added, ...draft.scratch] }, guardedScratchText });
+      await reopened.acceptRemote(undefined, compared);
+      expect(reopened.getState().checkpoint.draft?.scratch).toEqual([added, remoteNote]);
+      await reopened.save();
+      await s.engine.retry();
+      expect(s.server.get(keyOf('owner', resource))?.value?.scratch).toEqual([added, remoteNote]);
+    } finally { s.engine.dispose(); }
+  });
+
+  it('does not acknowledge a new note in the middle of a choice about the entire scratch board', async () => {
+    const s = setup({ nativeChoice: true });
+    const resource = { collection: 'sermons', id: 'whole-scratch-board-choice' };
+    const value = { userId: 'owner', title: 'Sermon', scratch: [] };
+    const opening = { ...initial(), resource, value };
+    const note = { id: 'held-note', createdAt: '2026-12-03T00:00:00Z', text: 'On this device' };
+    const stored = { ...opening, metadata: { ...opening.metadata!, revision: 2 },
+      value: { ...value, scratch: [{ ...note, text: 'On the other device' }] } };
+    const editorId = editorIdentity('active-device', resource, 'sermon', 'scratch-review');
     s.server.set(keyOf('owner', resource), opening);
     s.cache.set(keyOf('owner', resource), opening);
     try {
-      const [choice] = await s.engine.listRecoveryChoices(resource, true);
-      const editor = await s.engine.recoverEditor(resource, editorIdentity('active-device', resource, 'sermon', 'review'), choice.id);
-      expect(editor.getState().checkpoint.guardedScratchText).toEqual(guardedScratchText);
-      const added = { id: 'new-sketch', createdAt: '2026-12-03T00:00:00Z', text: 'New sketch words' };
-      await expect(Promise.resolve().then(() =>
-        editor.commit(current => ({ ...current!, scratch: [added, ...draft.scratch] }), { kind: 'sermon-scratch-add' })))
-        .rejects.toMatchObject({ code: 'resolve-version-first' });
-      expect(editor.getState().checkpoint.draft).toEqual(draft);
-      expect(await s.commits.list('owner')).toEqual([]);
-      expect(s.transport.send).not.toHaveBeenCalled();
+      const editor = await s.engine.openEditor(resource, editorId);
+      await editor.edit({ ...value, scratch: [note] });
+      s.server.set(keyOf('owner', resource), stored);
+      jest.mocked(s.transport.send).mockImplementationOnce(async command => ({ kind: 'conflict', operationId: command.operationId, snapshot: stored,
+        conflicts: [{ path: ['scratch'], base: { exists: true, value: [] }, mine: { exists: true, value: [note] },
+          theirs: { exists: true, value: stored.value.scratch } }] }));
+      await editor.save();
+      await s.engine.retry();
+      await drainMicrotasks();
+      const before = editor.getState().checkpoint;
+      expect(before.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ path: ['scratch'] })]));
+      const added = { id: 'new-note', createdAt: '2026-12-03T01:00:00Z', text: 'Separate new words' };
+      await expect(Promise.resolve().then(() => editor.commit(current => ({ ...current!, scratch: [added, note] }),
+        { kind: 'sermon-scratch-add', noteId: added.id, noteCreatedAt: added.createdAt }))).rejects.toMatchObject({ code: 'resolve-version-first' });
+      expect(editor.getState().checkpoint).toEqual(before);
+      expect(s.transport.send).toHaveBeenCalledTimes(1);
     } finally { s.engine.dispose(); }
   });
 
