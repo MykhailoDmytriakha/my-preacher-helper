@@ -170,6 +170,7 @@ describe("useColumnOutlineState", () => {
     expect(result.current.editingPointId).toBeNull();
   });
 
+  // A title that opens with a number keeps its words as typed (the owner, 2026-12-05).
   it("capitalizes the first letter after punctuation across point and sub-point handlers", async () => {
     const { result } = renderState();
 
@@ -238,7 +239,7 @@ describe("useColumnOutlineState", () => {
     await settle();
 
     expect(result.current.localSermonPoints[0].subPoints).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: "sub-1", text: "123 Первый подпункт" })])
+      expect.arrayContaining([expect.objectContaining({ id: "sub-1", text: "123 первый подпункт" })])
     );
 
     act(() => {
