@@ -295,3 +295,12 @@ it('renames, removes and adds sub-points in the lanes, where the list above them
   fireEvent.keyDown(screen.getByPlaceholderText('Sub-point name...'), { key: 'Enter' });
   expect(onAddSubPoint).toHaveBeenCalledWith('point', 'New sub', expect.any(String));
 });
+
+// The owner, 2026-12-05: the point's sketches were hidden while its title was being edited.
+it('keeps the point\'s sketches in sight while its title is edited', () => {
+  render(<OutlinePointCard {...base} showNotes onSaveEdit={jest.fn()} onSetPointNote={jest.fn()} />);
+  expect(screen.getAllByRole('textbox', { name: 'Note' })[0]).toHaveValue('Point note');
+  fireEvent.click(screen.getByRole('heading', { name: 'Point' }));
+  expect(screen.getByDisplayValue('Point')).toBeInTheDocument();
+  expect(screen.getAllByRole('textbox', { name: 'Note' })[0]).toHaveValue('Point note');
+});

@@ -1032,7 +1032,8 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                             </div>
                           )}
                         </div>
-                        {editingPointId !== point.id && (
+                        {/* The point's notes, sketches and sub-points stay in sight while its title is renamed (the owner, 2026-12-05). */}
+                        {(
                           <div className="min-w-0 px-2 pb-2">
                             {showNotes && (
                               renderPointReminder(point)

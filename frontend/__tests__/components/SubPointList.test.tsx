@@ -200,6 +200,27 @@ describe('SubPointList', () => {
     expect(handleEditNote).toHaveBeenCalledWith('point-1', 'sub-1', 'Mention Damascus first');
   });
 
+  // The owner, 2026-12-05: the sketches hid while the sub-point's title was edited.
+  it('keeps a sub-point\'s reminder notes in sight while its title is edited', () => {
+    render(
+      <SubPointList
+        subPoints={[{ id: 'sub-1', text: 'Saul', note: 'Mention the road', position: 1000 }]}
+        outlinePointId="point-1"
+        isPointLocked={false}
+        onAdd={jest.fn()}
+        onEdit={jest.fn()}
+        onDelete={jest.fn()}
+        onEditNote={jest.fn()}
+        showNotes
+        t={t}
+      />
+    );
+
+    fireEvent.doubleClick(screen.getByText('Saul'));
+    expect(screen.getByDisplayValue('Saul')).toBeInTheDocument();
+    expect(screen.getByText('Mention the road')).toBeInTheDocument();
+  });
+
   it('does not render reminder notes in the compact sidebar variant', () => {
     render(
       <SubPointList

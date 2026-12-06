@@ -494,7 +494,8 @@ export const OutlinePointCard: React.FC<{
                 </div>
               </div>
 
-              {showNotes && !isEditingLocally && (
+              {/* The sketches stay in sight while the title is edited (the owner, 2026-12-05). */}
+              {showNotes && (
                 <NodeSketches node={{ kind: 'point', id: point.id }} isReadOnly={isPointLocked} indentClass="ml-6"
                   addRevealClass={noteAddOnHoverClass}
                   outlineNote={{ text: point.note, onChange: (note) => onSetPointNote?.(point.id, note),

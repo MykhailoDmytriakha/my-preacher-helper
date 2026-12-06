@@ -441,6 +441,21 @@ describe('OutlineBoard — reminder notes', () => {
     expect(screen.getByText('remember the story')).toBeInTheDocument();
   });
 
+  // The owner, 2026-12-05: a point's notes and sub-points hid while its title was renamed.
+  it('keeps a point\'s note and sub-points in sight while its title is renamed', () => {
+    const value: SermonOutline = {
+      introduction: [{ id: 'p1', text: 'Point', note: 'remember the story', subPoints: [{ id: 's1', text: 'Sub', position: 1000 }] }],
+      main: [],
+      conclusion: [],
+    };
+    render(<OutlineBoard value={value} onChange={jest.fn()} showNotes />);
+    const introCol = screen.getByTestId('outline-board-column-introduction');
+    fireEvent.click(within(introCol).getAllByLabelText('common.edit')[0]);
+    expect(within(introCol).getByDisplayValue('Point')).toBeInTheDocument();
+    expect(screen.getByText('remember the story')).toBeInTheDocument();
+    expect(screen.getByText('Sub')).toBeInTheDocument();
+  });
+
   it('adds a note to a point as a new scratch note, never into the point\'s own note', () => {
     const value: SermonOutline = { introduction: [{ id: 'p1', text: 'Point' }], main: [], conclusion: [] };
     const onChange = jest.fn();

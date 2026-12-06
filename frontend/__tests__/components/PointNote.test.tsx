@@ -93,6 +93,15 @@ describe('PointNote editing', () => {
     expect(save.mock.calls).toEqual([['Kept private words'], ['Kept private words']]);
   });
 
+  // The owner, 2026-12-05: the × of a note under a point shows only while the note is pointed at (with a mouse;
+  // on touch always) — the shared rule of `HoverActions.module.css`, whose classes Jest names as they are.
+  it('puts its × under the hover rule: the note is the item, the × its action', () => {
+    render(<PointNote note="Remember the road" onChange={jest.fn()} />);
+    const clear = screen.getByRole('button', { name: 'planEditor.note.delete' });
+    expect(clear).toHaveClass('actions');
+    expect(clear.parentElement).toHaveClass('row');
+  });
+
   it('still clears a note when the user removes its text', () => {
     const onChange = jest.fn();
     render(<PointNote note="Original note" onChange={onChange} />);

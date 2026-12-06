@@ -251,8 +251,10 @@ const PointNote: React.FC<PointNoteProps> = ({
   if (note) {
     return (
       <>
+        {/* The × is the note's own delete: with a mouse it shows while the note is pointed at, on touch always
+            (`HoverActions.module.css`; the owner's rule of 26.11, for the notes under a point 05.12). */}
         <div
-          className={`${indentClass} flex items-start gap-1 ${body
+          className={`${indentClass} ${hoverActions.row} flex items-start gap-1 ${body
             ? 'text-[15px] leading-snug text-gray-800 md:text-sm dark:text-gray-100'
             : 'mt-1 text-xs italic text-slate-500 dark:text-gray-400'} ${
             isReadOnly || !clickToEdit ? '' : body ? 'cursor-text' : 'cursor-text hover:text-slate-700 dark:hover:text-gray-300'
@@ -269,7 +271,7 @@ const PointNote: React.FC<PointNoteProps> = ({
                 e.stopPropagation();
                 void clearAfterAsking();
               }}
-              className="not-italic flex-shrink-0 rounded p-0.5 text-slate-300 hover:text-red-500 dark:text-gray-600 dark:hover:text-red-400 focus:outline-none focus-visible:ring-1 focus-visible:ring-red-400/50"
+              className={`${hoverActions.actions} not-italic flex-shrink-0 rounded p-0.5 text-slate-300 hover:text-red-500 dark:text-gray-600 dark:hover:text-red-400 focus:outline-none focus-visible:ring-1 focus-visible:ring-red-400/50`}
               aria-label={clearText}
             >
               <XMarkIcon className="h-3 w-3" />

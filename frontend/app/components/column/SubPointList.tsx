@@ -172,7 +172,8 @@ export const SubPointList: React.FC<SubPointListProps> = ({
             renderSubPointContent(sp, dragHandleProps)
           )}
         </div>
-        {showNotes && !isSidebar && !isEditingThisSubPoint && (
+        {/* The sketches stay in sight while the title is edited (the owner, 2026-12-05). */}
+        {showNotes && !isSidebar && (
           <NodeSketches node={{ kind: 'subpoint', id: sp.id }} isReadOnly={isPointLocked} indentClass="ml-5"
             addRevealClass={noteAddOnHoverClass}
             outlineNote={{ text: sp.note, onChange: (note) => onEditNote?.(outlinePointId, sp.id, note) }} />
