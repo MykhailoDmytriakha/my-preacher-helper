@@ -9,9 +9,11 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import { readTranslation } from '@/components/bible/translation';
+import { copyNamesOf } from '@/components/bible/verseCopy/useVerseCopy';
 import { useDocumentActions } from '@/data-engine/react.client';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { useModalLayer } from '@/hooks/useModalLayer';
@@ -31,9 +33,13 @@ import { isKnownOffline } from '@/utils/connectivity';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { measureNoteForCut, WORDS_PER_CLAIM_HIGH, WORDS_PER_CLAIM_LOW } from '@/utils/noteCutCorridor';
 import { CUT_SOURCE_CHANGED } from '@/utils/noteCutSource';
-import { formatScriptureReference } from '@/utils/scriptureReference';
+import { quoteWrittenPlace } from '@/utils/passageQuote';
+import { noteLanguage } from '@/utils/scriptureReferenceNumbering';
 import { NEUTRAL_CAPTION, NOTE_TO_SERMON_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
+
+import { GrowingField } from './GrowingField';
+import { NoteVerseField, type VerseSource } from './NoteVerseField';
 
 import type { DocumentData } from '@/data-engine/types';
 import type { ScriptureReference, Sermon } from '@/models/models';
@@ -105,26 +111,6 @@ export interface CreateSermonFromNoteModalProps {
   returnFocusTo?: React.RefObject<HTMLElement | null>;
 }
 
-/**
- * The most specific reference the author attached — a verse beats a chapter beats a
- * chapter range beats a book. A chapter range is stored with `fromVerse: 1` on this
- * app's notes, so "has a verse" alone would pick "1 Chr 1-9" over "1 Chr 4:9-10"; the
- * range is recognised by its `toChapter` and formatted as a range, not as verse 1.
- */
-export function pickVerseFromRefs(refs: ScriptureReference[], locale: AppLocale): string {
-  if (!refs || refs.length === 0) return '';
-  const isRange = (ref: ScriptureReference) => typeof ref.toChapter === 'number' && ref.toChapter !== ref.chapter;
-  const hasVerse = (ref: ScriptureReference) => typeof ref.fromVerse === 'number' && ref.fromVerse > 0;
-  const hasChapter = (ref: ScriptureReference) => typeof ref.chapter === 'number' && ref.chapter > 0;
-  const chosen =
-    refs.find((ref) => hasVerse(ref) && !isRange(ref)) ??
-    refs.find((ref) => hasChapter(ref) && !isRange(ref)) ??
-    refs.find(isRange) ??
-    refs[0];
-  const printable = isRange(chosen) ? { ...chosen, fromVerse: undefined, toVerse: undefined } : chosen;
-  return formatScriptureReference(printable, { locale: locale });
-}
-
 /** Thrown when the cut left the sermon without any Scripture to be born with. */
 class VerseMissingAfterCutError extends Error {
   constructor() {
@@ -132,72 +118,6 @@ class VerseMissingAfterCutError extends Error {
     this.name = 'VerseMissingAfterCutError';
   }
 }
-
-/**
- * A ONE-LINE FIELD THAT WRAPS INSTEAD OF SCROLLING AWAY.
- *
- * A title and a verse are one line of text by nature, but not by length: a person who
- * pastes the whole verse into "Scripture" got a box scrolled to its tail — the beginning
- * of their own text was off-screen and there was no hint that anything was missing. So
- * the field is a textarea that grows to fit what is in it and stops at a few lines, while
- * behaving like an input in every way that matters: no newlines in the value, no resize
- * handle, and Enter submits the dialog rather than breaking the line.
- */
-interface GrowingFieldProps {
-  id: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  disabled?: boolean;
-  className?: string;
-  fieldRef?: React.MutableRefObject<HTMLTextAreaElement | null>;
-}
-
-function GrowingField({ id, value, onChange, placeholder, disabled, className, fieldRef }: GrowingFieldProps) {
-  const localRef = useRef<HTMLTextAreaElement | null>(null);
-  const attach = useCallback(
-    (node: HTMLTextAreaElement | null) => {
-      localRef.current = node;
-      if (fieldRef) fieldRef.current = node;
-    },
-    [fieldRef]
-  );
-
-  // Height follows the content on every change, including the value arriving from the
-  // outside — the key passage the cutter found replaces the verse without anyone typing.
-  useLayoutEffect(() => {
-    const field = localRef.current;
-    if (!field) return;
-    field.style.height = 'auto';
-    // `box-sizing: border-box` means the height set here INCLUDES the borders, while
-    // scrollHeight does not: without adding them back the box is two pixels short and the
-    // last line can still be scrolled a little, which is exactly the defect being fixed.
-    const borders = field.offsetHeight - field.clientHeight;
-    if (field.scrollHeight > 0) field.style.height = `${field.scrollHeight + borders}px`;
-  }, [value]);
-
-  return (
-    <textarea
-      ref={attach}
-      id={id}
-      rows={1}
-      value={value}
-      // A pasted line break would travel into the sermon's own title; it is folded into a
-      // space here, where the person can still see what happened.
-      onChange={(event) => onChange(event.target.value.replace(/[\r\n]+/g, ' '))}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        const form = event.currentTarget.form;
-        if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
-      }}
-      placeholder={placeholder}
-      disabled={disabled}
-      className={className}
-    />
-  );
-}
-
 
 export default function CreateSermonFromNoteModal({
   noteId,
@@ -264,13 +184,17 @@ export default function CreateSermonFromNoteModal({
   }, [measure, corridor]);
 
   const [title, setTitle] = useState(() => noteTitle.trim() || t('studiesWorkspace.untitled'));
-  const [verse, setVerse] = useState(() => pickVerseFromRefs(scriptureRefs, bibleLocale));
   /**
-   * Whether the person edited the verse. The prefill is only a guess from the attached
-   * references; the cutter, having read the whole note, names its key passage — and that
-   * replaces the guess, but never a verse the person typed themselves.
+   * The verse starts EMPTY (the owner's pick 2026-12-05: «пусто»): a guess from the first attached place
+   * put Jonah on a note about Paul. Empty, the cut's key passage is taken, in full; a place the person
+   * picks, or words they type, are never replaced by it (`verseSource`, `NoteVerseField`).
    */
-  const [verseTouched, setVerseTouched] = useState(false);
+  const [verse, setVerse] = useState('');
+  const [verseSource, setVerseSource] = useState<VerseSource>('none');
+  /** A picked place's words are still loading: «Создать» waits, or the key passage would take an empty field. */
+  const [versePending, setVersePending] = useState(false);
+  /** The language the field's text was written in, when it came from the note's key passage: a retry reads it so. */
+  const verseLanguageRef = useRef<AppLocale | null>(null);
   const [appliedKeyPassage, setAppliedKeyPassage] = useState<string | null>(null);
   /**
    * The reasoning behind the expected count, folded away. It answers "why that many and
@@ -304,7 +228,7 @@ export default function CreateSermonFromNoteModal({
 
   const busy = phase === 'running';
   const offline = isKnownOffline();
-  const canCreate = !busy && !offline && !noteIsEmpty && title.trim().length > 0;
+  const canCreate = !busy && !offline && !noteIsEmpty && !versePending && title.trim().length > 0;
 
   useEffect(() => {
     setMounted(true);
@@ -401,10 +325,43 @@ export default function CreateSermonFromNoteModal({
    * `outlineRef`, each answered slice in `sliceResultsRef` — so pressing "Try again"
    * resumes at the first piece of work that has no result, and never pays twice.
    */
+  const quoteOptions = () => {
+    const bible = readTranslation(bibleLocale);
+    return { locale: bibleLocale, bible, names: (book: string) => copyNamesOf(bible, book, interfaceLanguage, t) };
+  };
+  /**
+   * Typed and not picked, or the field's text replaced by hand: when the whole text is one place it is quoted in
+   * full; any other words stay as they were written. Until a quote lands the field stays typed, so a retry after
+   * a failed fetch asks for the words again.
+   */
+  const quoteTypedVerse = async (typed: string): Promise<string> => {
+    if ((verseSource !== 'search' && verseSource !== 'typed') || !typed) return typed;
+    const quoted = await quoteWrittenPlace(typed, { ...quoteOptions(), written: verseLanguageRef.current });
+    if (!quoted.quoted || !aliveRef.current) return typed;
+    setVerse(quoted.text);
+    setVerseSource('place');
+    return quoted.text;
+  };
+  /**
+   * An empty field takes the cutter's key passage — already checked against the note by the
+   * server — quoted in full when it reads as one place.
+   */
+  const verseFromKeyPassage = async (keyPassage: string): Promise<string> => {
+    // Read in the note's own language: «1Цар 3:5» of a Ukrainian note is 1 Kings, of a Russian one 1 Samuel.
+    verseLanguageRef.current = noteLanguage({ title: noteTitle, content: noteContent });
+    const quoted = await quoteWrittenPlace(keyPassage, { ...quoteOptions(), written: verseLanguageRef.current });
+    if (aliveRef.current) {
+      setVerse(quoted.text);
+      setVerseSource(quoted.quoted ? 'place' : 'search');
+      setAppliedKeyPassage(quoted.place ?? keyPassage);
+    }
+    return quoted.text;
+  };
+
   const run = async () => {
-    if (!uid) return;
+    // A picked place still loading would leave the field empty for this run, and the key passage would take it.
+    if (!uid || versePending) return;
     const cleanTitle = title.trim();
-    const cleanVerse = verse.trim();
     if (!cleanTitle) {
       setError({ key: 'studiesWorkspace.createSermon.errors.titleRequired' });
       return;
@@ -419,6 +376,8 @@ export default function CreateSermonFromNoteModal({
 
     let current = PLAN_STEP;
     try {
+      const cleanVerse = await quoteTypedVerse(verse.trim());
+      if (!aliveRef.current) return;
       let plan = outlineRef.current;
       if (!plan) {
         setStep(PLAN_STEP, 'running');
@@ -452,17 +411,12 @@ export default function CreateSermonFromNoteModal({
       const notes = results.flatMap((slice) => slice?.notes ?? []);
       if (notes.length === 0) throw new CutStudyNoteError('The cut answered without usable scratch notes', 422);
 
-      // The verse: what the person typed wins; otherwise the cutter's key passage, which
-      // the server has already checked against the note; otherwise the guessed prefill.
-      // With several slices the first slice that named one wins — it read the opening,
+      // The verse: what the person picked or typed wins; an empty field takes the cutter's key
+      // passage. With several slices the first slice that named one wins — it read the opening,
       // where a note says what it is about.
       const keyPassage = (results.find((slice) => slice?.keyPassage.trim())?.keyPassage ?? '').trim();
-      let verseForSermon = cleanVerse;
-      if (keyPassage && (!verseTouched || !cleanVerse) && keyPassage !== cleanVerse) {
-        verseForSermon = keyPassage;
-        setVerse(keyPassage);
-        setAppliedKeyPassage(keyPassage);
-      }
+      const verseForSermon = keyPassage && !cleanVerse ? await verseFromKeyPassage(keyPassage) : cleanVerse;
+      if (!aliveRef.current) return;
       current = CREATE_STEP;
       if (!verseForSermon) throw new VerseMissingAfterCutError();
 
@@ -595,22 +549,21 @@ export default function CreateSermonFromNoteModal({
               <label htmlFor="create-sermon-verse" className="block text-sm font-medium text-gray-700 dark:text-gray-200">
                 {t('studiesWorkspace.createSermon.verseLabel')}
               </label>
-              <GrowingField
+              <NoteVerseField
                 id="create-sermon-verse"
+                refs={scriptureRefs}
+                noteContent={noteContent}
                 value={verse}
-                onChange={(next) => {
+                source={verseSource}
+                onPendingChange={setVersePending}
+                onChange={(next, source) => {
+                  verseLanguageRef.current = null;
                   setVerse(next);
-                  setVerseTouched(true);
+                  setVerseSource(source);
                 }}
-                placeholder={t('studiesWorkspace.createSermon.versePlaceholder')}
                 disabled={busy || done}
-                className={`mt-1.5 ${inputClass}`}
+                fieldClassName={inputClass}
               />
-              {!showSteps && (
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  {t('studiesWorkspace.createSermon.verseHint')}
-                </p>
-              )}
             </div>
 
             {!showSteps && !noteIsEmpty && (
@@ -758,7 +711,8 @@ export default function CreateSermonFromNoteModal({
                 <button
                   type="button"
                   onClick={() => void run()}
-                  className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${NOTE_TO_SERMON_COLORS.primaryButton}`}
+                  disabled={versePending}
+                  className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${NOTE_TO_SERMON_COLORS.primaryButton}`}
                 >
                   {t(error && 'key' in error && error.key === SOURCE_CHANGED_ERROR
                     ? 'studiesWorkspace.createSermon.restartCut'

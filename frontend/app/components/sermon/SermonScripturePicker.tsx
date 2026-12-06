@@ -10,9 +10,8 @@ import { copyNamesOf } from '@/components/bible/verseCopy/useVerseCopy';
 import { useRoomyHeader } from '@/hooks/useWideViewport';
 import { resolveAppLocale } from '@/utils/appLocale';
 import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
-import { fetchBookText } from '@/utils/bibleText';
-import { passagesIn, versesHeldIn } from '@/utils/scriptureReferenceNumbering';
-import { copiedPassageLine, passageCopyText } from '@/utils/verseCopy';
+import { quotePassage } from '@/utils/passageQuote';
+import { passagesIn } from '@/utils/scriptureReferenceNumbering';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { BibleId } from '@/utils/bibles';
@@ -37,26 +36,15 @@ export function SermonScripturePicker({ disabled, onPick }: { disabled: boolean;
   const pick = async (book: string, place: BibleSearchPlace) => {
     if (!bible || disabled) return;
     const reference = referenceForSearchPlace(bible, book, place);
-    const [passage] = passagesIn(reference, bible);
-    if (!passage) return;
+    if (!passagesIn(reference, bible).length) return;
     const request = Symbol();
     selection.current = request;
     setPending(true);
-    const names = copyNamesOf(bible, book, language, t);
-    const line = copiedPassageLine(passage, names);
-    const bookText = await fetchBookText(book, bible).catch(() => null);
-    if (selection.current !== request) return;
+    const quote = await quotePassage(reference, bible, copyNamesOf(bible, book, language, t));
+    if (selection.current !== request || !quote) return;
 
-    const verses = versesHeldIn(reference, bible);
-    const complete = bookText && verses.length > 0
-      && verses.every(({ chapter, verse }) => typeof bookText.chapters[chapter - 1]?.[verse - 1] === 'string');
-    const quote = complete ? passageCopyText(bookText.chapters, passage, names, line) : '';
-    if (quote) {
-      onPick(quote);
-    } else {
-      onPick(line);
-      toast.info(t('addSermon.referenceOnly'));
-    }
+    onPick(quote.text);
+    if (!quote.quoted) toast.info(t('addSermon.referenceOnly'));
     close();
   };
 

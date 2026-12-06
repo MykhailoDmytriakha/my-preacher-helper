@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 
 import { cutStudyNoteIntoScratch, CutStudyNoteError, fetchNoteCutOutline } from '@/services/studies.service';
+import { fetchBookText } from '@/utils/bibleText';
 import { __resetConnectivityForTests, getConnectivityStatus, reportServerReachable } from '@/utils/connectivity';
 
-import CreateSermonFromNoteModal, { pickVerseFromRefs } from '../CreateSermonFromNoteModal';
+import CreateSermonFromNoteModal from '../CreateSermonFromNoteModal';
 
 import type { ScratchNote, Sermon } from '@/models/models';
 
@@ -67,6 +68,25 @@ jest.mock('@/services/studies.service', () => ({
   },
 }));
 
+/**
+ * The Bible's text, as the reader's Bible gives it (English here: King James). Only 1 Chronicles is
+ * at hand — any other book is "not cached", which is how a place stays written as a reference.
+ */
+jest.mock('@/utils/bibleText', () => ({
+  ...jest.requireActual('@/utils/bibleText'),
+  fetchBookText: jest.fn(),
+}));
+const CHRONICLES_4 = Array.from({ length: 43 }, (_, index) => `verse ${index + 1}.`);
+CHRONICLES_4[8] = 'And Jabez was more honourable than his brethren.';
+CHRONICLES_4[9] = 'And Jabez called on the God of Israel, saying, Oh that thou wouldest bless me indeed.';
+const mockFetchBookText = fetchBookText as jest.Mock;
+const bookTexts = async (book: string) => {
+  if (book !== '1 Chronicles') throw new Error('not cached');
+  return { id: book, chapters: [['one.'], ['two.'], ['three.'], CHRONICLES_4] };
+};
+/** The key passage «1 Пар 4:9-10», as the sermon receives it: the place and all its words. */
+const KEY_QUOTE = /^1 ?Chr\w* 4:9–10: "And Jabez was more honourable than his brethren\. And Jabez called on the God of Israel, saying, Oh that thou wouldest bless me indeed\."$/u;
+
 const mockCut = cutStudyNoteIntoScratch as jest.Mock;
 const mockOutline = fetchNoteCutOutline as jest.Mock;
 
@@ -81,9 +101,10 @@ const oneSliceOutline = {
   corridor: { min: 16, max: 26 },
 };
 
+/** As the page hands them over: every place with its Bible (`useStudyNotesEngine` → `withNoteReferenceBibles`). */
 const refs = [
-  { book: '1 Chronicles', chapter: 1, toChapter: 9, fromVerse: 1, id: 'range' },
-  { book: '1 Chronicles', chapter: 4, fromVerse: 9, toVerse: 10, id: 'key' },
+  { book: '1 Chronicles', chapter: 1, toChapter: 9, fromVerse: 1, id: 'range', bible: 'rst' as const },
+  { book: '1 Chronicles', chapter: 4, fromVerse: 9, toVerse: 10, id: 'key', bible: 'rst' as const },
 ];
 
 const atoms: ScratchNote[] = [
@@ -95,6 +116,9 @@ const atoms: ScratchNote[] = [
 const LONG_NOTE = Array.from({ length: 113 }, () =>
   Array.from({ length: 56 }, () => 'слово').join(' ')
 ).join('\n\n');
+
+/** A note whose sections name its places: the field lists them under these headings. */
+const SECTIONED_NOTE = `## Jabez\n\nHe prayed (1 Chr 4:9-10).\n\n${LONG_NOTE}`;
 
 const cutAnswer = { noteId: 'n1', keyPassage: '1 Пар 4:9-10', sections: [{ heading: 'Раздел', count: 2 }], notes: atoms };
 
@@ -133,13 +157,6 @@ const openButton = () => screen.getByTestId('create-sermon-open');
 const titleInput = () => screen.getByLabelText('studiesWorkspace.createSermon.titleLabel');
 const verseInput = () => screen.getByLabelText('studiesWorkspace.createSermon.verseLabel') as HTMLTextAreaElement;
 
-describe('pickVerseFromRefs', () => {
-  it('prefers a verse over a chapter range, whatever the order', () => {
-    expect(pickVerseFromRefs(refs as never, 'en')).toContain('4:9');
-    expect(pickVerseFromRefs([], 'en')).toBe('');
-  });
-});
-
 describe('CreateSermonFromNoteModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -147,12 +164,16 @@ describe('CreateSermonFromNoteModal', () => {
     mockOutline.mockResolvedValue(oneSliceOutline);
     mockCut.mockResolvedValue(cutAnswer);
     mockCreate.mockResolvedValue(bornSermon);
+    mockFetchBookText.mockImplementation(bookTexts);
   });
 
-  it('shows what will be created before anything is: title, verse and the expected count', () => {
+  it('shows what will be created before anything is: title, an empty verse that the cut will fill, and the expected count', () => {
     renderModal();
     expect(titleInput()).toHaveValue('Молитва Иависа');
-    expect(verseInput().value).toContain('4:9');
+    // Empty, not a guess (the owner, 2026-12-05): the first attached place put Jonah on a note about Paul.
+    expect(verseInput()).toHaveValue('');
+    expect(screen.getByTestId('note-verse-hint')).toHaveTextContent('studiesWorkspace.createSermon.verseField.hintEmpty');
+    expect(screen.getByRole('button', { name: 'studiesWorkspace.createSermon.verseField.placesButton:{"count":2}' })).toBeInTheDocument();
     expect(screen.getByTestId('create-sermon-expectation')).toHaveTextContent(
       'studiesWorkspace.createSermon.expected:{"count":26,"min":16,"max":26}'
     );
@@ -219,8 +240,8 @@ describe('CreateSermonFromNoteModal', () => {
       expect.objectContaining({
         id: expect.any(String),
         title: 'Рука Господня',
-        // The verse was never touched, so the cutter's key passage replaces the guessed prefill.
-        verse: '1 Пар 4:9-10',
+        // The field was left empty, so the cutter's key passage is the verse — in full, not a bare reference.
+        verse: expect.stringMatching(KEY_QUOTE),
         userId: 'u1',
         thoughts: [],
         sourceNoteIds: ['n1'],
@@ -232,7 +253,7 @@ describe('CreateSermonFromNoteModal', () => {
     expect(screen.getByTestId('create-sermon-key-passage')).toHaveTextContent(
       'studiesWorkspace.createSermon.keyPassageApplied:{"passage":"1 Пар 4:9-10"}'
     );
-    expect(verseInput()).toHaveValue('1 Пар 4:9-10');
+    expect(verseInput().value).toMatch(KEY_QUOTE);
 
     for (const key of ['plan', 'cut:0', 'create']) {
       expect(screen.getByTestId(`create-sermon-step-${key}`)).toHaveAttribute('data-status', 'done');
@@ -240,7 +261,7 @@ describe('CreateSermonFromNoteModal', () => {
     expect(screen.getByTestId('create-sermon-step-cut:0')).toHaveTextContent('studiesWorkspace.createSermon.cutDone:{"count":2}');
   });
 
-  it('a verse the person typed is never replaced by the key passage', async () => {
+  it('a verse the person typed and did not pick is never replaced by the key passage, and stays as typed when its words are not at hand', async () => {
     const user = userEvent.setup();
     renderModal();
 
@@ -261,7 +282,86 @@ describe('CreateSermonFromNoteModal', () => {
 
     await user.click(createButton());
     await waitFor(() => expect(screen.getByTestId('create-sermon-done')).toBeInTheDocument());
-    expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ verse: '1 Пар 4:9-10' }));
+    expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ verse: expect.stringMatching(KEY_QUOTE) }));
+  });
+
+  it('lists the note\'s places by its sections, lands a picked one in full, and the key passage leaves it alone', async () => {
+    const user = userEvent.setup();
+    mockCut.mockResolvedValue({ ...cutAnswer, keyPassage: '1 Пар 1:1' });
+    renderModal({ noteContent: SECTIONED_NOTE });
+
+    await user.click(verseInput());
+    const list = screen.getByRole('listbox', { name: 'studiesWorkspace.createSermon.verseField.listLabel' });
+    expect(within(list).getByRole('group', { name: 'Jabez' })).toBeInTheDocument();
+    // The stored chapter range is not written in the text: it waits last, as a chapter, never as verse 1:1.
+    const others = within(list).getByRole('group', { name: 'studiesWorkspace.createSermon.verseField.unwritten' });
+    expect(within(others).getByRole('option')).toHaveTextContent(/1 ?Chr\.? ?1[-–]9/u);
+    // The start of each verse, once its book has come.
+    await waitFor(() => expect(within(list).getByRole('option', { name: /4:9/ })).toHaveTextContent('And Jabez was more honourable'));
+
+    await user.click(within(list).getByRole('option', { name: /4:9/ }));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(verseInput().tagName).toBe('TEXTAREA');
+    expect(verseInput().value).toMatch(KEY_QUOTE);
+    expect(screen.getByTestId('note-verse-hint')).toHaveTextContent('studiesWorkspace.createSermon.verseField.hintFromNote:{"section":"Jabez"}');
+
+    await user.click(createButton());
+    await waitFor(() => expect(screen.getByTestId('create-sermon-done')).toBeInTheDocument());
+    expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ verse: expect.stringMatching(KEY_QUOTE) }));
+    expect(screen.queryByTestId('create-sermon-key-passage')).toBeNull();
+  });
+
+  it('narrows the places from the start of a word, and offers a typed place the note lacks from the Bible', async () => {
+    const user = userEvent.setup();
+    renderModal({ noteContent: SECTIONED_NOTE });
+
+    await user.type(verseInput(), 'jab');
+    const list = screen.getByRole('listbox');
+    // Both hold Jabez: 4:9-10, and the chapters 1-9 around it.
+    await waitFor(() => expect(within(list).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      expect.stringMatching(/4:9.*And Jabez was more honourable/u), expect.stringMatching(/1[-–]9/u),
+    ]));
+    await user.clear(verseInput());
+    await user.type(verseInput(), 'abez');
+    expect(within(screen.getByRole('listbox')).queryAllByRole('option')).toHaveLength(0);
+
+    await user.clear(verseInput());
+    await user.type(verseInput(), '1 Chr 4:12');
+    const offered = within(screen.getByRole('listbox')).getByRole('option', { name: /verseField\.takeFromBible/ });
+    await user.click(offered);
+    expect(verseInput().value).toMatch(/^1 ?Chr\w* 4:12: "…?verse 12\."$/u);
+  });
+
+  it('walks the places with the arrows, takes one with Enter, and Escape closes the list but not the dialog', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderModal({ noteContent: SECTIONED_NOTE });
+
+    await user.click(verseInput());
+    expect(verseInput()).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.keyboard('{ArrowDown}');
+    const first = within(screen.getByRole('listbox')).getAllByRole('option')[0];
+    expect(verseInput()).toHaveAttribute('aria-activedescendant', first.id);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(verseInput().value).toMatch(KEY_QUOTE));
+    expect(mockCut).not.toHaveBeenCalled();
+  });
+
+  it('changing a chosen verse keeps it in sight: the places open under it with their own search', async () => {
+    const user = userEvent.setup();
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.click(verseInput());
+    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: /4:9/ }));
+
+    await user.click(screen.getByRole('button', { name: 'studiesWorkspace.createSermon.verseField.placesButton:{"count":2}' }));
+    expect(verseInput().value).toMatch(KEY_QUOTE);
+    const search = screen.getByRole('combobox', { name: 'studiesWorkspace.createSermon.verseField.panelLabel' });
+    await user.type(search, 'zzz');
+    expect(screen.getByRole('listbox')).toHaveTextContent('studiesWorkspace.createSermon.verseField.noneFound');
+    expect(verseInput().value).toMatch(KEY_QUOTE);
   });
 
   it('with no verse from anywhere, stops before creating and lets the person type one', async () => {
@@ -462,21 +562,125 @@ describe('CreateSermonFromNoteModal', () => {
     expect(mockCut).not.toHaveBeenCalled();
   });
 
-  it('a long verse wraps in the field instead of scrolling its beginning off-screen', async () => {
+  it('a pick whose words are still loading holds «Создать», and a later act of the person drops it', async () => {
+    const user = userEvent.setup();
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.click(verseInput());
+    await waitFor(() => expect(within(screen.getByRole('listbox')).getByRole('option', { name: /4:9/ })).toHaveTextContent('Jabez'));
+
+    let release: () => void = () => undefined;
+    mockFetchBookText.mockImplementationOnce((book: string) => new Promise((resolve) => { release = () => resolve(bookTexts(book)); }));
+    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: /4:9/ }));
+    // The words are on their way: the key passage must not take the field meanwhile.
+    expect(createButton()).toBeDisabled();
+
+    // The person goes on typing their own words: the late pick is dropped, theirs stay.
+    await user.type(verseInput(), 'Бог есть любовь');
+    expect(createButton()).toBeEnabled();
+    release();
+    await waitFor(() => expect(mockFetchBookText).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(verseInput()).toHaveValue('Бог есть любовь');
+  });
+
+  it('Enter in the search of the change list never makes the sermon', async () => {
+    const user = userEvent.setup();
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.click(verseInput());
+    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: /4:9/ }));
+    await user.click(screen.getByRole('button', { name: 'studiesWorkspace.createSermon.verseField.placesButton:{"count":2}' }));
+    await user.type(screen.getByRole('combobox', { name: 'studiesWorkspace.createSermon.verseField.panelLabel' }), 'zzz{Enter}');
+    expect(mockOutline).not.toHaveBeenCalled();
+    expect(mockCut).not.toHaveBeenCalled();
+  });
+
+  it('Enter in the empty field\'s search with nothing chosen only closes the list', async () => {
+    const user = userEvent.setup();
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.type(verseInput(), 'jab{Enter}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(mockOutline).not.toHaveBeenCalled();
+  });
+
+  it('a place typed over the chosen text is quoted in full when the sermon is made', async () => {
+    const user = userEvent.setup();
+    mockCut.mockResolvedValue({ ...cutAnswer, keyPassage: '' });
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.click(verseInput());
+    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: /1[-–]9/ }));
+    // Typed over the whole chosen text at once: the field stays text all the way (never empty, never a search).
+    const chosenText = verseInput().value;
+    await user.type(verseInput(), '1 Chr 4:9-10', { initialSelectionStart: 0, initialSelectionEnd: chosenText.length });
+    expect(verseInput().tagName).toBe('TEXTAREA');
+    expect(verseInput()).toHaveValue('1 Chr 4:9-10');
+    await user.click(createButton());
+    await waitFor(() => expect(screen.getByTestId('create-sermon-done')).toBeInTheDocument());
+    expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ verse: expect.stringMatching(KEY_QUOTE) }));
+  });
+
+  it('a retry after a failed fetch of the words asks for them again', async () => {
+    const user = userEvent.setup();
+    mockCut.mockResolvedValue({ ...cutAnswer, keyPassage: '' });
+    mockOutline.mockRejectedValueOnce(new Error('network')).mockResolvedValue(oneSliceOutline);
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.type(verseInput(), '1 Chr 4:9-10');
+    // The list has fetched its books; the next fetch — the quote at «Создать» — fails for a moment.
+    await waitFor(() => expect(within(screen.getByRole('listbox')).getAllByRole('option')[0]).toHaveTextContent('Jabez'));
+    await user.keyboard('{Escape}');
+    mockFetchBookText.mockRejectedValueOnce(new Error('offline for a moment'));
+    await user.click(createButton());
+    await waitFor(() => expect(screen.getByTestId('create-sermon-step-plan')).toHaveAttribute('data-status', 'error'));
+    await user.click(retryButton());
+    await waitFor(() => expect(screen.getByTestId('create-sermon-done')).toBeInTheDocument());
+    expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ verse: expect.stringMatching(KEY_QUOTE) }));
+  });
+
+  it('the caret follows the field: into the text after a pick, back into the search after clearing it', async () => {
+    const user = userEvent.setup();
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.click(verseInput());
+    await user.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(verseInput().tagName).toBe('TEXTAREA'));
+    expect(verseInput()).toHaveFocus();
+    await user.clear(verseInput());
+    expect(verseInput().tagName).toBe('INPUT');
+    expect(verseInput()).toHaveFocus();
+  });
+
+  it('a note\'s own place typed in another spelling is found in the note, never offered from the Bible', async () => {
+    const user = userEvent.setup();
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.type(verseInput(), '1Chr.4:9-10');
+    const list = screen.getByRole('listbox');
+    await waitFor(() => expect(within(list).getAllByRole('option')[0]).toHaveTextContent(/4:9/));
+    expect(within(list).queryByRole('option', { name: /verseField\.takeFromBible/ })).toBeNull();
+  });
+
+  it('a pasted verse turns the search into the growing text box, so its beginning stays in sight', async () => {
     const user = userEvent.setup();
     renderModal();
 
-    // A person who pastes the whole verse, not just its reference. The field is a
-    // textarea so the text wraps and its beginning stays visible; the value is still one
-    // line — a pasted newline becomes a space rather than travelling into the sermon.
+    // A person who pastes the whole verse, not a search. The empty field is a one-line search;
+    // a paste longer than a search, or one that quotes, is the verse itself: the field becomes
+    // the textarea that wraps, and a pasted newline becomes a space rather than travelling into
+    // the sermon.
+    expect(verseInput().tagName).toBe('INPUT');
+    await user.click(verseInput());
+    await user.paste('И воззвал Иавис к Богу Израилеву:\nо, если бы Ты благословил меня!');
     const field = verseInput();
     expect(field.tagName).toBe('TEXTAREA');
     expect(field).toHaveAttribute('rows', '1');
     expect(field.className).toContain('resize-none');
-
-    await user.clear(field);
-    await user.paste('И воззвал Иавис к Богу Израилеву:\nо, если бы Ты благословил меня!');
     expect(field.value).toBe('И воззвал Иавис к Богу Израилеву: о, если бы Ты благословил меня!');
+    expect(field).toHaveFocus();
+    expect(screen.getByTestId('note-verse-hint')).toHaveTextContent('studiesWorkspace.createSermon.verseField.hintEdited');
+
+    // A short paste is a search, like typing.
+    await user.clear(field);
+    await user.click(verseInput());
+    await user.paste('Рим 8');
+    expect(verseInput().tagName).toBe('INPUT');
+    expect(verseInput()).toHaveValue('Рим 8');
   });
 
   it('will not start without a title, and not at all on an empty note', async () => {
