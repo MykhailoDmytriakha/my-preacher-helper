@@ -258,3 +258,44 @@ describe('calendar books from canonical places and existing calendar-only forms'
     expect(JSON.stringify(sermonsByDate)).toBe(before);
   });
 });
+
+// BUG-20261205-calendar-books-from-verse-words: a sermon's verse is often its whole text now («Выбрать из Библии»,
+// a note's places); the words of the verse are prose and name no book.
+describe('calendar books of a verse quoted in full', () => {
+  it.each([
+    ['Деян 24:1–27: "…Анания со старейшинами и с некоторым ритором Тертуллом…"', ['Acts']],
+    ['Деян 19:1–10: "…нисшел на них Дух Святый, и они стали говорить иными языками и пророчествовать."', ['Acts']],
+    ['Деян 18:2–11: "…кровь ваша на главах ваших; я чист…"', ['Acts']],
+    ['2Кор 1:8–10: "…Который и избавил нас от столь близкой смерти…"', ['2 Corinthians']],
+    ['2Кор 11:32: "…и я в корзине был спущен из окна по стене…"', ['2 Corinthians']],
+  ])('counts only the quoted place: %s', (verse, books) => {
+    expect(extractBookIdsFromVerse(verse, 'ru')).toEqual(books);
+  });
+
+  it('still reads the spoken forms: «главе 12», «стих 5», «гл. 3»', () => {
+    expect(extractBookIdsFromVerse('в Римлянам главе 12', 'ru')).toEqual(['Romans']);
+    expect(extractBookIdsFromVerse('Матфея стих 5', 'ru')).toEqual(['Matthew']);
+    expect(extractBookIdsFromVerse('Матфея гл. 3', 'ru')).toEqual(['Matthew']);
+  });
+});
+
+describe('the word that says a reference follows needs its number', () => {
+  it.each([
+    ['Ин 20:7: "…и плат, который был на главе Его…"', 'ru', ['John']],
+    ['У Матвія, розділи 5–7', 'uk', ['Matthew']],
+    ['Матфея гл.5', 'ru', ['Matthew']],
+  ])('%s', (verse, locale, books) => {
+    expect(extractBookIdsFromVerse(verse, locale)).toEqual(books);
+  });
+});
+
+describe('spoken chapter forms the calendar has always read', () => {
+  it.each([
+    ['Працюємо з Матвієм, розділом 5', 'uk', ['Matthew']],
+    ['Matthew, chapter V', 'en', ['Matthew']],
+    ['Matthew, chapter five', 'en', ['Matthew']],
+    ['У Матфея, гл. 5-й', 'ru', ['Matthew']],
+  ])('%s', (verse, locale, books) => {
+    expect(extractBookIdsFromVerse(verse, locale)).toEqual(books);
+  });
+});

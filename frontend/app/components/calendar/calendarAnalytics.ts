@@ -1,8 +1,9 @@
 
 import { PreachDate, Sermon } from "@/models/models";
 import { resolveAppLocale, type AppLocale } from "@/utils/appLocale";
-import { BIBLE_BOOKS_DATA, BookInfo, getBookByName, getBookByWrittenName } from "@/utils/bibleBooks";
+import { BIBLE_BOOKS_DATA, BookInfo, getBookByName, getBookByWrittenName, withoutApostrophe } from "@/utils/bibleBooks";
 import { referencesInText } from "@/utils/bibleLink";
+import { digitsForNumberWords } from "@/utils/bibleSearch/numberWords";
 import { toDateOnlyKey } from "@/utils/dateOnly";
 import { isPreachDatePreached } from "@/utils/preachDateStatus";
 import { exactBook } from "@/utils/scriptureReferenceParser";
@@ -267,7 +268,7 @@ const shouldPreferSingleTokenMatch = (len: number, sliceTokens: string[], result
     if (len <= 1) return false;
     const firstTokenBook = exactBook(sliceTokens[0], resolveAppLocale(locale))
         ?? getBookByName(sliceTokens[0], locale as AppLocale)?.id;
-    return firstTokenBook === resultId && isReferenceTrigger(sliceTokens[1]);
+    return firstTokenBook === resultId && isReferenceWord(sliceTokens[1]);
 };
 
 const tryAlphaPrefixMatch = (len: number, variant: string, locale: string): string | null => {
@@ -330,12 +331,31 @@ const tryMatchBookAtTokens = (tokens: string[], startIndex: number, locale: stri
     return null;
 };
 
-const isReferenceTrigger = (token: string): boolean => {
+/**
+ * The word that says a reference follows: «гл.», «главе», «стих», «розділи», «ch», «v» — the word itself or its
+ * forms, with the number it introduces right after it or glued to it («главе 12», «гл.5»). Never any word that
+ * merely begins like one, and never one with no number: the words of a quoted verse were triggers («стали»,
+ * «старейшинами», «на главе Его»), and the short word before one was read as a book — «Анания со старейшинами»
+ * counted Zephaniah (BUG-20261205-calendar-books-from-verse-words).
+ */
+const REFERENCE_WORD = /^(?:гл|глав(?:а|е|и|у|ы|ах|ам|ой|ою)|ст|стих(?:а|е|и|ов|ах|ам|ом)?|розд|розділ(?:и|а|і|у|ах|ом)?|вірш(?:а|і|ів|у|ах|ем)?|ch|chap|chapters?|v|vv|verses?|st)\.?(\d.*)?$/u;
+
+/** A number, or a word of the kind that introduces one: where a book's name ends («Матфея | стих»). */
+function isReferenceWord(token: string | undefined): boolean {
+    return Boolean(token) && (isNumericToken(token!) || REFERENCE_WORD.test(token!.toLowerCase()));
+}
+
+/** A number however written after «глава»: «5», «5-й», «пятой», «п’ятий», «five». */
+const startsANumber = (token: string | undefined): boolean => Boolean(token)
+    && (/^\d/.test(token!) || /^[ivxlc]+$/i.test(token!)
+        || /^\d+$/.test(digitsForNumberWords([withoutApostrophe(token!.toLowerCase())])[0] ?? ''));
+
+/** Whether a reference does follow the book's name: a number, or such a word with its number. */
+const isReferenceTrigger = (token: string, following?: string): boolean => {
     if (!token) return false;
-    const lower = token.toLowerCase();
-    // Keywords that indicate a following reference
-    const keywords = ['гл', 'глава', 'st', 'ст', 'стих', 'розділ', 'вірш', 'ch', 'v'];
-    return isNumericToken(token) || keywords.some(k => lower.startsWith(k));
+    if (isNumericToken(token)) return true;
+    const word = REFERENCE_WORD.exec(token.toLowerCase());
+    return Boolean(word && (word[1] || startsANumber(following)));
 };
 
 const calendarOnlyBookIds = (rawVerse: string, locale: string, wholeField = true): string[] => {
@@ -356,7 +376,7 @@ const calendarOnlyBookIds = (rawVerse: string, locale: string, wholeField = true
         const match = tryMatchBookAtTokens(tokens, i, locale);
         if (match) {
             const nextToken = tokens[i + match.consumed];
-            const hasTrigger = nextToken ? isReferenceTrigger(nextToken) : false;
+            const hasTrigger = nextToken ? isReferenceTrigger(nextToken, tokens[i + match.consumed + 1]) : false;
             const isOnlyBook = wholeField && i === 0 && match.consumed === tokens.length;
 
             if (!hasTrigger && !isOnlyBook) continue;
