@@ -34,11 +34,13 @@ import "@locales/i18n";
 import { newClientId } from "@/utils/clientId";
 import { sermonLanguage } from '@/utils/documentLanguage';
 import { getExportContent } from "@/utils/exportContent";
-import { outlinePointGap, outlinePointText, projectOutlinePoint, type OutlinePointGap } from '@/utils/outlineDnd';
+import { findPointSection, outlinePointGap, outlinePointText, projectOutlinePoint, type OutlinePointGap } from '@/utils/outlineDnd';
 import { canMoveOutlinePoint } from '@/utils/outlineLocks';
+import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import {
   awaitWriteOperation,
 } from "@/utils/recoverableWrite";
+import { outlineWithoutPoint } from '@/utils/scratchPlacement';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
 import { normalizeStructureTag } from "@/utils/tagUtils";
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -606,26 +608,81 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   useEffect(() => { shownPlacementVersion.current = structureWriter.outlinePlacementVersion?.(); }, [shownOutline, structureWriter]);
   // A lock pins the place: a locked point gets no window, whoever asks for it.
   const openMovePoint = (pointId: string) => { if (sermon && canMoveOutlinePoint(pointId, sermon.thoughts)) setMovingPointId(pointId); };
-  const movePoint = (gap: OutlinePointGap) => {
-    const pointId = movingPointId, before = sermon?.outline;
-    setMovingPointId(null);
-    if (!pointId || !before) return;
-    // A lock that arrived while the window stood open is honoured, and said.
-    if (!canMoveOutlinePoint(pointId, sermon.thoughts)) { toast.info(t('structure.pointLocked')); return; }
+  // The sermon as the board shows it now, for an «Отменить» pressed some seconds after the action it undoes.
+  const shownSermon = useRef(sermon);
+  shownSermon.current = sermon;
+  const saveFailed = () => { toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })); };
+  const UNDO_OFFER_MS = 10_000;
+  // The offers to undo belong to this open board: they leave the screen with it.
+  const undoOffers = useRef(new Set<string | number>());
+  useEffect(() => { const offers = undoOffers.current; return () => { offers.forEach(id => toast.dismiss(id)); }; }, []);
+  const offerUndo = (id: string | number) => { undoOffers.current.add(id); };
+  /** Puts a point into a gap of the plan the board shows; `undoable` offers the way back. */
+  const writePointMove = (pointId: string, gap: OutlinePointGap, undoable: boolean) => {
+    const current = shownSermon.current, before = current?.outline;
+    if (!current || !before) return;
+    // A lock that arrived in the meantime is honoured, and said.
+    if (!canMoveOutlinePoint(pointId, current.thoughts)) { toast.info(t('structure.pointLocked')); return; }
+    const opening = outlinePointGap(before, pointId);
     const after = projectOutlinePoint(before, pointId, gap);
-    if (!after || after === before) return;
+    // The way back of an earlier move may be gone: a neighbour it named was removed since.
+    if (!after && !undoable) toast.info(t('structure.movePointNoWayBack'));
+    if (!opening || !after || after === before) return;
     // One write carries the point and, with it, its thoughts and sketches to the new section (`replaceSermonOutline`).
     // The board follows the document, so it redraws from the answer.
     const version = shownPlacementVersion.current;
     void structureWriter.updateSermonOutline(sermonId, after, before, undefined, undefined, version ? { pointId, before, version } : undefined)
       .then(() => {
         // The point may have left for a column that is not on the screen (one section in focus): say where it went.
-        if (outlinePointGap(before, pointId)?.section !== gap.section) toast.success(t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }));
-      }, () => { toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })); });
+        const words = opening.section !== gap.section ? t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }) : t('structure.movePointMovedHere');
+        // The way back is the same command to the gap the point left.
+        const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writePointMove(pointId, opening, false) } } : undefined);
+        if (undoable) offerUndo(offered);
+      }, saveFailed);
+  };
+  const movePoint = (gap: OutlinePointGap) => {
+    const pointId = movingPointId;
+    setMovingPointId(null);
+    if (pointId) writePointMove(pointId, gap, true);
+  };
+
+  // A removed point can be put back whole — with the thoughts and sketches it held — while the page is open.
+  const offerPointBack = (removed: RemovedOutlinePoint) => {
+    if (!structureWriter.restoreOutlinePoint) return;
+    offerUndo(toast.message(t('structure.pointDeleted', { point: removed.point.text }), { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => {
+      void structureWriter.restoreOutlinePoint!(removed).then(restored => {
+        if (!restored) { toast.info(t('structure.pointAlreadyBack')); return; }
+        offerUndo(toast.message(t('structure.pointRestored', { point: removed.point.text }), { duration: UNDO_OFFER_MS,
+          action: { label: t('structure.deletePointAgain'), onClick: () => removePointAgain(removed.point.id) } }));
+      }, saveFailed);
+    } } }));
+  };
+  // A removal the column has just asked for. «Отменить» is offered once the board has redrawn without the point:
+  // a removal the writer held back (the plan changed elsewhere) never gets that far, and nothing is announced.
+  // Kept beside the render, not in it: the column may tell of a removal more than once, and noting it redraws nothing.
+  const removalsUnderWay = useRef<RemovedOutlinePoint[]>([]);
+  useEffect(() => {
+    if (!removalsUnderWay.current.length || !shownOutline) return;
+    const written = removalsUnderWay.current.filter(removed => !findPointSection(shownOutline, removed.point.id));
+    if (!written.length) return;
+    removalsUnderWay.current = removalsUnderWay.current.filter(removed => !written.includes(removed));
+    written.forEach(offerPointBack);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the offer reads only refs and the writer
+  }, [shownOutline]);
+  const removePointAgain = (pointId: string) => {
+    const current = shownSermon.current;
+    const removed = current && captureOutlinePointRemoval(current, pointId);
+    if (!current?.outline || !removed) return;
+    if (!canMoveOutlinePoint(pointId, current.thoughts)) { toast.info(t('structure.pointLocked')); return; }
+    void structureWriter.updateSermonOutline(sermonId, outlineWithoutPoint(current.outline, pointId), current.outline)
+      .then(() => offerPointBack(removed), saveFailed);
   };
 
   const handleOutlinePointDeleted = (pointId: string, sectionId: string) => {
     if (!sermon) return;
+    // The column has just written the removal; the sermon here is still the one that holds the point.
+    const removed = captureOutlinePointRemoval(sermon, pointId);
+    if (removed) removalsUnderWay.current = [...removalsUnderWay.current.filter(earlier => earlier.point.id !== pointId), removed];
 
     const thoughtsToUpdate = sermon.thoughts.filter(t => t.outlinePointId === pointId);
     if (thoughtsToUpdate.length === 0) return;

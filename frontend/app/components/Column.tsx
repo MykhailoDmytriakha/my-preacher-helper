@@ -1118,6 +1118,7 @@ export default function Column({
           onClose={() => setDeletePointId(null)}
           onConfirm={confirmDeletePoint}
           pointName={pointToDeleteDetail?.text || ''}
+          thoughtCount={deletePointId ? itemIndex.byPoint.get(deletePointId)?.items.length ?? 0 : 0}
         />
       </>
     );
@@ -1133,6 +1134,7 @@ export default function Column({
         onClose={() => setDeletePointId(null)}
         onConfirm={confirmDeletePoint}
         pointName={pointToDeleteDetail?.text || ''}
+        thoughtCount={deletePointId ? itemIndex.byPoint.get(deletePointId)?.items.length ?? 0 : 0}
       />
     </div>
   );

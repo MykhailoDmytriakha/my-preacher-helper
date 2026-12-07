@@ -11,6 +11,7 @@ import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { mergeOutline } from '@/utils/mergeOutline';
 import { mergeSections } from '@/utils/mergeSections';
 import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
+import { restoreOutlinePoint } from '@/utils/outlinePointRemoval';
 import { placeOfNode, scratchNoteAt } from '@/utils/scratchPlacement';
 import { readOutlineTitleText, sermonNoteChanged, withOutlineTitleText } from '@/utils/sermonNoteText';
 import { addSermonThought, deleteSermonThought, patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
@@ -217,6 +218,12 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       const live = shownSketch(current, shown);
       const next = live ? { ...current, scratch: current.scratch!.filter(note => note !== live) } : current;
       return { next, result: undefined };
+    }),
+    // «Отменить» after a point was removed: the point, the thoughts it held and its sketches come back in one write,
+    // as the removal took them away in one. `false`: the point is already in the plan, nothing was written.
+    restoreOutlinePoint: removed => edit(current => {
+      const next = restoreOutlinePoint(current, removed);
+      return { next: next ?? current, result: Boolean(next) };
     }),
     captureSketchEdit: captureSermonNoteText
       && (note => captureSermonNoteText({ kind: 'scratch', id: note.id, createdAt: note.createdAt }, note.text)),

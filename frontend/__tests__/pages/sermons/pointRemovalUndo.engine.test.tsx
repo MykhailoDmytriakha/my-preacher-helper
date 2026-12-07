@@ -1,0 +1,80 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+
+import { useEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
+import { createBrowserDataEngine } from '@/data-engine/browser.client';
+import { DataEngineProvider } from '@/data-engine/react.client';
+import { captureOutlinePointRemoval } from '@/utils/outlinePointRemoval';
+import { outlineWithoutPoint } from '@/utils/scratchPlacement';
+
+import { settleEngine } from '../../../test-utils/documentEngineHarness';
+import { membershipEngineHarness } from '../../../test-utils/membershipEngineHarness';
+
+import type { DataCommand, ResourceSnapshot } from '@/data-engine/types';
+import type { Sermon, SermonOutline } from '@/models/models';
+
+/**
+ * «Отменить» after a point was removed on the structure page, on the production writer and a real engine with
+ * the server's own planning: the removal is one command, the way back is one command, and the stored sermon
+ * is again what it was — the point in its gap, its thoughts under it and its sub-points, its sketches on it.
+ */
+jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' } }) }));
+jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
+jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
+
+const resource = { collection: 'sermons', id: 'sermon' };
+const outline: SermonOutline = {
+  introduction: [{ id: 'welcome', text: 'Welcome' }],
+  main: [{ id: 'law', text: 'Law' }, { id: 'grace', text: 'Grace', subPoints: [{ id: 'given', text: 'Given', position: 0 }] }, { id: 'faith', text: 'Faith' }],
+  conclusion: [],
+};
+const thought = (id: string, outlinePointId: string, subPointId?: string) => ({ id, text: `Thought ${id}`, tags: [], date: '2026-12-07', outlinePointId, ...(subPointId && { subPointId }) });
+const thoughts = [thought('w1', 'welcome'), thought('l1', 'law'), thought('g1', 'grace', 'given'), thought('g2', 'grace'), thought('f1', 'faith')];
+const placed = { introduction: ['w1'], main: ['l1', 'g1', 'g2', 'f1'], conclusion: [], ambiguous: [] };
+const scratch = [{ id: 'sketch', text: 'A sketch on the point', createdAt: '2026-12-01T00:00:00.000Z', section: 'main', outlinePointId: 'grace' }];
+const initial: ResourceSnapshot = { resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false }, value: {
+  userId: 'owner', title: 'Sermon', verse: 'Ephesians 2:8', date: '2026-12-07', thoughts, structure: placed, thoughtsBySection: placed, outline, scratch,
+} as unknown as ResourceSnapshot['value'] };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS = 'sermons';
+});
+afterEach(() => { delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; });
+
+it('removes a point in one command and puts it back whole in one more', async () => {
+  const harness = membershipEngineHarness([initial]);
+  jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
+  const { result } = renderHook(() => useEngineStructureWriter(resource.id, 'owner'), {
+    wrapper: ({ children }) => <DataEngineProvider>{children}</DataEngineProvider>,
+  });
+  await waitFor(() => expect(result.current.document.state?.durable).toBe(true));
+  const deliver = async () => { await act(async () => { await result.current.document.save(); await harness.engine.retry(); await settleEngine(); }); };
+  const stored = () => harness.read(resource).value as unknown as Sermon;
+  const links = (sermon: Sermon) => sermon.thoughts.map(item => [item.id, item.outlinePointId ?? null, item.subPointId ?? null]);
+
+  // The page remembers what the point held, then the removal is written.
+  const removed = captureOutlinePointRemoval(initial.value as unknown as Sermon, 'grace')!;
+  await act(async () => { await result.current.writer.updateSermonOutline(resource.id, outlineWithoutPoint(outline, 'grace'), outline); });
+  await deliver();
+  expect(stored().outline!.main.map(point => point.id)).toEqual(['law', 'faith']);
+  expect(links(stored()).filter(([id]) => String(id).startsWith('g'))).toEqual([['g1', null, null], ['g2', null, null]]);
+
+  // «Отменить».
+  let restored = false;
+  await act(async () => { restored = await result.current.writer.restoreOutlinePoint!(removed); });
+  await deliver();
+
+  expect(restored).toBe(true);
+  const sent = jest.mocked(harness.transport.send).mock.calls.map(([command]) => command as Extract<DataCommand, { kind: 'update' }>);
+  expect(sent).toHaveLength(2);
+  expect(stored().outline).toEqual(outline);
+  expect(links(stored())).toEqual(links(initial.value as unknown as Sermon));
+  expect(stored().structure).toEqual(placed);
+  expect(stored().scratch).toEqual(scratch);
+
+  // A second «Отменить» of the same removal finds the point in the plan and writes nothing.
+  await act(async () => { restored = await result.current.writer.restoreOutlinePoint!(removed); });
+  await deliver();
+  expect(restored).toBe(false);
+  expect(harness.transport.send).toHaveBeenCalledTimes(2);
+});

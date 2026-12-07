@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 
 import type { ScratchNote, SermonOutline, Thought, ThoughtsBySection } from '@/models/models';
 import type { OutlineInputSequence } from '@/utils/outlineCapture';
+import type { RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import type { CaptureOutlineNote, OutlineNoteTarget, OutlineTitleOpening, OutlineTitleVersion, SaveSermonNoteText } from '@/utils/sermonNoteText';
 import type { StructureSectionId } from '@/utils/structureTags';
 
@@ -36,6 +37,8 @@ export interface StructureWriter {
   addSketch?(target: OutlineNoteTarget, text: string): Promise<unknown>;
   editSketch?(shown: Pick<ScratchNote, 'id' | 'createdAt' | 'text'>, text: string): Promise<unknown>;
   deleteSketch?(shown: Pick<ScratchNote, 'id' | 'createdAt' | 'text'>): Promise<unknown>;
+  /** Puts a removed point back with the thoughts and sketches it held; `false` when it is already in the plan. */
+  restoreOutlinePoint?(removed: RemovedOutlinePoint): Promise<boolean>;
   captureSketchEdit?(note: ScratchNote): SaveSermonNoteText;
   outlineTitleVersion?(opening: OutlineTitleOpening): OutlineTitleVersion | undefined;
   outlinePlacementVersion?(shown?: SermonOutline): OutlinePlacementVersion | undefined;

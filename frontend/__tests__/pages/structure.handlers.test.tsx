@@ -66,7 +66,7 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('sonner', () => ({
-  toast: { success: jest.fn(), error: jest.fn(), loading: jest.fn() },
+  toast: { success: jest.fn(() => 'toast-success'), error: jest.fn(), loading: jest.fn(), message: jest.fn(() => 'toast-message'), info: jest.fn(), dismiss: jest.fn() },
 }));
 
 const focusModeState: { focusedColumn: string | null } = { focusedColumn: 'introduction' };
@@ -78,6 +78,7 @@ let autoTriggerSubPointDelete = false;
 let suppressAutomaticColumnHandlers = false;
 let addOutlinePointHandler: AddOutlinePoint | null = null;
 let movePointHandler: ((pointId: string) => void) | undefined;
+let deletedPointHandler: ((pointId: string, columnId: string) => void) | undefined;
 // An AI sorting review holds the board in most of these tests; the «Переместить…» tests switch it off.
 let mockAiReviewPending = true;
 
@@ -191,6 +192,7 @@ jest.mock('@/components/Column', () => {
     React.useEffect(() => {
       addOutlinePointHandler = props.onAddOutlinePoint;
       movePointHandler = props.onMovePoint;
+      deletedPointHandler = props.onOutlinePointDeleted;
       if (suppressAutomaticColumnHandlers) return;
       props.onSwitchPage?.(props.id);
       props.onAudioThoughtCreated?.({
@@ -253,6 +255,7 @@ describe('StructurePage handlers', () => {
     suppressAutomaticColumnHandlers = false;
     addOutlinePointHandler = null;
     movePointHandler = undefined;
+    deletedPointHandler = undefined;
     mockAiReviewPending = true;
     localStorage.clear();
   });
@@ -644,17 +647,21 @@ describe('StructurePage handlers', () => {
       createMockThought({ id: 't2', date, text: 'Grace words', outlinePointId: 'grace', isLocked: true }),
     ];
     const version = { generation: 'g', observedRevision: 7 };
-    const openPage = (aiReviewPending = false) => {
-      suppressAutomaticColumnHandlers = true;
-      mockAiReviewPending = aiReviewPending;
-      const sermon = createMockSermon({ id: 'sermon-1', thoughts, outline,
+    /** What the board draws: the engine's sermon, as the page's data hook hands it over. */
+    const draw = (plan: typeof outline) => {
+      const sermon = createMockSermon({ id: 'sermon-1', thoughts, outline: plan,
         structure: { introduction: ['t1'], main: ['t2'], conclusion: [], ambiguous: [] } });
       (useSermonStructureData as jest.Mock).mockReturnValue({
         sermon, containers: { introduction: [createMockItem({ id: 't1' })], main: [createMockItem({ id: 't2', isLocked: true })], conclusion: [], ambiguous: [] },
-        outlinePoints: outline, setSermon: jest.fn(), setContainers: jest.fn(),
+        outlinePoints: plan, setSermon: jest.fn(), setContainers: jest.fn(),
         requiredTagColors: { introduction: '#000', main: '#000', conclusion: '#000' }, allowedTags: [],
         loading: false, error: null, isAmbiguousVisible: true, setIsAmbiguousVisible: jest.fn(), syncFromEngine: jest.fn(), retry: jest.fn(),
       });
+    };
+    const openPage = (aiReviewPending = false) => {
+      suppressAutomaticColumnHandlers = true;
+      mockAiReviewPending = aiReviewPending;
+      draw(outline);
       Object.assign(mockEngineWriter, { outlinePlacementVersion: jest.fn(() => version) });
       return render(<StructurePage />);
     };
@@ -674,8 +681,31 @@ describe('StructurePage handlers', () => {
       expect(updateSermonOutline).toHaveBeenCalledTimes(1);
       expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', between, outline, undefined, undefined, { pointId: 'welcome', before: outline, version });
       expect(screen.queryByRole('region', { name: 'structure.mainPart' })).not.toBeInTheDocument();
-      // The point left its column: the page says where it went.
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMoved'));
+      // The point left its column: the page says where it went, and offers the way back.
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMoved', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.undo' }) })));
+    });
+
+    it('takes the point back to the gap it left when «Отменить» is pressed, and offers no second way back', async () => {
+      const page = openPage();
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      act(() => movePointHandler!('faith'));
+      // «faith» to the beginning of the main part; it stood after «grace».
+      fireEvent.click(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button')[0]);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMovedHere', expect.anything()));
+      const offer = (toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
+      // The board redraws from the document: «faith» now stands first.
+      const moved = { ...outline, main: [outline.main[1], outline.main[0]] };
+      draw(moved);
+      page.rerender(<StructurePage />);
+
+      act(() => offer.action.onClick());
+
+      expect(updateSermonOutline).toHaveBeenCalledTimes(2);
+      // The way back is the same command, from the plan the board shows now, to the gap the point left.
+      expect((updateSermonOutline as jest.Mock).mock.calls[1].slice(0, 3)).toEqual(['sermon-1', outline, moved]);
+      expect((updateSermonOutline as jest.Mock).mock.calls[1][5]).toMatchObject({ pointId: 'faith', before: moved });
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
+      expect((toast.success as jest.Mock).mock.calls[1][1]).toBeUndefined();
     });
 
     it('names the version the board last drew, not a newer saved one it has not shown yet', async () => {
@@ -689,9 +719,96 @@ describe('StructurePage handlers', () => {
       fireEvent.click(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button')[0]);
 
       expect((updateSermonOutline as jest.Mock).mock.calls[0][5]).toMatchObject({ pointId: 'faith', version: { generation: 'g', observedRevision: 7 } });
-      // Inside its own section the move needs no word about where the point went.
-      await act(async () => { await Promise.resolve(); });
-      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    describe('«Отменить» after a point was removed', () => {
+      const restoreOutlinePoint = jest.fn<Promise<boolean>, [unknown]>();
+      beforeEach(() => { restoreOutlinePoint.mockReset().mockResolvedValue(true); Object.assign(mockEngineWriter, { restoreOutlinePoint }); });
+      afterEach(() => { delete (mockEngineWriter as { restoreOutlinePoint?: unknown }).restoreOutlinePoint; });
+      const offered = (call: number) => (toast.message as jest.Mock).mock.calls[call] as [string, { action: { label: string; onClick: () => void } }];
+      const withoutWelcome = { ...outline, introduction: [] };
+      /** The column has written the removal of «welcome» and tells the page; then the board redraws without it. */
+      const removeWelcome = async () => {
+        const page = openPage();
+        await waitFor(() => expect(deletedPointHandler).toBeDefined());
+        act(() => deletedPointHandler!('welcome', 'introduction'));
+        return page;
+      };
+      const redraw = (page: ReturnType<typeof render>, plan: typeof outline) => { draw(plan); page.rerender(<StructurePage />); };
+
+      it('offers the point back with what it held, puts it back in one write, and then offers the removal again', async () => {
+        const page = await removeWelcome();
+        // Nothing is announced before the board has redrawn without the point.
+        expect(toast.message).not.toHaveBeenCalled();
+        redraw(page, withoutWelcome);
+
+        expect(offered(0)).toEqual(['structure.pointDeleted', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.undo' }) })]);
+        await act(async () => { offered(0)[1].action.onClick(); });
+
+        expect(restoreOutlinePoint).toHaveBeenCalledTimes(1);
+        expect(restoreOutlinePoint).toHaveBeenCalledWith({ point: outline.introduction[0], gap: { section: 'introduction', previous: null, next: null },
+          thoughts: [{ id: 't1', subPointId: null, leftIn: 'introduction' }], sketches: [], reminders: [] });
+        await waitFor(() => expect(offered(1)).toEqual(['structure.pointRestored', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.deletePointAgain' }) })]));
+
+        // The board shows the point again; «Удалить снова» is one write of the plan without it, and it can be undone again.
+        redraw(page, outline);
+        await act(async () => { offered(1)[1].action.onClick(); });
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', withoutWelcome, outline);
+        await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(3));
+        expect(offered(2)[0]).toBe('structure.pointDeleted');
+      });
+
+      it('announces nothing while the plan still shows the point: the removal was held back', async () => {
+        const page = await removeWelcome();
+        redraw(page, outline);
+        expect(toast.message).not.toHaveBeenCalled();
+      });
+
+      it('takes its offers off the screen when the board is left', async () => {
+        const page = await removeWelcome();
+        redraw(page, withoutWelcome);
+        expect(toast.message).toHaveBeenCalledTimes(1);
+        page.unmount();
+        expect(toast.dismiss).toHaveBeenCalledWith('toast-message');
+      });
+
+      it('says the point is already in the plan when there is nothing to put back', async () => {
+        restoreOutlinePoint.mockResolvedValue(false);
+        const page = await removeWelcome();
+        redraw(page, withoutWelcome);
+        await act(async () => { offered(0)[1].action.onClick(); });
+
+        await waitFor(() => expect(toast.info).toHaveBeenCalledWith('structure.pointAlreadyBack'));
+        expect(toast.message).toHaveBeenCalledTimes(1);
+      });
+
+      it('says so when the point cannot be put back', async () => {
+        restoreOutlinePoint.mockRejectedValue(new Error('refused'));
+        const page = await removeWelcome();
+        redraw(page, withoutWelcome);
+        await act(async () => { offered(0)[1].action.onClick(); });
+
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save the outline'));
+      });
+    });
+
+    it('says that the place a moved point came from is gone, instead of doing nothing', async () => {
+      const page = openPage();
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      act(() => movePointHandler!('faith'));
+      // «faith» stood after «grace»; it goes to the beginning of the main part.
+      fireEvent.click(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button')[0]);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+      const offer = (toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
+      // Meanwhile «grace», the neighbour that place was named by, left the plan.
+      draw({ ...outline, main: [outline.main[1]] });
+      page.rerender(<StructurePage />);
+
+      act(() => offer.action.onClick());
+
+      expect(toast.info).toHaveBeenCalledWith('structure.movePointNoWayBack');
+      expect(updateSermonOutline).toHaveBeenCalledTimes(1);
     });
 
     it('offers no command while an AI sorting review holds the board', async () => {

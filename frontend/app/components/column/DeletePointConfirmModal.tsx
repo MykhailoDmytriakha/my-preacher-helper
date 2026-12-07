@@ -12,6 +12,8 @@ interface DeletePointConfirmModalProps {
   onClose: () => void;
   onConfirm: () => void;
   pointName: string;
+  /** How many thoughts the point holds: they stay in the section, without a point. */
+  thoughtCount?: number;
 }
 
 export function DeletePointConfirmModal({
@@ -19,6 +21,7 @@ export function DeletePointConfirmModal({
   onClose,
   onConfirm,
   pointName,
+  thoughtCount = 0,
 }: DeletePointConfirmModalProps) {
   const [inputValue, setInputValue] = useState("");
   const { t } = useTranslation();
@@ -38,12 +41,16 @@ export function DeletePointConfirmModal({
       onConfirm={onConfirm}
       title={t("structure.deletePointConfirmTitle", { defaultValue: "Delete Structure Point" })}
       description={t("structure.deletePointConfirmDesc", {
-        defaultValue: "Are you sure you want to delete this point? This action cannot be undone. To confirm, type the name of the point:",
+        defaultValue: "The point will be deleted. Its thoughts and sketches stay in the section, without a point.",
       })}
       confirmText={t(TRANSLATION_COMMON_DELETE, { defaultValue: "Delete" })}
       isDestructive={true}
       confirmDisabled={!isMatch}
     >
+      {thoughtCount > 0 && (
+        <p className="mb-3 text-sm text-gray-700 dark:text-gray-300">{t('structure.deletePointThoughts', { number: thoughtCount })}</p>
+      )}
+      <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">{t('structure.deletePointTypeName')}</p>
       <div className="mb-4 select-all rounded-lg border border-gray-200 bg-gray-50 p-3 text-center font-medium text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
         {pointName}
       </div>
