@@ -31,6 +31,7 @@ import { keyboardReaches } from '@/utils/modalLayerRegistry';
 import { OutlineCapture } from '@/utils/outlineCapture';
 import { chooseOutlineLocalChanges, OutlineChoiceReviewRequiredError, readOutlineTextChoice } from '@/utils/outlineChoice';
 import { outlinePointGap, outlineSubpointGap, projectOutlinePoint, projectOutlineSubpoint } from '@/utils/outlineDnd';
+import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { withOutlineTitleText, readOutlineNoteText, withOutlineNoteText } from '@/utils/sermonNoteText';
 import { EMERALD_ACTION } from '@/utils/themeColors';
@@ -192,6 +193,7 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
   const savingTemplateRef = useRef(false);
 
   const saveQueue = useMemo(() => new OutlineCapture(writer, sermon.id), [writer, sermon.id]);
+  const lockedPointIds = useMemo(() => lockedOutlinePointIds(sermon.thoughts ?? []), [sermon.thoughts]);
   const placementVersion = useRef<ReturnType<NonNullable<typeof writer.outlinePlacementVersion>>>(undefined);
   const sessionRef = useRef(0);
   const noteOpening = useRef<CaptureOutlineNote | undefined>(undefined);
@@ -405,6 +407,8 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
   const undo = useCallback(() => {
     if (undoStack.length === 0) return;
     const entry = undoStack[undoStack.length - 1];
+    // A lock pins the place: a point locked since it was moved is not carried back.
+    if (entry.pointId && lockedPointIds.has(entry.pointId)) { toast.error(t('structure.pointLocked')); return; }
     const previous = historyOutline(outline, entry);
     if (!previous) { toast.error(t('planEditor.pointPlacement.restoreFailed')); return; }
     setUndoStack(undoStack.slice(0, -1));
@@ -413,11 +417,12 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
     setOutline(previous);
     persist(previous, entry.subPointId ? { subPointMove: { pointId: entry.subPointId, before: outline } }
       : entry.pointId ? { pointMove: { pointId: entry.pointId, before: outline } } : undefined);
-  }, [undoStack, outline, persist, t]);
+  }, [undoStack, outline, persist, t, lockedPointIds]);
 
   const redo = useCallback(() => {
     if (redoStack.length === 0) return;
     const entry = redoStack[redoStack.length - 1];
+    if (entry.pointId && lockedPointIds.has(entry.pointId)) { toast.error(t('structure.pointLocked')); return; }
     const next = historyOutline(outline, entry);
     if (!next) { toast.error(t('planEditor.pointPlacement.restoreFailed')); return; }
     setRedoStack(redoStack.slice(0, -1));
@@ -426,7 +431,7 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
     setOutline(next);
     persist(next, entry.subPointId ? { subPointMove: { pointId: entry.subPointId, before: outline } }
       : entry.pointId ? { pointMove: { pointId: entry.pointId, before: outline } } : undefined);
-  }, [redoStack, outline, persist, t]);
+  }, [redoStack, outline, persist, t, lockedPointIds]);
 
   const clearPlan = () => {
     setClearConfirmOpen(false);
@@ -796,6 +801,7 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
             onTitleChange={(next, opening) => handleChange(next, undefined, opening)}
             captureNoteEdit={captureNoteEdit}
             isReadOnly={isReadOnly || !conflictReady}
+            lockedPointIds={lockedPointIds}
             showNotes
             getSubPointThoughtCount={getSubPointThoughtCount}
             getPointThoughtCount={getPointThoughtCount}

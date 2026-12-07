@@ -304,3 +304,21 @@ it('keeps the point\'s sketches in sight while its title is edited', () => {
   expect(screen.getByDisplayValue('Point')).toBeInTheDocument();
   expect(screen.getAllByRole('textbox', { name: 'Note' })[0]).toHaveValue('Point note');
 });
+
+it('offers «Переместить…» on an unlocked point outside focus mode and nowhere on a locked one (a lock pins the place)', () => {
+  const onMovePoint = jest.fn();
+  const props = { ...base, pointItems: [item('first'), item('second', true)], onMovePoint };
+  const { rerender } = render(<OutlinePointCard {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'structure.movePoint' }));
+  expect(onMovePoint).toHaveBeenCalledWith('point');
+
+  // A point without thoughts is not locked.
+  rerender(<OutlinePointCard {...props} pointItems={[]} />);
+  expect(screen.getByRole('button', { name: 'structure.movePoint' })).toBeInTheDocument();
+
+  rerender(<OutlinePointCard {...props} pointItems={[item('first', true), item('second', true)]} />);
+  expect(screen.queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
+
+  rerender(<OutlinePointCard {...props} isFocusMode />);
+  expect(screen.queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
+});

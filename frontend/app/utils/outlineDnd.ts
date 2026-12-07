@@ -185,6 +185,28 @@ export function projectOutlinePoint(outline: SermonOutline, pointId: string, gap
   return movePoint(outline, pointId, gap.section, gap.next === null ? previous + 1 : next);
 }
 
+/** One place a point may be put: the gap, the point it would stand after, and whether it stands there now. */
+export type OutlinePointPlace = { gap: OutlinePointGap; after: { id: string; text: string } | null; current: boolean };
+
+/**
+ * Every place this point can take, section by section, in the order the plan shows them. A place is the pair of
+ * neighbours the point would stand between, the point itself left out: the same gap a drag records, so a command
+ * and a gesture name a place in one way.
+ */
+export function outlinePointPlaces(outline: SermonOutline, pointId: string): OutlinePointPlace[] {
+  const now = outlinePointGap(outline, pointId);
+  if (!now) return [];
+  return SECTION_KEYS.flatMap(section => {
+    const others = listOf(outline, section).filter(point => point.id !== pointId);
+    return Array.from({ length: others.length + 1 }, (_, index): OutlinePointPlace => {
+      const previous = others[index - 1], next = others[index];
+      return { gap: { section, previous: previous?.id ?? null, next: next?.id ?? null },
+        after: previous ? { id: previous.id, text: previous.text } : null,
+        current: section === now.section && (previous?.id ?? null) === now.previous && (next?.id ?? null) === now.next };
+    });
+  });
+}
+
 /**
  * A point becomes a sub-point of another point. Its own sub-points follow it and
  * land right after it under the new parent — see the note at the top of the file.

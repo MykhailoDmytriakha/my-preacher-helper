@@ -44,6 +44,8 @@ export interface ColumnProps {
   onAddThought?: (sectionId: string, outlinePointId?: string) => void;
   onOutlineUpdate?: (updatedOutline: SermonOutline) => void;
   onOutlinePointDeleted?: (pointId: string, columnId: string) => void;
+  /** Opens «Переместить…» for a point; the page owns the window and the write, because a move may leave this column. */
+  onMovePoint?: (pointId: string) => void;
   onSubPointDeleted?: (outlinePointId: string, subPointId: string, columnId: string) => void;
   onAddOutlinePoint?: AddOutlinePoint;
   thoughtsPerSermonPoint?: Record<string, number>;

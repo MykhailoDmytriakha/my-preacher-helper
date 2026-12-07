@@ -2,7 +2,7 @@
 
 
 import { useDroppable } from '@dnd-kit/core';
-import { PlusIcon, CheckIcon, XMarkIcon, TrashIcon, Bars3Icon, SparklesIcon, ChevronDownIcon } from '@heroicons/react/24/outline';
+import { PlusIcon, CheckIcon, XMarkIcon, TrashIcon, Bars3Icon, SparklesIcon, ChevronDownIcon, ArrowsUpDownIcon } from '@heroicons/react/24/outline';
 import React from 'react';
 
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
@@ -61,6 +61,8 @@ export const OutlinePointCard: React.FC<{
   dragHandleProps?: React.HTMLAttributes<HTMLElement> | null;
   onEditPoint?: (point: SermonPoint) => void;
   onDeletePoint?: (pointId: string) => void;
+  /** Opens «Переместить…»: another place in the section or another section, without dragging. */
+  onMovePoint?: (pointId: string) => void;
   // For inline edit in normal mode
   onSaveEdit?: (pointId: string, newText: string, openingText: string, version?: OutlineTitleVersion) => Promise<unknown> | void;
   // Sub-point operations
@@ -98,6 +100,7 @@ export const OutlinePointCard: React.FC<{
   dragHandleProps,
   onEditPoint,
   onDeletePoint,
+  onMovePoint,
   onSaveEdit,
   onAddSubPoint,
   onEditSubPoint,
@@ -349,6 +352,16 @@ export const OutlinePointCard: React.FC<{
             ) : (
               <SparklesIcon className="h-4 w-4" />
             )}
+          </button>
+        )}
+        {!isFocusMode && onMovePoint && !isPointLocked && (
+          <button
+            aria-label={t('structure.movePoint')}
+            onClick={() => onMovePoint(point.id)}
+            className={`p-1 text-gray-400 hover:text-blue-600 dark:text-gray-500 dark:hover:text-blue-400 rounded transition-colors flex-shrink-0 ${hoverActions.actions}`}
+            title={t('structure.movePoint')}
+          >
+            <ArrowsUpDownIcon className="h-4 w-4" />
           </button>
         )}
         {/* Delete button (only if not reviewed, not focus mode) - Moved next to text */}

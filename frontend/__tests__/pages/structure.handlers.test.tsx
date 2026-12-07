@@ -77,6 +77,9 @@ let autoTriggerThoughtLock = false;
 let autoTriggerSubPointDelete = false;
 let suppressAutomaticColumnHandlers = false;
 let addOutlinePointHandler: AddOutlinePoint | null = null;
+let movePointHandler: ((pointId: string) => void) | undefined;
+// An AI sorting review holds the board in most of these tests; the «Переместить…» tests switch it off.
+let mockAiReviewPending = true;
 
 jest.mock('@dnd-kit/core', () => {
   const MockDndContext = ({ children, onDragEnd }: any) => {
@@ -98,7 +101,7 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useAiSortingDiff', (
     const highlighted = { t1: { type: 'moved' as const } };
     return {
       highlightedItems: highlighted,
-      isDiffModeActive: true,
+      isDiffModeActive: mockAiReviewPending,
       isSorting: false,
       handleAiSort: handleAiSortSpy,
       handleKeepItem: jest.fn(),
@@ -187,6 +190,7 @@ jest.mock('@/components/Column', () => {
     const clickedPointLock = React.useRef(false);
     React.useEffect(() => {
       addOutlinePointHandler = props.onAddOutlinePoint;
+      movePointHandler = props.onMovePoint;
       if (suppressAutomaticColumnHandlers) return;
       props.onSwitchPage?.(props.id);
       props.onAudioThoughtCreated?.({
@@ -248,6 +252,8 @@ describe('StructurePage handlers', () => {
     autoTriggerSubPointDelete = false;
     suppressAutomaticColumnHandlers = false;
     addOutlinePointHandler = null;
+    movePointHandler = undefined;
+    mockAiReviewPending = true;
     localStorage.clear();
   });
 
@@ -623,6 +629,109 @@ describe('StructurePage handlers', () => {
     expect(setThoughtLocks.mock.calls[0]).toEqual([[first, second], true]);
     expect(setThoughtLocks).toHaveBeenCalledTimes(1);
     expect(sermon.thoughts.map(thought => Boolean(thought.isLocked))).toEqual([false, true]);
+  });
+
+  describe('the «Переместить…» command of a point', () => {
+    const date = '2026-12-07T00:00:00.000Z';
+    const outline = {
+      introduction: [createMockSermonPoint({ id: 'welcome', text: 'Welcome' })],
+      main: [createMockSermonPoint({ id: 'grace', text: 'Grace' }), createMockSermonPoint({ id: 'faith', text: 'Faith' })],
+      conclusion: [],
+    };
+    // «grace» is locked: its only thought is locked. «welcome» holds an open thought.
+    const thoughts = [
+      createMockThought({ id: 't1', date, text: 'Opening words', outlinePointId: 'welcome' }),
+      createMockThought({ id: 't2', date, text: 'Grace words', outlinePointId: 'grace', isLocked: true }),
+    ];
+    const version = { generation: 'g', observedRevision: 7 };
+    const openPage = (aiReviewPending = false) => {
+      suppressAutomaticColumnHandlers = true;
+      mockAiReviewPending = aiReviewPending;
+      const sermon = createMockSermon({ id: 'sermon-1', thoughts, outline,
+        structure: { introduction: ['t1'], main: ['t2'], conclusion: [], ambiguous: [] } });
+      (useSermonStructureData as jest.Mock).mockReturnValue({
+        sermon, containers: { introduction: [createMockItem({ id: 't1' })], main: [createMockItem({ id: 't2', isLocked: true })], conclusion: [], ambiguous: [] },
+        outlinePoints: outline, setSermon: jest.fn(), setContainers: jest.fn(),
+        requiredTagColors: { introduction: '#000', main: '#000', conclusion: '#000' }, allowedTags: [],
+        loading: false, error: null, isAmbiguousVisible: true, setIsAmbiguousVisible: jest.fn(), syncFromEngine: jest.fn(), retry: jest.fn(),
+      });
+      Object.assign(mockEngineWriter, { outlinePlacementVersion: jest.fn(() => version) });
+      return render(<StructurePage />);
+    };
+    afterEach(() => { delete (mockEngineWriter as { outlinePlacementVersion?: unknown }).outlinePlacementVersion; });
+
+    it('carries the point to the chosen place of another section in one write that names the point and the plan it left', async () => {
+      openPage();
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      act(() => movePointHandler!('welcome'));
+
+      const main = within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button');
+      // «To the beginning», «after Grace», «after Faith».
+      expect(main).toHaveLength(3);
+      fireEvent.click(main[1]);
+
+      const between = { ...outline, introduction: [], main: [outline.main[0], outline.introduction[0], outline.main[1]] };
+      expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+      expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', between, outline, undefined, undefined, { pointId: 'welcome', before: outline, version });
+      expect(screen.queryByRole('region', { name: 'structure.mainPart' })).not.toBeInTheDocument();
+      // The point left its column: the page says where it went.
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMoved'));
+    });
+
+    it('names the version the board last drew, not a newer saved one it has not shown yet', async () => {
+      const outlinePlacementVersion = jest.fn(() => version);
+      openPage();
+      Object.assign(mockEngineWriter, { outlinePlacementVersion });
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      // A newer copy reaches the device; the board has not redrawn (its plan object is the same).
+      outlinePlacementVersion.mockReturnValue({ generation: 'g', observedRevision: 8 });
+      act(() => movePointHandler!('faith'));
+      fireEvent.click(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button')[0]);
+
+      expect((updateSermonOutline as jest.Mock).mock.calls[0][5]).toMatchObject({ pointId: 'faith', version: { generation: 'g', observedRevision: 7 } });
+      // Inside its own section the move needs no word about where the point went.
+      await act(async () => { await Promise.resolve(); });
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it('offers no command while an AI sorting review holds the board', async () => {
+      openPage(true);
+      await waitFor(() => expect(screen.getByTestId('column-introduction')).toBeInTheDocument());
+      expect(movePointHandler).toBeUndefined();
+    });
+
+    it('shows the place the point stands in as taken and writes nothing when the window is closed', async () => {
+      openPage();
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      act(() => movePointHandler!('faith'));
+
+      const main = within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button');
+      expect(main.map(button => (button as HTMLButtonElement).disabled)).toEqual([false, true]);
+      expect(main[1]).toHaveTextContent('structure.movePointHere');
+      fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
+
+      expect(screen.queryByRole('region', { name: 'structure.mainPart' })).not.toBeInTheDocument();
+      expect(updateSermonOutline).not.toHaveBeenCalled();
+    });
+
+    it('opens no window for a locked point', async () => {
+      openPage();
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      act(() => movePointHandler!('grace'));
+
+      expect(screen.queryByRole('region', { name: 'structure.mainPart' })).not.toBeInTheDocument();
+      expect(updateSermonOutline).not.toHaveBeenCalled();
+    });
+
+    it('says so when the write is refused', async () => {
+      (updateSermonOutline as jest.Mock).mockRejectedValueOnce(new Error('refused'));
+      openPage();
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      act(() => movePointHandler!('welcome'));
+      fireEvent.click(within(screen.getByRole('region', { name: 'structure.conclusion' })).getAllByRole('button')[0]);
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save the outline'));
+    });
   });
 
   it('toggles vertical layout and persists preference when not in focus mode', async () => {

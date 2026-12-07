@@ -113,6 +113,8 @@ interface OutlineBoardProps {
   onPointMove?: (next: SermonOutline, pointId: string) => void;
   onSubPointPlacement?: (next: SermonOutline, subPointId: string) => void;
   isReadOnly?: boolean;
+  /** Points whose thoughts are all locked: a lock pins the place, so they are neither lifted nor deleted (`utils/outlineLocks`). */
+  lockedPointIds?: ReadonlySet<string>;
   /** Optional: count of thoughts attached to a sub-point, for the delete warning. */
   getSubPointThoughtCount?: (subPointId: string) => number;
   /** Optional: count of thoughts attached to a point (incl. its sub-points), for the delete warning. */
@@ -158,6 +160,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
   onTitleChange,
   captureTitleEdit,
   isReadOnly = false,
+  lockedPointIds,
   getSubPointThoughtCount,
   getPointThoughtCount,
   onPointDeleted,
@@ -320,7 +323,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
   // blocks, and the project uses dialog components). The overlay is `fixed` at a
   // z-index above the plan-editor modal so it works both inside it and standalone.
   const deletePoint = (point: OutlinePoint) => {
-    if (isReadOnly) return;
+    if (isReadOnly || lockedPointIds?.has(point.id)) return;
     setPendingDelete(point);
   };
 
@@ -472,6 +475,8 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     }
     if (isReadOnly) return;
     if (!subject || !overId) return;
+    // A lock pins the place: a locked point is neither moved nor put under another point, whatever lifted it.
+    if (subject.kind === 'point' && lockedPointIds?.has(subject.id)) return;
 
     const outline = toOutline(points);
     const transition = resolveOutlineDrop(outline, subject, overId, scratch?.placements);
@@ -893,7 +898,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
               {colPoints.map((point, index) => (
                 <React.Fragment key={point.id}>
                   {renderDropGap(gapDropId(section, index))}
-                  <DraggableCard dragId={dragIdFor('point', point.id)} disabled={isReadOnly}>
+                  <DraggableCard dragId={dragIdFor('point', point.id)} disabled={isReadOnly || Boolean(lockedPointIds?.has(point.id))}>
                   {({ setNodeRef: setCardRef, handleProps, isDragging }) => (
                       <DropZone
                         dropId={intoPointDropId(point.id)}
@@ -948,7 +953,8 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                         <div className="flex items-start gap-1.5 p-2">
                           <div
                             {...handleProps}
-                            className={`mt-0.5 touch-none text-gray-400 dark:text-gray-500 ${isReadOnly ? 'cursor-not-allowed opacity-50' : 'cursor-grab hover:text-gray-600 dark:hover:text-gray-300'}`}
+                            title={lockedPointIds?.has(point.id) ? t('structure.pointLocked') : undefined}
+                            className={`mt-0.5 touch-none text-gray-400 dark:text-gray-500 ${isReadOnly || lockedPointIds?.has(point.id) ? 'cursor-not-allowed opacity-50' : 'cursor-grab hover:text-gray-600 dark:hover:text-gray-300'}`}
                             aria-label={t('common.dragToReorder')}
                           >
                             <Bars3Icon className="h-5 w-5" />
@@ -1026,9 +1032,9 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                               >
                                 <PencilIcon className="h-4 w-4" />
                               </button>}
-                              <button type="button" aria-label={t(DELETE_KEY)} onClick={() => deletePoint(point)} className="p-1 text-gray-400 hover:text-red-600 dark:hover:text-red-400">
+                              {!lockedPointIds?.has(point.id) && <button type="button" aria-label={t(DELETE_KEY)} onClick={() => deletePoint(point)} className="p-1 text-gray-400 hover:text-red-600 dark:hover:text-red-400">
                                 <TrashIcon className="h-4 w-4" />
-                              </button>
+                              </button>}
                             </div>
                           )}
                         </div>

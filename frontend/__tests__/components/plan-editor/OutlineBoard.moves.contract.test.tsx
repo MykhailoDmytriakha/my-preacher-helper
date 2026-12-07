@@ -100,3 +100,19 @@ it('keeps read-only structure and placements untouched', () => {
   const result = setup(true); drop('sub:child', 'into-point:target');
   expect(result.onChange).not.toHaveBeenCalled(); expect(result.onPlace).not.toHaveBeenCalled();
 });
+
+it('leaves a locked point where it stands, offers no deletion of it, and still takes an unlocked point under it (a lock pins the place)', () => {
+  const onChange = jest.fn();
+  const { container } = render(<OutlineBoard value={outline()} onChange={onChange} lockedPointIds={new Set(['source'])} />);
+  const deleteButtons = () => [...container.querySelectorAll('button')].filter(button => /delete/i.test(button.getAttribute('aria-label') ?? ''));
+  // Two points and two sub-points on the board; only the locked point lost its delete button.
+  expect(deleteButtons()).toHaveLength(3);
+
+  drop('point:source', 'into-point:target');
+  drop('point:source', 'subgap:target:0');
+  expect(onChange).not.toHaveBeenCalled();
+
+  drop('point:target', 'into-point:source');
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect((onChange.mock.calls[0][0] as SermonOutline).introduction[0].subPoints?.map(point => point.id)).toEqual(['child', 'target', 'sibling']);
+});

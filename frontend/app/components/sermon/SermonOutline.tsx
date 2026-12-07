@@ -15,6 +15,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { newClientId } from '@/utils/clientId';
 import { OutlineCapture } from '@/utils/outlineCapture';
+import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { capitalizeFirstLetter, changedCapitalizedTitle, normalizeCapitalizedTitle } from '@/utils/textNormalization';
 import { NEUTRAL_CAPTION, getSectionStyling } from '@/utils/themeColors';
 import { getPreachOrderedThoughtsBySection } from '@/utils/thoughtOrdering';
@@ -92,6 +93,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   const writer = useStructureWriter();
   const outlineCapture = useMemo(() => new OutlineCapture(writer, sermon.id, 'preferMine'), [writer, sermon.id]);
   const placementVersion = useRef(writer.outlinePlacementVersion?.());
+  // A lock pins the place (`utils/outlineLocks`): a point whose thoughts are all locked is neither carried nor deleted here.
+  const lockedPoints = useMemo(() => lockedOutlinePointIds(sermon.thoughts ?? []), [sermon.thoughts]);
   const parentOutlineRef = useRef<SermonOutline | null>(sermon.outline ?? null);
   useLayoutEffect(() => {
     parentOutlineRef.current = sermon.outline ?? null;
@@ -337,7 +340,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   const handleDeletePoint = async (pointToDelete: SermonPoint) => {
-    if (isReadOnly) return;
+    if (isReadOnly || lockedPoints.has(pointToDelete.id)) return;
     const confirmed = await confirm({
       title: { key: 'structure.deletePointConfirm', values: { text: pointToDelete.text } },
       confirmText: { key: 'common.delete' },
@@ -371,7 +374,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   const onDragEnd = (result: DropResult) => {
-    if (isReadOnly) return;
+    // A lock pins the place: a locked point is not carried, whatever started the drag.
+    if (isReadOnly || lockedPoints.has(result.draggableId)) return;
     const { source, destination } = result;
 
     if (!destination) return;
@@ -564,7 +568,9 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
           <button aria-label={t('common.edit')} onClick={() => handleStartEdit(point)} disabled={isReadOnly} className={`p-1 text-gray-500 hover:text-indigo-600 dark:text-gray-400 dark:hover:text-indigo-400 ${isReadOnly ? DISABLED_ACTION_CLASSES : ''}`}>
             <PencilIcon className="h-4 w-4" />
           </button>
-          <button aria-label={t('common.delete')} onClick={() => handleDeletePoint(point)} disabled={isReadOnly} className={`p-1 text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 ${isReadOnly ? DISABLED_ACTION_CLASSES : ''}`}>
+          <button aria-label={t('common.delete')} onClick={() => handleDeletePoint(point)} disabled={isReadOnly || lockedPoints.has(point.id)}
+            title={lockedPoints.has(point.id) ? t('structure.pointLocked') : undefined}
+            className={`p-1 text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400 ${isReadOnly || lockedPoints.has(point.id) ? DISABLED_ACTION_CLASSES : ''}`}>
             <TrashIcon className="h-4 w-4" />
           </button>
         </div>
@@ -671,7 +677,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
                 // was lifted from, and the drop lands off by the gap. Each point carries its own `mb-2`.
                 <ul {...provided.droppableProps} ref={provided.innerRef}>
                   {points.map((point, index) => (
-                    <Draggable key={point.id} draggableId={point.id} index={index} isDragDisabled={isReadOnly}>
+                    <Draggable key={point.id} draggableId={point.id} index={index} isDragDisabled={isReadOnly || lockedPoints.has(point.id)}>
                       {(providedDraggable: DraggableProvided, snapshot: DraggableStateSnapshot) => (
                         <li
                           ref={providedDraggable.innerRef}
@@ -696,7 +702,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
                                 {/* Drag Handle */}
                                 <div
                                   {...providedDraggable.dragHandleProps}
-                                  className={`mr-2 text-gray-400 dark:text-gray-500 ${isReadOnly
+                                  title={lockedPoints.has(point.id) ? t('structure.pointLocked') : undefined}
+                                  className={`mr-2 text-gray-400 dark:text-gray-500 ${isReadOnly || lockedPoints.has(point.id)
                                     ? 'cursor-not-allowed opacity-50'
                                     : 'cursor-grab hover:text-gray-600 dark:hover:text-gray-300'
                                     }`}

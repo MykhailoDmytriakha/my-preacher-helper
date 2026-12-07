@@ -7,6 +7,7 @@ import {
   nestPointUnderPointAt,
   outdentSubPoint,
   outlinePointGap,
+  outlinePointPlaces,
   projectOutlinePoint,
 } from '@/utils/outlineDnd';
 
@@ -199,5 +200,37 @@ describe('outlineDnd', () => {
     outdentSubPoint(before, 's1', 'main', 0);
     moveSubPoint(before, 's1', 'p1', 0);
     expect(JSON.stringify(before)).toBe(snapshot);
+  });
+});
+
+describe('outlinePointPlaces', () => {
+  const plan: SermonOutline = {
+    introduction: [{ id: 'welcome', text: 'Welcome' }],
+    main: [{ id: 'grace', text: 'Grace' }, { id: 'faith', text: 'Faith' }],
+    conclusion: [],
+  };
+
+  it('lists every gap of every section with the point left out, and marks the one it stands in', () => {
+    const places = outlinePointPlaces(plan, 'grace');
+    expect(places.map(place => [place.gap.section, place.gap.previous, place.gap.next, place.after?.text ?? null, place.current])).toEqual([
+      ['introduction', null, 'welcome', null, false],
+      ['introduction', 'welcome', null, 'Welcome', false],
+      ['main', null, 'faith', null, true],
+      ['main', 'faith', null, 'Faith', false],
+      ['conclusion', null, null, null, false],
+    ]);
+  });
+
+  it('names places that projectOutlinePoint takes the point to, and leaves the plan alone at the current one', () => {
+    for (const pointId of ['welcome', 'grace', 'faith']) for (const place of outlinePointPlaces(plan, pointId)) {
+      const moved = projectOutlinePoint(plan, pointId, place.gap);
+      expect(moved).toBeDefined();
+      if (place.current) expect(moved).toBe(plan);
+      else expect(outlinePointGap(moved!, pointId)).toEqual(place.gap);
+    }
+  });
+
+  it('has nothing to offer for a point the plan does not hold', () => {
+    expect(outlinePointPlaces(plan, 'gone')).toEqual([]);
   });
 });

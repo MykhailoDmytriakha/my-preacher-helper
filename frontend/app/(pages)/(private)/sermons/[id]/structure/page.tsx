@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
 import Column from "@/components/Column";
+import MovePointDialog from '@/components/column/MovePointDialog';
 import { TechnicalDetailsButton } from '@/components/diagnostics/TechnicalDetailsButton';
 import { OutlineTitleDraftNotices, outlineTitleDraftResource, OutlineTitleDraftScope } from "@/components/plan-editor/OutlineTitleDrafts";
 import { OutlineWriteRecovery } from '@/components/sermon/OutlineWriteRecovery';
@@ -33,7 +34,8 @@ import "@locales/i18n";
 import { newClientId } from "@/utils/clientId";
 import { sermonLanguage } from '@/utils/documentLanguage';
 import { getExportContent } from "@/utils/exportContent";
-import { outlinePointText } from '@/utils/outlineDnd';
+import { outlinePointGap, outlinePointText, projectOutlinePoint, type OutlinePointGap } from '@/utils/outlineDnd';
+import { canMoveOutlinePoint } from '@/utils/outlineLocks';
 import {
   awaitWriteOperation,
 } from "@/utils/recoverableWrite";
@@ -595,6 +597,33 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     submitThoughtLocks(thought => thought.outlinePointId === outlinePointId, isLocked);
   }, [submitThoughtLocks]);
 
+  // «Переместить…»: the window stands on the page, because a point may leave its column for another section.
+  const [movingPointId, setMovingPointId] = useState<string | null>(null);
+  // The saved version this board last drew its plan from. A move names it as the version the person saw; a newer
+  // saved copy the board has not drawn yet (it waits while an AI review holds the board) must not be claimed.
+  const shownOutline = sermon?.outline;
+  const shownPlacementVersion = useRef(structureWriter.outlinePlacementVersion?.());
+  useEffect(() => { shownPlacementVersion.current = structureWriter.outlinePlacementVersion?.(); }, [shownOutline, structureWriter]);
+  // A lock pins the place: a locked point gets no window, whoever asks for it.
+  const openMovePoint = (pointId: string) => { if (sermon && canMoveOutlinePoint(pointId, sermon.thoughts)) setMovingPointId(pointId); };
+  const movePoint = (gap: OutlinePointGap) => {
+    const pointId = movingPointId, before = sermon?.outline;
+    setMovingPointId(null);
+    if (!pointId || !before) return;
+    // A lock that arrived while the window stood open is honoured, and said.
+    if (!canMoveOutlinePoint(pointId, sermon.thoughts)) { toast.info(t('structure.pointLocked')); return; }
+    const after = projectOutlinePoint(before, pointId, gap);
+    if (!after || after === before) return;
+    // One write carries the point and, with it, its thoughts and sketches to the new section (`replaceSermonOutline`).
+    // The board follows the document, so it redraws from the answer.
+    const version = shownPlacementVersion.current;
+    void structureWriter.updateSermonOutline(sermonId, after, before, undefined, undefined, version ? { pointId, before, version } : undefined)
+      .then(() => {
+        // The point may have left for a column that is not on the screen (one section in focus): say where it went.
+        if (outlinePointGap(before, pointId)?.section !== gap.section) toast.success(t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }));
+      }, () => { toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })); });
+  };
+
   const handleOutlinePointDeleted = (pointId: string, sectionId: string) => {
     if (!sermon) return;
 
@@ -903,6 +932,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onNavigateToSection={navigateToSection}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
+                onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
                 showNotes
@@ -946,6 +976,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onNavigateToSection={navigateToSection}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
+                onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
                 showNotes
@@ -987,6 +1018,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onNavigateToSection={navigateToSection}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
+                onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
                 showNotes
@@ -1013,6 +1045,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
         )}
       </div>
       {confirmDialog}
+      {movingPointId && sermon?.outline && (
+        <MovePointDialog outline={sermon.outline} pointId={movingPointId} onMove={movePoint} onClose={() => setMovingPointId(null)} />
+      )}
     </div>
     </PlacedSketchesProvider>
     </ScriptureLinksInWindow>

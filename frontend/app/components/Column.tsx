@@ -98,6 +98,7 @@ export default function Column({
   onNavigateToSection,
   planData,
   onOutlinePointDeleted,
+  onMovePoint,
   onSubPointDeleted,
   onAddOutlinePoint,
   showNotes = false
@@ -262,7 +263,7 @@ export default function Column({
     />
   );
 
-  const renderPoint = (point: SermonPoint, normalActions?: Pick<React.ComponentProps<typeof OutlinePointCard>, "dragHandleProps" | "onEditPoint" | "onDeletePoint" | "onSaveEdit">) => (
+  const renderPoint = (point: SermonPoint, normalActions?: Pick<React.ComponentProps<typeof OutlinePointCard>, "dragHandleProps" | "onEditPoint" | "onDeletePoint" | "onMovePoint" | "onSaveEdit">) => (
     <OutlinePointCard
       point={point}
       pointItems={itemIndex.byPoint.get(point.id)?.items ?? []}
@@ -1054,6 +1055,7 @@ export default function Column({
                                 dragHandleProps: providedDraggable.dragHandleProps as unknown as React.HTMLAttributes<HTMLElement>,
                                 onEditPoint: handleStartEdit,
                                 onDeletePoint: setDeletePointId,
+                                onMovePoint,
                                 onSaveEdit: handleSaveEditDirect,
                               })}
                             </div>
