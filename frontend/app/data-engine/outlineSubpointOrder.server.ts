@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import { outlineSubpointGap, projectOutlineSubpoint, SECTION_KEYS } from '@/utils/outlineDnd';
+import { outlineSubpointGap, projectOutlineSubpoint } from '@/utils/outlineDnd';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
 import { outlinePlacementField } from './outlinePlacementResource';
-import { MAX_OUTLINE_SUBPOINT_MOVES, OUTLINE_SUBPOINT_REVIEW } from './outlineSubpointMove';
+import { MAX_OUTLINE_SUBPOINT_MOVES, OUTLINE_SUBPOINT_REVIEW, outlineSubpointTopology as topology } from './outlineSubpointMove';
 import { isValidIdentifier, mergeFields, validOutlineSubpointMove } from './protocol';
 import { templateOutline } from './templateOutlineMerge';
 
@@ -27,13 +27,6 @@ type Tracking = { head: string; floor: number; proofs: Proof[] };
 const MAX_PROOFS = MAX_OUTLINE_SUBPOINT_MOVES;
 const asOutline = (value: unknown) => templateOutline(value) as unknown as SermonOutline | undefined;
 const fieldValue = (outline: SermonOutline): FieldValue => ({ exists: true, value: outline as unknown as Json });
-
-function topology(outline: SermonOutline, skip: ReadonlySet<string> = new Set()) {
-  // A parent's own board position is independent of the order of its children.
-  return SECTION_KEYS.flatMap(section => outline[section].map(point =>
-    [point.id, (point.subPoints ?? []).map(child => child.id).filter(id => !skip.has(id))] as const))
-    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-}
 
 function digest(outline: SermonOutline) {
   return createHash('sha256').update(JSON.stringify(topology(outline))).digest('base64url');

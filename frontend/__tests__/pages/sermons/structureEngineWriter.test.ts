@@ -1,7 +1,7 @@
-import { createEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
+import { createEngineStructureWriter, savedPlacementVersion } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
 import { preservesSermonLinks } from '@/data-engine/sermonIntegrity';
 
-import type { DocumentData } from '@/data-engine/types';
+import type { DocumentData, OutlineSubpointMove } from '@/data-engine/types';
 import type { SermonOutline, Thought, ThoughtsBySection } from '@/models/models';
 
 const thought = (id: string, text: string, extra: Partial<Thought> = {}): Thought => ({ id, text, tags: [], date: '2026-09-22', ...extra });
@@ -214,5 +214,81 @@ describe('scoped structure placement intent', () => {
     const { state, writer } = draft(initial());
     await writer.updateStructure('s1', structure({ main: preview }), structure({ main: original }));
     expect((state.current!.structure as unknown as ThoughtsBySection).main).toEqual(preview);
+  });
+});
+
+describe('a sub-point carried to another point after an own save in the same editor (BUG-20261207-subpoint-move-to-other-point-asked-without-divergence)', () => {
+  const plan = (first: string[], second: string[]): SermonOutline => ({ introduction: [], conclusion: [], main: [
+    { id: 'p1', text: 'Grace given', subPoints: first.map((id, position) => ({ id, text: id, position })) },
+    { id: 'p2', text: 'Grace received', subPoints: second.map((id, position) => ({ id, text: id, position })) },
+  ] });
+  // The editor opened on revision 1. Since then the person reordered two sub-points of the first point
+  // in this same editor, and the server confirmed that save as revision 2.
+  const afterOwnReorder = plan(['by faith', 'not by works', 'a gift'], ['received']);
+  const carried = plan(['by faith', 'a gift'], ['received', 'not by works']);
+  const openedWith = { generation: 'g1', observedRevision: 1 };
+
+  /** The editor's document: `saved` is the copy the server last confirmed, the draft is what the screen shows. */
+  function editorOn(saved: { outline: SermonOutline; revision: number; generation?: string }) {
+    const state = { current: { ...base(), outline: afterOwnReorder } as unknown as DocumentData | null };
+    const moves: OutlineSubpointMove[] = [];
+    type Updater = (current: DocumentData | null) => DocumentData | null;
+    const snapshot = { value: { outline: saved.outline } as unknown as DocumentData,
+      metadata: { generation: saved.generation ?? 'g1', revision: saved.revision } as never };
+    const document = {
+      update: async (updater: Updater) => { state.current = updater(state.current); },
+      commitSubpointMove: async (updater: Updater, move: OutlineSubpointMove) => { moves.push(move); state.current = updater(state.current); },
+      outlinePlacementVersion: (shown?: SermonOutline, level?: 'subpoints') => savedPlacementVersion(snapshot, shown, level),
+    };
+    return { state, moves, writer: createEngineStructureWriter(document, 'owner-1') };
+  }
+  const carry = (writer: ReturnType<typeof editorOn>['writer']) => writer.updateSermonOutline('s1', carried, afterOwnReorder, undefined,
+    { apply: (inputBase, _input, edit) => edit(inputBase), subPointMove: { pointId: 'not by works', before: afterOwnReorder, version: openedWith } });
+
+  it('names the saved revision the hand has seen, not the one the editor opened with', async () => {
+    const { state, moves, writer } = editorOn({ outline: afterOwnReorder, revision: 2 });
+
+    await carry(writer);
+
+    expect(moves).toEqual([{ subPointId: 'not by works', observedRevision: 2, time: null,
+      opening: { parentId: 'p1', previous: 'by faith', next: 'a gift' }, destination: { parentId: 'p2', previous: 'received', next: null } }]);
+    expect((state.current!.outline as unknown as SermonOutline).main[1].subPoints?.map(sub => sub.id)).toEqual(['received', 'not by works']);
+  });
+
+  it('keeps the opening revision while the saved copy shows the sub-points elsewhere', async () => {
+    // Another device carried «a gift» to the second point; this editor still shows it under the first.
+    const { moves, writer } = editorOn({ outline: plan(['by faith', 'not by works'], ['received', 'a gift']), revision: 2 });
+
+    await carry(writer);
+
+    expect(moves.map(move => move.observedRevision)).toEqual([1]);
+  });
+
+  it('keeps the opening revision until the own save before it is confirmed', async () => {
+    const { moves, writer } = editorOn({ outline: plan(['not by works', 'by faith', 'a gift'], ['received']), revision: 1 });
+
+    await carry(writer);
+
+    expect(moves.map(move => move.observedRevision)).toEqual([1]);
+  });
+
+  it('refuses a gesture begun on a document that has since been recreated', async () => {
+    const { moves, writer } = editorOn({ outline: afterOwnReorder, revision: 1, generation: 'g2' });
+
+    await expect(carry(writer)).rejects.toThrow('not available');
+    expect(moves).toEqual([]);
+  });
+
+  it('reads the saved copy by where the sub-points are, whatever the words and the order of the points', () => {
+    const saved = (outline: SermonOutline) => ({ value: { outline } as unknown as DocumentData, metadata: { generation: 'g1', revision: 7 } as never });
+    const reworded: SermonOutline = { introduction: [afterOwnReorder.main[1]], conclusion: [],
+      main: [{ ...afterOwnReorder.main[0], text: 'Grace, renamed on the phone' }] };
+
+    expect(savedPlacementVersion(saved(reworded), afterOwnReorder, 'subpoints')).toEqual({ generation: 'g1', observedRevision: 7 });
+    expect(savedPlacementVersion(saved(plan(['by faith', 'not by works', 'a gift', 'added elsewhere'], ['received'])), afterOwnReorder, 'subpoints')).toBeUndefined();
+    expect(savedPlacementVersion(saved({ ...afterOwnReorder, main: [afterOwnReorder.main[0]] }), afterOwnReorder, 'subpoints')).toBeUndefined();
+    // A point move asks about the order of points only, as before.
+    expect(savedPlacementVersion(saved(reworded), afterOwnReorder)).toBeUndefined();
+    expect(savedPlacementVersion(saved(carried), afterOwnReorder)).toEqual({ generation: 'g1', observedRevision: 7 });
   });
 });

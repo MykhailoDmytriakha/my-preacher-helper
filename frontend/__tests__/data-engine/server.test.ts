@@ -7946,6 +7946,30 @@ describe('transactional DataEngine server', () => {
         earlier: { parentId: phoneLater ? 'c' : 'b' }, kept: { parentId: phoneLater ? 'b' : 'c' } }]);
     });
 
+    it('asks about a move that names a revision older than an own unsigned reorder, and accepts the move that saw it (BUG-20261207-subpoint-move-to-other-point-asked-without-divergence)', async () => {
+      const { base, outline } = await fixture();
+      const opening = outline('a');
+      const rows = (parent: string, ids: string[]) => ({ ...opening, main: opening.main.map(point => point.id !== parent && !ids.length ? point
+        : point.id === parent ? { ...point, subPoints: ids.map((id, position) => ({ ...opening.main[0].subPoints.find(row => row.id === id)!, position })) } : point) });
+      // One person, one editor: first the two sub-points of «a» change places, with no gesture named.
+      const reordered = rows('a', ['child', 'a-anchor']);
+      expect(await processCommand(base.owner, { ...base, kind: 'update', operationId: 'own-reorder', generation: 'seed',
+        changes: [{ path: [field], before: { exists: true, value: opening }, after: { exists: true, value: reordered } }] }))
+        .toMatchObject({ kind: 'acknowledged', snapshot: { metadata: { revision: 2 } } });
+      // Then the same hand carries «child» to the end of «b».
+      const carried = { ...reordered, main: reordered.main.map(point => point.id === 'a' ? { ...point, subPoints: [{ ...point.subPoints[1], position: 0 }] }
+        : point.id === 'b' ? { ...point, subPoints: [...point.subPoints, { ...reordered.main[0].subPoints[0], position: 1 }] } : point) };
+      const carry = (operationId: string, observedRevision: number) => ({ ...base, kind: 'update' as const, operationId, generation: 'seed',
+        changes: [{ path: [field], before: { exists: true, value: reordered }, after: { exists: true, value: carried } }],
+        outlineSubpointMoves: [{ subPointId: 'child', opening: { parentId: 'a', previous: null, next: 'a-anchor' },
+          destination: { parentId: 'b', previous: 'b-anchor', next: null }, observedRevision, time: null }] });
+
+      expect(await processCommand(base.owner, carry('revision-the-editor-opened-with', 1))).toMatchObject({ kind: 'conflict',
+        conflicts: [expect.objectContaining({ path: [field], code: 'outline-subpoint-review', outlineSubpointIds: ['child'] })] });
+      expect(await processCommand(base.owner, carry('revision-the-hand-has-seen', 2)))
+        .toMatchObject({ kind: 'acknowledged', snapshot: { value: { [field]: carried } } });
+    });
+
     it('counts a later return to the original parent as an action even with no net outline edit', async () => {
       const { base, outline, move } = await fixture();
       expect(await processCommand(base.owner, move('desktop', 'c', 60))).toMatchObject({ kind: 'acknowledged' });

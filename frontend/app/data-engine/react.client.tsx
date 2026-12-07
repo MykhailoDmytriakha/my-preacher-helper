@@ -66,7 +66,7 @@ import { occasionPlaceDeletionOpening, OCCASION_TOPIC_PLACES_CHANGED } from './o
 import { councilRefusalHeldOpen as refusalHeldOpen, recoveryHeldOpen as heldOpen, type OpenDocumentAnswer } from './openDocumentAnswers';
 import { hasOutlineParentChoice, readOutlineParentComparison as outlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { captureOutlinePointPlacement as captureOutlinePlacement, projectResourceOutlinePoint as projectOutlinePlacement, readOutlinePointPlacementComparison as outlinePointPlacementComparison } from './outlinePointPlacement';
-import { captureOutlineSubpointMove as captureSubpointMove } from './outlineSubpointMove';
+import { captureOutlineSubpointMove as captureSubpointMove, showsOutlineSubpoints as showsSubpoints } from './outlineSubpointMove';
 import { discardLegacyOutlineTitle as discardLegacyTitle, listLegacyOutlineTitleDraftIds as listLegacyTitleDraftIds,
   mergeOutlineTitleDrafts as mergeTitleDrafts, outlineTitleDraftKey as titleDraftKey, outlineTitleDraftResource as titleDraftResource,
   readLegacyOutlineTitleDrafts as readLegacyTitles, type OutlineTitleDraftCopy } from './outlineTitleDrafts.client';
@@ -205,6 +205,7 @@ export function normalizeGroupMeetingDraft(value: DocumentData, initial: Documen
 export function readGroupFlowFieldConflict(checkpoint: SessionCheckpoint) { return groupFlowFieldConflict(checkpoint); }
 export const captureOutlinePointPlacement = captureOutlinePlacement;
 export const captureOutlineSubpointMove = captureSubpointMove;
+export const showsOutlineSubpoints = showsSubpoints;
 export const projectResourceOutlinePoint = projectOutlinePlacement;
 export function waitsForOutlineParentReview(checkpoint: SessionCheckpoint) {
   return hasOutlineParentChoice(checkpoint.confirmed.resource.collection, checkpoint.conflicts);

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { useOutlineConflict } from '@/components/plan-editor/useOutlineConflict';
-import { captureOutlineSubpointMove, useDataDocument, useDocumentActions, type DocumentUpdateOptions } from '@/data-engine/react.client';
+import { captureOutlineSubpointMove, showsOutlineSubpoints, useDataDocument, useDocumentActions, type DocumentUpdateOptions } from '@/data-engine/react.client';
 import { isOutlineCollisionError, OutlineCollisionError } from '@/services/sermons.client';
 import { changedFields } from '@/utils/changedFields';
 import { newClientId } from '@/utils/clientId';
@@ -23,7 +23,7 @@ import type { OutlinePlacementVersion, StructureWriter } from '@/components/serm
 import type { ActionTime } from '@/data-engine/actionClock';
 import type { SessionCheckpoint } from '@/data-engine/session';
 import type { ThoughtLocation } from '@/data-engine/thoughtPlacementAction';
-import type { DocumentData, OutlinePointPlacementCapture, OutlineSubpointMove } from '@/data-engine/types';
+import type { DocumentData, OutlinePointPlacementCapture, OutlineSubpointMove, ResourceSnapshot } from '@/data-engine/types';
 import type { Sermon, SermonOutline, Thought, ThoughtsBySection } from '@/models/models';
 import type { OutlineTitleOpening, OutlineTitleVersion } from '@/utils/sermonNoteText';
 import type { ThoughtFieldPatch } from '@/utils/sermonThoughtEdits';
@@ -35,7 +35,7 @@ type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDoc
   pinOutlineNoteEditor?: StructureWriter['pinOutlineNoteEditor'];
   admitOutlineTitle?: (opening: OutlineTitleOpening, title: string) => Promise<SermonOutline | null> | undefined;
   commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove) => Promise<void>;
-  outlinePlacementVersion?: (shown?: SermonOutline) => OutlinePlacementVersion | undefined;
+  outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
   commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture) => Promise<void>;
   captureActionTime?: () => ActionTime | undefined;
   captureReview?: (selected: readonly string[], updater: DocumentUpdater) => Promise<void>;
@@ -51,6 +51,18 @@ const THOUGHT_FIELDS: (keyof ThoughtFieldPatch)[] = ['text', 'tags', 'date', 'ou
 const asSermon = (value: DocumentData): Sermon => ({ ...value, thoughts: (value.thoughts ?? []) } as unknown as Sermon);
 const asDocument = (sermon: Sermon): DocumentData => deepCleanUndefined(sermon) as unknown as DocumentData;
 const unavailable = () => new Error('The sermon is not available for editing');
+
+/**
+ * The version of the saved copy, for a gesture that has seen it. With `shown`, the copy must show what
+ * the hand moved from: the same order of points, or for a sub-point the same sub-points under each point.
+ */
+export function savedPlacementVersion(saved: Pick<ResourceSnapshot, 'value' | 'metadata'> | null | undefined,
+  shown?: SermonOutline, level?: 'subpoints'): OutlinePlacementVersion | undefined {
+  const outline = saved?.value?.outline;
+  if (shown && !(level === 'subpoints' ? showsOutlineSubpoints(outline, shown)
+    : hasOutlinePointOrder(outline, outlinePointOrder(shown)))) return undefined;
+  return saved?.value ? { generation: saved.metadata?.generation ?? null, observedRevision: saved.metadata?.revision ?? 0 } : undefined;
+}
 
 function shownSketch(sermon: Sermon, opening: Parameters<NonNullable<StructureWriter['deleteSketch']>>[0]) {
   const note = sermon.scratch?.find(item => item.id === opening.id && item.createdAt === opening.createdAt);
@@ -233,8 +245,11 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       const gesture = inputSequence?.subPointMove;
       const liveVersion = gesture && document.outlinePlacementVersion?.();
       if (gesture && liveVersion && liveVersion.generation !== gesture.version.generation) throw unavailable();
+      // An editor remembers the version it opened with, and the person's own earlier saves move the saved
+      // copy on. The hand has seen that copy when it shows every sub-point where this gesture found it.
+      const seen = gesture && document.outlinePlacementVersion?.(gesture.before, 'subpoints');
       const move = gesture && document.commitSubpointMove && captureOutlineSubpointMove(gesture.before, outline,
-        gesture.pointId, gesture.version.observedRevision, document.captureActionTime?.() ?? null);
+        gesture.pointId, (seen ?? gesture.version).observedRevision, document.captureActionTime?.() ?? null);
       const target = move ? { update: (fn: DocumentUpdater) => document.commitSubpointMove!(fn, move) } : document;
       const titleOpening = inputSequence?.titleOpening;
       if (titleOpening && !inputSequence?.titleChoice && !move) {
@@ -340,12 +355,7 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
       return opening.document.editSermonOutlineTitle(frame, titleOpening, title).then(draft =>
         (draft?.outline as unknown as SermonOutline | undefined) ?? null);
     },
-    outlinePlacementVersion: shown => {
-      const snapshot = opening.document.confirmed;
-      if (shown && !hasOutlinePointOrder(snapshot?.value?.outline, outlinePointOrder(shown))) return undefined;
-      return snapshot?.value ? { generation: snapshot.metadata?.generation ?? null,
-        observedRevision: snapshot.metadata?.revision ?? 0 } : undefined;
-    },
+    outlinePlacementVersion: (shown, level) => savedPlacementVersion(opening.document.confirmed, shown, level),
     captureActionTime: () => opening.captureActionTime(),
     commitOutlineMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-point-placement', move }),
     commitSubpointMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-subpoint-placement', move }),
