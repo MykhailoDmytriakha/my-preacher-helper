@@ -6,7 +6,6 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
-import { ActionsMenu } from '@/components/hardQuestions/ActionsMenu';
 import { BackLink, BASIS_DOT, ListLabel, PANEL, questionPath, QuestionRow, QUIET_BUTTON, sectionPath, themePath } from '@/components/hardQuestions/parts';
 import { ScripturePlaces } from '@/components/hardQuestions/ScripturePlaces';
 import { basisFormFields, basisFormSlot, EditBasisDialog, ThemeEditDialog } from '@/components/hardQuestions/themeForms';
@@ -14,6 +13,7 @@ import { EngineReadingStatus, OrphanDraftWords, UnsavedDraftNotice, useRouteSegm
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { RecordUnavailable } from '@/components/RecordUnavailable';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { DataDocumentProvider, useDataDocument } from '@/data-engine/react.client';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useHardQuestions } from '@/hooks/useHardQuestions';
@@ -128,7 +128,7 @@ function BasisWorkspace({ themeId, basisId }: { themeId: string; basisId: string
             {[t('hardQuestions.basis.kind'), t('hardQuestions.counts.questions', { count: questions.length })].join(' · ')}
           </p>
         </div>
-        <ActionsMenu label={t('hardQuestions.basis.actions')} disabled={document.readOnly || removing} actions={[
+        <ActionsMenu buttonClassName={QUIET_BUTTON} label={t('hardQuestions.basis.actions')} disabled={document.readOnly || removing} actions={[
           { key: 'edit', label: t('hardQuestions.basis.editBasis'), icon: PencilSquareIcon, onSelect: () => setEditing(true) },
           { key: 'remove', label: t('hardQuestions.basis.removeBasis'), icon: TrashIcon, onSelect: () => void remove(), danger: true },
         ]} />

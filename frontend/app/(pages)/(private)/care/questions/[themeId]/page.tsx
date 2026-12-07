@@ -7,7 +7,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
-import { ActionsMenu } from '@/components/hardQuestions/ActionsMenu';
 import { BasisPlaces } from '@/components/hardQuestions/BasisPlaces';
 import { GroupDialog, NewQuestionDialog } from '@/components/hardQuestions/dialogs';
 import {
@@ -20,6 +19,7 @@ import { EngineReadingStatus, OrphanDraftWords, UnsavedDraftNotice, useRouteSegm
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { RecordUnavailable } from '@/components/RecordUnavailable';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { ReorderArrows } from '@/components/ui/ReorderArrows';
@@ -196,7 +196,7 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
           <button type="button" onClick={() => setDialog({ kind: 'question' })} disabled={document.readOnly} className={`${PRIMARY_BUTTON} shrink-0`}>
             <PlusIcon className="h-4 w-4" aria-hidden="true" />{t('hardQuestions.addQuestion')}
           </button>
-          <ActionsMenu label={t('hardQuestions.theme.actions')} disabled={document.readOnly} actions={[
+          <ActionsMenu buttonClassName={QUIET_BUTTON} label={t('hardQuestions.theme.actions')} disabled={document.readOnly} actions={[
             { key: 'group', label: t('hardQuestions.dialogs.newGroup'), icon: PlusIcon, onSelect: () => setDialog({ kind: 'group' }) },
             { key: 'edit', label: t('hardQuestions.theme.edit'), icon: PencilSquareIcon, onSelect: () => setDialog({ kind: 'edit' }) },
             { key: 'remove', label: t('hardQuestions.theme.remove'), icon: TrashIcon, onSelect: () => setDialog({ kind: 'remove' }), danger: true },

@@ -4,7 +4,6 @@ import { Menu, MenuButton, MenuItem, MenuItems, MenuSeparator } from '@headlessu
 import { EllipsisHorizontalIcon } from '@heroicons/react/24/outline';
 import { Fragment, type ComponentType, type SVGProps } from 'react';
 
-import { QUIET_BUTTON } from '@/components/hardQuestions/parts';
 import { useAfterMenuCloses } from '@/hooks/useAfterMenuCloses';
 
 export type MenuAction = {
@@ -23,8 +22,12 @@ const MENU_ITEM = 'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 tex
  * a board, 2026-11-26, and for the basis's page after it): the same on a mouse and on touch, a removal last, apart,
  * in red. Each action opens a window, which waits for the menu to hand focus back (`useAfterMenuCloses`) so the
  * window keeps the keyboard.
+ *
+ * The button wears the quiet-button look of the page it stands on (`buttonClassName`): each section has its own.
  */
-export function ActionsMenu({ label, disabled = false, actions }: { label: string; disabled?: boolean; actions: readonly MenuAction[] }) {
+export function ActionsMenu({ label, disabled = false, actions, buttonClassName }: {
+  label: string; disabled?: boolean; actions: readonly MenuAction[]; buttonClassName: string;
+}) {
   const menu = useAfterMenuCloses();
   const kept = actions.filter((action) => !action.danger);
   const removals = actions.filter((action) => action.danger);
@@ -40,7 +43,7 @@ export function ActionsMenu({ label, disabled = false, actions }: { label: strin
   return (
     <Menu>
       <MenuButton disabled={disabled} aria-label={label} title={label} onFocus={menu.onButtonFocus}
-        className={`${QUIET_BUTTON} w-11 shrink-0 px-0 data-[open]:bg-gray-100 dark:data-[open]:bg-gray-800`}>
+        className={`${buttonClassName} w-11 shrink-0 px-0 data-[open]:bg-gray-100 dark:data-[open]:bg-gray-800`}>
         <EllipsisHorizontalIcon className="h-5 w-5" aria-hidden="true" />
       </MenuButton>
       <MenuItems anchor="bottom end" aria-label={label}

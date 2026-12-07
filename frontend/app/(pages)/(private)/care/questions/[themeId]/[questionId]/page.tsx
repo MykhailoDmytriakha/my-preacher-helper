@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
-import { ActionsMenu } from '@/components/hardQuestions/ActionsMenu';
 import { BasisLine } from '@/components/hardQuestions/BasisPlaces';
 import { MoveQuestionDialog } from '@/components/hardQuestions/dialogs';
 import {
@@ -19,6 +18,7 @@ import { EngineReadingStatus, OrphanDraftWords, UnsavedDraftNotice, useRouteSegm
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { RecordUnavailable } from '@/components/RecordUnavailable';
+import { ActionsMenu } from '@/components/ui/ActionsMenu';
 import { DataDocumentProvider, useDataDocument, type HardQuestionPlace, type HardQuestionPlacementOpening } from '@/data-engine/react.client';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useHardQuestions } from '@/hooks/useHardQuestions';
@@ -187,7 +187,7 @@ function QuestionWorkspace({ questionId }: { questionId: string }) {
             <button type="button" onClick={() => setEditing(true)} disabled={document.readOnly} className={QUIET_BUTTON}>
               <PencilSquareIcon className="h-4 w-4" aria-hidden="true" />{t('hardQuestions.question.edit')}
             </button>
-            <ActionsMenu label={t('hardQuestions.question.actions')} disabled={document.readOnly || removing} actions={[
+            <ActionsMenu buttonClassName={QUIET_BUTTON} label={t('hardQuestions.question.actions')} disabled={document.readOnly || removing} actions={[
               { key: 'move', label: t('hardQuestions.question.move'), icon: ArrowsRightLeftIcon, onSelect: () => {
                 const revision = document.state?.checkpoint.confirmed?.metadata?.revision;
                 const place = { themeId: question.themeId ?? null, groupId: question.themeId ? question.groupId ?? null : null, rank: question.rank };
