@@ -6,6 +6,7 @@ import React, { memo, useCallback, useMemo } from "react";
 import "@locales/i18n";
 
 // Utils imports
+import { thoughtTagIssue } from '@/utils/thoughtStructureConsistency';
 import MarkdownDisplay from '@components/MarkdownDisplay';
 import { useTranslation } from '@locales/useTranslation';
 import { CHIP_WRAPPED_LABEL_CLASSES } from "@utils/chipClasses";
@@ -18,8 +19,8 @@ import { ThoughtOptionsMenu } from './ThoughtOptionsMenu';
 import ConfirmModal from './ui/ConfirmModal';
 
 // Type imports
-import type { SermonOutline, Thought } from "@/models/models";
-import type { CanonicalStructureId, StructureSectionId } from "@utils/tagUtils";
+import type { SermonOutline, Thought, ThoughtsBySection } from "@/models/models";
+import type { CanonicalStructureId } from "@utils/tagUtils";
 
 // Types
 type TagInfo = {
@@ -34,6 +35,8 @@ interface ThoughtCardProps {
   index: number;
   allowedTags: TagInfo[];
   sermonOutline?: SermonOutline;
+  /** The sermon's section lists: where a thought without a point lies, for the check of its section tag. */
+  sermonStructure?: ThoughtsBySection | null;
   sermonId?: string;
   onDelete: (index: number, thoughtId: string) => void;
   onEditStart: (thought: Thought, index: number) => void;
@@ -49,6 +52,8 @@ interface TagsDisplayProps {
 
 interface WarningMessageProps {
   type: 'inconsistentSection' | 'multipleStructureTags';
+  /** What the section tag disagrees with (`ThoughtTagIssue`): each has its own sentence. */
+  against?: 'point' | 'placement' | 'missing-point' | 'review';
   sectionName?: string;
   actualTag?: string;
 }
@@ -65,6 +70,7 @@ const ThoughtCard = ({
   index,
   allowedTags,
   sermonOutline,
+  sermonStructure,
   sermonId,
   onDelete,
   onEditStart,
@@ -86,21 +92,6 @@ const ThoughtCard = ({
   }, [t]);
 
   // Helper Functions
-  const findSermonPoint = useCallback((): { text: string; section: StructureSectionId } | undefined => {
-    if (!thought.outlinePointId || !sermonOutline) return undefined;
-
-    const introPoint = sermonOutline.introduction.find(p => p.id === thought.outlinePointId);
-    if (introPoint) return { text: introPoint.text, section: 'introduction' };
-
-    const mainPoint = sermonOutline.main.find(p => p.id === thought.outlinePointId);
-    if (mainPoint) return { text: mainPoint.text, section: 'main' };
-
-    const conclPoint = sermonOutline.conclusion.find(p => p.id === thought.outlinePointId);
-    if (conclPoint) return { text: conclPoint.text, section: 'conclusion' };
-
-    return undefined;
-  }, [thought.outlinePointId, sermonOutline]);
-
   const getStructureTags = useCallback((tags: string[]) =>
     tags
       .map(t => normalizeStructureTag(t))
@@ -108,29 +99,17 @@ const ThoughtCard = ({
     []
   );
 
-  const checkSectionTagAndOutlineConsistency = useCallback((
-    tags: string[],
-    outlinePointId?: string | null,
-    outlinePointSection?: StructureSectionId
-  ): boolean => {
-    const normalizedTags = getStructureTags(tags);
-    if (normalizedTags.length > 1) return false;
-    if (normalizedTags.length === 0) return true;
-    if (!outlinePointId || !outlinePointSection) return false;
-
-    return normalizedTags[0] === getCanonicalTagForSection(outlinePointSection);
-  }, [getStructureTags]);
-
   // Memoize computed values
-  const outlinePoint = useMemo(() => findSermonPoint(), [findSermonPoint]);
   const structureTags = useMemo(() => getStructureTags(thought.tags), [getStructureTags, thought.tags]);
   const hasMultipleStructureTags = useMemo(() => {
     return structureTags.length > 1;
   }, [structureTags]);
-  const hasInconsistentSection = useMemo(() => {
-    if (hasMultipleStructureTags) return false;
-    return !checkSectionTagAndOutlineConsistency(thought.tags, thought.outlinePointId, outlinePoint?.section);
-  }, [checkSectionTagAndOutlineConsistency, hasMultipleStructureTags, outlinePoint, thought.outlinePointId, thought.tags]);
+  // One rule with the sermon page's warning (`thoughtTagIssue`): the card is red exactly when the page says so.
+  const tagIssue = useMemo(() => sermonOutline ? thoughtTagIssue(thought, sermonOutline, sermonStructure) : null,
+    [sermonOutline, sermonStructure, thought]);
+  const sectionIssue = tagIssue?.kind === 'section-mismatch' ? tagIssue : null;
+  const hasInconsistentSection = sectionIssue !== null;
+  const expectedSection = sectionIssue?.expected ?? undefined;
 
   // Determine card style based on status with improved visual hierarchy
   const cardStyle = useMemo(() => {
@@ -154,9 +133,7 @@ const ThoughtCard = ({
     const warnings = [];
 
     if (hasInconsistentSection) {
-      const expectedCanonical = outlinePoint?.section
-        ? getCanonicalTagForSection(outlinePoint.section)
-        : null;
+      const expectedCanonical = expectedSection ? getCanonicalTagForSection(expectedSection) : null;
       const actualSectionTags = thought.tags.filter(tag => {
         const canonical = normalizeStructureTag(tag);
         return canonical !== null && canonical !== expectedCanonical;
@@ -171,7 +148,8 @@ const ThoughtCard = ({
           <WarningMessage
             key="inconsistent"
             type="inconsistentSection"
-            sectionName={outlinePoint?.section}
+            against={sectionIssue?.against}
+            sectionName={expectedSection}
             actualTag={displayTag}
             getSectionName={getSectionName}
           />
@@ -184,7 +162,7 @@ const ThoughtCard = ({
     }
 
     return warnings;
-  }, [hasInconsistentSection, hasMultipleStructureTags, outlinePoint, thought.tags, getSectionName]);
+  }, [hasInconsistentSection, hasMultipleStructureTags, expectedSection, sectionIssue, thought.tags, getSectionName]);
 
 
   return (
@@ -349,6 +327,7 @@ interface WarningMessageWithHelperProps extends WarningMessageProps {
 
 function WarningMessage({
   type,
+  against,
   sectionName,
   actualTag,
   getSectionName
@@ -377,10 +356,13 @@ function WarningMessage({
       <div className={getWarningStyle()} role="alert">
         <span className="flex-shrink-0">⚠️</span>
         <span>
-          {t('thought.inconsistentSection', 'Inconsistency: thought has tag "{{actualTag}}" but assigned to {{expectedSection}} outline point', {
-            actualTag,
-            expectedSection
-          })}
+          {against === 'placement' ? t('thought.inconsistentPlacement', { actualTag, section: expectedSection })
+            : against === 'review' ? t('thought.inconsistentUnderReview', { actualTag })
+            : against === 'missing-point' ? t('thought.inconsistentMissingPoint', { actualTag })
+            : t('thought.inconsistentSection', 'Inconsistency: thought has tag "{{actualTag}}" but assigned to {{expectedSection}} outline point', {
+              actualTag,
+              expectedSection
+            })}
         </span>
       </div>
     );

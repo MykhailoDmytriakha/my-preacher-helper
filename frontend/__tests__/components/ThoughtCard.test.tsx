@@ -374,6 +374,33 @@ describe('ThoughtCard Component', () => {
     expect(screen.queryByText(/Test outline point/)).not.toBeInTheDocument();
   });
 
+  it('shows no warning on a tagged thought that only lacks a point, and warns when it lies in another section (the sermon page\'s own rule)', () => {
+    // The state a point moved to another section and then deleted leaves behind
+    // (BUG-20261206-point-moved-then-deleted-leaves-thoughts-inconsistent).
+    const waiting = { ...mockThought, tags: ['Tag1', 'Заключение'] };
+    const sermonOutline = { introduction: [], main: [{ id: 'main-point', text: 'Main point' }], conclusion: [] };
+    const lists = (place: object) => ({ introduction: [], main: [], conclusion: [], ambiguous: [], ...place });
+
+    const { rerender } = render(<ThoughtCard {...defaultProps} thought={waiting} sermonOutline={sermonOutline}
+      sermonStructure={lists({ conclusion: ['thought-1'] })} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    rerender(<ThoughtCard {...defaultProps} thought={waiting} sermonOutline={sermonOutline} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Each contradiction is said in its own words (the mock answers these keys with the key itself).
+    rerender(<ThoughtCard {...defaultProps} thought={waiting} sermonOutline={sermonOutline}
+      sermonStructure={lists({ main: ['thought-1'] })} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('thought.inconsistentPlacement');
+
+    rerender(<ThoughtCard {...defaultProps} thought={waiting} sermonOutline={sermonOutline}
+      sermonStructure={lists({ conclusion: ['thought-1'], ambiguous: ['thought-1'] })} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('thought.inconsistentUnderReview');
+
+    rerender(<ThoughtCard {...defaultProps} thought={{ ...waiting, outlinePointId: 'deleted-point' }} sermonOutline={sermonOutline} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('thought.inconsistentMissingPoint');
+  });
+
   it('displays inconsistency warning when thought has tag inconsistent with outline point section', () => {
     const outlinePoint = {
       id: 'point-1',

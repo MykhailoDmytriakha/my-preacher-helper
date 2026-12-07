@@ -482,6 +482,7 @@ function SermonPageContent({ id }: { id: string }) {
       setBrainstormSuggestion={setBrainstormSuggestion}
       filteredThoughts={filteredThoughts}
       sermonOutline={sermon?.outline}
+      sermonStructure={sermon?.structure ?? sermon?.thoughtsBySection}
       onDelete={id => { void engineThoughts.deleteThought(id).catch(() => undefined); }}
       onEditStart={handleEditThoughtStart}
       onThoughtOutlinePointChange={async (thought, outlinePointId, subPointId) => {

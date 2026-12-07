@@ -17,7 +17,7 @@ import { useTranslation } from "@locales/useTranslation";
 import { getContrastColor } from "@utils/color";
 import { normalizeStructureTag } from "@utils/tagUtils";
 
-import type { BrainstormSuggestion, ScratchNote, Sermon, SermonOutline, Thought } from "@/models/models";
+import type { BrainstormSuggestion, ScratchNote, Sermon, SermonOutline, Thought, ThoughtsBySection } from "@/models/models";
 import type { SortOrder, StructureFilter, ViewFilter } from "@hooks/useThoughtFiltering";
 import type { Dispatch, Ref, RefObject, SetStateAction } from "react";
 
@@ -47,6 +47,8 @@ interface ClassicThoughtsPanelProps {
   setBrainstormSuggestion: Dispatch<SetStateAction<BrainstormSuggestion | null>>;
   filteredThoughts: Thought[];
   sermonOutline: SermonOutline | null | undefined;
+  /** The sermon's section lists (`structure`), passed on to the thought cards. */
+  sermonStructure?: ThoughtsBySection | null;
   onDelete: (thoughtId: string) => void;
   onEditStart: (thought: Thought, index: number) => void;
   onThoughtOutlinePointChange?: (thought: Thought, outlinePointId?: string | null, subPointId?: string | null) => Promise<void> | void;
@@ -176,6 +178,7 @@ export default function ClassicThoughtsPanel({
   setBrainstormSuggestion,
   filteredThoughts,
   sermonOutline,
+  sermonStructure,
   onDelete,
   onEditStart,
   onThoughtOutlinePointChange,
@@ -365,6 +368,7 @@ export default function ClassicThoughtsPanel({
             totalThoughtsCount={totalThoughts}
             allowedTags={allowedTags}
             sermonOutline={sermonOutline}
+            sermonStructure={sermonStructure}
             sermonId={sermonId}
             onDelete={onDelete}
             onEditStart={onEditStart}

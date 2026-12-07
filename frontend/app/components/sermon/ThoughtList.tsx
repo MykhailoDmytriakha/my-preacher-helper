@@ -3,13 +3,15 @@ import React from 'react';
 import ThoughtCard from '@components/ThoughtCard';
 import { useTranslation } from '@locales/useTranslation';
 
-import type { Thought, SermonOutline } from '@/models/models';
+import type { Thought, SermonOutline, ThoughtsBySection } from '@/models/models';
 
 interface ThoughtListProps {
   filteredThoughts: Thought[];
   totalThoughtsCount: number;
   allowedTags: { name: string; color: string }[];
   sermonOutline: SermonOutline | null | undefined;
+  /** The sermon's section lists, for the card's check of a section tag on a thought without a point. */
+  sermonStructure?: ThoughtsBySection | null;
   sermonId?: string;
   onDelete: (thoughtId: string) => void;
   onEditStart: (thought: Thought, index: number) => void;
@@ -30,6 +32,7 @@ const ThoughtList: React.FC<ThoughtListProps> = ({
   totalThoughtsCount,
   allowedTags,
   sermonOutline,
+  sermonStructure,
   sermonId,
   onDelete,
   onEditStart,
@@ -82,6 +85,7 @@ const ThoughtList: React.FC<ThoughtListProps> = ({
           index={index} // Pass index if needed by ThoughtCard
           allowedTags={allowedTags}
           sermonOutline={sermonOutline ?? undefined} // Pass undefined if null
+          sermonStructure={sermonStructure}
           sermonId={sermonId}
           onDelete={() => onDelete(thought.id)} // Pass only thought ID
           onEditStart={() => onEditStart(thought, index)} // Pass thought and index
