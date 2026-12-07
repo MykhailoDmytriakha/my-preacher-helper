@@ -11,6 +11,7 @@ import { resolveOwnerUid } from '@/utils/queryKeys';
 import { ACTION_CLOCK_HEADER, CLOCK_WITNESS_HEADER, DEVICE_CLOCK_HEADER, isClockTime, provisionalCaptureWallMs, readsDocumentActionClock, usesActionClock } from './actionClock';
 import { actionClock } from './actionClock.client';
 import { hardQuestionCommandCapability } from './hardQuestionEvidence';
+import { copyJsonValue } from './jsonValue';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
 import { equalValues, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES } from './protocol';
 import { coversCommittedEffect } from './snapshotFreshness';
@@ -18,7 +19,15 @@ import { validStudyNoteReferenceAliases } from './studyNoteReferenceMerge';
 
 import type { CollectionChanges, CollectionPage, CollectionTransport, CommandResult, DataCommand, EngineTransport, Json, ResourceSnapshot, StudyNoteReferenceAlias } from './types';
 
-export const json: z.ZodType<Json> = z.lazy(() => z.union([z.null(), z.boolean(), z.number().finite(), z.string(), z.array(json), z.record(json)]));
+/** Any JSON value, copied; see `copyJsonValue` for why this is not a recursive union. */
+export const json = z.unknown().transform((value, context) => {
+  // An infinite number is reported and the parse goes on, as the number check did; anything else that is no
+  // JSON value refuses at once whatever holds it, as the failed union did.
+  const copied = copyJsonValue(value, (path, infiniteNumber) => context.addIssue(infiniteNumber
+    ? { code: z.ZodIssueCode.not_finite, message: 'Number must be finite', path }
+    : { code: z.ZodIssueCode.custom, message: 'Not a JSON value', path, fatal: true }));
+  return copied === undefined ? z.NEVER : copied;
+}) as unknown as z.ZodType<Json>;
 const resourceSchema = z.object({ collection: z.string(), id: z.string() });
 const metadataSchema = z.object({ protocol: z.literal(1), generation: z.string().min(1), revision: z.number().int().safe().positive(), deleted: z.boolean(), operationId: z.string().refine(isValidIdentifier).optional(),
   shareRevocation: z.string().refine(isValidIdentifier).optional(),
