@@ -37,10 +37,11 @@ import { getExportContent } from "@/utils/exportContent";
 import { findPointSection, outlinePointGap, outlinePointText, projectOutlinePoint, type OutlinePointGap } from '@/utils/outlineDnd';
 import { canMoveOutlinePoint } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
+import { readPlanText } from '@/utils/planTextStorage';
 import {
   awaitWriteOperation,
 } from "@/utils/recoverableWrite";
-import { outlineWithoutPoint } from '@/utils/scratchPlacement';
+import { outlineOrEmpty, outlineWithoutPoint } from '@/utils/scratchPlacement';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
 import { normalizeStructureTag } from "@/utils/tagUtils";
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -50,6 +51,7 @@ import { getSermonPlanData, planEditorRoute } from "@utils/sermonPlanAccess";
 import { insertThoughtIdInStructure, resolveSectionFromOutline } from "@utils/thoughtOrdering";
 
 import { AmbiguousSection } from "./components/AmbiguousSection";
+import { PlanCommands } from "./components/PlanCommands";
 import { SectionVisibilityPills } from "./components/SectionVisibilityPills";
 import { StructureReadOnlyBoard } from "./components/StructureReadOnlyBoard";
 import { useAiSortingDiff } from "./hooks/useAiSortingDiff";
@@ -611,12 +613,20 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // The sermon as the board shows it now, for an «Отменить» pressed some seconds after the action it undoes.
   const shownSermon = useRef(sermon);
   shownSermon.current = sermon;
-  const saveFailed = () => { toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })); };
   const UNDO_OFFER_MS = 10_000;
   // The offers to undo belong to this open board: they leave the screen with it.
   const undoOffers = useRef(new Set<string | number>());
-  useEffect(() => { const offers = undoOffers.current; return () => { offers.forEach(id => toast.dismiss(id)); }; }, []);
+  // …and none appears after it: a write that settles once the board is left says nothing on the next screen.
+  const boardOpen = useRef(true);
+  useEffect(() => {
+    boardOpen.current = true;
+    const offers = undoOffers.current;
+    return () => { boardOpen.current = false; offers.forEach(id => toast.dismiss(id)); };
+  }, []);
   const offerUndo = (id: string | number) => { undoOffers.current.add(id); };
+  // The nodes with plan text written under them: removing a point says that its text leaves with it.
+  const writtenPlanNodeIds = useMemo(() => new Set(Object.entries(readPlanText(sermon)).filter(([, text]) => text.trim()).map(([id]) => id)), [sermon]);
+  const saveFailed = () => { if (boardOpen.current) toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })); };
   /** Puts a point into a gap of the plan the board shows; `undoable` offers the way back. */
   const writePointMove = (pointId: string, gap: OutlinePointGap, undoable: boolean) => {
     const current = shownSermon.current, before = current?.outline;
@@ -633,6 +643,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const version = shownPlacementVersion.current;
     void structureWriter.updateSermonOutline(sermonId, after, before, undefined, undefined, version ? { pointId, before, version } : undefined)
       .then(() => {
+        if (!boardOpen.current) return;
         // The point may have left for a column that is not on the screen (one section in focus): say where it went.
         const words = opening.section !== gap.section ? t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }) : t('structure.movePointMovedHere');
         // The way back is the same command to the gap the point left.
@@ -651,6 +662,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     if (!structureWriter.restoreOutlinePoint) return;
     offerUndo(toast.message(t('structure.pointDeleted', { point: removed.point.text }), { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => {
       void structureWriter.restoreOutlinePoint!(removed).then(restored => {
+        if (!boardOpen.current) return;
         if (!restored) { toast.info(t('structure.pointAlreadyBack')); return; }
         offerUndo(toast.message(t('structure.pointRestored', { point: removed.point.text }), { duration: UNDO_OFFER_MS,
           action: { label: t('structure.deletePointAgain'), onClick: () => removePointAgain(removed.point.id) } }));
@@ -671,11 +683,16 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   }, [shownOutline]);
   const removePointAgain = (pointId: string) => {
     const current = shownSermon.current;
-    const removed = current && captureOutlinePointRemoval(current, pointId);
-    if (!current?.outline || !removed) return;
+    if (!current || !structureWriter.changeOutlinePlan) return;
     if (!canMoveOutlinePoint(pointId, current.thoughts)) { toast.info(t('structure.pointLocked')); return; }
-    void structureWriter.updateSermonOutline(sermonId, outlineWithoutPoint(current.outline, pointId), current.outline)
-      .then(() => offerPointBack(removed), saveFailed);
+    // One edit of the sermon as it is when written: a lock that arrived in the meantime keeps the point, and what
+    // the removal took is read off that same edit — so the next «Отменить» returns exactly it.
+    void structureWriter.changeOutlinePlan(live => canMoveOutlinePoint(pointId, live.thoughts ?? [])
+      ? outlineWithoutPoint(live.outline, pointId) : outlineOrEmpty(live.outline))
+      .then(change => {
+        const removed = change?.removed.find(taken => taken.point.id === pointId);
+        if (removed && boardOpen.current) offerPointBack(removed);
+      }, saveFailed);
   };
 
   const handleOutlinePointDeleted = (pointId: string, sectionId: string) => {
@@ -918,6 +935,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 </button>
               </>
             )}
+            {/* The commands of the whole plan: templates and «Очистить». Off while an AI review holds the board. */}
+            {!readOnly && <PlanCommands sermon={sermon} disabled={isDiffModeActive} />}
           </div>
         </div>
 
@@ -990,6 +1009,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
+                writtenPlanNodeIds={writtenPlanNodeIds}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
                 showNotes
@@ -1034,6 +1054,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
+                writtenPlanNodeIds={writtenPlanNodeIds}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
                 showNotes
@@ -1076,6 +1097,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
+                writtenPlanNodeIds={writtenPlanNodeIds}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
                 showNotes

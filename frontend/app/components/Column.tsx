@@ -99,6 +99,7 @@ export default function Column({
   planData,
   onOutlinePointDeleted,
   onMovePoint,
+  writtenPlanNodeIds,
   onSubPointDeleted,
   onAddOutlinePoint,
   showNotes = false
@@ -262,6 +263,13 @@ export default function Column({
       isLocked={Boolean(item.isLocked)}
     />
   );
+
+  // Plan text written under the point about to be deleted, or under one of its sub-points, leaves with it.
+
+  const deletePointHasPlanText = Boolean(pointToDeleteDetail && writtenPlanNodeIds
+
+    && [pointToDeleteDetail.id, ...(pointToDeleteDetail.subPoints ?? []).map(sub => sub.id)].some(id => writtenPlanNodeIds.has(id)));
+
 
   const renderPoint = (point: SermonPoint, normalActions?: Pick<React.ComponentProps<typeof OutlinePointCard>, "dragHandleProps" | "onEditPoint" | "onDeletePoint" | "onMovePoint" | "onSaveEdit">) => (
     <OutlinePointCard
@@ -1119,6 +1127,7 @@ export default function Column({
           onConfirm={confirmDeletePoint}
           pointName={pointToDeleteDetail?.text || ''}
           thoughtCount={deletePointId ? itemIndex.byPoint.get(deletePointId)?.items.length ?? 0 : 0}
+          hasPlanText={deletePointHasPlanText}
         />
       </>
     );
@@ -1135,6 +1144,7 @@ export default function Column({
         onConfirm={confirmDeletePoint}
         pointName={pointToDeleteDetail?.text || ''}
         thoughtCount={deletePointId ? itemIndex.byPoint.get(deletePointId)?.items.length ?? 0 : 0}
+        hasPlanText={deletePointHasPlanText}
       />
     </div>
   );

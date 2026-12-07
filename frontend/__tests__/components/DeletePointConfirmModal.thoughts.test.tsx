@@ -16,3 +16,12 @@ it('says how many thoughts the point holds, and nothing about thoughts when it h
   rerender(<DeletePointConfirmModal {...props} />);
   expect(screen.queryByText(/structure.deletePointThoughts/)).not.toBeInTheDocument();
 });
+
+it('says that the plan text written under the point leaves with it, only when there is some', () => {
+  const props = { isOpen: true, onClose: jest.fn(), onConfirm: jest.fn(), pointName: 'Grace' };
+  const { rerender } = render(<DeletePointConfirmModal {...props} hasPlanText />);
+  expect(screen.getByText('structure.deletePointPlanText')).toBeInTheDocument();
+
+  rerender(<DeletePointConfirmModal {...props} />);
+  expect(screen.queryByText('structure.deletePointPlanText')).not.toBeInTheDocument();
+});

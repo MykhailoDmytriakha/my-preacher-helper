@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { useOutlineConflict } from '@/components/plan-editor/useOutlineConflict';
@@ -11,7 +11,8 @@ import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { mergeOutline } from '@/utils/mergeOutline';
 import { mergeSections } from '@/utils/mergeSections';
 import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
-import { restoreOutlinePoint } from '@/utils/outlinePointRemoval';
+import { captureOutlinePlanChange, planTextStillStanding, restoreOutlinePlanChange, restoreOutlinePoint } from '@/utils/outlinePointRemoval';
+import { liveNodeIds, readPlanText } from '@/utils/planTextStorage';
 import { placeOfNode, scratchNoteAt } from '@/utils/scratchPlacement';
 import { readOutlineTitleText, sermonNoteChanged, withOutlineTitleText } from '@/utils/sermonNoteText';
 import { addSermonThought, deleteSermonThought, patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
@@ -32,6 +33,11 @@ import type { ThoughtFieldPatch } from '@/utils/sermonThoughtEdits';
 type SermonDocument = ReturnType<typeof useDataDocument>;
 type DocumentUpdater = Parameters<SermonDocument['update']>[0];
 type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDocument, 'captureSermonNoteText'>> & {
+  /**
+   * Plan text that «Отменить» found still standing under the nodes it put back: the removal may be unanswered,
+   * and its answer will blank these cells. The owner of the document writes the words back once that happens.
+   */
+  awaitRetiredPlanText?: (words: Record<string, string>) => void;
   outlineTitleVersion?: StructureWriter['outlineTitleVersion'];
   pinOutlineNoteEditor?: StructureWriter['pinOutlineNoteEditor'];
   admitOutlineTitle?: (opening: OutlineTitleOpening, title: string) => Promise<SermonOutline | null> | undefined;
@@ -223,6 +229,24 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
     // as the removal took them away in one. `false`: the point is already in the plan, nothing was written.
     restoreOutlinePoint: removed => edit(current => {
       const next = restoreOutlinePoint(current, removed);
+      if (next) document.awaitRetiredPlanText?.(planTextStillStanding(current, [removed]));
+      return { next: next ?? current, result: Boolean(next) };
+    }),
+    // A command of the whole plan that adds and removes points — a template applied, the plan cleared, a point
+    // removed again: the new plan is worked out from the sermon as it is at the moment of writing, and what the
+    // command takes and brings is read off that same edit. The page's picture may be a moment old; the lock and
+    // «Отменить» must not be. A plan that only renames or reorders the same points is not such a command and
+    // writes nothing here.
+    changeOutlinePlan: plan => edit(current => {
+      const outline = plan(current);
+      const change = captureOutlinePlanChange(current, outline);
+      const changed = change.removed.length > 0 || change.added.length > 0;
+      return { next: changed ? replaceSermonOutline(current, outline) : current, result: changed ? change : undefined };
+    }),
+    // One write takes such a command back.
+    restoreOutlinePlanChange: change => edit(current => {
+      const next = restoreOutlinePlanChange(current, change);
+      if (next) document.awaitRetiredPlanText?.(planTextStillStanding(current, change.removed));
       return { next: next ?? current, result: Boolean(next) };
     }),
     captureSketchEdit: captureSermonNoteText
@@ -326,6 +350,14 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
 /** The engine writer for one open sermon; must render inside that sermon's DataDocumentProvider. */
 export function useEngineStructureWriter(sermonId: string, owner: string | null) {
   const document = useDataDocument({ collection: 'sermons', id: sermonId });
+  /*
+   * «ОТМЕНИТЬ» PRESSED BEFORE THE SERVER HAS ANSWERED THE REMOVAL. The server retires the plan text of a removed
+   * node when the removal lands (`retireObservedPlanText`): the cell becomes ''. Until that answer this device
+   * still shows the words, so «Отменить» has nothing to write back — and the answer then blanks them under a
+   * node that is in the plan again. The words it found standing are kept here and written back once the answer
+   * has blanked their cell. They are kept while this page is open; see BUGS.md for the page closed before that.
+   */
+  const awaitedPlanText = useRef(new Map<string, string>());
   const { captureActionTime } = useDocumentActions();
   const recovery = useOutlineConflict(owner ?? '', sermonId);
   usePublishShellTitle('sermons', sermonId, document.data);
@@ -367,8 +399,33 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
     commitOutlineMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-point-placement', move }),
     commitSubpointMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-subpoint-placement', move }),
     captureReview: (selected, fn) => captureAiReview(opening.document, opening.captureActionTime(), selected, fn),
+    awaitRetiredPlanText: words => { for (const [id, text] of Object.entries(words)) awaitedPlanText.current.set(id, text); },
   }), [opening]);
   const writer = useMemo(() => createEngineStructureWriter(writeTarget, owner, recovery.retain),
     [writeTarget, owner, recovery.retain]);
+  // Every write of this device is answered and nothing waits to be sent.
+  const checkpoint = document.state?.checkpoint;
+  const settled = Boolean(checkpoint) && !checkpoint!.dirty && !Object.keys(checkpoint!.pending ?? {}).length;
+  const sermon = document.data as unknown as Sermon | null;
+  useEffect(() => {
+    const awaited = awaitedPlanText.current;
+    if (!awaited.size || !sermon || !owner) return;
+    const live = liveNodeIds(sermon.outline), now = readPlanText(sermon);
+    const back: Record<string, string> = {};
+    for (const [id, words] of awaited) {
+      // Removed again, or written since: the words are no longer owed.
+      if (!live.has(id) || (now[id] && now[id] !== words)) awaited.delete(id);
+      // The answer to the removal has blanked the cell under a node that is back.
+      else if (!now[id]) { back[id] = words; awaited.delete(id); }
+      // Everything is answered and the words stand: that removal retired nothing.
+      else if (settled) awaited.delete(id);
+    }
+    if (!Object.keys(back).length) return;
+    void editEngineSermon(writeTarget, owner, current => {
+      const nodes = liveNodeIds(current.outline), cells = readPlanText(current);
+      const words = Object.entries(back).filter(([id]) => nodes.has(id) && !cells[id]);
+      return { next: words.length ? { ...current, planText: { ...current.planText, ...Object.fromEntries(words) } } : current, result: undefined };
+    }).catch(() => undefined);
+  }, [sermon, settled, owner, writeTarget]);
   return { writer, document, recovery, writeTarget };
 }

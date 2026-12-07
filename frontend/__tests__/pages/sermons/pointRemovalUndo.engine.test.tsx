@@ -31,8 +31,10 @@ const thought = (id: string, outlinePointId: string, subPointId?: string) => ({ 
 const thoughts = [thought('w1', 'welcome'), thought('l1', 'law'), thought('g1', 'grace', 'given'), thought('g2', 'grace'), thought('f1', 'faith')];
 const placed = { introduction: ['w1'], main: ['l1', 'g1', 'g2', 'f1'], conclusion: [], ambiguous: [] };
 const scratch = [{ id: 'sketch', text: 'A sketch on the point', createdAt: '2026-12-01T00:00:00.000Z', section: 'main', outlinePointId: 'grace' }];
+// Plan text is written under the point and under its sub-point: the server retires both cells when the point leaves.
+const planText = { law: 'Law words', grace: 'Main words', given: 'Sub-point words' };
 const initial: ResourceSnapshot = { resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false }, value: {
-  userId: 'owner', title: 'Sermon', verse: 'Ephesians 2:8', date: '2026-12-07', thoughts, structure: placed, thoughtsBySection: placed, outline, scratch,
+  userId: 'owner', title: 'Sermon', verse: 'Ephesians 2:8', date: '2026-12-07', thoughts, structure: placed, thoughtsBySection: placed, outline, scratch, planText,
 } as unknown as ResourceSnapshot['value'] };
 
 beforeEach(() => {
@@ -58,6 +60,8 @@ it('removes a point in one command and puts it back whole in one more', async ()
   await deliver();
   expect(stored().outline!.main.map(point => point.id)).toEqual(['law', 'faith']);
   expect(links(stored()).filter(([id]) => String(id).startsWith('g'))).toEqual([['g1', null, null], ['g2', null, null]]);
+  // The removal retires the words written under the point and under its sub-point.
+  expect(stored().planText).toEqual({ law: 'Law words', grace: '', given: '' });
 
   // «Отменить».
   let restored = false;
@@ -71,10 +75,45 @@ it('removes a point in one command and puts it back whole in one more', async ()
   expect(links(stored())).toEqual(links(initial.value as unknown as Sermon));
   expect(stored().structure).toEqual(placed);
   expect(stored().scratch).toEqual(scratch);
+  expect(stored().planText).toEqual(planText);
 
   // A second «Отменить» of the same removal finds the point in the plan and writes nothing.
   await act(async () => { restored = await result.current.writer.restoreOutlinePoint!(removed); });
   await deliver();
   expect(restored).toBe(false);
   expect(harness.transport.send).toHaveBeenCalledTimes(2);
+});
+
+it('brings the plan text back even when «Отменить» is pressed before the server has answered the removal', async () => {
+  const harness = membershipEngineHarness([initial]);
+  jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
+  // The answer to every command waits behind this gate, as on a slow connection.
+  let open!: () => void;
+  const gate = new Promise<void>(resolve => { open = resolve; });
+  const send = jest.mocked(harness.transport.send).getMockImplementation()!;
+  jest.mocked(harness.transport.send).mockImplementation(async (...sent) => { await gate; return send(...sent); });
+  const { result } = renderHook(() => useEngineStructureWriter(resource.id, 'owner'), {
+    wrapper: ({ children }) => <DataEngineProvider>{children}</DataEngineProvider>,
+  });
+  await waitFor(() => expect(result.current.document.state?.durable).toBe(true));
+  const stored = () => harness.read(resource).value as unknown as Sermon;
+
+  const removed = captureOutlinePointRemoval(initial.value as unknown as Sermon, 'grace')!;
+  await act(async () => { await result.current.writer.updateSermonOutline(resource.id, outlineWithoutPoint(outline, 'grace'), outline); });
+  // The removal is on its way and unanswered: this device still shows the words, so «Отменить» has nothing to write.
+  await act(async () => { void result.current.document.save(); await settleEngine(); });
+  expect((result.current.document.data as unknown as Sermon).planText).toEqual(planText);
+  expect(stored().planText).toEqual(planText);
+
+  await act(async () => { await result.current.writer.restoreOutlinePoint!(removed); });
+  open();
+  // The answer to the removal blanks the cells; the page then writes the kept words back under the returned nodes.
+  const deliver = async () => { await act(async () => { await result.current.document.save(); await harness.engine.retry(); await settleEngine(); }); };
+  await deliver();
+  await deliver();
+  await deliver();
+
+  expect(stored().outline).toEqual(outline);
+  expect(stored().planText).toEqual(planText);
+  expect(stored().thoughts.map(item => [item.id, item.outlinePointId ?? null])).toEqual(thoughts.map(item => [item.id, item.outlinePointId]));
 });

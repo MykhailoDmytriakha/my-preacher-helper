@@ -30,8 +30,9 @@ import { listReadState } from '@/utils/listReadState';
 import { keyboardReaches } from '@/utils/modalLayerRegistry';
 import { OutlineCapture } from '@/utils/outlineCapture';
 import { chooseOutlineLocalChanges, OutlineChoiceReviewRequiredError, readOutlineTextChoice } from '@/utils/outlineChoice';
-import { outlinePointGap, outlineSubpointGap, projectOutlinePoint, projectOutlineSubpoint } from '@/utils/outlineDnd';
+import { outlinePointGap, outlineSubpointGap, projectOutlinePoint, projectOutlineSubpoint, SECTION_KEYS } from '@/utils/outlineDnd';
 import { lockedOutlinePointIds } from '@/utils/outlineLocks';
+import { countOutlinePoints, outlineCleared, outlineWithTemplate, templateFromOutline } from '@/utils/outlineTemplates';
 import { awaitWriteOperation } from '@/utils/recoverableWrite';
 import { withOutlineTitleText, readOutlineNoteText, withOutlineNoteText } from '@/utils/sermonNoteText';
 import { EMERALD_ACTION } from '@/utils/themeColors';
@@ -39,7 +40,7 @@ import { isTypingIn } from '@/utils/typingTarget';
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
 import { useTranslation } from '@locales/useTranslation';
 
-import type { OutlinePoint, Sermon, SermonOutline, SubPoint } from '@/models/models';
+import type { Sermon, SermonOutline } from '@/models/models';
 import type { CaptureOutlineNote, OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 const emptyOutline = (): SermonOutline => ({ introduction: [], main: [], conclusion: [] });
@@ -71,46 +72,6 @@ const fromSermon = (outline?: SermonOutline | null): SermonOutline => ({
   main: outline?.main ?? [],
   conclusion: outline?.conclusion ?? [],
 });
-
-const countPoints = (outline: SermonOutline): number =>
-  (outline.introduction?.length ?? 0) + (outline.main?.length ?? 0) + (outline.conclusion?.length ?? 0);
-
-// Deep-clone a section assigning fresh ids, so applying a template never collides
-// with existing ids (each applied point is a distinct, editable copy).
-const cloneSectionWithFreshIds = (points: OutlinePoint[]): OutlinePoint[] =>
-  points.map((p) => ({
-    id: newClientId(),
-    text: p.text,
-    ...(p.isReviewed !== undefined ? { isReviewed: p.isReviewed } : {}),
-    ...(p.subPoints && p.subPoints.length > 0
-      ? {
-          subPoints: p.subPoints.map((sp, idx): SubPoint => ({
-            id: newClientId(),
-            text: sp.text,
-            position: (idx + 1) * 1000,
-          })),
-        }
-      : {}),
-  }));
-
-// Reminder notes are personal to this sermon — they must never leak into a reusable
-// template. Rebuild each point/sub-point WITHOUT `note` (mirrors cloneSectionWithFreshIds).
-const stripNotesFromOutline = (outline: SermonOutline): SermonOutline => {
-  const strip = (points: OutlinePoint[]): OutlinePoint[] =>
-    points.map((p) => {
-      const cleaned: OutlinePoint = { id: p.id, text: p.text };
-      if (p.isReviewed !== undefined) cleaned.isReviewed = p.isReviewed;
-      if (p.subPoints && p.subPoints.length > 0) {
-        cleaned.subPoints = p.subPoints.map((sp) => ({ id: sp.id, text: sp.text, position: sp.position }));
-      }
-      return cleaned;
-    });
-  return {
-    introduction: strip(outline.introduction),
-    main: strip(outline.main),
-    conclusion: strip(outline.conclusion),
-  };
-};
 
 interface PlanEditorModalProps {
   isOpen: boolean;
@@ -435,7 +396,8 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
 
   const clearPlan = () => {
     setClearConfirmOpen(false);
-    handleChange(emptyOutline());
+    // A lock pins the place: the locked points stay.
+    handleChange(outlineCleared(outline, lockedPointIds));
   };
 
   // ⌘Z / ⌘⇧Z (⌘Y) — but leave a focused text field's own undo alone.
@@ -457,7 +419,13 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
     return () => document.removeEventListener('keydown', onKey);
   }, [isOpen, isReadOnly, layer.ref, undo, redo]);
 
-  const totalPoints = useMemo(() => countPoints(outline), [outline]);
+  const totalPoints = useMemo(() => countOutlinePoints(outline), [outline]);
+
+  // A lock pins the place: both questions say that the locked points stay, as the page's own questions do.
+  const lockedInPlan = SECTION_KEYS.flatMap(section => outline[section]).filter(point => lockedPointIds.has(point.id)).length;
+  const lockedStay = lockedInPlan > 0 && (
+    <p className="mt-2 text-sm text-slate-500 dark:text-gray-400">{t('structure.planCommands.lockedStay', { locked: lockedInPlan })}</p>
+  );
 
   const requestApplyTemplate = (structure: SermonOutline) => {
     setTemplatesMenuOpen(false);
@@ -469,19 +437,8 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
   };
 
   const applyTemplate = (structure: SermonOutline, mode: 'replace' | 'append') => {
-    const src = fromSermon(structure);
-    const next: SermonOutline =
-      mode === 'replace'
-        ? {
-            introduction: cloneSectionWithFreshIds(src.introduction),
-            main: cloneSectionWithFreshIds(src.main),
-            conclusion: cloneSectionWithFreshIds(src.conclusion),
-          }
-        : {
-            introduction: [...outline.introduction, ...cloneSectionWithFreshIds(src.introduction)],
-            main: [...outline.main, ...cloneSectionWithFreshIds(src.main)],
-            conclusion: [...outline.conclusion, ...cloneSectionWithFreshIds(src.conclusion)],
-          };
+    // The one rule of the app for a template on a sermon: fresh ids, the locked points stay where they stand.
+    const next = outlineWithTemplate(outline, structure, mode, lockedPointIds);
     setPendingApply(null);
     handleChange(next);
     toast.success(t('planEditor.templateApplied'));
@@ -499,7 +456,7 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
     };
     try {
       await awaitWriteOperation(
-        createTemplate({ id: newClientId(), userId: sermon.userId, name, structure: stripNotesFromOutline(outline) }),
+        createTemplate({ id: newClientId(), userId: sermon.userId, name, structure: templateFromOutline(outline) }),
         reportFailure
       );
       if (saveAsNameRef.current === submittedName) {
@@ -610,7 +567,7 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
                         className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-gray-700 text-sm text-slate-700 dark:text-gray-200 flex items-center justify-between gap-2"
                       >
                         <span className="truncate">{tpl.name}</span>
-                        <span className="text-[11px] text-slate-400 flex-shrink-0">{countPoints(tpl.structure)}</span>
+                        <span className="text-[11px] text-slate-400 flex-shrink-0">{countOutlinePoints(tpl.structure)}</span>
                       </button>
                     ))}
                     <div className="my-1 border-t border-slate-100 dark:border-gray-700" />
@@ -827,6 +784,7 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
         {pendingApply && (
           <PlanEditorQuestion title={t('planEditor.apply.title')} onClose={() => setPendingApply(null)} returnFocusTo={templatesButtonRef}>
             <p className="mt-2 text-sm text-slate-500 dark:text-gray-400">{t('planEditor.apply.message', { count: totalPoints })}</p>
+            {lockedStay}
             <div className="mt-4 flex flex-col gap-2">
               <button
                 onClick={() => applyTemplate(pendingApply, 'replace')}
@@ -888,6 +846,7 @@ const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
             <p className="mt-2 text-sm text-slate-500 dark:text-gray-400">
               {t('planEditor.clearConfirm.message', { count: totalPoints })}
             </p>
+            {lockedStay}
             <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={() => setClearConfirmOpen(false)}

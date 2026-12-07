@@ -14,6 +14,8 @@ interface DeletePointConfirmModalProps {
   pointName: string;
   /** How many thoughts the point holds: they stay in the section, without a point. */
   thoughtCount?: number;
+  /** Plan text is written under the point or under one of its sub-points: it leaves with the point. */
+  hasPlanText?: boolean;
 }
 
 export function DeletePointConfirmModal({
@@ -22,6 +24,7 @@ export function DeletePointConfirmModal({
   onConfirm,
   pointName,
   thoughtCount = 0,
+  hasPlanText = false,
 }: DeletePointConfirmModalProps) {
   const [inputValue, setInputValue] = useState("");
   const { t } = useTranslation();
@@ -49,6 +52,9 @@ export function DeletePointConfirmModal({
     >
       {thoughtCount > 0 && (
         <p className="mb-3 text-sm text-gray-700 dark:text-gray-300">{t('structure.deletePointThoughts', { number: thoughtCount })}</p>
+      )}
+      {hasPlanText && (
+        <p className="mb-3 text-sm text-gray-700 dark:text-gray-300">{t('structure.deletePointPlanText')}</p>
       )}
       <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">{t('structure.deletePointTypeName')}</p>
       <div className="mb-4 select-all rounded-lg border border-gray-200 bg-gray-50 p-3 text-center font-medium text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">

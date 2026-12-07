@@ -278,6 +278,28 @@ describe('the structure editor on an engine document', () => {
     expect(screen.getByTestId('board-text')).toHaveTextContent('Opening|Body');
   });
 
+  // A lock pins the place (BUG-20261206-plan-editor-moves-locked-point): the window asks the same rule as the page.
+  it('leaves a locked point where it stands when the plan is cleared or replaced with a template', async () => {
+    const locked = { id: 'th', text: 'Held', tags: [], date: '2026-12-07', outlinePointId: 'p1', isLocked: true };
+    documentCopy = { ...sermonWith({ introduction: [], main: [{ id: 'p1', text: 'Grace' }, { id: 'p2', text: 'Faith' }], conclusion: [] }), thoughts: [locked] } as unknown as Sermon;
+    openEditor(documentCopy);
+
+    fireEvent.click(screen.getByRole('button', { name: /planEditor\.templates/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Three points/ }));
+    // Both questions say that the locked point stays.
+    expect(screen.getByText('structure.planCommands.lockedStay')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'planEditor.apply.replace' }));
+    await flushSaveDebounce();
+    expect(documentCopy.outline!.main.map(point => point.text)).toEqual(['Grace', 'Body']);
+    expect(documentCopy.outline!.main[0].id).toBe('p1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'planEditor.clear' }));
+    expect(screen.getByText('structure.planCommands.lockedStay')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'planEditor.clearConfirm.confirm' }));
+    await flushSaveDebounce();
+    expect(documentCopy.outline).toEqual({ introduction: [], main: [{ id: 'p1', text: 'Grace' }], conclusion: [] });
+  });
+
   it('turns the same point changed elsewhere into the keep-mine / take-theirs choice', async () => {
     const opened = sermonWith({ introduction: [], main: [{ id: 'p1', text: 'Grace' }], conclusion: [] });
     documentCopy = sermonWith({ introduction: [], main: [{ id: 'p1', text: 'Mercy' }], conclusion: [] });

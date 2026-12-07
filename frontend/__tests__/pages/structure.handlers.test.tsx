@@ -662,10 +662,14 @@ describe('StructurePage handlers', () => {
       suppressAutomaticColumnHandlers = true;
       mockAiReviewPending = aiReviewPending;
       draw(outline);
-      Object.assign(mockEngineWriter, { outlinePlacementVersion: jest.fn(() => version) });
+      // The engine writer of the page also runs the commands of the whole plan; without it their menu is not drawn.
+      Object.assign(mockEngineWriter, { outlinePlacementVersion: jest.fn(() => version), changeOutlinePlan: (mockEngineWriter as { changeOutlinePlan?: unknown }).changeOutlinePlan ?? jest.fn() });
       return render(<StructurePage />);
     };
-    afterEach(() => { delete (mockEngineWriter as { outlinePlacementVersion?: unknown }).outlinePlacementVersion; });
+    afterEach(() => {
+      delete (mockEngineWriter as { outlinePlacementVersion?: unknown }).outlinePlacementVersion;
+      delete (mockEngineWriter as { changeOutlinePlan?: unknown }).changeOutlinePlan;
+    });
 
     it('carries the point to the chosen place of another section in one write that names the point and the plan it left', async () => {
       openPage();
@@ -723,8 +727,17 @@ describe('StructurePage handlers', () => {
 
     describe('«Отменить» after a point was removed', () => {
       const restoreOutlinePoint = jest.fn<Promise<boolean>, [unknown]>();
-      beforeEach(() => { restoreOutlinePoint.mockReset().mockResolvedValue(true); Object.assign(mockEngineWriter, { restoreOutlinePoint }); });
-      afterEach(() => { delete (mockEngineWriter as { restoreOutlinePoint?: unknown }).restoreOutlinePoint; });
+      // «Удалить снова» goes through the writer's command of the whole plan; it answers with what it took.
+      const changeOutlinePlan = jest.fn<Promise<{ removed: { point: { id: string; text: string } }[]; added: unknown[] } | undefined>, [(current: unknown) => unknown]>();
+      beforeEach(() => {
+        restoreOutlinePoint.mockReset().mockResolvedValue(true);
+        changeOutlinePlan.mockReset().mockResolvedValue({ removed: [{ point: outline.introduction[0] }], added: [] });
+        Object.assign(mockEngineWriter, { restoreOutlinePoint, changeOutlinePlan });
+      });
+      afterEach(() => {
+        delete (mockEngineWriter as { restoreOutlinePoint?: unknown }).restoreOutlinePoint;
+        delete (mockEngineWriter as { changeOutlinePlan?: unknown }).changeOutlinePlan;
+      });
       const offered = (call: number) => (toast.message as jest.Mock).mock.calls[call] as [string, { action: { label: string; onClick: () => void } }];
       const withoutWelcome = { ...outline, introduction: [] };
       /** The column has written the removal of «welcome» and tells the page; then the board redraws without it. */
@@ -747,14 +760,18 @@ describe('StructurePage handlers', () => {
 
         expect(restoreOutlinePoint).toHaveBeenCalledTimes(1);
         expect(restoreOutlinePoint).toHaveBeenCalledWith({ point: outline.introduction[0], gap: { section: 'introduction', previous: null, next: null },
-          thoughts: [{ id: 't1', subPointId: null, leftIn: 'introduction' }], sketches: [], reminders: [] });
+          thoughts: [{ id: 't1', subPointId: null, leftIn: 'introduction' }], sketches: [], reminders: [], planText: {} });
         await waitFor(() => expect(offered(1)).toEqual(['structure.pointRestored', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.deletePointAgain' }) })]));
 
-        // The board shows the point again; «Удалить снова» is one write of the plan without it, and it can be undone again.
+        // The board shows the point again; «Удалить снова» is one edit of the plan as the writer holds it, and it can be undone again.
         redraw(page, outline);
         await act(async () => { offered(1)[1].action.onClick(); });
-        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
-        expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', withoutWelcome, outline);
+        expect(changeOutlinePlan).toHaveBeenCalledTimes(1);
+        const sermonNow = { outline, thoughts: [{ id: 't1', text: 'T', tags: [], date: '', outlinePointId: 'welcome' }], structure: { introduction: ['t1'], main: [], conclusion: [], ambiguous: [] } };
+        expect(changeOutlinePlan.mock.calls[0][0](sermonNow)).toEqual(withoutWelcome);
+        // A lock that arrived in the meantime keeps the point: the same command then leaves the plan as it is.
+        expect(changeOutlinePlan.mock.calls[0][0]({ ...sermonNow, thoughts: [{ ...sermonNow.thoughts[0], isLocked: true }] })).toEqual(outline);
+        expect(updateSermonOutline).not.toHaveBeenCalled();
         await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(3));
         expect(offered(2)[0]).toBe('structure.pointDeleted');
       });
@@ -815,6 +832,14 @@ describe('StructurePage handlers', () => {
       openPage(true);
       await waitFor(() => expect(screen.getByTestId('column-introduction')).toBeInTheDocument());
       expect(movePointHandler).toBeUndefined();
+      // The commands of the whole plan stand in the toolbar and are off too.
+      expect(screen.getByRole('button', { name: 'structure.planCommands.menu' })).toBeDisabled();
+    });
+
+    it('keeps the commands of the whole plan in the toolbar, ready when nothing holds the board', async () => {
+      openPage();
+      await waitFor(() => expect(screen.getByTestId('column-introduction')).toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'structure.planCommands.menu' })).toBeEnabled();
     });
 
     it('shows the place the point stands in as taken and writes nothing when the window is closed', async () => {
