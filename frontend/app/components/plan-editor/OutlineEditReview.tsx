@@ -5,6 +5,7 @@ import { createContext, useContext, type ContextType, type PropsWithChildren } f
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, readSermonPointMoveRecovery, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { SECTION_KEYS } from '@/utils/outlineDnd';
+import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -40,13 +41,15 @@ function useSavedOutlineChoices(document: OutlineDocument, enabled: boolean) {
   });
 }
 
-function outlineWords(outline: SermonOutline | null, t: TFunction): string {
+/** A plan as words, section by section — the way a comparison of two plans shows each side. */
+export function outlineWords(outline: SermonOutline | null, t: TFunction): string {
   const empty = t('dataSync.emptyField');
   return (outline && SECTION_KEYS.flatMap(section => {
     const points = outline[section] ?? [];
     return points.length ? [getSectionLabel(t, section), ...points.flatMap((point, index) =>
       [`${index + 1}. ${point.text || empty}`, ...(point.note ? ['  ' + point.note] : []),
-        ...(point.subPoints ?? []).map(sub => '  ↳ ' + (sub.text || empty) + (sub.note ? '\n     ' + sub.note : ''))]), ''] : [];
+        // In the order the boards show them: by position, not by where they happen to lie in the stored list.
+        ...sortSubPointsByPosition(point.subPoints).map(sub => '  ↳ ' + (sub.text || empty) + (sub.note ? '\n     ' + sub.note : ''))]), ''] : [];
   }).join('\n').trimEnd()) || t('plan.draftRecoveryEmpty');
 }
 

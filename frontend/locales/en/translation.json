@@ -2513,6 +2513,13 @@
     "movePointMoved": "The point is now in “{{section}}”",
     "movePointMovedHere": "The point is moved",
     "movePointNoWayBack": "The place it came from is gone: a neighbouring point was removed",
+    "planQuestion": {
+      "plan": "Structure",
+      "wholeDescription": "These two structures cannot be combined: choose one of them whole. Look at both before you replace the saved one with yours.",
+      "afterEngineQuestion": "Another question about this sermon is open on this page. Answer it first: this comparison is kept on this device and can be answered after it.",
+      "notWritten": "The version you chose could not be written. It is kept on this device.",
+      "restIsWritten": "Your other changes to the structure are written with either choice — they are shown here."
+    },
     "planCommands": {
       "menu": "Structure actions",
       "startFromTemplate": "Start from a template…",

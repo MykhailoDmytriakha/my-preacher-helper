@@ -4,10 +4,10 @@ import { useState } from 'react';
 
 import { OutlineConflictScopeProvider, type OutlineConflictController } from '@/components/plan-editor/OutlineConflictScope';
 import { OutlineEditReviewProvider } from '@/components/plan-editor/OutlineEditReview';
-import PlanEditorModal from '@/components/plan-editor/PlanEditorModal';
+import { OutlineConflictQuestion } from '@/components/sermon/OutlineConflictQuestion';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
+import UnreadableConflictDrafts from '@/components/UnreadableConflictDrafts';
 import { useQuietScreen } from '@/utils/quietScreen';
-import { useTranslation } from '@locales/useTranslation';
 
 import type { useDataDocument } from '@/data-engine/react.client';
 import type { Sermon } from '@/models/models';
@@ -23,33 +23,30 @@ interface OutlineWriteRecoveryProps {
   children: ReactNode;
 }
 
+/**
+ * A page that edits a sermon's plan: its writer, and the two questions a refused write of the plan can leave —
+ * the engine's own comparison and the copy kept on this device (`OutlineConflictQuestion`). Both are answered
+ * here, on the page; no window has to open for them.
+ */
 export function OutlineWriteRecovery({ owner, sermonId, document, writer, recovery, children }: OutlineWriteRecoveryProps) {
-  const { t } = useTranslation();
   const quiet = useQuietScreen();
-  const [openedFor, setOpenedFor] = useState<string | null>(null);
-  const identity = JSON.stringify([owner, sermonId]);
-  const isOpen = openedFor === identity;
+  // The person has the kept question open on this page. `recovery.editing` alone cannot say so: the plan editor
+  // window holds the same record while it is open, and then the window answers.
+  const [answering, setAnswering] = useState(false);
   const data = document.data as (Sermon & { userId?: string }) | null;
   const canReview = Boolean(owner && !document.readOnly && data && data.userId === owner);
-  const pending = (recovery.record?.payload.resolution !== 'local' && recovery.record)
-    || recovery.choices.copies.some(copy => copy.value.payload.resolution !== 'local');
-  const sermon = data ? { ...data, id: sermonId, thoughts: data.thoughts ?? [] } as Sermon : null;
-  const close = () => setOpenedFor(current => current === identity ? null : current);
+  // A question of the engine's own stands in the document: every later write waits behind it.
+  const engineQuestionOpen = Boolean(document.state?.checkpoint.conflicts.length);
 
   return <StructureWriterContext.Provider value={writer}>
     <OutlineConflictScopeProvider owner={owner} sermonId={sermonId} controller={recovery}>
-      {/* Over a sermon being preached it waits; the plan page says it after preaching. */}
-      {!quiet && canReview && pending && !recovery.editing && !isOpen && <section role="alert" className="mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10">
-        <p className="font-medium text-amber-900 dark:text-amber-200">{t('freshness.conflictTitle')}</p>
-        <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">
-          {t('freshness.conflictDescription', { entity: t('freshness.entitySermon') })}
-        </p>
-        <button type="button" className="mt-3 rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700"
-          onClick={() => setOpenedFor(identity)}>{t('freshness.reviewAction')}</button>
-      </section>}
-      <OutlineEditReviewProvider document={document} enabled={canReview} showActiveOutline={!recovery.editing}>
+      {!quiet && canReview && <UnreadableConflictDrafts owner={owner} sources={recovery.choices.unreadableSources} failed={recovery.choices.unreadableFailed} />}
+      {/* The engine's own comparison comes first; the plan editor window shows it itself while it is open. */}
+      <OutlineEditReviewProvider document={document} enabled={canReview} showActiveOutline={!recovery.editing || answering}>
+        {/* Over a sermon being preached the question waits; the plan page says it after preaching. */}
+        {!quiet && canReview && (!recovery.editing || answering) && <OutlineConflictQuestion sermonId={sermonId} writer={writer} recovery={recovery}
+          engineQuestionOpen={engineQuestionOpen} onAnswering={setAnswering} />}
         {children}
-        {canReview && sermon && isOpen && <PlanEditorModal isOpen onClose={close} sermon={sermon} />}
       </OutlineEditReviewProvider>
     </OutlineConflictScopeProvider>
   </StructureWriterContext.Provider>;

@@ -71,6 +71,7 @@ describe('ordinary outline refusal recovery', () => {
   beforeEach(() => { localStorage.clear();jest.clearAllMocks(); });
   afterEach(() => { jest.restoreAllMocks();localStorage.clear(); });
 
+  // The comparison stands in the notice itself: no window opens for it.
   it('retains the refused words and exposes comparison after the ordinary editor remounts', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const view = await refuseLocalPoint();
@@ -81,8 +82,10 @@ describe('ordinary outline refusal recovery', () => {
     const reopened = mount(mockCurrent);
     try {
       fireEvent.click(await screen.findByRole('button', { name: 'freshness.reviewAction' }));
-      expect(await screen.findByTestId('recovery-outline')).toHaveTextContent('Local retained point');
+      expect(await screen.findByLabelText('dataSync.yourVersion')).toHaveTextContent('Local retained point');
+      expect(screen.getByLabelText('dataSync.storedVersion')).toHaveTextContent('Saved different point');
       expect(screen.getByText('freshness.conflictTitle')).toBeVisible();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     } finally { reopened.unmount(); }
   });
 
@@ -92,7 +95,7 @@ describe('ordinary outline refusal recovery', () => {
     const view = await refuseLocalPoint();
     try {
       fireEvent.click(await screen.findByRole('button', { name: 'freshness.reviewAction' }));
-      expect(await screen.findByTestId('recovery-outline')).toHaveTextContent('Local retained point');
+      expect(await screen.findByLabelText('dataSync.yourVersion')).toHaveTextContent('Local retained point');
       expect(mockCurrent.outline!.introduction[0].text).toBe('Saved different point');
     } finally { view.unmount(); }
   });

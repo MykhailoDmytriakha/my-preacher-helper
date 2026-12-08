@@ -39,10 +39,10 @@ export function useOutlineConflict(owner: string, id: string) {
     const next={payload:{outline,baseOutline:base,serverOutline,...(reviewWhole && {reviewWhole})},actualRevision:0};
     setRecord(next,id);
   },[id,setRecord]);
-  const retain=useCallback((outline:SermonOutline,base:SermonOutline | null,serverOutline:SermonOutline | null) => {
+  const retain=useCallback((outline:SermonOutline,base:SermonOutline | null,serverOutline:SermonOutline | null,reviewWhole=false) => {
     // Keep a departed refusal in its original owner/document namespace; the storage hook
     // guards view publication, so an old outcome cannot alter the new current editor.
-    const next={payload:{outline,baseOutline:base,serverOutline},actualRevision:0};
+    const next={payload:{outline,baseOutline:base,serverOutline,...(reviewWhole && {reviewWhole})},actualRevision:0};
     let durable = false;
     setRecord(next,id,undefined,{
       preserveSelection:(holds.current.get(identity)??0)>0,
@@ -50,6 +50,13 @@ export function useOutlineConflict(owner: string, id: string) {
     });
     return durable;
   },[id,setRecord,identity]);
+  /**
+   * A choice whose write was refused again becomes a question again, in the place of that very copy: the store
+   * keeps the answered copy until the new one is durable, and the selection stays where it was.
+   */
+  const reask=useCallback((answered:OutlineConflictRecord,outline:SermonOutline,base:SermonOutline | null,serverOutline:SermonOutline | null,reviewWhole=false) => {
+    setRecord({payload:{outline,baseOutline:base,serverOutline,...(reviewWhole && {reviewWhole})},actualRevision:0},id,answered);
+  },[id,setRecord]);
   const edit=useCallback((outline:SermonOutline) => {
     const previous=get();
     if (previous) put({...previous,payload:{...previous.payload,outline}});
@@ -83,5 +90,5 @@ export function useOutlineConflict(owner: string, id: string) {
       }
     };
   },[identity,reload]);
-  return {record:ready ? record : null,ready,editing,get,ask,retain,edit,select,clear,retire,requireWholeReview,holdSelection,choices,choose:choices.select,activation:choices.activation};
+  return {record:ready ? record : null,ready,editing,get,ask,retain,reask,edit,select,clear,retire,requireWholeReview,holdSelection,choices,choose:choices.select,activation:choices.activation};
 }
