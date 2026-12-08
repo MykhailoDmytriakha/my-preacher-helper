@@ -107,3 +107,42 @@ it('clears the plan and replaces it with a template in one command each, and tak
   expect(await command(current => current.outline!)).toBeUndefined();
   expect(harness.transport.send).toHaveBeenCalledTimes(4);
 });
+
+// Proven on the plan editor window until it left (2026-12-07): a template goes into a plan that holds nothing.
+it('puts a template into an empty plan in one command, with ids of its own, and takes it back in one more', async () => {
+  const bare: ResourceSnapshot = { ...initial, value: { ...initial.value, outline: { introduction: [], main: [], conclusion: [] },
+    thoughts: [{ id: 'loose', text: 'A thought without a point', tags: [], date: '2026-12-07' }],
+    structure: { introduction: [], main: [], conclusion: [], ambiguous: ['loose'] }, thoughtsBySection: { introduction: [], main: [], conclusion: [], ambiguous: ['loose'] },
+    scratch: [], planText: {} } as unknown as ResourceSnapshot['value'] };
+  const harness = membershipEngineHarness([bare]);
+  jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
+  const { result } = renderHook(() => useEngineStructureWriter(resource.id, 'owner'), {
+    wrapper: ({ children }) => <DataEngineProvider>{children}</DataEngineProvider>,
+  });
+  await waitFor(() => expect(result.current.document.state?.durable).toBe(true));
+  const deliver = async () => { await act(async () => { await result.current.document.save(); await harness.engine.retry(); await settleEngine(); }); };
+  const stored = () => harness.read(resource).value as unknown as Sermon;
+
+  let change: OutlinePlanChange | undefined;
+  await act(async () => { change = await result.current.writer.changeOutlinePlan!(current => outlineWithTemplate(current.outline, template, 'append', new Set())); });
+  await deliver();
+
+  expect(harness.transport.send).toHaveBeenCalledTimes(1);
+  const plan = stored().outline!;
+  expect([plan.introduction, plan.main, plan.conclusion].map(points => points.map(point => point.text))).toEqual([['Hook'], ['Text'], ['Call']]);
+  expect(plan.main[0].subPoints!.map(sub => sub.text)).toEqual(['Context']);
+  // The points are the sermon's own: none carries an id of the template.
+  const ids = [...plan.introduction, ...plan.main, ...plan.conclusion].flatMap(point => [point.id, ...(point.subPoints ?? []).map(sub => sub.id)]);
+  expect(ids.some(id => id.startsWith('t-'))).toBe(false);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(stored().thoughts.map(item => item.id)).toEqual(['loose']);
+  expect(change!.added.map(point => point.text)).toEqual(['Hook', 'Text', 'Call']);
+
+  let restored = false;
+  await act(async () => { restored = await result.current.writer.restoreOutlinePlanChange!(change!); });
+  await deliver();
+  expect(restored).toBe(true);
+  expect(harness.transport.send).toHaveBeenCalledTimes(2);
+  expect(stored().outline).toEqual({ introduction: [], main: [], conclusion: [] });
+});
+

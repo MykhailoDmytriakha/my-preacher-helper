@@ -391,3 +391,39 @@ describe('«Сохранить как шаблон»', () => {
     expect(screen.getByRole('textbox', { name: `${KEY}templateName` })).toHaveValue('My plan');
   });
 });
+
+/*
+ * The keyboard around the questions of these commands. Proven on the plan editor window until it left
+ * (2026-12-07); the questions now open from the «⋯» menu of the page. (The window's own drop-down — its fit on a
+ * narrow screen, its closing on an outside press — left with it: the page's menu is the shared `ActionsMenu`.)
+ */
+describe('the keyboard in a question of the whole-plan commands', () => {
+  const controls = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]')];
+  const openQuestion = async (command: 'clear' | 'applyTemplate' | 'saveAsTemplate') => {
+    screen.getByRole('button', { name: `${KEY}menu` }).focus();
+    await choose(command);
+    if (command === 'applyTemplate') await pickTemplate();
+    if (command === 'saveAsTemplate') fireEvent.change(await screen.findByRole('textbox', { name: `${KEY}templateName` }), { target: { value: 'New template name' } });
+    return (await screen.findAllByRole('dialog')).at(-1)!;
+  };
+
+  it.each(['clear', 'applyTemplate', 'saveAsTemplate'] as const)('stays inside «%s», and Escape closes it, writes nothing and hands the focus back to the page', async command => {
+    render(<PlanCommands sermon={sermon} />);
+    const dialog = await openQuestion(command);
+    const [first, last] = [controls(dialog)[0], controls(dialog).at(-1)!];
+
+    first.focus();
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'Escape' });
+
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    // The focus is on a control of the page that still exists — the «⋯» button the command was opened from.
+    expect(screen.getByRole('button', { name: `${KEY}menu` })).toHaveFocus();
+    expect(writer.changeOutlinePlan).not.toHaveBeenCalled();
+    expect(createTemplate).not.toHaveBeenCalled();
+  });
+});
+

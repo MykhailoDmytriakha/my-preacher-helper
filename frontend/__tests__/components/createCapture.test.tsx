@@ -4,7 +4,8 @@ import React, { useState } from 'react';
 import { toast } from 'sonner';
 
 import DashboardPage from '@/(pages)/(private)/dashboard/page';
-import PlanEditorModal from '@/components/plan-editor/PlanEditorModal';
+import { PlanCommands } from '@/(pages)/(private)/sermons/[id]/structure/components/PlanCommands';
+import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
 import CreatePrayerModal from '@/components/prayer/CreatePrayerModal';
 import PlanTemplatesSection from '@/components/settings/PlanTemplatesSection';
 import TagsSection from '@/components/settings/TagsSection';
@@ -70,13 +71,19 @@ const cases = [
   },
   {
     label: 'save structure as template', collection: 'planTemplates',
-    element: () => <PlanEditorModal isOpen onClose={() => undefined} sermon={sermon} />,
+    // «Сохранить как шаблон…» in the «⋯» menu of the structure page (it stood in the plan editor window until 2026-12-07).
+    // The menu is drawn for a writer that can run the commands of the whole plan; saving a template writes no plan.
+    element: () => <StructureWriterContext.Provider value={{ changeOutlinePlan: jest.fn(), restoreOutlinePlanChange: jest.fn() } as unknown as StructureWriter}>
+      <PlanCommands sermon={sermon} />
+    </StructureWriterContext.Provider>,
     open: () => {
-      fireEvent.click(screen.getByRole('button', { name: /planEditor.templates/ }));
-      fireEvent.click(screen.getByRole('button', { name: 'planEditor.saveAsTemplate' }));
+      fireEvent.click(screen.getByRole('button', { name: 'structure.planCommands.menu' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'structure.planCommands.saveAsTemplate' }));
+      // The menu runs the chosen command once it has closed.
+      act(() => { jest.advanceTimersByTime(50); });
     },
-    input: () => screen.queryByPlaceholderText('planEditor.saveAs.namePlaceholder'),
-    submit: () => fireEvent.click(screen.getByRole('button', { name: 'planEditor.saveAs.save' })),
+    input: () => screen.queryByPlaceholderText('structure.planCommands.templateName'),
+    submit: () => fireEvent.click(screen.getByRole('button', { name: 'common.save' })),
     extra: () => undefined,
     expectExtra: () => undefined,
   },
