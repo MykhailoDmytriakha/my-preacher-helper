@@ -46,6 +46,8 @@ export interface ColumnProps {
   onOutlinePointDeleted?: (pointId: string, columnId: string) => void;
   /** Opens «Переместить…» for a point; the page owns the window and the write, because a move may leave this column. */
   onMovePoint?: (pointId: string) => void;
+  /** Opens «Переместить…» for a sub-point, on the page for the same reason. */
+  onMoveSubPoint?: (subPointId: string) => void;
   /** The points and sub-points that have plan text written under them: a removal says that the text leaves too. */
   writtenPlanNodeIds?: ReadonlySet<string>;
   onSubPointDeleted?: (outlinePointId: string, subPointId: string, columnId: string) => void;

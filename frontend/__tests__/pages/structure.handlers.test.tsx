@@ -78,6 +78,8 @@ let autoTriggerSubPointDelete = false;
 let suppressAutomaticColumnHandlers = false;
 let addOutlinePointHandler: AddOutlinePoint | null = null;
 let movePointHandler: ((pointId: string) => void) | undefined;
+let togglePointLockHandler: ((pointId: string, isLocked: boolean) => void) | undefined;
+let moveSubPointHandler: ((subPointId: string) => void) | undefined;
 let deletedPointHandler: ((pointId: string, columnId: string) => void) | undefined;
 // An AI sorting review holds the board in most of these tests; the «Переместить…» tests switch it off.
 let mockAiReviewPending = true;
@@ -191,7 +193,9 @@ jest.mock('@/components/Column', () => {
     const clickedPointLock = React.useRef(false);
     React.useEffect(() => {
       addOutlinePointHandler = props.onAddOutlinePoint;
+      togglePointLockHandler = props.onTogglePointLock;
       movePointHandler = props.onMovePoint;
+      moveSubPointHandler = props.onMoveSubPoint;
       deletedPointHandler = props.onOutlinePointDeleted;
       if (suppressAutomaticColumnHandlers) return;
       props.onSwitchPage?.(props.id);
@@ -255,6 +259,8 @@ describe('StructurePage handlers', () => {
     suppressAutomaticColumnHandlers = false;
     addOutlinePointHandler = null;
     movePointHandler = undefined;
+    togglePointLockHandler = undefined;
+    moveSubPointHandler = undefined;
     deletedPointHandler = undefined;
     mockAiReviewPending = true;
     localStorage.clear();
@@ -725,6 +731,211 @@ describe('StructurePage handlers', () => {
       expect((updateSermonOutline as jest.Mock).mock.calls[0][5]).toMatchObject({ pointId: 'faith', version: { generation: 'g', observedRevision: 7 } });
     });
 
+    // «Переместить…» for a sub-point: the same command one level down. The page owns the window and the write,
+    // because a sub-point may leave its point for one in another column.
+    describe('the «Переместить…» command of a sub-point', () => {
+      const sub = (id: string, text: string, position: number) => ({ id, text, position });
+      const nested = {
+        introduction: [createMockSermonPoint({ id: 'welcome', text: 'Welcome', subPoints: [sub('hook', 'Hook', 1000), sub('question', 'Question', 2750)] })],
+        main: [createMockSermonPoint({ id: 'grace', text: 'Grace', subPoints: [sub('given', 'Given', 1000)] }), createMockSermonPoint({ id: 'faith', text: 'Faith' })],
+        conclusion: [],
+      };
+      const openNested = (aiReviewPending = false) => {
+        const page = openPage(aiReviewPending);
+        draw(nested as unknown as typeof outline);
+        page.rerender(<StructurePage />);
+        return page;
+      };
+      const places = (point: string) => within(screen.getByRole('group', { name: point })).queryAllByRole('button');
+
+      it('carries the sub-point under another point in one write that names it, the plan it left and the version drawn', async () => {
+        openNested();
+        await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+        act(() => moveSubPointHandler!('question'));
+
+        // «faith» has no sub-points: one place, «into this point».
+        expect(places('Faith').map(button => button.textContent)).toEqual(['structure.moveSubPointIntoPoint']);
+        fireEvent.click(places('Faith')[0]);
+
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        const [id, after, before, collision, sequence, pointMove] = updateSermonOutline.mock.calls[0];
+        expect(id).toBe('sermon-1');
+        expect(before).toEqual(nested);
+        expect(after.introduction[0].subPoints).toEqual([sub('hook', 'Hook', 1000)]);
+        expect(after.main[1].subPoints).toEqual([sub('question', 'Question', 1000)]);
+        expect(collision).toBeUndefined();
+        expect(sequence.subPointMove).toEqual({ pointId: 'question', before, version });
+        expect(pointMove).toBeUndefined();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        // It left for another column: the toast says under which point it stands now, and offers the way back.
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.moveSubPointMoved', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.undo' }) })));
+      });
+
+      it('takes it back with the same command to the gap it left', async () => {
+        const page = openNested();
+        await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+        act(() => moveSubPointHandler!('question'));
+        fireEvent.click(places('Faith')[0]);
+        await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+        const moved = updateSermonOutline.mock.calls[0][1];
+        draw(moved);
+        page.rerender(<StructurePage />);
+
+        act(() => ((toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } }).action.onClick());
+
+        expect(updateSermonOutline).toHaveBeenCalledTimes(2);
+        const [, back, shown, , sequence] = updateSermonOutline.mock.calls[1];
+        expect(shown).toEqual(moved);
+        // Back at the very height it had among the point's own thoughts, not merely after «hook».
+        expect(back.introduction[0].subPoints).toEqual([sub('hook', 'Hook', 1000), sub('question', 'Question', 2750)]);
+        expect(sequence.subPointMove.pointId).toBe('question');
+        // The way back offers no second «Отменить».
+        await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.moveSubPointMoved', undefined));
+      });
+
+      describe('when the move itself locks the point it goes to', () => {
+        // «question» holds only a locked thought; «welcome» also holds an open one, so neither point is locked.
+        const pinned = createMockThought({ id: 't3', date, text: 'Pinned', outlinePointId: 'welcome', subPointId: 'question', isLocked: true });
+        const drawWith = (page: ReturnType<typeof render>, plan: typeof outline, list: typeof thoughts) => {
+          draw(plan);
+          const drawn = (useSermonStructureData as jest.Mock)();
+          (useSermonStructureData as jest.Mock).mockReturnValue({ ...drawn, sermon: { ...drawn.sermon, thoughts: list } });
+          page.rerender(<StructurePage />);
+        };
+        /** «question» goes to the empty «faith»; the board redraws: the pinned thought alone now locks «faith». */
+        const carryPinned = async () => {
+          const page = openNested();
+          drawWith(page, nested as unknown as typeof outline, [...thoughts, pinned]);
+          await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+          act(() => moveSubPointHandler!('question'));
+          fireEvent.click(places('Faith')[0]);
+          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          return { page, moved: updateSermonOutline.mock.calls[0][1] as typeof outline, carried: [...thoughts, { ...pinned, outlinePointId: 'faith' }] };
+        };
+        const undo = () => act(() => ((toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } }).action.onClick());
+
+        it('still takes it back: no thought was locked or unlocked since', async () => {
+          const { page, moved, carried } = await carryPinned();
+          drawWith(page, moved, carried);
+
+          undo();
+
+          expect(updateSermonOutline).toHaveBeenCalledTimes(2);
+          expect(toast.info).not.toHaveBeenCalledWith('structure.pointLocked');
+        });
+
+        it('does not take it back once the person took the lock off and put it on again: the same thoughts are locked, the lock is deliberate', async () => {
+          const { page, moved, carried } = await carryPinned();
+          drawWith(page, moved, carried);
+          act(() => { togglePointLockHandler!('faith', false); togglePointLockHandler!('faith', true); });
+
+          undo();
+
+          expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+          expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+        });
+
+        it('does not take it back once the person locked a thought since', async () => {
+          const { page, moved, carried } = await carryPinned();
+          drawWith(page, moved, carried.map(item => item.id === 't1' ? { ...item, isLocked: true } : item));
+
+          undo();
+
+          expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+          expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+        });
+      });
+
+      it('shows the place it stands in as taken, moves it within its own point, and writes nothing when the window is closed', async () => {
+        openNested();
+        await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+        act(() => moveSubPointHandler!('question'));
+        expect(places('Welcome').map(button => [(button as HTMLButtonElement).disabled, button.textContent])).toEqual([
+          [false, 'structure.movePointToStart'], [true, 'structure.moveSubPointAfterstructure.movePointHere']]);
+        fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+
+        act(() => moveSubPointHandler!('question'));
+        fireEvent.click(places('Welcome')[0]);
+        const [, after] = updateSermonOutline.mock.calls[0];
+        expect(after.introduction[0].subPoints).toEqual([sub('question', 'Question', 500), sub('hook', 'Hook', 1000)]);
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.moveSubPointMovedHere', expect.anything()));
+      });
+
+      it('offers no place under a locked point, and opens no window for a sub-point of a locked point', async () => {
+        openNested();
+        await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+        // «grace» is locked: its only thought is locked.
+        act(() => moveSubPointHandler!('given'));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        act(() => moveSubPointHandler!('question'));
+        expect(places('Grace')).toEqual([]);
+        expect(within(screen.getByRole('group', { name: 'Grace' })).getByText('structure.moveSubPointLocked')).toBeInTheDocument();
+      });
+
+      it('says that the place it came from is gone, instead of doing nothing', async () => {
+        const page = openNested();
+        await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+        act(() => moveSubPointHandler!('question'));
+        fireEvent.click(places('Faith')[0]);
+        await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+        // Meanwhile «hook», the neighbour that place was named by, left the plan.
+        const moved = updateSermonOutline.mock.calls[0][1];
+        draw({ ...moved, introduction: [{ ...moved.introduction[0], subPoints: [] }] });
+        page.rerender(<StructurePage />);
+
+        act(() => ((toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } }).action.onClick());
+
+        expect(toast.info).toHaveBeenCalledWith('structure.moveSubPointNoWayBack');
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not bring the window back when the plan it was opened for is gone and a plan appears again', async () => {
+        const page = openNested();
+        await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+        act(() => moveSubPointHandler!('question'));
+        expect(screen.getByRole('group', { name: 'Faith' })).toBeInTheDocument();
+
+        const drawn = (useSermonStructureData as jest.Mock)();
+        (useSermonStructureData as jest.Mock).mockReturnValue({ ...drawn, sermon: { ...drawn.sermon, outline: undefined } });
+        page.rerender(<StructurePage />);
+        expect(screen.queryByRole('group', { name: 'Faith' })).not.toBeInTheDocument();
+
+        draw(nested as unknown as typeof outline);
+        page.rerender(<StructurePage />);
+        expect(screen.queryByRole('group', { name: 'Faith' })).not.toBeInTheDocument();
+      });
+
+      it('moves nothing under a board an AI review took hold of after the window was opened', async () => {
+        const page = openNested();
+        await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+        act(() => moveSubPointHandler!('question'));
+        mockAiReviewPending = true;
+        page.rerender(<StructurePage />);
+
+        fireEvent.click(places('Faith')[0]);
+
+        expect(toast.info).toHaveBeenCalledWith('structure.planCommands.boardHeld');
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+      });
+
+      it('offers no command while an AI sorting review holds the board, and says so when the write is refused', async () => {
+        const held = openNested(true);
+        await waitFor(() => expect(screen.getByTestId('column-introduction')).toBeInTheDocument());
+        expect(moveSubPointHandler).toBeUndefined();
+        held.unmount();
+
+        updateSermonOutline.mockRejectedValueOnce(new Error('refused'));
+        openNested();
+        await waitFor(() => expect(moveSubPointHandler).toBeDefined());
+        act(() => moveSubPointHandler!('question'));
+        fireEvent.click(places('Faith')[0]);
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save the outline'));
+        expect(toast.success).not.toHaveBeenCalled();
+      });
+    });
+
     describe('«Отменить» after a point was removed', () => {
       const restoreOutlinePoint = jest.fn<Promise<boolean>, [unknown]>();
       // «Удалить снова» goes through the writer's command of the whole plan; it answers with what it took.
@@ -774,6 +985,26 @@ describe('StructurePage handlers', () => {
         expect(updateSermonOutline).not.toHaveBeenCalled();
         await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(3));
         expect(offered(2)[0]).toBe('structure.pointDeleted');
+      });
+
+      it('puts nothing back, and removes nothing again, under a board an AI review took hold of', async () => {
+        const page = await removeWelcome();
+        redraw(page, withoutWelcome);
+        await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
+        const hold = (held: boolean) => { mockAiReviewPending = held; page.rerender(<StructurePage />); };
+
+        hold(true);
+        act(() => offered(0)[1].action.onClick());
+        expect(restoreOutlinePoint).not.toHaveBeenCalled();
+        expect(toast.info).toHaveBeenCalledWith('structure.planCommands.boardHeld');
+
+        // The review is over: the point goes back, «Удалить снова» is offered — and a new review holds that too.
+        hold(false);
+        await act(async () => { offered(0)[1].action.onClick(); });
+        await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(2));
+        hold(true);
+        act(() => offered(1)[1].action.onClick());
+        expect(changeOutlinePlan).not.toHaveBeenCalled();
       });
 
       it('announces nothing while the plan still shows the point: the removal was held back', async () => {
@@ -826,6 +1057,19 @@ describe('StructurePage handlers', () => {
 
       expect(toast.info).toHaveBeenCalledWith('structure.movePointNoWayBack');
       expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+    });
+
+    it('moves no point under a board an AI review took hold of after the window was opened', async () => {
+      const page = openPage();
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      act(() => movePointHandler!('welcome'));
+      mockAiReviewPending = true;
+      page.rerender(<StructurePage />);
+
+      fireEvent.click(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button')[1]);
+
+      expect(toast.info).toHaveBeenCalledWith('structure.planCommands.boardHeld');
+      expect(updateSermonOutline).not.toHaveBeenCalled();
     });
 
     it('offers no command while an AI sorting review holds the board', async () => {

@@ -99,6 +99,7 @@ export default function Column({
   planData,
   onOutlinePointDeleted,
   onMovePoint,
+  onMoveSubPoint,
   writtenPlanNodeIds,
   onSubPointDeleted,
   onAddOutlinePoint,
@@ -271,7 +272,7 @@ export default function Column({
     && [pointToDeleteDetail.id, ...(pointToDeleteDetail.subPoints ?? []).map(sub => sub.id)].some(id => writtenPlanNodeIds.has(id)));
 
 
-  const renderPoint = (point: SermonPoint, normalActions?: Pick<React.ComponentProps<typeof OutlinePointCard>, "dragHandleProps" | "onEditPoint" | "onDeletePoint" | "onMovePoint" | "onSaveEdit">) => (
+  const renderPoint = (point: SermonPoint, normalActions?: Pick<React.ComponentProps<typeof OutlinePointCard>, "dragHandleProps" | "onEditPoint" | "onDeletePoint" | "onMovePoint" | "onMoveSubPoint" | "onSaveEdit">) => (
     <OutlinePointCard
       point={point}
       pointItems={itemIndex.byPoint.get(point.id)?.items ?? []}
@@ -1064,6 +1065,7 @@ export default function Column({
                                 onEditPoint: handleStartEdit,
                                 onDeletePoint: setDeletePointId,
                                 onMovePoint,
+                                onMoveSubPoint,
                                 onSaveEdit: handleSaveEditDirect,
                               })}
                             </div>

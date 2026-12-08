@@ -2513,6 +2513,13 @@
     "movePointMoved": "The point is now in “{{section}}”",
     "movePointMovedHere": "The point is moved",
     "movePointNoWayBack": "The place it came from is gone: a neighbouring point was removed",
+    "moveSubPointTitle": "Where to move the sub-point “{{subPoint}}”?",
+    "moveSubPointAfter": "After “{{subPoint}}”",
+    "moveSubPointIntoPoint": "Into this point",
+    "moveSubPointLocked": "The point is locked: it takes no sub-points",
+    "moveSubPointMoved": "The sub-point is now under “{{point}}”",
+    "moveSubPointMovedHere": "The sub-point is moved",
+    "moveSubPointNoWayBack": "The place it came from is gone: a neighbouring sub-point or its point was removed",
     "planQuestion": {
       "plan": "Structure",
       "wholeDescription": "These two structures cannot be combined: choose one of them whole. Look at both before you replace the saved one with yours.",

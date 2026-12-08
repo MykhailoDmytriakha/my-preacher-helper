@@ -2547,6 +2547,13 @@
     "movePointMoved": "Пункт перенесено до розділу «{{section}}»",
     "movePointMovedHere": "Пункт переміщено",
     "movePointNoWayBack": "Попереднього місця вже немає: сусідній пункт видалено",
+    "moveSubPointTitle": "Куди перемістити підпункт «{{subPoint}}»?",
+    "moveSubPointAfter": "Після «{{subPoint}}»",
+    "moveSubPointIntoPoint": "У цей пункт",
+    "moveSubPointLocked": "Пункт заблоковано: підпункти до нього не переносяться",
+    "moveSubPointMoved": "Підпункт перенесено до пункту «{{point}}»",
+    "moveSubPointMovedHere": "Підпункт переміщено",
+    "moveSubPointNoWayBack": "Попереднього місця вже немає: сусідній підпункт або його пункт видалено",
     "planQuestion": {
       "plan": "Структура",
       "wholeDescription": "Ці дві структури не можна поєднати: потрібно вибрати одну з них цілком. Подивіться обидві, перш ніж замінити збережену своєю.",

@@ -86,3 +86,20 @@ it('provides empty point/unassigned targets and preserves the unassigned rendere
   expect(screen.getByTestId('thought-unassigned')).toHaveTextContent(/^unassigned$/);
   expect(screen.getByText('structure.dropToUnassign')).toBeVisible();
 });
+
+// «Переместить…» for a sub-point stands beside rename and delete in the lane's heading (the page owns the window).
+it('offers «Переместить…» on a sub-point\'s heading and hands the page its id; a locked point offers none', () => {
+  const onMoveSubPoint = jest.fn();
+  const manage = { onAddSubPoint: jest.fn(), onEditSubPoint: jest.fn(), onDeleteSubPoint: jest.fn() };
+  const subPoints: SubPoint[] = [{ id: 'given', text: 'Given', position: 1000 }];
+  const view = render(<PointThoughtLane {...base} {...manage} pointItems={[]} subPoints={subPoints} hasItems onMoveSubPoint={onMoveSubPoint} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'structure.movePoint' }));
+  expect(onMoveSubPoint).toHaveBeenCalledWith('given');
+
+  // Without a handler (read-only, an AI review, focus mode) there is no button; nor under a locked point.
+  view.rerender(<PointThoughtLane {...base} {...manage} pointItems={[]} subPoints={subPoints} hasItems />);
+  expect(screen.queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
+  view.rerender(<PointThoughtLane {...base} {...manage} pointItems={[]} subPoints={subPoints} hasItems onMoveSubPoint={onMoveSubPoint} isPointLocked />);
+  expect(screen.queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
+});

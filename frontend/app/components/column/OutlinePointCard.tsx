@@ -63,6 +63,7 @@ export const OutlinePointCard: React.FC<{
   onDeletePoint?: (pointId: string) => void;
   /** Opens «Переместить…»: another place in the section or another section, without dragging. */
   onMovePoint?: (pointId: string) => void;
+  onMoveSubPoint?: (subPointId: string) => void;
   // For inline edit in normal mode
   onSaveEdit?: (pointId: string, newText: string, openingText: string, version?: OutlineTitleVersion) => Promise<unknown> | void;
   // Sub-point operations
@@ -101,6 +102,7 @@ export const OutlinePointCard: React.FC<{
   onEditPoint,
   onDeletePoint,
   onMovePoint,
+  onMoveSubPoint,
   onSaveEdit,
   onAddSubPoint,
   onEditSubPoint,
@@ -537,6 +539,7 @@ export const OutlinePointCard: React.FC<{
           onEditSubPoint={onEditSubPoint}
           onDeleteSubPoint={onDeleteSubPoint}
           getAffectedThoughtCount={(spId) => pointItems.filter((it) => it.subPointId === spId).length}
+          onMoveSubPoint={isFocusMode ? undefined : onMoveSubPoint}
           t={t}
         />}
       </div>

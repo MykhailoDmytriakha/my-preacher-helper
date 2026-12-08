@@ -8,7 +8,11 @@ import {
   outdentSubPoint,
   outlinePointGap,
   outlinePointPlaces,
+  outlineSubpointGap,
+  outlineSubpointPlaces,
+  placeOutlineSubpoint,
   projectOutlinePoint,
+  projectOutlineSubpoint,
 } from '@/utils/outlineDnd';
 
 import type { SermonOutline } from '@/models/models';
@@ -232,5 +236,80 @@ describe('outlinePointPlaces', () => {
 
   it('has nothing to offer for a point the plan does not hold', () => {
     expect(outlinePointPlaces(plan, 'gone')).toEqual([]);
+  });
+});
+
+// «Переместить…» for a sub-point on the structure page: where it may go, and how the page puts it there.
+describe('outlineSubpointPlaces and placeOutlineSubpoint', () => {
+  const sub = (id: string, position: number, extra: object = {}) => ({ id, text: id.toUpperCase(), position, ...extra });
+  const plan: SermonOutline = {
+    introduction: [{ id: 'welcome', text: 'Welcome' }],
+    main: [
+      { id: 'grace', text: 'Grace', subPoints: [sub('a', 1000), sub('b', 2000, { note: 'A reminder' }), sub('c', 3000)] },
+      { id: 'faith', text: 'Faith', subPoints: [sub('x', 1000), sub('y', 4000)] },
+    ],
+    conclusion: [],
+  };
+  const positions = (outline: SermonOutline, pointId: string) => [...outline.introduction, ...outline.main, ...outline.conclusion]
+    .find(point => point.id === pointId)!.subPoints?.map(item => [item.id, item.position]);
+
+  it('lists, point by point, every gap among that point\'s other sub-points and marks the one it stands in', () => {
+    const points = outlineSubpointPlaces(plan, 'b');
+    expect(points.map(entry => [entry.section, entry.point.id, entry.places.map(place => [place.gap.previous, place.gap.next, place.current])])).toEqual([
+      ['introduction', 'welcome', [[null, null, false]]],
+      ['main', 'grace', [[null, 'a', false], ['a', 'c', true], ['c', null, false]]],
+      ['main', 'faith', [[null, 'x', false], ['x', 'y', false], ['y', null, false]]],
+    ]);
+    expect(points[1].places[1].after).toEqual({ id: 'a', text: 'A' });
+    expect(outlineSubpointPlaces(plan, 'grace')).toEqual([]);
+    expect(outlineSubpointPlaces(plan, 'gone')).toEqual([]);
+  });
+
+  it('names places the sub-point is really taken to, under any point of any section', () => {
+    for (const entry of outlineSubpointPlaces(plan, 'b')) for (const place of entry.places) {
+      const moved = placeOutlineSubpoint(plan, 'b', place.gap);
+      expect(moved).toBeDefined();
+      if (place.current) expect(moved).toBe(plan);
+      else expect(outlineSubpointGap(moved!, 'b')).toEqual(place.gap);
+    }
+  });
+
+  it('keeps the positions of every other sub-point and puts the moved one between its new neighbours', () => {
+    const moved = placeOutlineSubpoint(plan, 'b', { parentId: 'faith', previous: 'x', next: 'y' })!;
+    expect(positions(moved, 'grace')).toEqual([['a', 1000], ['c', 3000]]);
+    expect(positions(moved, 'faith')).toEqual([['x', 1000], ['b', 2500], ['y', 4000]]);
+    // The sub-point travels whole: its reminder goes with it.
+    expect(moved.main[1].subPoints![1]).toMatchObject({ id: 'b', note: 'A reminder' });
+    // The board of the plan editor numbers both points anew from zero; the page does not.
+    expect(positions(projectOutlineSubpoint(plan, 'b', { parentId: 'faith', previous: 'x', next: 'y' })!, 'faith')).toEqual([['x', 0], ['b', 1], ['y', 2]]);
+  });
+
+  it('gives a place at either end, in an empty point, and within its own point', () => {
+    expect(positions(placeOutlineSubpoint(plan, 'b', { parentId: 'faith', previous: 'y', next: null })!, 'faith')).toEqual([['x', 1000], ['y', 4000], ['b', 5000]]);
+    expect(positions(placeOutlineSubpoint(plan, 'b', { parentId: 'faith', previous: null, next: 'x' })!, 'faith')).toEqual([['b', 500], ['x', 1000], ['y', 4000]]);
+    expect(positions(placeOutlineSubpoint(plan, 'b', { parentId: 'welcome', previous: null, next: null })!, 'welcome')).toEqual([['b', 1000]]);
+    expect(positions(placeOutlineSubpoint(plan, 'c', { parentId: 'grace', previous: null, next: 'a' })!, 'grace')).toEqual([['c', 500], ['a', 1000], ['b', 2000]]);
+  });
+
+  it('spaces the list anew only when the positions it finds do not rise along it', () => {
+    const tangled: SermonOutline = { ...plan, main: [plan.main[0], { id: 'faith', text: 'Faith', subPoints: [sub('x', 5), sub('y', 5)] }] };
+    expect(positions(placeOutlineSubpoint(tangled, 'b', { parentId: 'faith', previous: 'x', next: 'y' })!, 'faith')).toEqual([['x', 1000], ['b', 2000], ['y', 3000]]);
+  });
+
+  it('gives it the position asked for when that lies between the neighbours — the way back keeps its height', () => {
+    // «b» stood at 2000; a thought of the point at 1600 lies above it. Between «a» and «c» the middle is also 2000,
+    // so take a height that the middle would miss.
+    const tall: SermonOutline = { ...plan, main: [{ ...plan.main[0], subPoints: [sub('a', 1000), sub('b', 2750), sub('c', 4000)] }, plan.main[1]] };
+    const away = placeOutlineSubpoint(tall, 'b', { parentId: 'faith', previous: null, next: 'x' })!;
+    const home = { parentId: 'grace', previous: 'a', next: 'c' };
+    expect(positions(placeOutlineSubpoint(away, 'b', home, 2750)!, 'grace')).toEqual([['a', 1000], ['b', 2750], ['c', 4000]]);
+    expect(positions(placeOutlineSubpoint(away, 'b', home)!, 'grace')).toEqual([['a', 1000], ['b', 2500], ['c', 4000]]);
+    // A position that no longer lies between the neighbours is not forced.
+    expect(positions(placeOutlineSubpoint(away, 'b', home, 9000)!, 'grace')).toEqual([['a', 1000], ['b', 2500], ['c', 4000]]);
+  });
+
+  it('leaves the gesture unresolved when the place is gone', () => {
+    expect(placeOutlineSubpoint(plan, 'b', { parentId: 'faith', previous: 'gone', next: null })).toBeUndefined();
+    expect(placeOutlineSubpoint(plan, 'gone', { parentId: 'faith', previous: null, next: 'x' })).toBeUndefined();
   });
 });

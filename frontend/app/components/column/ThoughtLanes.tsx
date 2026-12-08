@@ -3,7 +3,7 @@
 
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CheckIcon, PencilIcon, PlusIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowsUpDownIcon, CheckIcon, PencilIcon, PlusIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import React from 'react';
 
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
@@ -135,7 +135,8 @@ const SubPointDropTarget: React.FC<{
   onEditNote?: (note?: string) => void;
   /** Rename and remove this sub-point here (the structure page has no list of sub-points above the lanes). */
   manage?: SubPointActions;
-}> = ({ subPoint, items, containerId, outlinePointId, renderItem, activeId, t, renderRecorder, showNotes = false, isReadOnly = false, onEditNote, manage }) => {
+  onMove?: (subPointId: string) => void;
+}> = ({ subPoint, items, containerId, outlinePointId, renderItem, activeId, t, renderRecorder, showNotes = false, isReadOnly = false, onEditNote, manage, onMove}) => {
   const editing = manage?.editingId === subPoint.id;
   const styles = getSubPointStyles(false);
   const { captureNoteEdit } = useStructureWriter();
@@ -199,6 +200,11 @@ const SubPointDropTarget: React.FC<{
                   <button type="button" onClick={() => manage.startEditing(subPoint)} className={styles.editButtonClass} aria-label={t('common.edit')} title={t('common.edit')}>
                     <PencilIcon className={LANE_ICON} />
                   </button>
+                  {onMove && (
+                    <button type="button" onClick={() => onMove(subPoint.id)} className={styles.editButtonClass} aria-label={t('structure.movePoint')} title={t('structure.movePoint')}>
+                      <ArrowsUpDownIcon className={LANE_ICON} />
+                    </button>
+                  )}
                   <button type="button" onClick={() => manage.requestDelete(subPoint.id)} className={styles.deleteButtonClass} aria-label={t(DELETE_KEY)} title={t(DELETE_KEY)}>
                     <TrashIcon className={LANE_ICON} />
                   </button>
@@ -270,11 +276,13 @@ export const PointThoughtLane: React.FC<{
   onEditSubPoint?: SubPointActionHandlers['onEdit'];
   onDeleteSubPoint?: SubPointActionHandlers['onDelete'];
   getAffectedThoughtCount?: (subPointId: string) => number;
+  /** Opens «Переместить…» for a sub-point; the page owns the window and the write, because a move may leave this column. */
+  onMoveSubPoint?: (subPointId: string) => void;
   t: Translate;
 }> = ({
   setNodeRef, isOver, pointItems, subPoints, containerId, outlinePointId, hasItems,
   renderItem, activeId, renderSubPointRecorder, showNotes = false, isPointLocked = false, onSetSubPointNote,
-  onAddSubPoint, onEditSubPoint, onDeleteSubPoint, getAffectedThoughtCount, t
+  onAddSubPoint, onEditSubPoint, onDeleteSubPoint, getAffectedThoughtCount, onMoveSubPoint, t
 }) => {
   const hasSubPoints = subPoints.length > 0;
   const canManage = Boolean(onAddSubPoint && onEditSubPoint && onDeleteSubPoint);
@@ -340,6 +348,7 @@ export const PointThoughtLane: React.FC<{
                     isReadOnly={isPointLocked}
                     onEditNote={(note) => onSetSubPointNote?.(outlinePointId, sp.id, note)}
                     manage={canManage ? manage : undefined}
+                    onMove={onMoveSubPoint}
                   />
                   {gapSlot}
                 </React.Fragment>

@@ -1,5 +1,5 @@
 import { buildColumnItemIndex } from '@/components/column/columnItemModel';
-import { canMoveOutlinePoint, isOutlinePointLocked, lockedOutlinePointIds } from '@/utils/outlineLocks';
+import { canMoveOutlinePoint, canMoveOutlineSubPoint, canTakeOutlineSubPointBack, isOutlinePointLocked, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
 import { outlinePointPlaces, projectOutlinePoint } from '@/utils/outlineDnd';
 
 import type { Item, SermonOutline } from '@/models/models';
@@ -61,3 +61,44 @@ describe('a lock pins the place of a point', () => {
     }
   });
 });
+
+describe('a sub-point has the lock of the point it stands under', () => {
+  const held = (outlinePointId: string, isLocked: boolean) => ({ outlinePointId, isLocked });
+  // «grace» holds only locked thoughts; «faith» an open one; «hope» none.
+  const thoughts = [held('grace', true), held('grace', true), held('faith', false)];
+
+  it('moves between points that are not locked, an empty one included', () => {
+    expect(canMoveOutlineSubPoint('faith', 'hope', thoughts)).toBe(true);
+    expect(canMoveOutlineSubPoint('faith', 'faith', thoughts)).toBe(true);
+  });
+
+  it('does not leave a locked point, nor enter one', () => {
+    expect(canMoveOutlineSubPoint('grace', 'faith', thoughts)).toBe(false);
+    expect(canMoveOutlineSubPoint('faith', 'grace', thoughts)).toBe(false);
+    expect(canMoveOutlineSubPoint('grace', 'grace', thoughts)).toBe(false);
+  });
+});
+
+describe('the way back of a sub-point\'s move', () => {
+  // «Welcome» holds an open thought and, under its sub-point, a locked one. Carrying the sub-point to the empty
+  // «Faith» leaves «Faith» with locked thoughts only: the move itself locked it.
+  const moved = [
+    { id: 'open', outlinePointId: 'welcome', isLocked: false },
+    { id: 'pinned', outlinePointId: 'faith', isLocked: true },
+  ];
+
+  it('is free while no thought was locked or unlocked since the move, even though the move locked a point', () => {
+    expect(canMoveOutlineSubPoint('faith', 'welcome', moved)).toBe(false);
+    expect(canTakeOutlineSubPointBack('faith', 'welcome', moved, lockedThoughtsMark(moved))).toBe(true);
+  });
+
+  it('is refused once a thought was locked or unlocked since, when a point on the way is locked', () => {
+    const before = lockedThoughtsMark(moved);
+    const lockedSince = moved.map(thought => thought.id === 'open' ? { ...thought, isLocked: true } : thought);
+    expect(canTakeOutlineSubPointBack('faith', 'welcome', lockedSince, before)).toBe(false);
+    // A change of locks that leaves both points open does not stand in the way.
+    const elsewhere = [...moved, { id: 'far', outlinePointId: 'grace', isLocked: true }, { id: 'loose', outlinePointId: 'faith', isLocked: false }];
+    expect(canTakeOutlineSubPointBack('faith', 'welcome', elsewhere, before)).toBe(true);
+  });
+});
+

@@ -185,6 +185,59 @@ export function projectOutlinePoint(outline: SermonOutline, pointId: string, gap
   return movePoint(outline, pointId, gap.section, gap.next === null ? previous + 1 : next);
 }
 
+/** One place a sub-point may be put under a point: the gap, the sub-point it would stand after, and whether it stands there now. */
+export type OutlineSubpointPlace = { gap: OutlineSubpointGap; after: { id: string; text: string } | null; current: boolean };
+
+/**
+ * Every place this sub-point can take: section by section, point by point, each gap among that point's other
+ * sub-points. The same gap a drag records (`outlineSubpointGap`), so a command and a gesture name a place in one way.
+ */
+export function outlineSubpointPlaces(outline: SermonOutline, subPointId: string): { section: SectionKey; point: { id: string; text: string }; places: OutlineSubpointPlace[] }[] {
+  const now = outlineSubpointGap(outline, subPointId);
+  if (!now) return [];
+  return SECTION_KEYS.flatMap(section => listOf(outline, section).map(point => {
+    const others = (point.subPoints ?? []).filter(sub => sub.id !== subPointId);
+    const places = Array.from({ length: others.length + 1 }, (_, index): OutlineSubpointPlace => {
+      const gap = { parentId: point.id, previous: others[index - 1]?.id ?? null, next: others[index]?.id ?? null };
+      return { gap, after: others[index - 1] ? { id: others[index - 1].id, text: others[index - 1].text } : null,
+        current: now.parentId === gap.parentId && now.previous === gap.previous && now.next === gap.next };
+    });
+    return { section, point: { id: point.id, text: point.text }, places };
+  }));
+}
+
+/**
+ * A sub-point put into a gap the way the structure page keeps its plan. The order is the one
+ * `projectOutlineSubpoint` gives — the order a signed move is checked by — while every other sub-point keeps the
+ * position it had, and the moved one takes a position between its new neighbours.
+ *
+ * The page spaces sub-points widely and lays a point's own thoughts between them by position. The plan editor's
+ * board numbers both points anew from zero after a move, which lifts every sub-point above those thoughts.
+ * Positions that do not rise along the list cannot be kept; that point's list is then spaced anew.
+ *
+ * `position`: the position to give it, when it lies between the neighbours — the way back of a move puts the
+ * sub-point at the very height it had among the point's own thoughts, not merely between the same two sub-points.
+ */
+export function placeOutlineSubpoint(outline: SermonOutline, subPointId: string, gap: OutlineSubpointGap, position?: number): SermonOutline | undefined {
+  const moved = projectOutlineSubpoint(outline, subPointId, gap);
+  const home = findSubPointParent(outline, subPointId);
+  if (!moved || moved === outline || !home) return moved;
+  const was = new Map(SECTION_KEYS.flatMap(section => listOf(outline, section)).flatMap(point => (point.subPoints ?? []).map(sub => [sub.id, sub.position] as const)));
+  const spaced = (point: SermonOutline['main'][number]) => {
+    if (!point.subPoints || (point.id !== home.point.id && point.id !== gap.parentId)) return point;
+    const kept = point.subPoints.map(sub => sub.id === subPointId ? sub : { ...sub, position: was.get(sub.id) ?? sub.position });
+    if (point.id !== gap.parentId) return { ...point, subPoints: kept };
+    const at = kept.findIndex(sub => sub.id === subPointId), before = kept[at - 1]?.position, after = kept[at + 1]?.position;
+    const between = before !== undefined && after !== undefined ? (before + after) / 2 : undefined;
+    const atEdge = before !== undefined ? before + 1000 : after === undefined ? 1000 : after > 0 ? after / 2 : after - 1000;
+    const fits = position !== undefined && (before === undefined || position > before) && (after === undefined || position < after);
+    const placed = kept.map(sub => sub.id === subPointId ? { ...sub, position: fits ? position : between ?? atEdge } : sub);
+    const rising = placed.every((sub, index) => index === 0 || sub.position > placed[index - 1].position);
+    return { ...point, subPoints: rising ? placed : placed.map((sub, index) => ({ ...sub, position: (index + 1) * 1000 })) };
+  };
+  return { introduction: moved.introduction.map(spaced), main: moved.main.map(spaced), conclusion: moved.conclusion.map(spaced) };
+}
+
 /** One place a point may be put: the gap, the point it would stand after, and whether it stands there now. */
 export type OutlinePointPlace = { gap: OutlinePointGap; after: { id: string; text: string } | null; current: boolean };
 
