@@ -23,6 +23,8 @@ const PER_KIND: Partial<Record<EventName, number>> = {
   // A page that fails in a loop writes an error a time; each carries its call chain. Unbounded, a hundred and fifty
   // of them pushed the path out and outgrew what a feedback may attach (`MAX_FEEDBACK_DIAGNOSTICS_BYTES`).
   'runtime-error': 12, 'unhandled-rejection': 12,
+  // One line says the bar stopped deciding; a window dragged across a width it cannot settle at would write many.
+  'bar-fit': 5,
 };
 const SESSION = Date.now();
 const EVENTS = [
@@ -43,6 +45,8 @@ const EVENTS = [
   // The verses chosen for a passage changed: by what (a pull, a press, a hold, an arrow) and how its ends went, never
   // which verses (`components/bible/verseCopy/useVerseCopy.ts`).
   'verse-pick',
+  // The top bar stopped deciding what fits because its answer never settled (`components/navigation/DashboardNav.tsx`).
+  'bar-fit',
 ] as const;
 type EventName = typeof EVENTS[number];
 interface EventData extends RuntimeErrorMetadata {

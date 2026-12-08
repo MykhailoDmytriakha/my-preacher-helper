@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useFeedback } from "@/hooks/useFeedback";
 import { sermonIsMissing, useSermonRead } from '@/hooks/useSermonRead';
 import { useShellPathname } from "@/hooks/useShellPathname";
+import { recordDiagnostic } from "@/utils/appDiagnostics";
 import { debugLog } from "@/utils/debugMode";
 import { getNavItemTheme } from "@/utils/themeColors";
 import { getSermonModeUrl } from "@/utils/urlUtils";
@@ -63,6 +64,22 @@ function PublishedRow({ header, folded, onExpand }: { header: NonNullable<Return
  */
 const FIT_SLACK = 2;
 
+/** What the bar shows: one rung of the ladder below. */
+interface BarRung { compact: boolean; tight: boolean; wordmark: boolean; feedbackLabel: boolean }
+const EVERY_WORD: BarRung = { compact: false, tight: false, wordmark: true, feedbackLabel: true };
+const NO_APP_NAME: BarRung = { compact: false, tight: false, wordmark: false, feedbackLabel: true };
+const SECTION_NAMES_ONLY: BarRung = { compact: false, tight: false, wordmark: false, feedbackLabel: false };
+const SQUEEZED_ROW: BarRung = { compact: false, tight: true, wordmark: false, feedbackLabel: false };
+const ICONS: BarRung = { compact: true, tight: false, wordmark: true, feedbackLabel: true };
+
+/**
+ * Passes in a row that each gave a different answer from the pass before. A ladder that is right
+ * changes its mind at most three times (the widest state, the squeezed row tried, icons) and then
+ * repeats itself; more than this many means its answer depends on its own last answer, and it
+ * will never stop.
+ */
+const MAX_RESTLESS_PASSES = 6;
+
 const parseSermonMode = (value: string | null | undefined): SermonMode | null => {
   if (value === 'prep' || value === 'classic' || value === 'raw') return value;
   return null;
@@ -88,6 +105,8 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
   const { rowRef: phoneRowRef, collapsed: headerCollapsed, expand: expandHeader } = useShellHeaderCollapse(hasHeader);
   const phoneRow: PhoneRow = !header ? 'own' : headerCollapsed ? 'folded' : 'open';
   const pathname = useShellPathname();
+  // Any sermon-related page: there the sections are icons by the page's own rule.
+  const isSermonRelated = /^\/sermons\//.test(pathname || "") || pathname === '/structure';
   const router = useRouter();
   const searchParams = useSearchParams();
   const navItems = useMemo(() => (
@@ -127,13 +146,31 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
   const [navTight, setNavTight] = useState(false);
   const [showWordmark, setShowWordmark] = useState(true);
   const [showFeedbackLabel, setShowFeedbackLabel] = useState(true);
-  /** Set during render: only a list that is actually showing labels can report their width. */
+  /**
+   * Icons alone, no labels: either because a sermon page needs its width for the mode
+   * toggle, or because the measurement below says the labels do not fit.
+   */
+  const iconOnlyNav = isSermonRelated || navCompact;
+  /**
+   * What the bar shows, AS COMMITTED — written by a layout effect below, never during render.
+   * Only a list that is actually showing labels can report their width, and a render that was
+   * put aside (a transition that suspended) is not on screen: the observer must not read "names
+   * shown" from it while the icons are what it measures.
+   */
   const navLabelsShownRef = useRef(true);
   const navTightShownRef = useRef(false);
   const wordmarkShownRef = useRef(true);
   const feedbackLabelShownRef = useRef(true);
   /** The width the labelled list needs once the row is squeezed; taken from a tight render. */
   const tightWidthRef = useRef<number | null>(null);
+  /** The answer of the pass before, and how many passes in a row have each given a different one. */
+  const lastRungRef = useRef<BarRung | null>(null);
+  const restlessPassesRef = useRef(0);
+  /**
+   * The ladder is stopped for never settling: the zone's width while the icon row it was stopped
+   * on is shown (`'unmeasured'` until that row is laid out); `null` while the ladder is trusted.
+   */
+  const stoppedAtRef = useRef<number | 'unmeasured' | null>(null);
 
   const measureNavFit = useCallback(() => {
     const zone = navZoneRef.current;
@@ -157,6 +194,15 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
     const available = zone.clientWidth;
     // Zero means "not laid out yet" (a test renderer, a hidden tab): keep the labels.
     if (!available || !needed) return;
+    // Stopped (see the bound below): nothing the bar shows changes, so its zone changes width only
+    // when something outside the ladder does — the window, an indicator coming or going. Then it is trusted again.
+    if (stoppedAtRef.current !== null) {
+      if (stoppedAtRef.current === 'unmeasured') stoppedAtRef.current = available;
+      if (stoppedAtRef.current === available) return;
+      stoppedAtRef.current = null;
+      restlessPassesRef.current = 0;
+      lastRungRef.current = null;
+    }
 
     /*
       WHAT GIVES WAY FIRST IS A DECISION, NOT AN ACCIDENT.
@@ -192,32 +238,37 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
     const tight = tightWidthRef.current;
     const tightFits = tight === null || tight + FIT_SLACK <= bare;
 
-    if (fits(base)) {
-      setNavCompact(false);
-      setNavTight(false);
-      setShowWordmark(true);
-      setShowFeedbackLabel(true);
-    } else if (fits(base + wordmark)) {
-      setNavCompact(false);
-      setNavTight(false);
-      setShowWordmark(false);
-      setShowFeedbackLabel(true);
-    } else if (fits(bare)) {
-      setNavCompact(false);
-      setNavTight(false);
-      setShowWordmark(false);
-      setShowFeedbackLabel(false);
-    } else if (tightFits) {
-      setNavCompact(false);
-      setNavTight(true);
-      setShowWordmark(false);
-      setShowFeedbackLabel(false);
-    } else {
-      setNavCompact(true);
-      setNavTight(false);
-      setShowWordmark(true);
-      setShowFeedbackLabel(true);
+    let rung = ICONS;
+    if (fits(base)) rung = EVERY_WORD;
+    else if (fits(base + wordmark)) rung = NO_APP_NAME;
+    else if (fits(bare)) rung = SECTION_NAMES_ONLY;
+    else if (tightFits) rung = SQUEEZED_ROW;
+
+    /*
+      THE BAR MAY BE WRONG ABOUT ITS WIDTH; IT MAY NOT TAKE THE APP DOWN.
+      Everything above converges only while hiding a word hands the zone exactly the width that
+      word measured. Twice already the bar has spun instead (an effect keyed on a fresh array; a
+      name counted on a page that does not draw it), and both times the price was the whole app.
+      So the ladder is also bounded: when pass after pass keeps giving a different answer, it
+      settles on icons — every section stays one press away — and stays there until its zone
+      changes width or the remembered widths are thrown away. The report keeps a line about it.
+
+      Counted against the answer of the pass before, not against what is on screen: the observer
+      may ask for the same rung several times before React draws it, and that is not a loop.
+      A loop that goes through the observer, one step a frame, is not counted here — it cannot
+      end in "Maximum update depth exceeded", which is what this bound is for.
+    */
+    restlessPassesRef.current = lastRungRef.current !== null && lastRungRef.current !== rung ? restlessPassesRef.current + 1 : 0;
+    lastRungRef.current = rung;
+    if (restlessPassesRef.current > MAX_RESTLESS_PASSES) {
+      rung = ICONS;
+      stoppedAtRef.current = 'unmeasured';
+      recordDiagnostic('bar-fit', { result: 'gave-up', route: window.location.pathname });
     }
+    setNavCompact(rung.compact);
+    setNavTight(rung.tight);
+    setShowWordmark(rung.wordmark);
+    setShowFeedbackLabel(rung.feedbackLabel);
   }, []);
 
   /**
@@ -231,6 +282,9 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
     tightWidthRef.current = null;
     wordmarkWidthRef.current = 0;
     feedbackLabelWidthRef.current = 0;
+    restlessPassesRef.current = 0;
+    lastRungRef.current = null;
+    stoppedAtRef.current = null;
     setNavCompact(false);
     setNavTight(false);
     setShowWordmark(true);
@@ -247,9 +301,35 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
    */
   const navSignature = useMemo(() => navItems.map((item) => item.label).join('|'), [navItems]);
 
+  // What is on screen after this commit. First of the bar's layout effects on purpose: the ones below read it.
+  useLayoutEffect(() => {
+    navLabelsShownRef.current = !iconOnlyNav;
+    navTightShownRef.current = navTight;
+    wordmarkShownRef.current = showWordmark;
+    feedbackLabelShownRef.current = showFeedbackLabel;
+  });
+
+  /**
+   * THE SAME WHEN THE BAR CHANGES ITS KIND — onto a sermon page or off it
+   * (BUG-20261208-structure-page-crashes-in-installed-ipad-app).
+   *
+   * A sermon page leaves the ladder nothing to decide: the sections are icons by the page's own
+   * rule, and the logo, with the app's name, is not drawn at all. The ladder used to run there
+   * anyway, on the widths remembered from the page before, and counted a name that was not on
+   * the bar: with the name "shown" it saw that much more room than with it "hidden", so one pass
+   * took the words away and the next gave them back — for ever, inside a layout effect, which
+   * React ends with "Maximum update depth exceeded". The bar sits above every page's own error
+   * screen, so the whole app went down. It took a width where the squeezed row falls into that
+   * gap: 1200px with one more button on the bar — the owner's tablet with the app installed.
+   *
+   * With the widths forgotten the ladder is idle on a sermon page (an icon row never reports
+   * what the names need), the icon bar keeps its own spacing and its word on the feedback
+   * button, and the labelled bar is measured afresh on the way back. This effect stands before
+   * the measuring one on purpose: in the commit that changes the kind it runs first.
+   */
   useLayoutEffect(() => {
     resetNavFit();
-  }, [navSignature, resetNavFit]);
+  }, [navSignature, isSermonRelated, resetNavFit]);
 
   /**
    * MEASURED AFTER EVERY RENDER, deliberately without a dependency list.
@@ -303,18 +383,7 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
   // Mode toggle visibility and handlers (sermon detail only)
   const isSermonRoot = /^\/sermons\/[^/]+$/.test(pathname || "");
   const sermonIdForMode = getSermonIdFromPathname(pathname);
-  // Check if we're on any sermon-related page
-  const isSermonRelated = /^\/sermons\//.test(pathname || "") || pathname === '/structure';
-  /**
-   * Icons alone, no labels: either because a sermon page needs its width for the mode
-   * toggle, or because the measurement above says the labels do not fit.
-   */
   const feedbackLabelText = (t('feedback.button') || 'Feedback') as string;
-  const iconOnlyNav = isSermonRelated || navCompact;
-  navLabelsShownRef.current = !iconOnlyNav;
-  navTightShownRef.current = navTight;
-  wordmarkShownRef.current = showWordmark;
-  feedbackLabelShownRef.current = showFeedbackLabel;
   const [savedMode, setSavedMode] = useState<SermonMode>('classic');
 
   // Get current mode directly from URL params for immediate response
