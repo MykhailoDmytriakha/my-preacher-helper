@@ -1,8 +1,9 @@
 import { contentFingerprint } from '@/utils/contentFingerprint';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { scratchAfterOutlineChange } from '@/utils/scratchPlacement';
+import { getVisualOrderedThoughtsBySection, VISUAL_SECTION_ORDER } from '@/utils/sermonVisualOrder';
 import { getCanonicalTagForSection, normalizeStructureTag, type StructureSectionId } from '@/utils/structureTags';
-import { findThoughtSectionInStructure, insertThoughtIdInStructure, removeThoughtIdFromStructure, resolveSectionForNewThought, resolveSectionFromOutline, resolveSectionFromTags, type SectionKey } from '@/utils/thoughtOrdering';
+import { findThoughtSectionInStructure, insertThoughtIdInStructure, normalizeStructure, removeThoughtIdFromStructure, resolveSectionForNewThought, resolveSectionFromOutline, resolveSectionFromTags, type SectionKey } from '@/utils/thoughtOrdering';
 
 import type { Sermon, SermonOutline, Thought } from '@/models/models';
 
@@ -58,6 +59,65 @@ const outlineEntries = (outline?: SermonOutline) => (['introduction', 'main', 'c
   .flatMap(section => (outline?.[section] ?? []).map(point => ({ point, section })));
 
 /**
+ * Where each thought is read: the visible order of Structure and Plan (`sermonVisualOrder`) — section after section,
+ * point after point, a point's own thoughts and its sub-points interleaved by position. Not the section list alone:
+ * the list keeps a point's thoughts in the order they were dropped, whatever sub-point each stands under.
+ */
+function readingPlaces(sermon: Sermon): Map<string, number> {
+  const place = new Map<string, number>();
+  for (const section of VISUAL_SECTION_ORDER) {
+    for (const thought of getVisualOrderedThoughtsBySection(sermon, section)) if (!place.has(thought.id)) place.set(thought.id, place.size);
+  }
+  for (const thought of sermon.thoughts ?? []) if (!place.has(thought.id)) place.set(thought.id, place.size);
+  return place;
+}
+
+/**
+ * THE THOUGHTS A PLAN CHANGE CARRIES KEEP THE ORDER THEY WERE READ IN.
+ *
+ * A thought follows its point or sub-point to another place, or stays in its section without a point when the
+ * point is removed. The rows are patched one by one in STORED order — the newest thought first
+ * (`addSermonThought`) — and the lists put a thought that arrives after the ones already there, or by date
+ * (`canonicalizeStructure`); so the thoughts of one node arrived in reverse, or with the newest first. For a
+ * thought without a stored position the list IS its place on the screen, and most thoughts have none.
+ *
+ * So, once every row is patched: the places the carried thoughts took in each list stay theirs, and within one
+ * point (or among the thoughts without a point) they stand there in the order they were read before the change.
+ * A thought is carried when the change gave it another section or another point. Nothing else in a list moves.
+ */
+function carriedInReadingOrder(before: Sermon, after: Sermon): Sermon {
+  const was = new Map((before.thoughts ?? []).map(thought => [thought.id, thought]));
+  const now = new Map((after.thoughts ?? []).map(thought => [thought.id, thought]));
+  const wasIn = normalizeStructure(before.structure ?? before.thoughtsBySection);
+  const lists = normalizeStructure(after.structure ?? after.thoughtsBySection);
+  const group = (id: string) => now.get(id)?.outlinePointId ?? '';
+  let read: Map<string, number> | undefined;
+  let changed = false;
+  for (const section of VISUAL_SECTION_ORDER) {
+    const ids = lists[section] ?? [], stood = new Set(wasIn[section] ?? []);
+    const carried = ids.filter(id => {
+      const old = was.get(id), current = now.get(id);
+      return Boolean(old && current) && (!stood.has(id) || (old!.outlinePointId ?? '') !== (current!.outlinePointId ?? ''));
+    });
+    if (carried.length < 2) continue;
+    const places = read ??= readingPlaces(before);
+    const taken = new Set(carried), waiting = new Map<string, string[]>(), given = new Map<string, number>();
+    for (const id of [...carried].sort((a, b) => places.get(a)! - places.get(b)!)) {
+      const members = waiting.get(group(id));
+      if (members) members.push(id); else waiting.set(group(id), [id]);
+    }
+    const ordered = ids.map(id => {
+      if (!taken.has(id)) return id;
+      const at = given.get(group(id)) ?? 0;
+      given.set(group(id), at + 1);
+      return waiting.get(group(id))![at];
+    });
+    if (ordered.some((id, index) => id !== ids[index])) { lists[section] = ordered; changed = true; }
+  }
+  return changed ? { ...after, structure: lists, thoughtsBySection: lists } : after;
+}
+
+/**
  * Replace an outline and repair only the assignments affected by this explicit outline edit: thoughts and
  * scratch notes follow their points and sub-points, and a removed node's old reminder stays as a note.
  */
@@ -72,7 +132,7 @@ export function replaceSermonOutline(current: Sermon, outline: SermonOutline): S
     const patch = outlineThoughtPatch(thought, previous, after);
     if (Object.keys(patch).length) next = patchSermonThought(next, thought.id, patch);
   }
-  return next;
+  return carriedInReadingOrder(current, next);
 }
 
 function outlineThoughtPatch(thought: Thought, previous: ReturnType<typeof outlineEntries>[number], after: ReturnType<typeof outlineEntries>): ThoughtFieldPatch {

@@ -1,4 +1,4 @@
-import { nestPointUnderPoint, outdentSubPoint } from '@/utils/outlineDnd';
+import { movePoint, moveSubPoint, nestPointUnderPoint, outdentSubPoint } from '@/utils/outlineDnd';
 import { addSermonThought, patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { preservesSermonLinks } from '@/data-engine/sermonIntegrity';
 import type { Sermon, SermonOutline } from '@/models/models';
@@ -38,6 +38,78 @@ it('deduplicates an identical thought identity but refuses a different payload w
   expect(addSermonThought(original, a)).toBe(original);
   expect(() => addSermonThought(original, { ...a, text: 'Other operation' })).toThrow('already uses this ID');
   expect(original.thoughts).toEqual([a, b]);
+});
+
+it('carries the thoughts of a moved point or sub-point in the order they were read, not the order they are stored', () => {
+  // Written first, second, third: the section list keeps that order; the stored rows are newest first
+  // (`addSermonThought`). None has a stored position, so the list is their place on the screen.
+  const plan: SermonOutline = {
+    introduction: [{ id: 'opening', text: 'Opening', subPoints: [{ id: 'story', text: 'Story', position: 1000 }] }],
+    main: [{ id: 'body', text: 'Body' }], conclusion: [],
+  };
+  const under = (id: string) => ({ id, text: id, date: 'today', tags: [], outlinePointId: 'opening', subPointId: 'story' });
+  const lists = { introduction: ['first', 'second', 'third'], main: ['stays'], conclusion: [], ambiguous: [] };
+  const sermon = { ...original, outline: plan, structure: lists, thoughtsBySection: lists,
+    thoughts: [under('third'), under('second'), under('first'), { id: 'stays', text: 'stays', date: 'today', tags: [], outlinePointId: 'body' }] } as unknown as Sermon;
+
+  const subPointCarried = replaceSermonOutline(sermon, moveSubPoint(plan, 'story', 'body', 0));
+  expect(subPointCarried.structure).toEqual({ ...lists, introduction: [], main: ['stays', 'first', 'second', 'third'] });
+  expect(subPointCarried.thoughtsBySection).toEqual(subPointCarried.structure);
+  // And back: the same order again.
+  expect(replaceSermonOutline(subPointCarried, plan).structure).toEqual(lists);
+
+  const pointCarried = replaceSermonOutline(sermon, movePoint(plan, 'opening', 'main', 1));
+  expect(pointCarried.structure).toEqual({ ...lists, introduction: [], main: ['stays', 'first', 'second', 'third'] });
+  // The rows themselves keep their stored order: only the lists say where a thought is read.
+  expect(pointCarried.thoughts.map(item => item.id)).toEqual(['third', 'second', 'first', 'stays']);
+});
+
+it('keeps the carried thoughts of each point together when one change carries two points into one section', () => {
+  const plan: SermonOutline = { introduction: [{ id: 'opening', text: 'Opening' }], main: [], conclusion: [{ id: 'closing', text: 'Closing' }] };
+  const under = (id: string, outlinePointId: string) => ({ id, text: id, date: 'today', tags: [], outlinePointId });
+  const lists = { introduction: ['o1', 'o2'], main: [], conclusion: ['c1', 'c2'], ambiguous: [] };
+  const sermon = { ...original, outline: plan, structure: lists, thoughtsBySection: lists,
+    thoughts: [under('c2', 'closing'), under('o2', 'opening'), under('c1', 'closing'), under('o1', 'opening')] } as unknown as Sermon;
+
+  // Both points go to the main part, «Closing» first: each point's thoughts stay under it, in the order they were read.
+  const next = replaceSermonOutline(sermon, { introduction: [], main: [plan.conclusion[0], plan.introduction[0]], conclusion: [] });
+  expect(next.structure).toEqual({ introduction: [], main: ['c1', 'c2', 'o1', 'o2'], conclusion: [], ambiguous: [] });
+});
+
+it('reads the order off the screen, not off the list: sub-points group a point\'s thoughts whatever the list says', () => {
+  // The list keeps the thoughts as they were dropped: b1 (under «Second»), a1 (under «First»), b2, a2. On the screen
+  // «First» stands above «Second», so a person reads a1, a2, b1, b2 — and that is how they stay when the point goes.
+  const plan: SermonOutline = { introduction: [], conclusion: [],
+    main: [{ id: 'point', text: 'Point', subPoints: [{ id: 'first', text: 'First', position: 1000 }, { id: 'second', text: 'Second', position: 2000 }] }] };
+  const under = (id: string, subPointId: string) => ({ id, text: id, date: 'today', tags: [], outlinePointId: 'point', subPointId });
+  const lists = { introduction: [], main: ['b1', 'a1', 'b2', 'a2'], conclusion: [], ambiguous: [] };
+  const sermon = { ...original, outline: plan, structure: lists, thoughtsBySection: lists,
+    thoughts: [under('a2', 'first'), under('b2', 'second'), under('a1', 'first'), under('b1', 'second')] } as unknown as Sermon;
+
+  expect(replaceSermonOutline(sermon, { ...plan, main: [] }).structure!.main).toEqual(['a1', 'a2', 'b1', 'b2']);
+  // Carried to another section with its point: the same order.
+  expect(replaceSermonOutline(sermon, { introduction: plan.main, main: [], conclusion: [] }).structure!.introduction).toEqual(['a1', 'a2', 'b1', 'b2']);
+});
+
+it('carries thoughts that no list names in the order the screen showed them: by date', () => {
+  const plan: SermonOutline = { introduction: [{ id: 'opening', text: 'Opening' }], main: [], conclusion: [] };
+  const on = (id: string, date: string) => ({ id, text: id, date, tags: [], outlinePointId: 'opening' });
+  const sermon = { ...original, outline: plan, structure: undefined, thoughtsBySection: undefined,
+    thoughts: [on('third', '2026-12-03'), on('second', '2026-12-02'), on('first', '2026-12-01')] } as unknown as Sermon;
+
+  expect(replaceSermonOutline(sermon, { introduction: [], main: plan.introduction, conclusion: [] }).structure!.main).toEqual(['first', 'second', 'third']);
+});
+
+it('leaves the thoughts of a removed point in their section in the order they were read', () => {
+  const plan: SermonOutline = { introduction: [], main: [{ id: 'kept', text: 'Kept' }, { id: 'leaving', text: 'Leaving' }], conclusion: [] };
+  const under = (id: string, outlinePointId: string) => ({ id, text: id, date: 'today', tags: [], outlinePointId });
+  const lists = { introduction: [], main: ['k1', 'first', 'second', 'third'], conclusion: [], ambiguous: [] };
+  const sermon = { ...original, outline: plan, structure: lists, thoughtsBySection: lists,
+    thoughts: [under('third', 'leaving'), under('second', 'leaving'), under('first', 'leaving'), under('k1', 'kept')] } as unknown as Sermon;
+
+  const next = replaceSermonOutline(sermon, { ...plan, main: [plan.main[0]] });
+  expect(next.structure!.main).toEqual(['k1', 'first', 'second', 'third']);
+  expect(next.thoughts.filter(item => item.outlinePointId).map(item => item.id)).toEqual(['k1']);
 });
 
 it('keeps thought identity attached when a point becomes a subpoint', () => {
