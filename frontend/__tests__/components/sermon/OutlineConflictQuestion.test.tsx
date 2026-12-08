@@ -13,8 +13,8 @@ import type { SermonOutline } from '@/models/models';
 
 /**
  * The question about a refused write of the plan, answered in the notice on the page. It used to be answered only
- * in the plan editor window, which the notice opened; the rules are the window's
- * (`PlanEditorMerge.test.tsx`, `PlanEditorKeepMine.engine.test.tsx`), read from the kept record.
+ * in the plan editor window, which the notice opened (removed on 2026-12-07); the rules it kept are read from the
+ * kept record. The same answers with the production writer: `OutlineConflictQuestion.realWriter.test.tsx`.
  */
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));

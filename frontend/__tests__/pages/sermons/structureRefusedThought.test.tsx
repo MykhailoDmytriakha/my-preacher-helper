@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 
 import { EngineStructureWriterProvider } from '@/(pages)/(private)/sermons/[id]/components/EngineStructureWriterProvider';
 import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
-import PlanEditorModal from '@/components/plan-editor/PlanEditorModal';
 import SermonOutline from '@/components/sermon/SermonOutline';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
@@ -277,7 +276,7 @@ it('retains an inline outline rename on the sermon page when leaving without Ent
   expect(harness.transport.send).not.toHaveBeenCalled();
 });
 
-type NewOutlinePath = 'append' | 'insert' | 'subpoint' | 'inline' | 'modal';
+type NewOutlinePath = 'append' | 'insert' | 'subpoint' | 'inline';
 const newOutlineWords = 'Exact text of a new outline item';
 
 async function openNewOutlineField(path: NewOutlinePath) {
@@ -288,8 +287,7 @@ async function openNewOutlineField(path: NewOutlinePath) {
   const sermon = { id: resource.id, userId: 'owner', title: 'Unsubmitted creation', verse: '', date: '2026-11-07', thoughts: [thought], structure, outline } satisfies Sermon;
   const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false }, value: sermon });
   jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({ withCollections: true }));
-  const outlineEditor = path === 'inline' ? <SermonOutline sermon={sermon} />
-    : path === 'modal' ? <PlanEditorModal isOpen sermon={sermon} onClose={() => undefined} /> : <StructurePage />;
+  const outlineEditor = path === 'inline' ? <SermonOutline sermon={sermon} /> : <StructurePage />;
   const board = (open: boolean) => <TestProviders><DataEngineProvider>{open ? outlineEditor : <p>List</p>}</DataEngineProvider></TestProviders>;
   const view = render(board(true));
   await waitFor(() => expect(harness.engine).toBeDefined());
@@ -298,10 +296,6 @@ async function openNewOutlineField(path: NewOutlinePath) {
   if (path === 'inline') {
     const section = await screen.findByTestId('outline-section-mainPart');
     fireEvent.click(within(section).getByRole('button', { name: 'structure.addPointButton' }));
-    placeholder = 'structure.addPointPlaceholder';
-  } else if (path === 'modal') {
-    const modal = await screen.findByRole('dialog', { name: 'planEditor.title' });
-    fireEvent.click((await within(modal).findAllByRole('button', { name: 'structure.addPointButton' }))[1]);
     placeholder = 'structure.addPointPlaceholder';
   } else {
     await screen.findByRole('heading', { name: 'Second point' });
@@ -324,7 +318,7 @@ async function openNewOutlineField(path: NewOutlinePath) {
   return { board, field, harness, outline, view };
 }
 
-it.each(['append', 'insert', 'subpoint', 'inline', 'modal'] as const)('keeps a new %s title before creating an outline item', async path => {
+it.each(['append', 'insert', 'subpoint', 'inline'] as const)('keeps a new %s title before creating an outline item', async path => {
   const { board, harness, outline, view } = await openNewOutlineField(path);
   view.rerender(board(false));
   await screen.findByText('List');
@@ -424,39 +418,6 @@ it.each(['local', 'stored'])('reopens a confirmed title comparison and keeps the
     localWrite.mockRestore();
     view.unmount();
   }
-});
-
-it('shows the active comparison inside the plan editor and adopts the exact stored title there', async () => {
-  const before = { introduction: [], main: [{ id: 'point', text: 'Original title' }], conclusion: [] };
-  const stored = { ...before, main: [{ id: 'point', text: 'Title saved elsewhere' }] };
-  const sermon = { id: resource.id, userId: 'owner', title: 'Test sermon', verse: '', date: '2026-11-07', thoughts: [thought], structure, outline: before } satisfies Sermon;
-  const h = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false }, value: sermon });
-  jest.mocked(createBrowserDataEngine).mockImplementation(() => h.createBrowser({ withCollections: true }));
-  render(<TestProviders><DataEngineProvider><DataDocumentProvider resource={resource}>
-    <EngineStructureWriterProvider sermonId={resource.id}>
-      <PlanEditorModal isOpen sermon={sermon} onClose={() => undefined} />
-    </EngineStructureWriterProvider>
-  </DataDocumentProvider></DataEngineProvider></TestProviders>);
-  const modal = await screen.findByRole('dialog', { name: 'planEditor.title' });
-  await waitFor(() => expect(h.engine).toBeDefined());
-  await waitFor(() => expect(h.transport.read).toHaveBeenCalled());
-  const inModal = within(modal);
-  fireEvent.doubleClick(await inModal.findByText('Original title'));
-  const field = inModal.getByDisplayValue('Original title');
-  fireEvent.change(field, { target: { value: 'Different unsaved title' } });
-  await act(async () => h.remote({ outline: stored }));
-  fireEvent.keyDown(field, { key: 'Enter' });
-
-  const comparison = await inModal.findByRole('region', { name: 'dataSync.versionComparison' });
-  expect(within(comparison).getByText('Different unsaved title')).toBeVisible();
-  expect(within(comparison).getByText('Title saved elsewhere')).toBeVisible();
-  fireEvent.click(await within(comparison).findByRole('button', { name: 'dataSync.useStoredVersion' }));
-  const confirm = await screen.findByRole('dialog', { name: 'dataSync.confirmStoredField.title' });
-  fireEvent.click(within(confirm).getByRole('button', { name: /dataSync.confirmStoredField.confirm|dataSync.useStoredVersion/ }));
-  await waitFor(() => expect(comparison).not.toBeInTheDocument());
-  expect(inModal.getByText('Title saved elsewhere')).toBeVisible();
-  expect(h.server.value?.outline).toEqual(stored);
-  expect(h.transport.send).not.toHaveBeenCalled();
 });
 
 /**

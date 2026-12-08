@@ -425,5 +425,23 @@ describe('the keyboard in a question of the whole-plan commands', () => {
     expect(writer.changeOutlinePlan).not.toHaveBeenCalled();
     expect(createTemplate).not.toHaveBeenCalled();
   });
-});
 
+  it('puts the menu away on a press outside it, and opens it again as it was', async () => {
+    render(<PlanCommands sermon={sermon} />);
+    openMenu();
+    expect(await screen.findByRole('menuitem', { name: `${KEY}clear` })).toBeVisible();
+
+    await act(async () => {
+      fireEvent.pointerDown(document.body);
+      fireEvent.mouseDown(document.body);
+      fireEvent.pointerUp(document.body);
+      fireEvent.mouseUp(document.body);
+      fireEvent.click(document.body);
+    });
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: `${KEY}clear` })).not.toBeInTheDocument());
+
+    openMenu();
+    expect(await screen.findByRole('menuitem', { name: `${KEY}saveAsTemplate` })).toBeVisible();
+    expect(writer.changeOutlinePlan).not.toHaveBeenCalled();
+  });
+});

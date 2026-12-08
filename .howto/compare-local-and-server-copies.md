@@ -65,8 +65,8 @@ leave earlier autosave scheduled, and reject back to the feature without publish
 a document failure. Real storage errors remain visible. The writer retains the
 original input and the effective per-input ancestor through the existing
 `useOutlineConflict` store before a late UI outcome can be ignored. Ordinary,
-structure-board and plan routes share `OutlineWriteRecovery` and the existing
-`PlanEditorModal`; `OutlineConflictScope` binds the dialog to that same controller,
+structure-board and plan routes share `OutlineWriteRecovery`, which answers the kept
+refusal in place (`OutlineConflictQuestion`); `OutlineConflictScope` binds it to that same controller,
 including its in-memory fallback when durable storage is full. Do not create another
 backup reader or a separate transport for this notice.
 
@@ -79,7 +79,7 @@ retain their current selection policy.
 
 ## An explicit outline choice
 
-`PlanEditorModal` keeps the real opened outline through a refusal, using `useOutlineConflict` over the shared `usePersistedConflict` store. `utils/outlineChoice.ts:chooseOutlineLocalChanges` chooses only local changes against that ancestor and the shown saved snapshot: fields, location and sibling order are separate; untouched saved words remain, and each point/subpoint identity has one location. This is an explicit decision helper, not the ordinary background merge policy. Its algorithm lives in pure `utils/outlineChoiceCore.ts:chooseOutlineChanges` with an injected field-merge port; `outlineChoice.ts` retains the existing public UI adapter and error export. Engine code can reuse the core without importing the React facade. This extraction changes no choice policy. `mergeOutline` retains that separate role; both use `outlineMergeParts` for identical optional-field normalization and sequence ordering.
+The kept refusal holds the real outline the screen had opened (`useOutlineConflict` over the shared `usePersistedConflict` store); it is shown and answered on the page by `components/sermon/OutlineConflictQuestion.tsx` (the «Редактор структуры» window, which used to answer it, was removed on 2026-12-07). `utils/outlineChoice.ts:chooseOutlineLocalChanges` chooses only local changes against that ancestor and the shown saved snapshot: fields, location and sibling order are separate; untouched saved words remain, and each point/subpoint identity has one location. This is an explicit decision helper, not the ordinary background merge policy. Its algorithm lives in pure `utils/outlineChoiceCore.ts:chooseOutlineChanges` with an injected field-merge port; `outlineChoice.ts` retains the existing public UI adapter and error export. Engine code can reuse the core without importing the React facade. This extraction changes no choice policy. `mergeOutline` retains that separate role; both use `outlineMergeParts` for identical optional-field normalization and sequence ordering.
 
 A selected value is a pending local choice, not an unanswered question. Preserve it and later typing durably until the exact current capture completes. Board and inline outline edits call shared `utils/outlineCapture.ts` immediately: delaying the public writer call can lose accepted words during route cleanup. The engine owns local persistence and delivery scheduling. The helper tracks only per-editor input ancestry while captures wait; the ordinary engine writer applies it inside its current-draft merge, preserving unseen saved points without treating an earlier own input as a foreign edit. This in-memory ancestry is neither a second stored draft nor proof that disk succeeded. Only the newest capture publishes its result/error to the screen; the base and visible outline advance together when that result arrives. Older responses cannot overwrite newer input. A local capture is not server acceptance. An answered question remains backed up until its exact current capture succeeds, and a departed answer cannot be restored over its newer captured continuation.
 
@@ -89,7 +89,7 @@ An older backup without `baseOutline` has unknown scope; `null` explicitly recor
 
 Named-document conflict writes keep their own durable backup but publish only into the matching currently displayed document. This storage boundary does not repair a writer whose mutable resource reference targets a different document: inspect the public writer lifetime separately.
 
-Local regression evidence: cases146/148, `PlanEditorKeepMine.engine.test.tsx`, `outlineChoice.test.ts`, `PlanEditorMerge.test.tsx`, `PlanEditorModal.engine.test.tsx`, `sermon/SermonOutline.engineWriter.test.tsx`, `outlineCapture.test.ts`, and `usePersistedConflict.test.tsx`. Genuine compiled-browser loss before the fix and emulator-only close/cold/offline/reconnect checks after it are retained in the local case. Reproduce against emulators using `.howto/run-a-demo-on-the-emulator.md`.
+Local regression evidence: cases146/148, `sermon/OutlineConflictQuestion.realWriter.test.tsx` and `sermon/OutlineConflictQuestion.test.tsx` (the cases of the removed window's `PlanEditorKeepMine` / `PlanEditorMerge` / `PlanEditorModal.engine` suites), `outlineChoice.test.ts`, `sermon/SermonOutline.engineWriter.test.tsx`, `outlineCapture.test.ts`, and `usePersistedConflict.test.tsx`. Genuine compiled-browser loss before the fix and emulator-only close/cold/offline/reconnect checks after it are retained in the local case. Reproduce against emulators using `.howto/run-a-demo-on-the-emulator.md`.
 
 ## An explicit linked placement choice
 

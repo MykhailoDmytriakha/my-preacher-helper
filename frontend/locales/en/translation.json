@@ -2845,17 +2845,6 @@
     "outlineReviewWaiting": "The structure comparison is saved on this device. It will be available after the earlier save is settled.",
     "wholeStructureDescription": "For this saved edit, choose between two complete structures. Review the saved structure before replacing it with yours.",
     "useWholeLocalStructure": "Use my entire structure",
-    "reviewCurrentStructure": "Review saved structure",
-    "currentStructure": "Saved structure",
-    "localStructure": "Your structure",
-    "title": "Structure editor",
-    "templates": "Templates",
-    "applyTemplate": "Apply template",
-    "saveAsTemplate": "Save structure as a template…",
-    "manageTemplates": "Manage templates…",
-    "noTemplates": "No templates yet",
-    "hint": "Drag points between sections and within. Structure only — no thoughts.",
-    "autoSaved": "Changes are saved automatically",
     "note": {
       "add": "note",
       "placeholder": "What I want to say here…",
@@ -2863,29 +2852,7 @@
       "delete": "Delete note",
       "deleteConfirm": "Delete this note?"
     },
-    "thoughtsUnassignedWarning": "{{count}} thought(s) will be unassigned, not deleted",
-    "templateApplied": "Template applied",
-    "templateSaved": "Template saved",
-    "templateSaveError": "Couldn't save the template",
-    "apply": {
-      "title": "Apply template?",
-      "message": "The structure already has {{count}} point(s). 'Replace whole structure' removes them (including your own points); 'Add to structure' appends the template to them.",
-      "replace": "Replace whole structure",
-      "append": "Add to structure"
-    },
-    "undo": "Undo",
-    "redo": "Redo",
-    "clear": "Clear structure",
-    "clearConfirm": {
-      "title": "Clear the whole structure?",
-      "message": "All {{count}} point(s) will be removed. You can undo this.",
-      "confirm": "Clear"
-    },
-    "saveAs": {
-      "title": "New template",
-      "namePlaceholder": "Template name",
-      "save": "Save"
-    }
+    "thoughtsUnassignedWarning": "{{count}} thought(s) will be unassigned, not deleted"
   },
   "planTemplates": {
     "description": "Reusable structure skeletons (sections, points and sub-points) you can apply to any sermon's structure.",

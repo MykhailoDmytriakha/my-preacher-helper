@@ -39,7 +39,6 @@ type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDoc
    */
   awaitRetiredPlanText?: (words: Record<string, string>) => void;
   outlineTitleVersion?: StructureWriter['outlineTitleVersion'];
-  pinOutlineNoteEditor?: StructureWriter['pinOutlineNoteEditor'];
   admitOutlineTitle?: (opening: OutlineTitleOpening, title: string) => Promise<SermonOutline | null> | undefined;
   commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove) => Promise<void>;
   outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
@@ -202,7 +201,6 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
     outlineTitleVersion: document.outlineTitleVersion,
     outlinePlacementVersion: document.outlinePlacementVersion,
     captureNoteEdit: captureSermonNoteText,
-    pinOutlineNoteEditor: document.pinOutlineNoteEditor,
     addSketch: (target, text) => {
       // The id is chosen once, outside the update: a replayed update finds its note already there.
       const note = { id: newClientId(), text: text.trim(), createdAt: new Date().toISOString() };
@@ -375,10 +373,6 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
     save: () => opening.document.save(),
     captureSermonPlanMode: () => opening.document.captureSermonPlanMode(),
     captureSermonNoteText: (target, text) => opening.document.captureSermonNoteText(target, text),
-    pinOutlineNoteEditor: () => {
-      const frame = opening.document.state?.checkpoint;
-      return (target, text) => opening.document.captureSermonNoteText(target, text, frame);
-    },
     outlineTitleVersion: ({ target, text }) => {
       const checkpoint = opening.document.state?.checkpoint;
       const metadata = checkpoint?.confirmed.metadata;

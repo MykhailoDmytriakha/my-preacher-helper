@@ -32,10 +32,10 @@ describe('plan / structure vocabulary', () => {
   /** Keys naming the SKELETON. None of them may call it a plan in any language. */
   const structureKeys = [
     'sermon.outline.title',
-    'planEditor.title',
-    'planEditor.clear',
-    'planEditor.apply.replace',
-    'planEditor.apply.append',
+    'structure.planQuestion.plan',
+    'structure.planCommands.menu',
+    'structure.planCommands.clear',
+    'structure.planCommands.templatesTitle',
     'planTemplates.description',
     'errors.saveOutlineError',
     'errors.fetchOutlineError',

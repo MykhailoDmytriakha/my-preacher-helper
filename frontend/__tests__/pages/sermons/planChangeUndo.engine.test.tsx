@@ -145,4 +145,3 @@ it('puts a template into an empty plan in one command, with ids of its own, and 
   expect(harness.transport.send).toHaveBeenCalledTimes(2);
   expect(stored().outline).toEqual({ introduction: [], main: [], conclusion: [] });
 });
-

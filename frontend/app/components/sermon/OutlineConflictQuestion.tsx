@@ -46,7 +46,7 @@ interface OutlineConflictQuestionProps {
   recovery: OutlineConflictController;
   /** The document holds a question of the engine's own: that one is answered first, and nothing is written past it. */
   engineQuestionOpen: boolean;
-  /** Tells the page that the person has the question open here (the page hides it while the plan editor window holds it). */
+  /** Tells the page that the person has the question open here: the record is held by this question itself. */
   onAnswering?: (answering: boolean) => void;
 }
 
@@ -81,9 +81,8 @@ export function wholeOutlineChoice(mine: SermonOutline, base: SermonOutline | nu
  * THE QUESTION ABOUT A REFUSED PLAN, ANSWERED WHERE IT IS ASKED.
  *
  * A write of the plan that the server refused and the engine could not keep as its own comparison is kept on
- * this device with both versions (`useOutlineConflict`). The pages used to show only a notice whose button opened
- * the plan editor window, the one place with the answer. The answer now stands in the notice itself, so no page
- * depends on that window.
+ * this device with both versions (`useOutlineConflict`). The answer stands in the notice itself, on every page
+ * that shows the plan. (Until 2026-12-07 the notice's button opened the «Редактор структуры» window for it.)
  *
  * The rules are the window's, read from the kept record rather than from a board:
  * - one disputed title or reminder is shown as two texts; anything else as two plans — what would be saved, and
@@ -115,7 +114,7 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
     const release = holdSelection();
     return release;
   }, [open, holdSelection]);
-  // The page hides the notice while the plan editor window holds the record; it must not hide it for its own hold.
+  // The page hides the notice while something else holds the record; it must not hide it for this question's own hold.
   const answering = open || busy;
   useEffect(() => {
     if (!answering) return;

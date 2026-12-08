@@ -43,6 +43,15 @@ function Page() {
 }
 const review = async () => fireEvent.click(await screen.findByRole('button', { name: 'freshness.reviewAction' }));
 const press = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
+/** Asked again: one question with the choice on offer — not the notice that only offers to send the old answer once more. */
+const expectAskedAgain = async (answer = 'freshness.conflictKeepMine') => {
+  await waitFor(() => expect(screen.getByText('freshness.conflictTitle')).toBeVisible());
+  expect(screen.queryByText('structure.planQuestion.notWritten')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'dataSync.retry' })).not.toBeInTheDocument();
+  if (!screen.queryByRole('button', { name: answer })) await review();
+  expect(screen.getByRole('button', { name: answer })).toBeEnabled();
+  expect(kept()).toHaveLength(1);
+};
 
 beforeEach(() => {
   ID = `real-writer-${cases += 1}`;
@@ -76,9 +85,8 @@ describe('a question about one point, answered «keep mine» on the page', () =>
     server = { ...server, main: server.main.filter(point => point.id !== 'p1') };
     await press('freshness.conflictKeepMine');
 
-    await waitFor(() => expect(screen.getByText('freshness.conflictTitle')).toBeVisible());
+    await expectAskedAgain('planEditor.useWholeLocalStructure');
     expect(words()).toEqual(['Mercy, on the phone']);
-    expect(kept()).toHaveLength(1);
   });
 
   it('asks again, rather than overwrite, when the phone rewrote another point of mine while the question was open', async () => {
@@ -92,9 +100,9 @@ describe('a question about one point, answered «keep mine» on the page', () =>
     server = plan('Grace, on the phone', 'Mercy, rewritten on the phone later');
     await press('freshness.conflictKeepMine');
 
-    await waitFor(() => expect(screen.getByText('freshness.conflictTitle')).toBeVisible());
+    // «Keep mine» is offered again, against the plan as it is now; the phone's later words are untouched.
+    await expectAskedAgain();
     expect(words()[1]).toBe('Mercy, rewritten on the phone later');
-    expect(kept()).toHaveLength(1);
   });
 
   it('answers the same after the page was left during the question and opened again', async () => {
@@ -105,6 +113,8 @@ describe('a question about one point, answered «keep mine» on the page', () =>
     // A real unmount: the refusal and the version it was made on are read back from the device.
     render(<Page />);
     await review();
+    expect(screen.getByLabelText('dataSync.yourVersion')).toHaveTextContent('Grace, on the laptop');
+    expect(screen.getByLabelText('dataSync.storedVersion')).toHaveTextContent('Grace, on the phone');
     await press('freshness.conflictKeepMine');
 
     await waitFor(() => expect(words()).toEqual(['Grace, on the laptop', 'Mercy, on the phone']));
@@ -121,10 +131,12 @@ it('does not bring back a deleted point when it resumes an answer chosen before 
 
   render(<Page />);
 
-  // The kept answer is sent once on load, is refused, and becomes a question again — the point stays deleted.
+  // The kept answer is sent once on load, is refused, and becomes a question again — the point stays deleted,
+  // and nothing more is written until the person has looked at the two plans and chosen.
   await waitFor(() => expect(screen.getByText('freshness.conflictTitle')).toBeVisible());
+  expect(screen.queryByRole('button', { name: 'planEditor.useWholeLocalStructure' })).not.toBeInTheDocument();
+  await expectAskedAgain('planEditor.useWholeLocalStructure');
   expect(words()).toEqual(['Mercy, on the phone']);
-  expect(kept()).toHaveLength(1);
 });
 
 it('asks to choose a whole plan when the two cannot be told apart point by point, and writes nothing before the choice', async () => {
@@ -136,6 +148,9 @@ it('asks to choose a whole plan when the two cannot be told apart point by point
   plant({ outline: local, baseOutline: base, serverOutline: server });
 
   render(<Page />);
+  // Nothing can be answered before the two plans are looked at.
+  expect(await screen.findByRole('button', { name: 'freshness.reviewAction' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'planEditor.useWholeLocalStructure' })).not.toBeInTheDocument();
   await review();
 
   // Not «keep mine» for one point: the two plans, whole, side by side, and a choice between them.
@@ -144,7 +159,10 @@ it('asks to choose a whole plan when the two cannot be told apart point by point
   expect(screen.getByRole('button', { name: 'dataSync.useStoredVersion' })).toBeEnabled();
   expect(screen.getByText('structure.planQuestion.wholeDescription')).toBeVisible();
   expect(screen.getByLabelText('dataSync.storedVersion')).toHaveTextContent('New child from phone');
+  expect(screen.getByLabelText('dataSync.storedVersion')).toHaveTextContent('Original child');
+  // This side's plan as it would be saved: «One» stands under «Two».
+  expect(screen.getByLabelText('dataSync.yourVersion')).toHaveTextContent('Two');
+  expect(screen.getByLabelText('dataSync.yourVersion')).not.toHaveTextContent('New child from phone');
   expect(server.main[0].subPoints?.map(item => item.id)).toEqual(['s', 'new']);
   expect(kept()).toHaveLength(1);
 });
-

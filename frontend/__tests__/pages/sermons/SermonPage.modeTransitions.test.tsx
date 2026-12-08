@@ -585,7 +585,6 @@ mockCore.data = null; mockCore.loading = false;
     render(<TestProviders><SermonPage /></TestProviders>);
     await screen.findAllByTestId('stats');
 
-    expect(screen.queryByRole('button', { name: 'planEditor.title' })).not.toBeInTheDocument();
     for (const [props] of jest.mocked(StructureStats).mock.calls) expect(props).not.toHaveProperty('onOpenPlanEditor');
     expect(screen.queryByTestId('plan-editor')).not.toBeInTheDocument();
   });
