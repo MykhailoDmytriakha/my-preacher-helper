@@ -1,0 +1,66 @@
+'use client';
+
+import { ArrowLeftIcon, ArrowPathIcon } from '@heroicons/react/24/outline';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useRef } from 'react';
+
+import { recordDiagnostic } from '@/utils/appDiagnostics';
+import { canGoBackToPage } from '@/utils/modalHistory.client';
+import { runtimeErrorDetails } from '@/utils/runtimeErrorDetails';
+import { useTranslation } from '@locales/useTranslation';
+
+/**
+ * A page of the signed-in app failed to draw. The shell around it stays — header, menu — and the person leaves by a
+ * button: the installed app on an iPad has no address bar and no reload, so without this screen the only way out of
+ * a failed page was to close the app and open it again (owner, 2026-12-08).
+ *
+ * The failure goes into the device's technical report here: an error a boundary has taken is not always reported to
+ * the window, where `DiagnosticsRecorder` listens.
+ */
+export default function PrivatePageError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  const { t } = useTranslation();
+  const router = useRouter();
+
+  useEffect(() => {
+    recordDiagnostic('runtime-error', {
+      ...runtimeErrorDetails({ error }, window.location, process.env.NEXT_PUBLIC_APP_VERSION ?? 'dev'),
+      source: 'page-boundary',
+    });
+  }, [error]);
+
+  // The framework lets go of a failed page when the path changes. A step back that changes only what follows the `?`
+  // (a tab of the same page) leaves it standing: let go of it here, as soon as the address is another one.
+  const pathname = usePathname() ?? '';
+  const address = `${pathname}?${useSearchParams()?.toString() ?? ''}`;
+  const failedAt = useRef(address);
+  useEffect(() => {
+    if (address !== failedAt.current) reset();
+  }, [address, reset]);
+
+  // The page before this one when there is one. A page opened directly has none: the dashboard is the way out, and
+  // a dashboard that failed itself is drawn again.
+  const back = () => {
+    if (canGoBackToPage()) router.back();
+    else if (pathname === '/dashboard') reset();
+    else router.push('/dashboard');
+  };
+
+  return (
+    <section role="alert" className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 px-6 py-12 text-center">
+      <button type="button" onClick={back} className="group flex flex-col items-center gap-2 focus:outline-none">
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-md transition-colors group-hover:bg-blue-700 group-focus-visible:ring-2 group-focus-visible:ring-blue-400 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-offset-gray-900">
+          <ArrowLeftIcon className="h-6 w-6" aria-hidden="true" />
+        </span>
+        <span className="text-sm font-medium text-blue-700 dark:text-blue-300">{t('pageError.back')}</span>
+      </button>
+      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">{t('pageError.title')}</h1>
+      <p className="text-sm text-gray-600 dark:text-gray-300">{t('pageError.body')}</p>
+      <p className="text-sm text-gray-500 dark:text-gray-400">{t('pageError.report')}</p>
+      <button type="button" onClick={reset}
+        className="mt-2 inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800">
+        <ArrowPathIcon className="h-4 w-4" aria-hidden="true" />
+        {t('pageError.retry')}
+      </button>
+    </section>
+  );
+}

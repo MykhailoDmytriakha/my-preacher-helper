@@ -12,6 +12,14 @@
     "back": "Back",
     "releaseBack": "Release to go back"
   },
+  "pageError": {
+    "title": "This page did not open",
+    "body": "The error is saved in the technical report. Go back, or try opening the page again.",
+    "report": "If it happens again, send feedback: the report is attached automatically.",
+    "back": "Back",
+    "retry": "Try again",
+    "home": "Home"
+  },
   "legacyRecovery": {
     "preservationFailed": "Could not preserve previous local copies. The original cache has been kept. Retry before opening the workspace.",
     "cacheTitle": "Copies from the previous app version: {{count}}",
