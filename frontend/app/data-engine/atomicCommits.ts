@@ -28,6 +28,7 @@ import { membershipStageChanged } from './membershipStageKey';
 import { mergeOutlineAfterAcknowledgement } from './outlinePlacementRepair';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { projectResourceOutlinePoint } from './outlinePointPlacement';
+import { showsOutlineSubpoints } from './outlineSubpointMove';
 import { isCapturedPreachDateFieldConflict, preachDateRebaseChoices, retainAuthoredChurch } from './preachDateFieldAction';
 import { alignImplicitPreachStatuses, isCapturedPreachStatusConflict, replacedPreachStatusRows, retainPreachStatusIntent } from './preachStatusAction';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, MAX_RELATION_RESOURCES } from './protocol';
@@ -138,7 +139,41 @@ function continueAfterRefusedRank(record: CommitRequest, previous: CommitRequest
     result: { kind: 'refused', operationId: record.id, code: 'hard-question-order-changed' } };
 }
 
+/**
+ * THIS DEVICE'S OWN UNBROKEN RUN OF COMMITS, as it stands after the answer to `predecessor`: every revision in
+ * (base, head] is this device's own writing.
+ *
+ * - The answer's revision is the predecessor's own writing when the head names the operation the server
+ *   committed for it. The run reaches further back when the predecessor was itself prepared on the answer right
+ *   before (`ownRun` is kept on each prepared command, because an answered command leaves the queue before the
+ *   one after next is prepared).
+ * - A command that changed nothing is answered with the very copy it was prepared on: no revision was written,
+ *   and the run stands as it was.
+ * - A write of another device in between starts the run anew; an answer that is somebody else's writing has none.
+ */
+function ownRunAfter(predecessor: CommitRequest | undefined): { base: number; head: number } | undefined {
+  const result = predecessor?.result?.kind === 'acknowledged' ? predecessor.result : undefined;
+  const head = result?.snapshot.metadata;
+  if (!predecessor || !result || !head) return undefined;
+  const earlier = predecessor.ownRun;
+  if (earlier && head.revision === earlier.head) return earlier;
+  if (head.operationId !== (result.committed?.operationId ?? result.operationId)) return undefined;
+  return { base: earlier && earlier.head === head.revision - 1 ? earlier.base : head.revision - 1, head: head.revision };
+}
+
+/**
+ * Prepares a queued command to be sent, and notes how far this device's own run of commits reaches behind it.
+ * What an earlier preparation noted about the answer it stood on (`ownRun`, `outlineSubpointSeen`) is dropped
+ * first: a command prepared again stands on another answer.
+ */
 export function initializeCommit(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest | null {
+  const { ownRun: _run, outlineSubpointSeen: _seen, ...authored } = record;
+  const initialized = initializeAfterPredecessor(authored, records);
+  const run = ownRunAfter(record.predecessor ? records.find(candidate => candidate.id === record.predecessor) : undefined);
+  return initialized && run ? { ...initialized, ownRun: run } : initialized;
+}
+
+function initializeAfterPredecessor(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest | null {
   if (record.removalLineage) return initializePendingRemoval(record, records);
   const predecessor = record.predecessor && records.find(candidate => candidate.id === record.predecessor);
   if (!record.atomic && predecessor && ['refused', 'conflict', 'cancelled'].includes(predecessor.state)) {
@@ -250,7 +285,20 @@ export function initializeCommit(record: CommitRequest, records: readonly Commit
       const last = new Map(predecessor.outlineSubpointMoves?.map(move => [move.subPointId, move.destination]));
       const following = record.outlineSubpointMoves.filter(move => equalValues(last.get(move.subPointId), move.opening))
         .map(move => move.subPointId);
+      // THE COPY THESE GESTURES WERE MADE ON NOW HAS A NUMBER. They were made on this device's own earlier
+      // command before the server answered it, so they could only name the version before it. The command names
+      // the answer's revision (`outlineSubpointSeen`) when two things hold: every revision between the one the
+      // gestures named and the answer is this device's own writing (`ownRunAfter`), and the answer holds every
+      // sub-point where this device's own plan held it when the gestures were captured (`showsOutlineSubpoints`,
+      // the rule a gesture made after the answer uses). So a chain of the person's own steps is taken as made,
+      // with no question about a step of their own. The stamps stay as authored. A write of another device in
+      // between, or sub-points standing elsewhere, names nothing, and the server compares as before.
+      const field = outlinePlacementField(snapshot.resource.collection)!;
+      const ownSince = ownRunAfter(predecessor)?.base;
+      const seen = snapshot.metadata && ownSince !== undefined && record.outlineSubpointMoves.every(move => move.observedRevision >= ownSince)
+        && showsOutlineSubpoints(snapshot.value[field], predecessor.value?.[field]) ? snapshot.metadata.revision : undefined;
       return { ...record, initialized: true, working: { ...snapshot, value: ancestor }, intended: record.value,
+        ...(seen !== undefined && { outlineSubpointSeen: seen }),
         ...(following.length && { outlineSubpointPredecessor: { operationId: predecessorId, childIds: following } }) };
     }
     const preachingChoices = sameGeneration ? preachDateRebaseChoices(snapshot, ancestor, record.preachDateFieldActions) : [];

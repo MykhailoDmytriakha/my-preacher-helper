@@ -157,6 +157,10 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   outlinePointPlacement?: OutlinePointPlacementCapture;
   outlineSubpointMoves?: OutlineSubpointMove[];
   outlineSubpointPredecessor?: { operationId: string; childIds: string[] };
+  /** The revision of the answer to this device's own earlier command, when that answer shows the sub-points where these gestures found them. */
+  outlineSubpointSeen?: number;
+  /** This device's own unbroken run of commits ending at the answer this command was prepared on: every revision in (base, head] is its own writing (`atomicCommits.ownRunAfter`). */
+  ownRun?: { base: number; head: number };
   groupFlowStepPlacement?: GroupFlowStepPlacementCapture;
   councilTopicPlacement?: CouncilTopicPlacementCapture;
   groupFlowPlacementLegacyRevision?: number;
@@ -1980,9 +1984,11 @@ export class CommitQueue {
       if (homileticMoves) command.homileticMoveActions = homileticMoves;
       const outlineField = outlinePlacementField(command.resource.collection);
       if (record.outlineSubpointMoves?.length && outlineField && command.changes.some(change => change.path[0] === outlineField)) {
-        const preceding = record.outlineSubpointPredecessor;
-        command.outlineSubpointMoves = record.outlineSubpointMoves.map(move => preceding?.childIds.includes(move.subPointId)
-          ? { ...clone(move), predecessorOperationId: preceding.operationId } : clone(move));
+        const preceding = record.outlineSubpointPredecessor, seen = record.outlineSubpointSeen;
+        command.outlineSubpointMoves = record.outlineSubpointMoves.map(move => ({ ...clone(move),
+          // The saved copy the hand worked on got its number after the gesture (`atomicCommits`): the command names it.
+          ...(seen !== undefined && move.observedRevision < seen && { observedRevision: seen }),
+          ...(preceding?.childIds.includes(move.subPointId) && { predecessorOperationId: preceding.operationId }) }));
         command.dependsOn = [...new Set([...command.dependsOn, ...command.outlineSubpointMoves.flatMap(move =>
           move.predecessorOperationId ? [move.predecessorOperationId] : [])])];
       }

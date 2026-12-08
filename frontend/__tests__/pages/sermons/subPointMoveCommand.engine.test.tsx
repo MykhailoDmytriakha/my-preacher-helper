@@ -101,9 +101,10 @@ const openHook = (): ReturnType<typeof renderHook<ReturnType<typeof useEngineStr
  * network. The first is «Question» carried under «Grace», between its two sub-points; `inFlight` — it is already
  * sent and unanswered when the second is made, otherwise both wait in the queue.
  *
- * What is proved here is the ORDER and the links. This harness answers with the planner alone; the full server
- * path keeps a placement record, and with it a move that names an older version is placed by the server itself,
- * which numbers the sub-points of both points anew from zero (`BUG-20261207-subpoint-move-command-edges`).
+ * What is proved here is the ORDER and the links, through the page's writer. This harness answers with the
+ * planner alone; the same chains on the full server path — where the queued move names the answer to the command
+ * before it, and the positions are kept — are in
+ * `frontend/app/data-engine/__tests__/scenarios/ownSubpointMoveChain.test.ts`.
  */
 describe('a second move before the first is answered stores the order the page put, and asks nothing', () => {
   const sequences: [string, boolean, string, Gap, number | undefined][] = [
