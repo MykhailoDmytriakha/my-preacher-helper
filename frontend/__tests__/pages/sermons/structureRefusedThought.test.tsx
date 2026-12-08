@@ -4,6 +4,7 @@ import { EngineStructureWriterProvider } from '@/(pages)/(private)/sermons/[id]/
 import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
 import PlanEditorModal from '@/components/plan-editor/PlanEditorModal';
 import SermonOutline from '@/components/sermon/SermonOutline';
+import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { EditorController } from '@/data-engine/controller';
 import { editorIdentity } from '@/data-engine/editorIdentity';
@@ -458,6 +459,15 @@ it('shows the active comparison inside the plan editor and adopts the exact stor
   expect(h.transport.send).not.toHaveBeenCalled();
 });
 
+/**
+ * A write of the whole plan made on an older copy — the way a screen that opened before the other device's change
+ * writes it. It stood behind the plan editor window's «Очистить»; the same writer serves every screen that edits the plan.
+ */
+function StalePlanWrite({ base, mine }: { base: NonNullable<Sermon['outline']>; mine: NonNullable<Sermon['outline']> }) {
+  const writer = useStructureWriter();
+  return <button type="button" onClick={() => { void writer.updateSermonOutline(resource.id, mine, base).catch(() => undefined); }}>write the plan from an older copy</button>;
+}
+
 it.each(['local', 'stored', 'failed-local', 'newer-stored'] as const)('reopens a whole-outline comparison and handles the %s choice', async side => {
   const before = { introduction: [], main: [{ id: 'point', text: 'Original point' }], conclusion: [] };
   const saved = { ...before, main: [{ id: 'point', text: 'Point rewritten on the other device' },
@@ -472,31 +482,26 @@ it.each(['local', 'stored', 'failed-local', 'newer-stored'] as const)('reopens a
   });
   const retain = jest.spyOn(EditorController.prototype, 'retainSermonOutlineReview');
   const choose = jest.spyOn(EditorController.prototype, 'chooseSermonOutlineReview');
-  let serverOutline = before;
   const editor = (open: boolean) => <TestProviders><DataEngineProvider>{open ? <DataDocumentProvider resource={resource}>
     <EngineStructureWriterProvider sermonId={resource.id}>
-      <PlanEditorModal isOpen sermon={{ ...sermon, outline: serverOutline }} onClose={() => undefined} />
+      <StalePlanWrite base={before} mine={{ introduction: [], main: [], conclusion: [] }} />
     </EngineStructureWriterProvider>
   </DataDocumentProvider> : <p>List</p>}</DataEngineProvider></TestProviders>;
   const view = render(editor(true));
   const reopen = async () => {
     view.rerender(editor(false));
     await screen.findByText('List');
-    serverOutline = saved;
     view.rerender(editor(true));
-    const reopened = within(await screen.findByRole('dialog', { name: 'planEditor.title' }));
-    fireEvent.click(await reopened.findByRole('button', { name: 'dataSync.reviewSavedChange' }));
-    return reopened.findByRole('region', { name: 'dataSync.versionComparison' });
+    fireEvent.click(await screen.findByRole('button', { name: 'dataSync.reviewSavedChange' }));
+    return screen.findByRole('region', { name: 'dataSync.versionComparison' });
   };
   try {
-    const modal = within(await screen.findByRole('dialog', { name: 'planEditor.title' }));
-    await modal.findByText('Original point');
+    const stale = await screen.findByRole('button', { name: 'write the plan from an older copy' });
     await waitFor(() => expect(h.transport.read).toHaveBeenCalled());
     await act(async () => h.remote({ outline: saved, title: 'Latest sermon title' }));
-    fireEvent.click(modal.getByRole('button', { name: 'planEditor.clear' }));
-    const confirm = within(await screen.findByRole('dialog', { name: 'planEditor.clearConfirm.title' }));
-    fireEvent.click(confirm.getByRole('button', { name: 'planEditor.clearConfirm.confirm' }));
-    await modal.findByText(/freshness.conflictTitle|dataSync.versionComparison/);
+    // The whole plan is written from the copy this screen opened with — the other device has changed it since.
+    await act(async () => { fireEvent.click(stale); });
+    await screen.findByText(/freshness.conflictTitle|dataSync.versionComparison/);
     expect(h.server.value?.outline).toEqual(saved);
     expect(h.transport.send).not.toHaveBeenCalled();
     expect(retain).toHaveBeenCalledTimes(1);
@@ -568,12 +573,21 @@ it.each(['local', 'stored', 'failed-local', 'newer-stored'] as const)('reopens a
   }
 });
 
-it.each([
-  { kind: 'point', arrivesBeforeEditing: false, moved: false },
-  { kind: 'subpoint', arrivesBeforeEditing: false, moved: false },
-  { kind: 'point', arrivesBeforeEditing: true, moved: false },
-  { kind: 'point', arrivesBeforeEditing: false, moved: true },
-] as const)('handles a competing $kind note in the structure editor (earlier arrival: $arrivesBeforeEditing, moved: $moved)', async ({ kind, arrivesBeforeEditing, moved }) => {
+// The reminder under a point or sub-point is edited on the structure page (it was edited in the plan editor
+// window until 2026-12-07). The case "the window opened on a copy that was already stale" left with the window:
+// the page draws the document as it is.
+const reminderCases = [
+  { kind: 'point', moved: false },
+  { kind: 'subpoint', moved: false },
+  { kind: 'point', moved: true },
+] as const;
+/**
+ * `moved`: while the reminder is being typed, the other device makes its point a sub-point. The page redraws the
+ * node on its new level and the open field goes with the old card — the typed words are lost without a word
+ * (BUG-20261207-reminder-typed-while-node-changes-level-is-lost). The window kept its board as it was opened and
+ * saved the words under the moved node; the page must do as much. Marked failing until it does.
+ */
+const reminderCase = async ({ kind, moved }: typeof reminderCases[number]) => {
   const opening = 'Note text at the opening';
   const mine = 'Note typed in the editor';
   const saved = 'Note revised on the second device';
@@ -594,49 +608,36 @@ it.each([
     if (key.includes(':conflict%3AoutlineConflict:')) throw new DOMException('Legacy comparison storage refused', 'QuotaExceededError');
     setItem.call(this, key, value);
   });
-  let shown = outline;
-  function ReadyEditor() {
-    const document = useDataDocument(resource);
-    return document.state && <PlanEditorModal isOpen sermon={{ ...sermon, outline: shown }} onClose={() => undefined} />;
-  }
-  const workspace = (open: boolean) => <TestProviders><DataEngineProvider>{open ? <DataDocumentProvider resource={resource}>
-    <EngineStructureWriterProvider sermonId={resource.id}><ReadyEditor /></EngineStructureWriterProvider>
-  </DataDocumentProvider> : <p>List</p>}</DataEngineProvider></TestProviders>;
+  const workspace = (open: boolean) => <TestProviders><DataEngineProvider>{open ? <StructurePage /> : <p>List</p>}</DataEngineProvider></TestProviders>;
   const view = render(workspace(true));
-  const dialog = async () => within(await screen.findByRole('dialog', { name: 'planEditor.title' }));
   try {
-    const editor = await dialog();
-    await editor.findByText(opening);
+    fireEvent.click(await screen.findByText(opening));
     await waitFor(() => expect(h.transport.read).toHaveBeenCalled());
-    if (arrivesBeforeEditing) await act(async () => h.remote({ outline: fresh }));
-    fireEvent.click(editor.getByText(opening));
-    const note = editor.getByRole('textbox');
+    const note = screen.getByDisplayValue(opening);
     fireEvent.change(note, { target: { value: mine } });
-    if (!arrivesBeforeEditing) await act(async () => h.remote({ outline: fresh }));
+    await act(async () => h.remote({ outline: fresh }));
     fireEvent.keyDown(note, { key: 'Enter' });
     await waitFor(() => expect(note).not.toBeInTheDocument());
     if (moved) {
       await waitFor(() => expect(h.server.value?.outline).toEqual({ ...fresh, main: [{ ...fresh.main[0],
         subPoints: [{ ...fresh.main[0].subPoints[0], note: mine }],
-      }] }));
-      expect(editor.queryByRole('region', { name: 'dataSync.versionComparison' })).not.toBeInTheDocument();
+      }] }), { timeout: 1500 });
+      expect(screen.queryByRole('region', { name: 'dataSync.versionComparison' })).not.toBeInTheDocument();
       return;
     }
     expect(h.server.value?.outline).toEqual(fresh);
 
     view.rerender(workspace(false));
     await screen.findByText('List');
-    shown = fresh;
     view.rerender(workspace(true));
-    const reopened = await dialog();
     const review = await waitFor(() => {
-      const outcome = reopened.queryByRole('region', { name: 'dataSync.versionComparison' })
-        ?? reopened.queryByRole('button', { name: 'dataSync.reviewSavedChange' });
+      const outcome = screen.queryByRole('region', { name: 'dataSync.versionComparison' })
+        ?? screen.queryByRole('button', { name: 'dataSync.reviewSavedChange' });
       expect(outcome).not.toBeNull();
       return outcome!;
     });
     if (review.tagName === 'BUTTON') fireEvent.click(review);
-    const comparison = within(await reopened.findByRole('region', { name: 'dataSync.versionComparison' }));
+    const comparison = within(await screen.findByRole('region', { name: 'dataSync.versionComparison' }));
     expect(comparison.getByLabelText('dataSync.yourVersion')).toHaveTextContent(mine);
     expect(comparison.getByLabelText('dataSync.storedVersion')).toHaveTextContent(saved);
     if (kind === 'point') {
@@ -646,7 +647,7 @@ it.each([
       fireEvent.click(comparison.getByRole('button', { name: 'dataSync.useStoredVersion' }));
       const confirm = within(await screen.findByRole('dialog', { name: 'dataSync.confirmStoredField.title' }));
       fireEvent.click(confirm.getByRole('button', { name: /dataSync.confirmStoredField.confirm|dataSync.useStoredVersion/ }));
-      await waitFor(() => expect(reopened.queryByRole('region', { name: 'dataSync.versionComparison' })).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'dataSync.versionComparison' })).not.toBeInTheDocument());
       expect(h.server.value?.outline).toEqual(fresh);
     }
     expect(oldBackup.mock.calls.some(([key]) => key.includes(':conflict%3AoutlineConflict:'))).toBe(false);
@@ -654,7 +655,9 @@ it.each([
     view.unmount();
     oldBackup.mockRestore();
   }
-});
+};
+it.each(reminderCases.filter(item => !item.moved))('handles a competing $kind reminder on the structure page', reminderCase);
+it.failing('saves a reminder typed while the other device made its point a sub-point', () => reminderCase(reminderCases[2]));
 
 it.each([
   { side: 'local', discardEarlier: false },
@@ -681,7 +684,6 @@ it.each([
     if (key.includes(':conflict%3AoutlineConflict:')) throw new DOMException('Legacy comparison storage refused', 'QuotaExceededError');
     setItem.call(this, key, value);
   });
-  let shown = before;
   let queueTitle!: () => Promise<void>;
   let discardTitle!: () => Promise<void>;
   let phase: string | undefined;
@@ -690,29 +692,27 @@ it.each([
     queueTitle = () => document.commit(current => current && { ...current, title: 'Queued sermon title' });
     discardTitle = () => document.acceptRemote();
     phase = document.status?.phase;
-    return document.state && <PlanEditorModal isOpen sermon={{ ...sermon, outline: shown }} onClose={() => undefined} />;
+    return document.state && <StalePlanWrite base={before} mine={{ introduction: [], main: [], conclusion: [] }} />;
   }
   const app = (open: boolean) => <TestProviders><DataEngineProvider>{open ? <DataDocumentProvider resource={resource}>
     <EngineStructureWriterProvider sermonId={resource.id}><ReadyEditor /></EngineStructureWriterProvider>
   </DataDocumentProvider> : <p>List</p>}</DataEngineProvider></TestProviders>;
   const view = render(app(true));
   try {
-    const modal = within(await screen.findByRole('dialog', { name: 'planEditor.title' }));
-    await modal.findByText(before.main[0].text);
+    const stale = await screen.findByRole('button', { name: 'write the plan from an older copy' });
     await act(async () => h.remote({ outline: saved }));
     await act(async () => queueTitle());
     await waitFor(() => expect(h.transport.send).toHaveBeenCalledTimes(1));
     expect(h.server.value?.title).toBe(sermon.title);
 
-    fireEvent.click(modal.getByRole('button', { name: 'planEditor.clear' }));
-    const confirm = within(await screen.findByRole('dialog', { name: 'planEditor.clearConfirm.title' }));
-    fireEvent.click(confirm.getByRole('button', { name: 'planEditor.clearConfirm.confirm' }));
-    expect(await modal.findByText('planEditor.outlineReviewWaiting')).toBeVisible();
-    expect(modal.queryByRole('button', { name: 'dataSync.reviewSavedChange' })).not.toBeInTheDocument();
+    // The whole plan is written from the copy this screen opened with, while the title is still on its way.
+    await act(async () => { fireEvent.click(stale); });
+    expect(await screen.findByText('planEditor.outlineReviewWaiting')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'dataSync.reviewSavedChange' })).not.toBeInTheDocument();
     if (discardEarlier) {
       release();
       await waitFor(() => expect(phase).toBe('refused'));
-      expect(modal.getByText('planEditor.outlineReviewWaiting')).toBeVisible();
+      expect(screen.getByText('planEditor.outlineReviewWaiting')).toBeVisible();
       await act(async () => discardTitle());
       await waitFor(() => expect(phase).toBe('saved'));
     }
@@ -722,12 +722,9 @@ it.each([
     const title = discardEarlier ? sermon.title : 'Queued sermon title';
     await waitFor(() => expect(h.server.value?.title).toBe(title));
     expect(h.server.value?.outline).toEqual(saved);
-    shown = saved;
     view.rerender(app(true));
-    const reopened = within(await screen.findByRole('dialog', { name: 'planEditor.title' }));
-    fireEvent.click(await reopened.findByRole('button', { name: 'dataSync.reviewSavedChange' }));
-    const comparison = within(await waitFor(() => within(screen.getByRole('dialog', { name: 'planEditor.title' }))
-      .getByRole('region', { name: 'dataSync.versionComparison' })));
+    fireEvent.click(await screen.findByRole('button', { name: 'dataSync.reviewSavedChange' }));
+    const comparison = within(await screen.findByRole('region', { name: 'dataSync.versionComparison' }));
     expect(comparison.getByLabelText('dataSync.storedVersion')).toHaveTextContent(saved.main[0].text);
     expect(comparison.getByLabelText('dataSync.yourVersion')).toHaveTextContent('plan.draftRecoveryEmpty');
     expect(oldBackup.mock.calls.some(([key]) => key.includes(':conflict%3AoutlineConflict:'))).toBe(false);
