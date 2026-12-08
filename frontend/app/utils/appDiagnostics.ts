@@ -20,6 +20,9 @@ const PER_KIND: Partial<Record<EventName, number>> = {
   gesture: 12, focus: 12, visibility: 20, pageshow: 10, pagehide: 10, 'route-check': 10,
   'snapshot-cache': 10, 'snapshot-pending': 10, 'snapshot-server': 20, 'freshness-check': 10, edit: 30, mark: 20,
   'verse-pick': 20, 'pen-hold': 12,
+  // A page that fails in a loop writes an error a time; each carries its call chain. Unbounded, a hundred and fifty
+  // of them pushed the path out and outgrew what a feedback may attach (`MAX_FEEDBACK_DIAGNOSTICS_BYTES`).
+  'runtime-error': 12, 'unhandled-rejection': 12,
 };
 const SESSION = Date.now();
 const EVENTS = [

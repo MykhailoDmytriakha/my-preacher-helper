@@ -14,8 +14,10 @@ import {
 import DashboardPage from '@/(pages)/(private)/dashboard/page';
 import { PrivateChrome, PrivateWorkspace } from '@/components/PrivateWorkspace';
 import { useAuth } from '@/providers/AuthProvider';
+import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { getConnectivityStatus, subscribeToConnectivity } from '@/utils/connectivity';
 import { isPreachingShellDocument, resolveOfflineShellRoute, type OfflineShellRoute } from '@/utils/offlineShellRoutes';
+import { runtimeErrorDetails } from '@/utils/runtimeErrorDetails';
 import { useTranslation } from '@locales/useTranslation';
 
 // Route-agnostic offline app-shell. The service worker serves this precached
@@ -91,6 +93,14 @@ class OfflineRouteBoundary extends Component<{ fallback: ReactNode; children: Re
   state = { hasError: false };
   static getDerivedStateFromError() {
     return { hasError: true };
+  }
+  // The card says «not available here» for a missing chunk and for a page that failed alike; the technical report
+  // must tell them apart. An error a boundary took does not reach the window, where the recorder listens.
+  componentDidCatch(error: unknown) {
+    recordDiagnostic('runtime-error', {
+      ...runtimeErrorDetails({ error }, window.location, process.env.NEXT_PUBLIC_APP_VERSION ?? 'dev'),
+      source: 'offline-shell',
+    });
   }
   render() {
     return this.state.hasError ? this.props.fallback : this.props.children;

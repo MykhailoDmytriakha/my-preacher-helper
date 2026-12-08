@@ -189,6 +189,19 @@ it('keeps the path when routine events pile up', () => {
   expect(events.filter(event => event.name === 'focus').length).toBeLessThanOrEqual(12);
 });
 
+it('keeps the path and stays small enough to send when a page fails over and over', () => {
+  diagnostics.recordDiagnostic('route', { route: '/sermons/sermon-alpha/structure' });
+  const frames = Array.from({ length: 16 }, (_, index) => `app/page-0123456789abcdef.js:1:${100000 + index}`);
+  for (let index = 0; index < 200; index++) diagnostics.recordDiagnostic('runtime-error', { errorType: 'Error', reactCode: 185, frames, source: 'page-boundary' });
+  for (let index = 0; index < 200; index++) diagnostics.recordDiagnostic('unhandled-rejection', { errorType: 'Error', frames });
+  const events = diagnostics.diagnosticEvents();
+  expect(events.filter(event => event.name === 'route')).toHaveLength(1);
+  expect(events.filter(event => event.name === 'runtime-error')).toHaveLength(12);
+  expect(events.filter(event => event.name === 'unhandled-rejection')).toHaveLength(12);
+  expect(events.find(event => event.name === 'runtime-error')?.data.frames).toEqual(frames);
+  expect(JSON.stringify(events).length).toBeLessThan(30_000);
+});
+
 it('says what waited to be sent when the report was taken, without the edits themselves', () => {
   const now = Date.now();
   diagnostics.setEditQueueReader(() => [
