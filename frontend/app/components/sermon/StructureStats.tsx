@@ -1,6 +1,5 @@
 "use client";
 
-import { LayoutGrid } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React from "react";
@@ -22,8 +21,6 @@ interface StructureStatsProps {
   };
   totalThoughts: number;
   hasInconsistentThoughts?: boolean;
-  /** Opens the wide plan-skeleton editor. When omitted, the entry is hidden. */
-  onOpenPlanEditor?: () => void;
 }
 
 const StructureStats: React.FC<StructureStatsProps> = ({
@@ -31,7 +28,6 @@ const StructureStats: React.FC<StructureStatsProps> = ({
   tagCounts,
   totalThoughts,
   hasInconsistentThoughts = false,
-  onOpenPlanEditor,
 }) => {
   const { t } = useTranslation();
 
@@ -142,16 +138,6 @@ const StructureStats: React.FC<StructureStatsProps> = ({
         </div>
       </div>
       <div className="mt-4 sm:mt-6 space-y-2">
-        {onOpenPlanEditor && (
-          <button
-            type="button"
-            onClick={onOpenPlanEditor}
-            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 dark:from-violet-500 dark:to-fuchsia-500 px-4 py-2 text-sm font-medium text-white shadow-sm hover:shadow-lg hover:scale-[1.01] active:scale-95 transition-all duration-200"
-          >
-            <LayoutGrid className="w-4 h-4 text-white/90" />
-            {t('planEditor.openButton')}
-          </button>
-        )}
         <StructurePlanToggle
           sermon={sermon}
           sermonId={sermon.id}

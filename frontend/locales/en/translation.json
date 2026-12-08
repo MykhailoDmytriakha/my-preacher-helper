@@ -2849,7 +2849,6 @@
     "currentStructure": "Saved structure",
     "localStructure": "Your structure",
     "title": "Structure editor",
-    "openButton": "Structure editor",
     "templates": "Templates",
     "applyTemplate": "Apply template",
     "saveAsTemplate": "Save structure as a template…",
@@ -2898,7 +2897,7 @@
     "deleteConfirm": "Delete template \"{{name}}\"?",
     "deleteError": "Couldn't delete the template",
     "saveStructureError": "Couldn't save changes",
-    "empty": "No templates yet. Create one above, or save a structure as a template from the structure editor.",
+    "empty": "No templates yet. Create one above, or save a structure as a template from the «⋯» menu of the «Sort the thoughts» page.",
     "pointsLabel": "points",
     "pointsLabel_one": "point",
     "pointsLabel_other": "points"

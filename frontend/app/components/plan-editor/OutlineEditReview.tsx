@@ -33,7 +33,7 @@ function useSavedOutlineChoices(document: OutlineDocument, enabled: boolean) {
       const move = readSermonPointMoveRecovery(source.record.checkpoint);
       if (!title && !note && !outline && !move) return [];
       return [{ id: source.id, title: t(title ? 'legacyRecovery.field.title' : note ? 'planEditor.note.label'
-        : move ? 'planEditor.recoveredPointPosition' : 'planEditor.title'),
+        : move ? 'planEditor.recoveredPointPosition' : 'structure.planQuestion.plan'),
         preview: title?.mine ?? note?.mine ?? outlineWords(outline?.mine ?? move?.mine ?? null, t), wholeOutline: Boolean(outline || move),
         discard: () => document.discardRecovery(source) }];
     }),
@@ -95,7 +95,7 @@ export function OutlineEditReview({ includeActive, includeActiveOutline = includ
   const note = includeActive && checkpoint ? readOutlineNoteConflict(checkpoint) : undefined;
   const move = includeActiveOutline && checkpoint ? readSermonPointMoveRecovery(checkpoint) : undefined;
   const comparison = outline ? {
-    identity: outline.identity, title: t('planEditor.title'), valueKind: 'field' as const, scopedChoice: true as const,
+    identity: outline.identity, title: t('structure.planQuestion.plan'), valueKind: 'field' as const, scopedChoice: true as const,
     description: outline.requiresWholeChoice ? t('planEditor.wholeStructureDescription') : undefined,
     mine: outlineWords(outline.mine, t), stored: outlineWords(outline.stored, t),
     keepMineDisabled: !outline.canKeep,

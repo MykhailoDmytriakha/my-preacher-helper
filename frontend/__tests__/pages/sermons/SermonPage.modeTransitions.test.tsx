@@ -9,7 +9,6 @@ jest.mock('@/providers/AuthProvider', () => ({
 }));
 import { useSermonThoughtsDataDocument } from '@/(pages)/(private)/sermons/[id]/hooks/useSermonThoughtsDataDocument';
 import StructureStats from '@/components/sermon/StructureStats';
-import PlanEditorModal from '@/components/plan-editor/PlanEditorModal';
 import SermonOutline from '@/components/sermon/SermonOutline';
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import ThoughtList from '@/components/sermon/ThoughtList';
@@ -136,10 +135,6 @@ jest.mock('@/components/sermon/ThoughtFilterControls', () => ({ __esModule: true
 jest.mock('@/components/sermon/SermonOutline', () => ({ __esModule: true, default: jest.fn(() => {
   const { useStructureWriter } = jest.requireActual('@/components/sermon/structureWriter');
   return <div data-testid="outline" data-engine-writer={String(useStructureWriter() === mockEngineWriter)} />;
-}) }));
-jest.mock('@/components/plan-editor/PlanEditorModal', () => ({ __esModule: true, default: jest.fn(({ isOpen }: { isOpen: boolean }) => {
-  const { useStructureWriter } = jest.requireActual('@/components/sermon/structureWriter');
-  return isOpen ? <div data-testid="plan-editor" data-engine-writer={String(useStructureWriter() === mockEngineWriter)} /> : null;
 }) }));
 jest.mock('@/components/sermon/KnowledgeSection', () => ({ __esModule: true, default: ({}) => <div data-testid="knowledge" /> }));
 jest.mock('@/components/sermon/StructureStats', () => ({ __esModule: true, default: jest.fn(({}) => <div data-testid="stats" />) }));
@@ -582,25 +577,17 @@ mockCore.data = null; mockCore.loading = false;
   });
 
   /*
-   * The full structure editor (templates, undo/redo, clear, full screen) on both kinds of
-   * document: on the engine a separate, reduced editor used to open instead (owner, 2026-09-29).
+   * The plan is edited on the structure page; the sermon page no longer opens the «Редактор структуры» window
+   * (owner, 2026-12-07). The stats card keeps its way to that page.
    */
-  it('opens the full structure editor on an engine document, writing through the engine writer', async () => {
-
+  it('offers no structure editor window: the stats card gets no command to open one', async () => {
     searchParamsMock = new URLSearchParams();
-    const view = render(<TestProviders><SermonPage /></TestProviders>);
+    render(<TestProviders><SermonPage /></TestProviders>);
     await screen.findAllByTestId('stats');
-    // The stats card (phone and desktop) is the entry; the page no longer carries a second bare link to the editor.
+
     expect(screen.queryByRole('button', { name: 'planEditor.title' })).not.toBeInTheDocument();
-    act(() => { jest.mocked(StructureStats).mock.calls.at(-1)![0].onOpenPlanEditor!(); });
-    expect(screen.getByTestId('plan-editor')).toHaveAttribute('data-engine-writer', 'true');
-    const props = jest.mocked(PlanEditorModal).mock.calls.at(-1)![0];
-    expect(props).toMatchObject({ isOpen: true, isReadOnly: false });
-    expect(props.sermon.id).toBe('abc');
-    expect(props.onOutlinePointDeleted).toBeUndefined();
-    expect(props.onOutlinePointMoved).toBeUndefined();
-    act(() => { props.onClose(); });
-    expect(screen.queryByTestId('plan-editor')).not.toBeInTheDocument(); view.unmount();
+    for (const [props] of jest.mocked(StructureStats).mock.calls) expect(props).not.toHaveProperty('onOpenPlanEditor');
+    expect(screen.queryByTestId('plan-editor')).not.toBeInTheDocument();
   });
 
   it('opens the canonical form and routes direct placement/deletion to the shared document', async () => {

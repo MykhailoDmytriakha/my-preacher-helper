@@ -136,6 +136,14 @@ describe('StructureStats Component', () => {
     })
   })
 
+  it('offers no window to edit the plan in: its buttons lead to the structure page, the plan page and the sections', () => {
+    renderStats();
+    // The «Редактор структуры» window left on 2026-12-07; the plan is edited on the structure page.
+    const names = screen.getAllByRole('button').map(button => button.textContent ?? '');
+    expect(names.some(name => /planEditor/.test(name))).toBe(false);
+    expect(screen.queryByText('planEditor.openButton')).not.toBeInTheDocument();
+  });
+
   it('handles navigation buttons and inconsistency gating rules', () => {
     renderStats()
     fireEvent.click(screen.getByText('Work on ThoughtsBySection'))

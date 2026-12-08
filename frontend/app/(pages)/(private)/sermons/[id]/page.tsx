@@ -12,7 +12,6 @@ import "@locales/i18n";
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
 import { EnginePreachDateChips } from '@/components/calendar/EnginePreachDateChips';
-import PlanEditorModal from "@/components/plan-editor/PlanEditorModal";
 import AudioRecorderPortalBridge from '@/components/sermon/AudioRecorderPortalBridge';
 import ClassicThoughtsPanel from '@/components/sermon/ClassicThoughtsPanel';
 import KnowledgeSection from "@/components/sermon/KnowledgeSection";
@@ -301,12 +300,6 @@ function SermonPageContent({ id }: { id: string }) {
   const [isBrainstormOpen, setIsBrainstormOpen] = useState(false);
   const [brainstormSuggestion, setBrainstormSuggestion] = useState<BrainstormSuggestion | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [isPlanEditorOpen, setIsPlanEditorOpen] = useState(false);
-  // One structure editor in both modes; on the engine it writes through the page's engine writer.
-  const openPlanEditor = isReadOnly ? undefined : () => setIsPlanEditorOpen(true);
-  // Bumped when the plan editor changes the outline, to force SermonOutline to
-  // re-read the freshly saved outline (its fetch effect keys on sermon.id only).
-  const [outlineRefreshKey, setOutlineRefreshKey] = useState(0);
 
   const {
     filteredThoughts,
@@ -727,7 +720,6 @@ function SermonPageContent({ id }: { id: string }) {
             tagCounts={tagCounts}
             totalThoughts={sermon?.thoughts?.length ?? 0}
             hasInconsistentThoughts={hasInconsistentThoughts}
-            onOpenPlanEditor={openPlanEditor}
           />
         </div>
       )}
@@ -799,11 +791,9 @@ function SermonPageContent({ id }: { id: string }) {
                     tagCounts={tagCounts}
                     totalThoughts={sermon?.thoughts?.length ?? 0}
                     hasInconsistentThoughts={hasInconsistentThoughts}
-                    onOpenPlanEditor={openPlanEditor}
                   />
                 </div>
                 <SermonOutline
-                  key={outlineRefreshKey}
                   sermon={sermon!}
                   thoughtsPerSermonPoint={thoughtsPerSermonPoint}
                   isReadOnly={isReadOnly}
@@ -823,17 +813,6 @@ function SermonPageContent({ id }: { id: string }) {
       {(editingModalData || isCreateModalOpen) && <EngineThoughtModal
         key={editingModalData?.session ?? 'create'} sermonId={id} thoughtId={editingModalData?.thought.id}
         allowedTags={allowedTags} onClose={() => { closeEditingModal(); setIsCreateModalOpen(false); }} />}
-      {sermon && (
-        <PlanEditorModal
-          isOpen={isPlanEditorOpen}
-          onClose={() => {
-            setIsPlanEditorOpen(false);
-            setOutlineRefreshKey((k) => k + 1);
-          }}
-          sermon={sermon}
-          isReadOnly={isReadOnly}
-        />
-      )}
     </div>
     </ScriptureLinksInWindow>
   );
