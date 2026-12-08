@@ -393,9 +393,9 @@ describe('«Сохранить как шаблон»', () => {
 });
 
 /*
- * The keyboard around the questions of these commands. Proven on the plan editor window until it left
- * (2026-12-07); the questions now open from the «⋯» menu of the page. (The window's own drop-down — its fit on a
- * narrow screen, its closing on an outside press — left with it: the page's menu is the shared `ActionsMenu`.)
+ * The keyboard and the pointer around the questions of these commands. Proven on the plan editor window until it
+ * left (2026-12-07); the questions now open from the «⋯» menu of the page. (The window's own drop-down and its fit
+ * on a narrow screen left with it: the page's menu is the shared `ActionsMenu`.)
  */
 describe('the keyboard in a question of the whole-plan commands', () => {
   const controls = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]')];
