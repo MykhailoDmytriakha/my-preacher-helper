@@ -150,17 +150,23 @@ export function outlineSubpointGap(outline: SermonOutline, subPointId: string): 
   return { parentId: home.point.id, previous: siblings[home.index - 1]?.id ?? null, next: siblings[home.index + 1]?.id ?? null };
 }
 
+function outlineGapBounds(rows: readonly { id: string }[], gap: { previous: string | null; next: string | null }) {
+  const previous = gap.previous === null ? -1 : rows.findIndex(row => row.id === gap.previous);
+  const next = gap.next === null ? rows.length : rows.findIndex(row => row.id === gap.next);
+  if ((gap.previous !== null && previous < 0) || next < 0 || previous >= next) return undefined;
+  return { previous, next, insertAt: gap.next === null ? previous + 1 : next };
+}
+
 /** A missing anchor or parent leaves the gesture unresolved. */
 export function projectOutlineSubpoint(outline: SermonOutline, subPointId: string, gap: OutlineSubpointGap): SermonOutline | undefined {
   const home = findSubPointParent(outline, subPointId);
   const section = findPointSection(outline, gap.parentId);
   if (!home || !section || gap.previous === subPointId || gap.next === subPointId) return undefined;
   const siblings = listOf(outline, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
-  const previous = gap.previous === null ? -1 : siblings.findIndex(row => row.id === gap.previous);
-  const next = gap.next === null ? siblings.length : siblings.findIndex(row => row.id === gap.next);
-  if ((gap.previous !== null && previous < 0) || next < 0 || previous >= next) return undefined;
-  if (home.point.id === gap.parentId && home.index > previous && home.index < next) return outline;
-  return moveSubPoint(outline, subPointId, gap.parentId, gap.next === null ? previous + 1 : next);
+  const bounds = outlineGapBounds(siblings, gap);
+  if (!bounds) return undefined;
+  if (home.point.id === gap.parentId && home.index > bounds.previous && home.index < bounds.next) return outline;
+  return moveSubPoint(outline, subPointId, gap.parentId, bounds.insertAt);
 }
 
 /** The section and adjacent points visible when the person placed this point. */
@@ -177,12 +183,11 @@ export function projectOutlinePoint(outline: SermonOutline, pointId: string, gap
   const opening = findPointSection(outline, pointId);
   if (!opening || gap.previous === pointId || gap.next === pointId) return undefined;
   const points = listOf(outline, gap.section);
-  const previous = gap.previous === null ? -1 : points.findIndex(point => point.id === gap.previous);
-  const next = gap.next === null ? points.length : points.findIndex(point => point.id === gap.next);
-  if ((gap.previous !== null && previous < 0) || next < 0 || previous >= next) return undefined;
+  const bounds = outlineGapBounds(points, gap);
+  if (!bounds) return undefined;
   const current = points.findIndex(point => point.id === pointId);
-  if (current > previous && current < next) return outline;
-  return movePoint(outline, pointId, gap.section, gap.next === null ? previous + 1 : next);
+  if (current > bounds.previous && current < bounds.next) return outline;
+  return movePoint(outline, pointId, gap.section, bounds.insertAt);
 }
 
 /** One place a sub-point may be put under a point: the gap, the sub-point it would stand after, and whether it stands there now. */
@@ -195,15 +200,55 @@ export type OutlineSubpointPlace = { gap: OutlineSubpointGap; after: { id: strin
 export function outlineSubpointPlaces(outline: SermonOutline, subPointId: string): { section: SectionKey; point: { id: string; text: string }; places: OutlineSubpointPlace[] }[] {
   const now = outlineSubpointGap(outline, subPointId);
   if (!now) return [];
-  return SECTION_KEYS.flatMap(section => listOf(outline, section).map(point => {
-    const others = (point.subPoints ?? []).filter(sub => sub.id !== subPointId);
-    const places = Array.from({ length: others.length + 1 }, (_, index): OutlineSubpointPlace => {
-      const gap = { parentId: point.id, previous: others[index - 1]?.id ?? null, next: others[index]?.id ?? null };
-      return { gap, after: others[index - 1] ? { id: others[index - 1].id, text: others[index - 1].text } : null,
-        current: now.parentId === gap.parentId && now.previous === gap.previous && now.next === gap.next };
-    });
-    return { section, point: { id: point.id, text: point.text }, places };
-  }));
+  return subpointPlaces(outline, { subPointId, now });
+}
+
+function subpointPlaces(outline: SermonOutline, source: { subPointId: string; now: OutlineSubpointGap } | { point: OutlinePoint }) {
+  const arrivingPoint = 'point' in source ? source.point : undefined;
+  return SECTION_KEYS.flatMap(section => listOf(outline, section)
+    .filter(point => point.id !== arrivingPoint?.id)
+    .map(point => {
+      const others = (point.subPoints ?? []).filter(sub => !('subPointId' in source) || sub.id !== source.subPointId);
+      const places = Array.from({ length: others.length + 1 }, (_, index): OutlineSubpointPlace => {
+        const previous = others[index - 1], next = others[index];
+        const gap = { parentId: point.id, previous: previous?.id ?? null, next: next?.id ?? null };
+        const now = 'now' in source ? source.now : undefined;
+        return { gap, after: previous ? { id: previous.id, text: previous.text } : null,
+          current: now?.parentId === gap.parentId && now.previous === gap.previous && now.next === gap.next };
+      });
+      return { section, point: { id: point.id, text: point.text },
+        places: arrivingPoint ? places.filter((_, index) => nestingPositions(others, index, 1 + (arrivingPoint.subPoints?.length ?? 0))) : places };
+    }));
+}
+
+/** A point can become a sub-point in any gap under another point, including one with no sub-points yet. */
+export function outlinePointNestingPlaces(outline: SermonOutline, pointId: string) {
+  const section = findPointSection(outline, pointId);
+  const point = section && listOf(outline, section).find(candidate => candidate.id === pointId);
+  return point ? subpointPlaces(outline, { point }) : [];
+}
+
+/** Give the arrivals room between their neighbours, or use the board's usual spacing at the end. */
+function subpointArrivalPositions(before: number | undefined, after: number | undefined, count: number): number[] {
+  if (count === 1) {
+    if (before !== undefined && after !== undefined) return [(before + after) / 2];
+    if (before !== undefined) return [before + 1000];
+    return [after === undefined ? 1000 : after > 0 ? after / 2 : after - 1000];
+  }
+  const start = before ?? (after === undefined || after > 0 ? 0 : after - (count + 1) * 1000);
+  const step = after === undefined ? 1000 : (after - start) / (count + 1);
+  return Array.from({ length: count }, (_, index) => start + (index + 1) * step);
+}
+
+function nestingPositions(siblings: readonly SubPoint[], at: number, count: number): number[] | undefined {
+  const before = siblings[at - 1]?.position, after = siblings[at]?.position;
+  const positions = subpointArrivalPositions(before, after, count);
+  // A gap too narrow for the entire block stays unavailable; its neighbours keep their positions.
+  const fits = positions.every((position, index) => {
+    const previous = index === 0 ? before : positions[index - 1];
+    return Number.isFinite(position) && (previous === undefined || position > previous) && (after === undefined || position < after);
+  });
+  return fits ? positions : undefined;
 }
 
 /**
@@ -228,10 +273,9 @@ export function placeOutlineSubpoint(outline: SermonOutline, subPointId: string,
     const kept = point.subPoints.map(sub => sub.id === subPointId ? sub : { ...sub, position: was.get(sub.id) ?? sub.position });
     if (point.id !== gap.parentId) return { ...point, subPoints: kept };
     const at = kept.findIndex(sub => sub.id === subPointId), before = kept[at - 1]?.position, after = kept[at + 1]?.position;
-    const between = before !== undefined && after !== undefined ? (before + after) / 2 : undefined;
-    const atEdge = before !== undefined ? before + 1000 : after === undefined ? 1000 : after > 0 ? after / 2 : after - 1000;
     const fits = position !== undefined && (before === undefined || position > before) && (after === undefined || position < after);
-    const placed = kept.map(sub => sub.id === subPointId ? { ...sub, position: fits ? position : between ?? atEdge } : sub);
+    const newPosition = fits ? position : subpointArrivalPositions(before, after, 1)[0];
+    const placed = kept.map(sub => sub.id === subPointId ? { ...sub, position: newPosition } : sub);
     const rising = placed.every((sub, index) => index === 0 || sub.position > placed[index - 1].position);
     return { ...point, subPoints: rising ? placed : placed.map((sub, index) => ({ ...sub, position: (index + 1) * 1000 })) };
   };
@@ -249,13 +293,22 @@ export type OutlinePointPlace = { gap: OutlinePointGap; after: { id: string; tex
 export function outlinePointPlaces(outline: SermonOutline, pointId: string): OutlinePointPlace[] {
   const now = outlinePointGap(outline, pointId);
   if (!now) return [];
+  return pointPlaces(outline, pointId, now);
+}
+
+/** Every section has a place for a promoted sub-point, even an empty section. */
+export function outlineSubpointPromotionPlaces(outline: SermonOutline, subPointId: string): OutlinePointPlace[] {
+  return findSubPointParent(outline, subPointId) ? pointPlaces(outline) : [];
+}
+
+function pointPlaces(outline: SermonOutline, pointId?: string, now?: OutlinePointGap): OutlinePointPlace[] {
   return SECTION_KEYS.flatMap(section => {
     const others = listOf(outline, section).filter(point => point.id !== pointId);
     return Array.from({ length: others.length + 1 }, (_, index): OutlinePointPlace => {
       const previous = others[index - 1], next = others[index];
       return { gap: { section, previous: previous?.id ?? null, next: next?.id ?? null },
         after: previous ? { id: previous.id, text: previous.text } : null,
-        current: section === now.section && (previous?.id ?? null) === now.previous && (next?.id ?? null) === now.next };
+        current: section === now?.section && (previous?.id ?? null) === now.previous && (next?.id ?? null) === now.next };
     });
   });
 }
@@ -363,6 +416,37 @@ export function outdentSubPoint(
   targetList.splice(Math.max(0, Math.min(toIndex, targetList.length)), 0, promoted);
   next = withList(next, toSection, targetList);
   return next;
+}
+
+/** Promote into a named gap and keep the positions of the sub-points left under the old parent. */
+export function placePromotedSubpoint(outline: SermonOutline, subPointId: string, gap: OutlinePointGap): SermonOutline | undefined {
+  const home = findSubPointParent(outline, subPointId);
+  if (!home) return undefined;
+  const promoted = outdentSubPoint(outline, subPointId, home.section, listOf(outline, home.section).length);
+  const placed = projectOutlinePoint(promoted, subPointId, gap);
+  if (!placed) return undefined;
+  return withList(placed, home.section, listOf(placed, home.section).map(point => point.id === home.point.id
+    ? { ...point, subPoints: home.point.subPoints?.filter(sub => sub.id !== subPointId) } : point));
+}
+
+/** Nest the point and its children as one block, keeping the positions of the sub-points already there. */
+export function placeNestedPoint(outline: SermonOutline, pointId: string, gap: OutlineSubpointGap): SermonOutline | undefined {
+  const section = findPointSection(outline, gap.parentId);
+  if (!section) return undefined;
+  const siblings = listOf(outline, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
+  const bounds = outlineGapBounds(siblings, gap);
+  if (!bounds) return undefined;
+  const { insertAt } = bounds;
+  const nested = nestPointUnderPointAt(outline, pointId, gap.parentId, insertAt);
+  if (nested === outline) return undefined;
+  const nestedSiblings = listOf(nested, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
+  const count = nestedSiblings.length - siblings.length;
+  const positions = nestingPositions(siblings, insertAt, count);
+  if (!positions) return undefined;
+  const arrivals = nestedSiblings.slice(insertAt, insertAt + count).map((sub, index) => ({ ...sub, position: positions[index] }));
+  const placed = [...siblings.slice(0, insertAt), ...arrivals, ...siblings.slice(insertAt)];
+  return withList(nested, section, listOf(nested, section).map(point => point.id === gap.parentId
+    ? { ...point, subPoints: placed } : point));
 }
 
 /** A sub-point moves under a different point, or to another slot under the same one. */

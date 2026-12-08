@@ -37,7 +37,20 @@ export function canMoveOutlinePoint(pointId: string, thoughts: readonly Held[]):
  * locked point would unlock it, carrying locked ones out would take the point apart.)
  */
 export function canMoveOutlineSubPoint(fromPointId: string, toPointId: string, thoughts: readonly Held[]): boolean {
-  const locked = lockedOutlinePointIds(thoughts);
+  return outlinePointsAreUnlocked(fromPointId, toPointId, lockedOutlinePointIds(thoughts));
+}
+
+/** A point can change level only if it can leave its place and the new parent can take sub-points. */
+export function canNestOutlinePoint(pointId: string, parentId: string, locked: ReadonlySet<string>): boolean {
+  return outlinePointsAreUnlocked(pointId, parentId, locked);
+}
+
+/** Taking a sub-point out of its parent would take a locked point apart. */
+export function canPromoteOutlineSubPoint(parentId: string, locked: ReadonlySet<string>): boolean {
+  return !locked.has(parentId);
+}
+
+function outlinePointsAreUnlocked(fromPointId: string, toPointId: string, locked: ReadonlySet<string>): boolean {
   return !locked.has(fromPointId) && !locked.has(toPointId);
 }
 

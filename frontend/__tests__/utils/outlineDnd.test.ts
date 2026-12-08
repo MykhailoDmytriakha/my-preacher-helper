@@ -7,10 +7,14 @@ import {
   nestPointUnderPointAt,
   outdentSubPoint,
   outlinePointGap,
+  outlinePointNestingPlaces,
   outlinePointPlaces,
   outlineSubpointGap,
   outlineSubpointPlaces,
+  outlineSubpointPromotionPlaces,
+  placeNestedPoint,
   placeOutlineSubpoint,
+  placePromotedSubpoint,
   projectOutlinePoint,
   projectOutlineSubpoint,
 } from '@/utils/outlineDnd';
@@ -311,5 +315,68 @@ describe('outlineSubpointPlaces and placeOutlineSubpoint', () => {
   it('leaves the gesture unresolved when the place is gone', () => {
     expect(placeOutlineSubpoint(plan, 'b', { parentId: 'faith', previous: 'gone', next: null })).toBeUndefined();
     expect(placeOutlineSubpoint(plan, 'gone', { parentId: 'faith', previous: null, next: 'x' })).toBeUndefined();
+  });
+});
+
+describe('changing the level of an outline node', () => {
+  const sub = (id: string, position: number) => ({ id, text: id, position });
+  const hook = { ...sub('hook', 1000), note: 'Remember the example' };
+  const question = sub('question', 3000);
+  const left = sub('left', 1000);
+  const right = sub('right', 4000);
+  const welcome = { id: 'welcome', text: 'Welcome', note: 'Remember the opening', isReviewed: true, subPoints: [hook, question] };
+  const faith = { id: 'faith', text: 'Faith', subPoints: [left, right] };
+  const grace = { id: 'grace', text: 'Grace' };
+  const plan: SermonOutline = { introduction: [welcome], main: [faith, grace], conclusion: [] };
+
+  it('offers every point gap, even in an empty section, to a sub-point', () => {
+    const places = outlineSubpointPromotionPlaces(plan, 'hook');
+    expect(places.map(({ gap }) => [gap.section, gap.previous, gap.next])).toEqual([
+      ['introduction', null, 'welcome'], ['introduction', 'welcome', null],
+      ['main', null, 'faith'], ['main', 'faith', 'grace'], ['main', 'grace', null],
+      ['conclusion', null, null],
+    ]);
+    for (const { gap } of places) expect(outlinePointGap(placePromotedSubpoint(plan, 'hook', gap)!, 'hook')).toEqual(gap);
+    expect(outlineSubpointPromotionPlaces(plan, 'welcome')).toEqual([]);
+  });
+
+  it('promotes at the chosen gap of another section, with the note and without moving the remaining sub-point', () => {
+    const after = placePromotedSubpoint(plan, 'hook', { section: 'main', previous: 'faith', next: 'grace' });
+    expect(after).toEqual({
+      introduction: [{ ...welcome, subPoints: [question] }],
+      main: [faith, { id: 'hook', text: 'hook', note: hook.note }, grace],
+      conclusion: [],
+    });
+  });
+
+  it('offers every sub-point gap under other points, including points without sub-points', () => {
+    const places = outlinePointNestingPlaces(plan, 'welcome');
+    expect(places.map(({ point, places }) => [point.id, places.map(({ gap }) => [gap.previous, gap.next])])).toEqual([
+      ['faith', [[null, 'left'], ['left', 'right'], ['right', null]]], ['grace', [[null, null]]],
+    ]);
+    expect(outlinePointNestingPlaces(plan, 'hook')).toEqual([]);
+  });
+
+  it('nests a point followed by its children, preserving note and sibling positions and dropping review status', () => {
+    const nested = placeNestedPoint(plan, 'welcome', { parentId: 'faith', previous: 'left', next: 'right' });
+    expect(nested).toEqual({ introduction: [], main: [{ ...faith, subPoints: [
+      left, { id: 'welcome', text: 'Welcome', note: welcome.note, position: 1750 },
+      { ...hook, position: 2500 }, { ...question, position: 3250 }, right,
+    ] }, grace], conclusion: [] });
+    expect(placeNestedPoint(plan, 'welcome', { parentId: 'grace', previous: null, next: null })?.main[1].subPoints?.map(item => item.position))
+      .toEqual([1000, 2000, 3000]);
+  });
+
+  it('leaves impossible places unresolved, including a gap with no room for the arrivals', () => {
+    expect(placePromotedSubpoint(plan, 'hook', { section: 'main', previous: 'gone', next: 'grace' })).toBeUndefined();
+    expect(placePromotedSubpoint(plan, 'gone', { section: 'main', previous: 'faith', next: 'grace' })).toBeUndefined();
+    expect(placeNestedPoint(plan, 'welcome', { parentId: 'gone', previous: null, next: null })).toBeUndefined();
+    expect(placeNestedPoint(plan, 'welcome', { parentId: 'welcome', previous: null, next: 'hook' })).toBeUndefined();
+    expect(placeNestedPoint(plan, 'welcome', { parentId: 'faith', previous: 'right', next: 'left' })).toBeUndefined();
+    const tied = { ...plan, main: [{ ...faith, subPoints: [left, { ...right, position: left.position }] }, grace] };
+    expect(placeNestedPoint(tied, 'welcome', { parentId: 'faith', previous: 'left', next: 'right' })).toBeUndefined();
+    expect(outlinePointNestingPlaces(tied, 'welcome')[0].places.map(({ gap }) => gap)).toEqual([
+      { parentId: 'faith', previous: null, next: 'left' }, { parentId: 'faith', previous: 'right', next: null },
+    ]);
   });
 });

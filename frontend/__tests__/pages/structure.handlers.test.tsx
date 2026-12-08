@@ -21,6 +21,7 @@ const mockEngineWriter = {
   updateSermonOutline: jest.fn().mockResolvedValue(null),
 };
 let mockEngineDocumentData: Record<string, unknown> | null = null;
+let mockReadOnly = false;
 jest.mock('@/data-engine/react.client', () => ({
   ...jest.requireActual('@/data-engine/react.client'),
   DataDocumentProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -32,7 +33,7 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter',
   useEngineStructureWriter: (id: string, owner: string) => ({
     recovery: jest.requireActual('@/components/plan-editor/useOutlineConflict').useOutlineConflict(owner, id),
     writer: mockEngineWriter, document: {
-    data: mockEngineDocumentData, loading: false, error: null, status: null,
+    data: mockEngineDocumentData, loading: false, error: null, status: null, readOnly: mockReadOnly,
     retry: jest.fn(), keepLocal: jest.fn(), acceptRemote: jest.fn(),
   } }),
 }));
@@ -60,6 +61,8 @@ jest.mock('react-i18next', () => ({
       if (options?.defaultValue) return options.defaultValue as string;
       // A sentence naming a thought carries its text, as the real one does.
       if (typeof options?.text === 'string') return `${key}: ${options.text}`;
+      if (['structure.movePointNestUnder', 'structure.movePointNested'].includes(key)) return `${key}: ${options?.point}`;
+      if (key === 'structure.moveSubPointPromoted') return `${key}: ${options?.section}`;
       return key;
     },
   }),
@@ -171,6 +174,7 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useStructureDnd', ()
 
 jest.mock('@/components/SortableItem', () => ({
   __esModule: true,
+  getCardClassName: jest.fn(() => ''),
   SortableItemPreview: () => <div data-testid="sortable-item-preview" />,
   default: () => <div data-testid="sortable-item" />,
 }));
@@ -251,6 +255,7 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/components/AmbiguousSectio
 describe('StructurePage handlers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockReadOnly = false;
     focusModeState.focusedColumn = 'introduction';
     autoTriggerAiSort = false;
     autoTriggerPointLock = true;
@@ -654,8 +659,8 @@ describe('StructurePage handlers', () => {
     ];
     const version = { generation: 'g', observedRevision: 7 };
     /** What the board draws: the engine's sermon, as the page's data hook hands it over. */
-    const draw = (plan: typeof outline) => {
-      const sermon = createMockSermon({ id: 'sermon-1', thoughts, outline: plan,
+    const draw = (plan: typeof outline, list = thoughts) => {
+      const sermon = createMockSermon({ id: 'sermon-1', thoughts: list, outline: plan,
         structure: { introduction: ['t1'], main: ['t2'], conclusion: [], ambiguous: [] } });
       (useSermonStructureData as jest.Mock).mockReturnValue({
         sermon, containers: { introduction: [createMockItem({ id: 't1' })], main: [createMockItem({ id: 't2', isLocked: true })], conclusion: [], ambiguous: [] },
@@ -667,11 +672,13 @@ describe('StructurePage handlers', () => {
     const openPage = (aiReviewPending = false) => {
       suppressAutomaticColumnHandlers = true;
       mockAiReviewPending = aiReviewPending;
+      focusModeState.focusedColumn = null;
       draw(outline);
       // The engine writer of the page also runs the commands of the whole plan; without it their menu is not drawn.
       Object.assign(mockEngineWriter, { outlinePlacementVersion: jest.fn(() => version), changeOutlinePlan: (mockEngineWriter as { changeOutlinePlan?: unknown }).changeOutlinePlan ?? jest.fn() });
       return render(<StructurePage />);
     };
+    const pointPlacesInMain = () => within(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('list')[0]).getAllByRole('button');
     afterEach(() => {
       delete (mockEngineWriter as { outlinePlacementVersion?: unknown }).outlinePlacementVersion;
       delete (mockEngineWriter as { changeOutlinePlan?: unknown }).changeOutlinePlan;
@@ -682,7 +689,7 @@ describe('StructurePage handlers', () => {
       await waitFor(() => expect(movePointHandler).toBeDefined());
       act(() => movePointHandler!('welcome'));
 
-      const main = within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button');
+      const main = pointPlacesInMain();
       // «To the beginning», «after Grace», «after Faith».
       expect(main).toHaveLength(3);
       fireEvent.click(main[1]);
@@ -934,6 +941,196 @@ describe('StructurePage handlers', () => {
         await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save the outline'));
         expect(toast.success).not.toHaveBeenCalled();
       });
+
+      describe('changing levels from the move dialogs', () => {
+        const faithWithChildren = {
+          ...nested.main[1], subPoints: [sub('first', 'First', 1000), sub('last', 'Last', 4000)],
+        };
+        const plan = { ...nested, main: [nested.main[0], faithWithChildren] };
+        const openLevelChange = () => {
+          const page = openNested();
+          draw(plan);
+          page.rerender(<StructurePage />);
+          return page;
+        };
+        const promotion = (section: string) => within(within(screen.getByRole('region', { name: section }))
+          .getByRole('group', { name: 'structure.moveSubPointPromote' }));
+        const nesting = (point: string) => within(screen.getByRole('group', { name: `structure.movePointNestUnder: ${point}` }));
+        const undoOffer = () => (toast.success as jest.Mock).mock.calls[0][1] as { duration: number; action: { label: string; onClick: () => void } };
+        const undo = () => act(() => undoOffer().action.onClick());
+        const promoteQuestion = () => {
+          act(() => moveSubPointHandler!('question'));
+          fireEvent.click(promotion('structure.mainPart').getAllByRole('button')[1]);
+        };
+
+        it('offers promotion in every section and writes and undoes it with ordinary plan writes', async () => {
+          const page = openLevelChange();
+          act(() => moveSubPointHandler!('question'));
+          expect(promotion('structure.introduction').getAllByRole('button')).toHaveLength(2);
+          expect(promotion('structure.conclusion').getByRole('button', { name: 'structure.moveSubPointPromoteToStart' })).toBeEnabled();
+          const main = promotion('structure.mainPart').getAllByRole('button');
+          expect(main.map(button => button.textContent)).toEqual([
+            'structure.moveSubPointPromoteToStart', 'structure.movePointAfter', 'structure.movePointAfter',
+          ]);
+          fireEvent.click(main[1]);
+
+          const promoted = {
+            ...plan, introduction: [{ ...plan.introduction[0], subPoints: [sub('hook', 'Hook', 1000)] }],
+            main: [plan.main[0], { id: 'question', text: 'Question' }, faithWithChildren],
+          };
+          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan]]);
+          await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.moveSubPointPromoted: structure.mainPart', expect.anything()));
+          expect(undoOffer()).toMatchObject({ duration: 10_000, action: { label: 'structure.undo' } });
+          // An equivalent document redrawn from the engine has new objects.
+          draw(JSON.parse(JSON.stringify(promoted)));
+          page.rerender(<StructurePage />);
+          undo();
+          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan], ['sermon-1', plan, promoted]]);
+          await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
+        });
+
+        it('shows the children before nesting, offers no locked or self destination, and undoes the nest', async () => {
+          const page = openLevelChange();
+          act(() => movePointHandler!('welcome'));
+          expect(screen.queryByRole('group', { name: 'structure.movePointNestUnder: Welcome' })).not.toBeInTheDocument();
+          expect(nesting('Grace').getByText('structure.moveSubPointLocked')).toBeInTheDocument();
+          expect(nesting('Grace').queryAllByRole('button')).toEqual([]);
+          expect(nesting('Faith').getByText('structure.movePointNestChildren')).toBeInTheDocument();
+          const places = nesting('Faith').getAllByRole('button');
+          expect(places.map(button => button.textContent)).toEqual([
+            'structure.movePointToStart', 'structure.moveSubPointAfter', 'structure.moveSubPointAfter',
+          ]);
+          fireEvent.click(places[1]);
+
+          const moved = { ...plan, introduction: [], main: [plan.main[0], { ...faithWithChildren, subPoints: [
+            sub('first', 'First', 1000), sub('welcome', 'Welcome', 1750), sub('hook', 'Hook', 2500),
+            sub('question', 'Question', 3250), sub('last', 'Last', 4000),
+          ] }] };
+          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', moved, plan]]);
+          await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointNested: Faith', expect.anything()));
+          expect(undoOffer()).toMatchObject({ duration: 10_000, action: { label: 'structure.undo' } });
+          draw(moved);
+          page.rerender(<StructurePage />);
+          undo();
+          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', moved, plan], ['sermon-1', plan, moved]]);
+          await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
+        });
+
+        it('refuses Undo when the outline words changed without moving any node', async () => {
+          const page = openLevelChange();
+          promoteQuestion();
+          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          const moved = updateSermonOutline.mock.calls[0][1] as typeof plan;
+          draw({ ...moved, main: [{ ...moved.main[0], text: 'Edited while the offer was open' }, ...moved.main.slice(1)] });
+          page.rerender(<StructurePage />);
+          undo();
+          expect(toast.info).toHaveBeenCalledWith('structure.levelChangeNoWayBack');
+          expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        });
+
+        it.each(['nesting source', 'nesting destination', 'promotion parent'])('honours a lock on the %s at write time', (lockedNode) => {
+          const page = openLevelChange();
+          const list = [...thoughts, createMockThought({ id: 't3', date, outlinePointId: 'faith' })].map(item => ({ ...item }));
+          draw(plan, list);
+          page.rerender(<StructurePage />);
+          const promoting = lockedNode === 'promotion parent';
+          act(() => promoting ? moveSubPointHandler!('question') : movePointHandler!('welcome'));
+          const button = promoting ? promotion('structure.mainPart').getAllByRole('button')[1] : nesting('Faith').getAllByRole('button')[1];
+          // The lock changes after the choices were drawn, before the chosen action reads the board.
+          list.find(item => item.outlinePointId === (lockedNode === 'nesting destination' ? 'faith' : 'welcome'))!.isLocked = true;
+          fireEvent.click(button);
+          expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+        });
+
+        it.each([false, true])('checks explicit lock edits when undoing a promotion, with an edit since the command: %s', async (edited) => {
+          const page = openLevelChange();
+          const pinned = createMockThought({ id: 't3', date, outlinePointId: 'welcome', subPointId: 'question', isLocked: true });
+          draw(plan, [...thoughts, pinned]);
+          page.rerender(<StructurePage />);
+          promoteQuestion();
+          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          const moved = updateSermonOutline.mock.calls[0][1];
+          draw(moved, [...thoughts, { ...pinned, outlinePointId: 'question', subPointId: null }]);
+          page.rerender(<StructurePage />);
+          if (edited) {
+            act(() => { togglePointLockHandler!('question', false); togglePointLockHandler!('question', true); });
+          }
+
+          undo();
+          if (edited) {
+            expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+            expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+          } else {
+            expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', plan, moved]);
+            await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
+          }
+        });
+
+        it('writes neither direction under a review that began while the window or Undo offer was open', async () => {
+          const page = openLevelChange();
+          act(() => moveSubPointHandler!('question'));
+          mockAiReviewPending = true;
+          page.rerender(<StructurePage />);
+          fireEvent.click(promotion('structure.mainPart').getAllByRole('button')[1]);
+          expect(toast.info).toHaveBeenCalledWith('structure.planCommands.boardHeld');
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+
+          mockAiReviewPending = false;
+          page.rerender(<StructurePage />);
+          promoteQuestion();
+          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          draw(updateSermonOutline.mock.calls[0][1]);
+          mockAiReviewPending = true;
+          page.rerender(<StructurePage />);
+          undo();
+          expect(toast.info).toHaveBeenCalledTimes(2);
+          expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        });
+
+        it('offers neither move command in focus mode or on the read-only board', () => {
+          const page = openLevelChange();
+          expect(movePointHandler).toBeDefined();
+          expect(moveSubPointHandler).toBeDefined();
+          focusModeState.focusedColumn = 'introduction';
+          page.rerender(<StructurePage />);
+          expect(movePointHandler).toBeUndefined();
+          expect(moveSubPointHandler).toBeUndefined();
+
+          focusModeState.focusedColumn = null;
+          mockReadOnly = true;
+          page.rerender(<StructurePage />);
+          expect(screen.getAllByTestId('structure-read-thought').length).toBeGreaterThan(0);
+          expect(screen.queryByTestId('column-introduction')).not.toBeInTheDocument();
+        });
+
+        it('reports rejected writes in both directions without another Undo offer', async () => {
+          const page = openLevelChange();
+          updateSermonOutline.mockRejectedValueOnce(new Error('refused'));
+          promoteQuestion();
+          await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save the outline'));
+          expect(toast.success).not.toHaveBeenCalled();
+
+          promoteQuestion();
+          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          draw(updateSermonOutline.mock.calls[1][1]);
+          page.rerender(<StructurePage />);
+          updateSermonOutline.mockRejectedValueOnce(new Error('refused'));
+          undo();
+          await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+          expect(toast.success).toHaveBeenCalledTimes(1);
+        });
+
+        it('keeps a result that settles after leaving the board from showing an Undo offer', async () => {
+          const page = openLevelChange();
+          let resolveWrite!: (value: null) => void;
+          updateSermonOutline.mockReturnValueOnce(new Promise<null>(resolve => { resolveWrite = resolve; }));
+          promoteQuestion();
+          page.unmount();
+          await act(async () => { resolveWrite(null); });
+          expect(toast.success).not.toHaveBeenCalled();
+        });
+      });
     });
 
     describe('«Отменить» after a point was removed', () => {
@@ -1091,7 +1288,7 @@ describe('StructurePage handlers', () => {
       await waitFor(() => expect(movePointHandler).toBeDefined());
       act(() => movePointHandler!('faith'));
 
-      const main = within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button');
+      const main = pointPlacesInMain();
       expect(main.map(button => (button as HTMLButtonElement).disabled)).toEqual([false, true]);
       expect(main[1]).toHaveTextContent('structure.movePointHere');
       fireEvent.click(screen.getByRole('button', { name: 'common.close' }));

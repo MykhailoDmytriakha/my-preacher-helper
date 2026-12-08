@@ -1,5 +1,5 @@
 import { buildColumnItemIndex } from '@/components/column/columnItemModel';
-import { canMoveOutlinePoint, canMoveOutlineSubPoint, canTakeOutlineSubPointBack, isOutlinePointLocked, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
+import { canMoveOutlinePoint, canMoveOutlineSubPoint, canNestOutlinePoint, canPromoteOutlineSubPoint, canTakeOutlineSubPointBack, isOutlinePointLocked, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
 import { outlinePointPlaces, projectOutlinePoint } from '@/utils/outlineDnd';
 
 import type { Item, SermonOutline } from '@/models/models';
@@ -99,6 +99,25 @@ describe('the way back of a sub-point\'s move', () => {
     // A change of locks that leaves both points open does not stand in the way.
     const elsewhere = [...moved, { id: 'far', outlinePointId: 'grace', isLocked: true }, { id: 'loose', outlinePointId: 'faith', isLocked: false }];
     expect(canTakeOutlineSubPointBack('faith', 'welcome', elsewhere, before)).toBe(true);
+  });
+});
+
+describe('locks when changing levels', () => {
+  const locked = lockedOutlinePointIds(thoughts);
+
+  it('does not nest a locked point under an unlocked point', () => {
+    expect(canNestOutlinePoint('grace', 'call', locked)).toBe(false);
+    expect(canNestOutlinePoint('faith', 'call', locked)).toBe(true);
+  });
+
+  it('does not nest an unlocked point under a locked point', () => {
+    expect(canNestOutlinePoint('call', 'grace', locked)).toBe(false);
+    expect(canNestOutlinePoint('call', 'faith', locked)).toBe(true);
+  });
+
+  it('does not promote a sub-point from a locked parent', () => {
+    expect(canPromoteOutlineSubPoint('grace', locked)).toBe(false);
+    expect(canPromoteOutlineSubPoint('faith', locked)).toBe(true);
   });
 });
 

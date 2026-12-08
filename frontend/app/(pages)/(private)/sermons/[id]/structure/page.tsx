@@ -24,7 +24,7 @@ import { SortableItemPreview } from "@/components/SortableItem";
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import { useThoughtTagComparison } from '@/components/thought/useThoughtTagComparison';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
-import { DataDocumentProvider, PHASES_TAKING_CHANGES, hasPrivateSermonPointMove, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { DataDocumentProvider, PHASES_TAKING_CHANGES, equalValues, hasPrivateSermonPointMove, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useAiUsage } from "@/hooks/useAiUsage";
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDndKitAccessibility } from '@/hooks/useDragAnnouncements';
@@ -35,9 +35,9 @@ import "@locales/i18n";
 import { newClientId } from "@/utils/clientId";
 import { sermonLanguage } from '@/utils/documentLanguage';
 import { getExportContent } from "@/utils/exportContent";
-import { findPointSection, findSubPointParent, outlinePointGap, outlinePointText, outlineSubpointGap, placeOutlineSubpoint, projectOutlinePoint,
+import { findPointSection, findSubPointParent, outlinePointGap, outlinePointText, outlineSubpointGap, placeNestedPoint, placeOutlineSubpoint, placePromotedSubpoint, projectOutlinePoint,
   type OutlinePointGap, type OutlineSubpointGap } from '@/utils/outlineDnd';
-import { canMoveOutlinePoint, canMoveOutlineSubPoint, canTakeOutlineSubPointBack, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
+import { canMoveOutlinePoint, canMoveOutlineSubPoint, canNestOutlinePoint, canPromoteOutlineSubPoint, canTakeOutlineSubPointBack, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import { readPlanText } from '@/utils/planTextStorage';
 import {
@@ -69,6 +69,7 @@ import { findOutlinePoint } from "./utils/structure";
 
 // Translation key constants
 const TRANSLATION_KEYS = {
+  POINT_LOCKED: 'structure.pointLocked',
   ERRORS: {
     SAVING_ERROR: 'errors.savingError',
     SAVE_OUTLINE_ERROR: 'errors.saveOutlineError',
@@ -611,12 +612,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // Read at the moment of writing: a window opened, or an «Отменить» offered, before an AI review began.
   const boardHeld = useRef(isDiffModeActive);
   boardHeld.current = isDiffModeActive;
-  /** An AI review holds the board on an older picture — its locks may be out of date. Nothing of the plan is written under it; the person is told. */
-  const heldByReview = () => {
-    if (!boardHeld.current) return false;
-    toast.info(t('structure.planCommands.boardHeld'));
-    return true;
-  };
+  const showMoveCommands = !readOnly && !isFocusMode && !isDiffModeActive;
   // The saved version this board last drew its plan from. A move names it as the version the person saw; a newer
   // saved copy the board has not drawn yet (it waits while an AI review holds the board) must not be claimed.
   const shownOutline = sermon?.outline;
@@ -637,6 +633,12 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const offers = undoOffers.current;
     return () => { boardOpen.current = false; offers.forEach(id => toast.dismiss(id)); };
   }, []);
+  /** A review holds the board on an older picture, so its plan and locks may be out of date. */
+  const heldByReview = () => {
+    if (!boardHeld.current) return false;
+    if (boardOpen.current) toast.info(t('structure.planCommands.boardHeld'));
+    return true;
+  };
   const offerUndo = (id: string | number) => { undoOffers.current.add(id); };
   // The nodes with plan text written under them: removing a point says that its text leaves with it.
   const writtenPlanNodeIds = useMemo(() => new Set(Object.entries(readPlanText(sermon)).filter(([, text]) => text.trim()).map(([id]) => id)), [sermon]);
@@ -647,7 +649,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const current = shownSermon.current, before = current?.outline;
     if (!current || !before) return;
     // A lock that arrived in the meantime is honoured, and said.
-    if (!canMoveOutlinePoint(pointId, current.thoughts)) { toast.info(t('structure.pointLocked')); return; }
+    if (!canMoveOutlinePoint(pointId, current.thoughts)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
     const opening = outlinePointGap(before, pointId);
     const after = projectOutlinePoint(before, pointId, gap);
     // The way back of an earlier move may be gone: a neighbour it named was removed since.
@@ -697,7 +699,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     // A lock taken off and put on again here leaves the same thoughts locked, so the page counts its own lock edits too.
     const free = back && back.lockEdits === lockEdits.current ? canTakeOutlineSubPointBack(home.point.id, gap.parentId, current.thoughts, back.locks)
       : canMoveOutlineSubPoint(home.point.id, gap.parentId, current.thoughts);
-    if (!free) { toast.info(t('structure.pointLocked')); return; }
+    if (!free) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
     const opening = outlineSubpointGap(before, subPointId);
     // The page's own way of putting it there: the other sub-points keep their positions (`placeOutlineSubpoint`).
     const after = placeOutlineSubpoint(before, subPointId, gap, back?.position);
@@ -721,6 +723,60 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const subPointId = movingSubPointId;
     setMovingSubPointId(null);
     if (subPointId) writeSubPointMove(subPointId, gap);
+  };
+
+  const undoLevelChange = (before: SermonOutline, after: SermonOutline,
+    locksAtChange: { mark: string; edits: number }, canGoBack: (locked: ReadonlySet<string>) => boolean) => {
+    if (heldByReview() || !boardOpen.current) return;
+    const current = shownSermon.current, shown = current?.outline;
+    // The whole plan goes back, so every part must still be as the command left it.
+    if (!current || !shown || !equalValues(shown, after)) { toast.info(t('structure.levelChangeNoWayBack')); return; }
+    // A promotion can carry only locked thoughts out of an open point. The lock it created allows the way back;
+    // locks explicitly changed since the command are checked against the reverse move.
+    const locksChanged = lockEdits.current !== locksAtChange.edits || lockedThoughtsMark(current.thoughts) !== locksAtChange.mark;
+    if (locksChanged && !canGoBack(lockedOutlinePointIds(current.thoughts))) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
+    void structureWriter.updateSermonOutline(sermonId, before, shown).then(() => {
+      if (boardOpen.current) toast.success(t('structure.levelChangeUndone'));
+    }, saveFailed);
+  };
+  const writeLevelChange = (change: { pointId: string; gap: OutlineSubpointGap } | { subPointId: string; gap: OutlinePointGap }) => {
+    if (heldByReview() || !boardOpen.current) return;
+    const current = shownSermon.current, before = current?.outline;
+    if (!current || !before) return;
+    const locked = lockedOutlinePointIds(current.thoughts);
+    let after: SermonOutline | undefined;
+    let words: string;
+    let canGoBack: (locked: ReadonlySet<string>) => boolean;
+    if ('pointId' in change) {
+      if (!canNestOutlinePoint(change.pointId, change.gap.parentId, locked)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
+      after = placeNestedPoint(before, change.pointId, change.gap);
+      if (!after) return;
+      words = t('structure.movePointNested', { point: outlinePointText(after, change.gap.parentId) });
+      canGoBack = locked => canPromoteOutlineSubPoint(change.gap.parentId, locked);
+    } else {
+      const home = findSubPointParent(before, change.subPointId);
+      if (!home) return;
+      if (!canPromoteOutlineSubPoint(home.point.id, locked)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
+      after = placePromotedSubpoint(before, change.subPointId, change.gap);
+      if (!after) return;
+      words = t('structure.moveSubPointPromoted', { section: getSectionLabel(t, change.gap.section) });
+      canGoBack = locked => canNestOutlinePoint(change.subPointId, home.point.id, locked);
+    }
+    const locksAtChange = { mark: lockedThoughtsMark(current.thoughts), edits: lockEdits.current };
+    // An ordinary plan write carries the thoughts and sketches through the shared outline rule.
+    void structureWriter.updateSermonOutline(sermonId, after, before).then(() => {
+      if (!boardOpen.current) return;
+      offerUndo(toast.success(words, { duration: UNDO_OFFER_MS,
+        action: { label: t('structure.undo'), onClick: () => undoLevelChange(before, after, locksAtChange, canGoBack) } }));
+    }, saveFailed);
+  };
+  const nestPoint = (gap: OutlineSubpointGap) => {
+    setMovingPointId(null);
+    if (movingPointId) writeLevelChange({ pointId: movingPointId, gap });
+  };
+  const promoteSubPoint = (gap: OutlinePointGap) => {
+    setMovingSubPointId(null);
+    if (movingSubPointId) writeLevelChange({ subPointId: movingSubPointId, gap });
   };
   // A window chosen for a plan that is gone does not come back when a plan appears again.
   const planShown = Boolean(sermon?.outline);
@@ -754,7 +810,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   const removePointAgain = (pointId: string) => {
     const current = shownSermon.current;
     if (!current || !structureWriter.changeOutlinePlan || heldByReview()) return;
-    if (!canMoveOutlinePoint(pointId, current.thoughts)) { toast.info(t('structure.pointLocked')); return; }
+    if (!canMoveOutlinePoint(pointId, current.thoughts)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
     // One edit of the sermon as it is when written: a lock that arrived in the meantime keeps the point, and what
     // the removal took is read off that same edit — so the next «Отменить» returns exactly it.
     void structureWriter.changeOutlinePlan(live => canMoveOutlinePoint(pointId, live.thoughts ?? [])
@@ -1078,8 +1134,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onNavigateToSection={navigateToSection}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
-                onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
-                onMoveSubPoint={readOnly || isDiffModeActive ? undefined : openMoveSubPoint}
+                onMovePoint={showMoveCommands ? openMovePoint : undefined}
+                onMoveSubPoint={showMoveCommands ? openMoveSubPoint : undefined}
                 writtenPlanNodeIds={writtenPlanNodeIds}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
@@ -1124,8 +1180,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onNavigateToSection={navigateToSection}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
-                onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
-                onMoveSubPoint={readOnly || isDiffModeActive ? undefined : openMoveSubPoint}
+                onMovePoint={showMoveCommands ? openMovePoint : undefined}
+                onMoveSubPoint={showMoveCommands ? openMoveSubPoint : undefined}
                 writtenPlanNodeIds={writtenPlanNodeIds}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
@@ -1168,8 +1224,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onNavigateToSection={navigateToSection}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
-                onMovePoint={readOnly || isDiffModeActive ? undefined : openMovePoint}
-                onMoveSubPoint={readOnly || isDiffModeActive ? undefined : openMoveSubPoint}
+                onMovePoint={showMoveCommands ? openMovePoint : undefined}
+                onMoveSubPoint={showMoveCommands ? openMoveSubPoint : undefined}
                 writtenPlanNodeIds={writtenPlanNodeIds}
                 onSubPointDeleted={handleSubPointDeleted}
                 onAddOutlinePoint={handleAddOutlinePoint}
@@ -1198,11 +1254,12 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       </div>
       {confirmDialog}
       {movingPointId && sermon?.outline && (
-        <MovePointDialog outline={sermon.outline} pointId={movingPointId} onMove={movePoint} onClose={() => setMovingPointId(null)} />
+        <MovePointDialog outline={sermon.outline} pointId={movingPointId} lockedPointIds={lockedOutlinePointIds(sermon.thoughts)}
+          onMove={movePoint} onNest={nestPoint} onClose={() => setMovingPointId(null)} />
       )}
       {movingSubPointId && sermon?.outline && (
         <MoveSubPointDialog outline={sermon.outline} subPointId={movingSubPointId} lockedPointIds={lockedOutlinePointIds(sermon.thoughts)}
-          onMove={moveSubPoint} onClose={() => setMovingSubPointId(null)} />
+          onMove={moveSubPoint} onPromote={promoteSubPoint} onClose={() => setMovingSubPointId(null)} />
       )}
     </div>
     </PlacedSketchesProvider>
