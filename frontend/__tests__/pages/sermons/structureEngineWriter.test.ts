@@ -1,4 +1,5 @@
 import { createEngineStructureWriter, savedPlacementVersion } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
+import { validateResourceDocument } from '@/data-engine/resourceSchemas';
 import { preservesSermonLinks } from '@/data-engine/sermonIntegrity';
 
 import type { DocumentData, OutlineSubpointMove } from '@/data-engine/types';
@@ -49,6 +50,24 @@ describe('structure writes on an engine document', () => {
     state.current = { ...state.current!, thoughts: [thought('a', 'First'), thought('b', 'Rewritten on the phone')] as unknown as DocumentData[] };
     const confirmed = await writer.updateThought('s1', { ...opened, position: 2000 }, opened);
     expect(confirmed).toEqual(expect.objectContaining({ id: 'b', text: 'Rewritten on the phone', position: 2000 }));
+  });
+
+  it('keeps an omitted position, replaces a number, and removes an explicitly cleared position', async () => {
+    const opened = thought('b', 'Second', { position: 1000, outlinePointId: 'point' });
+    const { state, writer } = draft({ ...base(), thoughts: [{ ...opened }] });
+
+    const withoutPosition = thought('b', 'Edited', { outlinePointId: 'point' });
+    const kept = await writer.updateThought('s1', withoutPosition, opened);
+    expect(kept).toStrictEqual({ ...withoutPosition, position: 1000 });
+
+    const renumbered = await writer.updateThought('s1', { ...kept, position: 2000 }, kept);
+    expect(renumbered).toStrictEqual({ ...kept, position: 2000 });
+
+    const cleared = await writer.updateThought('s1', { ...renumbered, position: undefined, outlinePointId: undefined }, renumbered);
+    expect(() => validateResourceDocument('sermons', state.current!, { kind: 'update', changedFields: ['thoughts'] })).not.toThrow();
+    const expected = thought('b', 'Edited', { outlinePointId: null, subPointId: null });
+    expect(cleared).toStrictEqual(expected);
+    expect(state.current!.thoughts).toStrictEqual([expected]);
   });
 
   it('adds a thought with its place and removes one from every section', async () => {
