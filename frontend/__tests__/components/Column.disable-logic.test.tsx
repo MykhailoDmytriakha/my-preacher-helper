@@ -39,15 +39,6 @@ jest.mock('react-i18next', () => ({
     }),
 }));
 
-jest.mock('@dnd-kit/core', () => ({
-    useDroppable: () => ({ setNodeRef: jest.fn(), isOver: false }),
-}));
-
-jest.mock('@dnd-kit/sortable', () => ({
-    SortableContext: ({ children }: any) => <div>{children}</div>,
-    verticalListSortingStrategy: jest.fn(),
-}));
-
 jest.mock('@hello-pangea/dnd', () => ({
     DragDropContext: ({ children }: any) => <div>{children}</div>,
     Droppable: ({ children }: any) => <div>{children({ innerRef: jest.fn(), droppableProps: {}, placeholder: null })}</div>,

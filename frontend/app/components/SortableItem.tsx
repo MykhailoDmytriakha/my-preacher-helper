@@ -1,7 +1,5 @@
 "use client";
 
-import { useSortable } from "@dnd-kit/sortable";
-import { CSS, type Transform } from "@dnd-kit/utilities";
 import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { CheckIcon, ArrowUturnLeftIcon } from "@heroicons/react/24/outline";
 import React from "react";
@@ -9,6 +7,7 @@ import React from "react";
 import { Chip } from '@/components/ui/Chip';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { Item } from "@/models/models";
+import { useMoverItem } from "@/mover/react";
 import { structureThoughtPaddingClass } from "@/utils/structureBoardLayout";
 import { STRUCTURE_SUGGESTION_COLORS } from "@/utils/themeColors";
 import { EditIcon, TrashIcon } from "@components/Icons";
@@ -52,6 +51,7 @@ interface SortableItemProps {
   highlightType?: "assigned" | "moved";
   onKeep?: (itemId: string, containerId: string) => void;
   onRevert?: (itemId: string, containerId: string) => void;
+  /** Not read: the card in the hand hides itself (`useMoverItem`). Kept so callers that still pass it compile. */
   activeId?: string | null;
   onMoveToAmbiguous?: (itemId: string, fromContainerId: string) => void;
   onToggleLock?: (itemId: string, isLocked: boolean) => void;
@@ -59,19 +59,13 @@ interface SortableItemProps {
   isLocked?: boolean;
 }
 
-export type SortableItemPreviewProps = Omit<SortableItemProps, "activeId">;
-
 type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
 
-type SortableCardProps = SortableItemPreviewProps & {
-  attributes?: React.HTMLAttributes<HTMLDivElement>;
-  listeners?: Record<string, unknown>;
-  setNodeRef?: (node: HTMLDivElement | null) => void;
-  isDragging: boolean;
-  isActiveItem?: boolean;
-  isOverlay?: boolean;
-  transform?: Transform | null;
-  transition?: string | null;
+/** What the mover puts on the card's root: its id among the lane's entries and, when it can be lifted, the press. */
+type MoverRootProps = ReturnType<typeof useMoverItem>["props"];
+
+type SortableCardProps = Omit<SortableItemProps, "activeId"> & {
+  moverProps: MoverRootProps;
 };
 
 const stopEvent = (event: React.MouseEvent | React.PointerEvent) => {
@@ -348,18 +342,11 @@ function SortableItemCard({
   onToggleLock,
   disabled = false,
   isLocked = false,
-  attributes,
-  listeners,
-  setNodeRef,
-  isDragging,
-  isActiveItem = false,
-  isOverlay = false,
-  transform,
-  transition,
+  moverProps,
 }: SortableCardProps) {
   const effectiveDeleting = isDeleting;
   const mutationDisabled = disabled || isLocked;
-  const isDragDisabled = effectiveDeleting || mutationDisabled || isOverlay;
+  const isDragDisabled = effectiveDeleting || mutationDisabled;
   const { t } = useTranslation();
 
   const hoverShadowClass = isDragDisabled ? "" : "hover:shadow-xl";
@@ -369,7 +356,7 @@ function SortableItemCard({
   const canToggleLock = Boolean(onToggleLock);
   const showMoveAction = Boolean(onMoveToAmbiguous && containerId !== "ambiguous" && !mutationDisabled);
   const showDeleteAction = Boolean(showDeleteIcon && onDelete && !mutationDisabled);
-  const isSemanticallyDisabled = effectiveDeleting || disabled || isOverlay;
+  const isSemanticallyDisabled = effectiveDeleting || disabled;
   const cardClassName = getCardClassName({
     isHighlighted,
     highlightType,
@@ -377,32 +364,21 @@ function SortableItemCard({
     isDeleting: effectiveDeleting,
     isDragDisabled,
     cursorClass,
-    isOverlay,
+    isOverlay: false,
     isLocked,
   });
 
-  const style = {
-    transform: isActiveItem ? "none" : CSS.Transform.toString(transform ?? null),
-    transition: isActiveItem ? "none" : (transition || "transform 250ms ease-in-out"),
-    // The dragged card is represented by the DragOverlay clone, so hide its source in the
-    // list entirely. Showing it at 0.4 left a ghost layer that teleported between slots on
-    // every live-preview reorder (no transition) — that was the "shimmer / two layers
-    // overlapping" during a drag.
-    opacity: isActiveItem ? 0 : (isDragging || effectiveDeleting ? 0.5 : 1),
-    pointerEvents: (isActiveItem || isOverlay ? "none" : "auto") as React.CSSProperties["pointerEvents"],
-  } as React.CSSProperties;
-
+  // No `touch-action` here: a finger that moves at once scrolls the page; the card lifts only after a resting hold.
+  // The card in the hand is `hidden` by the mover, and the gap stands for it.
+  const { style: moverStyle, ...moverRoot } = moverProps;
+  // A finger on a card that lifts belongs to the card: the page's swipe-back never starts there
+  // (`navigation/gestures/touchTargets.ts`), or one sideways move would drop the thought and leave the page.
+  const liftable = "onPointerDown" in moverRoot;
   return (
     <div
-      ref={setNodeRef}
-      style={{
-        ...style,
-        willChange: "transform",
-        backfaceVisibility: "hidden",
-        touchAction: isDragDisabled ? "auto" : "none",
-      }}
-      {...attributes}
-      {...(isDragDisabled ? {} : (listeners as Record<string, unknown> | undefined))}
+      {...moverRoot}
+      data-gesture-ignore={liftable || undefined}
+      style={{ opacity: effectiveDeleting ? 0.5 : 1, ...moverStyle }}
       aria-disabled={isSemanticallyDisabled || undefined}
       className={`${cardClassName} ${layout.card}`}
     >
@@ -429,7 +405,7 @@ function SortableItemCard({
           item={item}
           containerId={containerId}
           isHighlighted={isHighlighted}
-          isDragging={isDragging}
+          isDragging={false}
           isDeleting={effectiveDeleting}
           canEdit={canEdit}
           isLocked={isLocked}
@@ -442,7 +418,7 @@ function SortableItemCard({
           onToggleLock={onToggleLock}
           sectionIconColorClasses={sectionIconColorClasses}
           t={t}
-          isOverlay={isOverlay}
+          isOverlay={false}
           className="justify-self-end self-start"
         />
       </div>
@@ -450,10 +426,10 @@ function SortableItemCard({
   );
 }
 
-export function SortableItemPreview(props: SortableItemPreviewProps) {
-  return <SortableItemCard {...props} isDragging={false} isOverlay={true} />;
-}
-
+/**
+ * A thought card the hand can carry on a board wrapped in `<MoverBoard>` (the structure page). A locked, disabled or
+ * deleting card stays one of its lane's entries — the others are placed beside it — but does not lift.
+ */
 export default function SortableItem({
   item,
   containerId,
@@ -466,25 +442,13 @@ export default function SortableItem({
   highlightType = "moved",
   onKeep,
   onRevert,
-  activeId,
   onMoveToAmbiguous,
   onToggleLock,
   disabled = false,
   isLocked = false,
 }: SortableItemProps) {
   const isDragDisabled = isDeleting || disabled || isLocked;
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({
-      id: item.id,
-      data: {
-        container: containerId,
-        outlinePointId: item.outlinePointId,
-        subPointId: item.subPointId,
-      },
-      disabled: isDragDisabled,
-    });
-
-  const isActiveItem = activeId === item.id;
+  const mover = useMoverItem(item.id, "thought", { disabled: isDragDisabled });
 
   return (
     <SortableItemCard
@@ -503,13 +467,7 @@ export default function SortableItem({
       onToggleLock={onToggleLock}
       disabled={disabled}
       isLocked={isLocked}
-      attributes={attributes as React.HTMLAttributes<HTMLDivElement>}
-      listeners={listeners}
-      setNodeRef={setNodeRef as (node: HTMLDivElement | null) => void}
-      isDragging={isDragging}
-      isActiveItem={isActiveItem}
-      transform={transform}
-      transition={transition}
+      moverProps={mover.props}
     />
   );
 }

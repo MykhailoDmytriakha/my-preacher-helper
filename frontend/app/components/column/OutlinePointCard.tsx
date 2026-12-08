@@ -1,10 +1,10 @@
 "use client";
 
 
-import { useDroppable } from '@dnd-kit/core';
 import { PlusIcon, CheckIcon, XMarkIcon, TrashIcon, Bars3Icon, SparklesIcon, ChevronDownIcon, ArrowsUpDownIcon } from '@heroicons/react/24/outline';
 import React from 'react';
 
+import { THOUGHT_KIND, thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { FocusRecorderButton } from '@/components/FocusRecorderButton';
 import { LockToggleButton } from '@/components/LockToggleButton';
@@ -15,6 +15,7 @@ import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { OutlinePointGuidanceTooltip } from '@/components/SermonGuidanceTooltips';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useRecordingOwner } from '@/hooks/useRecordingOwner';
+import { moverContainerProps, useMoverGap } from '@/mover/react';
 import { getOutlinePointAiSortState } from '@/utils/aiSorting';
 import { debugLog } from '@/utils/debugMode';
 import { capitalizeFirstLetter, changedCapitalizedTitle } from '@/utils/textNormalization';
@@ -31,6 +32,7 @@ import type { SubPointActionHandlers } from './useSubPointActions';
 import type { Item, SermonPoint, SubPoint } from '@/models/models';
 import type { FailureWords } from '@/utils/actionFailureMessage';
 import type { OutlineTitleVersion } from '@/utils/sermonNoteText';
+import type { BoardSection } from '@/utils/thoughtPlace';
 
 // Component for rendering outline point placeholder with thoughts
 export const OutlinePointCard: React.FC<{
@@ -42,7 +44,6 @@ export const OutlinePointCard: React.FC<{
   onToggleReviewed?: (outlinePointId: string, isReviewed: boolean) => Promise<void> | void;
   headerColor?: string;
   t: Translate;
-  activeId?: string | null;
   sermonId?: string;
   onAudioThoughtCreated?: OnAudioThoughtCreated;
   isFocusMode?: boolean;
@@ -83,7 +84,6 @@ export const OutlinePointCard: React.FC<{
   onToggleReviewed,
   headerColor,
   t,
-  activeId,
   sermonId,
   onAudioThoughtCreated,
   isFocusMode,
@@ -113,11 +113,6 @@ export const OutlinePointCard: React.FC<{
   showNotes = false,
   // eslint-disable-next-line sonarjs/cognitive-complexity -- dense UI component with multiple conditional controls
 }) => {
-  const { setNodeRef, isOver } = useDroppable({
-    id: `outline-point-${point.id}`,
-    data: { container: containerId, outlinePointId: point.id }
-  });
-
   const { captureNoteEdit } = useStructureWriter();
   const recordingOwner = useRecordingOwner(JSON.stringify([sermonId, containerId, point.id]));
   const hasItems = pointItems.length > 0;
@@ -134,6 +129,10 @@ export const OutlinePointCard: React.FC<{
   const colors = getPlaceholderColors(containerId, headerColor);
 
   const [isCollapsed, setIsCollapsed] = React.useState<boolean>(false);
+  // A collapsed point still takes a thought: its shell stands for its own lane and shows none of its cards, so the
+  // thought goes to the end of that lane (`thoughtPlaceFromMover`). Open, the lane below is the place.
+  const ownLaneId = thoughtLaneId({ section: containerId as BoardSection, pointId: point.id, subPointId: null });
+  const isShellTarget = useMoverGap(ownLaneId) !== null && isCollapsed;
 
   // Local state for audio recording (per outline point)
   const [isRecordingAudio, setIsRecordingAudio] = React.useState<boolean>(false);
@@ -385,8 +384,8 @@ export const OutlinePointCard: React.FC<{
   return (
     <>
       <div
-        ref={isCollapsed ? setNodeRef : undefined}
-        className={`group ${hoverActions.row} ${colors.border} ${colors.bg} rounded-lg transition duration-200 ${isOver ? 'ring-2 ring-blue-400 shadow-lg scale-[1.02]' : 'shadow-sm hover:shadow-md'
+        {...(isCollapsed ? moverContainerProps(ownLaneId, THOUGHT_KIND) : {})}
+        className={`group ${hoverActions.row} ${colors.border} ${colors.bg} rounded-lg transition duration-200 ${isShellTarget ? 'ring-2 ring-blue-400 shadow-lg' : 'shadow-sm hover:shadow-md'
           }`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
@@ -520,17 +519,13 @@ export const OutlinePointCard: React.FC<{
           )}
         />
 
-        {/* Drop zone for thoughts — grouped by sub-point */}
+        {/* The point's own lane of thoughts, its sub-points' lanes inside it */}
         {!isCollapsed && <PointThoughtLane
-          setNodeRef={setNodeRef}
-          isOver={isOver}
           pointItems={pointItems}
           subPoints={point.subPoints ?? []}
           containerId={containerId}
           outlinePointId={point.id}
-          hasItems={hasItems}
           renderItem={renderItem}
-          activeId={activeId}
           renderSubPointRecorder={renderSubPointRecorder}
           showNotes={showNotes}
           isPointLocked={isPointLocked}

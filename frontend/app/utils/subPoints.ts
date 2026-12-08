@@ -110,13 +110,10 @@ export function buildSubPointRenderableEntries<T extends WithSubPointPosition>(
     ...sortedSubPoints.map((subPoint, index) => ({
       type: "subPoint" as const,
       subPoint,
+      // Inside a sub-point the saved list of the section is the order: `items` come in it. A stored number is not
+      // asked here — it only says how high a point's OWN thought stands among these headings (`utils/thoughtPlace.ts`).
       items: indexedItems
         .filter(({ item }) => item.subPointId === subPoint.id)
-        .sort((left, right) => {
-          const positionDiff = getNumericPosition(left.item.position) - getNumericPosition(right.item.position);
-          if (positionDiff !== 0) return positionDiff;
-          return left.index - right.index;
-        })
         .map(({ item }) => item),
       position: getNumericPosition(subPoint.position),
       fallbackIndex: items.length + index,

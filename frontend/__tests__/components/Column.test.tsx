@@ -26,21 +26,6 @@ jest.mock('@heroicons/react/24/outline', () => {
   };
 });
 
-const droppableState = { activeDropId: null as string | null };
-
-// Mock @dnd-kit libraries
-jest.mock('@dnd-kit/core', () => ({
-  useDroppable: ({ id }: { id: string }) => ({
-    setNodeRef: jest.fn(),
-    isOver: droppableState.activeDropId === id
-  })
-}));
-
-jest.mock('@dnd-kit/sortable', () => ({
-  SortableContext: ({ children }: any) => <div data-testid="sortable-context">{children}</div>,
-  verticalListSortingStrategy: jest.fn()
-}));
-
 jest.mock('@hello-pangea/dnd', () => {
   const React = require('react');
   return {
@@ -316,6 +301,7 @@ import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
 import { createOutlineTitleDraftStore } from '@/data-engine/outlineTitleDrafts.client';
 import { useOutlineTitleDraftSession } from '@/data-engine/react.client';
 import { Item, type SermonOutline } from '@/models/models';
+import { MoverBoard, moverContainerProps, useMoverItem } from '@/mover/react';
 import { generateSermonPointsForSection } from '@/services/outline.service';
 
 import Column from '../../app/components/Column';
@@ -340,6 +326,35 @@ const render = (ui: React.ReactElement) =>
     ),
   });
 
+/**
+ * A column on the mover with a thought in the hand: a card from elsewhere is lifted, and the hand is moved over places
+ * of the column. jsdom lays nothing out, so each place is given its rectangle by hand.
+ */
+function CarriedCard() {
+  const { props } = useMoverItem('carried', 'thought');
+  return <div {...props} data-testid="carried-card">Carried</div>;
+}
+const moverRect = (left: number, top: number, width: number, height: number) =>
+  ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+const moverPointer = (type: string, x: number, y: number) =>
+  Object.assign(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }), { pointerId: 1, pointerType: 'mouse' });
+function renderWithThoughtInHand(ui: React.ReactElement, places: Array<[string, DOMRect]>) {
+  const view = render(
+    <MoverBoard onPlace={jest.fn()}>
+      <div {...moverContainerProps('elsewhere', 'thought')}><CarriedCard /></div>
+      {ui}
+    </MoverBoard>,
+  );
+  const card = screen.getByTestId('carried-card');
+  card.getBoundingClientRect = () => moverRect(0, 2000, 300, 100);
+  places.forEach(([selector, box]) => { (document.querySelector(selector) as HTMLElement).getBoundingClientRect = () => box; });
+  act(() => { card.dispatchEvent(moverPointer('pointerdown', 150, 2050)); });
+  act(() => { window.dispatchEvent(moverPointer('pointermove', 150, 2070)); });
+  const moveTo = (x: number, y: number) => act(() => { window.dispatchEvent(moverPointer('pointermove', x, y)); });
+  const letGo = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+  return { ...view, moveTo, letGo };
+}
+
 describe('Column Component', () => {
   const mockItems: Item[] = [
     { id: '1', content: 'Item 1', customTagNames: [] },
@@ -347,7 +362,6 @@ describe('Column Component', () => {
   ];
 
   beforeEach(() => {
-    droppableState.activeDropId = null;
   });
 
   describe('Rendering and Props', () => {
@@ -1362,13 +1376,10 @@ describe('Column Component', () => {
     });
 
     it('highlights subpoint container when a thought is hovering over it', () => {
-      droppableState.activeDropId = 'sub-point-sub-1';
-
-      render(
+      const { moveTo, letGo } = renderWithThoughtInHand(
         <Column
           id="introduction"
           title="Introduction"
-          activeId="dragging-thought"
           items={[
             { id: '1', content: 'Nested thought', customTagNames: [], outlinePointId: 'point1', subPointId: 'sub-1' }
           ]}
@@ -1381,21 +1392,46 @@ describe('Column Component', () => {
           ]}
           thoughtsPerSermonPoint={{ point1: 1 }}
           onOutlineUpdate={jest.fn()}
-        />
+        />,
+        [['[data-testid="sub-point-drop-sub-1"]', moverRect(0, 100, 300, 200)]],
       );
 
       const subPointDrop = screen.getByTestId('sub-point-drop-sub-1');
+      expect(subPointDrop).not.toHaveClass('border-blue-300');
+      moveTo(150, 150);
       expect(subPointDrop).toHaveClass('border-blue-300');
+      letGo();
+      expect(subPointDrop).not.toHaveClass('border-blue-300');
     });
 
-    it('renders an invisible gap slot between subpoints while dragging', () => {
-      droppableState.activeDropId = 'outline-gap-point1-1';
+    it('is one lane across the whole body of a section without points, and the gap replaces its «no entries»', () => {
+      const sectionLane = '[data-mover-container="thoughts/introduction//"]';
+      const { moveTo, letGo, rerender } = renderWithThoughtInHand(
+        <Column id="introduction" title="Introduction" items={[]} outlinePoints={[]} onOutlineUpdate={jest.fn()} />,
+        [[sectionLane, moverRect(0, 0, 300, 400)]],
+      );
+      expect(screen.getByText('No entries')).toBeInTheDocument();
+      moveTo(150, 350);
+      expect(screen.queryByText('No entries')).not.toBeInTheDocument();
+      expect(document.querySelector(`${sectionLane} [data-mover-gap]`)).not.toBeNull();
+      letGo();
+      expect(screen.getByText('No entries')).toBeInTheDocument();
+      // With points the body is no lane: the points' lanes and the unassigned one below them are.
+      rerender(
+        <MoverBoard onPlace={jest.fn()}>
+          <Column id="introduction" title="Introduction" items={[]} outlinePoints={[{ id: 'point1', text: 'Point' }]} onOutlineUpdate={jest.fn()} />
+        </MoverBoard>,
+      );
+      expect(document.querySelectorAll(sectionLane)).toHaveLength(1);
+      expect(document.querySelector(sectionLane)).toHaveTextContent('Drop thoughts here to unassign them from structure points');
+    });
 
-      render(
+    it('opens a place between two sub-points in the point\'s own lane while a thought is carried', () => {
+      const pointLane = '[data-mover-container^="thoughts/introduction/point1/"]';
+      const { moveTo, letGo } = renderWithThoughtInHand(
         <Column
           id="introduction"
           title="Introduction"
-          activeId="dragging-thought"
           items={[
             { id: '1', content: 'Thought A', customTagNames: [], outlinePointId: 'point1', subPointId: 'sub-1', position: 1000 },
             { id: '2', content: 'Thought B', customTagNames: [], outlinePointId: 'point1', subPointId: 'sub-2', position: 2000 }
@@ -1412,12 +1448,21 @@ describe('Column Component', () => {
           ]}
           thoughtsPerSermonPoint={{ point1: 2 }}
           onOutlineUpdate={jest.fn()}
-        />
+        />,
+        [
+          [`${pointLane}:not([data-mover-item])`, moverRect(0, 0, 300, 500)],
+          ['[data-testid="sub-point-drop-sub-1"]', moverRect(0, 0, 300, 200)],
+          ['[data-testid="sub-point-drop-sub-2"]', moverRect(0, 240, 300, 200)],
+        ],
       );
 
-      // Gap slot is now an invisible droppable (no preview div)
-      const outlineGap = screen.getByTestId('outline-gap-point1-1');
-      expect(outlineGap).toHaveClass('min-h-[24px]');
+      // Between the two boxes, nearer the second: its upper half — the gap stands between them, in the point's lane.
+      moveTo(150, 230);
+      const gap = document.querySelector('[data-mover-gap]');
+      expect(gap?.previousElementSibling).toBe(screen.getByTestId('sub-point-drop-sub-1'));
+      expect(gap?.nextElementSibling).toBe(screen.getByTestId('sub-point-drop-sub-2'));
+      letGo();
+      expect(document.querySelector('[data-mover-gap]')).toBeNull();
     });
   });
 

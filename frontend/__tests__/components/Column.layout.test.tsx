@@ -6,16 +6,6 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import Column from '@/components/Column';
 
-// Mock dnd-kit to avoid drag and drop environment requirements
-jest.mock('@dnd-kit/core', () => ({
-  useDroppable: () => ({ setNodeRef: jest.fn(), isOver: false }),
-}));
-
-jest.mock('@dnd-kit/sortable', () => ({
-  SortableContext: ({ children }: any) => <div>{children}</div>,
-  verticalListSortingStrategy: jest.fn(),
-}));
-
 jest.mock('@hello-pangea/dnd', () => ({
   DragDropContext: ({ children }: any) => <div>{children}</div>,
   Droppable: ({ children }: any) => (

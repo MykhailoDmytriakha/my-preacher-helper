@@ -1,14 +1,13 @@
 "use client";
 
 
-import { useDroppable } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { DragDropContext, Draggable, Droppable } from "@hello-pangea/dnd";
 import { PlusIcon, PencilIcon, CheckIcon, XMarkIcon, TrashIcon, Bars3Icon, ArrowUturnLeftIcon, SparklesIcon, ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import "@locales/i18n";
 
+import { THOUGHT_KIND, thoughtLaneId, useThoughtLane } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { MicrophoneIcon, SwitchViewIcon } from "@/components/Icons";
@@ -19,6 +18,7 @@ import { usePanelPosition } from '@/hooks/usePanelPosition';
 import { useRecordingOwner } from '@/hooks/useRecordingOwner';
 import { getSectionLabel } from "@/lib/sections";
 import { Item, SermonPoint } from "@/models/models";
+import { moverContainerProps } from "@/mover/react";
 import { debugLog } from "@/utils/debugMode";
 import { structureBodyPaddingClass } from "@/utils/structureBoardLayout";
 import { sortSubPointsByPosition } from "@/utils/subPoints";
@@ -41,7 +41,7 @@ import {
 import { DeletePointConfirmModal } from "./column/DeletePointConfirmModal";
 import { OutlinePointCard } from "./column/OutlinePointCard";
 import { SubPointList } from "./column/SubPointList";
-import { UnassignedThoughtLane } from "./column/ThoughtLanes";
+import { UnassignedThoughtLane, withGap } from "./column/ThoughtLanes";
 import { useColumnOutlineState } from "./column/useColumnOutlineState";
 import {
   getAdjacentSectionIds,
@@ -58,6 +58,7 @@ import SortableItem from "./SortableItem";
 
 import type { ColumnProps, ThoughtItemRenderer } from "./column/types";
 import type { FailureWords } from "@/utils/actionFailureMessage";
+import type { BoardSection } from "@/utils/thoughtPlace";
 
 type ColumnComponentProps = ColumnProps & { showNotes?: boolean };
 
@@ -88,7 +89,6 @@ export default function Column({
   onRevertItem,
   onKeepAll,
   onRevertAll,
-  activeId,
   onMoveToAmbiguous,
   onAudioThoughtCreated,
   onTogglePointLock,
@@ -105,7 +105,6 @@ export default function Column({
   onAddOutlinePoint,
   showNotes = false
 }: ColumnComponentProps) {
-  const { setNodeRef, isOver } = useDroppable({ id, data: { container: id } });
   const { t } = useTranslation();
   const recordingOwner = useRecordingOwner(JSON.stringify([sermonId, id]));
   const { aiBlocked, blocked, blockedLabelKey, refresh: refreshAiUsage } = useAiUsage();
@@ -236,15 +235,20 @@ export default function Column({
     };
   }, [showAudioPopover]);
 
-  // Always use vertical list strategy regardless of focus mode
-  const sortingStrategy = verticalListSortingStrategy;
-
   const headerBgStyle = getSectionHeaderBgStyle(id, headerColor);
   const borderColor = getSectionBorderColor(id, headerColor);
   const outlineInsertAccent = getOutlineInsertAccent(id);
 
   // Filter unassigned items (not linked to any outline point)
   const unassignedItemsForDisplay = itemIndex.unassigned;
+
+  // A section without points is one lane of thoughts across the whole column body; with points, the lanes are the
+  // points' and the one of unassigned thoughts below them.
+  const hasPoints = localSermonPoints.length > 0;
+  const sectionLaneId = thoughtLaneId({ section: id as BoardSection, pointId: null, subPointId: null });
+  const sectionLane = useThoughtLane(sectionLaneId, hasPoints ? [] : items.map(item => item.id));
+  const sectionLaneProps = hasPoints ? {} : moverContainerProps(sectionLaneId, THOUGHT_KIND);
+  const sectionLaneHeld = !hasPoints && sectionLane.gap !== null;
 
   const renderThoughtItem: ThoughtItemRenderer = (item, subPointText) => (
     <SortableItem
@@ -258,7 +262,6 @@ export default function Column({
       highlightType={highlightedItems[item.id]?.type}
       onKeep={onKeepItem}
       onRevert={onRevertItem}
-      activeId={activeId}
       onMoveToAmbiguous={onMoveToAmbiguous}
       onToggleLock={onToggleThoughtLock}
       isLocked={Boolean(item.isLocked)}
@@ -281,7 +284,6 @@ export default function Column({
       onTogglePointLock={resolvedPointToggleHandler}
       headerColor={headerColor}
       t={t}
-      activeId={activeId}
       sermonId={sermonId}
       onAudioThoughtCreated={onAudioThoughtCreated}
       isFocusMode={isFocusMode}
@@ -670,10 +672,9 @@ export default function Column({
   ) : null;
 
   const renderFocusContent = () => (
-    <SortableContext items={items} strategy={sortingStrategy}>
       <div
-        ref={setNodeRef}
-        className={`flex-grow w-full min-w-0 md:min-w-[500px] lg:min-w-[700px] xl:min-w-[900px] min-h-[600px] overflow-y-auto px-2 sm:px-6 pb-6 pt-20 md:p-6 ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-lg border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${isOver ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""} relative`}
+        {...sectionLaneProps}
+        className={`flex-grow w-full min-w-0 md:min-w-[500px] lg:min-w-[700px] xl:min-w-[900px] min-h-[600px] overflow-y-auto px-2 sm:px-6 pb-6 pt-20 md:p-6 ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-lg border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""} relative`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
         {renderRecordingRecovery()}
@@ -707,19 +708,19 @@ export default function Column({
             </>
           ) : (
             /* When no outline points exist, show all items including unassigned ones */
-            items.length === 0 ? (
+            sectionLane.empty && !sectionLane.gap ? (
               <div className={`p-4 text-center ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText} border-dashed border-2 border-blue-300 dark:border-blue-600`}>
                 {t('structure.noEntries')}
               </div>
-            ) : (
-              <div className="space-y-4">
-                {items.map(item => renderThoughtItem(item))}
-              </div>
-            )
+            ) : null
+          )}
+          {!hasPoints && (items.length > 0 || sectionLane.gap) && (
+            <div className="space-y-4">
+              {withGap(items, item => item.id, sectionLane.gap, item => renderThoughtItem(item))}
+            </div>
           )}
         </div>
       </div>
-    </SortableContext>
   );
 
   const renderNormalHeader = () => (
@@ -972,10 +973,9 @@ export default function Column({
   };
 
   const renderNormalBody = () => (
-    <SortableContext items={items} strategy={sortingStrategy}>
       <div
-        ref={setNodeRef}
-        className={`min-h-[300px] ${structureBodyPaddingClass} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-b-md border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${isOver ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""}`}
+        {...sectionLaneProps}
+        className={`min-h-[300px] ${structureBodyPaddingClass} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-b-md border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""}`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
         {renderRecordingRecovery()}
@@ -1085,25 +1085,21 @@ export default function Column({
             {renderUnassignedThoughtsSection(unassignedItemsForDisplay)}
           </div>
         ) : (
-          /* Fallback: show all items in simple list if no outline points exist */
-          items.length === 0 ? (
-            <div className="space-y-6">
-              {renderAddPointButton()}
+          /* Fallback: show all items in simple list if no outline points exist. The thought in the hand stays
+             rendered (hidden) even when the list looks empty without it. */
+          <div className={sectionLane.empty && !sectionLane.gap ? "space-y-6" : "space-y-4"}>
+            {renderAddPointButton()}
+            {withGap(items, item => item.id, sectionLane.gap, item => renderThoughtItem(item))}
+            {sectionLane.empty && !sectionLane.gap && (
               <div className={`p-4 text-center ${UI_COLORS.muted.text} dark:${UI_COLORS.muted.darkText} border-dashed border-2 border-blue-300 dark:border-blue-600`}>
                 {t('structure.noEntries')}
               </div>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {renderAddPointButton()}
-              {items.map(item => renderThoughtItem(item))}
-            </div>
-          )
+            )}
+          </div>
         )}
-        {/* Extra dummy element to always provide a drop target */}
+        {/* Room below the last card: the column body reaches past it */}
         <div id="dummy-drop-zone" className="h-8" />
       </div>
-    </SortableContext>
   );
 
   // Render in focus mode (vertical layout with sidebar)

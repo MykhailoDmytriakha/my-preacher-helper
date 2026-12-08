@@ -47,6 +47,13 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* A thing is in the hand (`app/mover/`): the hand shows it, and the sweep does not select the text it passes. */
+body.mover-carrying {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 /* One rule for every scroll container in the app: a thin thumb in the theme's
    own tone over a transparent track, instead of the browser's default bar.
    `scrollbar-color` is inherited, so declaring it on the root covers everything;

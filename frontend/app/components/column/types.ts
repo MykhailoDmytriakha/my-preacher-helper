@@ -60,7 +60,6 @@ export interface ColumnProps {
   onRevertItem?: (itemId: string, columnId: string) => void;
   onKeepAll?: (columnId: string) => void;
   onRevertAll?: (columnId: string) => void;
-  activeId?: string | null;
   onMoveToAmbiguous?: (itemId: string, fromContainerId: string) => void;
   onAudioThoughtCreated?: OnAudioThoughtCreated;
   onTogglePointLock?: (outlinePointId: string, isLocked: boolean) => Promise<void> | void;

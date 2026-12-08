@@ -30,6 +30,33 @@ describe('subPoints utils', () => {
     ]);
   });
 
+  it('reads the thoughts of a sub-point in the order they come in — the saved list — whatever numbers they carry', () => {
+    // A number among neighbours without one, and two numbers that contradict the list: the list decides in both.
+    const thoughts = [
+      { id: 'a', subPointId: 'sp-1' },
+      { id: 'x', subPointId: 'sp-1', position: 9000 },
+      { id: 'b', subPointId: 'sp-1' },
+      { id: 'late', subPointId: 'sp-2', position: 5000 },
+      { id: 'early', subPointId: 'sp-2', position: 100 },
+    ];
+
+    const entries = buildSubPointRenderableEntries(thoughts, subPoints);
+
+    expect(flattenSubPointRenderableEntries(entries).map((thought) => thought.id)).toEqual(['a', 'x', 'b', 'late', 'early']);
+  });
+
+  it("puts a point's own thought without a number below the sub-points, in list order, and a numbered one by its number", () => {
+    const thoughts = [
+      { id: 'second', subPointId: null },
+      { id: 'between', subPointId: null, position: 3000 },
+      { id: 'third', subPointId: null },
+      { id: 'inside', subPointId: 'sp-1' },
+    ];
+
+    expect(buildSubPointRenderableEntries(thoughts, subPoints).map((entry) => entry.type === 'item' ? entry.item.id : entry.subPoint.id))
+      .toEqual(['sp-1', 'between', 'sp-2', 'second', 'third']);
+  });
+
   it('normalizes invalid sub-point ids to null', () => {
     expect(normalizeSubPointId('sp-1', subPoints)).toBe('sp-1');
     expect(normalizeSubPointId('missing', subPoints)).toBeNull();

@@ -1,15 +1,15 @@
 "use client";
 
 
-import { useDroppable } from '@dnd-kit/core';
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { ArrowsUpDownIcon, CheckIcon, PencilIcon, PlusIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import React from 'react';
 
+import { THOUGHT_KIND, thoughtLaneId, useThoughtLane, type ThoughtLaneView } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { NodeSketches } from '@/components/sermon/scratch/PlacedSketches';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
 import hoverActions from '@/components/ui/HoverActions.module.css';
+import { MoverGap, moverContainerProps, moverEntryProps } from '@/mover/react';
 import { structureBodyPaddingClass, structureSubPointInsetClass } from '@/utils/structureBoardLayout';
 import { buildSubPointRenderableEntries } from '@/utils/subPoints';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -21,113 +21,38 @@ import { useSubPointActions, type SubPointActionHandlers } from './useSubPointAc
 type SubPointActions = ReturnType<typeof useSubPointActions>;
 const noop = () => undefined;
 const LANE_ICON = 'h-3.5 w-3.5';
+/** How much of a sub-point box, at its top and bottom, still means «beside this sub-point» to a carried thought. */
+const SUB_POINT_EDGE = 16;
 const SAVE_KEY = 'common.save';
 const CANCEL_KEY = 'common.cancel';
 const DELETE_KEY = 'common.delete';
 
 import type { ThoughtItemRenderer, Translate } from './types';
 import type { Item, SubPoint } from '@/models/models';
+import type { BoardSection } from '@/utils/thoughtPlace';
 
-type SubPointRenderableEntry = ReturnType<typeof buildSubPointRenderableEntries<Item>>[number];
-
-const getRenderableEntryPosition = (entry: SubPointRenderableEntry | null | undefined): number | undefined => {
-  if (!entry) return undefined;
-
-  if (entry.type === "item") {
-    return typeof entry.item.position === "number" ? entry.item.position : undefined;
-  }
-
-  return typeof entry.subPoint.position === "number" ? entry.subPoint.position : undefined;
-};
-
-const getRenderableEntryFirstItemId = (entry: SubPointRenderableEntry | null | undefined): string | null => {
-  if (!entry) return null;
-  if (entry.type === "item") return entry.item.id;
-  return entry.items[0]?.id ?? null;
-};
-
-const getRenderableEntryLastItemId = (entry: SubPointRenderableEntry | null | undefined): string | null => {
-  if (!entry) return null;
-  if (entry.type === "item") return entry.item.id;
-  return entry.items[entry.items.length - 1]?.id ?? null;
-};
-
-const findPreviousRenderableItemId = (
-  entries: SubPointRenderableEntry[],
-  boundaryIndex: number,
-): string | null => {
-  for (let index = boundaryIndex - 1; index >= 0; index -= 1) {
-    const itemId = getRenderableEntryLastItemId(entries[index]);
-    if (itemId) return itemId;
-  }
-  return null;
-};
-
-const findNextRenderableItemId = (
-  entries: SubPointRenderableEntry[],
-  boundaryIndex: number,
-): string | null => {
-  for (let index = boundaryIndex; index < entries.length; index += 1) {
-    const itemId = getRenderableEntryFirstItemId(entries[index]);
-    if (itemId) return itemId;
-  }
-  return null;
-};
-
-const OutlinePointDropSlot: React.FC<{
-  slotId: string;
-  containerId: string;
-  outlinePointId: string;
-  beforeItemId?: string | null;
-  afterItemId?: string | null;
-  prevPosition?: number;
-  nextPosition?: number;
-  activeId?: string | null;
-  t: Translate;
-}> = ({
-  slotId,
-  containerId,
-  outlinePointId,
-  beforeItemId,
-  afterItemId,
-  prevPosition,
-  nextPosition,
-  activeId,
-}) => {
-  const { setNodeRef } = useDroppable({
-    id: `outline-gap-${slotId}`,
-    data: {
-      container: containerId,
-      outlinePointId,
-      subPointId: null,
-      beforeItemId: beforeItemId ?? undefined,
-      afterItemId: afterItemId ?? undefined,
-      prevPosition,
-      nextPosition,
-    },
+/**
+ * A lane's entries in the order the lane shows them, with the open gap drawn where the hand chose: right before the
+ * entry it names, or after the last one. The carried thought stays among them, hidden by the mover.
+ */
+export function withGap<T>(entries: readonly T[], idOf: (entry: T) => string, gap: ThoughtLaneView['gap'], render: (entry: T) => React.ReactNode): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  entries.forEach(entry => {
+    if (gap && gap.before === idOf(entry)) nodes.push(<MoverGap key="mover-gap" height={gap.height} />);
+    nodes.push(render(entry));
   });
-  const hasActiveDrag = Boolean(activeId);
+  if (gap && gap.before === null) nodes.push(<MoverGap key="mover-gap" height={gap.height} />);
+  return nodes;
+}
 
-  // Invisible droppable — collision detection only, no visual chrome.
-  // Items rearrange in real-time via live preview state updates.
-  // Larger hit area during drag so users can target the gap between subpoints.
-  return (
-    <div
-      ref={setNodeRef}
-      data-testid={`outline-gap-${slotId}`}
-      className={`transition-all duration-150 ${hasActiveDrag ? "min-h-[24px]" : "min-h-[4px]"}`}
-    />
-  );
-};
-
-// Drop zone with sub-point grouping (visual headers only, no nested drop targets)
+// A sub-point's box: its heading and its own lane of thoughts. To the point's lane it is one entry among the
+// point's own thoughts; to the hand it is a lane of its own across the whole box.
 const SubPointDropTarget: React.FC<{
   subPoint: SubPoint;
   items: Item[];
   containerId: string;
   outlinePointId: string;
   renderItem: (item: Item) => React.ReactNode;
-  activeId?: string | null;
   t: Translate;
   renderRecorder?: (subPoint: SubPoint) => React.ReactNode;
   showNotes?: boolean;
@@ -136,24 +61,22 @@ const SubPointDropTarget: React.FC<{
   /** Rename and remove this sub-point here (the structure page has no list of sub-points above the lanes). */
   manage?: SubPointActions;
   onMove?: (subPointId: string) => void;
-}> = ({ subPoint, items, containerId, outlinePointId, renderItem, activeId, t, renderRecorder, showNotes = false, isReadOnly = false, onEditNote, manage, onMove}) => {
+}> = ({ subPoint, items, containerId, outlinePointId, renderItem, t, renderRecorder, showNotes = false, isReadOnly = false, onEditNote, manage, onMove}) => {
   const editing = manage?.editingId === subPoint.id;
   const styles = getSubPointStyles(false);
   const { captureNoteEdit } = useStructureWriter();
-  const { setNodeRef, isOver } = useDroppable({
-    id: `sub-point-${subPoint.id}`,
-    data: {
-      container: containerId,
-      outlinePointId,
-      subPointId: subPoint.id,
-    },
-  });
-  const hasActiveDrag = Boolean(activeId);
-  const isHovered = isOver && hasActiveDrag;
+  const laneId = thoughtLaneId({ section: containerId as BoardSection, pointId: outlinePointId, subPointId: subPoint.id });
+  const { gap, empty } = useThoughtLane(laneId, items.map(item => item.id));
+  // The box holding the open gap is the lane the thought will land in.
+  const isHovered = gap !== null;
 
   return (
     <div
-      ref={setNodeRef}
+      {...moverEntryProps(subPoint.id)}
+      {...moverContainerProps(laneId, THOUGHT_KIND)}
+      // The top and bottom strips of the box belong to the point's own lane: a hand there puts a thought BESIDE the
+      // sub-point, between two of them — the 12 px between the boxes alone is too little to aim at.
+      data-mover-inset={SUB_POINT_EDGE}
       data-testid={`sub-point-drop-${subPoint.id}`}
       className={`${hoverActions.row} relative ${structureSubPointInsetClass} rounded-2xl border py-3 shadow-sm transition-all duration-200 ${
         isHovered
@@ -243,13 +166,9 @@ const SubPointDropTarget: React.FC<{
         data-testid={`sub-point-lane-${subPoint.id}`}
         className="relative mt-3 space-y-4 pl-0 pr-0 sm:pl-4 sm:pr-1"
       >
-        {items.length > 0 && items.map(renderItem)}
-        {items.length === 0 && (
-          <div className={`min-h-[40px] rounded border border-dashed px-4 py-2 text-center text-sm ${
-            isHovered
-              ? "border-blue-300 text-blue-400 dark:border-blue-600 dark:text-blue-400"
-              : `border-gray-300 ${NEUTRAL_CAPTION} dark:border-gray-600`
-          }`}>
+        {withGap(items, item => item.id, gap, renderItem)}
+        {empty && !gap && (
+          <div className={`min-h-[40px] rounded border border-dashed border-gray-300 px-4 py-2 text-center text-sm ${NEUTRAL_CAPTION} dark:border-gray-600`}>
             {t("structure.dropThoughtsHere")}
           </div>
         )}
@@ -258,16 +177,17 @@ const SubPointDropTarget: React.FC<{
   );
 };
 
+/**
+ * A point's own lane: its thoughts and the boxes of its sub-points, in the order the plan reads them
+ * (`buildSubPointRenderableEntries` — the same order `thoughtLaneEntries` names places by). To the hand the whole
+ * area is one lane; each sub-point box in it is an entry of this lane and a lane of its own.
+ */
 export const PointThoughtLane: React.FC<{
-  setNodeRef: (node: HTMLElement | null) => void;
-  isOver: boolean;
   pointItems: Item[];
   subPoints: SubPoint[];
   containerId: string;
   outlinePointId: string;
-  hasItems: boolean;
   renderItem: ThoughtItemRenderer;
-  activeId?: string | null;
   renderSubPointRecorder?: (subPoint: SubPoint) => React.ReactNode;
   showNotes?: boolean;
   isPointLocked?: boolean;
@@ -280,11 +200,10 @@ export const PointThoughtLane: React.FC<{
   onMoveSubPoint?: (subPointId: string) => void;
   t: Translate;
 }> = ({
-  setNodeRef, isOver, pointItems, subPoints, containerId, outlinePointId, hasItems,
-  renderItem, activeId, renderSubPointRecorder, showNotes = false, isPointLocked = false, onSetSubPointNote,
+  pointItems, subPoints, containerId, outlinePointId,
+  renderItem, renderSubPointRecorder, showNotes = false, isPointLocked = false, onSetSubPointNote,
   onAddSubPoint, onEditSubPoint, onDeleteSubPoint, getAffectedThoughtCount, onMoveSubPoint, t
 }) => {
-  const hasSubPoints = subPoints.length > 0;
   const canManage = Boolean(onAddSubPoint && onEditSubPoint && onDeleteSubPoint);
   const manage = useSubPointActions({
     subPoints, outlinePointId, isPointLocked,
@@ -294,70 +213,46 @@ export const PointThoughtLane: React.FC<{
 
   // Interleave items and sub-point headers sorted by position
   const renderOrder = buildSubPointRenderableEntries(pointItems, subPoints);
+  const entryId = (entry: (typeof renderOrder)[number]) => entry.type === 'item' ? entry.item.id : entry.subPoint.id;
+  const laneId = thoughtLaneId({ section: containerId as BoardSection, pointId: outlinePointId, subPointId: null });
+  const { gap, empty } = useThoughtLane(laneId, renderOrder.map(entryId));
 
   return (
     <div
-      ref={setNodeRef}
-      className={`min-h-[80px] ${structureBodyPaddingClass} transition-all ${isOver ? 'ring-1 ring-blue-300/40 dark:ring-blue-500/30' : ''}`}
+      {...moverContainerProps(laneId, THOUGHT_KIND)}
+      className={`min-h-[80px] ${structureBodyPaddingClass} transition-all ${gap ? 'ring-1 ring-blue-300/40 dark:ring-blue-500/30' : ''}`}
     >
-      {!hasItems && !hasSubPoints ? (
+      {(renderOrder.length > 0 || gap) && (
+        <div className="space-y-3">
+          {withGap(renderOrder, entryId, gap, entry => {
+            if (entry.type === 'item') {
+              return <React.Fragment key={`item-${entry.item.id}`}>{renderItem(entry.item, null)}</React.Fragment>;
+            }
+            const { subPoint: sp, items: spItems } = entry;
+            return (
+              <SubPointDropTarget
+                key={`spg-${sp.id}`}
+                subPoint={sp}
+                items={spItems}
+                containerId={containerId}
+                outlinePointId={outlinePointId}
+                renderItem={(item) => renderItem(item, sp.text)}
+                t={t}
+                renderRecorder={renderSubPointRecorder}
+                showNotes={showNotes}
+                isReadOnly={isPointLocked}
+                onEditNote={(note) => onSetSubPointNote?.(outlinePointId, sp.id, note)}
+                manage={canManage ? manage : undefined}
+                onMove={onMoveSubPoint}
+              />
+            );
+          })}
+        </div>
+      )}
+      {empty && !gap && (
         <div className={`text-center ${NEUTRAL_CAPTION} text-sm py-6 px-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded transition-all`}>
           {t('structure.dropThoughtsHere')}
         </div>
-      ) : (
-        <SortableContext items={pointItems} strategy={verticalListSortingStrategy}>
-          <div className="space-y-3">
-            {renderOrder.map((entry, entryIndex) => {
-              const nextEntry = entryIndex < renderOrder.length - 1 ? renderOrder[entryIndex + 1] : null;
-              const gapSlot = hasSubPoints && nextEntry ? (
-                <OutlinePointDropSlot
-                  key={`gap-${outlinePointId}-${entryIndex + 1}`}
-                  slotId={`${outlinePointId}-${entryIndex + 1}`}
-                  containerId={containerId}
-                  outlinePointId={outlinePointId}
-                  afterItemId={findPreviousRenderableItemId(renderOrder, entryIndex + 1)}
-                  beforeItemId={findNextRenderableItemId(renderOrder, entryIndex + 1)}
-                  prevPosition={getRenderableEntryPosition(entry)}
-                  nextPosition={getRenderableEntryPosition(nextEntry)}
-                  activeId={activeId}
-                  t={t}
-                />
-              ) : null;
-
-              if (entry.type === 'item') {
-                return (
-                  <React.Fragment key={`item-${entry.item.id}`}>
-                    {renderItem(entry.item, null)}
-                    {gapSlot}
-                  </React.Fragment>
-                );
-              }
-              const { subPoint: sp, items: spItems } = entry;
-              return (
-                <React.Fragment key={`spg-${sp.id}`}>
-                  <SubPointDropTarget
-                    subPoint={sp}
-                    items={spItems}
-                    containerId={containerId}
-                    outlinePointId={outlinePointId}
-                    renderItem={(item) => renderItem(item, sp.text)}
-                    activeId={activeId}
-                    t={t}
-                    renderRecorder={renderSubPointRecorder}
-                    showNotes={showNotes}
-                    isReadOnly={isPointLocked}
-                    onEditNote={(note) => onSetSubPointNote?.(outlinePointId, sp.id, note)}
-                    manage={canManage ? manage : undefined}
-                    onMove={onMoveSubPoint}
-                  />
-                  {gapSlot}
-                </React.Fragment>
-              );
-            })}
-
-            {/* Minimal spacer at bottom for collision detection */}
-          </div>
-        </SortableContext>
       )}
       {/* A sub-point is added the way a point is: a button under the last one, then a field. */}
       {canManage && !isPointLocked && (
@@ -384,7 +279,7 @@ export const PointThoughtLane: React.FC<{
   );
 };
 
-// Component for rendering unassigned thoughts drop target
+// A section's lane of thoughts that belong to no point of it.
 export const UnassignedThoughtLane: React.FC<{
   items: Item[];
   renderItem: ThoughtItemRenderer;
@@ -396,33 +291,31 @@ export const UnassignedThoughtLane: React.FC<{
   containerId,
   t,
 }) => {
-    const { setNodeRef, isOver } = useDroppable({
-      id: `unassigned-${containerId}`,
-      data: { container: containerId, outlinePointId: null } // null means unassigned
-    });
+    const laneId = thoughtLaneId({ section: containerId as BoardSection, pointId: null, subPointId: null });
+    const { gap, empty } = useThoughtLane(laneId, items.map(item => item.id));
 
     return (
       <div
-        ref={setNodeRef}
-        className={`min-h-[80px] ${structureBodyPaddingClass} transition-all rounded-lg ${isOver ? 'bg-blue-50 dark:bg-blue-900/20 ring-2 ring-blue-400 dark:ring-blue-500' : BG_GRAY_LIGHT_DARK
+        {...moverContainerProps(laneId, THOUGHT_KIND)}
+        className={`min-h-[80px] ${structureBodyPaddingClass} transition-all rounded-lg ${gap ? 'bg-blue-50 dark:bg-blue-900/20 ring-2 ring-blue-400 dark:ring-blue-500' : BG_GRAY_LIGHT_DARK
           }`}
       >
-        {items.length === 0 ? (
+        {(items.length > 0 || gap) && (
+          <div className="space-y-4">
+            {withGap(items, item => item.id, gap, item => renderItem(item))}
+
+            {/* The invitation stays at the end of a lane that has thoughts: the hand finds the lane by it. */}
+            {!empty && (
+              <div className={`text-center ${NEUTRAL_CAPTION} text-sm py-4 mt-2 px-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded transition-all`}>
+                {t('structure.dropToUnassign')}
+              </div>
+            )}
+          </div>
+        )}
+        {empty && !gap && (
           <div className={`text-center ${NEUTRAL_CAPTION} text-sm py-6 px-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded transition-all`}>
             {t('structure.dropToUnassign', { defaultValue: 'Drop thoughts here to unassign them from structure points' })}
           </div>
-        ) : (
-          <SortableContext items={items} strategy={verticalListSortingStrategy}>
-            <div className="space-y-4">
-              {items.map(item => renderItem(item))}
-
-              {/* Additional drop area at the end for consistency */}
-              <div className={`text-center ${NEUTRAL_CAPTION} text-sm py-4 mt-2 px-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded transition-all ${isOver ? 'border-blue-400 dark:border-blue-500 bg-blue-50 dark:bg-blue-900/20' : ''
-                }`}>
-                {t('structure.dropToUnassign')}
-              </div>
-            </div>
-          </SortableContext>
         )}
       </div>
     );

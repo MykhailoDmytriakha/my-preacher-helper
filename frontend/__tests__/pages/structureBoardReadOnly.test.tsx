@@ -139,8 +139,8 @@ describe('the structure board on a copy for reading', () => {
 
     expect(within(board).queryAllByRole('button')).toEqual([]);
     expect(document.querySelectorAll('input, textarea, [contenteditable="true"]')).toHaveLength(0);
-    // Nothing on the page can be picked up: dnd-kit marks every draggable this way.
-    expect(document.querySelector('[aria-roledescription="sortable"], [aria-roledescription="draggable"], [data-rfd-drag-handle-draggable-id]')).toBeNull();
+    // Nothing on the page can be picked up, nor put anywhere: the mover's cards and lanes, the plan's handles.
+    expect(document.querySelector('[data-mover-item], [data-mover-container], [aria-roledescription="draggable"], [data-rfd-drag-handle-draggable-id]')).toBeNull();
     expect(screen.queryByTestId('engine-sync-status')).toBeNull();
     await waitFor(() => expect(writes).toEqual([]));
   });
@@ -154,7 +154,7 @@ describe('the structure board on a copy for reading', () => {
       view.rerender(<QueryClientProvider client={new QueryClient()}><StructurePage /></QueryClientProvider>);
     });
 
-    await waitFor(() => expect(document.querySelector('[aria-roledescription="sortable"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-mover-item]')).not.toBeNull());
     expect(screen.queryByTestId('structure-read-only-board')).toBeNull();
     expect(screen.getByText('Warriors gathered')).toBeInTheDocument();
   });
@@ -165,7 +165,7 @@ describe('the structure board on a copy for reading', () => {
 
     await screen.findByText('Warriors gathered');
     expect(screen.queryByTestId('structure-read-only-board')).toBeNull();
-    expect(document.querySelector('[aria-roledescription="sortable"]')).not.toBeNull();
+    expect(document.querySelector('[data-mover-item]')).not.toBeNull();
   });
   it('links the read-only board point, subpoint, reminders and thought without enabling any writes', async () => {
     const sermon = sermonFixture();

@@ -123,22 +123,6 @@ function buildContainersFromCanonicalStructure(
   };
 }
 
-// Helper: Seed positions for items
-function seedPositions(items: Item[]): Item[] {
-  const anyPos = items.some(i => typeof i.position === 'number');
-  if (!anyPos) {
-    const base = 1000;
-    return items.map((it, idx) => ({ ...it, position: base * (idx + 1) }));
-  }
-  let cursor = 1000;
-  return items.map((it) => {
-    if (typeof it.position === 'number') return it;
-    cursor += 1000;
-    return { ...it, position: cursor };
-  });
-}
-
-
 /**
  * The engine's copy of the sermon, for a structure screen rendered on the engine. The board is
  * rebuilt from it on every change, so another device's move appears without a reload; while
@@ -164,7 +148,8 @@ function buildBoard(sermon: Sermon, allTags: TagCatalogue) {
   });
   const { intro, main, concl, ambiguous } = buildContainersFromCanonicalStructure(canonicalStructure, allThoughtItems);
   return {
-    containers: { introduction: seedPositions(intro), main: seedPositions(main), conclusion: seedPositions(concl), ambiguous: seedPositions(ambiguous) },
+    // Thoughts keep the number they are stored with, or none: the board does not invent one (`utils/thoughtPlace.ts`).
+    containers: { introduction: intro, main, conclusion: concl, ambiguous },
     outlinePoints: { introduction: sermon.outline?.introduction || [], main: sermon.outline?.main || [], conclusion: sermon.outline?.conclusion || [] },
     allowedTags: customTagOptions(allTags),
     hasAmbiguous: ambiguous.length > 0,

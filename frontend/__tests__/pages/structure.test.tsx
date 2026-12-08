@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 import '@testing-library/jest-dom';
@@ -7,7 +7,6 @@ import { useSermonStructureData } from '@/hooks/useSermonStructureData';
 
 // Import necessary hooks for mocking
 import { useSermonActions } from '@/(pages)/(private)/sermons/[id]/structure/hooks/useSermonActions';
-import { useStructureDnd } from '@/(pages)/(private)/sermons/[id]/structure/hooks/useStructureDnd';
 
 import { createMockSermon, createMockThought, createMockSermonPoint, mockTranslations, createMockHookReturn as baseHookReturn, createMockItem } from '../../test-utils/structure-test-utils';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
@@ -39,18 +38,10 @@ jest.mock('next/navigation', () => ({
 }));
 
 // Mock feature hooks
-// dnd-kit draws DragOverlay children only during a real pointer drag. Render them always,
-// so the test sees what the page puts into the overlay for the active item.
-jest.mock('@dnd-kit/core', () => ({
-  ...jest.requireActual('@dnd-kit/core'),
-  DragOverlay: ({ children }: { children: React.ReactNode }) => <div data-testid="drag-overlay">{children}</div>,
-}));
 jest.mock('@/hooks/useSermonStructureData');
-jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useStructureDnd');
 jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useSermonActions');
 
 const mockedUseSermonStructureData = useSermonStructureData as jest.Mock;
-const mockedUseStructureDnd = useStructureDnd as jest.Mock;
 const mockedUseSermonActions = useSermonActions as jest.Mock;
 
 jest.mock('@/services/sortAI.service', () => ({
@@ -152,14 +143,6 @@ describe('Structure Page', () => {
     });
 
     // Default mocks
-    mockedUseStructureDnd.mockReturnValue({
-      sensors: [],
-      activeId: null,
-      handleDragStart: jest.fn(),
-      handleDragOver: jest.fn(),
-      handleDragEnd: jest.fn(),
-    });
-
     mockedUseSermonActions.mockReturnValue({
       editingItem: null,
       addingThoughtToSection: null,
@@ -299,7 +282,7 @@ describe('Structure Page', () => {
   });
 
   describe('Interactions', () => {
-    it('renders DragOverlay when an item is being dragged', async () => {
+    it('carries a thought card under the hand: a copy with its words follows, the gap opens where it stood', async () => {
       const mockSermon = createMockSermon({
         thoughts: [createMockThought({ id: 't1', text: 'Dragging Thought', tags: ['intro'] })],
       });
@@ -310,23 +293,33 @@ describe('Structure Page', () => {
         ambiguous: [],
       };
 
-      mockedUseSermonStructureData.mockReturnValue(createMockHookReturn(mockSermon, containers));
-
-      // Mock active DnD state
-      mockedUseStructureDnd.mockReturnValue({
-        sensors: [],
-        activeId: 't1',
-        handleDragStart: jest.fn(),
-        handleDragOver: jest.fn(),
-        handleDragEnd: jest.fn(),
-      });
+      const hookReturn = createMockHookReturn(mockSermon, containers);
+      mockedUseSermonStructureData.mockReturnValue(hookReturn);
 
       render(
     <StructureOnEngine />
   );
 
-      // The dragged thought shows in its column and again in the drag overlay.
-      await waitFor(() => expect(within(screen.getByTestId('drag-overlay')).getByText('Dragging Thought')).toBeInTheDocument());
+      // jsdom lays nothing out: the card is given its rectangle, and a mouse presses it and travels.
+      const card = (await screen.findByText('Dragging Thought')).closest('[data-mover-item]') as HTMLElement;
+      card.getBoundingClientRect = () => ({ left: 0, top: 300, width: 300, height: 144, right: 300, bottom: 444, x: 0, y: 300, toJSON: () => ({}) }) as DOMRect;
+      const pointer = (type: string, y: number) =>
+        Object.assign(new MouseEvent(type, { clientX: 150, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }), { pointerId: 1, pointerType: 'mouse' });
+      const caughtUp = hookReturn.syncFromEngine.mock.calls.length;
+      act(() => { card.dispatchEvent(pointer('pointerdown', 360)); });
+      act(() => { window.dispatchEvent(pointer('pointermove', 380)); });
+
+      expect(card).not.toBeVisible();
+      // The board holds still while the card is in the hand: the engine's rebuild waits.
+      expect(hookReturn.syncFromEngine).toHaveBeenCalledTimes(caughtUp);
+      expect(document.querySelector('[data-mover-copy]')).toHaveTextContent('Dragging Thought');
+      expect(card.parentElement?.closest('[data-mover-container]')?.querySelector('[data-mover-gap]')).toHaveStyle('height: 144px');
+      // Called off: the card is back where it stood, nothing in the hand.
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+      expect(card).toBeVisible();
+      expect(document.querySelector('[data-mover-copy], [data-mover-gap]')).toBeNull();
+      // …and catches up once the hand lets go.
+      await waitFor(() => expect(hookReturn.syncFromEngine).toHaveBeenCalledTimes(caughtUp + 1));
     });
 
     it('opens the engine thought from the editing card identity', async () => {

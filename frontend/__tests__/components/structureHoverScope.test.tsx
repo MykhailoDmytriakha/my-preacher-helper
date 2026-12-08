@@ -6,12 +6,6 @@ import SortableItem from '@/components/SortableItem';
 
 import type { Item } from '@/models/models';
 
-jest.mock('@dnd-kit/core', () => ({ useDroppable: () => ({ setNodeRef: () => undefined, isOver: false }) }));
-jest.mock('@dnd-kit/sortable', () => ({
-  SortableContext: ({ children }: React.PropsWithChildren) => <>{children}</>,
-  verticalListSortingStrategy: jest.fn(),
-  useSortable: () => ({ attributes: {}, listeners: {}, setNodeRef: () => undefined, transform: null, transition: null, isDragging: false }),
-}));
 jest.mock('@/services/thought.service', () => ({ createAudioThought: jest.fn() }));
 jest.mock('@/components/column/SubPointList', () => ({
   SubPointList: ({ renderHeader }: { renderHeader?: (button: React.ReactNode) => React.ReactNode }) => <>{renderHeader?.(null)}</>,

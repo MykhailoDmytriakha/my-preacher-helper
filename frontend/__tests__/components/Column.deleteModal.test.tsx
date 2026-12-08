@@ -64,18 +64,6 @@ jest.mock('@heroicons/react/24/outline', () => {
   };
 });
 
-jest.mock('@dnd-kit/core', () => ({
-  useDroppable: () => ({ setNodeRef: jest.fn(), isOver: false }),
-}));
-
-jest.mock('@dnd-kit/sortable', () => ({
-  SortableContext: ({ children }: any) => {
-    const React = require('react');
-    return React.createElement('div', { 'data-testid': 'sortable-context' }, children);
-  },
-  verticalListSortingStrategy: jest.fn(),
-}));
-
 jest.mock('@hello-pangea/dnd', () => {
   const React = require('react');
   return {

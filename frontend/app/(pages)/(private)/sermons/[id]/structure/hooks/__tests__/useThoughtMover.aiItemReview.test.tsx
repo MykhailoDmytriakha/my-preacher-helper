@@ -1,12 +1,15 @@
-import React, { useRef, useState } from 'react';
 import { act, renderHook } from '@testing-library/react';
+import React, { useRef, useState } from 'react';
 
-import { StructureWriterContext } from '@/components/sermon/structureWriter';
+import { thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { createEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
+import { StructureWriterContext } from '@/components/sermon/structureWriter';
+import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
+
+import { useThoughtMover } from '../useThoughtMover';
+
 import type { DocumentData } from '@/data-engine/types';
 import type { Item, Sermon, ThoughtsBySection } from '@/models/models';
-
-import { useStructureDnd } from '../useStructureDnd';
 
 jest.mock('sonner');
 jest.mock('@locales/useTranslation', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -25,12 +28,13 @@ const sermon: Sermon = {
   outline: { introduction: [], main: [{ id: 'point', text: 'Point' }], conclusion: [] },
   structure: sectionStructure(originalIds), thoughtsBySection: sectionStructure(originalIds),
 };
+/** The board shows an AI order awaiting review: D, C, B, A. */
 const previewItems: Item[] = previewIds.map((id, index) => ({
   id, content: `Authored ${id}`, requiredTags: ['main'], customTagNames: [], outlinePointId: 'point',
   subPointId: null, position: (index + 1) * 1000,
 }));
 
-/** Real DnD hook and engine writer with a recording device-capture boundary. */
+/** The real hook and engine writer with a recording device-capture boundary. */
 function setup() {
   let stored = JSON.parse(JSON.stringify(sermon)) as unknown as DocumentData;
   const writer = createEngineStructureWriter({
@@ -42,28 +46,28 @@ function setup() {
       introduction: [], main: previewItems, conclusion: [], ambiguous: [],
     });
     const containersRef = useRef(containers);
-    const dnd = useStructureDnd({ containers, setContainers, containersRef, sermon: screenSermon, setSermon });
-    return { ...dnd, containers };
+    return useThoughtMover({ setContainers, containersRef, sermon: screenSermon, setSermon });
   }, {
     wrapper: ({ children }) => <StructureWriterContext.Provider value={writer}>{children}</StructureWriterContext.Provider>,
   });
   return { ...hook, saved: () => stored as unknown as Sermon };
 }
 
-describe('useStructureDnd while an AI order is awaiting review', () => {
-  it('moves only the selected thought and preserves the stored relative order of unselected thoughts', async () => {
+describe('useThoughtMover while an AI order is awaiting review', () => {
+  it('moves only the carried thought and preserves the stored relative order of the others', async () => {
     const hook = setup();
+    const carried = { id: 'b', kind: 'thought', height: 100, home: { container: 'home', previous: 'c', next: 'a' } };
 
-    act(() => { hook.result.current.handleDragStart({ active: { id: 'b' } } as never); });
-    await act(async () => {
-      await hook.result.current.handleDragEnd({
-        active: { id: 'b' },
-        over: { id: 'a', data: { current: { container: 'main', outlinePointId: 'point', subPointId: null } } },
-      } as never);
+    let operation!: WriteOperation;
+    act(() => {
+      operation = hook.result.current.onPlace(carried, {
+        container: thoughtLaneId({ section: 'main', pointId: 'point', subPointId: null }), previous: 'a', next: null,
+      });
     });
+    await act(async () => { await awaitWriteOperation(operation, () => undefined); });
 
     // The one intentional move is B to the end. Applying that move to stored A,B,C,D
-    // yields A,C,D,B; preview order D,C,B,A must not become the baseline for others.
+    // yields A,C,D,B; the shown order D,C,B,A must not become the baseline for others.
     expect(hook.saved().structure?.main).toEqual(['a', 'c', 'd', 'b']);
   });
 });

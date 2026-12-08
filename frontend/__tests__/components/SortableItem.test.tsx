@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 
 import '@testing-library/jest-dom';
@@ -7,34 +7,10 @@ import SortableItem, {
   getCardClassName,
   HighlightBadge,
   SortableItemActions,
-  SortableItemPreview,
 } from '@/components/SortableItem';
-
-import { useSortable } from '@dnd-kit/sortable';
+import { MoverBoard, moverContainerProps } from '@/mover/react';
 
 import { Item } from '@/models/models';
-
-jest.mock('@dnd-kit/sortable', () => ({
-  // This is the simple mock now
-  useSortable: jest.fn().mockReturnValue({
-    attributes: { role: 'button' },
-    listeners: { onKeyDown: jest.fn() },
-    setNodeRef: jest.fn(),
-    transform: { x: 0, y: 0, scaleX: 1, scaleY: 1 },
-    transition: 'transform 250ms ease-in-out',
-    isDragging: false
-  }),
-  SortableContext: ({ children }: { children: React.ReactNode }) => <>{children}</>
-}));
-
-// Mock the CSS utility
-jest.mock('@dnd-kit/utilities', () => ({
-  CSS: {
-    Transform: {
-      toString: jest.fn(),
-    },
-  },
-}));
 
 // Mock the getContrastColor function
 jest.mock('@/utils/color', () => ({
@@ -91,6 +67,12 @@ describe('SortableItem Component', () => {
     // Check if onEdit was called with the correct item
     expect(mockOnEdit).toHaveBeenCalledTimes(1);
     expect(mockOnEdit).toHaveBeenCalledWith(mockItem);
+  });
+
+  test('lifts nothing and owns no gesture outside a board of the mover', () => {
+    render(<SortableItem item={mockItem} containerId={mockContainerId} />);
+    const card = screen.getByText('Test content for the item').closest('[data-mover-item]');
+    expect(card).not.toHaveAttribute('data-gesture-ignore');
   });
 
   test('edit button has proper accessibility attributes', () => {
@@ -253,7 +235,7 @@ Second paragraph with indentation.
     );
 
     // Check container has expected style
-    const container = screen.getByText('Test content for the item').closest('div[role="button"]') as HTMLElement | null;
+    const container = screen.getByText('Test content for the item').closest('[data-mover-item]') as HTMLElement | null;
     expect(container).toHaveClass('pointer-events-none');
     expect(container).toHaveStyle('opacity: 0.5');
 
@@ -276,17 +258,15 @@ Second paragraph with indentation.
       />
     );
 
-    const sortableMock = useSortable as jest.Mock;
-    expect(sortableMock).toHaveBeenCalledWith(
-      expect.objectContaining({ disabled: true, id: mockItem.id })
-    );
-
-    const container = screen.getByText('Test content for the item').closest('div[role="button"]') as HTMLElement | null;
+    const container = screen.getByText('Test content for the item').closest('[data-mover-item]') as HTMLElement | null;
+    expect(container).toHaveAttribute('data-mover-item', mockItem.id);
+    expect(container).not.toHaveAttribute('data-gesture-ignore');
     expect(container).toHaveAttribute('aria-disabled', 'true');
     expect(container?.className).toContain('cursor-default');
     expect(container?.className).toContain('min-h-[144px]');
     expect(container?.className).not.toContain('hover:shadow-xl');
-    expect(container?.style.touchAction).toBe('auto');
+    // No `touch-action` at all (jsdom keeps the property only when it is set).
+    expect(container?.style.touchAction).toBeFalsy();
   });
 
   test('keeps regular actions in the right rail outside AI review', () => {
@@ -302,7 +282,7 @@ Second paragraph with indentation.
       />
     );
 
-    const card = screen.getByText('Test content for the item').closest('div[role="button"]') as HTMLElement | null;
+    const card = screen.getByText('Test content for the item').closest('[data-mover-item]') as HTMLElement | null;
     expect(card?.className).not.toContain('flex-col');
     expect(screen.queryByTestId(`sortable-item-footer-${mockItem.id}`)).not.toBeInTheDocument();
 
@@ -361,7 +341,7 @@ Second paragraph with indentation.
       />
     );
 
-    const container = screen.getByText('Test content for the item').closest('div[role="button"]') as HTMLElement | null;
+    const container = screen.getByText('Test content for the item').closest('[data-mover-item]') as HTMLElement | null;
     expect(container).not.toHaveAttribute('aria-disabled', 'true');
     expect(container).toHaveClass('bg-slate-50');
 
@@ -383,7 +363,7 @@ Second paragraph with indentation.
       />
     );
 
-    const container = screen.getByText('Test content for the item').closest('div[role="button"]') as HTMLElement | null;
+    const container = screen.getByText('Test content for the item').closest('[data-mover-item]') as HTMLElement | null;
     expect(container).not.toHaveClass('bg-slate-50');
 
     const toggleButton = screen.getByRole('button', { name: 'structure.lockThought' });
@@ -512,22 +492,6 @@ Second paragraph with indentation.
     expect(revertSpy).toHaveBeenCalledWith(mockItem.id, mockContainerId);
   });
 
-  test('renders preview overlay and keeps overlay controls non-interactive', () => {
-    render(
-      <SortableItemPreview
-        item={{ ...mockItem, isLocked: true }}
-        containerId="conclusion"
-        isLocked={true}
-      />
-    );
-
-    const container = screen.getByText('Test content for the item').closest('div[aria-disabled="true"]') as HTMLElement | null;
-    expect(container?.className).not.toContain('mb-6');
-    expect(container).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByTitle('structure.lockThought')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('structure.unlockThought')).not.toBeInTheDocument();
-  });
-
   test('renders only a compact subpoint chip when nested context is provided', () => {
     render(
       <SortableItem
@@ -552,7 +516,7 @@ Second paragraph with indentation.
       />
     );
 
-    const container = screen.getByText('Test content for the item').closest('div[role="button"]') as HTMLElement | null;
+    const container = screen.getByText('Test content for the item').closest('[data-mover-item]') as HTMLElement | null;
     expect(container).toBeInTheDocument();
     expect(container?.className).toContain('border-yellow-400');
     expect(container?.className).toContain('shadow-yellow-200');
@@ -578,7 +542,7 @@ Second paragraph with indentation.
     expect(badge).toBeInTheDocument();
     expect(badge.closest('span.rounded-full')?.className).toMatch(/text-blue-\d+/);
 
-    const container = screen.getByText('Test content for the item').closest('div[role="button"]') as HTMLElement | null;
+    const container = screen.getByText('Test content for the item').closest('[data-mover-item]') as HTMLElement | null;
     expect(container).toHaveClass('border-blue-500', 'bg-blue-100', 'dark:bg-blue-950');
   });
 
@@ -589,7 +553,7 @@ Second paragraph with indentation.
     render(<SortableItem item={mockItem} containerId={mockContainerId}
       isHighlighted highlightType={highlightType} onKeep={mockOnEdit} onRevert={mockOnEdit} />);
 
-    const card = screen.getByText('Test content for the item').closest('div[role="button"]');
+    const card = screen.getByText('Test content for the item').closest('[data-mover-item]');
     expect(card).toBeInstanceOf(HTMLElement);
     expect(card).toHaveClass(light, dark);
     expect((card as HTMLElement).style.backgroundColor).toBe('');
@@ -714,4 +678,64 @@ test('blocks both per-item review decisions on a disabled card during capture', 
   fireEvent.click(accept); fireEvent.click(reject);
   expect(keep).not.toHaveBeenCalled(); expect(revert).not.toHaveBeenCalled();
   expect(screen.getByText('Words remain visible')).toBeVisible();
+});
+
+/**
+ * The card on a board of the mover (`<MoverBoard>`): jsdom lays nothing out, so the card is given its rectangle by hand,
+ * and the pointer is driven as the browser would — down on the card, then a move of the window's pointer.
+ */
+describe('a thought card in the hand', () => {
+  const rect = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+  const pointer = (type: string, x: number, y: number) => {
+    const event = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 });
+    return Object.assign(event, { pointerId: 1, pointerType: 'mouse' });
+  };
+  const item: Item = { id: 'carried', content: 'Words to carry', customTagNames: [] };
+
+  function renderOnBoard(props: Partial<React.ComponentProps<typeof SortableItem>> = {}) {
+    const onLift = jest.fn();
+    const view = render(
+      <MoverBoard onPlace={jest.fn()} onLift={onLift}>
+        <div {...moverContainerProps('lane', 'thought')}>
+          <SortableItem item={item} containerId="main" {...props} />
+        </div>
+      </MoverBoard>,
+    );
+    const card = screen.getByText('Words to carry').closest('[data-mover-item]') as HTMLElement;
+    card.getBoundingClientRect = () => rect(0, 300, 300, 144);
+    const lift = () => {
+      act(() => { card.dispatchEvent(pointer('pointerdown', 150, 360)); });
+      act(() => { window.dispatchEvent(pointer('pointermove', 150, 380)); });
+    };
+    const letGo = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    return { ...view, card, onLift, lift, letGo };
+  }
+
+  it('lifts under a mouse that travels, hides while carried, and leaves the finger\'s first move to the page', () => {
+    const { card, onLift, lift, letGo } = renderOnBoard();
+    // No `touch-action` on the card: a finger that moves at once scrolls; the card lifts only after a resting hold.
+    expect(card.style.touchAction).toBeFalsy();
+    expect(card).toHaveAttribute('data-mover-item', 'carried');
+    // …and the page's swipe-back does not start on it (`navigation/gestures/touchTargets.ts`).
+    expect(card).toHaveAttribute('data-gesture-ignore');
+    lift();
+    expect(onLift).toHaveBeenCalledWith(expect.objectContaining({ id: 'carried', kind: 'thought', height: 144 }));
+    expect(card).not.toBeVisible();
+    letGo();
+    expect(card).toBeVisible();
+  });
+
+  it.each([
+    ['locked', { isLocked: true }],
+    ['disabled while a review is captured', { disabled: true }],
+    ['being deleted', { isDeleting: true }],
+  ])('stays an entry of its lane but does not lift when %s', (_name, props) => {
+    const { card, onLift, lift } = renderOnBoard(props);
+    expect(card).toHaveAttribute('data-mover-item', 'carried');
+    expect(card).not.toHaveAttribute('data-gesture-ignore');
+    lift();
+    expect(onLift).not.toHaveBeenCalled();
+    expect(card).toBeVisible();
+  });
 });

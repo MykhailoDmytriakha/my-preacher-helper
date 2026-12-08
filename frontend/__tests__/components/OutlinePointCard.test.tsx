@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { createInstance } from 'i18next';
 import React from 'react';
 
+import { thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { OutlinePointCard } from '@/components/column/OutlinePointCard';
 import { ScriptureLinks } from '@/components/bible/ScriptureLinks';
 import { SortableItemActions } from '@/components/SortableItem';
@@ -27,9 +28,6 @@ jest.mock('@/utils/recordingDraftStore', () => ({
 }));
 
 
-const mockDropNodes = new Map<string, HTMLElement | null>();
-jest.mock('@dnd-kit/core', () => ({ useDroppable: ({ id }: { id: string }) => ({ setNodeRef: (node: HTMLElement | null) => { mockDropNodes.set(id, node); }, isOver: false }) }));
-jest.mock('@dnd-kit/sortable', () => ({ SortableContext: ({ children }: React.PropsWithChildren) => <>{children}</>, verticalListSortingStrategy: jest.fn() }));
 jest.mock('@/services/thought.service', () => ({ createAudioThought: jest.fn() }));
 jest.mock('@/components/column/SubPointList', () => ({
   SubPointList: ({ renderHeader, hideList }: { renderHeader?: (button: React.ReactNode) => React.ReactNode; hideList?: boolean }) =>
@@ -253,16 +251,24 @@ it('lets the header actions take a second line instead of squeezing the title', 
 
 it.each([false, true])('collapses nested content and restores it without emitting writes (focus=%s)', isFocusMode => {
   const onSaveEdit = jest.fn();
+  // The point's own lane, for the hand: the lane below the header when open, the whole shell when collapsed.
+  const ownLane = () => document.querySelectorAll(`[data-mover-container="${CSS.escape(thoughtLaneId({ section: 'main', pointId: 'point', subPointId: null }))}"]`);
   render(<OutlinePointCard {...base} isFocusMode={isFocusMode} onSaveEdit={onSaveEdit} pointItems={[{ ...item('nested'), subPointId: 'sub' }]} />);
   expect(screen.getByText('nested')).toBeVisible();
+  expect(ownLane()).toHaveLength(1);
+  expect(ownLane()[0]).not.toContainElement(screen.getByRole('heading', { name: 'Point' }));
   fireEvent.click(screen.getByRole('button', { name: 'common.collapse' }));
   expect(screen.queryByTestId('sub-point-drop-sub')).not.toBeInTheDocument();
   expect(screen.queryByText('nested')).not.toBeInTheDocument();
-  expect(mockDropNodes.get('outline-point-point')).toContainElement(screen.getByRole('heading', { name: 'Point' }));
+  expect(ownLane()).toHaveLength(1);
+  expect(ownLane()[0]).toContainElement(screen.getByRole('heading', { name: 'Point' }));
+  expect(ownLane()[0]).toHaveAttribute('data-mover-accepts', 'thought');
   expect(screen.getByRole('button', { name: 'common.expand' })).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByRole('heading', { name: 'Point' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'common.expand' }));
   expect(screen.getByText('nested')).toBeVisible();
+  expect(ownLane()).toHaveLength(1);
+  expect(ownLane()[0]).not.toContainElement(screen.getByRole('heading', { name: 'Point' }));
   expect(onSaveEdit).not.toHaveBeenCalled();
 });
 

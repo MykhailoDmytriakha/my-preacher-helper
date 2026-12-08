@@ -2,7 +2,6 @@
 
 
 
-import { DndContext, DragOverlay, type DragEndEvent, type Over } from "@dnd-kit/core";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import React, { useState, useEffect, Suspense, useRef, useCallback, useMemo } from "react";
@@ -20,17 +19,16 @@ import { PlacedSketchesProvider } from '@/components/sermon/scratch/PlacedSketch
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { useStructureWriter } from "@/components/sermon/structureWriter";
 import { StructurePageSkeleton } from "@/components/skeletons/StructurePageSkeleton";
-import { SortableItemPreview } from "@/components/SortableItem";
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import { useThoughtTagComparison } from '@/components/thought/useThoughtTagComparison';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { DataDocumentProvider, PHASES_TAKING_CHANGES, equalValues, hasPrivateSermonPointMove, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useAiUsage } from "@/hooks/useAiUsage";
 import { useConfirm } from '@/hooks/useConfirm';
-import { useDndKitAccessibility } from '@/hooks/useDragAnnouncements';
 import { useRouteId } from "@/hooks/useRouteId";
 import { useSermonStructureData, type StructureEngineSource } from "@/hooks/useSermonStructureData";
 import { Item, Sermon, SermonPoint, Thought, SermonOutline } from "@/models/models";
+import { MoverBoard, type MoverCarried, type MoverPlace } from '@/mover/react';
 import "@locales/i18n";
 import { newClientId } from "@/utils/clientId";
 import { sermonLanguage } from '@/utils/documentLanguage';
@@ -60,10 +58,9 @@ import { useAiSortingDiff } from "./hooks/useAiSortingDiff";
 import { useFocusMode } from "./hooks/useFocusMode";
 import { useOutlineStats } from "./hooks/useOutlineStats";
 import { useSermonActions } from "./hooks/useSermonActions";
-import { useStructureDnd } from "./hooks/useStructureDnd";
+import { useThoughtMover } from "./hooks/useThoughtMover";
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
-import { createStructureCollisionDetection } from "./utils/collision";
 import { boardLayoutClass, showLayoutToggle } from "./utils/sectionLayout";
 import { findOutlinePoint } from "./utils/structure";
 
@@ -286,8 +283,6 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     confirmedSequence: number;
     confirmedOutline: SermonOutline;
   } | null>(null);
-  // Stateful instance (holds the sticky-target hysteresis across a drag).
-  const { detect: collisionDetector, reset: resetCollision } = useMemo(() => createStructureCollisionDetection(), []);
   useEffect(() => {
     containersRef.current = containers;
   }, [containers]);
@@ -313,21 +308,14 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // SermonOutline stats hook
   const { thoughtsPerSermonPoint } = useOutlineStats({ sermon, containers });
 
-  // DnD hook
-  const {
-    sensors: dndSensors,
-    activeId: dndActiveId,
-    handleDragStart: onDragStartHook,
-    handleDragOver: onDragOverHook,
-    handleDragEnd,
-    handleDragCancel: onDragCancelHook,
-  } = useStructureDnd({
-    containers,
+  // A thought carried by hand (`<MoverBoard>` below): which one is in the hand, and what its release stores.
+  const thoughtMover = useThoughtMover({
     setContainers,
     containersRef,
     sermon,
     setSermon,
   });
+  const { carriedThoughtId } = thoughtMover;
 
   // AI sorting diff hook
   const {
@@ -347,7 +335,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     setContainers,
     outlinePoints,
     sermon,
-    capturedSermon: engine.durable && dndActiveId === null ? engine.sermon : null,
+    capturedSermon: engine.durable && carriedThoughtId === null ? engine.sermon : null,
     projectBoard,
     setSermon,
     sermonId,
@@ -376,53 +364,12 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     await refreshAiUsage();
   }, [handleAiSort, refreshAiUsage]);
 
-  // The drag hint and announcements in the interface language (BUG-20261006-library-screen-reader-words-english).
-  // A thought is said by where it would land: the point, or the section when it has none, and its place there.
-  const outlineRef = useRef(sermon?.outline);
-  outlineRef.current = sermon?.outline;
-  const placeOfThought = useCallback((over: Over) => {
-    const data = over.data.current as { container?: string; outlinePointId?: string | null; subPointId?: string | null; sortable?: { index?: number } } | undefined;
-    if (!data?.container) return undefined;
-    const position = typeof data.sortable?.index === 'number' ? data.sortable.index + 1 : undefined;
-    const pointId = data.subPointId ?? data.outlinePointId;
-    const point = pointId && outlineRef.current ? outlinePointText(outlineRef.current, pointId) : '';
-    if (point) return position === undefined ? t('dragAndDrop.placeInPoint', { point }) : t('dragAndDrop.placeInPointAt', { point, position });
-    const section = columnTitles[data.container] ?? data.container;
-    return position === undefined ? t('dragAndDrop.placeSection', { section }) : t('dragAndDrop.placeSectionAt', { section, position });
-  }, [t, columnTitles]);
-  const dndAccessibility = useDndKitAccessibility({ placeOf: placeOfThought });
-  // A drag or an AI review owns the board; the engine's rebuild waits and then catches up.
-  const holdingBoard = dndActiveId !== null || isDiffModeActive;
+  // A thought in the hand or an AI review owns the board; the engine's rebuild waits and then catches up.
+  const holdingBoard = carriedThoughtId !== null || isDiffModeActive;
   holdingRef.current = holdingBoard;
   useEffect(() => {
     if (!holdingBoard) syncFromEngine();
   }, [holdingBoard, syncFromEngine]);
-
-  // Safety timeout to prevent stuck drag state (especially on touch devices)
-  useEffect(() => {
-    if (!dndActiveId) return;
-
-    // If drag is active for more than 30 seconds, something went wrong - reset state
-    const safetyTimeout = setTimeout(() => {
-      console.warn('[DnD Safety Guard] Drag state timeout detected, resetting');
-      // The state will be cleared by the DnD hook's cleanup
-    }, 30000);
-
-    return () => clearTimeout(safetyTimeout);
-  }, [dndActiveId]);
-
-  const activeDragItem = useMemo(() => {
-    if (!dndActiveId) return null;
-
-    for (const [containerId, columnItems] of Object.entries(containers)) {
-      const activeItem = columnItems.find((item) => item.id === dndActiveId);
-      if (activeItem) {
-        return { containerId, item: activeItem };
-      }
-    }
-
-    return null;
-  }, [containers, dndActiveId]);
 
   // Handle a newly created audio thought: append to data model and UI, and persist structure
   const handleAudioThoughtCreated = useCallback(async (thought: Thought, sectionId: 'introduction' | 'main' | 'conclusion') => {
@@ -977,12 +924,11 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     }
   };
 
-  const onDragEndWrapper = (event: DragEndEvent) => {
-    const activeKey = String(event.active?.id ?? "");
-    const operation = handleDragEnd(event);
-    // DnD owns rollback/refusal. Review changes only after its actual capture succeeds.
+  const placeCarriedThought = (carried: MoverCarried, place: MoverPlace) => {
+    const operation = thoughtMover.onPlace(carried, place);
+    // The move owns rollback/refusal. The AI review changes only after its actual capture succeeds.
     void awaitWriteOperation(operation, () => undefined).then(acceptance => {
-      if (acceptance?.kind !== 'skipped' && activeKey) handlePlacementCaptured(activeKey, containersRef.current);
+      if (acceptance?.kind !== 'skipped') handlePlacementCaptured(carried.id, containersRef.current);
     }).catch(() => undefined);
   };
 
@@ -1074,16 +1020,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
           titles={columnTitles}
           headerColors={requiredTagColors}
           isVerticalLayout={isVerticalLayout}
-        /> : <DndContext
-          data-testid="dnd-context"
-          accessibility={dndAccessibility}
-          sensors={dndSensors}
-          collisionDetection={collisionDetector}
-          onDragStart={(event) => { resetCollision(); onDragStartHook(event); }}
-          onDragOver={onDragOverHook}
-          onDragEnd={onDragEndWrapper}
-          onDragCancel={onDragCancelHook}
-        >
+        /> : <MoverBoard onPlace={placeCarriedThought} onLift={thoughtMover.onLift} onEnd={thoughtMover.onEnd}
+          // The shell's sticky bar: the page starts rolling below it.
+          topInset={64}>
           <AmbiguousSection
             items={containers.ambiguous}
             isVisible={isAmbiguousVisible}
@@ -1091,7 +1030,6 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
             onEdit={handleEdit}
             onDelete={handleRemoveFromStructure}
             deletingItemId={null}
-            activeId={dndActiveId}
             focusedColumn={focusedColumn}
             columnTitle={columnTitles["ambiguous"]}
           />
@@ -1126,7 +1064,6 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onRevertItem={handleRevertItem}
                 onKeepAll={handleKeepAll}
                 onRevertAll={() => handleRevertAll("introduction")}
-                activeId={dndActiveId}
                 onMoveToAmbiguous={handleMoveToAmbiguous}
                 onTogglePointLock={submitPointLockToggle}
                 onToggleThoughtLock={submitThoughtLockToggle}
@@ -1172,7 +1109,6 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onRevertItem={handleRevertItem}
                 onKeepAll={handleKeepAll}
                 onRevertAll={() => handleRevertAll("main")}
-                activeId={dndActiveId}
                 onMoveToAmbiguous={handleMoveToAmbiguous}
                 onTogglePointLock={submitPointLockToggle}
                 onToggleThoughtLock={submitThoughtLockToggle}
@@ -1216,7 +1152,6 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onRevertItem={handleRevertItem}
                 onKeepAll={handleKeepAll}
                 onRevertAll={() => handleRevertAll("conclusion")}
-                activeId={dndActiveId}
                 onMoveToAmbiguous={handleMoveToAmbiguous}
                 onTogglePointLock={submitPointLockToggle}
                 onToggleThoughtLock={submitThoughtLockToggle}
@@ -1233,16 +1168,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
               />
             )}
           </div>
-          <DragOverlay>
-            {activeDragItem ? (
-              <SortableItemPreview
-                item={activeDragItem.item}
-                containerId={activeDragItem.containerId}
-                isLocked={Boolean(activeDragItem.item.isLocked)}
-              />
-            ) : null}
-          </DragOverlay>
-        </DndContext>}
+        </MoverBoard>}
         {editingItem && !readOnly && (
           <EngineThoughtModal key={editingItem.id} sermonId={sermonId}
             thoughtId={addingThoughtToSection ? undefined : editingItem.id}

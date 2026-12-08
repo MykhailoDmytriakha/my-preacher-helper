@@ -6,6 +6,7 @@ import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
 import { useSermonStructureData } from '@/hooks/useSermonStructureData';
 import { getExportContent } from '@/utils/exportContent';
 import { mergeOutline } from '@/utils/mergeOutline';
+import { skippedWrite } from '@/utils/recoverableWrite';
 import type { AddOutlinePoint } from '@/components/column/types';
 import type { DocumentData } from '@/data-engine/types';
 import { toast } from 'sonner';
@@ -86,26 +87,29 @@ let moveSubPointHandler: ((subPointId: string) => void) | undefined;
 let deletedPointHandler: ((pointId: string, columnId: string) => void) | undefined;
 // An AI sorting review holds the board in most of these tests; the «Переместить…» tests switch it off.
 let mockAiReviewPending = true;
+const mockPlacementCaptured = jest.fn();
+const mockThoughtPlace = jest.fn((): Promise<void> | ReturnType<typeof skippedWrite> => Promise.resolve());
 
-jest.mock('@dnd-kit/core', () => {
-  const MockDndContext = ({ children, onDragEnd }: any) => {
+// The board lets a thought go at another place once, as a hand would: the page hands the release to its hook.
+jest.mock('@/mover/react', () => ({
+  ...jest.requireActual('@/mover/react'),
+  MoverBoard: ({ children, onPlace }: any) => {
+    const placed = React.useRef(false);
     React.useEffect(() => {
-      onDragEnd?.({ active: { id: 't1' } });
-    }, [onDragEnd]);
-    return <div data-testid="dnd-context">{children}</div>;
-  };
-  const MockDragOverlay = ({ children }: any) => <div data-testid="drag-overlay">{children}</div>;
-  return {
-    DndContext: MockDndContext,
-    DragOverlay: MockDragOverlay,
-    pointerWithin: jest.fn(),
-  };
-});
+      if (placed.current) return;
+      placed.current = true;
+      onPlace?.({ id: 't1', kind: 'thought', height: 100, home: { container: 'home', previous: null, next: null } },
+        { container: 'there', previous: null, next: null });
+    }, [onPlace]);
+    return <div data-testid="mover-board">{children}</div>;
+  },
+}));
 
 jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useAiSortingDiff', () => ({
   useAiSortingDiff: () => {
     const highlighted = { t1: { type: 'moved' as const } };
     return {
+      handlePlacementCaptured: mockPlacementCaptured,
       highlightedItems: highlighted,
       isDiffModeActive: mockAiReviewPending,
       isSorting: false,
@@ -162,20 +166,14 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useSermonActions', (
   }),
 }));
 
-jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useStructureDnd', () => ({
-  useStructureDnd: () => ({
-    sensors: [],
-    activeId: 't1',
-    handleDragStart: jest.fn(),
-    handleDragOver: jest.fn(),
-    handleDragEnd: jest.fn(),
-  }),
+// A thought is in the hand: the board holds still, as while a card was dragged before.
+jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useThoughtMover', () => ({
+  useThoughtMover: () => ({ carriedThoughtId: 't1', onLift: jest.fn(), onEnd: jest.fn(), onPlace: mockThoughtPlace }),
 }));
 
 jest.mock('@/components/SortableItem', () => ({
   __esModule: true,
   getCardClassName: jest.fn(() => ''),
-  SortableItemPreview: () => <div data-testid="sortable-item-preview" />,
   default: () => <div data-testid="sortable-item" />,
 }));
 
@@ -337,6 +335,28 @@ describe('StructurePage handlers', () => {
       expect(updateStructure).toHaveBeenCalled();
       expect(getExportContent).toHaveBeenCalled();
     });
+    // A thought let go at another place goes to the hook; once it is accepted, the AI review hears of it.
+    expect(mockThoughtPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', kind: 'thought' }), { container: 'there', previous: null, next: null });
+    await waitFor(() => expect(mockPlacementCaptured).toHaveBeenCalledWith('t1', expect.any(Object)));
+  });
+
+  it('tells the AI review nothing of a release that stored nothing', async () => {
+    suppressAutomaticColumnHandlers = true;
+    mockThoughtPlace.mockReturnValueOnce(skippedWrite());
+    const sermon = createMockSermon({ id: 'sermon-1', thoughts: [createMockThought({ id: 't1', text: 'Intro', tags: ['Introduction'] })],
+      structure: { introduction: ['t1'], main: [], conclusion: [], ambiguous: [] } });
+    (useSermonStructureData as jest.Mock).mockReturnValue({
+      sermon, setSermon: jest.fn(), containers: { introduction: [createMockItem({ id: 't1', content: 'Intro' })], main: [], conclusion: [], ambiguous: [] },
+      setContainers: jest.fn(), outlinePoints: { introduction: [], main: [], conclusion: [] },
+      requiredTagColors: { introduction: '#000', main: '#000', conclusion: '#000' }, allowedTags: [], loading: false, error: null,
+      isAmbiguousVisible: true, setIsAmbiguousVisible: jest.fn(), syncFromEngine: jest.fn(), retry: jest.fn(),
+    });
+
+    render(<StructurePage />);
+
+    await waitFor(() => expect(mockThoughtPlace).toHaveBeenCalledTimes(1));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(mockPlacementCaptured).not.toHaveBeenCalled();
   });
 
   it('routes AI sorting to the selected outline point in focus mode', async () => {

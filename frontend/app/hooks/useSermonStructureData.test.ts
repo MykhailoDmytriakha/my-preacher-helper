@@ -397,7 +397,7 @@ describe('useSermonStructureData Hook', () => {
     expect(result.current.containers.ambiguous.some(i => i.id === 't7' || i.id === 't1')).toBe(false);
   });
 
-  it('seeds positions when missing (ambiguous) and respects structure order when present', async () => {
+  it('invents no order number for a thought stored without one, and respects structure order when present', async () => {
     const sermonNoPositions: Sermon = {
       ...mockSermon,
       // clear structure so most go to ambiguous and get seeded
@@ -412,16 +412,15 @@ describe('useSermonStructureData Hook', () => {
     const { result } = renderData(sermonNoPositions);
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    // Items with structure tags go to their sections; positions should be seeded for stable ordering
+    // Items with structure tags go to their sections, in the order they are kept. The list is the order: a number
+    // made up here would shift whenever the section changes and stop meaning «between these two» (thoughtPlace.ts).
     const introItems = result.current.containers.introduction;
-    expect(introItems.length).toBe(2);
-    expect(typeof introItems[0].position).toBe('number');
-    expect(typeof introItems[1].position).toBe('number');
-    expect((introItems[0].position as number) < (introItems[1].position as number)).toBe(true);
+    expect(introItems.map(item => item.id)).toEqual(['p1', 'p2']);
+    expect(introItems.map(item => item.position)).toEqual([undefined, undefined]);
 
     const amb = result.current.containers.ambiguous;
     expect(amb.length).toBe(1);
-    expect(typeof amb[0].position).toBe('number');
+    expect(amb[0].position).toBeUndefined();
 
     // Now test respecting structure order even if positions are different
     const sermonWithPositions: Sermon = {

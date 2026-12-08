@@ -106,8 +106,8 @@ it.each(['edit', 'create'])('shows a captured manual %s while the board still di
   fireEvent.click(screen.getByTitle('structure.aiSortPoint'));
   await waitFor(() => expect(screen.getAllByTitle('structure.keepChanges')).toHaveLength(2));
   if (mode === 'edit') {
-    const card = screen.getByText(original).closest<HTMLElement>('[aria-roledescription="sortable"]');
-    if (!card) throw new Error('The thought is not on a sortable card');
+    const card = screen.getByText(original).closest<HTMLElement>('[data-mover-item]');
+    if (!card) throw new Error('The thought is not on a card of the board');
     fireEvent.click(within(card).getByTitle('structure.editThought'));
   } else {
     fireEvent.click(screen.getByTitle('structure.addThoughtToPoint'));

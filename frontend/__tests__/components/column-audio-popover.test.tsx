@@ -10,17 +10,6 @@ jest.mock('@/utils/recordingDraftStore', () => ({
   subscribeRecordingDrafts: () => () => undefined,
 }));
 
-
-// Stub dnd-kit hooks/components used by Column
-jest.mock('@dnd-kit/core', () => ({
-  useDroppable: () => ({ setNodeRef: jest.fn(), isOver: false })
-}));
-
-jest.mock('@dnd-kit/sortable', () => ({
-  SortableContext: ({ children }: any) => <>{children}</>,
-  verticalListSortingStrategy: jest.fn()
-}));
-
 // Stub @hello-pangea/dnd (used only in focus mode which we don't test here)
 jest.mock('@hello-pangea/dnd', () => ({
   DragDropContext: ({ children }: any) => <>{children}</>,

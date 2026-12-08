@@ -1,14 +1,20 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
 import React from 'react';
 
 import { Item } from '@/models/models';
+import { MoverBoard, moverContainerProps, useMoverItem } from '@/mover/react';
 
+import { thoughtLaneId } from '../../thoughtMover';
 import { AmbiguousSection } from '../AmbiguousSection';
 
 
-// Mock SortableItem component
+// Mock SortableItem component; the tests of a card in the hand switch to the real one.
+let mockRealCard = false;
 jest.mock('@/components/SortableItem', () => {
-  return function MockSortableItem({ item, onEdit, onDelete }: any) {
+  const { default: RealSortableItem } = jest.requireActual('@/components/SortableItem');
+  return function MockSortableItem(props: any) {
+    if (mockRealCard) return <RealSortableItem {...props} />;
+    const { item, onEdit, onDelete } = props;
     return (
       <div data-testid={`sortable-item-${item.id}`}>
         <span>{item.content}</span>
@@ -37,7 +43,6 @@ describe('AmbiguousSection', () => {
     onEdit: jest.fn(),
     onDelete: jest.fn(),
     deletingItemId: null,
-    activeId: null,
     focusedColumn: null,
     columnTitle: 'Unassigned'
   };
@@ -64,6 +69,79 @@ describe('AmbiguousSection', () => {
       cleanup();
       render(<AmbiguousSection {...defaultProps} items={undefined as any} />);
       expect(screen.getByText('structure.dropToAmbiguous')).toBeInTheDocument();
+    });
+  });
+
+  describe('a thought carried by hand', () => {
+    afterEach(() => { mockRealCard = false; });
+    const lane = thoughtLaneId({ section: 'ambiguous', pointId: null, subPointId: null });
+    function CarriedCard() {
+      const { props } = useMoverItem('carried', 'thought');
+      return <div {...props} data-testid="carried-card">Carried</div>;
+    }
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    const pointer = (type: string, x: number, y: number) =>
+      Object.assign(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }), { pointerId: 1, pointerType: 'mouse' });
+
+    it('is a lane of its own, and the open gap stands in place of the invitation of the empty section', () => {
+      render(
+        <MoverBoard onPlace={jest.fn()}>
+          <div {...moverContainerProps('elsewhere', 'thought')}><CarriedCard /></div>
+          <AmbiguousSection {...defaultProps} items={[]} />
+        </MoverBoard>,
+      );
+      const section = document.querySelector(`[data-mover-container="${CSS.escape(lane)}"]`) as HTMLElement;
+      expect(section).toHaveAttribute('data-mover-accepts', 'thought');
+      section.getBoundingClientRect = () => rect(0, 0, 600, 200);
+      const card = screen.getByTestId('carried-card');
+      card.getBoundingClientRect = () => rect(0, 1000, 300, 120);
+      act(() => { card.dispatchEvent(pointer('pointerdown', 150, 1050)); });
+      act(() => { window.dispatchEvent(pointer('pointermove', 150, 1070)); });
+      expect(screen.getByText('structure.dropToAmbiguous')).toBeInTheDocument();
+      act(() => { window.dispatchEvent(pointer('pointermove', 300, 100)); });
+      expect(screen.queryByText('structure.dropToAmbiguous')).not.toBeInTheDocument();
+      expect(section.querySelector('[data-mover-gap]')).toHaveStyle('height: 120px');
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+      expect(screen.getByText('structure.dropToAmbiguous')).toBeInTheDocument();
+    });
+
+    it('keeps a locked thought in its place: an entry of the section that does not lift; an unlocked one lifts', () => {
+      mockRealCard = true;
+      const onLift = jest.fn();
+      render(
+        <MoverBoard onPlace={jest.fn()} onLift={onLift}>
+          <AmbiguousSection {...defaultProps} items={[
+            { id: 'held', content: 'Locked thought', customTagNames: [], isLocked: true },
+            { id: 'free', content: 'Free thought', customTagNames: [] },
+          ]} />
+        </MoverBoard>,
+      );
+      const lift = (words: string) => {
+        const card = screen.getByText(words).closest('[data-mover-item]') as HTMLElement;
+        card.getBoundingClientRect = () => rect(0, 0, 300, 144);
+        act(() => { card.dispatchEvent(pointer('pointerdown', 150, 60)); });
+        act(() => { window.dispatchEvent(pointer('pointermove', 150, 90)); });
+        return card;
+      };
+      const held = lift('Locked thought');
+      expect(held).toHaveAttribute('data-mover-item', 'held');
+      expect(onLift).not.toHaveBeenCalled();
+      act(() => { window.dispatchEvent(pointer('pointerup', 150, 90)); });
+      lift('Free thought');
+      expect(onLift).toHaveBeenCalledWith(expect.objectContaining({ id: 'free' }));
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    });
+
+    it('marks its lane as a grid exactly when it lays the cards out side by side', () => {
+      const laneOf = () => document.querySelector(`[data-mover-container="${CSS.escape(lane)}"]`) as HTMLElement;
+      const { rerender } = render(<AmbiguousSection {...defaultProps} focusedColumn={null} />);
+      expect(laneOf().className).toContain('grid');
+      expect(laneOf()).toHaveAttribute('data-mover-layout', 'grid');
+      // One section in focus: the cards stand one under another.
+      rerender(<AmbiguousSection {...defaultProps} focusedColumn="main" />);
+      expect(laneOf().className).toContain('space-y-3');
+      expect(laneOf()).not.toHaveAttribute('data-mover-layout');
     });
   });
 

@@ -12,24 +12,6 @@ jest.mock('@/utils/recordingDraftStore', () => ({
 
 import '@testing-library/jest-dom';
 
-// Mocks for dnd libs used by Column/SermonPointPlaceholder
-jest.mock('@dnd-kit/core', () => ({
-  useDroppable: () => ({ setNodeRef: jest.fn(), isOver: false }),
-}));
-
-jest.mock('@dnd-kit/sortable', () => ({
-  SortableContext: ({ children }: any) => <div>{children}</div>,
-  verticalListSortingStrategy: jest.fn(),
-  useSortable: () => ({
-    attributes: {},
-    listeners: {},
-    setNodeRef: jest.fn(),
-    transform: null,
-    transition: null,
-    isDragging: false,
-  }),
-}));
-
 jest.mock('@hello-pangea/dnd', () => ({
   DragDropContext: ({ children }: any) => <>{children}</>,
   Droppable: ({ children }: any) => children({ droppableProps: {}, innerRef: jest.fn() }),

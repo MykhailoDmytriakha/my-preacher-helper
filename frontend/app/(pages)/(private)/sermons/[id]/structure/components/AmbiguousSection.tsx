@@ -1,56 +1,37 @@
-import { useDroppable } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy, rectSortingStrategy } from "@dnd-kit/sortable";
 import React from "react";
 
+import { withGap } from "@/components/column/ThoughtLanes";
 import SortableItem from "@/components/SortableItem";
 import { Item } from "@/models/models";
+import { moverContainerProps } from "@/mover/react";
 import { structureBodyPaddingClass, structureThoughtGridClass } from "@/utils/structureBoardLayout";
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
-interface DummyDropZoneProps {
-  container: string;
-}
+import { THOUGHT_KIND, thoughtLaneId, useThoughtLane } from "../thoughtMover";
 
-const DummyDropZone: React.FC<DummyDropZoneProps> = ({ container }) => {
+/** The section's one lane: a thought put here belongs to no section and no point. */
+const AMBIGUOUS_LANE_ID = thoughtLaneId({ section: 'ambiguous', pointId: null, subPointId: null });
+
+/** The invitation of an empty section; the open gap takes its place while a thought is carried over it. */
+const EmptyLaneInvitation: React.FC<{ container: string }> = ({ container }) => {
   const { t } = useTranslation();
-  const { setNodeRef, isOver } = useDroppable({ 
-    id: 'dummy-drop-zone',
-    data: { container: 'ambiguous' } 
-  });
-  
   return (
     <div
-      ref={setNodeRef}
       data-container={container}
       style={{ minHeight: "80px" }}
-      className={`p-4 text-center ${NEUTRAL_CAPTION} border-dashed border-2 col-span-full rounded transition-all ${
-        isOver 
-          ? 'border-blue-400 dark:border-blue-500 bg-blue-50 dark:bg-blue-900/20' 
-          : 'border-gray-300 dark:border-gray-600'
-      }`}
+      className={`p-4 text-center ${NEUTRAL_CAPTION} border-dashed border-2 col-span-full rounded transition-all border-gray-300 dark:border-gray-600`}
     >
       {t('structure.dropToAmbiguous', { defaultValue: 'Drop thoughts here to mark as unclear' })}
     </div>
   );
 };
 
-const AdditionalDropZone: React.FC = () => {
+/** The invitation at the end of a section that has thoughts: the hand finds the lane by it. */
+const TrailingInvitation: React.FC = () => {
   const { t } = useTranslation();
-  const { setNodeRef, isOver } = useDroppable({ 
-    id: 'ambiguous-additional-drop',
-    data: { container: 'ambiguous' } 
-  });
-  
   return (
-    <div
-      ref={setNodeRef}
-      className={`p-3 text-center ${NEUTRAL_CAPTION} border-dashed border-2 rounded transition-all ${
-        isOver 
-          ? 'border-blue-400 dark:border-blue-500 bg-blue-50 dark:bg-blue-900/20' 
-          : 'border-gray-300 dark:border-gray-600'
-      }`}
-    >
+    <div className={`p-3 text-center ${NEUTRAL_CAPTION} border-dashed border-2 rounded transition-all border-gray-300 dark:border-gray-600`}>
       {t('structure.dropToAmbiguous')}
     </div>
   );
@@ -63,7 +44,6 @@ interface AmbiguousSectionProps {
   onEdit: (item: Item) => void;
   onDelete: (itemId: string, containerId: string) => void;
   deletingItemId: string | null;
-  activeId: string | null;
   focusedColumn: string | null;
   columnTitle: string;
 }
@@ -75,14 +55,17 @@ export const AmbiguousSection: React.FC<AmbiguousSectionProps> = ({
   onEdit,
   onDelete,
   deletingItemId,
-  activeId,
   focusedColumn,
   columnTitle,
 }) => {
   const { t } = useTranslation();
   // Handle null/undefined items
-  const safeItems = items || [];
+  const safeItems = (items || []).map((item, index) => {
+    const itemId = typeof item.id === 'string' ? item.id : `ambiguous-${index}`;
+    return item.id === itemId ? item : { ...item, id: itemId };
+  });
   const itemCount = safeItems.length;
+  const { gap, empty } = useThoughtLane(AMBIGUOUS_LANE_ID, safeItems.map(item => item.id));
 
   // Only show ambiguous section if not in focus mode or if it has content
   if (focusedColumn && itemCount === 0) {
@@ -117,39 +100,33 @@ export const AmbiguousSection: React.FC<AmbiguousSectionProps> = ({
           </svg>
         </button>
         {isVisible && (
-          <SortableContext items={safeItems} strategy={focusedColumn ? verticalListSortingStrategy : rectSortingStrategy}>
-            <div className={`min-h-[100px] ${structureBodyPaddingClass} ${
+          <div
+            // On the wide board the cards stand side by side in a grid: the hand reads them by rows.
+            {...moverContainerProps(AMBIGUOUS_LANE_ID, THOUGHT_KIND, focusedColumn ? 'list' : 'grid')}
+            className={`min-h-[100px] ${structureBodyPaddingClass} ${
               !focusedColumn ? `${structureThoughtGridClass} gap-4` : 'space-y-3'
-            }`}>
-              {itemCount === 0 ? (
-                <DummyDropZone container="ambiguous" />
-              ) : (
-                <>
-                  {safeItems.map((item, index) => {
-                    const itemId = typeof item.id === 'string' ? item.id : `ambiguous-${index}`;
-                    const safeItem = item.id === itemId ? item : { ...item, id: itemId };
-                    return (
-                      <SortableItem
-                        key={itemId}
-                        item={safeItem}
-                        containerId="ambiguous"
-                        onEdit={onEdit}
-                        showDeleteIcon={true}
-                        onDelete={onDelete}
-                        isDeleting={itemId === deletingItemId}
-                        activeId={activeId}
-                      />
-                    );
-                  })}
-                  
-                  {/* Additional drop area at the end for consistency */}
-                  <div className="col-span-full">
-                    <AdditionalDropZone />
-                  </div>
-                </>
-              )}
-            </div>
-          </SortableContext>
+            } ${gap ? 'rounded-b-md bg-blue-50/40 dark:bg-blue-900/10' : ''}`}
+          >
+            {withGap(safeItems, item => item.id, gap, item => (
+              <SortableItem
+                key={item.id}
+                item={item}
+                containerId="ambiguous"
+                onEdit={onEdit}
+                showDeleteIcon={true}
+                onDelete={onDelete}
+                isDeleting={item.id === deletingItemId}
+                // A locked thought keeps its place here as in every other lane: it stays, the others go around it.
+                isLocked={Boolean(item.isLocked)}
+              />
+            ))}
+            {empty && !gap && <EmptyLaneInvitation container="ambiguous" />}
+            {!empty && (
+              <div className="col-span-full">
+                <TrailingInvitation />
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>

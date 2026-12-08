@@ -3,13 +3,16 @@ import { createInstance } from 'i18next';
 import React from 'react';
 import { toast } from 'sonner';
 
+import { thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
-import type { Item, Sermon } from '@/models/models';
 import { OfflineQueuedError } from '@/services/conflictSafeUpdate.client';
-import { awaitWriteOperation } from '@/utils/recoverableWrite';
+import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
 import en from '@locales/en/translation.json';
 
-import { useStructureDnd } from '../useStructureDnd';
+import { useThoughtMover } from '../useThoughtMover';
+
+import type { Item, Sermon } from '@/models/models';
+import type { MoverPlace } from '@/mover/react';
 
 jest.unmock('i18next');
 const mockTranslate = jest.fn();
@@ -17,7 +20,8 @@ jest.mock('@locales/useTranslation', () => ({ useTranslation: () => ({ t: mockTr
 jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
 
 const expectedFailure = 'Could not save the move immediately.';
-const makeStand = (preview: boolean, failure?: Error) => {
+/** Two thoughts of the introduction; the second one goes before the first, or to the main section. */
+const makeStand = (reorder: boolean, failure?: Error) => {
   const items: Item[] = ['first', 'second'].map((id, index) => ({
     id, content: `Words for ${id}`, requiredTags: [], customTagNames: [],
     outlinePointId: null, subPointId: null, position: (index + 1) * 1000,
@@ -34,28 +38,31 @@ const makeStand = (preview: boolean, failure?: Error) => {
     deleteThought: jest.fn(), createManualThought: jest.fn(), updateSermonOutline: jest.fn(),
   };
   const containersRef = { current: containers };
-  const hook = renderHook(() => useStructureDnd({
-    containers, containersRef, sermon, setContainers: jest.fn(), setSermon: jest.fn(),
-  }), { wrapper: ({ children }) => React.createElement(StructureWriterContext.Provider, { value: writer }, children) });
-  act(() => { hook.result.current.handleDragStart({ active: { id: 'second' } } as never); });
-  if (preview) containersRef.current = { ...containers, introduction: [{ ...items[1], position: 500 }, items[0]] };
-  const over = preview ? { id: 'second', data: { current: { container: 'introduction', outlinePointId: null } } }
-    : { id: 'main', data: { current: { container: 'main' } } };
-  const drop = () => awaitWriteOperation(hook.result.current.handleDragEnd({ active: { id: 'second' }, over } as never), () => undefined);
+  const hook = renderHook(() => useThoughtMover({ containersRef, sermon, setContainers: jest.fn(), setSermon: jest.fn() }),
+    { wrapper: ({ children }) => React.createElement(StructureWriterContext.Provider, { value: writer }, children) });
+  const place: MoverPlace = reorder
+    ? { container: thoughtLaneId({ section: 'introduction', pointId: null, subPointId: null }), previous: null, next: 'first' }
+    : { container: thoughtLaneId({ section: 'main', pointId: null, subPointId: null }), previous: null, next: null };
+  const carried = { id: 'second', kind: 'thought', height: 100, home: { container: 'home', previous: 'first', next: null } };
+  const drop = () => {
+    let operation!: WriteOperation;
+    act(() => { operation = hook.result.current.onPlace(carried, place); });
+    return awaitWriteOperation(operation, () => undefined);
+  };
   return { drop, writer };
 };
 
 beforeEach(() => { jest.clearAllMocks(); });
 
 it.each([
-  ['normal', false, 'en'], ['preview', true, 'en'],
-  ['normal default', false, 'missing'], ['preview default', true, 'missing'],
-] as const)('reports %s refusal without promising a rollback', async (_name, preview, language) => {
+  ['a move to another section', false, 'en'], ['a reorder', true, 'en'],
+  ['a move to another section, by default', false, 'missing'], ['a reorder, by default', true, 'missing'],
+] as const)('reports the refusal of %s without promising a rollback', async (_name, reorder, language) => {
   const i18n = createInstance();
   await i18n.init({ lng: language, fallbackLng: false, resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
   mockTranslate.mockImplementation((key, options) => i18n.t(key, options));
   const failure = new Error('Device capture refused');
-  const stand = makeStand(preview, failure);
+  const stand = makeStand(reorder, failure);
   await act(async () => { await expect(stand.drop()).rejects.toBe(failure); });
   expect(stand.writer.updateStructure).toHaveBeenCalledTimes(1);
   expect(stand.writer.updateThought).toHaveBeenCalledTimes(1);
