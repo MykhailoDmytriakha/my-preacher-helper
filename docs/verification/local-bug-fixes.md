@@ -13637,3 +13637,11 @@ In Sermons → Scratch, Undo now restores the original position of a moved card.
 The original-order, missing-neighbour, removed-card and converted-ID checks passed with 491 related tests, scoped ESLint, TypeScript, the local production build and independent review. Hidden Chrome at phone width verified the stored order after a reopen for a single card and a group, plus the unavailable-gap message with no write when the neighbour moved. Evidence is in artifacts/dec09-scratch-undo-gap/README.md. This closes the Undo variant of the tracker entry.
 
 After authorized release, use a disposable sermon at phone width. Move the middle card from a pool of at least three cards and undo the move. Reopen Scratch and verify their original order. Repeat with two non-adjacent cards selected in the pool.
+
+## BUG-20261208-scratch-board-move-edges — dropping a card in its existing position
+
+On the sermon Scratch board, the move check uses the visible order within the selected destination. Dropping contiguous cards back before the same neighbor, or at the same end of the list, skips the write. A real change still sends the placement command. The early success message, selection of a neighbor that moves or disappears, and deletion through the text editor remain tracked separately in the same entry.
+
+A focused regression failed on `f43954d51` because a card in another section separated two Pool cards in storage and triggered a needless placement call. The regression now passes with 191 related tests, TypeScript validation, a production-mode build and scoped ESLint (four inherited warnings). Against the isolated emulator, the old localhost build emitted one command and advanced to revision 2 for the unchanged drop. The corrected build emitted zero commands and stayed at revision 1. Moving the same card above its neighbor then emitted one acknowledged command and persisted across reopening. Visually inspected both corrected states in headless Chrome. Evidence is in the worktree case under `artifacts/dec09-scratch-noop-drop/`.
+
+After an authorized deployment, use one test sermon and one tab. Open Scratch, drop a Pool card in its current position, then move it past one neighbor and reopen. The first drop leaves the order and revision unchanged. The real move persists.

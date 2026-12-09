@@ -13,7 +13,7 @@ import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { resolveNoteSlot, type Point } from '@/utils/boardDnd';
 import { deviceChoice } from '@/utils/deviceChoice';
 import { SECTION_KEYS, type SectionKey } from '@/utils/outlineDnd';
-import { materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketches, outlineNoteTargetOf, placeScratchNotes, POOL_PLACE, resolveScratchDestination, resolveStoredScratchCard, sameScratchPlace, scratchPlaceOf, sortScratch, type ScratchEditLocation, type ScratchNoteIdentity, type ScratchPlace } from '@/utils/scratchPlacement';
+import { materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketches, outlineNoteTargetOf, POOL_PLACE, resolveScratchDestination, resolveStoredScratchCard, sameScratchPlace, sortScratch, type ScratchEditLocation, type ScratchNoteIdentity, type ScratchPlace } from '@/utils/scratchPlacement';
 import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
@@ -277,13 +277,6 @@ export default function ScratchSortingBoard({
   }, [justPlaced]);
 
   const sorted = useMemo(() => sortScratch(notes, outline), [notes, outline]);
-  /** A move that would leave every note where it is and in the same order. */
-  const changesNothing = useCallback((ids: string[], place: ScratchPlace, beforeId?: string) => {
-    // The board shows the nodes' old one-line reminders as notes too, so the check runs on the same list.
-    const shown = [...outlineNoteSketches(outline), ...notes];
-    const signature = (list: readonly ScratchNote[]) => list.map((note) => `${note.id}@${placeKey(scratchPlaceOf(note, outline))}`).join(',');
-    return signature(placeScratchNotes(shown, ids, place, beforeId)) === signature(shown);
-  }, [notes, outline]);
   /** Each place's notes in the order the board shows them (the stored order). */
   const orderByPlace = useMemo(() => {
     const order = new Map<string, string[]>();
@@ -298,6 +291,14 @@ export default function ScratchSortingBoard({
     });
     return order;
   }, [sorted]);
+  /** A drop changes nothing when the carried cards already sit together at the chosen gap. */
+  const changesNothing = useCallback((ids: readonly string[], place: ScratchPlace, beforeId?: string) => {
+    if (!ids.length) return true;
+    const order = orderByPlace.get(placeKey(place));
+    if (!order) return false;
+    const start = order.indexOf(ids[0]);
+    return start >= 0 && order[start + ids.length] === beforeId && ids.every((id, offset) => order[start + offset] === id);
+  }, [orderByPlace]);
   const placeById = useMemo(() => {
     const places = new Map<string, ScratchPlace>();
     sorted.pool.forEach((note) => places.set(note.id, POOL_PLACE));

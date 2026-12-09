@@ -121,6 +121,25 @@ describe('ScratchSortingBoard', () => {
     expect(props.onPlace).toHaveBeenCalledWith(['n1'], { section: 'main', pointId: 'p1', subPointId: null }, undefined);
   });
 
+  it.each([false, true])('does not save a drop that leaves the card in its original gap (following card: %s)', hasFollower => {
+    const shown = [note('earlier', { section: 'main' }), note('n5', { section: 'main' }), note('in-pool')];
+    if (hasFollower) shown.push(note('later', { section: 'main' }));
+    const { onPlace } = renderBoard({ notes: shown });
+    mockCardRect('earlier', 5, 20);
+    if (hasFollower) mockCardRect('later', 80, 20);
+    startDrag();
+    endDrag('main::');
+    expect(onPlace).not.toHaveBeenCalled();
+  });
+
+  it('saves a drop that changes the card order within the same place', () => {
+    const { onPlace } = renderBoard({ notes: [note('n5', { section: 'main' }), note('earlier', { section: 'main' }), note('in-pool')] });
+    mockCardRect('earlier', 5, 20);
+    startDrag();
+    endDrag('main::');
+    expect(onPlace).toHaveBeenCalledWith(['n5'], { section: 'main', pointId: null, subPointId: null }, undefined);
+  });
+
   it('restores the middle card before its original neighbour when undoing a move', async () => {
     const user = userEvent.setup();
     const opening = [note('first'), note('middle'), note('last')];
