@@ -791,7 +791,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     // moves the engine itself names the answer of the earlier one (`atomicCommits.ts`, `outlineSubpointSeen`).
     const version = shownPlacementVersion.current;
     return structureWriter.updateSermonOutline(sermonId, after, before, undefined,
-      { apply: (base, _input, edit) => edit(base), ...(version && { subPointMove: { pointId: subPointId, before, version } }) })
+      { apply: (base, _input, edit) => edit(base), subPointMove: { pointId: subPointId, before, version } })
       .then(() => {
         if (byHand) settleHandMove(true);
         if (!boardOpen.current || byHand) return;

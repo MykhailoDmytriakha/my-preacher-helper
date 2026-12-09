@@ -3,12 +3,14 @@ import type { Sermon, SermonOutline } from '@/models/models';
 import type { OutlineAddition } from '@/utils/outlineAddition';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
+type OutlineSubPointMove = Omit<OutlinePointMove, 'version'> & { version?: OutlinePointMove['version'] };
+
 /** Per-screen input ancestry, not a stored draft or evidence of durable capture. */
 export interface OutlineInputSequence {
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
   storeTitleBeforeShowing?: boolean;
-  subPointMove?: OutlinePointMove;
+  subPointMove?: OutlineSubPointMove;
   /** A level gesture rechecks its seam in the draft it actually changes. */
   projectLive?: (current: Sermon) => SermonOutline | undefined;
   apply<T>(base: SermonOutline | null, input: SermonOutline, edit: (base: SermonOutline | null) => T): T;
@@ -23,7 +25,7 @@ interface OutlineInput {
   base: SermonOutline | null;
   pointMove?: OutlinePointMove;
   pointAddition?: OutlineAddition;
-  subPointMove?: OutlinePointMove;
+  subPointMove?: OutlineSubPointMove;
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
   storeTitleBeforeShowing?: boolean;

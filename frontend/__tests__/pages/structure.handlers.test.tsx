@@ -2008,8 +2008,7 @@ describe('StructurePage handlers', () => {
         expect(updateSermonOutline).toHaveBeenCalledTimes(1);
         const [, , before, collision, sequence] = updateSermonOutline.mock.calls[0];
         expect([before, collision]).toEqual([plan, undefined]);
-        expect(sequence).toEqual({ apply: expect.any(Function) });
-        expect(sequence).not.toHaveProperty('subPointMove');
+        expect(sequence).toEqual({ apply: expect.any(Function), subPointMove: { pointId: 'question', before: plan, version: undefined } });
         expect(subPointsShown('introduction', 'welcome')).toEqual(['question', 'hook']);
       });
     });

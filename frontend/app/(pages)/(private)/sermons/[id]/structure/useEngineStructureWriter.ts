@@ -11,7 +11,7 @@ import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { mergeOutline } from '@/utils/mergeOutline';
 import { mergeSections } from '@/utils/mergeSections';
 import { projectOutlineAddition } from '@/utils/outlineAddition';
-import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
+import { findPointSection, hasOutlinePointOrder, outlinePointGap, outlinePointOrder, outlineSubpointGap, projectOutlinePoint } from '@/utils/outlineDnd';
 import { captureOutlinePlanChange, restoreOutlinePlanChange, restoreOutlinePoint, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import { placeOfNode, scratchNoteAt } from '@/utils/scratchPlacement';
 import { readOutlineTitleText, sermonNoteChanged, withOutlineTitleText } from '@/utils/sermonNoteText';
@@ -287,13 +287,16 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
         });
       }
       const gesture = inputSequence?.subPointMove;
-      const liveVersion = gesture && document.outlinePlacementVersion?.();
-      if (gesture && liveVersion && liveVersion.generation !== gesture.version.generation) throw unavailable();
+      const version = gesture?.version;
+      const liveVersion = version && document.outlinePlacementVersion?.();
+      if (version && liveVersion && liveVersion.generation !== version.generation) throw unavailable();
       // An editor remembers the version it opened with, and the person's own earlier saves move the saved
       // copy on. The hand has seen that copy when it shows every sub-point where this gesture found it.
-      const seen = gesture && document.outlinePlacementVersion?.(gesture.before, 'subpoints');
-      const move = gesture && document.commitSubpointMove && captureOutlineSubpointMove(gesture.before, outline,
-        gesture.pointId, (seen ?? gesture.version).observedRevision, document.captureActionTime?.() ?? null);
+      const seen = gesture && version && document.outlinePlacementVersion?.(gesture.before, 'subpoints');
+      const move = gesture && version && document.commitSubpointMove && captureOutlineSubpointMove(gesture.before, outline,
+        gesture.pointId, (seen ?? version).observedRevision, document.captureActionTime?.() ?? null);
+      const opening = gesture && outlineSubpointGap(gesture.before, gesture.pointId);
+      const destination = gesture && outlineSubpointGap(outline, gesture.pointId);
       const target = move ? { update: (fn: DocumentUpdater) => document.commitSubpointMove!(fn, move) } : document;
       const titleOpening = inputSequence?.titleOpening;
       if (titleOpening && !inputSequence?.titleChoice && !move) {
@@ -305,6 +308,12 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       const placeChanged = Object.assign(new Error('The outline placement changed'), { code: 'decision-changed' });
       try {
         const result = await editEngineSermon(target, owner, current => {
+          if (gesture) {
+            // A stale board can bring back a removed point when the merge changes its children.
+            const live = current.outline;
+            if (!live || !opening || !destination || !findPointSection(live, opening.parentId)
+              || !findPointSection(live, destination.parentId) || !outlineSubpointGap(live, gesture.pointId)) throw placeChanged;
+          }
           if (inputSequence?.projectLive) {
             const placed = inputSequence.projectLive(current);
             if (!placed) throw placeChanged;

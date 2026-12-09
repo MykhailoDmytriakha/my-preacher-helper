@@ -66,6 +66,22 @@ describe('a sub-point moved right after the person\'s own change of the plan', (
   const swapped = (plan: SermonOutline): SermonOutline => ({ ...plan, introduction: [{ ...plan.introduction[0], subPoints: [sub('question', 1000), sub('hook', 2750)] }] });
   const underGrace: OutlineSubpointGap = { parentId: 'grace', previous: 'given', next: 'received' };
 
+  it('does not restore a point removed while an earlier sub-point move was waiting to be delivered', async () => {
+    const { mac, editor } = await open();
+    const phone = await world.device('phone');
+    await phone.open(sermonRef);
+    mac.goOffline();
+    await move(mac, editor, 'question', underGrace);
+    await phone.save(sermonRef, value => replaceSermonOutline(value as unknown as Sermon,
+      { ...outline, main: outline.main.filter(point => point.id !== 'grace') }) as unknown as DocumentData);
+
+    await mac.goOnline();
+
+    expect(named()).toEqual([[], [1]]);
+    expect(await stored()).toEqual({ ...outline, main: [outline.main[1]] });
+    expect(await kept()).toEqual({ under: ['welcome', 'welcome'], writes: 1 });
+  });
+
   it('without a network: two sub-points change places, then one of them goes to another point', async () => {
     const { mac, editor } = await open();
     mac.goOffline();

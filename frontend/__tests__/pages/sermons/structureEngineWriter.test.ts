@@ -247,8 +247,8 @@ describe('a sub-point carried to another point after an own save in the same edi
     };
     return { state, moves, writer: createEngineStructureWriter(document, 'owner-1') };
   }
-  const carry = (writer: ReturnType<typeof editorOn>['writer']) => writer.updateSermonOutline('s1', carried, afterOwnReorder, undefined,
-    { apply: (inputBase, _input, edit) => edit(inputBase), subPointMove: { pointId: 'not by works', before: afterOwnReorder, version: openedWith } });
+  const carry = (writer: ReturnType<typeof editorOn>['writer'], signed = true) => writer.updateSermonOutline('s1', carried, afterOwnReorder, undefined,
+    { apply: (inputBase, _input, edit) => edit(inputBase), subPointMove: { pointId: 'not by works', before: afterOwnReorder, ...(signed && { version: openedWith }) } });
 
   it('names the saved revision the hand has seen, not the one the editor opened with', async () => {
     const { state, moves, writer } = editorOn({ outline: afterOwnReorder, revision: 2 });
@@ -258,6 +258,25 @@ describe('a sub-point carried to another point after an own save in the same edi
     expect(moves).toEqual([{ subPointId: 'not by works', observedRevision: 2, time: null,
       opening: { parentId: 'p1', previous: 'by faith', next: 'a gift' }, destination: { parentId: 'p2', previous: 'received', next: null } }]);
     expect((state.current!.outline as unknown as SermonOutline).main[1].subPoints?.map(sub => sub.id)).toEqual(['received', 'not by works']);
+  });
+
+  it.each([true, false])('keeps a sub-point at its source when the receiving point was removed (signed: %s)', async signed => {
+    const live = { ...afterOwnReorder, main: afterOwnReorder.main.slice(0, 1) };
+    const { state, writer } = signed ? editorOn({ outline: afterOwnReorder, revision: 2 }) : draft(base());
+    state.current!.outline = live as unknown as DocumentData;
+
+    await expect(carry(writer, signed)).rejects.toMatchObject({ code: 'decision-changed' });
+
+    expect(state.current!.outline).toEqual(live);
+  });
+
+  it('does not bring back the original point after the sub-point has already been moved out of it', async () => {
+    const live = { ...carried, main: carried.main.slice(1) };
+    const { state, writer } = draft({ ...base(), outline: live } as unknown as DocumentData);
+
+    await expect(carry(writer, false)).rejects.toMatchObject({ code: 'decision-changed' });
+
+    expect(state.current!.outline).toEqual(live);
   });
 
   it('keeps the opening revision while the saved copy shows the sub-points elsewhere', async () => {
