@@ -6,9 +6,17 @@ import OutlineBoard from '@/components/plan-editor/OutlineBoard';
 import type { SermonOutline } from '@/models/models';
 
 let mockDrop: (event: unknown) => void;
+let mockBeforeLanding: (event: unknown) => boolean | Promise<boolean>;
+let mockAutoScroll: boolean;
 jest.mock('@dnd-kit/core', () => ({
-  DndContext: ({ children, onDragEnd }: React.PropsWithChildren<{ onDragEnd: typeof mockDrop }>) => { mockDrop = onDragEnd; return <>{children}</>; },
+  DndContext: ({ children, onDragEnd, cancelDrop, autoScroll }: React.PropsWithChildren<{
+    onDragEnd: typeof mockDrop; cancelDrop: typeof mockBeforeLanding; autoScroll: boolean;
+  }>) => {
+    mockDrop = onDragEnd; mockBeforeLanding = cancelDrop; mockAutoScroll = autoScroll;
+    return <>{children}</>;
+  },
   DragOverlay: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  defaultDropAnimationSideEffects: () => () => undefined,
   MeasuringStrategy: { Always: 'always' },
   MouseSensor: jest.fn(), TouchSensor: jest.fn(), KeyboardSensor: jest.fn(),
   pointerWithin: () => [], rectIntersection: () => [], useSensor: () => ({}), useSensors: () => [],
@@ -30,6 +38,38 @@ function setup(isReadOnly = false) {
   return { value, onChange, onPlace };
 }
 const drop = (active: string, over: string | null) => act(() => mockDrop({ active: { id: active }, over: over ? { id: over } : null, collisions: null }));
+
+it('lands on the locally published order and captures the movement only once', async () => {
+  const animation = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
+  Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: jest.fn() });
+  try {
+    const value = outline();
+    const onPointMove = jest.fn<Promise<void>, [SermonOutline, string]>().mockResolvedValue(undefined);
+    const onChange = jest.fn();
+    const view = render(<OutlineBoard value={value} onChange={onChange} onPointMove={onPointMove} />);
+    expect(mockAutoScroll).toBe(true);
+    let ended = false;
+    const event = { active: { id: 'point:source' }, over: { id: 'gap:main:1' }, collisions: [] };
+    let finish: Promise<boolean> | undefined;
+    await act(async () => {
+      finish = Promise.resolve(mockBeforeLanding(event)).then(cancelled => { ended = true; return cancelled; });
+    });
+    expect(ended).toBe(false);
+    expect(mockAutoScroll).toBe(false);
+    expect(onPointMove).toHaveBeenCalledTimes(1);
+    const [after] = onPointMove.mock.calls[0];
+    view.rerender(<OutlineBoard value={after} onChange={onChange} onPointMove={onPointMove} />);
+    await expect(finish).resolves.toBe(false);
+    expect(mockAutoScroll).toBe(false);
+    drop('point:source', 'gap:main:1');
+    expect(mockAutoScroll).toBe(true);
+    expect(onPointMove).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    if (animation) Object.defineProperty(HTMLElement.prototype, 'animate', animation);
+    else delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+  }
+});
 
 it.each(['into-point:target', 'subgap:target:0'])('reparents a subpoint and its placed notes through %s', target => {
   const result = setup();

@@ -25,6 +25,7 @@ import type { SermonOutline } from '@/models/models';
 const droppableCalls: { id: string; disabled: boolean }[] = [];
 
 jest.mock('@dnd-kit/core', () => ({
+  defaultDropAnimationSideEffects: jest.requireActual('@dnd-kit/core').defaultDropAnimationSideEffects,
   DndContext: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DragOverlay: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   MeasuringStrategy: { Always: 'always' },

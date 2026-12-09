@@ -38,6 +38,7 @@ import { indexScratchNotes } from './outlineBoardNotes';
 import { useNewOutlineTitleDraft, useOutlineTitleDraft, type OutlineCreation } from './OutlineTitleDrafts';
 import { ScratchNotePool, ScratchNoteStrip, SCRATCH_DROP_OVER_CLASS } from './ScratchNoteLayer';
 import { useOutlineBoardDrag } from './useOutlineBoardDrag';
+import { useOutlinePointDropMotion } from './useOutlinePointDropMotion';
 
 import type { ScratchLayerProps } from './outlineBoardTypes';
 import type { OutlinePoint, ScratchNote, SermonOutline, SubPoint } from '@/models/models';
@@ -105,7 +106,7 @@ interface OutlineBoardProps {
   value: SermonOutline;
   onChange: (next: SermonOutline) => OutlineCreation;
   captureTitleEdit?: (opening: OutlineTitleOpening) => (title: string) => Promise<void>;
-  onPointMove?: (next: SermonOutline, pointId: string) => void;
+  onPointMove?: (next: SermonOutline, pointId: string) => Promise<void> | void;
   onSubPointPlacement?: (next: SermonOutline, subPointId: string) => void;
   isReadOnly?: boolean;
   /** Tailwind classes for the columns grid container. */
@@ -150,6 +151,8 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
       : t('dragAndDrop.placeSectionAt', { section, position: place.position });
   }, [t]);
   const dndAccessibility = useDndKitAccessibility({ placeOf });
+  const dropMotion = useOutlinePointDropMotion(value);
+  const capturedPointDrop = useRef<string | null>(null);
   const { activeDrag, hoveredDropId, noteSlot, activeNoteHeight, liftedNoteId, keptNoteId, overlayCardRef, boardRef, sensors,
     collisionDetection, keepHandleUnderFinger, onDragStart, onDragMove, onDragOver,
     handleNoteDrop, noteHomeOf, clearActiveDrag, resetNoteDrag, cancelDrag } = useOutlineBoardDrag(points, scratch, notesInContainer);
@@ -393,6 +396,24 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     setPendingSubPointDelete(null);
   };
 
+  // dnd-kit measures the landing as it ends the gesture. Give the template editor
+  // time to render its local commit first. The network delivery is independent.
+  const capturePointBeforeLanding = (event: DragEndEvent): boolean | Promise<boolean> => {
+    const subject = parseDragId(String(event.active.id));
+    if (isReadOnly || !onPointMove || subject?.kind !== 'point' || !event.over) return false;
+    const transition = resolveOutlineDrop(toOutline(points), subject, String(event.over.id), scratch?.placements);
+    if (!transition || !findPointSection(transition.next, subject.id) || transition.placementChanges.length) return false;
+    const landing = dropMotion.begin(transition.next, subject.id);
+    if (!landing) return false;
+    capturedPointDrop.current = String(event.active.id);
+    try {
+      void Promise.resolve(onPointMove(transition.next, subject.id)).catch(landing.refuse);
+    } catch {
+      landing.refuse();
+    }
+    return landing.complete;
+  };
+
   /**
    * ONE DROP, READ AS A SENTENCE.
    *
@@ -404,6 +425,11 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
   const onDragEnd = (event: DragEndEvent) => {
     const subject = parseDragId(String(event.active.id));
     clearActiveDrag();
+    if (capturedPointDrop.current === String(event.active.id)) {
+      capturedPointDrop.current = null;
+      dropMotion.endCapture();
+      return;
+    }
     const overId = event.over ? String(event.over.id) : null;
 
     if (subject?.kind === 'note') {
@@ -419,7 +445,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     const { next, placementChanges, subPointMove } = transition;
 
     const remainsAPoint = subject.kind === 'point' && findPointSection(next, subject.id);
-    if (remainsAPoint && onPointMove) onPointMove(next, subject.id);
+    if (remainsAPoint && onPointMove) void Promise.resolve(onPointMove(next, subject.id)).catch(() => undefined);
     else if (subPointMove && onSubPointPlacement) onSubPointPlacement(next, subject.id);
     else onChange(next);
     // Re-file the notes whose address the move invalidated (pure remap above).
@@ -966,7 +992,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     );
   };
 
-  const boardColumns = <div className={className}>{SECTIONS.map((s) => renderColumn(s.key, s.styleKey))}</div>;
+  const boardColumns = <div ref={dropMotion.board} className={className}>{SECTIONS.map((s) => renderColumn(s.key, s.styleKey))}</div>;
   const pendingDeleteOverlay = pendingDelete ? (
     <DeleteQuestion onCancel={() => setPendingDelete(null)}>
         <h3 className="text-base font-semibold text-slate-800 dark:text-gray-100">
@@ -997,6 +1023,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
       <DndContext
         accessibility={dndAccessibility}
         sensors={sensors}
+        autoScroll={!dropMotion.capturing}
         /*
          * `pointerWithin` and not the default: a card sits INSIDE a column, and a
          * gap sits inside the same space again. Distance-to-centre would keep
@@ -1023,10 +1050,19 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
          * official tree example takes the same precaution.
          */
         measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
-        onDragStart={onDragStart}
+        onDragStart={event => {
+          dropMotion.reset();
+          capturedPointDrop.current = null;
+          onDragStart(event);
+        }}
         onDragMove={onDragMove}
         onDragOver={onDragOver}
-        onDragCancel={cancelDrag}
+        cancelDrop={capturePointBeforeLanding}
+        onDragCancel={() => {
+          capturedPointDrop.current = null;
+          dropMotion.reset();
+          cancelDrag();
+        }}
         onDragEnd={onDragEnd}
       >
         {scratch ? (
@@ -1049,7 +1085,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
           portals it to the body for the same reason.
         */}
         {renderInBodyPortal(
-          <DragOverlay dropAnimation={null} modifiers={[keepHandleUnderFinger]}>
+          <DragOverlay dropAnimation={dropMotion.animation} modifiers={[keepHandleUnderFinger]}>
             {activeDrag?.kind === 'note' && scratch ? (
               /*
                * A NOTE FLIES AS ITSELF. The copy is the card the finger picked up —

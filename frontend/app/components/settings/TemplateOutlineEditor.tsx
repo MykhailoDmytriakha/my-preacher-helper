@@ -106,7 +106,7 @@ const TemplateOutlineEditor = forwardRef<TemplateOutlineEditorHandle, { template
         restore={(opening, title) => document.captureTemplateTitle(opening)(title)} />}
       {document.loading && !document.data ? <p className={`text-sm ${NEUTRAL_CAPTION}`}>{t('settings.loading')}</p>
         : document.data && <OutlineBoard value={document.data.structure as unknown as SermonOutline}
-          isReadOnly={disabled || document.readOnly} onPointMove={(next, id) => { void movePoint(next, id)?.catch(() => undefined); }}
+          isReadOnly={disabled || document.readOnly} onPointMove={movePoint}
           onSubPointPlacement={(next, id) => { void moveSubpoint(next, id).catch(() => undefined); }} captureTitleEdit={document.captureTemplateTitle} className={`${outlinePointGridClass} gap-3`}
           onChange={structure => {
             const captured = document.update(current => {

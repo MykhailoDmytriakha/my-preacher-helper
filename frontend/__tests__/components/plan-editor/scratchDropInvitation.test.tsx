@@ -31,6 +31,7 @@ type Handlers = {
 let handlers: Handlers = {};
 
 jest.mock('@dnd-kit/core', () => ({
+  defaultDropAnimationSideEffects: jest.requireActual('@dnd-kit/core').defaultDropAnimationSideEffects,
   DndContext: ({
     children,
     onDragStart,
