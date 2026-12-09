@@ -13743,3 +13743,11 @@ In Sermons → open a sermon → Structure → Move on a sub-point, identical na
 The component regression and baseline Chrome showed two identical buttons. The corrected dialog displayed distinct labels in English and Russian. Choosing the first placed the sub-point between the two examples. Choosing the second placed it after both. Reopening showed each selected location, and the linked thought followed the sub-point. The neighbors retained their stored positions. Visually checked the menus and the reopened outline. The 291 related tests, TypeScript, production build and scoped ESLint passed. Evidence is under `artifacts/dec09-duplicate-subpoint/`.
 
 After authorized deployment, choose each of the two numbered destinations in a disposable sermon with two identical sub-point titles. Reopen the sermon to verify the selected location and the linked thought.
+
+## BUG-20261209-sketch-undo-later-move-inside-gap
+
+In Sermons → open a sermon → Structure or Scratch, Undo refers to the placement it was offered for. The server checks the last placement of each sketch in the return request. A later move of the same sketch takes priority, including a move inside the original boundaries. A later move of a neighboring sketch still allows the original sketch to return.
+
+On the baseline, two Chrome sessions for the same user showed the old Undo returning a sketch after a newer move within the same gap. On the corrected build, both Structure and the mobile Scratch layout kept the later order and explained that the return was unavailable. Structure also confirmed an ordinary return after a different sketch entered the gap. Verified the visible order after the server response and reviewed the screenshots. The 183 focused tests cover the stale Undo, the same-device offline sequence and confirmation when the right neighbor disappears. TypeScript, the production build, scoped ESLint and independent review passed. Evidence is under `artifacts/dec09-scratch-undo-crossed/`.
+
+After authorized deployment, move a sketch in a disposable sermon and press Undo once. Reopen to verify its previous place. Use two isolated emulator sessions for the controlled cross-device cases.

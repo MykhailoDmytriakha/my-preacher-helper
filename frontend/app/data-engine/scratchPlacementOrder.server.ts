@@ -129,6 +129,14 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
   };
   const saved = new Map(notes.map(note => [identity(note), note]));
   const previous = new Map(tracked.moves.map(proof => [keyOf(proof.id, proof.born), proof]));
+  const { scratchPlacement: _placement, ...orderedCommand } = command;
+  if (action.undoOf && !action.notes.every(note => {
+    const key = keyOf(note.id, note.createdAt);
+    return saved.has(key) && previous.get(key)?.operationId === action.undoOf;
+  })) {
+    // Undo backs out one earlier move. The card may still be in that gap after a different move.
+    return { ...unchanged, command: { ...orderedCommand, changes: orderedScratchChanges(command.changes, value, value) } };
+  }
   const untracked = untrackedConversions(value, action, requested, previous, revision);
   const placement = commandFingerprint([action.place, action.anchor, action.leftAnchor ?? null]);
   const unresolved: ScratchNote[] = action.notes.flatMap(shown => {
@@ -158,7 +166,6 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
   }));
   const conflicts = placementConflict(requested, action, unresolved, projected ? moving : [], outline);
   const changes = orderedScratchChanges(command.changes, value, projected ?? value);
-  const { scratchPlacement: _placement, ...orderedCommand } = command;
   return { command: { ...orderedCommand, changes }, conflicts, proofs };
 }
 

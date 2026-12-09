@@ -40,6 +40,9 @@ const notes: ScratchNote[] = [
 ];
 
 type Props = ComponentProps<typeof ScratchSortingBoard>;
+type OnCaptured = NonNullable<Parameters<Props['onPlace']>[3]>;
+const moveReceipt = { operationId: 'move-request' };
+const undoReceipt = { operationId: 'undo-request', acceptedUndo: Promise.resolve(true) };
 const placementArgs = ([ids, place, beforeId]: Parameters<Props['onPlace']>) => [ids, place, beforeId] as const;
 function boardProps(overrides: Partial<Props> = {}): Props {
   return {
@@ -50,8 +53,8 @@ function boardProps(overrides: Partial<Props> = {}): Props {
     pointThoughtCount: () => 0,
     renderText: (shown, editSignal) => <span data-signal={editSignal}>{shown.text}</span>,
     onDelete: jest.fn(),
-    onPlace: jest.fn((_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: () => void) => {
-      onCaptured?.();
+    onPlace: jest.fn((_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: OnCaptured, undoOf?: string) => {
+      onCaptured?.(undoOf ? undoReceipt : moveReceipt);
       return Promise.resolve();
     }),
     onCreatePoint: jest.fn(() => Promise.resolve(true)),
@@ -130,7 +133,7 @@ describe('ScratchSortingBoard', () => {
     let complete!: () => void;
     let refuse!: (reason: Error) => void;
     const pending = new Promise<void>((resolve, reject) => { complete = resolve; refuse = reject; });
-    const onPlace = jest.fn((_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: () => void) => pending.then(() => onCaptured?.()));
+    const onPlace = jest.fn((_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: OnCaptured) => pending.then(() => onCaptured?.(moveReceipt)));
     renderBoard({ onPlace });
     await user.click(within(card('n1')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
     await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
@@ -150,8 +153,8 @@ describe('ScratchSortingBoard', () => {
 
   it('offers Undo when the exact refused move is later kept by a retry', async () => {
     const user = userEvent.setup();
-    let reportCapture: (() => void) | undefined;
-    const onPlace = jest.fn((_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: () => void) => {
+    let reportCapture: OnCaptured | undefined;
+    const onPlace = jest.fn((_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: OnCaptured) => {
       reportCapture = onCaptured;
       return Promise.reject(new Error('Local store refused the first attempt'));
     });
@@ -161,7 +164,7 @@ describe('ScratchSortingBoard', () => {
     expect(screen.queryByText('scratch.sort.moved')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'scratch.card.undoDelete' })).not.toBeInTheDocument();
 
-    await act(async () => { reportCapture?.(); });
+    await act(async () => { reportCapture?.(moveReceipt); });
     expect(screen.getByText('scratch.sort.moved')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'scratch.card.undoDelete' })).toBeEnabled();
     expect(onPlace).toHaveBeenCalledTimes(1);
@@ -170,8 +173,9 @@ describe('ScratchSortingBoard', () => {
   it('keeps Undo for the later move when an earlier save finishes after it', async () => {
     const user = userEvent.setup();
     const completed: Array<() => void> = [];
-    const onPlace = jest.fn((_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: () => void) => new Promise<void>(resolve => {
-      completed.push(() => { onCaptured?.(); resolve(); });
+    const onPlace = jest.fn((_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: OnCaptured) => new Promise<void>(resolve => {
+      const operationId = `move-${completed.length}`;
+      completed.push(() => { onCaptured?.({ operationId }); resolve(); });
     }));
     const { props, rerender } = renderBoardWithRerender({ onPlace });
     await user.click(within(card('n1')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
@@ -184,7 +188,7 @@ describe('ScratchSortingBoard', () => {
     await act(async () => { completed[1](); });
     await act(async () => { completed[0](); });
     await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
-    expect(props.onPlace).toHaveBeenLastCalledWith(['n2'], POOL_PLACE, undefined);
+    expect(props.onPlace).toHaveBeenLastCalledWith(['n2'], POOL_PLACE, undefined, expect.any(Function), 'move-1');
   });
 
   it.each([false, true])('does not save a drop that leaves the card in its original gap (following card: %s)', hasFollower => {
@@ -245,6 +249,22 @@ describe('ScratchSortingBoard', () => {
     rerender(<ScratchSortingBoard {...props} notes={restored} />);
     expect(within(screen.getByLabelText('scratch.sort.pool', { selector: 'div' })).getAllByTestId(/^scratch-sketch-/).map(row => row.dataset.testid))
       .toEqual(opening.map(row => `scratch-sketch-${row.id}`));
+  });
+
+  it('reports that Undo was skipped when the original placement has been superseded', async () => {
+    const user = userEvent.setup();
+    const onPlace = jest.fn(async (_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: OnCaptured, undoOf?: string) => {
+      onCaptured?.(undoOf ? { ...undoReceipt, acceptedUndo: Promise.resolve(false) } : moveReceipt);
+    });
+    const { props, rerender } = renderBoardWithRerender({ onPlace });
+    await user.click(within(card('n1')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
+    rerender(<ScratchSortingBoard {...props} notes={placeScratchNotes(notes, ...placementArgs(onPlace.mock.calls[0]))} />);
+
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+
+    expect(onPlace).toHaveBeenLastCalledWith(['n1'], POOL_PLACE, 'n2', expect.any(Function), moveReceipt.operationId);
+    expect(await screen.findByText('structure.moveSketchNoWayBack')).toBeInTheDocument();
   });
 
   it('does not run half an undo when one card from the moved group was removed', async () => {
@@ -366,7 +386,8 @@ describe('ScratchSortingBoard', () => {
     rerender(<ScratchSortingBoard {...props} notes={moved} outline={movedOutline} />);
     await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
 
-    expect(props.onPlace).toHaveBeenLastCalledWith([savedId], { section: 'main', pointId: 'parent', subPointId: 'p1' }, 'neighbour');
+    expect(props.onPlace).toHaveBeenLastCalledWith([savedId], { section: 'main', pointId: 'parent', subPointId: 'p1' }, 'neighbour',
+      expect.any(Function), moveReceipt.operationId);
   });
 
   it('collects ticked notes into a new point only once it has a title and a part', async () => {

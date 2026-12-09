@@ -42,7 +42,7 @@ import { readPlanText } from '@/utils/planTextStorage';
 import {
   awaitWriteOperation,
 } from "@/utils/recoverableWrite";
-import { captureOutlineSketchLanding, resolveOutlineSketchLanding, scratchMoveKey } from '@/utils/scratchMoveUndo';
+import { captureOutlineSketchLanding, resolveOutlineSketchLanding, scratchMoveKey, type ScratchMoveReceipt } from '@/utils/scratchMoveUndo';
 import { outlineOrEmpty, outlineWithoutPoint, placeScratchNotesWithReminders, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
@@ -810,7 +810,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   const [movingSketchId, setMovingSketchId] = useState<string | null>(null);
   const sketchMoveAttempts = useRef(new Map<string, symbol>());
   const { placeScratchNotes } = useScratchDataDocument(sermonId);
-  const writeSketchMove = (sketchId: string, chosen: OutlineSketchGap, mode: 'command' | 'undo' | 'hand') => {
+  const writeSketchMove = (sketchId: string, chosen: OutlineSketchGap, mode: 'command' | 'undo' | 'hand', undoOf?: string) => {
     const byHand = mode === 'hand';
     if ((byHand ? boardHeld.current : heldByReview()) || !boardOpen.current) return;
     const current = byHand ? engine.sermon : shownSermon.current;
@@ -843,13 +843,20 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const landing = mode === 'command' ? captureOutlineSketchLanding(current.scratch ?? [], outline, sketchId, gap) : undefined;
     let captured = false;
     let refusalToast: ReturnType<typeof toast.error> | undefined;
-    const onPlaced = () => {
+    const onPlaced = (receipt: ScratchMoveReceipt) => {
       if (captured) return;
       captured = true;
       if (!boardOpen.current) return;
       if (refusalToast !== undefined) toast.dismiss(refusalToast);
       if (sketchMoveAttempts.current.get(key) !== attempt) return;
-      if (mode === 'undo') { toast.success(t('structure.moveSketchUndone')); return; }
+      if (mode === 'undo') {
+        void receipt.acceptedUndo?.then(accepted => {
+          if (!boardOpen.current || sketchMoveAttempts.current.get(key) !== attempt) return;
+          if (accepted === true) toast.success(t('structure.moveSketchUndone'));
+          if (accepted === false) toast.info(t('structure.moveSketchNoWayBack'));
+        });
+        return;
+      }
       const place = outlinePointText(outline, gap.place.subPointId ?? gap.place.pointId);
       if (!landing) { toast.success(t('structure.moveSketchMoved', { place })); return; }
       offerUndo(toast.success(t('structure.moveSketchMoved', { place }), { duration: UNDO_OFFER_MS, action: {
@@ -858,14 +865,15 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
           const live = shownSermon.current;
           const currentAttempt = sketchMoveAttempts.current.get(key) === attempt;
           const id = currentAttempt && live?.outline && resolveOutlineSketchLanding(live.scratch ?? [], live.outline, landing);
-          if (id) writeSketchMove(id, opening, 'undo');
+          if (id) writeSketchMove(id, opening, 'undo', receipt.operationId);
           else toast.info(t('structure.moveSketchNoWayBack'));
         },
       } }));
     };
     // Command feedback follows local capture of this exact move, including a header Retry.
+    const undoArguments: [string?] = undoOf ? [undoOf] : [];
     const writing = byHand ? placeScratchNotes([sketchId], gap.place, gap.beforeId)
-      : placeScratchNotes([sketchId], gap.place, gap.beforeId, onPlaced);
+      : placeScratchNotes([sketchId], gap.place, gap.beforeId, onPlaced, ...undoArguments);
     void writing.then(() => {
       if (boardOpen.current && byHand) settleHandMove(true);
     }, () => {

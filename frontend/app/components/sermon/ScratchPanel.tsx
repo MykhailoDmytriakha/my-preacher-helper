@@ -25,7 +25,7 @@ import ScratchSortingBoard from './scratch/ScratchSortingBoard';
 
 import type { ScratchNote, SermonOutline } from "@/models/models";
 import type { SectionKey } from '@/utils/outlineDnd';
-import type { ScratchPlace } from '@/utils/scratchPlacement';
+import type { PlaceScratchNotes } from '@/utils/scratchMoveUndo';
 import type { OutlineNoteTarget } from '@/utils/sermonNoteText';
 
 const VOICE_ERROR_KEY = "scratch.voice.error";
@@ -44,7 +44,7 @@ interface ScratchPanelProps {
   captureScratchText?: (note: ScratchNote) => (text: string) => Promise<void>;
   /** Resolves once the deletion is submitted, so «Undo» never runs ahead of it. */
   deleteScratchNote: (noteId: string) => Promise<void> | void;
-  placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string, onPlaced?: () => void) => Promise<void>;
+  placeScratchNotes: PlaceScratchNotes;
   createPointWithScratch: (section: SectionKey, title: string, noteIds: readonly string[], pointId: string, retry?: 'same' | 'edited') => Promise<boolean>;
   addOutlinePoint: (section: SectionKey, title: string) => void;
   addOutlineSubPoint: (pointId: string, title: string) => void;

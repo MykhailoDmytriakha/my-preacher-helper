@@ -20,13 +20,14 @@ type ReminderSource = { id: string; source: string };
 type ScratchReminderPreview = { note: ScratchNote; replaces?: string };
 
 export type ScratchPlacementInput = { ids: readonly string[]; place: ScratchPlace; beforeId: string | null; time: ActionTime | null;
-  original?: Record<string, PlacementTime>; capturedReminders?: readonly ReminderSource[] };
+  original?: Record<string, PlacementTime>; capturedReminders?: readonly ReminderSource[]; undoOf?: string };
 export type ScratchPlacementAction = PlacementTime & {
   notes: MovingNote[];
   place: ScratchPlace;
   anchor: Identity | null;
   leftAnchor?: Identity;
   reminders?: ReminderSource[];
+  undoOf?: string;
 };
 
 export const SCRATCH_PLACEMENT_CONFLICT = 'scratch-placement';
@@ -90,6 +91,7 @@ export function validScratchPlacement(value: unknown): value is ScratchPlacement
   if (!object(value) || !Array.isArray(value.notes) || value.notes.length === 0
     || !value.notes.every(validMovingNote) || !validPlace(value.place)
     || (value.anchor !== null && !validIdentity(value.anchor))
+    || (value.undoOf !== undefined && !isValidIdentifier(value.undoOf))
     || (value.leftAnchor !== undefined && (!value.anchor || !validIdentity(value.leftAnchor))) || !validPlacementTime(value)) return false;
   const ids = new Set(value.notes.map(note => note.id));
   return ids.size === value.notes.length && (!value.anchor || !ids.has(value.anchor.id))
@@ -223,7 +225,8 @@ export function captureScratchPlacement(before: DocumentData | null, after: Docu
     && sameScratchPlace(scratchPlaceOf(note, outline), place));
   const reminders = converted && Array.from(converted.ids, ([source, id]) => ({ id, source }));
   const action = { notes: selected, place: input.place, anchor: neighbour ? identityOf(neighbour) : null,
-    ...(left && { leftAnchor: identityOf(left) }), ...(reminders?.length && { reminders }), time: input.time, observedRevision: metadata?.revision ?? 0 };
+    ...(left && { leftAnchor: identityOf(left) }), ...(reminders?.length && { reminders }),
+    ...(input.undoOf !== undefined && { undoOf: input.undoOf }), time: input.time, observedRevision: metadata?.revision ?? 0 };
   if (selected.length !== input.ids.length || !validScratchPlacement(action)) return;
   const projected = projectScratchPlacement(before, action);
   if (projected && equalValues(projected.scratch, after.scratch)

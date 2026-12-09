@@ -8,9 +8,12 @@ import { materializedNoteId, materializeOutlineNotes, outlineNoteSketchId, place
 import { createMockSermon, createMockThought } from '@test-utils/structure-test-utils';
 
 import type { ScratchNote, Sermon, SermonOutline } from '@/models/models';
+import type { PlaceScratchNotes } from '@/utils/scratchMoveUndo';
 import type { OutlineSketchGap, ScratchPlace } from '@/utils/scratchPlacement';
 
-const mockPlaceScratchNotes = jest.fn<Promise<void>, [string[], ScratchPlace, string?, (() => void)?]>();
+const mockPlaceScratchNotes = jest.fn<Promise<void>, Parameters<PlaceScratchNotes>>();
+const moveReceipt = { operationId: 'move-request' };
+const undoReceipt = { operationId: 'undo-request', acceptedUndo: Promise.resolve(true) };
 const mockEngineWriter = {
   addSketch: jest.fn(), editSketch: jest.fn(), deleteSketch: jest.fn(), setThoughtLocks: jest.fn(),
 };
@@ -112,7 +115,9 @@ beforeEach(() => {
   mockReview = false;
   mockQuery = new URLSearchParams();
   mockEngineDocument = createMockSermon({ id: 'sermon-1', userId: 'user-1', outline, scratch: noteRows });
-  mockPlaceScratchNotes.mockReset().mockImplementation(async (_ids, _place, _beforeId, onPlaced) => { onPlaced?.(); });
+  mockPlaceScratchNotes.mockReset().mockImplementation(async (_ids, _place, _beforeId, onPlaced, undoOf) => {
+    onPlaced?.(undoOf ? undoReceipt : moveReceipt);
+  });
   localStorage.clear();
 });
 
@@ -151,7 +156,7 @@ it('hides Move on the read-only board, during AI review, and under a locked poin
 it('waits for capture, offers ten seconds of Undo and restores the exact gap after document publication', async () => {
   let capture!: () => void;
   mockPlaceScratchNotes.mockImplementationOnce((_ids, _place, _before, onPlaced) => new Promise<void>(resolve => {
-    capture = () => { onPlaced?.(); resolve(); };
+    capture = () => { onPlaced?.(moveReceipt); resolve(); };
   }));
   const page = render(<StructurePage />);
   openMove();
@@ -170,7 +175,7 @@ it('waits for capture, offers ten seconds of Undo and restores the exact gap aft
 
   undo();
   expect(mockPlaceScratchNotes.mock.calls).toEqual([
-    [['moving'], destination, 'target-next', expect.any(Function)], [['moving'], source, 'source-next', expect.any(Function)],
+    [['moving'], destination, 'target-next', expect.any(Function)], [['moving'], source, 'source-next', expect.any(Function), moveReceipt.operationId],
   ]);
   await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.moveSketchUndone'));
   page.unmount();
@@ -249,7 +254,7 @@ it.each([
     const realId = materializedNoteId(target, text);
     draw(page, { outline: materialized.outline, scratch: placeScratchNotes(materialized.notes, [realId], destination, 'target-next') });
     undo();
-    expect(mockPlaceScratchNotes).toHaveBeenLastCalledWith([realId], { ...source, subPointId }, beforeId, expect.any(Function));
+    expect(mockPlaceScratchNotes).toHaveBeenLastCalledWith([realId], { ...source, subPointId }, beforeId, expect.any(Function), moveReceipt.operationId);
     await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.moveSketchUndone'));
   });
 
@@ -263,7 +268,7 @@ it('reports a rejected capture and keeps a result that settles after unmount sil
 
   let capture!: () => void;
   mockPlaceScratchNotes.mockImplementationOnce((_ids, _place, _before, onPlaced) => new Promise<void>(resolve => {
-    capture = () => { onPlaced?.(); resolve(); };
+    capture = () => { onPlaced?.(moveReceipt); resolve(); };
   }));
   openMove();
   fireEvent.click(destinationButton());
@@ -282,7 +287,7 @@ it('offers Undo when the original refused move is captured through Retry', async
   expect(toast.success).not.toHaveBeenCalled();
 
   publishMove(page);
-  act(() => mockPlaceScratchNotes.mock.calls[0][3]?.());
+  act(() => mockPlaceScratchNotes.mock.calls[0][3]?.(moveReceipt));
   expect(toast.success).toHaveBeenCalledWith('structure.moveSketchMoved Application', expect.anything());
   expect(toast.dismiss).toHaveBeenCalledWith('move-refusal');
   expect(undoOffer().action.label).toBe('structure.undo');
@@ -322,7 +327,7 @@ it('does not offer an older move again after a newer command for the same sketch
   fireEvent.click(within(dialog().getByRole('group', { name: 'Application' }))
     .getByRole('button', { name: 'structure.moveSketchAfter Next application' }));
   expect(toast.success).toHaveBeenCalledTimes(1);
-  act(() => mockPlaceScratchNotes.mock.calls[0][3]?.());
+  act(() => mockPlaceScratchNotes.mock.calls[0][3]?.(moveReceipt));
   expect(toast.success).toHaveBeenCalledTimes(1);
 });
 
@@ -335,7 +340,7 @@ it('keeps Undo for an earlier accepted move after a different sketch is moved', 
 
   openMove('source-next');
   fireEvent.click(destinationButton());
-  act(() => mockPlaceScratchNotes.mock.calls[0][3]?.());
+  act(() => mockPlaceScratchNotes.mock.calls[0][3]?.(moveReceipt));
   expect(toast.success).toHaveBeenCalledTimes(2);
 });
 
@@ -367,8 +372,27 @@ it('announces an Undo that needed a retry only after it reaches storage', async 
   await waitFor(() => expect(toast.error).toHaveBeenCalled());
   expect(toast.success).toHaveBeenCalledTimes(1);
 
-  act(() => mockPlaceScratchNotes.mock.calls[1][3]?.());
+  await act(async () => { mockPlaceScratchNotes.mock.calls[1][3]?.(undoReceipt); });
   expect(toast.success).toHaveBeenLastCalledWith('structure.moveSketchUndone');
+});
+
+it('waits for the server before reporting whether the original move can still be undone', async () => {
+  const page = render(<StructurePage />);
+  await moveToApplication();
+  publishMove(page);
+  let report!: (accepted: boolean) => void;
+  const acceptedUndo = new Promise<boolean>(resolve => { report = resolve; });
+  mockPlaceScratchNotes.mockImplementationOnce(async (_ids, _place, _before, onPlaced) => {
+    onPlaced?.({ operationId: 'undo-request', acceptedUndo });
+  });
+
+  undo();
+  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.info).not.toHaveBeenCalled();
+
+  await act(async () => { report(false); });
+  expect(toast.info).toHaveBeenCalledWith('structure.moveSketchNoWayBack');
+  expect(toast.success).toHaveBeenCalledTimes(1);
 });
 
 const list = (id: string) => document.querySelector<HTMLElement>(`[data-mover-container="sketches/${id}"]`);

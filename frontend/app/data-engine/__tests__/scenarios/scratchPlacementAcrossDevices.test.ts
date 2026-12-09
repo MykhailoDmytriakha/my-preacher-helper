@@ -25,12 +25,12 @@ const scratchOf = (value: DocumentData | null) => value?.scratch as unknown as S
 const scratchValue = (notes: ScratchNote[]) => notes as unknown as Json;
 type Editor = Awaited<ReturnType<WorldDevice['open']>>;
 
-function move(device: WorldDevice, editor: Editor, id: string | string[], place: ScratchPlace, beforeId: string | null = null, timed = true) {
+function move(device: WorldDevice, editor: Editor, id: string | string[], place: ScratchPlace, beforeId: string | null = null, timed = true, undoOf?: string) {
   const ids = typeof id === 'string' ? [id] : id;
   return device.run(() => editor.commit(value => ({
     ...value!, scratch: scratchValue(placeScratchNotes(scratchOf(value), ids, place, beforeId ?? undefined)),
   }), { kind: 'sermon-scratch-placement', move: { ids, place, beforeId,
-    time: timed ? device.clock.capture('owner') ?? null : null } }));
+    time: timed ? device.clock.capture('owner') ?? null : null, ...(undoOf && { undoOf }) } }));
 }
 
 const reminder = { kind: 'point', id: 'opening' } as const;
@@ -74,6 +74,58 @@ describe('moving scratch notes from two devices signed into the same account', (
     phone.goOffline();
     return { phone, desk, phoneEditor, deskEditor };
   }
+
+  it.each([false, true])('undoes only the original move when another note arrives in its gap (same note moved again: %s)', async movedAgain => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair([
+      { ...notes[0], section: 'introduction', outlinePointId: 'opening' }, notes[1],
+      { ...notes[2], id: 'left', section: 'main', outlinePointId: 'body' },
+      { ...notes[2], id: 'right', section: 'main', outlinePointId: 'body' },
+    ]);
+    const bodyOrder = (snapshot: Awaited<ReturnType<DeviceWorld['snapshot']>>) =>
+      scratchOf(snapshot.value).filter(note => note.outlinePointId === 'body').map(note => note.id);
+    await phone.goOnline();
+    await move(phone, phoneEditor, 'first', body, 'right');
+    await world.settle();
+    const original = await world.snapshot(sermonRef);
+    const undoOf = original.metadata!.operationId!;
+    expect(undoOf).toBeTruthy();
+    expect(bodyOrder(original)).toEqual(['left', 'first', 'right']);
+
+    await desk.refresh(sermonRef);
+    await move(desk, deskEditor, 'second', body, 'right');
+    await world.settle();
+    if (movedAgain) {
+      await move(desk, deskEditor, 'first', body, 'right');
+      await world.settle();
+    }
+    const latest = await world.snapshot(sermonRef);
+    expect(bodyOrder(latest)).toEqual(movedAgain ? ['left', 'second', 'first', 'right'] : ['left', 'first', 'second', 'right']);
+
+    await phone.refresh(sermonRef);
+    await move(phone, phoneEditor, 'first', opening, null, true, undoOf);
+    await world.settle();
+    const final = await world.snapshot(sermonRef);
+    expect(bodyOrder(final)).toEqual(movedAgain ? bodyOrder(latest) : ['left', 'second', 'right']);
+    if (movedAgain) expect(scratchOf(final.value)).toEqual(scratchOf(latest.value));
+    expect(scratchOf(phone.shown(sermonRef).draft)).toEqual(scratchOf(final.value));
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('delivers Undo after its own earlier move when both were captured offline', async () => {
+    const { phone, phoneEditor } = await openPair();
+    const placed = await phone.run(() => phoneEditor.commitWithReceipt(value => ({
+      ...value!, scratch: scratchValue(placeScratchNotes(scratchOf(value), ['first'], body)),
+    }), { action: { kind: 'sermon-scratch-placement', move: { ids: ['first'], place: body, beforeId: null, time: null } } }));
+    expect(placed.requestId).toBeTruthy();
+    await move(phone, phoneEditor, 'first', { section: null, pointId: null, subPointId: null }, 'second', false, placed.requestId!);
+
+    await phone.goOnline();
+
+    const final = await world.snapshot(sermonRef);
+    expect(scratchOf(final.value)).toEqual(notes);
+    expect(final.metadata?.revision).toBe(3);
+    expect(await world.questions()).toEqual([]);
+  });
 
   it('keeps both placements when distinct notes are moved before the offline device returns', async () => {
     const { phone, desk, phoneEditor, deskEditor } = await openPair();

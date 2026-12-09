@@ -1,3 +1,4 @@
+import { scratchUndoMatches } from '@/utils/scratchMoveUndo';
 import {
   materializeOutlineNotes, outlineNoteSketchId, outlineNoteTargetOf, placeOfNode, scratchNoteAt,
   outlineWithPoint, outlineWithSubPoint, outlineWithoutPoint, outlineWithoutSubPoint, placeScratchNotes, POOL_PLACE,
@@ -14,6 +15,18 @@ const outline: SermonOutline = {
   main: [{ id: 'p-main', text: 'When a family drifts apart', subPoints: [{ id: 's-late', text: 'Late', position: 2 }, { id: 's-early', text: 'Early', position: 1 }] }],
   conclusion: [],
 };
+
+it('recognizes an accepted sketch Undo when the server used the surviving left neighbour', () => {
+  const left = note('left');
+  const right = note('right');
+  const moving = note('moving');
+  const other = note('other');
+  const landing = { place: POOL_PLACE, before: right, after: left };
+
+  expect(scratchUndoMatches([left, moving, other], outline, landing, [moving])).toBe(true);
+  expect(scratchUndoMatches([left, other, moving], outline, landing, [moving])).toBe(false);
+  expect(scratchUndoMatches([left], outline, landing, [moving])).toBe(false);
+});
 
 describe('outline sketch move gaps', () => {
   const plan: SermonOutline = {

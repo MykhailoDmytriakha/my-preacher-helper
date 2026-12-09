@@ -4,10 +4,11 @@ import { useDataDocument, useDocumentActions } from '@/data-engine/react.client'
 import { newClientId } from '@/utils/clientId';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { findPointSection, movePoint, type SectionKey } from '@/utils/outlineDnd';
+import { scratchIdentityAfterMove, scratchLandingAnchor, scratchUndoMatches, type PlaceScratchNotes } from '@/utils/scratchMoveUndo';
 import { moveNoteTo } from '@/utils/scratchOrder';
 import {
   materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketches, outlineNoteTargetOf, resolveScratchDestination, sameScratchPlace, scratchNoteAt, scratchPlaceOf, outlineOrEmpty, outlineWithPoint, outlineWithSubPoint, outlineWithoutPoint, outlineWithoutSubPoint,
-  placeScratchNotes, placeScratchNotesWithReminders, type ScratchPlace,
+  placeScratchNotes, placeScratchNotesWithReminders, scratchNotesAtPlace,
 } from '@/utils/scratchPlacement';
 import { readOutlineNoteText, readOutlineTitleText, withOutlineNoteText, withOutlineTitleText, type OutlineNoteTarget } from '@/utils/sermonNoteText';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
@@ -217,6 +218,44 @@ export function useScratchDataDocument(sermonId: string | null) {
     return current.length > 0 && current.every(intent => includes(intent.value));
   };
 
+  const saveScratchPlacement: PlaceScratchNotes = (noteIds, place, beforeId, onPlaced, undoOf) => {
+    let matchesUndo: ((value: DocumentData | null) => boolean) | undefined;
+    const apply = (sermon: DocumentData) => {
+      const outline = outlineOf(sermon);
+      const notes = notesOf(sermon);
+      const destination = resolveScratchDestination(outline, place);
+      const neighbour = beforeId && (notes.find(note => note.id === beforeId)
+        ?? outlineNoteSketches(outline).find(note => note.id === beforeId));
+      if (!destination || (beforeId && (!neighbour || !sameScratchPlace(scratchPlaceOf(neighbour, outline), destination)))) {
+        throw Object.assign(new Error('The shown scratch placement is no longer available'), { code: 'scratch-placement-gap-gone' });
+      }
+      if (undoOf) {
+        const shown = [...outlineNoteSketches(outline), ...notes];
+        const moved = noteIds.flatMap(id => {
+          const note = shown.find(candidate => candidate.id === id);
+          return note ? [scratchIdentityAfterMove(note)] : [];
+        });
+        const at = shown.findIndex(note => note.id === beforeId);
+        const left = at > 0 && scratchNotesAtPlace(shown.slice(0, at), outline, destination).findLast(note => !noteIds.includes(note.id));
+        const landing = { place: destination, before: neighbour ? scratchLandingAnchor(neighbour) : undefined,
+          after: left ? scratchLandingAnchor(left) : undefined };
+        matchesUndo = value => Boolean(value && moved.length === noteIds.length
+          && scratchUndoMatches(notesOf(value), outlineOf(value), landing, moved));
+      }
+      const placed = placeScratchNotesWithReminders(outline, notes, noteIds, destination, beforeId);
+      return withNotes(placed.outline && placed.outline !== outline ? withOutline(sermon, placed.outline) : sermon, placed.notes);
+    };
+    const move = { ids: noteIds, place, beforeId: beforeId ?? null, time: actions.captureActionTime() ?? null, ...(undoOf && { undoOf }) };
+    const captured = document.commit(current => apply(existing(current)), { kind: 'sermon-scratch-placement', move }, onPlaced && (receipt => {
+      if (receipt.kind !== 'submitted' || !receipt.requestId) return;
+      const check = matchesUndo;
+      const acceptedUndo = check && receipt.persistence.then(({ value }) => check(value), () => null);
+      onPlaced({ operationId: receipt.requestId, ...(acceptedUndo && { acceptedUndo }) });
+    }));
+    void captured.catch(() => undefined);
+    return captured;
+  };
+
   return {
     ...document,
     notes: document.data ? notesOf(document.data) : [],
@@ -238,26 +277,7 @@ export function useScratchDataDocument(sermonId: string | null) {
     },
     moveScratchNote: (noteId: string, neighbourIds: string[], index: number) => mutateNotes(notes => moveNoteTo(notes, noteId, neighbourIds, index)),
     setScratchNoteSection: (noteId: string, section: ScratchNote['section'] | null) => updateScratchNote(noteId, { section }),
-    placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string, onPlaced?: () => void) => {
-      const apply = (sermon: DocumentData) => {
-        const outline = outlineOf(sermon);
-        const notes = notesOf(sermon);
-        const destination = resolveScratchDestination(outline, place);
-        const neighbour = beforeId && (notes.find(note => note.id === beforeId)
-          ?? outlineNoteSketches(outline).find(note => note.id === beforeId));
-        if (!destination || (beforeId && (!neighbour || !sameScratchPlace(scratchPlaceOf(neighbour, outline), destination)))) {
-          throw Object.assign(new Error('The shown scratch placement is no longer available'), { code: 'scratch-placement-gap-gone' });
-        }
-        const placed = placeScratchNotesWithReminders(outline, notes, noteIds, destination, beforeId);
-        return withNotes(placed.outline && placed.outline !== outline ? withOutline(sermon, placed.outline) : sermon, placed.notes);
-      };
-      const move = { ids: noteIds, place, beforeId: beforeId ?? null, time: actions.captureActionTime() ?? null };
-      const captured = document.commit(current => apply(existing(current)), { kind: 'sermon-scratch-placement', move }, onPlaced && (receipt => {
-        if (receipt.kind === 'submitted') onPlaced();
-      }));
-      void captured.catch(() => undefined);
-      return captured;
-    },
+    placeScratchNotes: saveScratchPlacement,
     createPointWithScratch,
     addOutlinePoint,
     addOutlineSubPoint,

@@ -8,6 +8,9 @@ import type { ScratchNote, SermonOutline } from '@/models/models';
 
 type LandingAnchor = ScratchNoteIdentity & { inlineId?: string };
 export type ScratchLanding = { place: ScratchPlace; before?: LandingAnchor; after?: LandingAnchor };
+export type ScratchMoveReceipt = { operationId: string; acceptedUndo?: Promise<boolean | null> };
+export type PlaceScratchNotes = (ids: string[], place: ScratchPlace, beforeId?: string,
+  onPlaced?: (receipt: ScratchMoveReceipt) => void, undoOf?: string) => Promise<void>;
 
 /** The materialized note keeps one move identity when its outline node changes level. */
 export function scratchMoveKey(id: string): string {
@@ -26,17 +29,20 @@ export function scratchLandingAnchor(note: ScratchNote): LandingAnchor {
   return outlineNoteTargetOf(note.id) ? { ...identity, inlineId: note.id } : identity;
 }
 
+function scratchAnchorIndex(anchor: LandingAnchor | undefined, outline: SermonOutline | undefined,
+  existing: ReadonlyMap<string, ScratchNote>, order: readonly string[]): number {
+  if (!anchor) return -1;
+  const inline = anchor.inlineId ? order.indexOf(anchor.inlineId) : -1;
+  if (inline >= 0) return inline;
+  const card = resolveStoredScratchCard(outline, existing, anchor);
+  return card ? order.indexOf(card.id) : -1;
+}
+
 /** Crossing a surviving boundary proves the card was placed differently after this move. */
 export function scratchLandingCardReader(landing: ScratchLanding, outline: SermonOutline | undefined,
   existing: ReadonlyMap<string, ScratchNote>, order: readonly string[], requireUnambiguous = false) {
-  const anchorIndex = (anchor?: LandingAnchor) => {
-    if (!anchor) return -1;
-    const inline = anchor.inlineId ? order.indexOf(anchor.inlineId) : -1;
-    if (inline >= 0) return inline;
-    const card = resolveStoredScratchCard(outline, existing, anchor);
-    return card ? order.indexOf(card.id) : -1;
-  };
-  const left = anchorIndex(landing.after), right = anchorIndex(landing.before);
+  const left = scratchAnchorIndex(landing.after, outline, existing, order);
+  const right = scratchAnchorIndex(landing.before, outline, existing, order);
   const ambiguous = requireUnambiguous && left < 0 && right < 0 && order.length > 1;
   return (wanted: ScratchNoteIdentity): ScratchNote | undefined => {
     if (ambiguous) return;
@@ -45,6 +51,20 @@ export function scratchLandingCardReader(landing: ScratchLanding, outline: Sermo
     const position = order.indexOf(card.id);
     return position > left && (right < 0 || position < right) ? card : undefined;
   };
+}
+
+/** A server copy confirms the way back when all the selected cards stand together in its gap. */
+export function scratchUndoMatches(notes: readonly ScratchNote[], outline: SermonOutline | undefined, landing: ScratchLanding,
+  moved: readonly ScratchNoteIdentity[]): boolean {
+  const place = resolveScratchDestination(outline, landing.place);
+  if (!place || !moved.length) return false;
+  const order = scratchNotesAtPlace([...outlineNoteSketches(outline), ...notes], outline, place).map(note => note.id);
+  const existing = new Map(notes.map(note => [note.id, note]));
+  const right = landing.before ? scratchAnchorIndex(landing.before, outline, existing, order) : order.length;
+  const left = right < 0 ? scratchAnchorIndex(landing.after, outline, existing, order) : -1;
+  const start = left >= 0 ? left + 1 : right - moved.length;
+  return start >= 0 && start + moved.length <= order.length
+    && moved.every((note, index) => resolveStoredScratchCard(outline, existing, note)?.id === order[start + index]);
 }
 
 export function captureOutlineSketchLanding(notes: readonly ScratchNote[], outline: SermonOutline, id: string, gap: OutlineSketchGap) {

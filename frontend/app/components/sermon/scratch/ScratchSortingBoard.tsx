@@ -15,7 +15,7 @@ import { resolveNoteSlot, type Point } from '@/utils/boardDnd';
 import { newClientId } from '@/utils/clientId';
 import { deviceChoice } from '@/utils/deviceChoice';
 import { SECTION_KEYS, type SectionKey } from '@/utils/outlineDnd';
-import { scratchIdentityAfterMove, scratchLandingAnchor, scratchLandingCardReader, type ScratchLanding } from '@/utils/scratchMoveUndo';
+import { scratchIdentityAfterMove, scratchLandingAnchor, scratchLandingCardReader, type PlaceScratchNotes, type ScratchLanding } from '@/utils/scratchMoveUndo';
 import { outlineNoteSketches, POOL_PLACE, resolveScratchDestination, sameScratchPlace, sortScratch, type ScratchEditLocation, type ScratchNoteIdentity, type ScratchPlace } from '@/utils/scratchPlacement';
 import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { getSectionLabel } from '@lib/sections';
@@ -76,7 +76,7 @@ interface ScratchSortingBoardProps {
   renderText: (note: ScratchNote, editSignal: number, onEditingChange: (editing: boolean) => void) => React.ReactNode;
   onDelete: (noteId: string) => void;
   /** Calls onPlaced when this placement is saved on the device, even if it needed a retry. */
-  onPlace: (noteIds: string[], place: ScratchPlace, beforeId?: string, onPlaced?: () => void) => Promise<void>;
+  onPlace: PlaceScratchNotes;
   onCreatePoint: (section: SectionKey, title: string, noteIds: readonly string[], pointId: string, retry?: 'same' | 'edited') => Promise<boolean>;
   onAddPoint: (section: SectionKey, title: string) => void;
   onAddSubPoint: (pointId: string, title: string) => void;
@@ -115,7 +115,7 @@ export const resetPoolPanelForTests = () => poolPanelChoice.resetForTests();
 type Sheet = { kind: 'move' | 'group'; ids: string[] } | null;
 type GroupSubmission = { pointId: string; payload: string };
 type ScratchUndoGap = { notes: ScratchNoteIdentity[]; place: ScratchPlace; beforeId?: string };
-interface LastMove { words: string; back: ScratchUndoGap[]; landing?: ScratchLanding }
+interface LastMove { words: string; back: ScratchUndoGap[]; landing?: ScratchLanding; operationId?: string }
 
 /** Restore each run before the first card that stayed in its original place. */
 function scratchUndoGaps(order: readonly string[], moved: ReadonlyMap<string, ScratchNoteIdentity>, place: ScratchPlace): ScratchUndoGap[] {
@@ -423,21 +423,31 @@ export default function ScratchSortingBoard({
     setJustPlaced([]);
     setSelected((current) => current.filter((id) => !moving.includes(id)));
     // The document header reports a refusal. The move and Undo are announced after local capture.
-    void onPlace(moving, place, beforeId, () => {
+    void onPlace(moving, place, beforeId, ({ operationId }) => {
       if (attempt !== placementAttempt.current) return;
       setJustPlaced([...moved.values()].map(note => note.id));
-      setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back, landing });
+      setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back, landing, operationId });
     }).catch(() => undefined);
   }, [changesNothing, identityAfterMove, isReadOnly, onPlace, orderByPlace, placeById, shownNotes, t, targetLabel]);
   const undoLastMove = () => {
-    if (isReadOnly || !lastMove?.landing) return;
+    if (isReadOnly || !lastMove?.landing || !lastMove.operationId) return;
+    const { operationId } = lastMove;
     const back = resolveScratchUndo(lastMove.back, lastMove.landing, notes, outline, placeById, orderByPlace);
     if (!back) {
       setLastMove({ words: t('structure.moveSketchNoWayBack'), back: [] });
       return;
     }
-    back.forEach(({ ids, place, beforeId }) => onPlace(ids, place, beforeId));
+    const attempt = ++placementAttempt.current;
     setLastMove(null);
+    back.forEach(({ ids, place, beforeId }) => {
+      void onPlace(ids, place, beforeId, ({ acceptedUndo }) => {
+        void acceptedUndo?.then(accepted => {
+          if (accepted === false && attempt === placementAttempt.current) {
+            setLastMove({ words: t('structure.moveSketchNoWayBack'), back: [] });
+          }
+        });
+      }, operationId).catch(() => undefined);
+    });
   };
 
   const toggle = (id: string) => setSelected((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]);
