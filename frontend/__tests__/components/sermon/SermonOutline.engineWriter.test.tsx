@@ -59,8 +59,8 @@ const fakeDocument = {
   }),
 };
 
-const renderPanel = (sermon: Sermon) => {
-  const writer = createEngineStructureWriter(fakeDocument, OWNER);
+const renderPanel = (sermon: Sermon, document: Parameters<typeof createEngineStructureWriter>[0] = fakeDocument) => {
+  const writer = createEngineStructureWriter(document, OWNER);
   const view = render(
     <StructureWriterContext.Provider value={writer}>
       <SermonOutline sermon={sermon} />
@@ -137,6 +137,24 @@ describe('the sermon page outline on an engine document', () => {
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' }); });
 
     await waitFor(() => expect(documentCopy.outline!.introduction[0]).toMatchObject({ id: 'p1', text: 'A first impression' }));
+  });
+
+  it('uses the last locally accepted text when reopening a point while its rename is still writing', async () => {
+    let finish!: () => void;
+    const admitOutlineTitle = jest.fn(() => new Promise<NonNullable<Sermon['outline']> | null>(resolve => {
+      finish = () => resolve({ ...documentCopy.outline!, introduction: [{ id: 'p1', text: 'Title being stored' }] });
+    }));
+    const version = { generation: 'sermon-generation', observedRevision: 1 };
+    renderPanel(documentCopy, { ...fakeDocument, outlineTitleVersion: () => version, admitOutlineTitle });
+    fireEvent.click(within(introSection()).getByLabelText('common.edit'));
+    const field = screen.getByDisplayValue('First impression');
+    fireEvent.change(field, { target: { value: 'Title being stored' } });
+    fireEvent.keyDown(field, { key: 'Enter', code: 'Enter' });
+    expect(admitOutlineTitle).toHaveBeenCalledWith(expect.objectContaining({ version }), 'Title being stored', true);
+    fireEvent.click(within(introSection()).getByLabelText('common.edit'));
+    expect(screen.getByDisplayValue('First impression')).toHaveFocus();
+    await act(async () => { finish(); });
+    expect(screen.getByDisplayValue('First impression')).toHaveFocus();
   });
 
   it.each(['rename', 'add'])('keeps the outline and failed %s available for retry', async (kind) => {

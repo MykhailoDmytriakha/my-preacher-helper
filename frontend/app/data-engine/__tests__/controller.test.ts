@@ -7,8 +7,8 @@ import type { EngineTransport, JournalEntry, JournalStore, ResourceSnapshot } fr
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const initial = (): ResourceSnapshot => ({ resource: { collection: 'studyNotes', id: 'note' }, value: { userId: 'owner', content: 'base', tags: [] }, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false } });
-function setup() {
-  let owner = 'owner', sequence = 0, server = initial();
+function setup(snapshot = initial()) {
+  let owner = 'owner', sequence = 0, server = snapshot;
   const records = new Map<string, EditorRecord>();
   const entries = new Map<string, JournalEntry>();
   const store: CheckpointStore = {
@@ -29,9 +29,77 @@ function setup() {
     }),
   };
   const runtime = new DataEngineRuntime({ journal, transport }); runtime.setOwner(owner);
-  const options = { owner, editorId: 'tab-editor', snapshot: initial(), store, runtime, operationId: () => `op-${++sequence}`, isCurrentOwner: (uid: string) => owner === uid };
+  const options = { owner, editorId: 'tab-editor', snapshot, store, runtime, operationId: () => `op-${++sequence}`, isCurrentOwner: (uid: string) => owner === uid };
   return { options, records, entries, store, journal, transport, runtime, server: () => server, rotate: () => { owner = 'other'; runtime.setOwner(owner); } };
 }
+
+describe('Sermon outline title handoff', () => {
+  const snapshot: ResourceSnapshot = { ...initial(), resource: { collection: 'sermons', id: 'sermon' },
+    value: { userId: 'owner', title: 'Sermon', outline: { introduction: [{ id: 'first', text: 'First' }, { id: 'second', text: 'Second' }], main: [], conclusion: [] } } };
+  const first = { target: { kind: 'point' as const, id: 'first' }, text: 'First' };
+  const second = { target: { kind: 'point' as const, id: 'second' }, text: 'Second' };
+
+  it('does not include a title refused by local storage in a later Save of another point', async () => {
+    const s = setup(snapshot);
+    const editor = await EditorController.open(s.options);
+    jest.mocked(s.store.put).mockRejectedValueOnce(new Error('Storage refused the first title'));
+    await expect(editor.editOutlineTitle(editor.getState().checkpoint, first, 'Discard these words', null, true)).rejects.toThrow('refused the first title');
+    await editor.editOutlineTitle(editor.getState().checkpoint, second, 'Keep these words', null, true);
+    await editor.save(); await s.runtime.drain(); await editor.settled();
+    expect(s.server().value?.outline).toEqual({ introduction: [
+      { id: 'first', text: 'First' }, { id: 'second', text: 'Keep these words' },
+    ], main: [], conclusion: [] });
+    editor.dispose();
+  });
+
+  it.each(['saved', 'refused'] as const)('keeps independent typing during a %s title transaction and while closing', async outcome => {
+    const s = setup(snapshot);
+    const editor = await EditorController.open(s.options);
+    const put = jest.mocked(s.store.put).getMockImplementation()!;
+    let start!: () => void, finish!: () => void;
+    const started = new Promise<void>(resolve => { start = resolve; });
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    jest.mocked(s.store.put).mockImplementationOnce(async record => {
+      start();
+      await wait;
+      if (outcome === 'refused') throw new Error('Storage refused the title');
+      await put(record);
+    });
+    const writing = editor.editOutlineTitle(editor.getState().checkpoint, first, 'Edited point', null, true);
+    const completion = writing.catch(() => null);
+    await started;
+    expect(editor.getState().checkpoint.draft?.outline).toEqual(snapshot.value?.outline);
+    const independent = editor.edit({ ...editor.getState().checkpoint.draft, title: 'Later sermon title' });
+    const closing = editor.closingCheckpointStage(false);
+    editor.dispose();
+    finish();
+    await completion;
+    await expect(independent).rejects.toThrow('no longer active');
+    const closingRecord = await closing;
+    expect(closingRecord?.checkpoint.draft).toMatchObject({ title: 'Later sermon title', outline: { introduction: [
+      { id: 'first', text: outcome === 'saved' ? 'Edited point' : 'First' }, { id: 'second', text: 'Second' },
+    ] } });
+  });
+
+  it('keeps later words of the same point when an earlier title reaches storage', async () => {
+    const s = setup(snapshot);
+    const editor = await EditorController.open(s.options);
+    const put = jest.mocked(s.store.put).getMockImplementation()!;
+    let start!: () => void, finish!: () => void;
+    const started = new Promise<void>(resolve => { start = resolve; });
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    jest.mocked(s.store.put).mockImplementationOnce(async record => { start(); await wait; await put(record); });
+    const writing = editor.editOutlineTitle(editor.getState().checkpoint, first, 'Earlier words', null, true);
+    await started;
+    const latest = { ...snapshot.value, outline: { introduction: [{ id: 'first', text: 'Later words' }, { id: 'second', text: 'Second' }], main: [], conclusion: [] } };
+    const later = editor.edit(latest);
+    finish();
+    await Promise.all([writing, later]);
+    expect(editor.getState().checkpoint.draft).toEqual(latest);
+    expect([...s.records.values()][0].checkpoint.draft).toEqual(latest);
+    editor.dispose();
+  });
+});
 
 describe('EditorController durable lifecycle', () => {
   it('restores a draft after reload and commits through the actual runtime/reducer contract', async () => {

@@ -276,7 +276,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     const generationAtRequest = saveGenerationRef.current;
     const outlineToSave = asOutline(pointsToSave);
     setError(null);
-    return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, pointMove, titleOpening, begin: () => ({
+    return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, pointMove, titleOpening,
+      storeTitleBeforeShowing: Boolean(titleOpening), begin: () => ({
       stored: (saved, sameView) => {
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;
         const parent = parentOutlineRef.current;
@@ -370,7 +371,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       return acc;
     }, {} as Record<SectionType, SermonPoint[]>);
 
-    setSectionPoints(updatedPoints);
+    if (!opening?.version) setSectionPoints(updatedPoints);
     closeEdit();
     const submittedForm = pointFormOpening.current;
     titleDraft.handoff(directlySaveOutlineChanges(updatedPoints, undefined, opening, shown => {

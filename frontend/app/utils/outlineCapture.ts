@@ -6,6 +6,7 @@ import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 export interface OutlineInputSequence {
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
+  storeTitleBeforeShowing?: boolean;
   subPointMove?: OutlinePointMove;
   /** A level gesture rechecks its seam in the draft it actually changes. */
   projectLive?: (current: Sermon) => SermonOutline | undefined;
@@ -23,6 +24,7 @@ interface OutlineInput {
   subPointMove?: OutlinePointMove;
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
+  storeTitleBeforeShowing?: boolean;
   begin: () => OutlineHandlers;
 }
 
@@ -59,7 +61,8 @@ export class OutlineCapture {
     const viewAtRequest = this.viewGeneration;
     let writing: Promise<SermonOutline | null>;
     const sequence = input.titleOpening || input.titleChoice || input.subPointMove
-      ? { ...this.sequence, titleOpening: input.titleOpening, titleChoice: input.titleChoice, ...(input.subPointMove && { subPointMove: input.subPointMove }) }
+      ? { ...this.sequence, titleOpening: input.titleOpening, titleChoice: input.titleChoice,
+        ...(input.storeTitleBeforeShowing && { storeTitleBeforeShowing: true }), ...(input.subPointMove && { subPointMove: input.subPointMove }) }
       : this.sequence;
     try {
       writing = this.writer.updateSermonOutline(this.id, input.outline, input.base, this.collision, sequence,

@@ -235,7 +235,8 @@ export interface ManagedEditor {
   holdDraftAlternative(alternative: (confirmed: DocumentData) => DocumentData): Promise<HeldDraftAlternative | null>;
   holdPlanCellAlternative?(alternative: PlanCellAlternative): HeldPlanCellAlternative;
   retainSermonOutlineReview?(input: SermonOutlineReviewInput): { location: 'active' | 'deferred'; durable: Promise<void> } | undefined;
-  editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time?: ActionTime | null): Promise<DocumentData | null>;
+  editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time?: ActionTime | null,
+    storeBeforeShowing?: boolean): Promise<DocumentData | null>;
   /** Capture and durably save one invocation. Its observer also runs if local capture succeeds on retry. */
   commit(updater: (current: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null, action?: EditorCommitAction,
     onCaptured?: (receipt: DocumentWriteReceipt) => void): Promise<void>;
@@ -4138,7 +4139,9 @@ export class DataEngine {
           }, generation);
           return { location: 'deferred', durable };
         },
-        editOutlineTitle: (shown, opening, title, time) => { active(); return controller.editOutlineTitle(shown, opening, title, time); },
+        editOutlineTitle: (shown, opening, title, time, storeBeforeShowing) => {
+          active(); return controller.editOutlineTitle(shown, opening, title, time, storeBeforeShowing);
+        },
         commit: (updater, action, onCaptured) => commit(updater, onCaptured, undefined, action),
         commitWithReceipt: (updater, options) => withReceipt(captured => commit(updater, captured, options?.captureScope, options?.action, options?.noteContent)),
         removeWithReceipt: options => withReceipt(captured => remove(captured, options?.captureScope)),
@@ -4192,15 +4195,22 @@ export class DataEngine {
           const current = this.current(owner, generation);
           if (current) void entry.serviceOrderAutosave?.flush().catch(() => undefined);
           const actions = current ? [...pendingActionSaves.values()].flat().filter(intent => flush || intent.serviceOrderInput) : [];
-          const stage = current ? controller.closingPlanCellStage(actions.length > 0) : undefined;
+          const titleStage = current ? controller.closingOutlineTitleStage() : undefined;
+          const stage = current ? controller.closingCheckpointStage(actions.length > 0, titleStage) : undefined;
           const leaving = flush && current && !stage ? this.leavingIntent(controller) : null;
           const record = leaving || actions.length ? this.closingRecord(controller) : null;
           const closingRequests: CommitRequest[] = [];
           // Register before closing. The local handoff outlives the controller and gates only
           // another opening of this resource, even if no checkpoint discovery has to read the queue.
-          const saving = actions.length
-            ? this.keepClosingActionSaves(owner, generation, editorId, controller.settled(), actions, record, closingRequests, leaving?.checkpoint)
+          const pendingSaves = actions.length
+            ? this.keepClosingActionSaves(owner, generation, editorId, controller.settled(), actions, record, closingRequests, leaving?.checkpoint, titleStage)
             : leaving ? this.keepClosingSave(owner, generation, editorId, controller.settled(), leaving.checkpoint, record, closingRequests, leaving.predecessorId) : undefined;
+          const saving = flush && titleStage ? Promise.all([titleStage, pendingSaves]).then(([title]) => {
+            if (!this.current(owner, generation)) return;
+            const latest = this.leavingCheckpoint(title.record.checkpoint, title.result);
+            if (latest) return this.keepClosingSave(owner, generation, editorId, controller.settled(), latest.checkpoint,
+              title.record, closingRequests, closingRequests.at(-1)?.id ?? latest.predecessorId);
+          }) : pendingSaves;
           // With no request taking the last words along, retain the unwritten checkpoint.
           const unwritten = stage ? this.closingRecord(controller) : current && !leaving ? this.unwrittenRecord(controller) : null;
           const keeping = unwritten ? this.keepUnwritten(unwritten, owner, generation,
@@ -4222,13 +4232,17 @@ export class DataEngine {
 
   /** What a closing editor still owes the server: a savable draft no request has taken yet. */
   private leavingIntent(controller: EditorController): { checkpoint: SessionCheckpoint; predecessorId?: string } | null {
-    let state: EditorState;
-    try { state = controller.getState(); } catch { return null; }
-    const { checkpoint } = state;
+    try {
+      const { checkpoint, result } = controller.getState();
+      return this.leavingCheckpoint(checkpoint, result);
+    } catch { return null; }
+  }
+
+  private leavingCheckpoint(checkpoint: SessionCheckpoint, result: EditorState['result']) {
     const pending = Object.entries(checkpoint.pending);
     const unqueued = pending.every(([, request]) => request.generation < checkpoint.editGeneration);
     const waitsForPerson = checkpoint.conflicts.length > 0 || hasUnreadableDraftProof(checkpoint) || hasPrivateSermonPointMove(checkpoint)
-      || state.result?.kind === 'conflict' || state.result?.kind === 'refused'
+      || result?.kind === 'conflict' || result?.kind === 'refused'
       || Boolean(checkpoint.confirmed.metadata?.deleted)
       || (checkpoint.remoteCandidate !== null && checkpoint.remoteCandidate.value === null)
       || isStableResourceReplacement(checkpoint.confirmed, checkpoint.remoteCandidate);
@@ -4249,7 +4263,7 @@ export class DataEngine {
   private keepClosingSave(owner: string, generation: number, editorId: string, settled: Promise<void>,
     checkpoint: SessionCheckpoint, record: EditorRecord | null, closingRequests: CommitRequest[], predecessorId?: string): Promise<void> {
     const capture = this.commits.admitSave(editorId, checkpoint);
-    const project = record && ((request: CommitRequest) => reconcileRecoveryRecord(record, [request]));
+    const project = record && ((request: CommitRequest) => reconcileRecoveryRecord(record, [...closingRequests, request]));
     const pending = this.retainLocal({ address: { owner, kind: 'closing-save', id: editorId, resource: checkpoint.confirmed.resource },
       persist: async () => {
         // The latest words were frozen on exit. An earlier Save can still be finishing its local transaction.
@@ -4266,7 +4280,8 @@ export class DataEngine {
   }
 
   private keepClosingActionSaves(owner: string, generation: number, editorId: string, settled: Promise<void>,
-    actions: readonly ClosingSaveIntent[], record: EditorRecord | null, closingRequests: CommitRequest[], trailing?: SessionCheckpoint): Promise<void> {
+    actions: readonly ClosingSaveIntent[], record: EditorRecord | null, closingRequests: CommitRequest[], trailing?: SessionCheckpoint,
+    titleStage?: ReturnType<EditorController['closingOutlineTitleStage']>): Promise<void> {
     const intents = new Map<number, ClosingSaveIntent>();
     for (const intent of actions) {
       const edit = intent.checkpoint.editGeneration;
@@ -4281,9 +4296,12 @@ export class DataEngine {
     const pending = this.retainLocal({ address: { owner, kind: 'closing-save', id: editorId, resource: ordered[0].checkpoint.confirmed.resource },
       persist: async () => {
         await settled.catch(() => undefined);
+        const storedTitle = (await titleStage)?.record;
         let previous: string | undefined;
         for (const { capture, checkpoint, action, planCellSaveIds, serviceOrderInput, serviceOrderComparison, predecessor } of captures) {
-          const project = record && ((request: CommitRequest) => reconcileRecoveryRecord({ ...record, checkpoint }, [...closingRequests, request]));
+          const projection = storedTitle && storedTitle.checkpoint.editGeneration > checkpoint.editGeneration
+            ? storedTitle : record && { ...record, checkpoint };
+          const project = projection && ((request: CommitRequest) => reconcileRecoveryRecord(projection, [...closingRequests, request]));
           const retentionScope = action?.kind === 'sermon-plan-text' ? action.draftCaptureScope : undefined;
           const request = await capture({ predecessorId: previous ?? predecessor ?? null, ...(action && { action }),
             ...(planCellSaveIds && { planCellSaveIds }),
@@ -4297,7 +4315,7 @@ export class DataEngine {
             previous = request.id; closingRequests.push(request);
             if (project && !this.options.commits.createWithCheckpoint) await this.options.checkpoints.put(project(request));
           } else if (record && (checkpoint.planCellDrafts || checkpoint.serviceOrderInputs)) {
-            await this.options.checkpoints.put(reconcileRecoveryRecord({ ...record, checkpoint }, closingRequests));
+            await this.options.checkpoints.put(reconcileRecoveryRecord(projection ?? { ...record, checkpoint }, closingRequests));
           }
         }
       } }, generation);
@@ -4313,12 +4331,13 @@ export class DataEngine {
     const actions = [...entry.pendingActionSaves.values()].flat().filter(intent =>
       intent.action?.kind === 'sermon-plan-text' || intent.action?.kind === 'sermon-scratch-placement'
       || intent.planCellSaveIds || intent.serviceOrderInput);
-    const stage = controller.closingPlanCellStage(actions.length > 0);
+    const titleStage = controller.closingOutlineTitleStage();
+    const stage = controller.closingCheckpointStage(actions.length > 0, titleStage);
     const unwritten = stage ? this.closingRecord(controller) : this.unwrittenRecord(controller);
     if (!actions.length && !unwritten) return undefined;
     const settled = controller.settled(), requests: CommitRequest[] = [];
     const saving = actions.length
-      ? this.keepClosingActionSaves(owner, generation, editorId, settled, actions, this.closingRecord(controller), requests)
+      ? this.keepClosingActionSaves(owner, generation, editorId, settled, actions, this.closingRecord(controller), requests, undefined, titleStage)
       : undefined;
     const keeping = unwritten ? this.keepUnwritten(unwritten, owner, generation,
       saving ? Promise.allSettled([settled, saving]) : settled, undefined, requests, entry.planCellEmergency, stage) : undefined;

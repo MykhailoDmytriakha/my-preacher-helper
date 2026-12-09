@@ -466,6 +466,84 @@ describe('DataEngine composition', () => {
     }
   });
 
+  describe('sermon outline title handoff', () => {
+    const ref = { collection: 'sermons', id: 'sermon-title-handoff' };
+    const editorId = 'outline-title-writer';
+    const opening = { target: { kind: 'point' as const, id: 'point' }, text: 'Opening words' };
+    const outline = (text: string) => ({ introduction: [], main: [{ id: 'point', text }], conclusion: [] });
+    const snapshot: ResourceSnapshot = { ...initial(), resource: ref, value: { userId: 'owner', title: 'Sermon', outline: outline(opening.text) } };
+    const rawCheckpoint = (rows: ReadonlyMap<string, unknown>) =>
+      (rows.get(JSON.stringify(['checkpoint', 'owner', editorId])) as EditorRecord | undefined)?.checkpoint;
+
+    async function open(s: ReturnType<typeof setup>) {
+      s.cache.set(keyOf('owner', ref), snapshot);
+      s.server.set(keyOf('owner', ref), snapshot);
+      return s.engine.openEditor(ref, editorId);
+    }
+
+    it.each(['same account', 'another account'] as const)('finishes an Enter admitted before navigation with %s', async account => {
+      const s = setup({ online: false });
+      const editor = await open(s);
+      const held = deferred<void>();
+      const put = jest.mocked(s.checkpoints.put).getMockImplementation()!;
+      jest.mocked(s.checkpoints.put).mockImplementationOnce(async record => { await held.promise; await put(record); });
+      const independent = editor.edit({ ...snapshot.value, title: 'Independent edit' }).catch(() => undefined);
+      try {
+        await drainMicrotasks();
+        const rename = editor.editOutlineTitle(editor.getState().checkpoint, opening, 'Final point title', null, true);
+        editor.close({ flush: true });
+        if (account === 'another account') s.engine.setOwner('another-owner');
+        held.resolve(undefined);
+        await Promise.all([rename, independent]);
+        await drainMicrotasks();
+        const expected = { ...snapshot.value, title: 'Independent edit', outline: outline('Final point title') };
+        if (account === 'same account') {
+          expect(await s.commits.list('owner')).toEqual([expect.objectContaining({ value: expected })]);
+        } else {
+          expect(await s.commits.list('another-owner')).toEqual([]);
+          expect(await s.commits.list('owner')).toEqual([]);
+          expect((await s.checkpoints.read('owner', editorId))?.checkpoint.draft).toEqual(expected);
+        }
+      } finally { held.resolve(undefined); s.engine.dispose(); }
+    });
+
+    it.each(['open', 'closing'] as const)('keeps the accepted title when an older independent Save reaches storage (%s)', async state => {
+      const s = setup({ online: false, nativeChoice: true });
+      const editor = await open(s);
+      const storage = s.storage!;
+      let titleStored = false;
+      storage.holdCompletionAfterCommit = (rows, mode) => {
+        if (titleStored || mode !== 'readwrite') return false;
+        titleStored = rawCheckpoint(rows)?.draft?.title === 'Sermon';
+        return titleStored;
+      };
+      try {
+        const rename = editor.editOutlineTitle(editor.getState().checkpoint, opening, 'Accepted outline', null, true);
+        await drainMicrotasks();
+        expect(titleStored).toBe(true);
+        const independent: DocumentData = state === 'open' ? { title: 'Independent edit' } : { planText: { point: 'Independent plan text' } };
+        const saving = state === 'open' ? editor.commit(value => ({ ...value, ...independent }))
+          : editor.commit(value => ({ ...value, ...independent }), { kind: 'sermon-plan-text', openings: {} }).catch(() => undefined);
+        if (state === 'closing') editor.close({ flush: true });
+        let queued: EditorRecord['checkpoint'] | undefined;
+        storage.holdCompletionAfterCommit = (rows, mode) => {
+          if (queued || mode !== 'readwrite') return false;
+          const checkpoint = rawCheckpoint(rows);
+          if (!checkpoint || !Object.keys(checkpoint.pending).length) return false;
+          queued = checkpoint;
+          return true;
+        };
+        storage.finishCompletion();
+        await rename;
+        await drainMicrotasks();
+        expect(queued?.draft).toMatchObject({ ...independent, outline: outline('Accepted outline') });
+        storage.finishCompletion();
+        await saving;
+        expect((await s.commits.list('owner'))[0]?.value).toMatchObject({ ...independent, outline: outline(opening.text) });
+      } finally { storage.finishCompletion(); editor.dispose(); s.engine.dispose(); }
+    });
+  });
+
   it.each(['open', 'close', 'retry'])('durably queues unsaved point words before two rapid exact outline moves (%s)', async mode => {
     const s = setup({ online: false, nativeChoice: true });
     try {

@@ -35,7 +35,7 @@ type DocumentUpdater = Parameters<SermonDocument['update']>[0];
 type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDocument, 'captureSermonNoteText'>> & {
   commitPlanUndo?: (fn: DocumentUpdater, words: Record<string, string>) => Promise<void>;
   outlineTitleVersion?: StructureWriter['outlineTitleVersion'];
-  admitOutlineTitle?: (opening: OutlineTitleOpening, title: string) => Promise<SermonOutline | null> | undefined;
+  admitOutlineTitle?: (opening: OutlineTitleOpening, title: string, storeBeforeShowing?: boolean) => Promise<SermonOutline | null> | undefined;
   commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove) => Promise<void>;
   outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
   commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture) => Promise<void>;
@@ -290,7 +290,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       const titleOpening = inputSequence?.titleOpening;
       if (titleOpening && !inputSequence?.titleChoice && !move) {
         const title = readOutlineTitleText(outline, titleOpening.target);
-        const admitted = title !== undefined && document.admitOutlineTitle?.(titleOpening, title);
+        const admitted = title !== undefined && document.admitOutlineTitle?.(titleOpening, title, inputSequence.storeTitleBeforeShowing);
         if (admitted) return admitted;
       }
       let reviewOutline: SermonOutline | undefined;
@@ -382,16 +382,17 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
     outlineTitleVersion: ({ target, text }) => {
       const checkpoint = opening.document.state?.checkpoint;
       const metadata = checkpoint?.confirmed.metadata;
-      if (!checkpoint || !metadata || metadata.deleted
+      if (!checkpoint || metadata?.deleted
         || readOutlineTitleText((checkpoint.draft?.outline as unknown as SermonOutline | undefined) ?? null, target) !== text) return undefined;
-      const version = { generation: metadata.generation, observedRevision: metadata.revision };
+      const version = { generation: metadata?.generation ?? null, observedRevision: metadata?.revision ?? 0 };
       opening.titleOpenings.set(version, checkpoint);
       return version;
     },
-    admitOutlineTitle: (titleOpening, title) => {
+    admitOutlineTitle: (titleOpening, title, storeBeforeShowing) => {
+      if (titleOpening.version?.generation === null && !storeBeforeShowing) return;
       const frame = titleOpening.version && opening.titleOpenings.get(titleOpening.version);
       if (!frame || !opening.document.editSermonOutlineTitle) return;
-      return opening.document.editSermonOutlineTitle(frame, titleOpening, title).then(draft =>
+      return opening.document.editSermonOutlineTitle(frame, titleOpening, title, storeBeforeShowing).then(draft =>
         (draft?.outline as unknown as SermonOutline | undefined) ?? null);
     },
     outlinePlacementVersion: (shown, level) => savedPlacementVersion(opening.document.confirmed, shown, level),

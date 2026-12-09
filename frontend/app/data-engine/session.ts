@@ -542,11 +542,12 @@ export class DataSession {
     }
   }
 
-  editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time: ActionTime | null = null): void {
+  editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time: ActionTime | null = null,
+    generation = this.reserveEditGeneration()): void {
     const { draft, stored, conflicts, conflictingTitle } = prepareOutlineTitleEdit(this.state, shown, opening, title);
     const metadata = shown.confirmed.metadata;
     const version = metadata && !metadata.deleted ? { generation: metadata.generation, observedRevision: metadata.revision } : undefined;
-    this.edit(draft, shown, { field: 'outline-title', rowId: opening.target.id, time, titleOpening: { ...opening, version } });
+    this.applyEdit(draft, generation, shown, { field: 'outline-title', rowId: opening.target.id, time, titleOpening: { ...opening, version } });
     this.state.conflicts = conflicts;
     if (conflictingTitle) {
       this.state.remoteCandidate = copy(stored);

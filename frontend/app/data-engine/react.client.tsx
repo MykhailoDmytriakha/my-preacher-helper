@@ -1804,9 +1804,9 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         });
       };
     },
-    editSermonOutlineTitle: (shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string) => {
+    editSermonOutlineTitle: (shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, storeBeforeShowing?: boolean) => {
       const time = owner ? actionClock.capture(owner) ?? null : null;
-      return run(editor => editor.editOutlineTitle(shown, opening, title, time), { allowClosedReceipt: true });
+      return run(editor => editor.editOutlineTitle(shown, opening, title, time, storeBeforeShowing), { allowClosedReceipt: true });
     },
     captureSermonNoteText: (target: SermonNoteTarget, text: string | undefined) => {
       const checkpoint = current?.state.checkpoint;

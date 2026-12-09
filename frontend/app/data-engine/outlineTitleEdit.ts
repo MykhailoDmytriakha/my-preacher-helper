@@ -1,9 +1,9 @@
 import { findPointSection, findSubPointParent } from '@/utils/outlineDnd';
-import { outlineTitleConflictTarget, outlineTitleField, withOutlineTitleText, type OutlineTitleOpening } from '@/utils/sermonNoteText';
+import { outlineTitleConflictTarget, outlineTitleField, readOutlineTitleText, withOutlineTitleText, type OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 import { outlinePlacementField } from './outlinePlacementResource';
 import { OUTLINE_TITLE_QUEUED, OUTLINE_TITLE_SETTLED } from './outlineTitleAction';
-import { mergeDocumentFields } from './protocol';
+import { equalValues, mergeDocumentFields } from './protocol';
 
 import type { SessionCheckpoint } from './session';
 import type { ConflictDetail, DocumentData, Json, ResourceSnapshot } from './types';
@@ -18,6 +18,13 @@ const changedTitle = () => Object.assign(new Error('The opened point is no longe
 
 const sameResource = (a: ResourceSnapshot, b: ResourceSnapshot) =>
   a.resource.collection === b.resource.collection && a.resource.id === b.resource.id;
+
+/** A later local edit to the same title owns the live field, including a return to the same words. */
+export function sameOutlineTitleInput(before: SessionCheckpoint, current: SessionCheckpoint, target: OutlineTitleOpening['target']): boolean {
+  const original = readOutlineTitleText(outlineOf(before.draft, 'outline'), target);
+  return original !== undefined && original === readOutlineTitleText(outlineOf(current.draft, 'outline'), target)
+    && equalValues(before.outlineTitleDrafts?.[target.id], current.outlineTitleDrafts?.[target.id]);
+}
 
 function sameGeneration(a: ResourceSnapshot, b: ResourceSnapshot): boolean {
   return sameResource(a, b) && Boolean(a.value && b.value) && !a.metadata?.deleted && !b.metadata?.deleted
@@ -51,7 +58,8 @@ export function prepareOutlineTitleEdit(state: SessionCheckpoint, shown: Session
   const savedOutline = outlineOf(stored.value, field);
   const openingOutline = outlineOf(shown.confirmed.value, field);
   const creating = continuesOutlineCreation(shown, state, stored);
-  if ((!sameGeneration(shown.confirmed, stored) && !creating) || !draft || !live
+  const exactLegacy = !shown.confirmed.metadata && !stored.metadata && stored.value && equalValues(shown.confirmed, stored);
+  if ((!sameGeneration(shown.confirmed, stored) && !creating && !exactLegacy) || !draft || !live
     || outlineTitleField(outlineOf(shown.draft, field), opening.target, field)?.text !== opening.text) throw changedTitle();
   const projected = withOutlineTitleText(live, opening.target, title);
   if (!projected || (!creating && (!savedOutline || !openingOutline))) throw changedTitle();

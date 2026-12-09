@@ -48,7 +48,7 @@ import { projectManualSelection, type ManualPath } from './manualScope';
 import { assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, type ManualChoiceSources } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
-import { keepUncontestedOutlineTitle } from './outlineTitleEdit';
+import { keepUncontestedOutlineTitle, sameOutlineTitleInput } from './outlineTitleEdit';
 import { oversizedNoteOpening } from './oversizedNoteCorrection';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames, unresolvedPreachDateField } from './preachDateChoice';
 import { confirmedExistingDeletion, equalValues, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
@@ -292,6 +292,9 @@ export class EditorController {
   private durable = true;
   private queuedPlanCellStages = 0;
   private planCellStage?: { superseded: Set<string>; stored: Promise<StagedPlanCells> };
+  private outlineTitleStage?: Promise<DocumentData | null>;
+  private finishingOutlineTitlesOnClose = false;
+  private storedOutlineTitleGeneration = 0;
   private error: string | null = null;
   private errorCode: string | null = null;
   /** Requests a manual form handed to this editor (`adoptManualCommit`): resolved by the form, not here. */
@@ -555,12 +558,21 @@ export class EditorController {
     }).finally(() => { this.queuedPlanCellStages -= 1; });
   }
 
+  /** An Enter already handed to the editor can finish writing its own checkpoint after close. */
+  closingOutlineTitleStage() {
+    if (!this.outlineTitleStage) return;
+    this.finishingOutlineTitlesOnClose = true;
+    const final = () => ({ record: this.record(), durable: this.durable, result: this.result });
+    return this.outlineTitleStage.then(final, final);
+  }
+
   /** A close during IndexedDB commit must use its result before writing a final checkpoint. */
-  closingPlanCellStage(hasClosingSaves: boolean): Promise<EditorRecord | null> | undefined {
-    const staging = this.planCellStage;
+  closingCheckpointStage(hasClosingSaves: boolean, title = this.closingOutlineTitleStage()): Promise<EditorRecord | null> | undefined {
+    if (title) return title.then(({ record, durable }) => hasClosingSaves || !durable ? record : null);
+    const staging = this.planCellStage?.stored;
     if (staging) {
       const unwritten = () => this.durable ? null : this.record();
-      return staging.stored.then(() => hasClosingSaves ? this.record() : unwritten(), unwritten);
+      return staging.then(() => hasClosingSaves ? this.record() : unwritten(), unwritten);
     }
   }
 
@@ -727,14 +739,46 @@ export class EditorController {
     });
   }
 
-  editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time: ActionTime | null = null): Promise<DocumentData | null> {
+  editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time: ActionTime | null = null,
+    storeBeforeShowing = false): Promise<DocumentData | null> {
     this.assertCurrent();
+    if (storeBeforeShowing) return this.stageSermonOutlineTitle(shown, opening, title, time);
     // Close captures the current session while an earlier disk write can still be pending.
     this.session.editOutlineTitle(shown, opening, title, time);
     const draft = this.session.checkpoint().draft;
     this.durable = false;
     this.emit();
     return this.enqueue(() => this.persist()).then(() => draft);
+  }
+
+  /** The title stays in its own field until the device accepts its checkpoint. */
+  private stageSermonOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time: ActionTime | null) {
+    const storing = this.enqueue(async () => {
+      const source = this.session.checkpoint();
+      const projected = DataSession.restore(source);
+      projected.editOutlineTitle(shown, opening, title, time, this.session.reserveEditGeneration());
+      const checkpoint = projected.checkpoint();
+      const record = { ...this.record(), checkpoint };
+      await this.options.store.put(record);
+      const live = this.session.checkpoint();
+      const laterTyping = live.editGeneration !== source.editGeneration;
+      if (!laterTyping || sameOutlineTitleInput(source, live, opening.target)) {
+        this.session.editOutlineTitle(shown, opening, title, time, laterTyping ? undefined : checkpoint.editGeneration);
+      }
+      this.storedOutlineTitleGeneration = this.session.getState().editGeneration;
+      this.held = shouldRetainCheckpoint(record);
+      this.clearedCommits = record.completedCommits!.length;
+      this.durable = !laterTyping;
+      this.error = null;
+      this.errorCode = null;
+      this.emit();
+      return checkpoint.draft;
+    }, () => this.finishingOutlineTitlesOnClose);
+    const staged = storing.finally(() => {
+      if (this.outlineTitleStage === staged) this.outlineTitleStage = undefined;
+    });
+    this.outlineTitleStage = staged;
+    return staged;
   }
 
   save(capturedIntent?: SessionCheckpoint & { planCellSaveIds?: readonly string[]; serviceOrderInput?: ServiceOrderInput; serviceOrderComparison?: ServiceOrderInputComparison; scratchRemovalValue?: DocumentData }, selection?: readonly ManualPath[], onCaptured?: (receipt: DocumentWriteReceipt) => void, captureScope?: string,
@@ -773,9 +817,10 @@ export class EditorController {
           .filter(([, request]) => request.generation <= captured.editGeneration);
         const record = this.record();
         const projectCheckpoint = (request: CommitRequest): EditorRecord => {
-          // The request carries the selected plan words; its local checkpoint also keeps any
-          // typing and other proposals completed after the person chose those words.
-          const checkpoint = planCellSaveIds && record.checkpoint.editGeneration > captured.editGeneration
+          // An older request cannot replace a title already accepted by the device, or
+          // overwrite newer typing while capturing the selected words of a plan proposal.
+          const preserveStage = planCellSaveIds || this.storedOutlineTitleGeneration > captured.editGeneration;
+          const checkpoint = preserveStage && record.checkpoint.editGeneration > captured.editGeneration
             ? record.checkpoint : { ...captured, pending: Object.fromEntries(pending) };
           const session = DataSession.restore(checkpoint);
           const completed = [...(record.completedCommits ?? [])];
@@ -2266,9 +2311,9 @@ export class EditorController {
     return this.enqueue(action).finally(() => { this.choices -= 1; this.emit(); });
   }
 
-  private enqueue<T>(action: () => Promise<T>): Promise<T> {
+  private enqueue<T>(action: () => Promise<T>, finishOnClose?: () => boolean): Promise<T> {
     const next = this.queue.catch(() => undefined).then(async () => {
-      this.assertCurrent();
+      if (!finishOnClose?.()) this.assertCurrent();
       try { return await action(); } catch (error) {
         this.durable = false;
         this.error = error instanceof Error ? error.message : 'Data engine storage failed';
