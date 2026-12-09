@@ -13785,3 +13785,11 @@ The engine and the code that preserves plan words now share the same storage con
 All 157 focused tests, TypeScript and the production build passed. Scoped ESLint reported zero errors. Independent review checked that the document budget, field-name validation and comparison data kept their behavior. In hidden Chrome on local emulators, promoting a sub-point moved its text in the plan and Markdown export. Repeated headings kept their original words. A two-session scratch scenario displayed both placements, saved the selected one and reopened consistently on both screens. Visually checked all three cases. Evidence is under `artifacts/dec09-engine-import-boundary/`.
 
 After authorized deployment, reopen a disposable sermon after promoting a sub-point and check its plan words. The deliberate two-session comparison remains an emulator scenario.
+
+## BUG-20261209-citation-mark-data-trips-interface-locale-check
+
+The ten historical Bible citation marks are stored as parsing data. The locale guard continues to scan interface code and now passes. The architecture test failed on the exact baseline. All 126 focused tests, scoped ESLint, TypeScript and the production build passed. An independent reviewer was unnecessary for the two-file data move. The old and new tables were compared directly and match for every Bible and every mark.
+
+In hidden Chrome on local emulators, a Russian Studies note with the Огиенко mark and an English Studies note with the УБІО mark each opened Ohiienko's 1 Kings 3:5 in the note sheet and the full Bible reader. Visually checked both sheets. Both notes kept their revision and both sessions kept the Synodal reading preference. Evidence is under `artifacts/dec09-citation-locale-boundary/`.
+
+After authorized deployment, open one existing test note with a marked citation and check that its verse appears in the source translation while the usual reader choice stays selected for subsequent reading.

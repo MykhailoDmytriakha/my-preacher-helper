@@ -1,5 +1,7 @@
 import { bibleTextBase } from '@/utils/bibleTextCache';
 
+import citationMarks from './bibleCitationMarks.json';
+
 import type { AppLocale } from '@/utils/appLocale';
 
 /**
@@ -35,11 +37,6 @@ export const isBibleId = (value: unknown): value is BibleId =>
   typeof value === 'string' && (BIBLE_IDS as readonly string[]).includes(value);
 
 /** Copied quotes outlive changes in the interface language and in its short labels. */
-const citationMarks: Record<BibleId, readonly string[]> = {
-  rst: ['Synodal', 'Синод.', 'RST', 'РСТ'],
-  ubio: ['Ohienko', 'Огиенко', 'Огієнко', 'UBIO', 'УБІО'],
-  kjv: ['KJV'],
-};
 const markKey = (title: string) => title.normalize('NFKC').trim().toLowerCase().replace(/\.$/u, '');
 
 export function bibleForCitationMark(title: string): BibleId | undefined {
