@@ -24,6 +24,7 @@ import { captureAiReview } from './captureAiReview';
 
 import type { OutlinePlacementVersion, StructureWriter } from '@/components/sermon/structureWriter';
 import type { ActionTime } from '@/data-engine/actionClock';
+import type { DocumentWriteReceipt } from '@/data-engine/react.client';
 import type { SessionCheckpoint } from '@/data-engine/session';
 import type { ThoughtLocation } from '@/data-engine/thoughtPlacementAction';
 import type { DocumentData, OutlinePointPlacementCapture, OutlineSubpointMove, ResourceSnapshot } from '@/data-engine/types';
@@ -38,7 +39,7 @@ type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDoc
   outlineTitleVersion?: StructureWriter['outlineTitleVersion'];
   admitOutlineTitle?: (opening: OutlineTitleOpening, title: string, storeBeforeShowing?: boolean) => Promise<SermonOutline | null> | undefined;
   storeOutlineAddition?: (update: DocumentUpdater) => Promise<void>;
-  commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove) => Promise<void>;
+  commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove, onCaptured?: (receipt: DocumentWriteReceipt) => void) => Promise<void>;
   outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
   commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture) => Promise<void>;
   captureActionTime?: () => ActionTime | undefined;
@@ -297,7 +298,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
         gesture.pointId, (seen ?? version).observedRevision, document.captureActionTime?.() ?? null);
       const opening = gesture && outlineSubpointGap(gesture.before, gesture.pointId);
       const destination = gesture && outlineSubpointGap(outline, gesture.pointId);
-      const target = move ? { update: (fn: DocumentUpdater) => document.commitSubpointMove!(fn, move) } : document;
+      const target = move ? { update: (fn: DocumentUpdater) => document.commitSubpointMove!(fn, move, gesture?.onCaptured) } : document;
       const titleOpening = inputSequence?.titleOpening;
       if (titleOpening && !inputSequence?.titleChoice && !move) {
         const title = readOutlineTitleText(outline, titleOpening.target);
@@ -416,7 +417,7 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
     outlinePlacementVersion: (shown, level) => savedPlacementVersion(opening.document.confirmed, shown, level),
     captureActionTime: () => opening.captureActionTime(),
     commitOutlineMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-point-placement', move }),
-    commitSubpointMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-subpoint-placement', move }),
+    commitSubpointMove: (fn, move, onCaptured) => opening.document.commit(fn, { kind: 'outline-subpoint-placement', move }, onCaptured),
     captureReview: (selected, fn) => captureAiReview(opening.document, opening.captureActionTime(), selected, fn),
     commitPlanUndo: (fn, undoWords) => opening.document.commit(fn, { kind: 'sermon-plan-text', openings: {}, undoWords }),
   }), [opening]);

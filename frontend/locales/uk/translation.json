@@ -2570,6 +2570,7 @@
     "moveSubPointLocked": "Пункт заблоковано: підпункти до нього не переносяться",
     "moveSubPointMoved": "Підпункт перенесено до пункту «{{point}}»",
     "moveSubPointMovedHere": "Підпункт переміщено",
+    "moveSubPointPending": "Перенесення підпункту очікує підтвердження",
     "moveSubPointNoWayBack": "Попереднього місця вже немає: сусідній підпункт або його пункт видалено",
     "moveSubPointPromote": "Зробити пунктом",
     "moveSubPointPromoteToStart": "На початок розділу",

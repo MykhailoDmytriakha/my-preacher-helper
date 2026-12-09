@@ -1,9 +1,13 @@
 import type { OutlinePointMove, StructureWriter } from '@/components/sermon/structureWriter';
+import type { DocumentWriteReceipt } from '@/data-engine/react.client';
 import type { Sermon, SermonOutline } from '@/models/models';
 import type { OutlineAddition } from '@/utils/outlineAddition';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
-type OutlineSubPointMove = Omit<OutlinePointMove, 'version'> & { version?: OutlinePointMove['version'] };
+type OutlineSubPointMove = Omit<OutlinePointMove, 'version'> & {
+  version?: OutlinePointMove['version'];
+  onCaptured?: (receipt: DocumentWriteReceipt) => void;
+};
 
 /** Per-screen input ancestry, not a stored draft or evidence of durable capture. */
 export interface OutlineInputSequence {

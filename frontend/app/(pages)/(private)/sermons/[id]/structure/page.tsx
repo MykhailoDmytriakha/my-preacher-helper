@@ -69,9 +69,11 @@ import { OUTLINE_KINDS, insideDropFromMover, isOutlineKind, outlineHandSource, p
 import { SKETCH_KIND, carriedSketchId, sketchGapFromMover } from "./sketchMover";
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
+import { useSubPointMoveNotices } from './useSubPointMoveNotices';
 import { boardLayoutClass, showLayoutToggle } from "./utils/sectionLayout";
 import { findOutlinePoint } from "./utils/structure";
 
+import type { DocumentWriteReceipt } from '@/data-engine/react.client';
 import type { OutlineInputSequence } from '@/utils/outlineCapture';
 
 const KINDS_REQUIRING_GAP = [...OUTLINE_KINDS, SKETCH_KIND];
@@ -750,6 +752,11 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // «Переместить…» for a sub-point: under any point of any section. The window stands on the page for the same
   // reason as the point's. A sub-point has the lock of the point it stands under (`outlineLocks.ts`).
   const [movingSubPointId, setMovingSubPointId] = useState<string | null>(null);
+  const beginSubPointNotice = useSubPointMoveNotices(UNDO_OFFER_MS);
+  // Receipt snapshots describe one action. The engine's saved device copy may already contain a later one,
+  // even when the board is held during a drag or a review.
+  const durableOutline = useRef<SermonOutline | null | undefined>(undefined);
+  if (engine.durable) durableOutline.current = engine.sermon?.outline ?? null;
   const openMoveSubPoint = (subPointId: string) => {
     const home = sermon?.outline && findSubPointParent(sermon.outline, subPointId);
     if (sermon && home && canMoveOutlinePoint(home.point.id, sermon.thoughts)) setMovingSubPointId(subPointId);
@@ -798,16 +805,36 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     // A sub-point's move is always signed with the version the board last drew: for a chain of the person's own
     // moves the engine itself names the answer of the earlier one (`atomicCommits.ts`, `outlineSubpointSeen`).
     const version = shownPlacementVersion.current;
+    const durableBeforeMove = durableOutline.current;
+    const notice = beginSubPointNotice(subPointId, byHand ? undefined : {
+      pending: t('structure.moveSubPointPending'),
+      undo: undoable ? { label: t('structure.undo'), run: () => { void writeSubPointMove(subPointId, opening, here); } } : undefined,
+      confirmation: snapshot => {
+        const saved = snapshot.value?.outline as unknown as SermonOutline | undefined;
+        if (!saved || projectOutlineSubpoint(saved, subPointId, gap) !== saved) return;
+        // The last durable view may still be the one the user moved from if a quick ACK beats React's redraw.
+        const latest = durableOutline.current;
+        const live = latest === durableBeforeMove ? undefined : latest;
+        if (live !== undefined && (!live || projectOutlineSubpoint(live, subPointId, gap) !== live)) return;
+        return home.point.id !== gap.parentId
+          ? t('structure.moveSubPointMoved', { point: outlinePointText(live ?? saved, gap.parentId) })
+          : t('structure.moveSubPointMovedHere');
+      },
+    });
+    let captured = false;
+    const onCaptured = notice && ((receipt: DocumentWriteReceipt) => {
+      captured = true;
+      notice.show(receipt);
+    });
     return structureWriter.updateSermonOutline(sermonId, after, before, undefined,
-      { apply: (base, _input, edit) => edit(base), subPointMove: { pointId: subPointId, before, version } })
+      { apply: (base, _input, edit) => edit(base), subPointMove: { pointId: subPointId, before, version, ...(onCaptured && { onCaptured }) } })
       .then(() => {
         if (byHand) settleHandMove(true);
-        if (!boardOpen.current || byHand) return;
-        // The sub-point may have left for a column that is not on the screen: say under which point it stands now.
-        const words = home.point.id !== gap.parentId ? t('structure.moveSubPointMoved', { point: outlinePointText(after, gap.parentId) }) : t('structure.moveSubPointMovedHere');
-        const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => { void writeSubPointMove(subPointId, opening, here); } } } : undefined);
-        if (undoable) offerUndo(offered);
-      }, () => { saveFailed(); if (byHand) settleHandMove(false); });
+        if (!captured) notice?.show();
+      }, () => {
+        if (!captured) { notice?.dismiss(); saveFailed(); }
+        if (byHand) settleHandMove(false);
+      });
   };
   const moveSubPoint = (gap: OutlineSubpointGap) => {
     const subPointId = movingSubPointId;

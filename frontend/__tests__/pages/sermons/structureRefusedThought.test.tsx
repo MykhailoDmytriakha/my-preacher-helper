@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 
 import { EngineStructureWriterProvider } from '@/(pages)/(private)/sermons/[id]/components/EngineStructureWriterProvider';
 import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
@@ -87,6 +88,75 @@ it.each(['edit', 'create'])('keeps the saved board after discarding a refused th
 });
 
 afterEach(() => { mockFocus = false; });
+
+it.each(['accepted', 'refused', 'promoted'] as const)('announces a sub-point move only after the server result (%s)', async outcome => {
+  mockFocus = true;
+  const parent = { id: 'opening', text: 'Original parent', subPoints: [{ id: 'subpoint', text: 'Moveable sub-point', position: 1000 }] };
+  const destination = { id: 'receiving', text: 'Receiving parent' };
+  const linked = { ...thought, outlinePointId: parent.id, subPointId: 'subpoint' };
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const harness = documentEngineHarness({
+    resource,
+    metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false },
+    value: { userId: 'owner', title: 'Test sermon', verse: '', date: '2026-11-07', thoughts: [linked], structure,
+      outline: { introduction: [], main: [parent, destination], conclusion: [] } },
+  }, { apply: async (command, saved) => {
+    if (command.kind === 'update' && command.outlineSubpointMoves?.length) {
+      await held;
+      if (outcome === 'refused') return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
+    }
+    return applyCommand(command, saved);
+  } });
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({ withCollections: true }));
+  const pending = jest.spyOn(toast, 'message').mockReturnValue('pending-subpoint');
+  const success = jest.spyOn(toast, 'success');
+  const dismiss = jest.spyOn(toast, 'dismiss');
+  const view = render(<TestProviders><DataEngineProvider><StructurePage /></DataEngineProvider></TestProviders>);
+  const subPointRow = () => {
+    const row = document.querySelector<HTMLElement>('[data-mover-item="subpoint"]');
+    if (!row) throw new Error('The sub-point is not shown on the board');
+    return row;
+  };
+  try {
+    const row = await waitFor(subPointRow);
+    fireEvent.click(within(row).getByRole('button', { name: 'structure.movePoint' }));
+    const choices = within(screen.getByRole('group', { name: destination.text }));
+    fireEvent.click(choices.getByRole('button', { name: 'structure.moveSubPointIntoPoint' }));
+    await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
+    expect(success).not.toHaveBeenCalledWith('structure.moveSubPointMoved', expect.anything());
+    expect(pending).toHaveBeenCalledWith('structure.moveSubPointPending', expect.objectContaining({
+      action: expect.objectContaining({ label: 'structure.undo' }),
+    }));
+
+    if (outcome === 'promoted') {
+      await waitFor(() => expect(subPointRow().closest('[data-mover-item="receiving"]')).not.toBeNull());
+      fireEvent.click(within(subPointRow()).getByRole('button', { name: 'structure.movePoint' }));
+      const main = within(screen.getByRole('region', { name: 'structure.mainPart' }));
+      const promotion = within(main.getByRole('group', { name: 'structure.moveSubPointPromote' }));
+      fireEvent.click(promotion.getByRole('button', { name: 'structure.moveSubPointPromoteToStart' }));
+      await waitFor(() => expect(success).toHaveBeenCalledWith('structure.moveSubPointPromoted', expect.anything()));
+    }
+    await act(async () => { release(); });
+    if (outcome === 'accepted') {
+      await waitFor(() => expect(success).toHaveBeenCalledWith('structure.moveSubPointMoved', expect.anything()));
+      expect(harness.server.metadata?.revision).toBe(2);
+    } else if (outcome === 'promoted') {
+      await waitFor(() => expect(harness.server.metadata?.revision).toBe(3));
+      expect(success).not.toHaveBeenCalledWith('structure.moveSubPointMoved', expect.anything());
+    } else {
+      await waitFor(() => expect(dismiss).toHaveBeenCalledWith('pending-subpoint'));
+      expect(success).not.toHaveBeenCalledWith('structure.moveSubPointMoved', expect.anything());
+      expect(harness.server.metadata?.revision).toBe(1);
+    }
+  } finally {
+    release();
+    view.unmount();
+    pending.mockRestore();
+    success.mockRestore();
+    dismiss.mockRestore();
+  }
+});
 
 it.each(['edit', 'create'])('shows a captured manual %s while the board still displays sorting proposals', async mode => {
   mockFocus = true;

@@ -13,8 +13,9 @@ import { mergeOutline } from '@/utils/mergeOutline';
 import { placeOutlineSubpoint } from '@/utils/outlineDnd';
 import { outlineOrEmpty } from '@/utils/scratchPlacement';
 import { skippedWrite } from '@/utils/recoverableWrite';
+import type { OutlineInputSequence } from '@/utils/outlineCapture';
 import type { AddOutlinePoint } from '@/components/column/types';
-import type { DocumentData } from '@/data-engine/types';
+import type { DocumentData, Json } from '@/data-engine/types';
 import { toast } from 'sonner';
 import { createMockSermon, createMockThought, createMockItem, createMockSermonPoint } from '@test-utils/structure-test-utils';
 
@@ -861,6 +862,20 @@ describe('StructurePage handlers', () => {
         main: [createMockSermonPoint({ id: 'grace', text: 'Grace', subPoints: [sub('given', 'Given', 1000)] }), createMockSermonPoint({ id: 'faith', text: 'Faith' })],
         conclusion: [],
       };
+      beforeEach(() => {
+        updateSermonOutline.mockImplementation(async (_id, outline, _before, _collision, sequence?: OutlineInputSequence) => {
+          sequence?.subPointMove?.onCaptured?.({
+            requestId: 'sub-point-move', kind: 'submitted',
+            persistence: Promise.resolve({
+              resource: { collection: 'sermons', id: 'sermon-1' },
+              metadata: { protocol: 1, generation: 'g', revision: 8, deleted: false },
+              value: { outline: outline as Json },
+            }),
+          });
+          return null;
+        });
+      });
+      afterEach(() => { updateSermonOutline.mockReset().mockResolvedValue(null); });
       const openNested = (aiReviewPending = false) => {
         const page = openPage(aiReviewPending);
         draw(nested as unknown as typeof outline);
@@ -885,7 +900,7 @@ describe('StructurePage handlers', () => {
         expect(after.introduction[0].subPoints).toEqual([sub('hook', 'Hook', 1000)]);
         expect(after.main[1].subPoints).toEqual([sub('question', 'Question', 1000)]);
         expect(collision).toBeUndefined();
-        expect(sequence.subPointMove).toEqual({ pointId: 'question', before, version });
+        expect(sequence.subPointMove).toMatchObject({ pointId: 'question', before, version });
         expect(pointMove).toBeUndefined();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         // It left for another column: the toast says under which point it stands now, and offers the way back.
@@ -911,7 +926,7 @@ describe('StructurePage handlers', () => {
         expect(back.introduction[0].subPoints).toEqual([sub('hook', 'Hook', 1000), sub('question', 'Question', 2750)]);
         expect(sequence.subPointMove.pointId).toBe('question');
         // The way back offers no second «Отменить».
-        await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.moveSubPointMoved', undefined));
+        await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.moveSubPointMoved', expect.objectContaining({ id: 'toast-message', action: undefined })));
       });
 
       describe('when the move itself locks the point it goes to', () => {
