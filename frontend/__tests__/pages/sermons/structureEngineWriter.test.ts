@@ -70,6 +70,19 @@ describe('structure writes on an engine document', () => {
     expect(state.current!.thoughts).toStrictEqual([expected]);
   });
 
+  it('keeps omitted optional fields and removes an explicitly cleared lock and key fragments', async () => {
+    const stored = thought('b', 'Second', { isLocked: true, keyFragments: ['Second'] });
+    const { state, writer } = draft({ ...base(), thoughts: [{ ...stored }] });
+
+    const kept = await writer.updateThought('s1', thought('b', 'Edited'), stored);
+    expect(kept).toStrictEqual({ ...stored, text: 'Edited' });
+
+    const cleared = await writer.updateThought('s1', { ...kept, isLocked: undefined, keyFragments: undefined }, kept);
+    expect(() => validateResourceDocument('sermons', state.current!, { kind: 'update', changedFields: ['thoughts'] })).not.toThrow();
+    expect(cleared).toStrictEqual(thought('b', 'Edited'));
+    expect(state.current!.thoughts).toStrictEqual([cleared]);
+  });
+
   it('removes a thought from the document and every section', async () => {
     const { state, writer } = draft(base());
     await writer.deleteThought('s1', thought('a', 'First'));

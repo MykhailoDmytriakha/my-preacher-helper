@@ -87,9 +87,9 @@ const applyThoughtUpdate = (current: Sermon, thought: Thought, baseThought: Thou
     }
   }
   const changed = changedFields(baseThought, thought) as Record<string, unknown>;
-  // The row patch removes an undefined position; other cleared fields keep their null representation.
+  // The row patch removes undefined fields. Only outline links use null for an explicit clear.
   const patch = Object.fromEntries(THOUGHT_FIELDS.filter(key => key in changed)
-    .map(key => [key, key === 'position' ? changed[key] : changed[key] ?? null])) as ThoughtFieldPatch;
+    .map(key => [key, key === 'outlinePointId' || key === 'subPointId' ? changed[key] ?? null : changed[key]])) as ThoughtFieldPatch;
   if (placement) {
     patch.outlinePointId = thought.outlinePointId ?? null;
     patch.subPointId = thought.subPointId ?? null;
