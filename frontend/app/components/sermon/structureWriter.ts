@@ -4,6 +4,7 @@ import type { ScratchNote, Sermon, SermonOutline, Thought, ThoughtsBySection } f
 import type { OutlineInputSequence } from '@/utils/outlineCapture';
 import type { OutlinePlanChange, RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import type { CaptureOutlineNote, OutlineNoteTarget, OutlineTitleOpening, OutlineTitleVersion, SaveSermonNoteText } from '@/utils/sermonNoteText';
+import type { ThoughtPlace } from '@/utils/thoughtPlace';
 
 /**
  * EVERY WRITE THE STRUCTURE SCREEN MAKES, BEHIND ONE SEAM.
@@ -16,6 +17,8 @@ import type { CaptureOutlineNote, OutlineNoteTarget, OutlineTitleOpening, Outlin
 /** A placement action names its own thoughts; omitted scope means an explicit whole-board action. */
 export interface StructureWriteOptions {
   thoughtIds?: readonly string[];
+  /** A hand move of one thought names its neighbours in the destination lane. */
+  thoughtPlace?: ThoughtPlace;
   /** An AI preview becomes a durable write only when its selected placement is captured. */
   captureReview?: true;
   /** Assignment and order are captured as one action through the same document update. */

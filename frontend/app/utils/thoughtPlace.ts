@@ -14,8 +14,9 @@
  * build that still sorts a lane by number shows the same order.
  */
 import { buildSubPointRenderableEntries } from '@/utils/subPoints';
+import { removeThoughtIdFromStructure } from '@/utils/thoughtOrdering';
 
-import type { SermonOutline, SermonPoint } from '@/models/models';
+import type { Sermon, SermonOutline, SermonPoint, ThoughtsBySection } from '@/models/models';
 
 export type BoardSection = 'introduction' | 'main' | 'conclusion' | 'ambiguous';
 export const BOARD_SECTIONS: readonly BoardSection[] = ['introduction', 'main', 'conclusion', 'ambiguous'];
@@ -223,4 +224,25 @@ export function placeThought<T extends PlacedThought>(
   list.splice(listIndex(list, entries, index, lane, outline), 0, thought);
   next[place.section] = list;
   return { board: next, thought };
+}
+
+/** Keep a hand move next to its live neighbour even when the saved list has a different overall order. */
+export function placeThoughtInStructure(
+  structure: ThoughtsBySection, sermon: Pick<Sermon, 'thoughts' | 'outline'>, thoughtId: string, place: ThoughtPlace,
+): ThoughtsBySection | undefined {
+  const result = removeThoughtIdFromStructure(structure, thoughtId);
+  const list = result[place.section] ?? [];
+  const neighbourIndex = (id: string | null) => {
+    if (id === null) return -1;
+    const neighbour = sermon.thoughts.find(thought => thought.id === id);
+    return neighbour && sameLane(thoughtLaneOf(neighbour, place.section, sermon.outline), place) ? list.indexOf(id) : -1;
+  };
+  // Follow the board's gap rule when a live change has put another card between the neighbours.
+  const next = neighbourIndex(place.next);
+  const previous = next < 0 ? neighbourIndex(place.previous) : -1;
+  const index = previous >= 0 ? previous + 1 : next;
+  if (index < 0) return undefined;
+  list.splice(index, 0, thoughtId);
+  result[place.section] = list;
+  return result;
 }

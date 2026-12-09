@@ -17,6 +17,7 @@ import { readOutlineTitleText, sermonNoteChanged, withOutlineTitleText } from '@
 import { deleteSermonThought, patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { resolveThoughtOutlineLocation } from '@/utils/subPoints';
 import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/utils/thoughtOrdering';
+import { placeThoughtInStructure } from '@/utils/thoughtPlace';
 
 import { captureAiReview } from './captureAiReview';
 
@@ -165,11 +166,18 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
     updateStructure: (_sermonId, structure, baseStructure, options) => {
       const apply = (current: Sermon) => {
         const edited = (options?.thoughtUpdates ?? []).reduce((next, update) => applyThoughtUpdate(next, update.thought, update.baseThought, options?.captureReview), current);
-        // Fill legacy omissions while preserving every existing unselected placement.
-        const stored = options?.thoughtIds ? completeStoredThoughtPlacement(edited) : edited.structure ?? edited.thoughtsBySection;
-        const intended = options?.thoughtIds
-          ? applyScopedThoughtPlacement(stored, structure, options.thoughtIds)
-          : mergeSections(structure, stored, baseStructure ?? null);
+        const thoughtIds = options?.thoughtIds;
+        let intended: ThoughtsBySection;
+        if (thoughtIds) {
+          // Fill legacy omissions while preserving every existing unselected placement.
+          const stored = completeStoredThoughtPlacement(edited);
+          const byNeighbour = options.thoughtPlace && thoughtIds.length === 1
+            ? placeThoughtInStructure(stored, edited, thoughtIds[0], options.thoughtPlace)
+            : undefined;
+          intended = byNeighbour ?? applyScopedThoughtPlacement(stored, structure, thoughtIds);
+        } else {
+          intended = mergeSections(structure, edited.structure ?? edited.thoughtsBySection, baseStructure ?? null);
+        }
         const merged = placeExisting(intended, edited.thoughts);
         return { next: { ...edited, structure: merged, thoughtsBySection: merged }, result: merged };
       };

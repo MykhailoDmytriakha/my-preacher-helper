@@ -1088,7 +1088,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   };
 
   const placeCarriedThought = (carried: MoverCarried, place: MoverPlace) => {
-    const operation = thoughtMover.onPlace(carried, place);
+    const operation = thoughtMover.onPlace(carried, place, isDiffModeActive);
     // The move owns rollback/refusal. The AI review changes only after its actual capture succeeds.
     void awaitWriteOperation(operation, () => undefined).then(acceptance => {
       if (acceptance?.kind !== 'skipped') handlePlacementCaptured(carried.id, containersRef.current);

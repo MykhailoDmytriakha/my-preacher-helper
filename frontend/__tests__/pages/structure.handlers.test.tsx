@@ -390,7 +390,7 @@ describe('StructurePage handlers', () => {
       expect(getExportContent).toHaveBeenCalled();
     });
     // A thought let go at another place goes to the hook; once it is accepted, the AI review hears of it.
-    expect(mockThoughtPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', kind: 'thought' }), { container: 'there', previous: null, next: null });
+    expect(mockThoughtPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', kind: 'thought' }), { container: 'there', previous: null, next: null }, true);
     await waitFor(() => expect(mockPlacementCaptured).toHaveBeenCalledWith('t1', expect.any(Object)));
   });
 

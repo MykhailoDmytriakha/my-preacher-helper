@@ -62,7 +62,7 @@ describe('useThoughtMover while an AI order is awaiting review', () => {
     act(() => {
       operation = hook.result.current.onPlace(carried, {
         container: thoughtLaneId({ section: 'main', pointId: 'point', subPointId: null }), previous: 'a', next: null,
-      });
+      }, true);
     });
     await act(async () => { await awaitWriteOperation(operation, () => undefined); });
 

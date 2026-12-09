@@ -3,11 +3,14 @@ import React, { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
+import { createEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
 import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
+import { canonicalizeStructure } from '@/utils/thoughtOrdering';
 
 import { useThoughtMover } from '../useThoughtMover';
 
+import type { DocumentData } from '@/data-engine/types';
 import type { Item, Sermon, SermonOutline, Thought } from '@/models/models';
 import type { MoverCarried, MoverPlace } from '@/mover/react';
 import type { BoardSection } from '@/utils/thoughtPlace';
@@ -69,14 +72,14 @@ const deferred = <T,>() => {
 const nextMacrotask = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 /** The hook as the page holds it: the board in state and in a ref, the displayed sermon in state. */
-function setup(board: Record<string, Item[]>, sermon: Sermon | null = sermonOf(board)) {
+function setup(board: Record<string, Item[]>, sermon: Sermon | null = sermonOf(board), structureWriter = writer) {
   const hook = renderHook(() => {
     const [containers, setContainers] = useState(board);
     const containersRef = useRef(containers);
     const [shown, setSermon] = useState<Sermon | null>(sermon);
     const mover = useThoughtMover({ setContainers, containersRef, sermon: shown, setSermon });
     return { mover, containers, containersRef, sermon: shown };
-  }, { wrapper: ({ children }) => <StructureWriterContext.Provider value={writer}>{children}</StructureWriterContext.Provider> });
+  }, { wrapper: ({ children }) => <StructureWriterContext.Provider value={structureWriter}>{children}</StructureWriterContext.Provider> });
   /** A release at another place, as `<MoverBoard>` reports it: lift, place, end. */
   const drop = (id: string, place: MoverPlace): WriteOperation => {
     let operation!: WriteOperation;
@@ -126,6 +129,41 @@ describe('the thought in the hand', () => {
 });
 
 describe('a release at another place: what the board shows and what is stored', () => {
+  it.each([
+    { named: ['B'], gap: { previous: 'A', next: null }, expected: ['A', 'B', 'U'] },
+    { named: ['B', 'C'], gap: { previous: 'C', next: 'A' }, expected: ['C', 'B', 'A', 'U'] },
+  ])('keeps the placed order after reopening when the saved list omits A ($expected)', async ({ named, gap, expected }) => {
+    const board = sections({ main: [...named, 'A', 'U'].map(id => item(id, { outlinePointId: id === 'U' ? null : 'main-1' })) });
+    const projected = sermonOf(board);
+    const opened = { ...projected, structure: { ...projected.structure!, main: ['U', ...named] } };
+    let current = opened as unknown as DocumentData | null;
+    const engineWriter = createEngineStructureWriter({ update: async apply => { current = apply(current); } }, opened.userId);
+    expect(canonicalizeStructure(opened).main).toEqual([...named, 'A', 'U']);
+    const { result, drop, settle } = setup(board, opened, engineWriter);
+
+    await settle(drop('B', { ...gap, container: lane('main', 'main-1') }));
+
+    expect(ids(result.current.containers).main).toEqual(expected);
+    const saved = current as unknown as Sermon;
+    expect(canonicalizeStructure(saved).main).toEqual(expected);
+    expect(saved.structure?.main.filter(id => id !== 'B')).toEqual(['U', ...named.filter(id => id !== 'B'), 'A']);
+    expect(saved.thoughtsBySection).toEqual(saved.structure);
+  });
+
+  it('keeps the live order of other cards when one arrived between the two shown neighbours', async () => {
+    const board = sections({ main: ['Y', 'A', 'C', 'B'].map(id => item(id, { outlinePointId: 'main-1' })) });
+    const opened = sermonOf(board);
+    const live = { ...opened, structure: { ...opened.structure!, main: ['A', 'Y', 'C', 'B'] } };
+    let current = live as unknown as DocumentData | null;
+    const engineWriter = createEngineStructureWriter({ update: async apply => { current = apply(current); } }, opened.userId);
+    const { drop, settle } = setup(board, opened, engineWriter);
+
+    await settle(drop('B', at(lane('main', 'main-1'), 'A', 'C')));
+
+    const saved = current as unknown as Sermon;
+    expect(saved.structure?.main).toEqual(['A', 'Y', 'B', 'C']);
+  });
+
   it('puts a thought before an earlier thought of its point: the list and the store follow', async () => {
     const board = sections({ introduction: [
       item('thought-1', { outlinePointId: 'main-1' }), item('thought-2', { outlinePointId: 'main-1' }), item('thought-3', { outlinePointId: 'main-1' }),
@@ -136,7 +174,7 @@ describe('a release at another place: what the board shows and what is stored', 
     await settle(drop('thought-3', at(lane('introduction', 'main-1'), null, 'thought-1')));
     expect(ids(result.current.containers).introduction).toEqual(['thought-3', 'thought-1', 'thought-2']);
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ introduction: ['thought-3', 'thought-1', 'thought-2'] }),
-      expect.anything(), { thoughtIds: ['thought-3'] });
+      expect.anything(), expect.objectContaining({ thoughtIds: ['thought-3'] }));
   });
 
   it('persists a real reorder of two thoughts of a point: the moved one gets a number below its neighbour', async () => {
@@ -147,7 +185,7 @@ describe('a release at another place: what the board shows and what is stored', 
     expect(ids(result.current.containersRef.current).main).toEqual(['thought-2', 'thought-1']);
     expect(updateThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'thought-2', position: 0 }), sermon.thoughts[1]);
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: [], main: ['thought-2', 'thought-1'], conclusion: [], ambiguous: [] },
-      sermon.structure, { thoughtIds: ['thought-2'] });
+      sermon.structure, expect.objectContaining({ thoughtIds: ['thought-2'] }));
   });
 
   it('puts a thought between two thoughts of a sub-point: stored in that lane, the list carries the order', async () => {
@@ -162,7 +200,7 @@ describe('a release at another place: what the board shows and what is stored', 
     expect(ids(result.current.containers)).toEqual({ introduction: ['O', 'A', 'X', 'B'], main: [], conclusion: [], ambiguous: [] });
     expect(writtenThought()).toEqual(expect.objectContaining({ id: 'X', outlinePointId: 'intro-1', subPointId: 'sub-1' }));
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: ['O', 'A', 'X', 'B'], main: [], conclusion: [], ambiguous: [] },
-      expect.anything(), { thoughtIds: ['X'] });
+      expect.anything(), expect.objectContaining({ thoughtIds: ['X'] }));
   });
 
   it('removes a stored number a thought must not carry: `position` is sent, as a key without a value', async () => {
@@ -190,7 +228,7 @@ describe('a release at another place: what the board shows and what is stored', 
     // No thought of that lane to stand beside in the list: it goes after the last thought of its point.
     expect(ids(result.current.containers).introduction).toEqual(['thought-1', 'thought-2', 'thought-3']);
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: ['thought-1', 'thought-2', 'thought-3'], main: [], conclusion: [], ambiguous: [] },
-      expect.anything(), { thoughtIds: ['thought-3'] });
+      expect.anything(), expect.objectContaining({ thoughtIds: ['thought-3'] }));
   });
 
   it('puts a thought into a sub-point\'s lane: both the point and the sub-point are stored, the lists stay', async () => {
@@ -232,7 +270,7 @@ describe('a release at another place: what the board shows and what is stored', 
     await settle(drop('thought-1', at(lane('main', 'main-1'), null, 'thought-2')));
     expect(updateThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'thought-1', outlinePointId: 'main-1', tags: [] }), sermon.thoughts[0]);
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: [], main: ['thought-1', 'thought-2'], conclusion: [], ambiguous: [] },
-      sermon.structure, { thoughtIds: ['thought-1'] });
+      sermon.structure, expect.objectContaining({ thoughtIds: ['thought-1'] }));
     // The displayed sermon holds what was stored: the structure, and the confirmed thought.
     expect(result.current.sermon?.structure).toEqual({ introduction: [], main: ['thought-1', 'thought-2'], conclusion: [], ambiguous: [] });
     expect(result.current.sermon?.thoughts.find(candidate => candidate.id === 'thought-1')).toEqual(writtenThought());
@@ -244,7 +282,7 @@ describe('a release at another place: what the board shows and what is stored', 
     await settle(drop('thought-1', at(lane('ambiguous'), null, null)));
     expect(updateThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'thought-1', outlinePointId: null, tags: [CUSTOM_TAG.name] }), expect.anything());
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: [], main: [], conclusion: [], ambiguous: ['thought-1'] },
-      expect.anything(), { thoughtIds: ['thought-1'] });
+      expect.anything(), expect.objectContaining({ thoughtIds: ['thought-1'] }));
   });
 
   it('puts a thought dropped on a collapsed point after the point\'s last thought', async () => {
@@ -334,7 +372,7 @@ describe('the board the release reads', () => {
     await settle(operation);
     expect(ids(result.current.containers).main).toEqual(['thought-2', 'thought-1', 'audio-1']);
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ main: ['thought-2', 'thought-1', 'audio-1'] }),
-      expect.anything(), { thoughtIds: ['thought-1'] });
+      expect.anything(), expect.objectContaining({ thoughtIds: ['thought-1'] }));
   });
 });
 
@@ -352,7 +390,7 @@ describe('the place the release reads', () => {
     expect(ids(result.current.containers).main).toEqual(['thought-2', 'thought-1', 'audio-1']);
     expect(writtenThought()).toEqual(expect.objectContaining({ id: 'thought-1', outlinePointId: 'main-1' }));
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ main: ['thought-2', 'thought-1', 'audio-1'] }),
-      expect.anything(), { thoughtIds: ['thought-1'] });
+      expect.anything(), expect.objectContaining({ thoughtIds: ['thought-1'] }));
   });
 });
 

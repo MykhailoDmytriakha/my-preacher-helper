@@ -57,11 +57,12 @@ export function useThoughtMover({ setContainers, containersRef, sermon, setSermo
    * The thought was let go at another place. The board changes here, synchronously — the card must stand where the
    * gap was when this returns — and the change is stored by the two writer calls every move of a thought makes.
    */
-  const onPlace = useCallback((carried: MoverCarried, place: MoverPlace): WriteOperation => {
+  const onPlace = useCallback((carried: MoverCarried, place: MoverPlace, duringAiReview = false): WriteOperation => {
     if (carried.kind !== THOUGHT_KIND || !sermon) return skippedWrite();
     const previousBoard = containersRef.current;
     const target = thoughtPlaceFromMover(previousBoard, sermon.outline, place, carried.id);
-    const placed = target && placeThought(previousBoard, sermon.outline, carried.id, target);
+    if (!target) return skippedWrite();
+    const placed = placeThought(previousBoard, sermon.outline, carried.id, target);
     // The place is where the thought already stands, or it is gone from the board: nothing to draw, nothing to store.
     if (!placed) return skippedWrite();
 
@@ -101,8 +102,11 @@ export function useThoughtMover({ setContainers, containersRef, sermon, setSermo
     const structure: ThoughtsBySection = { ...built, ambiguous: built.ambiguous ?? [] };
     // `sermon.structure` is the arrangement this screen holds as stored: with it, a thought moved on another device
     // keeps that section instead of jumping back.
+    // An AI preview has its own proposed neighbours. Its unreviewed order is not a saved anchor for a hand move.
     const structureWrite = isStructureChanged(sermon.structure || {}, structure)
-      ? writer.updateStructure(sermon.id, structure, sermon.structure, { thoughtIds: [carried.id] }).then(() => {
+      ? writer.updateStructure(sermon.id, structure, sermon.structure, {
+        thoughtIds: [carried.id], ...(duringAiReview ? {} : { thoughtPlace: target }),
+      }).then(() => {
         setSermon((previous) => (previous ? { ...previous, structure } : previous));
       })
       : null;

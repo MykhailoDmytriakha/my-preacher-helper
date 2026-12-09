@@ -13495,3 +13495,11 @@ The desktop navigation now remeasures its full row after a font loads, even when
 Three regressions went red to green. The smaller-font control and all 99 related tests passed. TypeScript, the production build and independent review passed. Scoped ESLint had zero errors and the same existing complexity warning as the baseline. In hidden Chrome on local emulators, a delayed font switched all eight labels to accessible icons at a fixed viewport width. After returning from Conduct, narrowing and widening the window removed and restored the labels. Calendar opened from the fitted bar. Evidence is in artifacts/dec09-navbar-fit/README.md.
 
 After authorized release, open and exit Conduct with a disposable group, then narrow and widen the desktop window. Look for all section links and verify an ordinary navigation. Keep the delayed test font on the local emulator.
+
+### BUG-20261207-thought-outside-section-list-is-placed-by-index · Save a thought beside an unlisted neighbour
+
+In Sermons → open a sermon → Structure → Sort thoughts, an old sermon can show a thought through its outline link even when the section lists omit it. A hand move now saves the selected card against a live neighbour in its lane. The order of the other saved cards stays intact. While an AI proposal is awaiting review, a hand move keeps the existing review behaviour.
+
+Two regressions went red to green using the real mover and writer. All 1405 related tests in 13 suites passed, together with TypeScript, the production build and independent review. Scoped ESLint had zero errors and the same eight existing warnings as the baseline. Two mouse drops in hidden Chrome on local emulators reached Firestore and held their order after reload. The case where a neighbour is explicitly stored in the wrong section reproduced separately and remains tracked as `BUG-20261209-thought-anchor-is-stored-in-another-section`. Evidence is in artifacts/dec09-thought-legacy-placement/README.md.
+
+After authorized release, move a thought beside another in a disposable sermon and reopen the board. Keep the checks for missing or contradictory legacy membership on the local emulator.
