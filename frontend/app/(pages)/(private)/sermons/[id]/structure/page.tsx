@@ -286,6 +286,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
 
   // Ref to hold the latest containers state
   const containersRef = useRef(containers);
+  const pendingThoughtPlacements = useRef(new Set<Promise<unknown>>()).current;
   /**
    * The plan this page last saw CONFIRMED — not the one merely on screen.
    *
@@ -342,6 +343,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   const thoughtMover = useThoughtMover({
     setContainers,
     containersRef,
+    pendingThoughtPlacements,
     sermon,
     setSermon,
   });
@@ -368,10 +370,13 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     handlePlacementCaptured,
   } = useAiSortingDiff({
     containers,
+    containersRef,
     setContainers,
     outlinePoints,
     sermon,
-    capturedSermon: engine.durable && carriedThoughtId === null ? engine.sermon : null,
+    capturedSermon: engine.durable ? engine.sermon : null,
+    holdCapturedReview: carriedThoughtId !== null,
+    pendingThoughtPlacements,
     projectBoard,
     setSermon,
     sermonId,
@@ -392,6 +397,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     containers,
     setContainers,
     containersRef,
+    pendingThoughtPlacements,
     onPlacementCaptured: handlePlacementCaptured,
   });
 

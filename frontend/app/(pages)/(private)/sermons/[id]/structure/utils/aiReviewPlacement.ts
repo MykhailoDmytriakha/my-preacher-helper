@@ -1,10 +1,27 @@
+import { isAiSortScopeCurrent } from '@/utils/aiSorting';
 import { applyScopedThoughtPlacement, removeThoughtIdFromStructure } from '@/utils/thoughtOrdering';
 
 import { buildStructureFromContainers } from './structure';
 
-import type { Item } from '@/models/models';
+import type { Item, Sermon } from '@/models/models';
 
 type Board = Record<string, Item[]>;
+
+/** A gesture can hold the visible board while the engine accepts a more recent edit. */
+export function hasNewerCapturedSortScope(
+  columnId: string,
+  requested: Item[],
+  before: Sermon | null | undefined,
+  latest: Sermon | null | undefined,
+  projectBoard: ((sermon: Sermon) => Board) | undefined,
+): boolean {
+  if (!before || !latest || before === latest || !projectBoard) return false;
+  const latestItems = projectBoard(latest)[columnId] ?? [];
+  if (isAiSortScopeCurrent(requested, latestItems)) return false;
+  const requestedIds = new Set(requested.map(item => item.id));
+  const previousItems = (projectBoard(before)[columnId] ?? []).filter(item => requestedIds.has(item.id));
+  return !isAiSortScopeCurrent(previousItems, latestItems);
+}
 
 /** Advance only a captured decision, retaining the original state of pending proposals. */
 export function advanceReviewBaseline(baseline: Board, board: Board, thoughtIds: readonly string[]): Board {

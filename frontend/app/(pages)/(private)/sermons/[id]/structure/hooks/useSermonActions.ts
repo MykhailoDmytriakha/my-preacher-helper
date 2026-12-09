@@ -7,12 +7,15 @@ import { debugLog } from "@/utils/debugMode";
 import { skippedWrite, type WriteOperation } from '@/utils/recoverableWrite';
 import { useTranslation } from "@locales/useTranslation";
 
+import { trackThoughtPlacement } from '../utils/structure';
+
 interface UseSermonActionsProps {
     sermon: Sermon | null;
     setSermon: React.Dispatch<React.SetStateAction<Sermon | null>>;
     containers: Record<string, Item[]>;
     setContainers: React.Dispatch<React.SetStateAction<Record<string, Item[]>>>;
     containersRef: React.MutableRefObject<Record<string, Item[]>>;
+    pendingThoughtPlacements?: Set<Promise<unknown>>;
     onPlacementCaptured?: (thoughtId: string, containers: Record<string, Item[]>) => void;
 }
 
@@ -29,6 +32,7 @@ export function useSermonActions({
     containers,
     setContainers,
     containersRef,
+    pendingThoughtPlacements,
     onPlacementCaptured,
 }: UseSermonActionsProps) {
     const { t } = useTranslation();
@@ -106,8 +110,9 @@ export function useSermonActions({
                 throw error;
             }
         })();
+        trackThoughtPlacement(persistence, pendingThoughtPlacements);
         return persistence;
-    }, [containersRef, setContainers, setSermon, writer, onPlacementCaptured]);
+    }, [containersRef, pendingThoughtPlacements, setContainers, setSermon, writer, onPlacementCaptured]);
 
     const handleMoveToAmbiguous = (itemId: string, fromContainerId: string): WriteOperation => {
         if (!sermon || !['introduction', 'main', 'conclusion'].includes(fromContainerId)) return skippedWrite();
@@ -137,6 +142,7 @@ export function useSermonActions({
             throw error;
         });
         void persistence.catch(() => undefined);
+        trackThoughtPlacement(persistence, pendingThoughtPlacements);
         return persistence;
     };
 

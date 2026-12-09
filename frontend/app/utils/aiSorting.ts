@@ -76,6 +76,23 @@ export const hasLockedThoughtAnchorsPreserved = (
   });
 };
 
+/** An old proposal cannot replace the places or words of thoughts changed after the request. */
+export const isAiSortScopeCurrent = (requestedItems: Item[], currentItems: Item[]): boolean => {
+  const requestedIds = new Set(requestedItems.map(item => item.id));
+  const currentScope = currentItems.filter(item => requestedIds.has(item.id));
+  return currentScope.length === requestedItems.length && requestedItems.every((item, index) => {
+    const current = currentScope[index];
+    return item.id === current.id
+      && (item.outlinePointId ?? null) === (current.outlinePointId ?? null)
+      && (item.subPointId ?? null) === (current.subPointId ?? null)
+      && item.position === current.position
+      && Boolean(item.isLocked) === Boolean(current.isLocked)
+      && item.content === current.content
+      && JSON.stringify(item.customTagNames ?? []) === JSON.stringify(current.customTagNames ?? [])
+      && JSON.stringify(item.requiredTags ?? []) === JSON.stringify(current.requiredTags ?? []);
+  });
+};
+
 export const replaceScopedItemsInColumn = ({
   columnItems,
   scopedItemIds,

@@ -11,6 +11,7 @@ import * as aiSortingUtils from '@/utils/aiSorting';
 import { runScenarios } from '@test-utils/scenarioRunner';
 
 import { useAiSortingDiff } from '../useAiSortingDiff';
+import { useSermonActions } from '../useSermonActions';
 
 // Mock services
 jest.mock('@/services/sortAI.service');
@@ -284,6 +285,174 @@ describe('useAiSortingDiff', () => {
   });
 
   describe('diff mode management', () => {
+    it.each(['accept', 'reject'] as const)('keeps a new arrival in the point when the pending sort is ready (%s)', async (decision) => {
+      const a = { ...mockContainers.introduction[0], outlinePointId: 'intro-1' };
+      const b = { ...mockContainers.main[0], outlinePointId: 'intro-1' };
+      const outside = { ...mockContainers.conclusion[0], outlinePointId: 'intro-2' };
+      const moved = { ...outside, outlinePointId: 'intro-1' };
+      const reply = deferred<Item[]>();
+      mockSortItemsWithAI.mockReturnValueOnce(reply.promise);
+      const hook = renderHook(() => {
+        const [containers, setContainers] = React.useState<Record<string, Item[]>>({ introduction: [a, b, outside] });
+        return {
+          containers,
+          setContainers,
+          review: useAiSortingDiff({ ...defaultProps, containers, setContainers }),
+        };
+      });
+
+      let pending!: Promise<void>;
+      act(() => {
+        pending = hook.result.current.review.handleAiSort({ columnId: 'introduction', outlinePointId: 'intro-1' });
+      });
+      const placed = { introduction: [a, b, moved] };
+      act(() => {
+        hook.result.current.setContainers(placed);
+        hook.result.current.review.handlePlacementCaptured(moved.id, placed);
+      });
+      await act(async () => {
+        reply.resolve([b, a]);
+        await pending;
+      });
+
+      expect(hook.result.current.containers.introduction).toEqual([b, a, moved]);
+      expect(hook.result.current.review.highlightedItems).toEqual({
+        [a.id]: { type: 'moved' },
+        [b.id]: { type: 'moved' },
+      });
+      await act(async () => {
+        const review = hook.result.current.review;
+        await (decision === 'accept' ? review.handleKeepAll() : review.handleRevertAll('introduction'));
+      });
+      expect(hook.result.current.containers.introduction).toEqual(decision === 'accept' ? [b, a, moved] : [a, b, moved]);
+      expect(hook.result.current.review.isDiffModeActive).toBe(false);
+    });
+
+    it('keeps a manual reorder of the requested thoughts when an older suggestion arrives', async () => {
+      const [a, b, c] = Object.values(mockContainers).flat();
+      const reply = deferred<Item[]>();
+      mockSortItemsWithAI.mockReturnValueOnce(reply.promise);
+      const hook = renderHook(() => {
+        const [containers, setContainers] = React.useState<Record<string, Item[]>>({ introduction: [a, b, c] });
+        return { containers, setContainers, review: useAiSortingDiff({ ...defaultProps, containers, setContainers }) };
+      });
+      let pending!: Promise<void>;
+      act(() => {
+        pending = hook.result.current.review.handleAiSort('introduction');
+      });
+      act(() => hook.result.current.setContainers({ introduction: [b, c, a] }));
+      await act(async () => {
+        reply.resolve([c, a, b]);
+        await pending;
+      });
+
+      expect(hook.result.current.containers.introduction).toEqual([b, c, a]);
+      expect(hook.result.current.review.isDiffModeActive).toBe(false);
+      expect(hook.result.current.review.isSorting).toBe(false);
+      expect(mockToast.info).toHaveBeenCalledWith('structure.aiSortThoughtsChanged');
+    });
+
+    it('waits for a pending hand move before choosing the baseline for AI review', async () => {
+      const a = { ...mockContainers.introduction[0], outlinePointId: 'intro-1' };
+      const b = { ...mockContainers.main[0], outlinePointId: 'intro-1' };
+      const outside = { ...mockContainers.conclusion[0], outlinePointId: 'intro-2' };
+      const moved = { ...outside, outlinePointId: 'intro-1' };
+      const initial = { introduction: [a, b, outside] };
+      const reply = deferred<Item[]>();
+      const write = deferred<void>();
+      const moves = new Set<Promise<void>>();
+      const moveOptions = { pendingThoughtPlacements: moves };
+      mockSortItemsWithAI.mockReturnValueOnce(reply.promise);
+      const hook = renderHook(() => {
+        const [containers, setContainers] = React.useState<Record<string, Item[]>>(initial);
+        return { containers, setContainers, review: useAiSortingDiff({ ...defaultProps, ...moveOptions, containers, setContainers }) };
+      });
+      let pending!: Promise<void>;
+      act(() => {
+        pending = hook.result.current.review.handleAiSort({ columnId: 'introduction', outlinePointId: 'intro-1' });
+      });
+      moves.add(write.promise);
+      act(() => hook.result.current.setContainers({ introduction: [a, b, moved] }));
+      await act(async () => { reply.resolve([b, a]); });
+      expect(hook.result.current.review.isDiffModeActive).toBe(false);
+      expect(hook.result.current.containers.introduction).toEqual([a, b, moved]);
+
+      act(() => hook.result.current.setContainers(initial));
+      await act(async () => {
+        moves.delete(write.promise);
+        write.resolve();
+        await pending;
+      });
+      expect(hook.result.current.review.preSortState).toEqual(initial);
+      expect(hook.result.current.containers.introduction).toEqual([b, a, outside]);
+    });
+
+    it('ignores a proposal for a requested thought removed from the saved board while the visible board is held', async () => {
+      const [a, b, c] = Object.values(mockContainers).flat();
+      const reply = deferred<Item[]>();
+      mockSortItemsWithAI.mockReturnValueOnce(reply.promise);
+      const hook = renderHook(() => {
+        const [capturedSermon, setCapturedSermon] = React.useState(mockSermon);
+        const [containers, setContainers] = React.useState<Record<string, Item[]>>({ introduction: [a, b, c] });
+        const projectBoard = (saved: Sermon) => ({ introduction: [a, b, c].filter(item => saved.thoughts.some(thought => thought.id === item.id)) });
+        const review = useAiSortingDiff({ ...defaultProps, containers, setContainers, capturedSermon, projectBoard });
+        return { review, setCapturedSermon };
+      });
+      let pending!: Promise<void>;
+      act(() => { pending = hook.result.current.review.handleAiSort('introduction'); });
+      act(() => hook.result.current.setCapturedSermon({
+        ...mockSermon,
+        thoughts: mockSermon.thoughts.filter(thought => thought.id !== b.id),
+      }));
+      await act(async () => {
+        reply.resolve([b, a, c]);
+        await pending;
+      });
+      expect(hook.result.current.review.isDiffModeActive).toBe(false);
+      expect(mockToast.info).toHaveBeenCalledWith('structure.aiSortThoughtsChanged');
+    });
+
+    it.each(['move', 'delete'] as const)('can reject AI suggestions after a refused card %s', async (action) => {
+      const a = { ...mockContainers.introduction[0], outlinePointId: 'intro-1' };
+      const b = { ...mockContainers.main[0], outlinePointId: 'intro-1' };
+      const outside = { ...mockContainers.conclusion[0], outlinePointId: 'intro-2' };
+      const reply = deferred<Item[]>();
+      const write = deferred<void>();
+      const pendingPlacements = { pendingThoughtPlacements: new Set<Promise<unknown>>() };
+      mockSortItemsWithAI.mockReturnValueOnce(reply.promise);
+      if (action === 'move') mockUpdateStructure.mockReturnValueOnce(write.promise);
+      else mockDeleteThought.mockReturnValueOnce(write.promise);
+      const hook = renderHook(() => {
+        const [containers, setContainers] = React.useState<Record<string, Item[]>>({ introduction: [a, b, outside] });
+        const containersRef = React.useRef(containers);
+        const [sermon, setSermon] = React.useState<Sermon | null>(mockSermon);
+        const options = { ...pendingPlacements, containers, setContainers, containersRef, sermon, setSermon };
+        const review = useAiSortingDiff({ ...defaultProps, ...options });
+        const actions = useSermonActions({ ...options, onPlacementCaptured: review.handlePlacementCaptured });
+        return { containers, review, actions };
+      });
+      let pending!: Promise<void>;
+      act(() => {
+        pending = hook.result.current.review.handleAiSort({ columnId: 'introduction', outlinePointId: 'intro-1' });
+      });
+      act(() => {
+        const { actions } = hook.result.current;
+        const operation = action === 'move'
+          ? actions.handleMoveToAmbiguous(outside.id, 'introduction')
+          : actions.handleDeleteThought(outside.id);
+        void awaitWriteOperation(operation, () => undefined).catch(() => undefined);
+      });
+      await act(async () => { reply.resolve([b, a]); });
+      expect(hook.result.current.review.isDiffModeActive).toBe(false);
+      await act(async () => {
+        write.reject(new Error('refused'));
+        await pending;
+      });
+      expect(hook.result.current.containers.introduction).toEqual([b, a, outside]);
+      await act(async () => { await hook.result.current.review.handleRevertAll('introduction'); });
+      expect(hook.result.current.containers.introduction).toEqual([a, b, outside]);
+    });
+
     it('activates diff mode and highlights changed items in one verification', async () => {
       const mockSetContainers = jest.fn();
       const changedItems = [{ ...mockContainers.introduction[0], outlinePointId: 'intro-1' }];

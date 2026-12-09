@@ -44,6 +44,14 @@ export const dedupeIds = (ids: string[]): string[] => {
 
 export const isLocalThoughtId = (id: string): boolean => id.startsWith(LOCAL_THOUGHT_PREFIX);
 
+/** Keep the placement pending until its optimistic change is either captured or rolled back. */
+export function trackThoughtPlacement(operation: Promise<unknown>, pending?: Set<Promise<unknown>>) {
+  if (!pending) return;
+  pending.add(operation);
+  const finished = () => pending.delete(operation);
+  void operation.then(finished, finished);
+}
+
 /**
  * Ensure unique items by ID within a container
  */

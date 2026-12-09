@@ -11,13 +11,14 @@ import {
   AiSortDisabledReason,
   getOutlinePointAiSortState,
   hasLockedThoughtAnchorsPreserved,
+  isAiSortScopeCurrent,
   replaceScopedItemsInColumn,
 } from "@/utils/aiSorting";
 import { skippedWrite, type WriteOperation } from "@/utils/recoverableWrite";
 import { useTranslation } from '@locales/useTranslation';
 
 import { AiReviewCaptureFailure } from '../captureAiReview';
-import { advanceReviewBaseline, capturedReviewChanges, reflectCapturedReviewChanges } from "../utils/aiReviewPlacement";
+import { advanceReviewBaseline, capturedReviewChanges, hasNewerCapturedSortScope, reflectCapturedReviewChanges } from "../utils/aiReviewPlacement";
 import { buildStructureFromContainers, isLocalThoughtId } from "../utils/structure";
 
 type AiSortTarget = {
@@ -29,10 +30,13 @@ const MAX_LOCKED_ANCHOR_SORT_ATTEMPTS = 3;
 
 interface UseAiSortingDiffProps {
   containers: Record<string, Item[]>;
+  containersRef?: React.RefObject<Record<string, Item[]>>;
   setContainers: React.Dispatch<React.SetStateAction<Record<string, Item[]>>>;
   outlinePoints: { introduction: SermonPoint[]; main: SermonPoint[]; conclusion: SermonPoint[] };
   sermon: Sermon | null;
   capturedSermon?: Sermon | null;
+  holdCapturedReview?: boolean;
+  pendingThoughtPlacements?: ReadonlySet<Promise<unknown>>;
   projectBoard?: (sermon: Sermon) => Record<string, Item[]>;
   setSermon?: React.Dispatch<React.SetStateAction<Sermon | null>>;
   sermonId: string | null;
@@ -228,6 +232,7 @@ const applyAiSortOutcome = ({
   updateColumnItems(setContainers, columnId, finalSortedItems);
 
   if (hasChanges) {
+    setPreSortState({ [columnId]: currentColumnItems });
     setHighlightedItems(newHighlightedItems);
     setIsDiffModeActive(true);
     toast.success(t('structure.aiSortSuggestionsReady', {
@@ -263,16 +268,24 @@ const notifyAiSortError = (
 
 export const useAiSortingDiff = ({
   containers,
+  containersRef,
   setContainers,
   outlinePoints,
   sermon,
   capturedSermon,
+  holdCapturedReview,
+  pendingThoughtPlacements,
   projectBoard,
   setSermon,
   sermonId,
 }: UseAiSortingDiffProps) => {
   const { t } = useTranslation();
   const writer = useStructureWriter();
+  const renderedContainers = useRef(containers);
+  renderedContainers.current = containers;
+  const liveContainers = containersRef ?? renderedContainers;
+  const latestCapture = useRef(capturedSermon);
+  latestCapture.current = capturedSermon;
   
   // AI Sort with Interactive Confirmation state
   const [preSortState, setPreSortState] = useState<Record<string, Item[]> | null>(null);
@@ -297,14 +310,14 @@ export const useAiSortingDiff = ({
 
     if (applying.pending || isSorting || !sermon || !sermonId) return;
 
-    const currentColumnItems: Item[] = containers[columnId] || [];
+    const requestedColumnItems = liveContainers.current[columnId] ?? [];
     const scopedItems = outlinePointId
-      ? currentColumnItems.filter((item) => item.outlinePointId === outlinePointId)
-      : currentColumnItems;
+      ? requestedColumnItems.filter((item) => item.outlinePointId === outlinePointId)
+      : requestedColumnItems;
 
     if (outlinePointId) {
       const pointSortState = getOutlinePointAiSortState({
-        items: currentColumnItems,
+        items: requestedColumnItems,
         outlinePointId,
         isSorting,
         isDiffModeActive,
@@ -333,7 +346,7 @@ export const useAiSortingDiff = ({
 
     setIsSorting(true);
     setSortingTarget(target);
-    setPreSortState({ [columnId]: [...currentColumnItems] });
+    const capturedAtRequest = latestCapture.current;
 
     try {
       const outlinePointsForSort = getOutlinePointsForSort({
@@ -348,6 +361,20 @@ export const useAiSortingDiff = ({
         outlinePointsForSort,
         outlinePointId,
       });
+
+      // Placements are visible before they can be kept. Choose the review baseline after capture or rollback.
+      while (pendingThoughtPlacements?.size && currentApplying.current === applying) {
+        await Promise.allSettled(pendingThoughtPlacements);
+      }
+      if (currentApplying.current !== applying) return;
+      const currentColumnItems = liveContainers.current[columnId] ?? [];
+      if (!isAiSortScopeCurrent(sortableItems, currentColumnItems)
+        || hasNewerCapturedSortScope(columnId, sortableItems, capturedAtRequest, latestCapture.current, projectBoard)) {
+        toast.info(t('structure.aiSortThoughtsChanged', {
+          defaultValue: 'The thoughts changed while AI was sorting. Sort again to use the updated thoughts.',
+        }));
+        return;
+      }
 
       const finalSortedItems = replaceScopedItemsInColumn({
         columnItems: currentColumnItems,
@@ -379,10 +406,12 @@ export const useAiSortingDiff = ({
     }
   }, [
     applying,
-    containers,
+    liveContainers,
     isDiffModeActive,
     isSorting,
     outlinePoints,
+    pendingThoughtPlacements,
+    projectBoard,
     sermon,
     sermonId,
     setContainers,
@@ -392,7 +421,7 @@ export const useAiSortingDiff = ({
   // Manual actions use this same boundary after their actual device capture.
   const lastCaptured = useRef<Sermon | null>(null);
   useEffect(() => {
-    if (!capturedSermon || !projectBoard) return;
+    if (holdCapturedReview || !capturedSermon || !projectBoard) return;
     const previous = lastCaptured.current;
     lastCaptured.current = capturedSermon;
     if (!isDiffModeActive || !previous || previous === capturedSermon) return;
@@ -414,7 +443,7 @@ export const useAiSortingDiff = ({
         setPreSortState(null);
       }
     }
-  }, [capturedSermon, projectBoard, isDiffModeActive, highlightedItems, setContainers, setSermon]);
+  }, [capturedSermon, holdCapturedReview, projectBoard, isDiffModeActive, highlightedItems, setContainers, setSermon]);
 
   const handlePlacementCaptured = useCallback((itemId: string, board: Record<string, Item[]>) => {
     setPreSortState(previous => previous ? advanceReviewBaseline(previous, board, [itemId]) : previous);

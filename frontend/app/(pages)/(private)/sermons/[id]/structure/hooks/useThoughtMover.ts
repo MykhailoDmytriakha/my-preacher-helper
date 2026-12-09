@@ -9,7 +9,7 @@ import { useTranslation } from '@locales/useTranslation';
 
 import { THOUGHT_KIND, thoughtPlaceFromMover } from '../thoughtMover';
 import { applyConfirmedThought } from '../utils/confirmedThought';
-import { buildStructureFromContainers, isStructureChanged } from '../utils/structure';
+import { buildStructureFromContainers, isStructureChanged, trackThoughtPlacement } from '../utils/structure';
 
 import type { Item, Sermon, Thought, ThoughtsBySection } from '@/models/models';
 import type { MoverCarried, MoverPlace } from '@/mover/react';
@@ -27,6 +27,7 @@ const settleMoveWrites = (requests: Array<Promise<unknown> | null>): Promise<voi
 interface UseThoughtMoverProps {
   setContainers: React.Dispatch<React.SetStateAction<Record<string, Item[]>>>;
   containersRef: React.MutableRefObject<Record<string, Item[]>>;
+  pendingThoughtPlacements?: Set<Promise<unknown>>;
   sermon: Sermon | null;
   setSermon: React.Dispatch<React.SetStateAction<Sermon | null>>;
 }
@@ -39,7 +40,7 @@ interface UseThoughtMoverProps {
  * while the card was in the hand stays where it came. The place becomes a stored place in one translation
  * (`placeThought`), and the board shows exactly what is written.
  */
-export function useThoughtMover({ setContainers, containersRef, sermon, setSermon }: UseThoughtMoverProps) {
+export function useThoughtMover({ setContainers, containersRef, pendingThoughtPlacements, sermon, setSermon }: UseThoughtMoverProps) {
   const { t } = useTranslation();
   const writer = useStructureWriter();
   // While a thought is in the hand the board holds still: the engine's rebuild waits (`holdingBoard` on the page).
@@ -113,8 +114,9 @@ export function useThoughtMover({ setContainers, containersRef, sermon, setSermo
 
     const persistence = settleMoveWrites([thoughtWrite, structureWrite]);
     void persistence.catch(rollback);
+    trackThoughtPlacement(persistence, pendingThoughtPlacements);
     return persistence;
-  }, [sermon, containersRef, setContainers, setSermon, writer, t]);
+  }, [sermon, containersRef, pendingThoughtPlacements, setContainers, setSermon, writer, t]);
 
   return { carriedThoughtId, onLift, onEnd, onPlace };
 }

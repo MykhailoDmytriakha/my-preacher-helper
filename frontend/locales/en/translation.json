@@ -2427,6 +2427,7 @@
     "aiSortChangesAccepted": "AI Sort Changes Accepted",
     "aiSortChangesReverted": "AI Sort Changes Reverted",
     "aiSortNoChanges": "AI Sort No Changes",
+    "aiSortThoughtsChanged": "The thoughts changed while AI was sorting. Sort again to use the updated thoughts.",
     "aiSortSuggestionsReady": "AI Sort Suggestions Ready",
     "aiSuggestions": "AI Suggestions",
     "tooManyThoughts": "Too many thoughts to sort. Please reduce to 25 or fewer.",
