@@ -13759,3 +13759,9 @@ In Sermons → open a sermon → Classic → outline sidebar, dragging a sub-poi
 The engine writer regression reproduced moving the wrong card. In hidden Chrome on isolated emulators, a keyboard drag moved the first displayed sub-point to second place on both legacy and ordinarily ordered fixtures. Reopening showed the expected order and the linked thought under the original sub-point. Visually checked the Classic sidebar. The 72 related tests, TypeScript, production build and scoped ESLint passed. Evidence is under `artifacts/dec09-sidebar-subpoint-order/`.
 
 After authorized deployment, reorder two sub-points in the Classic sidebar of a disposable sermon and reopen it. Check the order and the linked thought. Use an isolated emulator to seed the legacy array order.
+
+## BUG-20261206-structure-changes-under-carried-thought-and-subpoint-order (cases 1–2)
+
+The thought mover already reads the current board on release. The existing `useThoughtMover.test.tsx` checks that a thought added while a card is carried stays on the board. In hidden Chrome on local emulators, a controlled AI response arrived while a card was held over a gap in Sermons → open a sermon → Structure → Main Part. Dropping the card preserved its move and the AI order. Accepting the suggestions and reopening showed both changes. Visually checked the preview. Evidence is in `artifacts/dec09-ai-arrives-during-carry/observed-held/`. The browser supplied the AI response fixture.
+
+The companion run released the card and waited for the saved move before returning the same response. The preview restored the card to its old place while the emulator kept its new point. That distinct sequence is tracked under `BUG-20261209-ai-sort-reply-puts-moved-thought-back`. The Classic sidebar case was corrected in `2addb2bb3`.
