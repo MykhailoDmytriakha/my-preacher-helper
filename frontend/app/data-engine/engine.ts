@@ -1753,9 +1753,10 @@ export class DataEngine {
     this.assertCurrent(owner, generation);
     let councilJournal: OpenEditorJournal | undefined;
     if (forRecoveryChoices && resource?.collection === 'councils'
-      && records.some(({ record }) => record.checkpoint.confirmed.value && record.autoSaveOnResume)
+      && records.some(({ record }) => record.autoSaveOnResume)
       && requests.some(request => request.command && (request.state === 'prepared' || request.state === 'queued')
         && sameResource(request.baseline.resource, resource))) {
+      // Projecting the queue can install a creation ACK before testing the prepared updates.
       // A prepared command may have an interruption the startup journal hasn't published yet.
       // The optional proof must leave the already-read draft visible if the journal is slow.
       const read = await answerWithin(this.options.runtime.list().catch(() => null), 250);
@@ -1793,6 +1794,7 @@ export class DataEngine {
         shownCouncils.set(resource.id, copies);
       }
     }
+    const councilRequests = shownCouncils.size ? new Map(requests.map(request => [request.id, request])) : undefined;
     return reconcileRecoveryRecords(candidates, requests)
       .flatMap(({ source: { id, record }, reconciled }) => {
         if (!isRecoverableCheckpoint(reconciled) || isPassiveManualContinuation(reconciled)) return [];
@@ -1804,7 +1806,7 @@ export class DataEngine {
           if (isOnlyQueuedCreationCopy(reconciled, queued)) return [];
           const resource = reconciled.checkpoint.confirmed.resource;
           const shown = resource.collection === 'councils' ? shownCouncils.get(resource.id) : undefined;
-          if (shown?.some(checkpoint => isOnlyQueuedCouncilCopy(reconciled, checkpoint, queued, operationId => {
+          if (councilRequests && shown?.some(checkpoint => isOnlyQueuedCouncilCopy(reconciled, checkpoint, queued, councilRequests, operationId => {
             if (!councilJournal) return true;
             const entries = [...this.pendingByOperation.forOperations([operationId]), ...councilJournal.forOperations([operationId])];
             return entries.some(entry => entry.command.owner === owner && journalNeedsRecovery(entry));

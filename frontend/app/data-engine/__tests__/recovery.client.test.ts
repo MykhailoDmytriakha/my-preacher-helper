@@ -2,7 +2,7 @@ import { readAccountPreferenceComparison, readAccountPreferenceReview } from '..
 import { EditorController, type CheckpointRecoveryStore, type EditorRecord } from '../controller';
 import { uncapturedAutosaveFields } from '../documentFieldAction';
 import { captureExegeticalPointActions } from '../exegeticalPointCapture';
-import { forkCheckpoint, isRecoverableCheckpoint, recoveryCheckpointId, selectRecoverableCheckpoints, validateRecoveryRecord } from '../recovery.client';
+import { forkCheckpoint, isOnlyQueuedCouncilCopy, isRecoverableCheckpoint, recoveryCheckpointId, selectRecoverableCheckpoints, validateRecoveryRecord } from '../recovery.client';
 import { DataEngineRuntime } from '../runtime';
 import { readSermonPreparationConfirmation } from '../sermonFieldChoice';
 import { DataSession } from '../session';
@@ -36,6 +36,31 @@ function storeWith(source = record()) {
 }
 
 describe('Explicit checkpoint recovery', () => {
+  it.each(['matching', 'other generation', 'interrupted', 'words outside queue'] as const)(
+    'checks a compacted pre-creation council queue against its prepared update (%s)', scenario => {
+      const ref = { collection: 'councils', id: 'local-council' };
+      const baseline = { resource: ref, value: null, metadata: null };
+      const confirmed: ResourceSnapshot = { resource: ref, value: { userId: 'owner', title: 'Council', rev: 1 },
+        metadata: { protocol: 1, generation: 'creation', revision: 1, deleted: false } };
+      const value = { userId: 'owner', title: 'Queued council title' };
+      const session = new DataSession(confirmed);
+      session.edit({ ...value, rev: 1, ...(scenario === 'words outside queue' && { title: 'Private title' }) });
+      const checkpoint = session.checkpoint();
+      const owner = 'owner', id = 'update', editorId = 'original-council-editor';
+      const generation = scenario === 'other generation' ? 'another-creation' : 'creation';
+      const request: CommitRequest = { id, owner, editorId, editGeneration: checkpoint.editGeneration, baseline, value,
+        predecessor: 'collected-predecessor', revision: 1, initialized: true,
+        working: { ...confirmed, metadata: { ...confirmed.metadata!, generation } }, intended: value, submitted: value,
+        command: { protocol: 1, kind: 'update', operationId: id, owner, resource: ref, generation, dependsOn: [],
+          changes: [{ path: ['title'], before: { exists: true, value: 'Council' }, after: { exists: true, value: value.title } }] },
+        sequence: 0, state: 'prepared', result: null, unfinalized: [] };
+      checkpoint.pending[id] = { value, generation: checkpoint.editGeneration };
+      const source: EditorRecord = { owner, editorId, checkpoint, autoSaveOnResume: true, prepared: null, unfinalized: [] };
+      const requests = new Map([[id, request]]);
+      expect(isOnlyQueuedCouncilCopy(source, checkpoint, requests, requests, () => scenario === 'interrupted'))
+        .toBe(scenario === 'matching');
+    });
+
   it('bounds repeated reference races without publishing an incomplete recovery fork', async () => {
     const s = storeWith();
     jest.mocked(s.store.create).mockRejectedValue(Object.assign(new Error('reference changed'), { code: 'commit-reference-changed' }));

@@ -13605,3 +13605,11 @@ After authorized release, choose a multi-verse passage while creating a disposab
 Scratch shows inline reminders at their points and sub-points, with individual movement controls. Group selection is available for pool and section-level cards. Moving each old reminder to one of these locations first converts it to an ordinary card. The structure page also moves one attached sketch at a time.
 
 In hidden Chrome on local emulators, both inline reminders became ordinary cards in separate accepted moves. Selecting them then sent one group command with two ordinary card IDs. Both original texts reached the target at revision 4. This confirms the current board cannot send the grouped inline selection assumed by the tracker entry. Evidence is in artifacts/dec09-reminder-group-noop/README.md.
+
+### BUG-20261204-saved-council-offered-as-unsaved-while-queue-drains-after-reload · Keep recovery for work that still needs it
+
+In Heart Matters → Brothers’ council, an offline council reopens with its latest submitted section title. When the server confirms creation and the remaining changes are already delivering, that same copy stays out of Unsaved changes. A refused or interrupted save can still be recovered. The check follows the original creation through the queue, including an older update whose exact prepared command remains after its predecessor was collected.
+
+Two regressions went red to green, with 579 related tests, 17 snapshots, TypeScript, scoped ESLint, the local production build and independent review. Hidden Chrome on isolated emulators compared the screen immediately after the creation acknowledgement. All seven commands arrived and the final title was unchanged. A separate run injected one refused response and displayed the retained edits. Evidence is in artifacts/dec09-council-creation-recovery/README.md.
+
+After authorized release, use one browser tab and a disposable council. Create it offline, add a section, change its title and reload before reconnecting. Check that the latest title remains visible during delivery and after a reopen. Keep forced refusals and old-storage fixtures on the emulator.

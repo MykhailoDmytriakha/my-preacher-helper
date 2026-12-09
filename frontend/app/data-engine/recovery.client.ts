@@ -13,6 +13,7 @@ import { boundedCapturedActionTime } from './actionClock';
 import { actionTimeBoundsSchema, actionTimeSchema as actionTime } from './actionClockCodec';
 import { orderActionProjections } from './atomicCommits';
 import { isCouncilOutcome, type CouncilOutcome } from './councilOutcomeAction';
+import { provesStandaloneCreation } from './deletionOrdering';
 import { autosaveFieldTargets, holdIncompatibleAutosaveProofs } from './documentFieldAction';
 import { editorResourceFromIdentity, isSermonChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
 import { recoverExegeticalPointProofs } from './exegeticalPointCapture';
@@ -719,11 +720,12 @@ export function shouldRetainCheckpoint(record: EditorRecord): boolean {
 }
 
 /** A submitted projection is distinct from a checkpoint that also contains private work. */
-export function isOnlySubmittedCopy(record: EditorRecord, includes: (requestId: string) => boolean): boolean {
+export function isOnlySubmittedCopy(record: EditorRecord, includes: (requestId: string) => boolean,
+  matchesDraft: (value: DocumentData | null, requestId: string) => boolean = value => equalValues(value, record.checkpoint.draft)): boolean {
   const { checkpoint, prepared, unfinalized } = record;
   const pending = Object.entries(checkpoint.pending);
   return !prepared && !unfinalized.length && pending.every(([id]) => includes(id))
-    && pending.some(([, intent]) => intent.generation === checkpoint.editGeneration && equalValues(intent.value, checkpoint.draft));
+    && pending.some(([id, intent]) => intent.generation === checkpoint.editGeneration && matchesDraft(intent.value, id));
 }
 
 /** A submitted creation already followed by Delete contributes no independent draft to reopen. */
@@ -746,11 +748,40 @@ export function isOnlyQueuedCreationCopy(record: EditorRecord, queued: ReadonlyM
   });
 }
 
+/** Requests arrive in predecessor order. Prove each pre-creation update's generation once. */
+function councilCreationQueue(record: EditorRecord, requests: ReadonlyMap<string, CommitRequest>): ReadonlySet<string> {
+  const { confirmed } = record.checkpoint;
+  const generation = confirmed.metadata?.generation;
+  const proven = new Set<string>();
+  if (!generation || confirmed.metadata?.deleted || confirmed.value?.userId !== record.owner) return proven;
+  for (const request of requests.values()) {
+    const { baseline, working, predecessor, command } = request;
+    if (request.owner !== record.owner || !sameResource(baseline.resource, confirmed.resource)
+      || baseline.value !== null || baseline.metadata !== null || !request.value || request.atomic || request.retentionScope
+      || !['queued', 'prepared', 'acknowledged'].includes(request.state)
+      || (working.metadata && (working.metadata.deleted || working.metadata.generation !== generation))) continue;
+    if (predecessor === null) {
+      if (request.id === generation && request.state === 'acknowledged' && provesStandaloneCreation(request)) proven.add(request.id);
+      continue;
+    }
+    if (request.editorId !== record.editorId) continue;
+    // Older queues may have collected the answer once this exact update was prepared against it.
+    const preparedOnGeneration = !requests.has(predecessor) && request.initialized && request.sequence === 0
+      && command?.kind === 'update' && command.operationId === request.id && command.owner === record.owner
+      && sameResource(command.resource, confirmed.resource) && command.generation === generation
+      && sameResource(working.resource, confirmed.resource) && working.metadata?.generation === generation
+      && working.value?.userId === record.owner;
+    if (proven.has(predecessor) || preparedOnGeneration) proven.add(request.id);
+  }
+  return proven;
+}
+
 /**
  * Suppress only a closed council copy that the open editor has already resumed.
  * Independent branches are still offered when neither is shown in the returning editor.
  */
 export function isOnlyQueuedCouncilCopy(record: EditorRecord, shown: SessionCheckpoint, queued: ReadonlyMap<string, CommitRequest>,
+  requests: ReadonlyMap<string, CommitRequest>,
   needsRecovery: (operationId: string) => boolean): boolean {
   const { checkpoint, retainedManualChoice } = record;
   const { confirmed, conflicts, remoteCandidate, pending } = checkpoint;
@@ -760,14 +791,24 @@ export function isOnlyQueuedCouncilCopy(record: EditorRecord, shown: SessionChec
     || !sameResource(shown.confirmed.resource, confirmed.resource) || shown.confirmed.metadata?.generation !== confirmed.metadata?.generation
     || shown.conflicts.length || shown.remoteCandidate || !equalValues(shown.draft, checkpoint.draft)) return false;
 
+  const stored = confirmed.value;
+  const generation = confirmed.metadata?.generation;
+  let creationQueue: ReadonlySet<string> | undefined;
   return isOnlySubmittedCopy(record, id => {
     const request = queued.get(id);
     return Boolean(request && request.owner === record.owner && request.editorId === record.editorId
       && sameResource(request.baseline.resource, confirmed.resource)
-      && request.baseline.metadata?.generation === confirmed.metadata?.generation
       && !request.atomic && !request.retentionScope && !request.result && !request.unfinalized.length && !pending[id].borrowedManualScope
       && request.value !== null && equalValues(request.value, pending[id].value) && equalValues(request.value, shown.pending[id]?.value)
+      && (request.baseline.metadata?.generation === generation || (creationQueue ??= councilCreationQueue(record, requests)).has(id))
       && (!request.command || !needsRecovery(request.command.operationId)));
+  }, (value, id) => {
+    if (equalValues(value, checkpoint.draft)) return true;
+    // A creation ACK can add the server revision and update time to the resumed draft.
+    const opening = queued.get(id)?.baseline;
+    return Boolean(value && checkpoint.draft && opening?.value === null && opening.metadata === null
+      && diffFields(value, checkpoint.draft).every(({ path, after }) => (path[0] === 'rev' || path[0] === 'updatedAt')
+        && equalValues(after, readField(stored, path))));
   });
 }
 

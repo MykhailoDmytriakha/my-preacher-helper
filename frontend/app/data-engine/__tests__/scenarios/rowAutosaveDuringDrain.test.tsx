@@ -317,6 +317,43 @@ it('drains with the exact title values from the recorded browser trace', () => r
 
 it('resumes the exact pending title and continues after a page reload during delivery', () => reconnect(surfaces[0], 5, 0, 150, true));
 
+it.each([0, 1, 5])('does not offer a submitted council for recovery while its offline section and %d title saves drain after reload', async edits => {
+  const a = await world.device('A');
+  await createOffline(a, resource, emptyCouncil);
+  const { run, advance } = pageTimers(a);
+  const beforeReload = mount(a, useCouncilTitle);
+  await advance(0);
+  await run(() => beforeReload.result.current.add());
+  await advance(750);
+  for (let count = 1; count <= edits; count++) {
+    await run(() => beforeReload.result.current.type(titleAt(count)));
+    await advance(750);
+  }
+  const queued = await requests(a);
+  expect(queued).toHaveLength(edits + 2);
+  expect(queued.map(request => request.baseline.metadata)).toEqual(Array(edits + 2).fill(null));
+
+  a.run(() => a.engine.dispose());
+  await run(() => beforeReload.unmount());
+  await act(() => a.reload());
+  const view = mount(a, useCouncilTitle, 'returning');
+  await advance(0);
+  const choices = () => a.run(() => a.engine.listRecoveryChoices(resource));
+  expect(await choices()).toEqual([]);
+
+  const { received, answer } = controlledDrain(holdAnswers());
+  await run(async () => { startDrain(a); await received(1); });
+  for (let sequence = 1; sequence < queued.length; sequence++) {
+    await run(() => answer(sequence));
+    expect((await received(sequence + 1)).result.kind).toBe('acknowledged');
+    expect(await choices()).toEqual([]);
+  }
+  await run((await received(queued.length)).release);
+  expect(surfaces[0].read((await world.snapshot(resource)).value)).toBe(titleAt(edits));
+  await expectQuiet(a, view.result.current.status);
+  await run(() => view.unmount());
+});
+
 it('restores and saves a section title typed before its queued council creation answers', async () => {
   const a = await world.device('A');
   await createOffline(a, resource, emptyCouncil);
