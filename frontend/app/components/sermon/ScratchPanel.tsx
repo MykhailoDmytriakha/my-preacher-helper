@@ -44,7 +44,7 @@ interface ScratchPanelProps {
   captureScratchText?: (note: ScratchNote) => (text: string) => Promise<void>;
   /** Resolves once the deletion is submitted, so «Undo» never runs ahead of it. */
   deleteScratchNote: (noteId: string) => Promise<void> | void;
-  placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string) => void;
+  placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string) => Promise<void>;
   createPointWithScratch: (section: SectionKey, title: string, noteIds: string[]) => void;
   addOutlinePoint: (section: SectionKey, title: string) => void;
   addOutlineSubPoint: (pointId: string, title: string) => void;

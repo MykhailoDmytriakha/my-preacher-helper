@@ -72,7 +72,8 @@ interface ScratchSortingBoardProps {
   /** The note's words; each new `editSignal` opens them for editing. */
   renderText: (note: ScratchNote, editSignal: number, onEditingChange: (editing: boolean) => void) => React.ReactNode;
   onDelete: (noteId: string) => void;
-  onPlace: (noteIds: string[], place: ScratchPlace, beforeId?: string) => void;
+  /** Resolves after the placement is saved on this device. */
+  onPlace: (noteIds: string[], place: ScratchPlace, beforeId?: string) => Promise<void>;
   onCreatePoint: (section: SectionKey, title: string, noteIds: string[]) => void;
   onAddPoint: (section: SectionKey, title: string) => void;
   onAddSubPoint: (pointId: string, title: string) => void;
@@ -247,6 +248,7 @@ export default function ScratchSortingBoard({
   const [subDraft, setSubDraft] = useState('');
   const [lastMove, setLastMove] = useState<LastMove | null>(null);
   const [justPlaced, setJustPlaced] = useState<string[]>([]);
+  const placementAttempt = useRef(0);
   const [editRequest, setEditRequest] = useState<(ScratchEditLocation & { n: number }) | null>(null);
   const [openEdit, setOpenEdit] = useState<ScratchEditLocation | null>(null);
   const [renaming, setRenaming] = useState<OutlineNoteTarget | null>(null);
@@ -399,10 +401,16 @@ export default function ScratchSortingBoard({
       return [placeKey(from), from];
     }));
     const back = [...origins].flatMap(([key, from]) => scratchUndoGaps(orderByPlace.get(key) ?? [], moved, from));
-    onPlace(moving, place, beforeId);
-    setJustPlaced([...moved.values()].map(note => note.id));
+    const attempt = ++placementAttempt.current;
+    setLastMove(null);
+    setJustPlaced([]);
     setSelected((current) => current.filter((id) => !moving.includes(id)));
-    setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back });
+    // The document header reports a refusal. The move and Undo are announced after local capture.
+    void onPlace(moving, place, beforeId).then(() => {
+      if (attempt !== placementAttempt.current) return;
+      setJustPlaced([...moved.values()].map(note => note.id));
+      setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back });
+    }, () => undefined);
   }, [changesNothing, identityAfterMove, isReadOnly, onPlace, orderByPlace, placeById, t, targetLabel]);
   const undoLastMove = () => {
     if (isReadOnly || !lastMove) return;
@@ -420,6 +428,7 @@ export default function ScratchSortingBoard({
     if (isReadOnly) return;
     const title = groupTitle.trim();
     if (!title || !groupSection || !ids.length || isReadOnly) return;
+    placementAttempt.current += 1;
     onCreatePoint(groupSection, title, ids);
     setLastMove({ words: t('scratch.sort.collected', { what: t(NOTE_COUNT_KEY, { count: ids.length }), point: title }), back: [] });
     setSelected([]);

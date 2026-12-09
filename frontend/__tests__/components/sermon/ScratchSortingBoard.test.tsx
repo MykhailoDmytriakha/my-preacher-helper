@@ -49,7 +49,7 @@ function boardProps(overrides: Partial<Props> = {}): Props {
     pointThoughtCount: () => 0,
     renderText: (shown, editSignal) => <span data-signal={editSignal}>{shown.text}</span>,
     onDelete: jest.fn(),
-    onPlace: jest.fn(),
+    onPlace: jest.fn(() => Promise.resolve()),
     onCreatePoint: jest.fn(),
     onAddPoint: jest.fn(),
     onAddSubPoint: jest.fn(),
@@ -119,6 +119,47 @@ describe('ScratchSortingBoard', () => {
     await user.click(move);
     await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
     expect(props.onPlace).toHaveBeenCalledWith(['n1'], { section: 'main', pointId: 'p1', subPointId: null }, undefined);
+  });
+
+  it.each([true, false])('reports the move only if the device accepts the write (accepted: %s)', async accepted => {
+    const user = userEvent.setup();
+    let complete!: () => void;
+    let refuse!: (reason: Error) => void;
+    const pending = new Promise<void>((resolve, reject) => { complete = resolve; refuse = reject; });
+    const onPlace = jest.fn(() => pending);
+    renderBoard({ onPlace });
+    await user.click(within(card('n1')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
+
+    expect(onPlace).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('scratch.sort.moved')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'scratch.card.undoDelete' })).not.toBeInTheDocument();
+    await act(async () => { if (accepted) complete(); else refuse(new Error('The local store refused the write')); });
+    if (accepted) {
+      expect(screen.getByText('scratch.sort.moved')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'scratch.card.undoDelete' })).toBeEnabled();
+    } else {
+      expect(screen.queryByText('scratch.sort.moved')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'scratch.card.undoDelete' })).not.toBeInTheDocument();
+    }
+  });
+
+  it('keeps Undo for the later move when an earlier save finishes after it', async () => {
+    const user = userEvent.setup();
+    const completed: Array<() => void> = [];
+    const onPlace = jest.fn(() => new Promise<void>(resolve => completed.push(resolve)));
+    const { props, rerender } = renderBoardWithRerender({ onPlace });
+    await user.click(within(card('n1')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
+    await user.click(within(card('n2')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Sub one' }));
+
+    const [earlier, later] = jest.mocked(props.onPlace).mock.calls;
+    rerender(<ScratchSortingBoard {...props} notes={placeScratchNotes(placeScratchNotes(notes, ...earlier), ...later)} />);
+    await act(async () => { completed[1](); });
+    await act(async () => { completed[0](); });
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+    expect(props.onPlace).toHaveBeenLastCalledWith(['n2'], POOL_PLACE, undefined);
   });
 
   it.each([false, true])('does not save a drop that leaves the card in its original gap (following card: %s)', hasFollower => {
@@ -274,6 +315,7 @@ describe('ScratchSortingBoard', () => {
     await user.click(create);
     expect(props.onCreatePoint).toHaveBeenCalledWith('conclusion', 'Family first', ['n1', 'n2']);
   });
+
 
   it('renames a point and a sub-point in place', async () => {
     const user = userEvent.setup();

@@ -150,7 +150,7 @@ function renderScratchPanel(overrides: Partial<ComponentProps<typeof ScratchPane
     updateScratchNote: jest.fn(),
     deleteScratchNote: jest.fn(),
     isScratchWritePending: false,
-    placeScratchNotes: jest.fn(),
+    placeScratchNotes: jest.fn(() => Promise.resolve()),
     createPointWithScratch: jest.fn(),
     addOutlinePoint: jest.fn(),
     addOutlineSubPoint: jest.fn(),
