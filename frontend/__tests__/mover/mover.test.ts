@@ -22,6 +22,7 @@ const host: MoverHost = {
   onLift: (carried) => { calls.push(['lift', carried, carried.home]); place(b, NOWHERE); drawGap(lane, rect(0, 100, 300, 90)); },
   onTarget: (carried, target) => {
     calls.push(['target', carried, target]);
+    if (!target) { document.querySelector('[data-mover-gap]')?.remove(); return; }
     drawGap(target.container === 'other' ? other : lane, target.container === 'other' ? rect(400, 0, 300, 90) : rect(0, 100, 300, 90));
   },
   onRelease: (carried, target) => { calls.push(['release', carried, target]); document.querySelector('[data-mover-gap]')?.remove(); },
@@ -67,6 +68,59 @@ beforeEach(() => {
 afterEach(() => { mover.destroy(); jest.useRealTimers(); document.body.innerHTML = ''; document.body.className = ''; document.body.style.minHeight = ''; });
 
 describe('lifting', () => {
+  it('uses only cards of the carried kind for its home and measured neighbours', () => {
+    a.setAttribute('data-mover-card-kinds', 'point subpoint');
+    c.setAttribute('data-mover-card-kinds', 'thought point');
+    press(); moveTo(150, 150);
+    expect(calls[0][2]).toEqual({ container: 'lane', previous: null, next: 'c' });
+    moveTo(150, 40);
+    expect(names()).toEqual(['lift']); // The place before «c» is still the opening place.
+    moveTo(150, 280);
+    release(150, 280);
+    expect(calls.at(-1)?.[2]).toEqual({ container: 'lane', previous: 'c', next: null });
+  });
+
+  it('applies a right-band attribute only to its named kinds', () => {
+    other.setAttribute('data-mover-right-kinds', 'point');
+    other.setAttribute('data-mover-left-offset', '56');
+    press(); moveTo(150, 150);
+    moveTo(410, 150);
+    expect(calls.at(-1)?.[2]?.container).toBe('other');
+    mover.cancel();
+
+    other.setAttribute('data-mover-right-kinds', 'point thought');
+    place(b, rect(0, 100, 300, 90));
+    press(); moveTo(150, 150);
+    moveTo(455, 150);
+    expect(calls.at(-1)?.[2]?.container).toBe('lane');
+    moveTo(456, 150);
+    expect(calls.at(-1)?.[2]?.container).toBe('other');
+  });
+
+  it('does not lift a card held between the press and the lift, when it may be put only at a drawn gap', () => {
+    // A review or a recording can begin while the finger rests or before the mouse has travelled.
+    mover.destroy();
+    mover = new Mover(host, { requiresGap: () => true });
+    press();
+    b.setAttribute('data-mover-held', '');
+    moveTo(150, 150);
+    expect(names()).toEqual([]);
+    expect(copy()).toBeNull();
+  });
+
+  it('does not place a sub-point on a stationary touch hold left of the home band', () => {
+    const section = document.createElement('div');
+    section.setAttribute('data-mover-container', 'section');
+    section.setAttribute('data-mover-accepts', 'thought');
+    lane.before(section); section.append(lane); place(section, rect(0, 0, 300, 400));
+    lane.setAttribute('data-mover-right-kinds', 'thought');
+    lane.setAttribute('data-mover-left-offset', '56');
+    press(25, 140, { pointerType: 'touch' });
+    jest.advanceTimersByTime(250);
+    release(25, 140, { pointerType: 'touch' });
+    expect(names()).toEqual(['lift', 'release']);
+    expect(calls.at(-1)?.[2]).toBeNull();
+  });
   it('lifts under a mouse only after it has travelled, and names the place the card stood in', () => {
     press();
     moveTo(152, 142);
@@ -126,6 +180,111 @@ describe('lifting', () => {
 });
 
 describe('choosing a place and letting go', () => {
+  it.each([
+    [66, 45, 42, 40],
+    [34, 30, 12, 8],
+    [20, 12, 0, -1],
+    [85, 56, 56, 55],
+  ])('uses the band frame at lift offset %s for aiming into another band and rechecking on release', (liftX, aimX, insideX, outsideX) => {
+    const homeFrame = document.createElement('div');
+    homeFrame.setAttribute('data-mover-band-frame', '');
+    lane.before(homeFrame); homeFrame.append(lane);
+    place(homeFrame, rect(100, 0, 300, 300));
+    place(lane, rect(120, 10, 260, 280));
+    other.append(foreign);
+    place(foreign, rect(450, 0, 240, 300));
+    for (const element of [lane, foreign]) {
+      element.setAttribute('data-mover-right-kinds', 'thought');
+      element.setAttribute('data-mover-left-offset', '56');
+    }
+    foreign.setAttribute('data-mover-band-frame', '');
+    foreign.setAttribute('data-mover-accepts', 'thought');
+    const bandHost: MoverHost = {
+      ...host,
+      onTarget: (carried, target) => {
+        host.onTarget(carried, target);
+        if (target?.container === 'points') drawGap(foreign, rect(450, 100, 240, 90));
+      },
+    };
+    mover.destroy();
+    mover = new Mover(bandHost, { requiresGap: () => true });
+    const liftAndAim = () => {
+      place(b, rect(120, 100, 260, 90));
+      press(100 + liftX, 140);
+      moveTo(112 + liftX, 150);
+      moveTo(450 + aimX, 140);
+      expect(calls.at(-1)?.[2]?.container).toBe('points');
+    };
+    liftAndAim();
+    release(450 + insideX, 140);
+    expect(calls.at(-1)).toEqual(['release', expect.objectContaining({ id: 'b' }), {
+      container: 'points', previous: null, next: null,
+    }]);
+    liftAndAim();
+    release(450 + outsideX, 140);
+    expect(calls.at(-1)).toEqual(['release', expect.objectContaining({ id: 'b' }), {
+      container: 'other', previous: null, next: null,
+    }]);
+  });
+
+  it('lets the narrow place go when the hand leaves its band to the left, though the thing was lifted near its own band\'s edge', () => {
+    // Lifted 20 px from its lane's left edge: 24 px further left lies outside the lane, so the boundary stays at the edge.
+    lane.setAttribute('data-mover-right-kinds', 'thought');
+    lane.setAttribute('data-mover-left-offset', '56');
+    foreign.setAttribute('data-mover-accepts', 'thought');
+    foreign.setAttribute('data-mover-right-kinds', 'thought');
+    foreign.setAttribute('data-mover-left-offset', '56');
+    place(foreign, rect(450, 0, 240, 300));
+    place(other, rect(800, 0, 300, 300));
+    press(20, 140); moveTo(32, 150);
+    moveTo(460, 140);
+    expect(calls.at(-1)?.[2]).toEqual({ container: 'points', previous: null, next: null });
+    // One pixel left of that band, over no container at all.
+    moveTo(449, 140);
+    expect(calls.at(-1)).toEqual(['target', expect.objectContaining({ id: 'b' }), null]);
+    release(449, 140);
+    expect(calls.at(-1)).toEqual(['release', expect.objectContaining({ id: 'b' }), null]);
+  });
+
+  it('keeps the configured boundary for a point lifted outside a band', () => {
+    lane.setAttribute('data-mover-accepts', 'point');
+    other.setAttribute('data-mover-accepts', 'point');
+    foreign.setAttribute('data-mover-right-kinds', 'point');
+    foreign.setAttribute('data-mover-left-offset', '56');
+    other.append(foreign);
+    place(foreign, rect(400, 0, 300, 300));
+    mover.press(pointer('pointerdown', 24, 140), { id: 'b', kind: 'point', element: b });
+    moveTo(24, 150);
+    moveTo(455, 150);
+    expect(calls.at(-1)?.[2]?.container).toBe('other');
+    release(456, 150);
+    expect(calls.at(-1)).toEqual(['release', expect.objectContaining({ kind: 'point' }), {
+      container: 'points', previous: null, next: null,
+    }]);
+  });
+
+  it('refuses a gap-required release when only another container has a gap', () => {
+    mover.destroy();
+    mover = new Mover(host, { requiresGap: () => true });
+    press(); moveTo(150, 150);
+    moveTo(550, 150);
+    expect(calls.at(-1)?.[2]?.container).toBe('other');
+    drawGap(lane, rect(400, 100, 300, 90));
+    release(550, 150);
+    expect(calls.at(-1)).toEqual(['release', expect.objectContaining({ id: 'b' }), null]);
+  });
+
+  it('returns a gap-required card to its home if the source is held after lift', () => {
+    mover.destroy();
+    mover = new Mover(host, { requiresGap: kind => kind === 'thought' });
+    press(); moveTo(150, 150);
+    moveTo(550, 150);
+    expect(calls.at(-1)?.[2]?.container).toBe('other');
+    b.setAttribute('data-mover-held', '');
+    release(550, 150);
+    expect(calls.at(-1)).toEqual(['release', expect.objectContaining({ id: 'b' }), null]);
+  });
+
   it('reports no place for a release where the card stood: nothing is to be changed', () => {
     press(); moveTo(150, 150);
     release(150, 148);
@@ -401,6 +560,37 @@ describe('the landing', () => {
 
     expect(landedOn()).toHaveLength(1);
     expect(landedOn()[0]).toBe(b.querySelector('[data-mover-body]'));
+  });
+
+  it('skips a same-id card of another kind even in the landing container', () => {
+    other.innerHTML = '<div data-mover-item="b" data-mover-card-kinds="point"></div>';
+    shown(other.firstElementChild!);
+    const landed = document.createElement('div');
+    landed.setAttribute('data-mover-item', 'b');
+    shown(landed);
+    drawOnRelease(landed);
+    press(); moveTo(150, 150);
+    release(550, 150);
+    expect(landedOn()).toEqual([landed]);
+  });
+
+  it('lands on the card drawn outside the container it was put into, past a same-id card of another kind earlier on the page', () => {
+    // A sub-point let go into an empty section is drawn as a point in the section's list, not in the lane it was put
+    // into: the landing looks over the whole page, where a box of the same id that is no card for this kind may stand first.
+    const elsewhere = document.createElement('div');
+    elsewhere.setAttribute('data-mover-item', 'b');
+    elsewhere.setAttribute('data-mover-card-kinds', 'point');
+    document.body.prepend(elsewhere);
+    shown(elsewhere);
+    const landed = document.createElement('div');
+    landed.setAttribute('data-mover-item', 'b');
+    shown(landed);
+    mover.destroy();
+    mover = new Mover({ ...host, onRelease: (carried, target) => { host.onRelease(carried, target); foreign.append(landed); } });
+    press(); moveTo(150, 150);
+    release(550, 150);
+    expect(landedOn()).toHaveLength(1);
+    expect(landedOn()[0]).toBe(landed);
   });
 });
 

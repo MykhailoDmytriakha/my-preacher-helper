@@ -63,11 +63,13 @@ import { useFocusMode } from "./hooks/useFocusMode";
 import { useOutlineStats } from "./hooks/useOutlineStats";
 import { useSermonActions } from "./hooks/useSermonActions";
 import { useThoughtMover } from "./hooks/useThoughtMover";
-import { POINT_KIND, isSubPointKind, pointGapFromMover, subPointGapFromMover } from "./outlineMover";
+import { OUTLINE_KINDS, insideDropFromMover, isOutlineKind, outlineHandSource, pointGapFromMover, subPointGapFromMover } from "./outlineMover";
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
 import { boardLayoutClass, showLayoutToggle } from "./utils/sectionLayout";
 import { findOutlinePoint } from "./utils/structure";
+
+import type { OutlineInputSequence } from '@/utils/outlineCapture';
 
 // Translation key constants
 const TRANSLATION_KEYS = {
@@ -579,10 +581,20 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // The saved version this board last drew its plan from. A move names it as the version the person saw; a newer
   // saved copy the board has not drawn yet (it waits while an AI review holds the board) must not be claimed.
   const shownOutline = sermon?.outline;
+  const handOutline = useMemo(() => shownOutline && outlineOrEmpty(shownOutline), [shownOutline]);
   const shownPlacementVersion = useRef(structureWriter.outlinePlacementVersion?.());
   // A move made by hand shows a plan the document does not hold yet: the version stays the one of the last plan the
   // board drew from the document, or the move after it would claim to have seen a copy that was never on the screen.
   const handShownOutline = useRef<SermonOutline | undefined>(undefined);
+  // A level gesture can follow an Add or another level gesture before local capture of that exact input.
+  const pendingHandOrigins = useRef(new Map<string, { outline: SermonOutline; capture: Promise<SermonOutline | null> }>());
+  const trackHandOrigin = (id: string, outline: SermonOutline, capture: Promise<SermonOutline | null>) => {
+    const entry = { outline, capture };
+    const pending = pendingHandOrigins.current;
+    pending.set(id, entry);
+    const clear = () => { if (pending.get(id) === entry) pending.delete(id); };
+    void capture.then(clear, clear);
+  };
   useEffect(() => {
     if (shownOutline !== handShownOutline.current) shownPlacementVersion.current = structureWriter.outlinePlacementVersion?.();
   }, [shownOutline, structureWriter]);
@@ -782,10 +794,37 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       if (boardOpen.current) toast.success(t('structure.levelChangeUndone'));
     }, saveFailed);
   };
-  const writeLevelChange = (change: { pointId: string; gap: OutlineSubpointGap } | { subPointId: string; gap: OutlinePointGap }) => {
+  const writeLevelChange = (
+    change: { pointId: string; gap: OutlineSubpointGap } | { subPointId: string; gap: OutlinePointGap },
+    hand?: { after: SermonOutline; projectLive: NonNullable<OutlineInputSequence['projectLive']>; opening?: Promise<SermonOutline | null> },
+  ) => {
     if (heldByReview() || !boardOpen.current) return;
     const current = shownSermon.current, before = current?.outline;
     if (!current || !before) return;
+    if (hand) {
+      // A change of level made by hand says what it did and offers the way back, as its command does (a move on
+      // the same level stays silent). A hand that comes to rest a little too far right nests a point without meaning
+      // to, and a point that had sub-points of its own does not come back by one carry: they stand beside it now.
+      const after = hand.after, home = 'subPointId' in change ? findSubPointParent(before, change.subPointId) : null;
+      const said = 'pointId' in change
+        ? { words: t('structure.movePointNested', { point: outlinePointText(after, change.gap.parentId) }),
+          canGoBack: (now: ReadonlySet<string>) => canPromoteOutlineSubPoint(change.gap.parentId, now) }
+        : { words: t('structure.moveSubPointPromoted', { section: getSectionLabel(t, change.gap.section) }),
+          canGoBack: (now: ReadonlySet<string>) => Boolean(home) && canNestOutlinePoint(change.subPointId, home!.point.id, now) };
+      const locksAtHandChange = { mark: lockedThoughtsMark(current.thoughts), edits: lockEdits.current };
+      showHandMove(current, after);
+      const capture = () => structureWriter.updateSermonOutline(sermonId, after, before, undefined,
+        { apply: (base, _input, edit) => edit(base), projectLive: hand.projectLive });
+      const writing = hand.opening ? hand.opening.then(capture) : capture();
+      trackHandOrigin('pointId' in change ? change.pointId : change.subPointId, after, writing);
+      void writing.then(() => {
+        settleHandMove(true);
+        if (!boardOpen.current) return;
+        offerUndo(toast.success(said.words, { duration: UNDO_OFFER_MS,
+          action: { label: t('structure.undo'), onClick: () => undoLevelChange(before, after, locksAtHandChange, said.canGoBack) } }));
+      }, () => { saveFailed(); settleHandMove(false); });
+      return;
+    }
     const locked = lockedOutlinePointIds(current.thoughts);
     let after: SermonOutline | undefined;
     let words: string;
@@ -1001,7 +1040,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       // 5. Save to backend
 
       // The legacy flag routes a refused automatic edit to the shared recovery surface.
-      const savedOutline = await structureWriter.updateSermonOutline(sermon.id, updatedOutline, baseOutline, 'preferMine');
+      const capture = structureWriter.updateSermonOutline(sermon.id, updatedOutline, baseOutline, 'preferMine');
+      trackHandOrigin(newPointId, updatedOutline, capture);
+      const savedOutline = await capture;
       // Only a newer SUCCESS may advance the base. A newer request that failed does
       // not block this late answer, while an older delayed answer cannot roll back a
       // baseline already confirmed by a newer successful save.
@@ -1032,31 +1073,75 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
    * A thing was let go at another place. A point and a sub-point go where the «Переместить…» commands would put
    * them: the place the hand names becomes the same gap of the plan (`outlineMover.ts`), and the same writer stores it.
    */
-  const isPlanNode = (carried: MoverCarried) => carried.kind === POINT_KIND || isSubPointKind(carried.kind);
   const placeCarried = (carried: MoverCarried, place: MoverPlace) => {
-    if (!isPlanNode(carried)) { placeCarriedThought(carried, place); return; }
-    const shown = shownSermon.current?.outline;
-    // The board stood still while the node was in the hand; the document may have moved on (another device). The
-    // move is made only for a node the document still holds where the board shows it and has not locked meanwhile.
-    // Otherwise the release is a release in place, and the board catches up with the document as the hold ends.
+    if (!isOutlineKind(carried.kind)) { placeCarriedThought(carried, place); return; }
+    if (heldByReview()) return;
+    // The board stood still while the node was in the hand. Validate the opening level, locks and destination
+    // against the current document before dispatching to the writers.
     const live = engine.sermon;
-    if (!shown || !live?.outline) return;
-    if (carried.kind === POINT_KIND) {
-      const gap = pointGapFromMover(shown, place, carried.id);
-      // The section may have left the screen under the hand (its switch was pressed): its place is not a place any more.
-      if (!gap || !isSectionVisible(gap.section) || !findPointSection(live.outline, carried.id)) return;
-      if (!canMoveOutlinePoint(carried.id, live.thoughts)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
-      writePointMove(carried.id, gap, true, true);
+    if (!handOutline || !live) return;
+    const shown = handOutline, now = outlineOrEmpty(live.outline);
+    const source = outlineHandSource(shown, carried);
+    const sameSource = (outline: SermonOutline) => equalValues(source, outlineHandSource(outline, carried));
+    if (!source) return;
+    const present = sameSource(now);
+    const prior = pendingHandOrigins.current.get(carried.id);
+    const opening = prior && sameSource(prior.outline) ? prior.capture : undefined;
+    const pointLocked = () => toast.info(t(TRANSLATION_KEYS.POINT_LOCKED));
+    const locked = lockedOutlinePointIds(live.thoughts);
+    const wide = pointGapFromMover(shown, place, carried.id);
+
+    if (wide && !source.parentId) {
+      // Root-to-root carrying keeps the existing signed path, including its ordering against unseen root moves.
+      if (!findPointSection(now, carried.id) || !isSectionVisible(wide.section)) return;
+      if (!canMoveOutlinePoint(carried.id, live.thoughts)) { pointLocked(); return; }
+      writePointMove(carried.id, wide, true, true);
       return;
     }
-    const gap = subPointGapFromMover(outlineOrEmpty(shown), place, carried.id);
-    const home = gap && findSubPointParent(live.outline, carried.id);
-    if (!gap || !home || home.point.id !== gap.parentId || !isSectionVisible(home.section)) return;
-    if (!canMoveOutlineSubPoint(gap.parentId, gap.parentId, live.thoughts)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
-    writeSubPointMove(carried.id, gap, undefined, true);
+    if (!isSectionVisible(source.section) || (!present && !opening)) return;
+    if (wide && source.parentId) {
+      const parentId = source.parentId;
+      const sameGap = (outline: SermonOutline) => equalValues(wide, pointGapFromMover(outline, place, carried.id));
+      if (!isSectionVisible(wide.section) || !sameGap(now)) return;
+      if (!canPromoteOutlineSubPoint(parentId, locked)) { pointLocked(); return; }
+      const after = placePromotedSubpoint(shown, carried.id, wide);
+      if (!after || (present && !placePromotedSubpoint(now, carried.id, wide))) return;
+      writeLevelChange({ subPointId: carried.id, gap: wide }, {
+        after, opening, projectLive: current => {
+          const outline = outlineOrEmpty(current.outline);
+          if (!sameSource(outline) || !sameGap(outline) || !canPromoteOutlineSubPoint(parentId, lockedOutlinePointIds(current.thoughts))) return;
+          return placePromotedSubpoint(outline, carried.id, wide);
+        },
+      });
+      return;
+    }
+
+    const inside = insideDropFromMover(shown, place, carried);
+    if (!inside) return;
+    const { gap, after } = inside;
+    const section = findPointSection(shown, gap.parentId);
+    const sameGap = (outline: SermonOutline) => findPointSection(outline, gap.parentId) === section
+      && equalValues(gap, subPointGapFromMover(outline, place, carried.id));
+    if (!section || !isSectionVisible(section)) return;
+    if (source.parentId && !present) { saveFailed(); return; }
+    if (!sameGap(now)) return;
+    if (source.parentId) {
+      if (!canMoveOutlineSubPoint(source.parentId, gap.parentId, live.thoughts)) { pointLocked(); return; }
+      if (insideDropFromMover(now, place, carried)) writeSubPointMove(carried.id, gap, undefined, true);
+      return;
+    }
+    if (!canNestOutlinePoint(carried.id, gap.parentId, locked)) { pointLocked(); return; }
+    if (present && !insideDropFromMover(now, place, carried)) return;
+    writeLevelChange({ pointId: carried.id, gap }, {
+      after, opening, projectLive: current => {
+        const outline = outlineOrEmpty(current.outline);
+        if (!sameSource(outline) || !sameGap(outline) || !canNestOutlinePoint(carried.id, gap.parentId, lockedOutlinePointIds(current.thoughts))) return;
+        return insideDropFromMover(outline, place, carried)?.after;
+      },
+    });
   };
-  const liftCarried = (carried: MoverCarried) => { thoughtMover.onLift(carried); if (isPlanNode(carried)) setCarriedPlanNode(carried.id); };
-  const endCarried = (carried: MoverCarried) => { thoughtMover.onEnd(carried); if (isPlanNode(carried)) setCarriedPlanNode(null); };
+  const liftCarried = (carried: MoverCarried) => { thoughtMover.onLift(carried); if (isOutlineKind(carried.kind)) setCarriedPlanNode(carried.id); };
+  const endCarried = (carried: MoverCarried) => { thoughtMover.onEnd(carried); if (isOutlineKind(carried.kind)) setCarriedPlanNode(null); };
 
   // Add loading and error handling based on the hook's state
   if (loading) {
@@ -1147,6 +1232,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
           headerColors={requiredTagColors}
           isVerticalLayout={isVerticalLayout}
         /> : <MoverBoard onPlace={placeCarried} onLift={liftCarried} onEnd={endCarried}
+          requireGapFor={OUTLINE_KINDS} heldKinds={isDiffModeActive ? OUTLINE_KINDS : undefined}
           // The shell's sticky bar: the page starts rolling below it.
           topInset={64}>
           <AmbiguousSection
@@ -1171,6 +1257,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 headerColor={requiredTagColors.introduction}
                 onEdit={handleEdit}
                 outlinePoints={outlinePoints.introduction}
+                handOutline={handOutline}
                 showFocusButton={true}
                 isFocusMode={isFocusMode}
                 onToggleFocusMode={handleToggleFocusMode}
@@ -1216,6 +1303,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 headerColor={requiredTagColors.main}
                 onEdit={handleEdit}
                 outlinePoints={outlinePoints.main}
+                handOutline={handOutline}
                 showFocusButton={true}
                 isFocusMode={isFocusMode}
                 onToggleFocusMode={handleToggleFocusMode}
@@ -1259,6 +1347,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 headerColor={requiredTagColors.conclusion}
                 onEdit={handleEdit}
                 outlinePoints={outlinePoints.conclusion}
+                handOutline={handOutline}
                 showFocusButton={true}
                 isFocusMode={isFocusMode}
                 onToggleFocusMode={handleToggleFocusMode}

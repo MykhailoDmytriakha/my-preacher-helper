@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import React from 'react';
 
 import { thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { ScriptureLinks } from '@/components/bible/ScriptureLinks';
 import { PointThoughtLane, UnassignedThoughtLane } from '@/components/column/ThoughtLanes';
-import { MoverBoard, useMoverItem } from '@/mover/react';
+import { MoverBoard, moverContainerProps, useMoverItem } from '@/mover/react';
 import { thoughtLaneEntries } from '@/utils/thoughtPlace';
 
 import type { Item, SermonOutline, SubPoint } from '@/models/models';
@@ -230,5 +230,59 @@ describe('the open gap a lane draws for the thought in the hand', () => {
     moveTo(150, 400);
     act(() => { window.dispatchEvent(pointer('pointerup', 150, 400)); });
     expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 'first', kind: 'thought' }), { container: pointLane, previous: 'tail', next: 'empty' });
+  });
+});
+
+// Another point of the plan, carried right of the boundary over this point's lane, is offered a sub-point's place.
+describe('the place inside a point a lane offers a carried point', () => {
+  const child: SubPoint = { id: 'child', text: 'Child', position: 1000 };
+  const plan: SermonOutline = { introduction: [], main: [{ id: 'point', text: 'Point', subPoints: [child] }, { id: 'other', text: 'Other' }], conclusion: [] };
+  const manage = { onAddSubPoint: jest.fn(), onEditSubPoint: jest.fn(), onDeleteSubPoint: jest.fn() };
+  function OtherPoint() {
+    const { props } = useMoverItem('other', 'point');
+    return <div {...props} data-testid="point-other">Other</div>;
+  }
+  // The block (0,0 400×300) is the lane's band frame; the box «child» (100–180); the other point (500,0) in a list of its own.
+  function board() {
+    render(
+      <MoverBoard onPlace={jest.fn()} requireGapFor={['point', 'subpoint']}>
+        <div data-mover-band-frame="" data-testid="block">
+          <PointThoughtLane {...base} {...manage} pointItems={[]} subPoints={[child]} handOutline={plan} />
+        </div>
+        <div {...moverContainerProps('points', 'point')}><OtherPoint /></div>
+      </MoverBoard>,
+    );
+    place(screen.getByTestId('block'), rect(0, 0, 400, 300));
+    place(screen.getByTestId('sub-point-drop-child'), rect(20, 100, 360, 80));
+    place(container('points'), rect(500, 0, 300, 200));
+    place(screen.getByTestId('point-other'), rect(500, 0, 300, 90));
+  }
+  /** Lifts the other point and holds it right of the boundary, above the box «child». */
+  const carryOtherInside = () => {
+    press(screen.getByTestId('point-other'), 650, 40);
+    moveTo(650, 60);
+    moveTo(150, 60);
+  };
+  const narrowGap = () => container(pointLane).querySelector('[data-mover-gap]');
+  afterEach(() => letGo());
+
+  it('offers no place inside while a sub-point of the point is being added', () => {
+    board();
+    carryOtherInside();
+    expect(narrowGap()).not.toBeNull();
+    letGo();
+    fireEvent.click(screen.getByRole('button', { name: 'structure.addSubPoint' }));
+    carryOtherInside();
+    expect(narrowGap()).toBeNull();
+  });
+
+  it('offers no place inside while a sub-point of the point is being renamed', () => {
+    board();
+    carryOtherInside();
+    expect(narrowGap()).not.toBeNull();
+    letGo();
+    fireEvent.click(within(screen.getByTestId('sub-point-drop-child')).getByRole('button', { name: 'common.edit' }));
+    carryOtherInside();
+    expect(narrowGap()).toBeNull();
   });
 });

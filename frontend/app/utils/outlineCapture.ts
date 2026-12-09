@@ -1,5 +1,5 @@
 import type { OutlinePointMove, StructureWriter } from '@/components/sermon/structureWriter';
-import type { SermonOutline } from '@/models/models';
+import type { Sermon, SermonOutline } from '@/models/models';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 /** Per-screen input ancestry, not a stored draft or evidence of durable capture. */
@@ -7,6 +7,8 @@ export interface OutlineInputSequence {
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
   subPointMove?: OutlinePointMove;
+  /** A level gesture rechecks its seam in the draft it actually changes. */
+  projectLive?: (current: Sermon) => SermonOutline | undefined;
   apply<T>(base: SermonOutline | null, input: SermonOutline, edit: (base: SermonOutline | null) => T): T;
 }
 

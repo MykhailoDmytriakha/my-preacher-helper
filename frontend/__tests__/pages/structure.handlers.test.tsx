@@ -2,13 +2,16 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
-import { POINT_KIND, pointListId, subPointKind, subPointListId } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
+import { POINT_KIND, SUBPOINT_KIND, pointListId, subPointListId } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
 import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
+import { thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { useSermonStructureData } from '@/hooks/useSermonStructureData';
 import type { MoverCarried, MoverPlace } from '@/mover/react';
 import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { getExportContent } from '@/utils/exportContent';
 import { mergeOutline } from '@/utils/mergeOutline';
+import { placeOutlineSubpoint } from '@/utils/outlineDnd';
+import { outlineOrEmpty } from '@/utils/scratchPlacement';
 import { skippedWrite } from '@/utils/recoverableWrite';
 import type { AddOutlinePoint } from '@/components/column/types';
 import type { DocumentData } from '@/data-engine/types';
@@ -103,6 +106,7 @@ type MockBoardProps = {
 };
 let mockBoard: MockBoardProps | null = null;
 let mockAutoPlaceThought = true;
+let mockUseRealCarry = false;
 // What the page gives each column, by section.
 let mockColumnProps: Record<string, any> = {};
 // The tag catalogue of the page's own data hook, in the tests that run it for real.
@@ -116,7 +120,8 @@ jest.mock('@/(pages)/(private)/sermons/[id]/hooks/useScratchDataDocument', () =>
 // The board lets a thought go at another place once, as a hand would: the page hands the release to its hook.
 jest.mock('@/mover/react', () => ({
   ...jest.requireActual('@/mover/react'),
-  MoverBoard: ({ children, onPlace, onLift, onEnd }: any) => {
+  MoverBoard: (props: React.ComponentProps<typeof import('@/mover/react')['MoverBoard']>) => {
+    const { children, onPlace, onLift, onEnd } = props;
     mockBoard = { onPlace, onLift, onEnd };
     const placed = React.useRef(false);
     React.useEffect(() => {
@@ -125,6 +130,10 @@ jest.mock('@/mover/react', () => ({
       onPlace?.({ id: 't1', kind: 'thought', height: 100, home: { container: 'home', previous: null, next: null } },
         { container: 'there', previous: null, next: null });
     }, [onPlace]);
+    if (mockUseRealCarry) {
+      const { MoverBoard } = jest.requireActual<typeof import('@/mover/react')>('@/mover/react');
+      return <MoverBoard {...props} />;
+    }
     return <div data-testid="mover-board">{children}</div>;
   },
 }));
@@ -252,6 +261,10 @@ jest.mock('@/components/Column', () => {
       }
       void props.getExportContent?.('plain', { includeTags: true });
     }, [props]);
+    if (mockUseRealCarry) {
+      const { default: RealColumn } = jest.requireActual<typeof import('@/components/Column')>('@/components/Column');
+      return <RealColumn {...props} />;
+    }
     return <div data-testid={`column-${props.id}`} />;
   };
 
@@ -305,6 +318,7 @@ describe('StructurePage handlers', () => {
     mockAiReviewPending = true;
     mockCarriedThoughtId = 't1';
     mockAutoPlaceThought = true;
+    mockUseRealCarry = false;
     mockBoard = null;
     mockColumnProps = {};
     localStorage.clear();
@@ -1452,6 +1466,89 @@ describe('StructurePage handlers', () => {
     };
     const ready = () => waitFor(() => expect(mockColumnProps.main).toBeDefined());
 
+    it.each(['introduction', 'conclusion'] as const)('previews and writes the same sub-point gap with %s missing', async missing => {
+      mockUseRealCarry = true;
+      const destination = { ...faith, subPoints: [{ id: 'example', text: 'Example', position: 1000 }] };
+      const sparse: Partial<typeof plan> = { ...plan, main: [welcome, destination], introduction: [] };
+      delete sparse[missing];
+      openBoard(documentOf(sparse as typeof plan, []), null);
+      const grip = await screen.findByTestId('subpoint-grip-question');
+      const lane = (pointId: string) => document.querySelector<HTMLElement>(
+        `[data-mover-container="${thoughtLaneId({ section: 'main', pointId, subPointId: null })}"]`,
+      )!;
+      const position = (element: Element, top: number, height: number) => {
+        element.getBoundingClientRect = () => ({ left: 0, top, width: 400, height, right: 400, bottom: top + height, x: 0, y: top, toJSON: () => ({}) });
+      };
+      const home = lane('welcome'), target = lane('faith');
+      position(home.closest('[data-mover-band-frame]')!, 0, 200);
+      position(target.closest('[data-mover-band-frame]')!, 200, 200);
+      position(screen.getByTestId('sub-point-drop-question'), 90, 45);
+      const next = screen.getByTestId('sub-point-drop-example');
+      position(next, 250, 50);
+      const pointer = (type: string, y: number) => Object.assign(
+        new MouseEvent(type, { clientX: 66, clientY: y, bubbles: true, buttons: type === 'pointerup' ? 0 : 1 }),
+        { pointerId: 1, pointerType: 'mouse' },
+      );
+      const write = holdWrite();
+      act(() => { grip.dispatchEvent(pointer('pointerdown', 100)); });
+      act(() => { window.dispatchEvent(pointer('pointermove', 225)); });
+      expect(target.querySelector('[data-mover-gap]')?.nextElementSibling).toBe(next);
+      act(() => { window.dispatchEvent(pointer('pointerup', 225)); });
+      const expected = placeOutlineSubpoint(outlineOrEmpty(sparse as typeof plan), 'question', {
+        parentId: 'faith', previous: null, next: 'example',
+      });
+      expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', expected, expect.anything(), undefined, expect.anything());
+      await write.resolve();
+    });
+
+    // The page's own board under real pointer events: the main part holds «welcome» (0–200, its box «question» at
+    // 90–135) and «faith» (200–400); the hand keeps 66 px from the blocks' left edge, right of the boundary.
+    describe('on the board the page gives the hand', () => {
+      const twoPoints: typeof plan = { introduction: [], main: [welcome, faith], conclusion: [] };
+      const laneOf = (pointId: string) => document.querySelector<HTMLElement>(
+        `[data-mover-container="${thoughtLaneId({ section: 'main', pointId, subPointId: null })}"]`,
+      )!;
+      const position = (element: Element, top: number, height: number) => {
+        element.getBoundingClientRect = () => ({ left: 0, top, width: 400, height, right: 400, bottom: top + height, x: 0, y: top, toJSON: () => ({}) });
+      };
+      const pointer = (type: string, y: number) => Object.assign(
+        new MouseEvent(type, { clientX: 66, clientY: y, bubbles: true, buttons: type === 'pointerup' ? 0 : 1 }),
+        { pointerId: 1, pointerType: 'mouse' },
+      );
+      const openRealBoard = async () => {
+        mockUseRealCarry = true;
+        const page = openBoard(documentOf(twoPoints, []), null);
+        const grip = await screen.findByTestId('subpoint-grip-question');
+        position(laneOf('welcome').closest('[data-mover-band-frame]')!, 0, 200);
+        position(laneOf('faith').closest('[data-mover-band-frame]')!, 200, 200);
+        position(screen.getByTestId('sub-point-drop-question'), 90, 45);
+        /** Lifts «question» by its grip and holds it over «faith». */
+        const carryQuestionOverFaith = () => {
+          act(() => { grip.dispatchEvent(pointer('pointerdown', 100)); });
+          act(() => { window.dispatchEvent(pointer('pointermove', 225)); });
+        };
+        return { page, carryQuestionOverFaith };
+      };
+
+      it('writes nothing for a sub-point let go inside a point whose title is being edited, where no place is drawn', async () => {
+        const { carryQuestionOverFaith } = await openRealBoard();
+        fireEvent.click(screen.getByRole('heading', { name: 'Faith' }));
+        carryQuestionOverFaith();
+        expect(laneOf('faith').querySelector('[data-mover-gap]')).toBeNull();
+        act(() => { window.dispatchEvent(pointer('pointerup', 225)); });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+      });
+
+      it('puts a carried sub-point back at once when an AI review begins', async () => {
+        const { page, carryQuestionOverFaith } = await openRealBoard();
+        carryQuestionOverFaith();
+        expect(screen.getByTestId('sub-point-drop-question')).not.toBeVisible();
+        mockAiReviewPending = true;
+        await act(async () => { page.rerender(<StructurePage />); });
+        expect(screen.getByTestId('sub-point-drop-question')).toBeVisible();
+      });
+    });
+
     describe('a point', () => {
       it('is written once, the way its «Переместить…» command writes it, and stands in its new place before the write is answered, without a word', async () => {
         openBoard();
@@ -1669,12 +1766,12 @@ describe('StructurePage handlers', () => {
         ['stands under another point now', { ...plan, introduction: [{ ...welcome, subPoints: [hook] }], main: [grace, { ...faith, subPoints: [question] }] }],
         ['lost its point', { ...plan, introduction: [] }],
       ])('writes nothing for a sub-point that %s in the document', async (_name, outline) => {
-        await carryWhileItArrives(carried('question', subPointKind('welcome')), { container: subPointListId('welcome'), previous: null, next: 'hook' }, outline);
+        await carryWhileItArrives(carried('question', SUBPOINT_KIND), { container: subPointListId('welcome'), previous: null, next: 'hook' }, outline);
         expect(updateSermonOutline).not.toHaveBeenCalled();
       });
 
       it('does not move a sub-point whose point the document locked meanwhile, and says so', async () => {
-        await carryWhileItArrives(carried('question', subPointKind('welcome')), { container: subPointListId('welcome'), previous: null, next: 'hook' }, plan, lockedWelcome);
+        await carryWhileItArrives(carried('question', SUBPOINT_KIND), { container: subPointListId('welcome'), previous: null, next: 'hook' }, plan, lockedWelcome);
         expect(updateSermonOutline).not.toHaveBeenCalled();
         expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
       });
@@ -1682,17 +1779,86 @@ describe('StructurePage handlers', () => {
       it('does not move a sub-point whose section left the screen under the hand', async () => {
         const page = openBoard();
         await ready();
-        const thing = carried('question', subPointKind('welcome'));
+        const thing = carried('question', SUBPOINT_KIND);
         lift(thing);
         focusModeState.focusedColumn = 'main';
         page.rerender(<StructurePage />);
         letGo(thing, { container: subPointListId('welcome'), previous: null, next: 'hook' });
         expect(updateSermonOutline).not.toHaveBeenCalled();
       });
+
+      describe('across levels', () => {
+        const intoFaith = { container: subPointListId('faith'), previous: null, next: null };
+        const beforeGrace = { container: pointListId('main'), previous: null, next: 'grace' };
+        const lockedFaith = [...thoughts, createMockThought({ id: 't3', date, text: 'Faith words', tags: ['Main Part'], outlinePointId: 'faith', isLocked: true })];
+        const [a, b] = [{ id: 'a', text: 'A', position: 1000 }, { id: 'b', text: 'B', position: 2000 }];
+        const roomy = { ...plan, main: [grace, { ...faith, subPoints: [a, b] }] };
+        /** «welcome» is let go between «a» and «b» under «faith», after the document changed them under the hand. */
+        const nestWhileTargetChanges = async (outline: typeof plan) => {
+          const page = openBoard(documentOf(roomy));
+          await ready();
+          const thing = carried('welcome');
+          lift(thing);
+          arrive(page, outline);
+          letGo(thing, { container: subPointListId('faith'), previous: 'a', next: 'b' });
+        };
+        /** The node is lifted, one section takes the whole screen, and the node is let go. */
+        const carryWhileOneSectionStays = async (thing: MoverCarried, focused: string, place: MoverPlace) => {
+          const page = openBoard();
+          await ready();
+          lift(thing);
+          focusModeState.focusedColumn = focused;
+          page.rerender(<StructurePage />);
+          letGo(thing, place);
+        };
+
+        it('does not promote a sub-point the document moved under another point meanwhile', async () => {
+          await carryWhileItArrives(carried('question', SUBPOINT_KIND), beforeGrace,
+            { ...plan, introduction: [{ ...welcome, subPoints: [hook] }], main: [grace, { ...faith, subPoints: [question] }] });
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+        });
+
+        it('does not nest a point between two sub-points another device has put a third between', async () => {
+          await nestWhileTargetChanges({ ...roomy, main: [grace, { ...faith, subPoints: [a, { id: 'c', text: 'C', position: 1500 }, b] }] });
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+        });
+
+        it('does not nest a point between two sub-points the document left no room between', async () => {
+          await nestWhileTargetChanges({ ...roomy, main: [grace, { ...faith, subPoints: [{ ...a, position: 1 }, { ...b, position: 1 + Number.EPSILON }] }] });
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+        });
+
+        it('does not promote a sub-point into a section that left the screen under the hand', async () => {
+          await carryWhileOneSectionStays(carried('question', SUBPOINT_KIND), 'introduction', beforeGrace);
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+        });
+
+        it('does not promote a sub-point whose own section left the screen under the hand', async () => {
+          await carryWhileOneSectionStays(carried('question', SUBPOINT_KIND), 'main', beforeGrace);
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+        });
+
+        it('does not nest a point under a point whose section left the screen under the hand', async () => {
+          await carryWhileOneSectionStays(carried('welcome'), 'introduction', intoFaith);
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+        });
+
+        it('does not move a sub-point under another point the document locked meanwhile, and says so', async () => {
+          await carryWhileItArrives(carried('question', SUBPOINT_KIND), intoFaith, plan, lockedFaith);
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+          expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+        });
+
+        it('does not move a sub-point to another point out of its own point the document locked meanwhile, and says so', async () => {
+          await carryWhileItArrives(carried('question', SUBPOINT_KIND), intoFaith, plan, lockedWelcome);
+          expect(updateSermonOutline).not.toHaveBeenCalled();
+          expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+        });
+      });
     });
 
     describe('a sub-point', () => {
-      const question = (kind = subPointKind('welcome')) => carried('question', kind);
+      const question = (kind = SUBPOINT_KIND) => carried('question', kind);
 
       it('is written once with the sub-point move its command writes, and stands in its new place at once, without a word', async () => {
         openBoard();
@@ -1726,7 +1892,7 @@ describe('StructurePage handlers', () => {
         // The document on the device holds the first move at once; the saved copy still shows the old plan.
         arrive(page, first);
 
-        carry(carried('hook', subPointKind('welcome')), { container: subPointListId('welcome'), previous: null, next: 'question' });
+        carry(carried('hook', SUBPOINT_KIND), { container: subPointListId('welcome'), previous: null, next: 'question' });
 
         expect(updateSermonOutline).toHaveBeenCalledTimes(2);
         const [, after, before, , sequence] = updateSermonOutline.mock.calls[1];
@@ -1748,18 +1914,25 @@ describe('StructurePage handlers', () => {
         expect(subPointsShown('introduction', 'welcome')).toEqual(['hook', 'question']);
       });
 
-      it('is not written when let go among the sub-points of another point', async () => {
+      it('uses the signed sub-point writer for a different parent in another section', async () => {
         openBoard();
         await ready();
+        const write = holdWrite();
         carry(question(), { container: subPointListId('faith'), previous: null, next: null });
-        expect(updateSermonOutline).not.toHaveBeenCalled();
-        expect(subPointsShown('introduction', 'welcome')).toEqual(['hook', 'question']);
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        const [, after, before, , sequence] = updateSermonOutline.mock.calls[0];
+        expect(after.main[1].subPoints).toMatchObject([{ id: 'question', position: 1000 }]);
+        expect(sequence.subPointMove).toEqual({ pointId: 'question', before, version });
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['hook']);
+        expect(subPointsShown('main', 'faith')).toEqual(['question']);
+        await write.resolve();
+        expect(toast.success).not.toHaveBeenCalled();
       });
 
       it('is not written under a locked point', async () => {
         openBoard();
         await ready();
-        carry(carried('kept', subPointKind('grace')), { container: subPointListId('grace'), previous: null, next: 'given' });
+        carry(carried('kept', SUBPOINT_KIND), { container: subPointListId('grace'), previous: null, next: 'given' });
         expect(updateSermonOutline).not.toHaveBeenCalled();
         expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
       });
@@ -1775,6 +1948,229 @@ describe('StructurePage handlers', () => {
         expect(sequence).toEqual({ apply: expect.any(Function) });
         expect(sequence).not.toHaveProperty('subPointMove');
         expect(subPointsShown('introduction', 'welcome')).toEqual(['question', 'hook']);
+      });
+    });
+
+    describe('a change of level', () => {
+      const intoFaith = { container: subPointListId('faith'), previous: null, next: null };
+      const beforeGrace = { container: pointListId('main'), previous: null, next: 'grace' };
+
+      it('nests immediately with the ordinary unsigned write, moves the point and its children together, and holds until capture', async () => {
+        const page = openBoard();
+        await ready();
+        const write = holdWrite();
+        carry(carried('welcome'), intoFaith);
+        const [, after, before, collision, sequence, stamp] = updateSermonOutline.mock.calls[0];
+        expect([before, collision, stamp]).toEqual([plan, undefined, undefined]);
+        expect(sequence).toEqual({ apply: expect.any(Function), projectLive: expect.any(Function) });
+        expect(shown().introduction).toEqual([]);
+        expect(subPointsShown('main', 'faith')).toEqual(['welcome', 'hook', 'question']);
+        expect(itemsOf('main')).toContain('t1');
+
+        arrive(page, { ...after, conclusion: [createMockSermonPoint({ id: 'later' })] });
+        expect(shown().conclusion).toEqual([]);
+        expect(toast.success).not.toHaveBeenCalled();
+        await write.resolve();
+        expect(shown().conclusion).toEqual(['later']);
+      });
+
+      it('says what a change of level made by hand did and offers the way back, as its command does', async () => {
+        openBoard();
+        await ready();
+        const write = holdWrite();
+        carry(carried('welcome'), intoFaith);
+        const [, after, before] = updateSermonOutline.mock.calls[0];
+        // Not before the device has kept it: the words are about what is stored.
+        expect(toast.success).not.toHaveBeenCalled();
+        await write.resolve();
+        expect(toast.success).toHaveBeenCalledTimes(1);
+        const [words, options] = (toast.success as jest.Mock).mock.calls[0];
+        // The words name the point the carried one now stands under.
+        expect(words).toBe('structure.movePointNested: Faith');
+        expect(options.action.label).toBe('structure.undo');
+
+        // «Отменить» writes the plan as it was before the hand's change — while the board still shows what the hand left.
+        updateSermonOutline.mockClear();
+        await act(async () => { options.action.onClick(); });
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        expect(updateSermonOutline.mock.calls[0][1]).toEqual(before);
+        expect(updateSermonOutline.mock.calls[0][2]).toEqual(after);
+      });
+
+      it('stays silent after a move on the same level made by hand', async () => {
+        openBoard();
+        await ready();
+        const write = holdWrite();
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+        await write.resolve();
+        expect(toast.success).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['before the first point', beforeGrace, 'main', ['question', 'grace', 'faith']],
+        ['between points', { container: pointListId('main'), previous: 'grace', next: 'faith' }, 'main', ['grace', 'question', 'faith']],
+        ['into an empty section', { container: thoughtLaneId({ section: 'conclusion', pointId: null, subPointId: null }), previous: null, next: null }, 'conclusion', ['question']],
+      ])('promotes %s at once and returns to the document if refused', async (_where, place, section, expected) => {
+        openBoard();
+        await ready();
+        const write = holdWrite();
+        carry(carried('question', SUBPOINT_KIND), place);
+        expect(shown()[section]).toEqual(expected);
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['hook']);
+        expect(updateSermonOutline.mock.calls[0][5]).toBeUndefined();
+        await write.reject();
+        expect(shown()).toEqual({ introduction: ['welcome'], main: ['grace', 'faith'], conclusion: [] });
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['hook', 'question']);
+        expect(toast.error).toHaveBeenCalledWith('Failed to save the outline');
+        expect(toast.success).not.toHaveBeenCalled();
+      });
+
+      it('refuses a newly locked inside target and a locked source for promotion', async () => {
+        const page = openBoard();
+        await ready();
+        const welcomeInHand = carried('welcome');
+        lift(welcomeInHand);
+        arrive(page, plan, [...thoughts, createMockThought({ outlinePointId: 'faith', isLocked: true })]);
+        letGo(welcomeInHand, intoFaith);
+        carry(carried('kept', SUBPOINT_KIND), beforeGrace);
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(toast.info).toHaveBeenCalledTimes(2);
+      });
+
+      it('refuses a removed destination and a seam changed under the hand', async () => {
+        const page = openBoard();
+        await ready();
+        const welcomeInHand = carried('welcome');
+        lift(welcomeInHand);
+        arrive(page, { ...plan, main: [grace] });
+        letGo(welcomeInHand, intoFaith);
+        const sub = carried('question', SUBPOINT_KIND);
+        lift(sub);
+        arrive(page, { ...plan, main: [createMockSermonPoint({ id: 'new' }), grace, faith] });
+        letGo(sub, beforeGrace);
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+      });
+
+      it('rechecks a level gesture against the capturing draft and keeps independent edits', async () => {
+        openBoard();
+        await ready();
+        holdWrite();
+        carry(carried('welcome'), intoFaith);
+        const { projectLive } = updateSermonOutline.mock.calls[0][4];
+        const edited = { ...plan, introduction: [{ ...welcome, text: 'Edited during carry' }] };
+        expect(projectLive(documentOf(edited)).main[1].subPoints[0]).toMatchObject({ id: 'welcome', text: 'Edited during carry' });
+        expect(projectLive(documentOf({ ...plan, introduction: [] }))).toBeUndefined();
+        expect(projectLive(documentOf({ ...plan, main: [grace] }))).toBeUndefined();
+      });
+
+      it('shows a just-added point nested immediately and captures it only after that Add', async () => {
+        const page = openBoard();
+        await ready();
+        const add = holdWrite(), nest = holdWrite();
+        act(() => { void addOutlinePointHandler!('introduction', 1, 'New', 'new'); });
+        const added = updateSermonOutline.mock.calls[0][1];
+        carry(carried('new'), intoFaith);
+        expect(shown().introduction).toEqual(['welcome']);
+        expect(subPointsShown('main', 'faith')).toEqual(['new']);
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        arrive(page, added);
+        await add.resolve();
+        expect(updateSermonOutline).toHaveBeenCalledTimes(2);
+        expect(updateSermonOutline.mock.calls[1][4].projectLive(documentOf(added)).main[1].subPoints[0]).toMatchObject({ id: 'new' });
+        await nest.resolve();
+      });
+
+      it.each([true, false])('shows immediate promotion after nesting and follows the first capture result (kept=%s)', async kept => {
+        const page = openBoard();
+        await ready();
+        const nest = holdWrite(), promote = kept ? holdWrite() : undefined;
+        carry(carried('welcome'), intoFaith);
+        const nested = updateSermonOutline.mock.calls[0][1];
+        carry(carried('welcome', SUBPOINT_KIND), beforeGrace);
+        expect(shown().main).toEqual(['welcome', 'grace', 'faith']);
+        expect(subPointsShown('main', 'faith')).toEqual(['hook', 'question']);
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        if (kept) {
+          arrive(page, nested);
+          await nest.resolve();
+          expect(updateSermonOutline).toHaveBeenCalledTimes(2);
+          expect(updateSermonOutline.mock.calls[1][4].projectLive(documentOf(nested)).main.map((point: { id: string }) => point.id))
+            .toEqual(['welcome', 'grace', 'faith']);
+          await promote!.resolve();
+        } else {
+          await nest.reject();
+          expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+          expect(shown().introduction).toEqual(['welcome']);
+        }
+      });
+
+      it('reports a refused sub-point reorder while its own nesting is still being captured', async () => {
+        const page = openBoard();
+        await ready();
+        const nest = holdWrite();
+        carry(carried('welcome'), intoFaith);
+        const nested = updateSermonOutline.mock.calls[0][1];
+        carry(carried('welcome', SUBPOINT_KIND), { ...intoFaith, previous: 'hook', next: 'question' });
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        expect(toast.error).toHaveBeenCalledWith('Failed to save the outline');
+        expect(subPointsShown('main', 'faith')).toEqual(['welcome', 'hook', 'question']);
+        arrive(page, nested);
+        await nest.resolve();
+      });
+
+      it('says in which section a sub-point promoted by hand now stands, once the device has kept it', async () => {
+        openBoard();
+        await ready();
+        const write = holdWrite();
+        carry(carried('question', SUBPOINT_KIND), beforeGrace);
+        await write.resolve();
+        expect(toast.success).toHaveBeenCalledTimes(1);
+        expect((toast.success as jest.Mock).mock.calls[0][0]).toBe('structure.moveSubPointPromoted: structure.mainPart');
+      });
+
+      it('does not nest a point after an older unsaved change of its level once the hand has moved it on since', async () => {
+        const hope = createMockSermonPoint({ id: 'hope', text: 'Hope', subPoints: [] });
+        openBoard(documentOf({ ...plan, main: [grace, faith, hope] }));
+        await ready();
+        holdWrite();
+        // Nested, then promoted again: the promotion waits for the nest to be kept on the device.
+        carry(carried('welcome'), intoFaith);
+        carry(carried('welcome', SUBPOINT_KIND), beforeGrace);
+        // Then carried on its level to another section: a move that waits for nothing.
+        carry(carried('welcome'), { container: thoughtLaneId({ section: 'conclusion', pointId: null, subPointId: null }), previous: null, next: null });
+        await act(async () => {});
+        expect(shown().conclusion).toEqual(['welcome']);
+        const writes = updateSermonOutline.mock.calls.length;
+        // The pending promotion left it in the main part, not where the board shows it now.
+        carry(carried('welcome'), { container: subPointListId('hope'), previous: null, next: null });
+        expect(subPointsShown('main', 'hope')).toEqual([]);
+        expect(shown().conclusion).toEqual(['welcome']);
+        expect(updateSermonOutline).toHaveBeenCalledTimes(writes);
+      });
+
+      describe('rechecked on the draft that keeps a nest', () => {
+        const projectLiveOfNest = async () => {
+          openBoard();
+          await ready();
+          holdWrite();
+          carry(carried('welcome'), intoFaith);
+          return updateSermonOutline.mock.calls[0][4].projectLive as (current: ReturnType<typeof documentOf>) => typeof plan | undefined;
+        };
+
+        it('is not kept when a sub-point arrived at its seam before the device kept it', async () => {
+          const projectLive = await projectLiveOfNest();
+          expect(projectLive(documentOf({ ...plan, main: [grace, { ...faith, subPoints: [{ id: 'late', text: 'Late', position: 1000 }] }] }))).toBeUndefined();
+        });
+
+        it('is not kept when its target was locked before the device kept it', async () => {
+          const projectLive = await projectLiveOfNest();
+          expect(projectLive(documentOf(plan, [...thoughts, createMockThought({ outlinePointId: 'faith', isLocked: true })]))).toBeUndefined();
+        });
+
+        it('is not kept when the point stood in another section before the device kept it', async () => {
+          const projectLive = await projectLiveOfNest();
+          expect(projectLive(documentOf({ ...plan, introduction: [], conclusion: [welcome] }))).toBeUndefined();
+        });
       });
     });
   });

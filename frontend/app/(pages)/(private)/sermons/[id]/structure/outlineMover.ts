@@ -3,29 +3,36 @@
  * page, and how the place the hand reports becomes a gap of the plan (`utils/outlineDnd.ts`) — the same gap the
  * «Переместить…» commands name, so a command and a hand put a point in one way.
  *
- * A point goes between the points of a section; a sub-point among the sub-points of a point. A change of level
- * (a point under another point, a sub-point among points) is not made here.
+ * The destination container names the level: a section takes points, and a point takes sub-points.
  */
-import { moverGapIndex, type MoverPlace } from '@/mover/react';
-import { SECTION_KEYS, findPointSection, findSubPointParent, type OutlinePointGap, type OutlineSubpointGap, type SectionKey } from '@/utils/outlineDnd';
-import { sortSubPointsByPosition } from '@/utils/subPoints';
+import { moverGapIndex, type MoverCarried, type MoverPlace } from '@/mover/react';
+import {
+  SECTION_KEYS, findPointSection, findSubPointParent, placeNestedPoint, placeOutlineSubpoint,
+  type OutlinePointGap, type OutlineSubpointGap, type SectionKey,
+} from '@/utils/outlineDnd';
+import { buildSubPointRenderableEntries, sortSubPointsByPosition } from '@/utils/subPoints';
 
 import { parseThoughtLaneId } from './thoughtMover';
 
-import type { SermonOutline } from '@/models/models';
+import type { Item, SermonOutline } from '@/models/models';
 
-/** The kind of thing a point is to the mover: the lists of points take it, lanes of thoughts do not. */
 export const POINT_KIND = 'point';
+export const SUBPOINT_KIND = 'subpoint';
+export const OUTLINE_KINDS = [POINT_KIND, SUBPOINT_KIND] as const;
+export const OUTLINE_ACCEPTS = OUTLINE_KINDS.join(' ');
+export const OUTLINE_RIGHT_BAND = { kinds: OUTLINE_ACCEPTS, offset: 56 };
+export const isOutlineKind = (kind: string): kind is typeof OUTLINE_KINDS[number] => kind === POINT_KIND || kind === SUBPOINT_KIND;
 
-const SUBPOINT_KIND = 'subpoint:';
-
-/**
- * The kind of thing a sub-point of this point is. A sub-point carried by hand is put among the sub-points of its own
- * point, so each list takes its own kind only and the gap never opens under another point: the hand is not shown a
- * place it cannot have. (Under another point a sub-point goes by the «Переместить…» command.)
- */
-export const subPointKind = (pointId: string): string => `${SUBPOINT_KIND}${encodeURIComponent(pointId)}`;
-export const isSubPointKind = (kind: string): boolean => kind.startsWith(SUBPOINT_KIND);
+/** Read the carried node on its opening level, including the parent a sub-point must still belong to. */
+export function outlineHandSource(outline: SermonOutline, carried: Pick<MoverCarried, 'id' | 'kind'>) {
+  if (carried.kind === POINT_KIND) {
+    const section = findPointSection(outline, carried.id);
+    return section ? { section, parentId: null } : undefined;
+  }
+  if (carried.kind !== SUBPOINT_KIND) return undefined;
+  const home = findSubPointParent(outline, carried.id);
+  return home ? { section: home.section, parentId: home.point.id } : undefined;
+}
 
 const POINTS = 'points';
 const SUBPOINTS = 'subpoints';
@@ -49,8 +56,10 @@ export function pointListSection(containerId: string): { section: SectionKey; li
   return lane && lane.section !== 'ambiguous' && !lane.pointId ? { section: lane.section, list: false } : null;
 }
 
-/** The point whose list of sub-points a container is; `null` for any other container. */
+/** The sidebar's sub-point list and the ordinary point's mixed lane name the same destination level. */
 export function subPointListParent(containerId: string): string | null {
+  const lane = parseThoughtLaneId(containerId);
+  if (lane?.pointId && !lane.subPointId) return lane.pointId;
   const parts = containerId.split('/');
   if (parts.length !== 2 || parts[0] !== SUBPOINTS) return null;
   try {
@@ -85,16 +94,48 @@ export function shownSubPointIds(outline: SermonOutline, pointId: string): strin
 }
 
 /**
- * The gap among a point's sub-points a sub-point was let go at, read against the plan as it is NOW. `undefined` when
- * the container is not a list of sub-points, its point is gone, the sub-point no longer stands under that point
- * (a release never moves it under another one), or neither named neighbour stands there any more.
+ * The gap among a point's sub-points as the list shows them. Only sibling boxes name the gap, even in a mixed lane.
  */
-export function subPointGapFromMover(outline: SermonOutline, place: MoverPlace, subPointId: string): OutlineSubpointGap | undefined {
+export function subPointGapFromMover(outline: SermonOutline, place: MoverPlace, carriedId: string): OutlineSubpointGap | undefined {
   const parentId = subPointListParent(place.container);
   const shown = parentId ? shownSubPointIds(outline, parentId) : undefined;
-  if (!parentId || !shown || findSubPointParent(outline, subPointId)?.point.id !== parentId) return undefined;
-  const ids = shown.filter(id => id !== subPointId);
+  if (!parentId || !shown) return undefined;
+  const ids = shown.filter(id => id !== carriedId);
   const index = moverGapIndex(ids, place);
   if (index === undefined) return undefined;
   return { parentId, previous: ids[index - 1] ?? null, next: ids[index] ?? null };
+}
+
+/** The same projection admits both the drawn place and its release. An unrepresentable gap never opens. */
+export function insideDropFromMover(outline: SermonOutline, place: MoverPlace, carried: Pick<MoverCarried, 'id' | 'kind'>) {
+  const gap = subPointGapFromMover(outline, place, carried.id);
+  if (!gap || !isOutlineKind(carried.kind)) return undefined;
+  const after = carried.kind === POINT_KIND
+    ? placeNestedPoint(outline, carried.id, gap)
+    : placeOutlineSubpoint(outline, carried.id, gap);
+  if (!after) return undefined;
+  const section = findPointSection(after, gap.parentId);
+  const parent = section && after[section].find(point => point.id === gap.parentId);
+  if (!parent) return undefined;
+  const source = carried.kind === POINT_KIND && findPointSection(outline, carried.id);
+  const movesChildren = Boolean(source && outline[source].find(point => point.id === carried.id)?.subPoints?.length);
+  return { gap, after, parent, movesChildren };
+}
+
+/**
+ * Where the first arrival stands in the mixed lane. Skip the other arrivals when naming an existing entry to
+ * draw the gap before: they will appear on release and the one gap carries the note about them.
+ */
+export function insideDropPreview(
+  drop: NonNullable<ReturnType<typeof insideDropFromMover>>, carriedId: string, items: Item[], entryIds: readonly string[],
+) {
+  const entries = buildSubPointRenderableEntries(items, drop.parent.subPoints);
+  const ids = entries.map(entry => entry.type === 'item' ? entry.item.id : entry.subPoint.id);
+  const index = ids.indexOf(carriedId);
+  if (index < 0) return undefined;
+  const original = new Set(entryIds);
+  return {
+    before: ids.slice(index + 1).find(id => original.has(id)) ?? null,
+    order: ids.filter(id => original.has(id)),
+  };
 }

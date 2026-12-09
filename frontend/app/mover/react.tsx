@@ -48,14 +48,18 @@ export interface MoverBoardProps {
   onEnd?: (carried: MoverCarried, placed: boolean) => void;
   /** Height of the bars that stay at the top of the window; the page starts rolling below them. */
   topInset?: number;
+  /** Kinds that may only be put where the board still draws a gap. */
+  requireGapFor?: readonly string[];
+  /** Kinds that cannot lift and are returned to their place if already carried. */
+  heldKinds?: readonly string[];
   children: React.ReactNode;
 }
 
-export function MoverBoard({ onPlace, onLift, onEnd, topInset = 0, children }: MoverBoardProps) {
+export function MoverBoard({ onPlace, onLift, onEnd, topInset = 0, requireGapFor, heldKinds, children }: MoverBoardProps) {
   const store = useRef<MoverStore | null>(null);
   store.current ??= new MoverStore();
-  const live = useRef({ onPlace, onLift, onEnd, topInset });
-  live.current = { onPlace, onLift, onEnd, topInset };
+  const live = useRef({ onPlace, onLift, onEnd, topInset, requireGapFor, heldKinds });
+  live.current = { onPlace, onLift, onEnd, topInset, requireGapFor, heldKinds };
   const mover = useRef<Mover | null>(null);
 
   useEffect(() => {
@@ -73,7 +77,10 @@ export function MoverBoard({ onPlace, onLift, onEnd, topInset = 0, children }: M
         });
         live.current.onEnd?.(carried, Boolean(place));
       },
-    }, { topInset: () => live.current.topInset });
+    }, {
+      topInset: () => live.current.topInset,
+      requiresGap: kind => live.current.requireGapFor?.includes(kind) ?? false,
+    });
     mover.current = created;
     return () => {
       // The board goes away with a thing in the hand (the page shows its loading or error screen): the host is told
@@ -84,9 +91,19 @@ export function MoverBoard({ onPlace, onLift, onEnd, topInset = 0, children }: M
     };
   }, []);
 
+  useEffect(() => {
+    if (!heldKinds?.length) return;
+    // Cancel after React commits the hold: the mover returns the card with a synchronous redraw.
+    queueMicrotask(() => {
+      if (live.current.heldKinds?.length) mover.current?.cancel(live.current.heldKinds);
+    });
+  }, [heldKinds]);
+
   const value = useMemo<MoverContextValue>(() => ({
     store: store.current!,
-    press: (event, item) => mover.current?.press(event.nativeEvent, item),
+    press: (event, item) => {
+      if (!live.current.heldKinds?.includes(item.kind)) mover.current?.press(event.nativeEvent, item);
+    },
   }), []);
   return <MoverContext.Provider value={value}>{children}</MoverContext.Provider>;
 }
@@ -110,7 +127,7 @@ export function useMoverCarried(): MoverCarried | null {
  * `grip`: the card lifts by its grip only — spread `gripProps` on it; a press anywhere else on the card is not a lift
  * (a point's block is full of thoughts and buttons of its own).
  */
-export function useMoverItem(id: string, kind: string, options: { disabled?: boolean; grip?: boolean } = {}) {
+export function useMoverItem(id: string, kind: string, options: { disabled?: boolean; grip?: boolean; cardKinds?: string } = {}) {
   const context = useContext(MoverContext);
   const element = useRef<HTMLElement | null>(null);
   const carried = useMoverState(state => state.carried?.id === id && state.carried.kind === kind);
@@ -126,6 +143,8 @@ export function useMoverItem(id: string, kind: string, options: { disabled?: boo
     props: {
       ref,
       'data-mover-item': id,
+      ...(options.cardKinds !== undefined && { 'data-mover-card-kinds': options.cardKinds }),
+      ...(options.disabled && { 'data-mover-held': '' }),
       hidden: carried || undefined,
       ...(liftable && !byGrip && { onPointerDown, style: LIFTABLE_STYLE }),
     },
@@ -158,11 +177,19 @@ const LIFTABLE_STYLE: React.CSSProperties = { WebkitTouchCallout: 'none', Webkit
  * Marks an element as a place things of these kinds can be put into. `grid`: its cards stand side by side in rows,
  * so the hand's left or right half of a card says before or after it.
  */
-export const moverContainerProps = (id: string, accepts: string, layout: 'list' | 'grid' = 'list') =>
-  ({ 'data-mover-container': id, 'data-mover-accepts': accepts, ...(layout === 'grid' && { 'data-mover-layout': 'grid' }) });
+export const moverContainerProps = (id: string, accepts: string, layout: 'list' | 'grid' = 'list',
+  rightBand?: { kinds: string; offset: number }) =>
+  ({
+    'data-mover-container': id, 'data-mover-accepts': accepts,
+    ...(layout === 'grid' && { 'data-mover-layout': 'grid' }),
+    ...(rightBand && { 'data-mover-right-kinds': rightBand.kinds, 'data-mover-left-offset': rightBand.offset }),
+  });
 
 /** Marks an element that is a card of its container without being liftable itself (a heading among cards). */
-export const moverEntryProps = (id: string) => ({ 'data-mover-item': id });
+export const moverEntryProps = (id: string, cardKinds?: string) => ({
+  'data-mover-item': id,
+  ...(cardKinds !== undefined && { 'data-mover-card-kinds': cardKinds }),
+});
 
 /** The open gap of this container, if the hand has chosen a place in it: where, and how tall. */
 export function useMoverGap(containerId: string): { previous: string | null; next: string | null; height: number } | null {
@@ -186,7 +213,7 @@ export function moverGapIndex(ids: string[], gap: { previous: string | null; nex
 }
 
 /**
- * What a list draws for the hand while a thing of `kind` is carried. `entryIds` are the list's entries in the order
+ * What a list draws for the hand while a thing of one of its kinds is carried. `entryIds` are the list's entries in the order
  * it renders them, the carried one included: it stays rendered, hidden by the mover, and the gap stands for it.
  * A thing of another kind over the same container opens no gap here (a section's body takes thoughts and points).
  */
@@ -197,10 +224,10 @@ export interface MoverListView {
   empty: boolean;
 }
 
-export function useMoverList(containerId: string, kind: string, entryIds: readonly string[]): MoverListView {
+export function useMoverList(containerId: string, kind: string | readonly string[], entryIds: readonly string[]): MoverListView {
   const target = useMoverGap(containerId);
   const carried = useMoverCarried();
-  const mine = carried?.kind === kind;
+  const mine = carried && (typeof kind === 'string' ? carried.kind === kind : kind.includes(carried.kind));
   const shown = mine ? entryIds.filter(id => id !== carried.id) : [...entryIds];
   const index = mine && target ? moverGapIndex(shown, target) : undefined;
   const gap = target && index !== undefined ? { before: shown[index] ?? null, height: target.height } : null;
@@ -211,12 +238,14 @@ export function useMoverList(containerId: string, kind: string, entryIds: readon
  * The room the neighbours make: as tall as the thing in the hand. `inset`: the card carries its spacing to the next
  * card inside itself (padding), so the gap keeps that much of its height clear below the dashed box.
  */
-export function MoverGap({ height, className = '', inset = 0 }: { height: number; className?: string; inset?: number }) {
+export function MoverGap({ height, className = '', inset = 0, style, children }: {
+  height: number; className?: string; inset?: number; style?: React.CSSProperties; children?: React.ReactNode;
+}) {
   const box = 'rounded-lg border-2 border-dashed border-blue-300/80 bg-blue-50/50 dark:border-blue-500/50 dark:bg-blue-900/15';
-  if (!inset) return <div data-mover-gap aria-hidden="true" style={{ height }} className={`${box} ${className}`} />;
+  if (!inset) return <div data-mover-gap aria-hidden="true" style={{ ...style, height }} className={`${box} ${className}`}>{children}</div>;
   return (
-    <div data-mover-gap aria-hidden="true" style={{ height, paddingBottom: inset }} className={className}>
-      <div className={`h-full ${box}`} />
+    <div data-mover-gap aria-hidden="true" style={{ ...style, height, paddingBottom: inset }} className={className}>
+      <div className={`h-full ${box}`}>{children}</div>
     </div>
   );
 }

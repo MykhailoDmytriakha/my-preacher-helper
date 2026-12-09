@@ -30,7 +30,8 @@ describe('the gap a list draws', () => {
     const ofA = useMoverList('list', 'a', ['x', 'y']);
     const ofB = useMoverList('list', 'b', ['x', 'y']);
     const say = (view: typeof ofA) => (view.gap ? `before ${view.gap.before ?? 'the end'}, ${view.gap.height}px` : 'none');
-    return <p data-testid="views">{`a: ${say(ofA)} | b: ${say(ofB)}`}</p>;
+    const ofEither = useMoverList('list', ['a', 'b'], ['x', 'y']);
+    return <p data-testid="views">{`a: ${say(ofA)} | b: ${say(ofB)} | either: ${say(ofEither)}`}</p>;
   }
   function board(carriedKind: string) {
     render(
@@ -54,7 +55,7 @@ describe('the gap a list draws', () => {
     moveTo(150, 80);
     // Upper half of «y»: before it.
     moveTo(550, 120);
-    expect(screen.getByTestId('views')).toHaveTextContent('a: before y, 120px | b: none');
+    expect(screen.getByTestId('views')).toHaveTextContent('a: before y, 120px | b: none | either: before y, 120px');
   });
 
   it('opens no gap for a thing of another kind carried over the same container', () => {
@@ -62,7 +63,7 @@ describe('the gap a list draws', () => {
     press(screen.getByTestId('card-carried'), 150, 60);
     moveTo(150, 80);
     moveTo(550, 120);
-    expect(screen.getByTestId('views')).toHaveTextContent('a: none | b: before y, 120px');
+    expect(screen.getByTestId('views')).toHaveTextContent('a: none | b: before y, 120px | either: before y, 120px');
   });
 });
 
@@ -167,6 +168,98 @@ describe('a board that goes away', () => {
     unmount();
     expect(onEnd).not.toHaveBeenCalled();
   });
+});
+
+it('cancels a held kind, blocks its next press, and lets an unheld kind lift', async () => {
+  function Board({ held }: { held?: readonly string[] }) {
+    return (
+      <MoverBoard onPlace={onPlace} onEnd={onEnd} heldKinds={held}>
+        <div {...moverContainerProps('mixed', 'point thought')}>
+          <TestCard id="point" /><TestCard id="thought" />
+        </div>
+      </MoverBoard>
+    );
+  }
+  function TestCard({ id }: { id: string }) {
+    const { props } = useMoverItem(id, id);
+    return <div {...props} data-testid={id}>{id}</div>;
+  }
+  const onPlace = jest.fn(), onEnd = jest.fn();
+  const view = render(<Board />);
+  place(container('mixed'), rect(0, 60, 300, 260));
+  place(screen.getByTestId('point'), rect(0, 60, 300, 90));
+  place(screen.getByTestId('thought'), rect(0, 160, 300, 90));
+  press(screen.getByTestId('point'), 120, 95);
+  moveTo(120, 110);
+  expect(screen.getByTestId('point')).not.toBeVisible();
+  await act(async () => { view.rerender(<Board held={['point']} />); });
+  expect(screen.getByTestId('point')).toBeVisible();
+  expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ kind: 'point' }), false);
+  expect(onPlace).not.toHaveBeenCalled();
+  press(screen.getByTestId('point'), 120, 95);
+  moveTo(120, 110);
+  expect(screen.getByTestId('point')).toBeVisible();
+  press(screen.getByTestId('thought'), 120, 195);
+  moveTo(120, 210);
+  expect(screen.getByTestId('thought')).not.toBeVisible();
+});
+
+it('leaves a thing of another kind in the hand when a kind is held', async () => {
+  // An AI review holds the points of the plan; a thought already in the hand goes on being carried.
+  function Board({ held }: { held?: readonly string[] }) {
+    return (
+      <MoverBoard onPlace={jest.fn()} onEnd={onEnd} heldKinds={held}>
+        <div {...moverContainerProps('mixed', 'point thought')}>
+          <TestCard id="point" /><TestCard id="thought" />
+        </div>
+      </MoverBoard>
+    );
+  }
+  function TestCard({ id }: { id: string }) {
+    const { props } = useMoverItem(id, id);
+    return <div {...props} data-testid={id}>{id}</div>;
+  }
+  const onEnd = jest.fn();
+  const view = render(<Board />);
+  place(container('mixed'), rect(0, 60, 300, 260));
+  place(screen.getByTestId('point'), rect(0, 60, 300, 90));
+  place(screen.getByTestId('thought'), rect(0, 160, 300, 90));
+  press(screen.getByTestId('thought'), 120, 195);
+  moveTo(120, 210);
+  await act(async () => { view.rerender(<Board held={['point']} />); });
+  expect(screen.getByTestId('thought')).not.toBeVisible();
+  expect(onEnd).not.toHaveBeenCalled();
+});
+
+it('returns a card that became held in the hand to its place instead of putting it at the gap', () => {
+  // The source is held while the hand is over a drawn gap (its block started recording, a review began).
+  function Source({ held }: { held: boolean }) {
+    const { props } = useMoverItem('card', 'a', { disabled: held });
+    return <div {...props} data-testid="card">card</div>;
+  }
+  function Target() {
+    const { gap } = useMoverList('list', 'a', []);
+    return <div {...moverContainerProps('list', 'a')}>{gap && <MoverGap height={gap.height} />}</div>;
+  }
+  const onPlace = jest.fn();
+  const board = (held: boolean) => (
+    <MoverBoard onPlace={onPlace} requireGapFor={['a']}>
+      <div {...moverContainerProps('source', 'a')}><Source held={held} /></div>
+      <Target />
+    </MoverBoard>
+  );
+  const view = render(board(false));
+  place(container('source'), rect(0, 0, 300, 300));
+  place(screen.getByTestId('card'), rect(0, 0, 300, 90));
+  place(container('list'), rect(400, 0, 300, 300));
+  press(screen.getByTestId('card'), 150, 40);
+  moveTo(150, 60);
+  moveTo(550, 100);
+  expect(container('list').querySelector('[data-mover-gap]')).not.toBeNull();
+  view.rerender(board(true));
+  act(() => { window.dispatchEvent(pointer('pointerup', 550, 100)); });
+  expect(onPlace).not.toHaveBeenCalled();
+  expect(screen.getByTestId('card')).toBeVisible();
 });
 
 describe('the room a carried thing leaves', () => {

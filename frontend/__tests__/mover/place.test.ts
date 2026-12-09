@@ -84,6 +84,33 @@ describe('the place under the hand in a grid', () => {
   });
 });
 
+describe('a container with a right band', () => {
+  const outer = box('outer', 0, 400, 0, [['point', 100, 220]], 20);
+  const inner = { ...box('inner', 100, 220, 1, [['subpoint', 115, 60]], 20), leftOffset: 56 };
+  const gap = { left: 20, top: 110, width: 300, height: 60 };
+  const place = (x: number, current: ReturnType<typeof resolveMoverPlace>, maxBandOffset?: number) =>
+    resolveMoverPlace({ pointer: { x: x + 20, y: 130 }, containers: [outer, inner], current, gap, maxBandOffset });
+  const wide = { container: 'outer', previous: null, next: 'point' };
+  const narrow = { container: 'inner', previous: null, next: 'subpoint' };
+  const openNarrow = { container: 'inner', previous: 'subpoint', next: null };
+
+  it('uses the configured boundary without a lift limit and crosses in both directions through an open gap', () => {
+    expect(place(55, null)).toEqual(wide);
+    expect(place(56, wide)).toEqual(narrow);
+    expect(place(56, openNarrow)).toBe(openNarrow);
+    expect(place(55, openNarrow)).toEqual(wide);
+    expect(resolveMoverPlace({ pointer: { x: 19, y: 500 }, containers: [inner], current: narrow, gap })).toBeNull();
+  });
+
+  it.each([[42, 45, 40], [10, 12, 8], [0, 0, -1]])(
+    'uses effective offset %s for aiming and keeping the open gap', (limit, inside, outside) => {
+      expect(place(inside, wide, limit)).toEqual(narrow);
+      expect(place(inside, openNarrow, limit)).toBe(openNarrow);
+      expect(place(outside, openNarrow, limit)?.container).not.toBe('inner');
+    },
+  );
+});
+
 describe('rolling at the edge', () => {
   it('stands still in the middle and rolls faster the nearer the hand is to an edge, up to a limit', () => {
     expect(edgeScrollSpeed(400, 0, 800)).toBe(0);

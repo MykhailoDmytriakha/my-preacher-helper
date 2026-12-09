@@ -1,11 +1,11 @@
 import {
-  POINT_KIND, isSubPointKind, pointGapFromMover, pointListId, pointListSection, shownSubPointIds, subPointGapFromMover,
-  subPointKind, subPointListId, subPointListParent,
+  OUTLINE_ACCEPTS, POINT_KIND, SUBPOINT_KIND, insideDropFromMover, insideDropPreview, isOutlineKind,
+  pointGapFromMover, pointListId, pointListSection, shownSubPointIds, subPointGapFromMover, subPointListId, subPointListParent,
 } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
 import { THOUGHT_KIND, thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { SECTION_KEYS, projectOutlinePoint } from '@/utils/outlineDnd';
 
-import type { SermonOutline } from '@/models/models';
+import type { Item, SermonOutline } from '@/models/models';
 
 /**
  * introduction: w
@@ -57,18 +57,83 @@ describe('the names of the lists on the page', () => {
   });
 });
 
-describe('the kind of thing a plan node is to the hand', () => {
-  it('is one word even for a point id with spaces: a list names the kinds it takes separated by spaces', () => {
-    expect(subPointKind('a point id with spaces')).not.toMatch(/\s/);
-    expect(subPointKind('tab\tand\nline')).not.toMatch(/\s/);
+describe('the narrow gap projected into the mixed point lane', () => {
+  const first = { id: 'first', text: 'First', position: 1000 };
+  const last = { id: 'last', text: 'Last', position: 3000 };
+  const top = { id: 'target', text: 'Target', subPoints: [first, last] };
+  const source = { id: 'source', text: 'Source' };
+  const plan: SermonOutline = { introduction: [source], main: [top], conclusion: [] };
+  const target = thoughtLaneId({ section: 'main', pointId: 'target', subPointId: null });
+  const carryPoint = { id: 'source', kind: POINT_KIND };
+  const thought = (id: string, position: number): Item => ({ id, position, content: id, customTagNames: [] });
+
+  it.each([
+    [null, 'first', 500, ['source', 'first', 'last']],
+    ['first', 'last', 2000, ['first', 'source', 'last']],
+    ['last', null, 4000, ['first', 'last', 'source']],
+  ])('projects the point at sibling seam (%s, %s)', (previous, next, position, order) => {
+    const drop = insideDropFromMover(plan, at(target, previous, next), carryPoint);
+    expect(drop?.parent.subPoints?.map(sub => sub.id)).toEqual(order);
+    expect(drop?.parent.subPoints?.find(sub => sub.id === 'source')?.position).toBe(position);
+    expect(drop?.parent.subPoints?.filter(sub => sub.id !== 'source')).toEqual([first, last]);
   });
 
-  it('tells a sub-point apart from a point and a thought, and the sub-points of one point from another\'s', () => {
-    expect(isSubPointKind(subPointKind('b'))).toBe(true);
-    expect(isSubPointKind(POINT_KIND)).toBe(false);
-    expect(isSubPointKind(THOUGHT_KIND)).toBe(false);
-    expect(subPointKind('b')).not.toBe(POINT_KIND);
-    expect(subPointKind('a')).not.toBe(subPointKind('b'));
+  it('places the first box among existing thoughts, with a thought winning a position tie', () => {
+    const empty = { ...plan, main: [{ ...top, subPoints: [] }] };
+    const drop = insideDropFromMover(empty, at(target, null, null), carryPoint)!;
+    const items = [thought('earlier', 800), thought('tie', 1000), thought('later', 1200)];
+    expect(drop.parent.subPoints).toMatchObject([{ id: 'source', position: 1000 }]);
+    expect(insideDropPreview(drop, 'source', items, items.map(item => item.id))).toEqual({
+      before: 'later', order: ['earlier', 'tie', 'later'],
+    });
+  });
+
+  it.each([POINT_KIND, SUBPOINT_KIND])('places a carried %s after earlier own thoughts and before later own thoughts', kind => {
+    const opening = kind === POINT_KIND ? plan : {
+      ...plan, introduction: [{ ...source, id: 'parent', subPoints: [{ ...first, id: 'source' }] }],
+    };
+    const drop = insideDropFromMover(opening, at(target, 'first', 'last'), { id: 'source', kind })!;
+    const items = [thought('earlier', 1800), thought('later', 2200)];
+    expect(drop.parent.subPoints?.[1]).toMatchObject({ id: 'source', position: 2000 });
+    expect(insideDropPreview(drop, 'source', items, ['first', 'earlier', 'later', 'last'])).toEqual({
+      before: 'later', order: ['first', 'earlier', 'later', 'last'],
+    });
+  });
+
+  it('gives the point and its former child one preview gap at the first arrival', () => {
+    const opening = { ...plan, introduction: [{ ...source, subPoints: [{ ...first, id: 'child' }] }] };
+    const drop = insideDropFromMover(opening, at(target, 'first', 'last'), carryPoint)!;
+    expect(drop.movesChildren).toBe(true);
+    expect(drop.parent.subPoints?.map(sub => sub.id)).toEqual(['first', 'source', 'child', 'last']);
+    expect(insideDropPreview(drop, 'source', [thought('between arrivals', 2000)], ['first', 'between arrivals', 'last'])?.before)
+      .toBe('between arrivals');
+  });
+
+  it('offers no drop when a seam cannot fit the arrival block', () => {
+    const tight = { ...plan, main: [{ ...top, subPoints: [{ ...first, position: 1 }, { ...last, position: 1 + Number.EPSILON }] }] };
+    expect(insideDropFromMover(tight, at(target, 'first', 'last'), carryPoint)).toBeUndefined();
+    expect(insideDropFromMover(plan, at(subPointListId('source'), null, null), carryPoint)).toBeUndefined();
+  });
+
+  it('shows the lane in the order the write leaves it when the arrival renumbers sub-points of equal position', () => {
+    // «first» and «last» share a position, a thought stands just below both: the write renumbers the sub-points, and
+    // «last» moves below the thought.
+    const twins = { ...plan, main: [{ ...top, subPoints: [first, { ...last, position: first.position }] }] };
+    const opening = { ...twins, introduction: [{ ...source, id: 'parent', subPoints: [{ id: 'source', text: 'Source', position: 500 }] }] };
+    const drop = insideDropFromMover(opening, at(target, 'last', null), { id: 'source', kind: SUBPOINT_KIND })!;
+    expect(insideDropPreview(drop, 'source', [thought('between', 1500)], ['first', 'last', 'between'])).toEqual({
+      before: null, order: ['first', 'between', 'last'],
+    });
+  });
+});
+
+describe('the kind of thing a plan node is to the hand', () => {
+  it('uses one shared sub-point kind, distinct from points and thoughts', () => {
+    expect(OUTLINE_ACCEPTS.split(' ')).toEqual([POINT_KIND, SUBPOINT_KIND]);
+    expect(new Set([POINT_KIND, SUBPOINT_KIND, THOUGHT_KIND]).size).toBe(3);
+    expect(isOutlineKind(POINT_KIND)).toBe(true);
+    expect(isOutlineKind(SUBPOINT_KIND)).toBe(true);
+    expect(isOutlineKind(THOUGHT_KIND)).toBe(false);
   });
 });
 
@@ -178,9 +243,12 @@ describe('the gap a sub-point was let go at', () => {
     expect(subPointGapFromMover(outline, at(list, null, 's1'), 's3')).toEqual({ parentId: 'b', previous: null, next: 's1' });
   });
 
-  it('is no gap in the list of another point: a sub-point carried by hand stays under its own point', () => {
-    expect(subPointGapFromMover(outline, at(subPointListId('a'), null, null), 's1')).toBeUndefined();
-    expect(subPointGapFromMover(outline, at(subPointListId('c'), null, null), 's1')).toBeUndefined();
+  it('projects a sub-point into either of two other parents', () => {
+    for (const parentId of ['a', 'c']) {
+      const drop = insideDropFromMover(outline, at(subPointListId(parentId), null, null), { id: 's1', kind: SUBPOINT_KIND });
+      expect(drop?.gap).toEqual({ parentId, previous: null, next: null });
+      expect(drop?.parent.subPoints).toMatchObject([{ id: 's1', position: 1000 }]);
+    }
   });
 
   it('is no gap when the point of the list is gone', () => {

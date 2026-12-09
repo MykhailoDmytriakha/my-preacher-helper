@@ -289,8 +289,15 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
         if (admitted) return admitted;
       }
       let reviewOutline: SermonOutline | undefined;
+      const placeChanged = Object.assign(new Error('The outline placement changed'), { code: 'decision-changed' });
       try {
         const result = await editEngineSermon(target, owner, current => {
+          if (inputSequence?.projectLive) {
+            const placed = inputSequence.projectLive(current);
+            if (!placed) throw placeChanged;
+            const next = replaceSermonOutline(current, placed);
+            return { next, result: next.outline ?? null };
+          }
           const apply = (base: SermonOutline | null) => {
             const live = current.outline ?? null;
             const selectedTitle = inputSequence?.titleChoice;
@@ -320,7 +327,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
           };
           return inputSequence ? inputSequence.apply(baseOutline ?? null, outline, apply) : apply(baseOutline ?? null);
         }, {
-          handlesRefusal: isOutlineCollisionError,
+          handlesRefusal: failure => failure === placeChanged || isOutlineCollisionError(failure),
           ...(titleOpening && { action: { kind: 'outline-title', opening: titleOpening } }),
           ...(!titleOpening && !inputSequence?.titleChoice && !move && {
             retainSermonOutlineReview: failure => {

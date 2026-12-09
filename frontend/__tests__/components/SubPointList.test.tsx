@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
-import { MoverBoard } from '@/mover/react';
+import { MoverBoard, moverContainerProps, useMoverItem } from '@/mover/react';
 
 jest.mock('@hello-pangea/dnd', () => {
   const React = require('react');
@@ -417,7 +417,7 @@ describe('SubPointList carried by the mover', () => {
     { id: 'sub-2', text: 'Barnabas', position: 2000 },
     { id: 'sub-3', text: 'Silas', position: 3000 },
   ];
-  const carry = { listId: 'subpoints/point-1', kind: 'subpoint:point-1' };
+  const carry = { outline: { introduction: [], main: [{ id: 'point-1', text: 'Acts', subPoints: three }], conclusion: [] } };
   const list = () => document.querySelector('[data-mover-container="subpoints/point-1"]') as HTMLElement;
   const row = (text: string) => screen.getByText(text).closest('[data-mover-item]') as HTMLElement;
   const gripOf = (text: string) => row(text).querySelector('[data-gesture-ignore]');
@@ -434,7 +434,7 @@ describe('SubPointList carried by the mover', () => {
 
   it('is a list that takes the sub-points of its point, each row lifted by its grip', () => {
     renderList();
-    expect(list()).toHaveAttribute('data-mover-accepts', 'subpoint:point-1');
+    expect(list()).toHaveAttribute('data-mover-accepts', 'point subpoint');
     expect(['Saul', 'Barnabas', 'Silas'].map(text => row(text).getAttribute('data-mover-item'))).toEqual(['sub-1', 'sub-2', 'sub-3']);
     expect(['Saul', 'Barnabas', 'Silas'].every(text => gripOf(text) !== null)).toBe(true);
     expect(row('Saul')).toHaveClass('mb-0.5');
@@ -442,39 +442,87 @@ describe('SubPointList carried by the mover', () => {
     expect(screen.queryByTestId('subpoint-droppable')).not.toBeInTheDocument();
   });
 
-  /**
-   * jsdom's selector engine rewrites `:scope` into the element's own classes and fails on a class like `mb-0.5`
-   * (a browser does not): the row answers the mover's one `:scope` question itself.
-   */
-  const answerScope = (element: HTMLElement) => {
-    const own = element.querySelector.bind(element);
-    element.querySelector = ((selector: string) => selector === ':scope > [data-mover-body]'
-      ? Array.from(element.children).find(child => child.hasAttribute('data-mover-body')) ?? null
-      : own(selector)) as typeof element.querySelector;
-  };
-
   it('opens the gap among the rows where the hand is, as tall as the row in the hand', () => {
     const { onPlace } = renderList();
     list().getBoundingClientRect = () => rect(0, 0, 300, 120);
     ['Saul', 'Barnabas', 'Silas'].forEach((text, index) => { row(text).getBoundingClientRect = () => rect(0, index * 30, 300, 28); });
     const saul = row('Saul');
-    answerScope(saul);
     act(() => { gripOf('Saul')!.dispatchEvent(pointer('pointerdown', 5, 10)); });
-    act(() => { window.dispatchEvent(pointer('pointermove', 5, 30)); });
+    act(() => { window.dispatchEvent(pointer('pointermove', 100, 30)); });
     // Lower half of «Silas»: after it, at the end.
-    act(() => { window.dispatchEvent(pointer('pointermove', 5, 80)); });
+    act(() => { window.dispatchEvent(pointer('pointermove', 100, 80)); });
     const shown = Array.from(list().children).map(child => child.hasAttribute('data-mover-gap') ? 'gap' : child.textContent);
     expect(shown).toEqual(['Saul', 'Barnabas', 'Silas', 'gap']);
     expect(saul).not.toBeVisible();
     expect((list().querySelector('[data-mover-gap]') as HTMLElement).style.height).toBe('28px');
-    act(() => { window.dispatchEvent(pointer('pointerup', 5, 80)); });
-    expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 'sub-1', kind: 'subpoint:point-1' }), { container: 'subpoints/point-1', previous: 'sub-3', next: null });
+    act(() => { window.dispatchEvent(pointer('pointerup', 100, 80)); });
+    expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 'sub-1', kind: 'subpoint' }), { container: 'subpoints/point-1', previous: 'sub-3', next: null });
   });
 
-  it('shows no grip on a single sub-point: it has no other place in its list', () => {
+  it('opens the gap where the row will stand after the move, between two rows, not at the end of the list', () => {
+    renderList();
+    list().getBoundingClientRect = () => rect(0, 0, 300, 120);
+    ['Saul', 'Barnabas', 'Silas'].forEach((text, index) => { row(text).getBoundingClientRect = () => rect(0, index * 30, 300, 28); });
+    act(() => { gripOf('Saul')!.dispatchEvent(pointer('pointerdown', 5, 10)); });
+    act(() => { window.dispatchEvent(pointer('pointermove', 100, 30)); });
+    // Upper half of «Silas»: between «Barnabas» and «Silas».
+    act(() => { window.dispatchEvent(pointer('pointermove', 100, 65)); });
+    expect(list().querySelector('[data-mover-gap]')!.nextElementSibling).toBe(row('Silas'));
+  });
+
+  describe('while the list is being written in', () => {
+    /** Another point of the plan, in a list of its own: carried over this list, it is offered a place among the rows. */
+    function OtherPoint() {
+      const { props } = useMoverItem('point-2', 'point');
+      return <div {...props} data-testid="point-2">Peter</div>;
+    }
+    const outline = { ...carry.outline, main: [...carry.outline.main, { id: 'point-2', text: 'Peter' }] };
+    const renderWithOtherPoint = () => {
+      render(
+        <MoverBoard onPlace={jest.fn()} requireGapFor={['point', 'subpoint']}>
+          <div {...moverContainerProps('points', 'point')}><OtherPoint /></div>
+          <SubPointList subPoints={three} outlinePointId="point-1" isPointLocked={false} onAdd={jest.fn()} onEdit={jest.fn()} onDelete={jest.fn()}
+            carry={{ outline }} t={t} isSidebar />
+        </MoverBoard>,
+      );
+      list().getBoundingClientRect = () => rect(0, 0, 300, 120);
+      ['Saul', 'Barnabas', 'Silas'].forEach((text, index) => { row(text).getBoundingClientRect = () => rect(0, index * 30, 300, 28); });
+      document.querySelector('[data-mover-container="points"]')!.getBoundingClientRect = () => rect(400, 0, 300, 100);
+      screen.getByTestId('point-2').getBoundingClientRect = () => rect(400, 0, 300, 40);
+    };
+    /** Lifts the other point and holds it over the lower half of «Barnabas», right of the boundary. */
+    const carryOtherPointIn = () => {
+      act(() => { screen.getByTestId('point-2').dispatchEvent(pointer('pointerdown', 550, 20)); });
+      act(() => { window.dispatchEvent(pointer('pointermove', 550, 40)); });
+      act(() => { window.dispatchEvent(pointer('pointermove', 100, 50)); });
+    };
+    const putBack = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+
+    it('offers a carried point no place among the rows while a sub-point is being added', () => {
+      renderWithOtherPoint();
+      carryOtherPointIn();
+      expect(list().querySelector('[data-mover-gap]')).not.toBeNull();
+      putBack();
+      fireEvent.click(screen.getByRole('button', { name: 'Add sub-point' }));
+      carryOtherPointIn();
+      expect(list().querySelector('[data-mover-gap]')).toBeNull();
+    });
+
+    it('offers a carried point no place among the rows while a sub-point is being renamed', () => {
+      renderWithOtherPoint();
+      carryOtherPointIn();
+      expect(list().querySelector('[data-mover-gap]')).not.toBeNull();
+      putBack();
+      fireEvent.click(within(row('Silas')).getByRole('button', { name: 'common.edit' }));
+      carryOtherPointIn();
+      expect(list().querySelector('[data-mover-gap]')).toBeNull();
+    });
+  });
+
+  it('offers a grip on a single sub-point so it can leave its parent', () => {
     renderList({ subPoints: [three[0]] });
-    expect(gripOf('Saul')).toBeNull();
-    expect(list()).toHaveAttribute('data-mover-accepts', '');
+    expect(gripOf('Saul')).not.toBeNull();
+    expect(list()).toHaveAttribute('data-mover-accepts', 'point subpoint');
   });
 
   it('does not lift the row whose title is being edited', () => {

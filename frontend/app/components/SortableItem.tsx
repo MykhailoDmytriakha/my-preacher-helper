@@ -448,7 +448,7 @@ export default function SortableItem({
   isLocked = false,
 }: SortableItemProps) {
   const isDragDisabled = isDeleting || disabled || isLocked;
-  const mover = useMoverItem(item.id, "thought", { disabled: isDragDisabled });
+  const mover = useMoverItem(item.id, "thought", { disabled: isDragDisabled, cardKinds: "thought" });
 
   return (
     <SortableItemCard

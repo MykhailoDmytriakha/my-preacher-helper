@@ -10,6 +10,10 @@
  *   data-mover-layout="grid"                                         on a container: its cards stand in rows, side by
  *                                                                    side (the default is a list, top to bottom)
  *   data-mover-item="<id>"                                           a card of its nearest container
+ *   data-mover-card-kinds="<kind> <kind>"                             when present, the card counts only for these kinds
+ *   data-mover-right-kinds="<kind> <kind>" data-mover-left-offset="<px>"  these kinds hit the container from that offset
+ *   data-mover-band-frame                                            the right band uses this enclosing element's bounds
+ *   data-mover-held                                                  a source that a gap-required release cannot move
  *   data-mover-body                                                  on a child of a card: the part that flies under the
  *                                                                    hand, when the card itself is wider than what is
  *                                                                    seen (it carries the spacing to the next card)
@@ -42,7 +46,7 @@ export interface MoverCarried {
 /** The host draws; every callback must have committed to the DOM by the time it returns. */
 export interface MoverHost {
   onLift(carried: MoverCarried): void;
-  onTarget(carried: MoverCarried, place: MoverPlace): void;
+  onTarget(carried: MoverCarried, place: MoverPlace | null): void;
   /** `place` is null when the thing was released where it stood, or the carry was called off. */
   onRelease(carried: MoverCarried, place: MoverPlace | null): void;
 }
@@ -52,6 +56,8 @@ export interface MoverOptions {
   root?: () => ParentNode | null;
   /** Height taken at the top of the window by bars that stay (a sticky header): edge rolling starts below it. */
   topInset?: () => number;
+  /** These cards can be placed only at a gap the board still draws on release. */
+  requiresGap?: (kind: string) => boolean;
 }
 
 const HOLD_MS = 250;          // a finger rests this long before the card lifts; moving sooner is a scroll
@@ -63,8 +69,11 @@ const EASING = 'cubic-bezier(.2, 0, 0, 1)';
 const CONTAINER_ATTR = 'data-mover-container';
 const LAYOUT_ATTR = 'data-mover-layout';
 const ITEM_ATTR = 'data-mover-item';
+const includesKind = (kinds: string, kind: string) => kinds.split(/\s+/).includes(kind);
 const CONTAINER = `[${CONTAINER_ATTR}]`;
 const ITEM = `[${ITEM_ATTR}]`;
+const GAP = '[data-mover-gap]';
+const BAND_EXIT_DISTANCE = 24;
 const INTERACTIVE = 'button, a[href], input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="button"], [data-mover-ignore]';
 
 const pageRect = (el: Element): Rect => {
@@ -73,6 +82,14 @@ const pageRect = (el: Element): Rect => {
 };
 const reducedMotion = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const containerOf = (el: Element | null): Element | null => el?.closest(CONTAINER) ?? null;
+const bandFrame = (container: Element): Element => container.closest('[data-mover-band-frame]') ?? container;
+const bandOffset = (container: Element, kind: string): number | undefined => {
+  const offset = Number(container.getAttribute('data-mover-left-offset'));
+  const rightKinds = container.getAttribute('data-mover-right-kinds') ?? '';
+  return Number.isFinite(offset) && offset > 0 && includesKind(rightKinds, kind) ? offset : undefined;
+};
+const bodyOf = (card: HTMLElement): HTMLElement =>
+  Array.from(card.children).find((child): child is HTMLElement => child instanceof HTMLElement && child.hasAttribute('data-mover-body')) ?? card;
 
 interface Carry {
   carried: MoverCarried;
@@ -86,6 +103,7 @@ interface Carry {
   grabX: number; grabY: number;
   liftedAt: number;
   target: MoverPlace | null;
+  maxBandOffset?: number;
   boxes: MoverContainerBox[];
   gap: Rect | null;
   stale: boolean;
@@ -161,15 +179,21 @@ export class Mover {
   }
 
   /** Calls the carry off: everything stays where it was. */
-  cancel(): void {
+  cancel(kinds?: readonly string[]): void {
     const carry = this.carry;
-    if (!carry) return;
+    if (!carry || (kinds && !kinds.includes(carry.carried.kind))) return;
     const live = carry.live;
     this.finish(carry);
     if (live) this.host.onRelease(carry.carried, null);
   }
 
   private root(): ParentNode { return this.options.root?.() ?? document; }
+
+  private gapIn(place: MoverPlace | null): Element | undefined {
+    if (!place) return;
+    return Array.from(this.root().querySelectorAll(GAP))
+      .find(gap => containerOf(gap.parentElement)?.getAttribute(CONTAINER_ATTR) === place.container);
+  }
 
   private move = (event: PointerEvent): void => {
     const carry = this.carry;
@@ -191,14 +215,19 @@ export class Mover {
     if (!carry || event.pointerId !== carry.pointerId) return;
     if (!carry.live) { this.finish(carry); return; }
     carry.x = event.clientX; carry.y = event.clientY;
+    const requiresGap = this.options.requiresGap?.(carry.carried.kind);
+    if (requiresGap) carry.stale = true;
     this.aim();
-    const place = carry.target && !sameMoverPlace(carry.target, carry.carried.home) ? carry.target : null;
+    // A host can withdraw a gap or hold the source while the hand is already over it.
+    const allowed = !requiresGap || (carry.element.isConnected && !carry.element.hasAttribute('data-mover-held')
+      && carry.boxes.some(box => box.id === carry.target?.container) && Boolean(this.gapIn(carry.target)));
+    const place = allowed && carry.target && !sameMoverPlace(carry.target, carry.carried.home) ? carry.target : null;
     const copy = carry.copy; carry.copy = undefined;
     // The click the browser sends after this release belongs to the carry, not to whatever lies under the hand.
     window.addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
     this.travel(() => { this.finish(carry); this.host.onRelease(carry.carried, place); });
-    this.land(copy, carry.carried.id, (place ?? carry.carried.home).container);
+    this.land(copy, carry.carried, (place ?? carry.carried.home).container);
   };
 
   private cancelEvent = (event: PointerEvent): void => { if (this.carry && event.pointerId === this.carry.pointerId) this.cancel(); };
@@ -250,9 +279,13 @@ export class Mover {
     clearTimeout(carry.timer);
     const rect = carry.element.getBoundingClientRect();
     const container = containerOf(carry.element.parentElement);
-    if (!container || !rect.height) { this.finish(carry); return; }
-    const siblings = this.cardsOf(container, null);
+    if (!container || !rect.height || (this.options.requiresGap?.(carry.carried.kind) && carry.element.hasAttribute('data-mover-held'))) {
+      this.finish(carry);
+      return;
+    }
+    const siblings = this.cardsOf(container, carry.carried.kind, null);
     const at = siblings.findIndex(el => el === carry.element);
+    if (at < 0) { this.finish(carry); return; }
     carry.carried = {
       ...carry.carried, height: rect.height,
       home: {
@@ -263,8 +296,11 @@ export class Mover {
     };
     carry.live = true;
     carry.liftedAt = performance.now();
+    if (bandOffset(container, carry.carried.kind) !== undefined) {
+      carry.maxBandOffset = Math.max(0, carry.x0 - bandFrame(container).getBoundingClientRect().left - BAND_EXIT_DISTANCE);
+    }
     // What flies under the hand is the card as it is seen: its body, when the card names one.
-    const body = carry.element.querySelector<HTMLElement>(':scope > [data-mover-body]') ?? carry.element;
+    const body = bodyOf(carry.element);
     const seen = body.getBoundingClientRect();
     carry.grabX = carry.x0 - seen.left; carry.grabY = carry.y0 - seen.top;
     carry.target = carry.carried.home;
@@ -301,9 +337,14 @@ export class Mover {
     return copy;
   }
 
-  private cardsOf(container: Element, without: Element | null): HTMLElement[] {
+  private cardsOf(container: Element, kind: string, without: Element | null): HTMLElement[] {
     return Array.from(container.querySelectorAll<HTMLElement>(ITEM))
-      .filter(card => card !== without && containerOf(card.parentElement) === container);
+      .filter(card => card !== without && containerOf(card.parentElement) === container && this.countsAsCard(card, kind));
+  }
+
+  private countsAsCard(card: Element, kind: string): boolean {
+    const kinds = card.getAttribute('data-mover-card-kinds');
+    return kinds === null || includesKind(kinds, kind);
   }
 
   /** Reads where every place is now. Called when the layout has just changed, before anything is set in motion. */
@@ -313,9 +354,12 @@ export class Mover {
     const boxes: MoverContainerBox[] = [];
     let pinned = false;
     this.root().querySelectorAll(CONTAINER).forEach(container => {
-      if (!(container.getAttribute('data-mover-accepts') ?? '').split(/\s+/).includes(carry.carried.kind)) return;
+      if (!includesKind(container.getAttribute('data-mover-accepts') ?? '', carry.carried.kind)) return;
       if (carry.element.contains(container)) return;
-      const whole = pageRect(container);
+      const leftOffset = bandOffset(container, carry.carried.kind);
+      // A band can cover a whole card while the cards it measures are in the lane inside the card's header and border.
+      const frame = leftOffset === undefined ? container : bandFrame(container);
+      const whole = pageRect(frame);
       if (!whole.width || !whole.height) return;
       // An inset container gives its upper and lower strips to the container around it: the hand there means «beside
       // this box», not «into it». Without them a box that fills its row leaves no way to aim between two such boxes.
@@ -323,15 +367,15 @@ export class Mover {
       const rect = inset ? { ...whole, top: whole.top + inset, height: whole.height - 2 * inset } : whole;
       let depth = 0;
       for (let up = containerOf(container.parentElement); up; up = containerOf(up.parentElement)) depth += 1;
-      const cards = this.cardsOf(container, carry.element)
+      const cards = this.cardsOf(container, carry.carried.kind, carry.element)
         .map(card => ({ id: card.getAttribute(ITEM_ATTR) ?? '', rect: pageRect(card) }))
         .filter(card => card.rect.width > 0 && card.rect.height > 0);
-      boxes.push({ id: container.getAttribute(CONTAINER_ATTR) ?? '', rect, depth, cards, grid: container.getAttribute(LAYOUT_ATTR) === 'grid' });
+      boxes.push({ id: container.getAttribute(CONTAINER_ATTR) ?? '', rect, depth, cards, grid: container.getAttribute(LAYOUT_ATTR) === 'grid', leftOffset });
       pinned ||= this.staysWithWindow(container);
     });
     carry.boxes = boxes;
     carry.pinned = pinned;
-    const gap = this.root().querySelector('[data-mover-gap]');
+    const gap = this.gapIn(carry.target);
     carry.gap = gap ? pageRect(gap) : null;
     carry.stale = false;
   }
@@ -355,11 +399,15 @@ export class Mover {
     const carry = this.carry;
     if (!carry?.live) return;
     if (carry.stale) { this.settle(); this.measure(); }
-    const next = resolveMoverPlace({
+    const home = carry.boxes.find(box => box.id === carry.carried.home.container);
+    // Let a finger resting on its grip lift without aiming.
+    const restingOnGrip = home?.leftOffset !== undefined
+      && Math.hypot(carry.x - carry.x0, carry.y - carry.y0) <= (carry.touch ? HOLD_SLACK : MOUSE_SLACK);
+    const next = restingOnGrip ? carry.carried.home : resolveMoverPlace({
       pointer: { x: carry.x + window.scrollX, y: carry.y + window.scrollY },
-      containers: carry.boxes, current: carry.target, gap: carry.gap,
+      containers: carry.boxes, current: carry.target, gap: carry.gap, maxBandOffset: carry.maxBandOffset,
     });
-    if (!next || sameMoverPlace(next, carry.target)) return;
+    if (sameMoverPlace(next, carry.target)) return;
     carry.target = next;
     this.travel(() => this.host.onTarget(carry.carried, next));
   }
@@ -401,12 +449,12 @@ export class Mover {
    * in the container it was put into: a page may show the same id elsewhere (a sub-point is a row of a list and a
    * heading among thoughts).
    */
-  private land(copy: HTMLElement | undefined, id: string, containerId: string): void {
+  private land(copy: HTMLElement | undefined, carried: MoverCarried, containerId: string): void {
     if (!copy) return;
-    const shown = (el: HTMLElement) => el.getAttribute(ITEM_ATTR) === id && el.getClientRects().length > 0;
+    const shown = (el: HTMLElement) => el.getAttribute(ITEM_ATTR) === carried.id && this.countsAsCard(el, carried.kind) && el.getClientRects().length > 0;
     const container = Array.from(this.root().querySelectorAll(CONTAINER)).find(el => el.getAttribute(CONTAINER_ATTR) === containerId);
-    const landed = (container && this.cardsOf(container, null).find(shown)) ?? Array.from(this.root().querySelectorAll<HTMLElement>(ITEM)).find(shown);
-    const target = landed?.querySelector<HTMLElement>(':scope > [data-mover-body]') ?? landed;
+    const landed = (container && this.cardsOf(container, carried.kind, null).find(shown)) ?? Array.from(this.root().querySelectorAll<HTMLElement>(ITEM)).find(shown);
+    const target = landed && bodyOf(landed);
     if (!target || reducedMotion() || typeof copy.animate !== 'function') { copy.remove(); return; }
     const from = copy.getBoundingClientRect(), to = target.getBoundingClientRect();
     target.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: LAND_MS, easing: 'ease-out' });

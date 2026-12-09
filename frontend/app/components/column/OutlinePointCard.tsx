@@ -15,7 +15,7 @@ import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { OutlinePointGuidanceTooltip } from '@/components/SermonGuidanceTooltips';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useRecordingOwner } from '@/hooks/useRecordingOwner';
-import { moverContainerProps, useMoverGap, type MoverGripProps } from '@/mover/react';
+import { moverContainerProps, useMoverCarried, useMoverGap, type MoverGripProps } from '@/mover/react';
 import { getOutlinePointAiSortState } from '@/utils/aiSorting';
 import { debugLog } from '@/utils/debugMode';
 import { capitalizeFirstLetter, changedCapitalizedTitle } from '@/utils/textNormalization';
@@ -29,7 +29,7 @@ import { getPlaceholderColors, getPointLockToggleLabel, getSectionIconClasses, i
 
 import type { OnAudioThoughtCreated, ThoughtItemRenderer, Translate } from './types';
 import type { SubPointActionHandlers } from './useSubPointActions';
-import type { Item, SermonPoint, SubPoint } from '@/models/models';
+import type { Item, SermonOutline, SermonPoint, SubPoint } from '@/models/models';
 import type { FailureWords } from '@/utils/actionFailureMessage';
 import type { OutlineTitleVersion } from '@/utils/sermonNoteText';
 import type { BoardSection } from '@/utils/thoughtPlace';
@@ -78,6 +78,9 @@ export const OutlinePointCard: React.FC<{
   onDeleteSubPoint?: (outlinePointId: string, subPointId: string) => void;
   /** Told when the block starts and stops recording or sending a take (its own microphone or a sub-point's). */
   onRecordingChange?: (pointId: string, busy: boolean) => void;
+  onTitleDraftChange?: (pointId: string, active: boolean) => void;
+  handOutline?: SermonOutline;
+  carryHeld?: boolean;
   showNotes?: boolean;
 }> = ({
   point,
@@ -114,6 +117,9 @@ export const OutlinePointCard: React.FC<{
   onSetSubPointNote,
   onDeleteSubPoint,
   onRecordingChange,
+  onTitleDraftChange,
+  handOutline,
+  carryHeld,
   showNotes = false,
   // eslint-disable-next-line sonarjs/cognitive-complexity -- dense UI component with multiple conditional controls
 }) => {
@@ -136,7 +142,9 @@ export const OutlinePointCard: React.FC<{
   // A collapsed point still takes a thought: its shell stands for its own lane and shows none of its cards, so the
   // thought goes to the end of that lane (`thoughtPlaceFromMover`). Open, the lane below is the place.
   const ownLaneId = thoughtLaneId({ section: containerId as BoardSection, pointId: point.id, subPointId: null });
-  const isShellTarget = useMoverGap(ownLaneId) !== null && isCollapsed;
+  const shellGap = useMoverGap(ownLaneId);
+  const carried = useMoverCarried();
+  const isShellTarget = isCollapsed && carried?.kind === THOUGHT_KIND && shellGap !== null;
 
   // Local state for audio recording (per outline point)
   const [isRecordingAudio, setIsRecordingAudio] = React.useState<boolean>(false);
@@ -166,11 +174,11 @@ export const OutlinePointCard: React.FC<{
   }, []);
 
   const isRecordingBusy = openMicrophones.size > 0 || isRecordingAudio || subPointProcessingTarget !== null;
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     onRecordingChange?.(point.id, isRecordingBusy);
   }, [onRecordingChange, point.id, isRecordingBusy]);
   // The block is gone (the point was removed): it records nothing any more.
-  React.useEffect(() => () => onRecordingChange?.(point.id, false), [onRecordingChange, point.id]);
+  React.useLayoutEffect(() => () => onRecordingChange?.(point.id, false), [onRecordingChange, point.id]);
 
   const setSubPointAudioError = React.useCallback((subPointId: string, error: FailureWords | null) => {
     setSubPointAudioErrors((previous) => {
@@ -186,6 +194,11 @@ export const OutlinePointCard: React.FC<{
 
   // Local inline edit state (normal mode)
   const [isEditingLocally, setIsEditingLocally] = React.useState(false);
+  React.useLayoutEffect(() => {
+    if (!isEditingLocally || !onTitleDraftChange) return;
+    onTitleDraftChange(point.id, true);
+    return () => onTitleDraftChange(point.id, false);
+  }, [isEditingLocally, onTitleDraftChange, point.id]);
   const [localEditText, setLocalEditText] = React.useState(point.text);
   const openingTitle = React.useRef(point.text);
   const localEditRef = React.useRef<HTMLInputElement>(null);
@@ -410,6 +423,7 @@ export const OutlinePointCard: React.FC<{
       {/* `data-mover-body`: carried, the block flies as this card, without the spacing kept around it. */}
       <div
         data-mover-body=""
+        data-mover-band-frame={!isCollapsed && !isFocusMode && handOutline ? '' : undefined}
         {...(isCollapsed ? moverContainerProps(ownLaneId, THOUGHT_KIND) : {})}
         className={`group ${hoverActions.row} ${colors.border} ${colors.bg} rounded-lg transition duration-200 ${isShellTarget ? 'ring-2 ring-blue-400 shadow-lg' : 'shadow-sm hover:shadow-md'
           }`}
@@ -565,6 +579,9 @@ export const OutlinePointCard: React.FC<{
           getAffectedThoughtCount={(spId) => pointItems.filter((it) => it.subPointId === spId).length}
           // Sent under another point, a sub-point's lane is drawn anew there: not while the block records or sends a take.
           onMoveSubPoint={isFocusMode || isRecordingBusy ? undefined : onMoveSubPoint}
+          handOutline={isFocusMode ? undefined : handOutline}
+          carryHeld={carryHeld || isRecordingBusy || isEditingLocally}
+          onTitleDraftChange={onTitleDraftChange}
           t={t}
         />}
       </div>

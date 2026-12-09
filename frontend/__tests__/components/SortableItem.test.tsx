@@ -8,7 +8,7 @@ import SortableItem, {
   HighlightBadge,
   SortableItemActions,
 } from '@/components/SortableItem';
-import { MoverBoard, moverContainerProps } from '@/mover/react';
+import { MoverBoard, moverContainerProps, useMoverItem } from '@/mover/react';
 
 import { Item } from '@/models/models';
 
@@ -737,5 +737,33 @@ describe('a thought card in the hand', () => {
     lift();
     expect(onLift).not.toHaveBeenCalled();
     expect(card).toBeVisible();
+  });
+
+  it('is no neighbour for a point carried into its lane: the point\'s place there names no thought', () => {
+    // A point's lane holds its thoughts and takes points too; a point is put among sub-point boxes, never between thoughts.
+    function PointCard() {
+      const { props } = useMoverItem('point', 'point');
+      return <div {...props} data-testid="point">Point</div>;
+    }
+    const onPlace = jest.fn();
+    render(
+      <MoverBoard onPlace={onPlace}>
+        <div {...moverContainerProps('points', 'point')}><PointCard /></div>
+        <div {...moverContainerProps('lane', 'thought point')}>
+          <SortableItem item={item} containerId="main" />
+        </div>
+      </MoverBoard>,
+    );
+    const container = (id: string) => document.querySelector(`[data-mover-container="${id}"]`) as HTMLElement;
+    container('points').getBoundingClientRect = () => rect(400, 0, 300, 120);
+    screen.getByTestId('point').getBoundingClientRect = () => rect(400, 20, 300, 80);
+    container('lane').getBoundingClientRect = () => rect(0, 280, 300, 200);
+    (screen.getByText('Words to carry').closest('[data-mover-item]') as HTMLElement).getBoundingClientRect = () => rect(0, 300, 300, 144);
+    act(() => { screen.getByTestId('point').dispatchEvent(pointer('pointerdown', 550, 60)); });
+    act(() => { window.dispatchEvent(pointer('pointermove', 550, 80)); });
+    // The upper half of the thought card.
+    act(() => { window.dispatchEvent(pointer('pointermove', 150, 320)); });
+    act(() => { window.dispatchEvent(pointer('pointerup', 150, 320)); });
+    expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 'point', kind: 'point' }), { container: 'lane', previous: null, next: null });
   });
 });

@@ -1,20 +1,22 @@
 "use client";
 
 
-import { ArrowsUpDownIcon, CheckIcon, PencilIcon, PlusIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowsUpDownIcon, Bars3Icon, CheckIcon, PencilIcon, PlusIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import React from 'react';
 
+import { OUTLINE_ACCEPTS, OUTLINE_RIGHT_BAND, SUBPOINT_KIND, insideDropPreview } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
 import { THOUGHT_KIND, thoughtLaneId, useThoughtLane, type ThoughtLaneView } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { NodeSketches } from '@/components/sermon/scratch/PlacedSketches';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
 import hoverActions from '@/components/ui/HoverActions.module.css';
-import { MoverGap, moverContainerProps, moverEntryProps } from '@/mover/react';
+import { MoverGap, moverContainerProps, moverEntryProps, useMoverItem } from '@/mover/react';
 import { structureBodyPaddingClass, structureSubPointInsetClass } from '@/utils/structureBoardLayout';
 import { buildSubPointRenderableEntries } from '@/utils/subPoints';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 
 import { BG_GRAY_LIGHT_DARK } from './constants';
+import { OutlineInsideGap, useOutlineInsideDrop } from './OutlineInsideGap';
 import { getSubPointStyles } from './subPointStyles';
 import { useSubPointActions, type SubPointActionHandlers } from './useSubPointActions';
 
@@ -28,20 +30,23 @@ const CANCEL_KEY = 'common.cancel';
 const DELETE_KEY = 'common.delete';
 
 import type { ThoughtItemRenderer, Translate } from './types';
-import type { Item, SubPoint } from '@/models/models';
+import type { Item, SermonOutline, SubPoint } from '@/models/models';
 import type { BoardSection } from '@/utils/thoughtPlace';
 
 /**
  * A lane's entries in the order the lane shows them, with the open gap drawn where the hand chose: right before the
  * entry it names, or after the last one. The carried thought stays among them, hidden by the mover.
  */
-export function withGap<T>(entries: readonly T[], idOf: (entry: T) => string, gap: ThoughtLaneView['gap'], render: (entry: T) => React.ReactNode): React.ReactNode[] {
+export function withGap<T>(
+  entries: readonly T[], idOf: (entry: T) => string, gap: ThoughtLaneView['gap'], render: (entry: T) => React.ReactNode,
+  renderGap = (height: number): React.ReactNode => <MoverGap key="mover-gap" height={height} />,
+): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   entries.forEach(entry => {
-    if (gap && gap.before === idOf(entry)) nodes.push(<MoverGap key="mover-gap" height={gap.height} />);
+    if (gap && gap.before === idOf(entry)) nodes.push(renderGap(gap.height));
     nodes.push(render(entry));
   });
-  if (gap && gap.before === null) nodes.push(<MoverGap key="mover-gap" height={gap.height} />);
+  if (gap && gap.before === null) nodes.push(renderGap(gap.height));
   return nodes;
 }
 
@@ -61,8 +66,12 @@ const SubPointDropTarget: React.FC<{
   /** Rename and remove this sub-point here (the structure page has no list of sub-points above the lanes). */
   manage?: SubPointActions;
   onMove?: (subPointId: string) => void;
-}> = ({ subPoint, items, containerId, outlinePointId, renderItem, t, renderRecorder, showNotes = false, isReadOnly = false, onEditNote, manage, onMove}) => {
+  carryHeld: boolean;
+  canCarry: boolean;
+}> = ({ subPoint, items, containerId, outlinePointId, renderItem, t, renderRecorder, showNotes = false,
+  isReadOnly = false, onEditNote, manage, onMove, carryHeld, canCarry }) => {
   const editing = manage?.editingId === subPoint.id;
+  const mover = useMoverItem(subPoint.id, SUBPOINT_KIND, { grip: true, disabled: carryHeld || editing });
   const styles = getSubPointStyles(false);
   const { captureNoteEdit } = useStructureWriter();
   const laneId = thoughtLaneId({ section: containerId as BoardSection, pointId: outlinePointId, subPointId: subPoint.id });
@@ -72,7 +81,7 @@ const SubPointDropTarget: React.FC<{
 
   return (
     <div
-      {...moverEntryProps(subPoint.id)}
+      {...(canCarry ? mover.props : moverEntryProps(subPoint.id, THOUGHT_KIND))}
       {...moverContainerProps(laneId, THOUGHT_KIND)}
       // The top and bottom strips of the box belong to the point's own lane: a hand there puts a thought BESIDE the
       // sub-point, between two of them — the 12 px between the boxes alone is too little to aim at.
@@ -98,6 +107,12 @@ const SubPointDropTarget: React.FC<{
       />
       <div className="relative flex flex-wrap items-center justify-between gap-2 pl-4 pr-1">
         <div className="flex min-w-0 flex-1 basis-24 items-center gap-2">
+          {mover.gripProps && (
+            <div {...mover.gripProps} data-testid={`subpoint-grip-${subPoint.id}`} className="shrink-0 cursor-grab opacity-50 hover:opacity-90"
+              title={t('common.dragToReorder')}>
+              <Bars3Icon className={LANE_ICON} />
+            </div>
+          )}
           <span
             aria-hidden="true"
             className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${
@@ -198,15 +213,19 @@ export const PointThoughtLane: React.FC<{
   getAffectedThoughtCount?: (subPointId: string) => number;
   /** Opens «Переместить…» for a sub-point; the page owns the window and the write, because a move may leave this column. */
   onMoveSubPoint?: (subPointId: string) => void;
+  handOutline?: SermonOutline;
+  carryHeld?: boolean;
+  onTitleDraftChange?: SubPointActionHandlers['onTitleDraftChange'];
   t: Translate;
 }> = ({
   pointItems, subPoints, containerId, outlinePointId,
   renderItem, renderSubPointRecorder, showNotes = false, isPointLocked = false, onSetSubPointNote,
-  onAddSubPoint, onEditSubPoint, onDeleteSubPoint, getAffectedThoughtCount, onMoveSubPoint, t
+  onAddSubPoint, onEditSubPoint, onDeleteSubPoint, getAffectedThoughtCount, onMoveSubPoint,
+  handOutline, carryHeld, onTitleDraftChange, t
 }) => {
   const canManage = Boolean(onAddSubPoint && onEditSubPoint && onDeleteSubPoint);
   const manage = useSubPointActions({
-    subPoints, outlinePointId, isPointLocked,
+    subPoints, outlinePointId, isPointLocked, onTitleDraftChange,
     onAdd: onAddSubPoint ?? noop, onEdit: onEditSubPoint ?? noop, onDelete: onDeleteSubPoint ?? noop, getAffectedThoughtCount,
   }, canManage);
   const styles = getSubPointStyles(false);
@@ -216,15 +235,23 @@ export const PointThoughtLane: React.FC<{
   const entryId = (entry: (typeof renderOrder)[number]) => entry.type === 'item' ? entry.item.id : entry.subPoint.id;
   const laneId = thoughtLaneId({ section: containerId as BoardSection, pointId: outlinePointId, subPointId: null });
   const { gap, empty } = useThoughtLane(laneId, renderOrder.map(entryId));
+  const outlineHeld = !handOutline || Boolean(carryHeld || isPointLocked || manage.isAdding || manage.editingId);
+  const drop = useOutlineInsideDrop(laneId, handOutline, outlineHeld);
+  const preview = drop && insideDropPreview(drop, drop.id, pointItems, renderOrder.map(entryId));
+  // A repair of non-increasing sibling positions can also move existing boxes relative to thoughts.
+  const entriesById = preview && new Map(renderOrder.map(entry => [entryId(entry), entry]));
+  const entries = preview && entriesById ? preview.order.map(id => entriesById.get(id)!) : renderOrder;
+  const visibleGap = drop && preview ? { before: preview.before, height: drop.height } : gap;
 
   return (
     <div
-      {...moverContainerProps(laneId, THOUGHT_KIND)}
-      className={`min-h-[80px] ${structureBodyPaddingClass} transition-all ${gap ? 'ring-1 ring-blue-300/40 dark:ring-blue-500/30' : ''}`}
+      {...moverContainerProps(laneId, handOutline ? `${THOUGHT_KIND} ${OUTLINE_ACCEPTS}` : THOUGHT_KIND, 'list',
+        handOutline ? OUTLINE_RIGHT_BAND : undefined)}
+      className={`min-h-[80px] py-2 sm:py-4 px-[var(--point-lane-padding)] [--point-lane-padding:0.5rem] sm:[--point-lane-padding:1rem] transition-all ${gap ? 'ring-1 ring-blue-300/40 dark:ring-blue-500/30' : ''}`}
     >
-      {(renderOrder.length > 0 || gap) && (
+      {(entries.length > 0 || visibleGap) && (
         <div className="space-y-3">
-          {withGap(renderOrder, entryId, gap, entry => {
+          {withGap(entries, entryId, visibleGap, entry => {
             if (entry.type === 'item') {
               return <React.Fragment key={`item-${entry.item.id}`}>{renderItem(entry.item, null)}</React.Fragment>;
             }
@@ -244,12 +271,15 @@ export const PointThoughtLane: React.FC<{
                 onEditNote={(note) => onSetSubPointNote?.(outlinePointId, sp.id, note)}
                 manage={canManage ? manage : undefined}
                 onMove={onMoveSubPoint}
+                carryHeld={outlineHeld}
+                canCarry={Boolean(handOutline)}
               />
             );
-          })}
+          }, drop && preview ? height => <OutlineInsideGap key="mover-gap" height={height} movesChildren={drop.movesChildren}
+            laneInset="(2px + var(--point-lane-padding))" t={t} /> : undefined)}
         </div>
       )}
-      {empty && !gap && (
+      {empty && !visibleGap && (
         <div className={`text-center ${NEUTRAL_CAPTION} text-sm py-6 px-4 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded transition-all`}>
           {t('structure.dropThoughtsHere')}
         </div>

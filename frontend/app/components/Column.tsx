@@ -6,7 +6,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import "@locales/i18n";
 
-import { POINT_KIND, pointListId, subPointKind, subPointListId } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
+import {
+  OUTLINE_ACCEPTS, OUTLINE_KINDS, OUTLINE_RIGHT_BAND, POINT_KIND, isOutlineKind, pointListId, subPointListId,
+} from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
 import { THOUGHT_KIND, thoughtLaneId, useThoughtLane } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
@@ -19,6 +21,7 @@ import { getSectionLabel } from "@/lib/sections";
 import { Item, SermonPoint } from "@/models/models";
 import { MoverGap, MoverGripItem, moverContainerProps, useMoverCarried, useMoverGap, useMoverList } from "@/mover/react";
 import { debugLog } from "@/utils/debugMode";
+import { outlineOrEmpty } from '@/utils/scratchPlacement';
 import { structureBodyPaddingClass } from "@/utils/structureBoardLayout";
 import { sortSubPointsByPosition } from "@/utils/subPoints";
 import { UI_COLORS } from "@/utils/themeColors";
@@ -56,9 +59,16 @@ import { SermonSectionGuidanceTooltip } from "./SermonGuidanceTooltips";
 import SortableItem from "./SortableItem";
 
 import type { ColumnProps, ThoughtItemRenderer } from "./column/types";
+import type { SermonOutline } from '@/models/models';
 import type { FailureWords } from "@/utils/actionFailureMessage";
 import type { SectionKey } from "@/utils/outlineDnd";
 import type { BoardSection } from "@/utils/thoughtPlace";
+
+/**
+ * ONE array for a caller that passes no points. A fresh `[]` per render is a new list every time: the column's state
+ * adopts its points before paint (`useColumnOutlineState`), so it would adopt, draw and adopt again without end.
+ */
+const NO_POINTS: SermonPoint[] = [];
 
 /** Room kept clear at the right of a side-panel row's title for what stands over it: the count of thoughts and the row's actions. */
 const sidebarTitleRoom = (hasThoughtCount: boolean, hasMove: boolean): string => {
@@ -66,7 +76,7 @@ const sidebarTitleRoom = (hasThoughtCount: boolean, hasMove: boolean): string =>
   return hasThoughtCount ? 'pr-20' : 'pr-12';
 };
 
-type ColumnComponentProps = ColumnProps & { showNotes?: boolean };
+type ColumnComponentProps = ColumnProps & { showNotes?: boolean; handOutline?: SermonOutline };
 
 export default function Column({
   id,
@@ -74,7 +84,7 @@ export default function Column({
   items,
   headerColor,
   onEdit,
-  outlinePoints: initialSermonPoints = [], // Rename prop for clarity
+  outlinePoints: initialSermonPoints = NO_POINTS,
   showFocusButton = false,
   isFocusMode = false,
   onToggleFocusMode,
@@ -109,7 +119,8 @@ export default function Column({
   writtenPlanNodeIds,
   onSubPointDeleted,
   onAddOutlinePoint,
-  showNotes = false
+  showNotes = false,
+  handOutline,
 }: ColumnComponentProps) {
   const { t } = useTranslation();
   const recordingOwner = useRecordingOwner(JSON.stringify([sermonId, id]));
@@ -256,13 +267,15 @@ export default function Column({
   // body of the column, so a point let go below the last one still comes to this section; with one section in
   // focus it is the list of the side panel, and the full cards beside it follow at the release.
   const pointsListId = pointListId(id as SectionKey);
-  const pointList = useMoverList(pointsListId, POINT_KIND, localSermonPoints.map(point => point.id));
+  const pointList = useMoverList(pointsListId, OUTLINE_KINDS, localSermonPoints.map(point => point.id));
   // The form of a new point stands between two points by their order, and an AI review owns the board: the
   // points of this section stay where they are meanwhile — none is lifted, none is taken in. The form is on the
   // screen only while the point it stands before is: an index left behind by a point that went away holds nothing.
   // (It is drawn in the ordinary view only: with one section in focus it is off the screen, and holds nothing.)
   const insertFormShown = !isFocusMode && insertPointIndex !== null && insertPointIndex < localSermonPoints.length;
   const pointsHeld = isDiffModeActive || insertFormShown;
+  const wideGap = pointsHeld ? null : pointList.gap;
+  const planForHand = handOutline ?? { ...outlineOrEmpty(undefined), [id]: localSermonPoints };
   // The points whose block records or sends a take right now. A block put into another section — by hand or by
   // «Переместить…» — is drawn anew there, and the take would be lost with the old one: such a point stays put.
   const [recordingPoints, setRecordingPoints] = useState<ReadonlySet<string>>(() => new Set());
@@ -274,14 +287,25 @@ export default function Column({
       return next;
     });
   }, []);
-  const pointStaysPut = (pointId: string) => pointsHeld || isPointLocked(pointId) || recordingPoints.has(pointId);
+  // The focus row and its detail pane can each have a draft. Closing one must not release the other's hold.
+  const [titleDrafts, setTitleDrafts] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const reportTitleDraft = useCallback((pointId: string, active: boolean) => {
+    setTitleDrafts(current => {
+      const next = new Map(current);
+      const count = (current.get(pointId) ?? 0) + (active ? 1 : -1);
+      if (count > 0) next.set(pointId, count); else next.delete(pointId);
+      return next;
+    });
+  }, []);
+  const pointStaysPut = (pointId: string) => pointsHeld || isPointLocked(pointId) || recordingPoints.has(pointId)
+    || (isFocusMode && editingPointId === pointId) || titleDrafts.has(pointId);
   const carried = useMoverCarried();
   // A section without points takes its first one across the same body that is its one lane of thoughts.
   const firstPointTarget = useMoverGap(sectionLaneId);
-  const firstPointGap = !hasPoints && carried?.kind === POINT_KIND && firstPointTarget ? firstPointTarget.height : null;
+  const firstPointGap = !hasPoints && !pointsHeld && carried && isOutlineKind(carried.kind) && firstPointTarget ? firstPointTarget.height : null;
   const bodyMoverProps = (() => {
-    if (!hasPoints) return moverContainerProps(sectionLaneId, pointsHeld ? THOUGHT_KIND : `${THOUGHT_KIND} ${POINT_KIND}`);
-    return pointsHeld ? {} : moverContainerProps(pointsListId, POINT_KIND);
+    if (!hasPoints) return moverContainerProps(sectionLaneId, pointsHeld ? THOUGHT_KIND : `${THOUGHT_KIND} ${OUTLINE_ACCEPTS}`);
+    return pointsHeld ? {} : moverContainerProps(pointsListId, OUTLINE_ACCEPTS);
   })();
   /** The room a carried point's neighbours make; a point block keeps its 16px of spacing inside itself. */
   const pointGap = (height: number, inset = 16) => <MoverGap key="mover-gap" height={height} inset={inset} />;
@@ -340,6 +364,9 @@ export default function Column({
       onSetSubPointNote={handleSetSubPointNote}
       onDeleteSubPoint={handleDeleteSubPoint}
       onRecordingChange={reportPointRecording}
+      onTitleDraftChange={reportTitleDraft}
+      handOutline={planForHand}
+      carryHeld={pointStaysPut(point.id)}
       {...normalActions}
       showNotes={showNotes}
     />
@@ -539,8 +566,8 @@ export default function Column({
             {/* The list a point is carried in while one section is in focus: rows are put among the rows here. Each
                 row keeps its 8px of spacing outside its box, and the gap a carried row leaves has the same. */}
             <ul
-              {...(pointsHeld ? {} : moverContainerProps(pointsListId, POINT_KIND))}
-              className="flex-grow"
+              {...(pointsHeld ? {} : moverContainerProps(pointsListId, OUTLINE_ACCEPTS))}
+              className="min-h-8 flex-grow"
             >
               {localSermonPoints.map((point) => {
                 const pointLocked = isPointLocked(point.id);
@@ -548,9 +575,10 @@ export default function Column({
                 const hasThoughtCount = thoughtCount > 0;
                 return (
                 <React.Fragment key={point.id}>
-                {pointList.gap?.before === point.id && <li key="mover-gap" role="presentation" className="mb-2">{pointGap(pointList.gap.height, 0)}</li>}
+                {wideGap?.before === point.id && <li key="mover-gap" role="presentation" className="mb-2">{pointGap(wideGap.height, 0)}</li>}
                 {/* A row is not lifted while its title is edited: the hand that types is not the hand that carries. */}
-                <MoverGripItem as="li" id={point.id} kind={POINT_KIND} disabled={pointStaysPut(point.id) || editingPointId === point.id}
+                <MoverGripItem as="li" id={point.id} kind={POINT_KIND} disabled={pointStaysPut(point.id)}
+                  {...moverContainerProps(subPointListId(point.id), pointsHeld ? '' : OUTLINE_ACCEPTS, 'list', OUTLINE_RIGHT_BAND)}
                   data-mover-copy-class="bg-slate-700 text-white"
                   className="relative rounded p-2 mb-2 hover:bg-white/15 dark:hover:bg-gray-200/15">
                   {(gripProps) => (
@@ -640,7 +668,8 @@ export default function Column({
                           onAdd={handleAddSubPoint}
                           onEdit={handleEditSubPoint}
                           onDelete={handleDeleteSubPoint}
-                          carry={{ listId: subPointListId(point.id), kind: subPointKind(point.id), held: pointsHeld }}
+                          onTitleDraftChange={reportTitleDraft}
+                          carry={{ outline: planForHand, inPointRow: true, held: pointStaysPut(point.id) }}
                           onMove={recordingPoints.has(point.id) ? undefined : onMoveSubPoint}
                           getAffectedThoughtCount={(spId) => items.filter((it) => it.subPointId === spId).length}
                           t={t}
@@ -652,7 +681,7 @@ export default function Column({
                 </MoverGripItem>
                 </React.Fragment>
               )})}
-              {pointList.gap && pointList.gap.before === null && <li role="presentation" className="mb-2">{pointGap(pointList.gap.height, 0)}</li>}
+              {wideGap && wideGap.before === null && <li role="presentation" className="mb-2">{pointGap(wideGap.height, 0)}</li>}
 
 	              {addingNewPoint ? (
 	                <div className="mt-2 flex items-center space-x-1">
@@ -1021,7 +1050,7 @@ export default function Column({
                   <div>
                     {localSermonPoints.map((point, index) => (
                       <React.Fragment key={`frag-${point.id}`}>
-                        {pointList.gap?.before === point.id && pointGap(pointList.gap.height)}
+                        {wideGap?.before === point.id && pointGap(wideGap.height)}
 
                         {/* Inline input for inserting a new point */}
                         {insertPointIndex === index && (
@@ -1100,7 +1129,7 @@ export default function Column({
                         </MoverGripItem>
                       </React.Fragment>
                     ))}
-                    {pointList.gap && pointList.gap.before === null && pointGap(pointList.gap.height)}
+                    {wideGap && wideGap.before === null && pointGap(wideGap.height)}
                   </div>
 
             {/* Bottom Add Point Button for normal mode */}

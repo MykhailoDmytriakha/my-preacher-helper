@@ -30,6 +30,8 @@ export interface MoverContainerBox {
   cards: MoverCardBox[];
   /** The cards stand side by side in rows (`data-mover-layout="grid"`): left or right half says before or after. */
   grid?: boolean;
+  /** The hand must be at least this far right of the container's left edge. */
+  leftOffset?: number;
 }
 
 /**
@@ -54,14 +56,22 @@ export function resolveMoverPlace(input: {
   containers: MoverContainerBox[];
   current: MoverPlace | null;
   gap: Rect | null;
+  /** A carry that started in a band can bring the boundary closer to the left edge. */
+  maxBandOffset?: number;
 }): MoverPlace | null {
-  const { pointer, containers, current, gap } = input;
-  if (current && gap && rectContains(gap, pointer)) return current;
+  const { pointer, containers, current, gap, maxBandOffset = Infinity } = input;
+  const open = current && containers.find(box => box.id === current.container);
+  const rightOfBoundary = (box: MoverContainerBox) => box.leftOffset === undefined
+    || pointer.x >= box.rect.left + Math.min(box.leftOffset, maxBandOffset);
   let deepest: MoverContainerBox | null = null;
   for (const box of containers) {
-    if (rectContains(box.rect, pointer) && (!deepest || box.depth > deepest.depth)) deepest = box;
+    if (rightOfBoundary(box) && rectContains(box.rect, pointer) && (!deepest || box.depth > deepest.depth)) deepest = box;
   }
-  if (!deepest) return current;
+  const stays = !open || rightOfBoundary(open);
+  // An open gap keeps its place unless the hand leaves its band or reaches a deeper right-band container.
+  const entersBand = deepest?.leftOffset !== undefined && (!open || deepest.depth > open.depth);
+  if (current && gap && rectContains(gap, pointer) && stays && !entersBand) return current;
+  if (!deepest) return stays ? current : null;
   const { cards } = deepest;
   const grid = Boolean(deepest.grid) && standsSideBySide(cards);
   // Below every card of a grid — the strip under the last row — is its end, not the side of the nearest card.
