@@ -3,6 +3,7 @@ import React from 'react';
 import { toast } from 'sonner';
 
 import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
+import { sketchItemId } from '@/(pages)/(private)/sermons/[id]/structure/sketchMover';
 import { materializedNoteId, materializeOutlineNotes, outlineNoteSketchId, placeScratchNotes } from '@/utils/scratchPlacement';
 import { createMockSermon, createMockThought } from '@test-utils/structure-test-utils';
 
@@ -263,4 +264,336 @@ it('reports a rejected capture and keeps a result that settles after unmount sil
   page.unmount();
   await act(async () => { capture(); });
   expect(toast.success).not.toHaveBeenCalled();
+});
+
+const list = (id: string) => document.querySelector<HTMLElement>(`[data-mover-container="sketches/${id}"]`);
+const card = (id: string) => screen.getByTestId(`node-sketch-${id}`);
+const gapIn = (element: HTMLElement) => element.querySelector('[data-mover-gap]');
+const home = () => list('point/intro')!;
+const application = () => list('subpoint/end-sub')!;
+const rect = (top: number, height: number) => ({
+  left: 20, top, width: 160, height, right: 180, bottom: top + height, x: 20, y: top, toJSON: () => ({}),
+}) as DOMRect;
+
+function measureList(element: HTMLElement, top: number) {
+  const cards = Array.from(element.querySelectorAll<HTMLElement>(':scope > [data-mover-item]'));
+  element.getBoundingClientRect = () => rect(top, cards.length * 30 || (element.classList.contains('min-h-6') ? 24 : 0));
+  cards.forEach((entry, index) => { entry.getBoundingClientRect = () => rect(top + index * 30, 30); });
+}
+
+function pointer(type: string, element: Element | Window, x: number, y: number, pointerType = 'mouse') {
+  act(() => {
+    element.dispatchEvent(Object.assign(new MouseEvent(type, {
+      clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+    }), { pointerId: 1, pointerType }));
+  });
+}
+
+const press = (target: Element, y = 175) => pointer('pointerdown', target, 50, y);
+const moveTo = (y: number, x = 56) => pointer('pointermove', window, x, y);
+const release = (y: number) => pointer('pointerup', window, 56, y);
+const cancelCarry = () => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+function liftMoving() {
+  press(row('moving').getByText('Move these words'));
+  moveTo(175);
+}
+
+describe('sketches carried by hand', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    cancelCarry();
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('uses the whole row and the mover’s mouse threshold, and keeps a click as edit', () => {
+    render(<StructurePage />);
+    measureList(home(), 130);
+    const moving = card('moving');
+    const words = row('moving').getByText('Move these words');
+    expect(moving).toHaveAttribute('data-gesture-ignore', 'true');
+    expect(moving).toHaveAttribute('data-mover-card-kinds', 'sketch');
+    expect(moving).toHaveStyle({ userSelect: 'none' });
+    // The wrapper is a plain block: the page at rest stands as it does without the mover.
+    expect(moving.className).toBe('');
+    press(words);
+    moveTo(175, 55);
+    expect(moving).not.toHaveAttribute('hidden');
+    moveTo(175);
+    expect(moving).toHaveAttribute('hidden');
+    // The gap keeps the row's own top margin, so the neighbours do not move when the row is lifted.
+    expect(gapIn(home())).toHaveClass('mt-1');
+    expect(gapIn(home())?.nextElementSibling).toBe(card('source-next'));
+    release(175);
+    expect(mockPlaceScratchNotes).not.toHaveBeenCalled();
+    expect(card('moving')).toBe(moving);
+    act(() => { jest.advanceTimersByTime(1); });
+
+    press(words);
+    release(175);
+    fireEvent.click(words);
+    const editor = row('moving').getByRole('textbox');
+    expect(editor).toHaveValue('Move these words');
+    expect(moving).toHaveAttribute('data-mover-held');
+    expect(moving).not.toHaveAttribute('data-gesture-ignore');
+    expect(moving.style.userSelect).toBe('');
+    press(moving);
+    moveTo(200);
+    release(200);
+    expect(row('moving').getByRole('textbox')).toBe(editor);
+    expect(moving).not.toHaveAttribute('hidden');
+  });
+
+  it('lets a quick touch tap edit and a resting finger carry', () => {
+    render(<StructurePage />);
+    measureList(home(), 130);
+    const words = row('moving').getByText('Move these words');
+    pointer('pointerdown', words, 50, 175, 'touch');
+    act(() => { jest.advanceTimersByTime(249); });
+    expect(card('moving')).not.toHaveAttribute('hidden');
+    pointer('pointerup', window, 50, 175, 'touch');
+    fireEvent.click(words);
+    fireEvent.keyDown(row('moving').getByRole('textbox'), { key: 'Escape' });
+
+    pointer('pointerdown', row('moving').getByText('Move these words'), 50, 175, 'touch');
+    act(() => { jest.advanceTimersByTime(250); });
+    expect(card('moving')).toHaveAttribute('hidden');
+    expect(gapIn(home())?.nextElementSibling).toBe(card('source-next'));
+    cancelCarry();
+    expect(card('moving')).not.toHaveAttribute('hidden');
+    expect(mockPlaceScratchNotes).not.toHaveBeenCalled();
+  });
+
+  it.each(['structure.movePoint', 'scratch.node.delete'])('leaves %s a button even when the mouse travels', label => {
+    render(<StructurePage />);
+    measureList(home(), 130);
+    const button = row('moving').getByRole('button', { name: label });
+    press(button);
+    moveTo(210);
+    release(210);
+    expect(card('moving')).not.toHaveAttribute('hidden');
+    expect(gapIn(home())).toBeNull();
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(row('moving').queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('lands synchronously between the sketches of a sub-point in another section and holds the projection until capture', async () => {
+    let keep!: () => void;
+    mockPlaceScratchNotes.mockReturnValueOnce(new Promise<void>(resolve => { keep = resolve; }));
+    const page = render(<StructurePage />);
+    const target = application();
+    measureList(home(), 130);
+    measureList(target, 310);
+    liftMoving();
+    // The board stands still for the hand while the document receives more recent words.
+    const latest = noteRows.map(note => note.id === 'moving' ? { ...note, text: 'Latest saved words' } : note);
+    draw(page, { scratch: latest });
+    expect(card('moving')).toHaveTextContent('Move these words');
+    moveTo(334);
+    const next = card('target-next');
+    expect(gapIn(target)?.nextElementSibling).toBe(next);
+    const measured = jest.spyOn(Element.prototype, 'getClientRects');
+    release(334);
+    expect(mockPlaceScratchNotes).toHaveBeenCalledWith(['moving'], destination, 'target-next');
+    expect(measured.mock.contexts.find(element => element.getAttribute('data-mover-item') === sketchItemId('moving'))).toBe(card('moving'));
+    expect(card('moving').parentElement).toBe(target);
+    expect(card('moving').nextElementSibling).toBe(next);
+    expect(card('moving')).toHaveTextContent('Latest saved words');
+    expect(toast.success).not.toHaveBeenCalled();
+
+    draw(page, { scratch: [...latest] });
+    expect(card('moving').parentElement).toBe(target);
+    draw(page, { scratch: placeScratchNotes(latest, ['moving'], destination, 'target-next') });
+    await act(async () => { keep(); });
+    expect(card('moving').nextElementSibling).toBe(next);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('lands after the row above when the document lost the row below while the sketch was in the hand', () => {
+    const page = render(<StructurePage />);
+    const target = application();
+    measureList(home(), 130);
+    measureList(target, 310);
+    liftMoving();
+    moveTo(334);
+    expect(gapIn(target)?.nextElementSibling).toBe(card('target-next'));
+    // The board stood still for the hand; the place is read against the document as it is now.
+    draw(page, { scratch: noteRows.filter(note => note.id !== 'target-next') });
+    release(334);
+    expect(mockPlaceScratchNotes).toHaveBeenCalledWith(['moving'], destination, undefined);
+  });
+
+  it('reorders an existing DOM row among the sketches of its own point', async () => {
+    render(<StructurePage />);
+    measureList(home(), 130);
+    const moving = card('moving');
+    const neighbour = card('source-next');
+    press(neighbour, 205);
+    moveTo(205);
+    moveTo(163);
+    expect(gapIn(home())?.nextElementSibling).toBe(moving);
+    await act(async () => { release(163); });
+    expect(mockPlaceScratchNotes).toHaveBeenCalledWith(['source-next'], source, 'moving');
+    expect(neighbour.nextElementSibling).toBe(moving);
+    expect(card('source-next')).toBe(neighbour);
+  });
+
+  it('gives an empty point a hit area only while a sketch is carried and rolls back a refused write', async () => {
+    let refuse!: (error: Error) => void;
+    mockPlaceScratchNotes.mockReturnValueOnce(new Promise<void>((_resolve, reject) => { refuse = reject; }));
+    render(<StructurePage />);
+    const empty = list('point/end')!;
+    measureList(home(), 130);
+    measureList(empty, 420);
+    expect(empty.getBoundingClientRect().height).toBe(0);
+    liftMoving();
+    expect(empty.getBoundingClientRect().height).toBe(24);
+    // The room of the place is taken back from below: lifting a sketch moves nothing on the page.
+    expect(empty).toHaveClass('min-h-6', '-mb-6');
+    moveTo(433);
+    expect(gapIn(empty)?.parentElement).toBe(empty);
+    // The gap makes its own room, as in any list.
+    expect(empty).toHaveClass('min-h-6');
+    expect(empty).not.toHaveClass('-mb-6');
+    release(433);
+    expect(mockPlaceScratchNotes).toHaveBeenCalledWith(['moving'], { ...destination, subPointId: null }, undefined);
+    expect(card('moving').parentElement).toBe(empty);
+    await act(async () => { refuse(new Error('Write refused')); });
+    expect(card('moving').parentElement).toBe(home());
+    expect(card('moving').nextElementSibling).toBe(card('source-next'));
+    expect(empty.getBoundingClientRect().height).toBe(0);
+    expect(toast.error).toHaveBeenCalledWith('Failed to save the outline');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it.each(['before', 'after'])('puts a sketch %s a reminder that cannot itself lift', async side => {
+    render(<StructurePage />);
+    const target = list('subpoint/intro-sub')!;
+    measureList(home(), 130);
+    measureList(target, 310);
+    const reminder = screen.getByText('Old sub-point reminder');
+    const entry = reminder.closest('[data-mover-item]')!;
+    press(reminder, 325);
+    moveTo(175);
+    release(175);
+    expect(entry).not.toHaveAttribute('hidden');
+    expect(mockPlaceScratchNotes).not.toHaveBeenCalled();
+
+    liftMoving();
+    const y = side === 'before' ? 315 : 333;
+    moveTo(y);
+    expect(gapIn(target)?.nextElementSibling).toBe(side === 'before' ? entry : card('sub-sketch'));
+    await act(async () => { release(y); });
+    const reminderNode = { kind: 'subpoint', id: 'intro-sub' } as const;
+    const beforeId = side === 'before' ? outlineNoteSketchId(reminderNode) : 'sub-sketch';
+    expect(mockPlaceScratchNotes).toHaveBeenCalledWith(['moving'], { ...source, subPointId: 'intro-sub' }, beforeId);
+    if (side === 'before') {
+      expect(card('moving').nextElementSibling).toBe(card(materializedNoteId(reminderNode, 'Old sub-point reminder')));
+    } else {
+      expect(card('moving').previousElementSibling).toBe(entry);
+    }
+  });
+
+  it('places nothing without a drawn gap and preserves the open reminder’s words', () => {
+    render(<StructurePage />);
+    const target = list('subpoint/intro-sub')!;
+    fireEvent.click(screen.getByText('Old sub-point reminder'));
+    const editor = within(target).getByRole('textbox');
+    fireEvent.change(editor, { target: { value: 'Uncaptured words' } });
+    measureList(home(), 130);
+    measureList(target, 310);
+    liftMoving();
+    moveTo(315);
+    expect(gapIn(target)).toBeNull();
+    release(315);
+    expect(mockPlaceScratchNotes).not.toHaveBeenCalled();
+    expect(within(target).getByRole('textbox')).toBe(editor);
+    expect(editor).toHaveValue('Uncaptured words');
+  });
+
+  it('keeps locked point and sub-point lists closed and gives read-only rows no mover markup', () => {
+    mockEngineDocument = { ...mockEngineDocument, thoughts: [lock('intro')] };
+    const page = render(<StructurePage />);
+    const sub = list('subpoint/intro-sub')!;
+    expect(home()).toHaveAttribute('data-mover-accepts', '');
+    expect(sub).toHaveAttribute('data-mover-accepts', '');
+    expect(card('sub-sketch')).toHaveAttribute('data-mover-held');
+    measureList(home(), 130);
+    measureList(sub, 250);
+    measureList(application(), 310);
+    liftMoving();
+    expect(card('moving')).not.toHaveAttribute('hidden');
+    release(175);
+    press(card('target-first'), 320);
+    moveTo(255);
+    expect(gapIn(sub)).toBeNull();
+    expect(gapIn(home())).toBeNull();
+    release(255);
+    expect(mockPlaceScratchNotes).not.toHaveBeenCalled();
+
+    mockReadOnly = true;
+    page.rerender(<StructurePage />);
+    expect(home()).toBeNull();
+    expect(card('moving')).not.toHaveAttribute('data-mover-item');
+    expect(card('moving').style.userSelect).toBe('');
+  });
+
+  it('cancels a carry when AI review begins and cannot lift during review', () => {
+    const page = render(<StructurePage />);
+    measureList(home(), 130);
+    measureList(application(), 310);
+    const moving = card('moving');
+    liftMoving();
+    moveTo(334);
+    expect(gapIn(application())).toBeInTheDocument();
+    mockReview = true;
+    page.rerender(<StructurePage />);
+    act(() => { jest.runAllTicks(); });
+    expect(card('moving')).toBe(moving);
+    expect(moving).not.toHaveAttribute('hidden');
+    expect(gapIn(application())).toBeNull();
+    release(334);
+    liftMoving();
+    expect(moving).not.toHaveAttribute('hidden');
+    release(175);
+    expect(mockPlaceScratchNotes).not.toHaveBeenCalled();
+  });
+
+  it.each<{ reason: string; live: Partial<Sermon> }>([
+    { reason: 'source removed', live: { scratch: noteRows.slice(1) } },
+    { reason: 'target removed', live: { outline: { ...outline, conclusion: [] } } },
+    { reason: 'source locked', live: { thoughts: [lock('intro')] } },
+    { reason: 'target locked', live: { thoughts: [lock('end')] } },
+    { reason: 'target moved to a hidden section', live: { outline: { ...outline, conclusion: [], main: outline.conclusion } } },
+    { reason: 'both neighbours removed', live: { scratch: noteRows.slice(0, 3) } },
+  ])('checks the live document at release and catches up when $reason', ({ live }) => {
+    mockQuery = new URLSearchParams('sections=introduction,conclusion');
+    const page = render(<StructurePage />);
+    measureList(home(), 130);
+    const target = application();
+    measureList(target, 310);
+    liftMoving();
+    moveTo(334);
+    expect(gapIn(target)?.nextElementSibling).toBe(card('target-next'));
+    draw(page, live);
+    expect(application()).toBe(target);
+    expect(card('moving')).toHaveAttribute('hidden');
+    release(334);
+    expect(mockPlaceScratchNotes).not.toHaveBeenCalled();
+    expect(gapIn(target)).toBeNull();
+    if (live.scratch && !live.scratch.some(note => note.id === 'moving')) {
+      expect(screen.queryByTestId('node-sketch-moving')).not.toBeInTheDocument();
+    } else {
+      expect(card('moving').parentElement).toBe(home());
+    }
+    if (live.outline) expect(application()).toBeNull();
+    if (live.thoughts) {
+      const lockedList = live.thoughts[0].outlinePointId === 'intro' ? home() : application();
+      expect(lockedList).toHaveAttribute('data-mover-accepts', '');
+      // The hand hears why nothing moved, in the command's words.
+      expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+    }
+  });
 });

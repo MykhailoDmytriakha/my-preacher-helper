@@ -78,18 +78,22 @@ describe('PointNote editing', () => {
     let reject!: (error: Error) => void;
     const save = jest.fn().mockImplementationOnce(() => new Promise<void>((_resolve, fail) => { reject = fail; }))
       .mockResolvedValueOnce(undefined);
-    render(<PointNote note="Opening note" onChange={jest.fn()} captureSave={() => save} />);
+    const onEditingChange = jest.fn();
+    render(<PointNote note="Opening note" onChange={jest.fn()} captureSave={() => save} onEditingChange={onEditingChange} />);
     fireEvent.click(screen.getByText('Opening note'));
     const field = screen.getByRole('textbox');
     fireEvent.change(field, { target: { value: 'Kept private words' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     fireEvent.blur(field);
     expect(save).toHaveBeenCalledTimes(1);
+    expect(onEditingChange.mock.calls).toEqual([[false], [true]]);
     await act(async () => { reject(new Error('Local storage refused the capture')); });
     expect(field).toHaveValue('Kept private words');
     expect(field).not.toHaveAttribute('readonly');
+    expect(onEditingChange).toHaveBeenLastCalledWith(true);
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(field).not.toBeInTheDocument());
+    expect(onEditingChange).toHaveBeenLastCalledWith(false);
     expect(save.mock.calls).toEqual([['Kept private words'], ['Kept private words']]);
   });
 

@@ -37,6 +37,11 @@ interface MoverContextValue {
 
 const MoverContext = createContext<MoverContextValue | null>(null);
 
+/** Whether a shared row is rendered on a board that carries things. */
+export function useHasMoverBoard(): boolean {
+  return useContext(MoverContext) !== null;
+}
+
 export interface MoverBoardProps {
   /**
    * The thing was released at another place. Change the board here, in this call: the thing must stand where the gap

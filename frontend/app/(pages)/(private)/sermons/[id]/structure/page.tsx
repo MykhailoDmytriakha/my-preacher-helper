@@ -42,7 +42,7 @@ import { readPlanText } from '@/utils/planTextStorage';
 import {
   awaitWriteOperation,
 } from "@/utils/recoverableWrite";
-import { outlineOrEmpty, outlineWithoutPoint, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
+import { outlineOrEmpty, outlineWithoutPoint, placeScratchNotesWithReminders, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
 import { normalizeStructureTag } from "@/utils/tagUtils";
@@ -64,12 +64,15 @@ import { useOutlineStats } from "./hooks/useOutlineStats";
 import { useSermonActions } from "./hooks/useSermonActions";
 import { useThoughtMover } from "./hooks/useThoughtMover";
 import { OUTLINE_KINDS, insideDropFromMover, isOutlineKind, outlineHandSource, pointGapFromMover, subPointGapFromMover } from "./outlineMover";
+import { SKETCH_KIND, carriedSketchId, sketchGapFromMover } from "./sketchMover";
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
 import { boardLayoutClass, showLayoutToggle } from "./utils/sectionLayout";
 import { findOutlinePoint } from "./utils/structure";
 
 import type { OutlineInputSequence } from '@/utils/outlineCapture';
+
+const KINDS_REQUIRING_GAP = [...OUTLINE_KINDS, SKETCH_KIND];
 
 // Translation key constants
 const TRANSLATION_KEYS = {
@@ -330,6 +333,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   const { carriedThoughtId } = thoughtMover;
   // A point or a sub-point carried by hand: its release is written by the «Переместить…» writers below.
   const [carriedPlanNode, setCarriedPlanNode] = useState<string | null>(null);
+  const [carryingSketch, setCarryingSketch] = useState(false);
   // Such a move stands on the board before the document holds it. Until the document has kept it (on this device,
   // within a moment) the board waits, so an older copy of the document cannot repaint the move away and back.
   const [handWrites, setHandWrites] = useState(0);
@@ -382,7 +386,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   }, [handleAiSort, refreshAiUsage]);
 
   // A thing in the hand or an AI review owns the board; the engine's rebuild waits and then catches up.
-  const holdingBoard = carriedThoughtId !== null || carriedPlanNode !== null || handWrites > 0 || isDiffModeActive;
+  const holdingBoard = carriedThoughtId !== null || carriedPlanNode !== null || carryingSketch || handWrites > 0 || isDiffModeActive;
   holdingRef.current = holdingBoard;
   useEffect(() => {
     if (!holdingBoard) syncFromEngine();
@@ -749,35 +753,51 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
 
   const [movingSketchId, setMovingSketchId] = useState<string | null>(null);
   const { placeScratchNotes } = useScratchDataDocument(sermonId);
-  const writeSketchMove = (sketchId: string, chosen: OutlineSketchGap, undoable: boolean) => {
-    if (heldByReview() || !boardOpen.current) return;
-    const current = shownSermon.current;
+  const writeSketchMove = (sketchId: string, chosen: OutlineSketchGap, mode: 'command' | 'undo' | 'hand') => {
+    const byHand = mode === 'hand';
+    if ((byHand ? boardHeld.current : heldByReview()) || !boardOpen.current) return;
+    const current = byHand ? engine.sermon : shownSermon.current;
     const outline = current?.outline;
     const move = outline && resolveOutlineSketchMove(current?.scratch ?? [], outline, sketchId, chosen);
     if (!current || !outline || !move) {
-      if (!undoable) toast.info(t('structure.moveSketchNoWayBack'));
+      if (mode === 'undo') toast.info(t('structure.moveSketchNoWayBack'));
       return;
     }
     const { gap, opening, movedId } = move;
     if (!canMoveOutlineSketch(opening.place.pointId, gap.place.pointId, lockedOutlinePointIds(current.thoughts))) {
-      if (undoable) toast.info(t(TRANSLATION_KEYS.POINT_LOCKED));
-      else toast.info(t('structure.moveSketchNoWayBack'), { description: t(TRANSLATION_KEYS.POINT_LOCKED) });
+      // A hand that let go where the document has locked a point meanwhile hears why nothing moved, as the command does.
+      if (mode === 'undo') toast.info(t('structure.moveSketchNoWayBack'), { description: t(TRANSLATION_KEYS.POINT_LOCKED) });
+      else toast.info(t(TRANSLATION_KEYS.POINT_LOCKED));
       return;
+    }
+
+    if (byHand) {
+      if (!isSectionVisible(gap.place.section)) return;
+      const placed = placeScratchNotesWithReminders(outline, current.scratch ?? [], [sketchId], gap.place, gap.beforeId);
+      const projected = placed.outline && placed.outline !== outline ? replaceSermonOutline(current, placed.outline) : current;
+      // The mover reads the landing row as soon as this call returns. Keep it on the board until capture.
+      showSermon({ ...projected, scratch: placed.notes });
+      setHandWrites(count => count + 1);
     }
 
     // The scratch writer publishes the new order through the shared document.
     void placeScratchNotes([sketchId], gap.place, gap.beforeId).then(() => {
       if (!boardOpen.current) return;
-      if (!undoable) { toast.success(t('structure.moveSketchUndone')); return; }
+      if (byHand) { settleHandMove(true); return; }
+      if (mode === 'undo') { toast.success(t('structure.moveSketchUndone')); return; }
       const place = outlinePointText(outline, gap.place.subPointId ?? gap.place.pointId);
       offerUndo(toast.success(t('structure.moveSketchMoved', { place }), {
-        duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writeSketchMove(movedId, opening, false) },
+        duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writeSketchMove(movedId, opening, 'undo') },
       }));
-    }, saveFailed);
+    }, () => {
+      if (!boardOpen.current) return;
+      if (byHand) settleHandMove(false);
+      saveFailed();
+    });
   };
   const moveSketch = (gap: OutlineSketchGap) => {
     setMovingSketchId(null);
-    if (movingSketchId) writeSketchMove(movingSketchId, gap, true);
+    if (movingSketchId) writeSketchMove(movingSketchId, gap, 'command');
   };
 
   const undoLevelChange = (before: SermonOutline, after: SermonOutline,
@@ -1074,6 +1094,14 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
    * them: the place the hand names becomes the same gap of the plan (`outlineMover.ts`), and the same writer stores it.
    */
   const placeCarried = (carried: MoverCarried, place: MoverPlace) => {
+    if (carried.kind === SKETCH_KIND) {
+      // The list on screen stood still for the hand. Read its neighbours against the live document.
+      const id = carriedSketchId(carried.id);
+      const live = engine.sermon;
+      const gap = id && live?.outline && sketchGapFromMover(live.outline, live.scratch ?? [], id, place);
+      if (id && gap) writeSketchMove(id, gap, 'hand');
+      return;
+    }
     if (!isOutlineKind(carried.kind)) { placeCarriedThought(carried, place); return; }
     if (heldByReview()) return;
     // The board stood still while the node was in the hand. Validate the opening level, locks and destination
@@ -1140,8 +1168,20 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       },
     });
   };
-  const liftCarried = (carried: MoverCarried) => { thoughtMover.onLift(carried); if (isOutlineKind(carried.kind)) setCarriedPlanNode(carried.id); };
-  const endCarried = (carried: MoverCarried) => { thoughtMover.onEnd(carried); if (isOutlineKind(carried.kind)) setCarriedPlanNode(null); };
+  const liftCarried = (carried: MoverCarried) => {
+    if (carried.kind === SKETCH_KIND) setCarryingSketch(true);
+    else {
+      thoughtMover.onLift(carried);
+      if (isOutlineKind(carried.kind)) setCarriedPlanNode(carried.id);
+    }
+  };
+  const endCarried = (carried: MoverCarried) => {
+    if (carried.kind === SKETCH_KIND) setCarryingSketch(false);
+    else {
+      thoughtMover.onEnd(carried);
+      if (isOutlineKind(carried.kind)) setCarriedPlanNode(null);
+    }
+  };
 
   // Add loading and error handling based on the hook's state
   if (loading) {
@@ -1232,7 +1272,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
           headerColors={requiredTagColors}
           isVerticalLayout={isVerticalLayout}
         /> : <MoverBoard onPlace={placeCarried} onLift={liftCarried} onEnd={endCarried}
-          requireGapFor={OUTLINE_KINDS} heldKinds={isDiffModeActive ? OUTLINE_KINDS : undefined}
+          requireGapFor={KINDS_REQUIRING_GAP} heldKinds={isDiffModeActive ? KINDS_REQUIRING_GAP : undefined}
           // The shell's sticky bar: the page starts rolling below it.
           topInset={64}>
           <AmbiguousSection

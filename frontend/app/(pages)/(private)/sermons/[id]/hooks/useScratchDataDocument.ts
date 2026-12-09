@@ -3,8 +3,8 @@ import { newClientId } from '@/utils/clientId';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { moveNoteTo } from '@/utils/scratchOrder';
 import {
-  materializedNoteId, materializeOutlineNotes, OLD_REMINDER_CREATED_AT, outlineNoteTargetOf, scratchNoteAt, scratchPlaceOf, outlineOrEmpty, outlineWithPoint, outlineWithSubPoint, outlineWithoutPoint, outlineWithoutSubPoint,
-  placeScratchNotes, type ScratchPlace,
+  materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteTargetOf, scratchNoteAt, scratchPlaceOf, outlineOrEmpty, outlineWithPoint, outlineWithSubPoint, outlineWithoutPoint, outlineWithoutSubPoint,
+  placeScratchNotes, placeScratchNotesWithReminders, type ScratchPlace,
 } from '@/utils/scratchPlacement';
 import { readOutlineNoteText, withOutlineNoteText, withOutlineTitleText, type OutlineNoteTarget } from '@/utils/sermonNoteText';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
@@ -79,15 +79,6 @@ export function useScratchDataDocument(sermonId: string | null) {
   const withReminder = (sermon: DocumentData, target: OutlineNoteTarget, text: string | undefined): DocumentData => {
     const outline = withOutlineNoteText(outlineOrEmpty(outlineOf(sermon)), target, text);
     return outline ? withOutline(sermon, outline) : sermon;
-  };
-  /** Old reminders among `ids` become ordinary notes first (`materializedNoteId`), then the change runs on real notes. */
-  const onRealNotes = (ids: readonly (string | undefined)[], change: (sermon: DocumentData, realId: (id: string) => string) => DocumentData) => {
-    const reminders = ids.filter((id): id is string => Boolean(id && outlineNoteTargetOf(id)));
-    return write(sermon => {
-      if (!reminders.length) return change(sermon, id => id);
-      const made = materializeOutlineNotes(outlineOf(sermon), notesOf(sermon), reminders);
-      return change(withNotes(withOutline(sermon, made.outline), made.notes), id => made.ids.get(id) ?? id);
-    });
   };
   const restoreScratchNote = async (note: ScratchNote): Promise<ScratchNote | null> => {
     if (!note.text.trim()) return null;
@@ -211,8 +202,11 @@ export function useScratchDataDocument(sermonId: string | null) {
     moveScratchNote: (noteId: string, neighbourIds: string[], index: number) => mutateNotes(notes => moveNoteTo(notes, noteId, neighbourIds, index)),
     setScratchNoteSection: (noteId: string, section: ScratchNote['section'] | null) => updateScratchNote(noteId, { section }),
     // An old reminder moved — or dropped before — becomes an ordinary note, then moves like one.
-    placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string) => onRealNotes([...noteIds, beforeId], (sermon, realId) =>
-      withNotes(sermon, placeScratchNotes(notesOf(sermon), noteIds.map(realId), place, beforeId && realId(beforeId)))),
+    placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string) => write(sermon => {
+      const outline = outlineOf(sermon);
+      const placed = placeScratchNotesWithReminders(outline, notesOf(sermon), noteIds, place, beforeId);
+      return withNotes(placed.outline && placed.outline !== outline ? withOutline(sermon, placed.outline) : sermon, placed.notes);
+    }),
     createPointWithScratch,
     addOutlinePoint,
     addOutlineSubPoint,

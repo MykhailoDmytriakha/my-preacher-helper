@@ -372,6 +372,19 @@ export function placeScratchNotes(notes: readonly ScratchNote[], ids: readonly s
   return at < 0 ? [...rest, ...moved] : [...rest.slice(0, at), ...moved, ...rest.slice(at)];
 }
 
+/** A moved reminder or a reminder used as the next row becomes an ordinary sketch before placement. */
+export function placeScratchNotesWithReminders(outline: SermonOutline | undefined, notes: readonly ScratchNote[],
+  ids: readonly string[], place: ScratchPlace, beforeId?: string) {
+  const reminders = [...ids, beforeId].filter((id): id is string => Boolean(id && outlineNoteTargetOf(id)));
+  if (!reminders.length) return { outline, notes: placeScratchNotes(notes, ids, place, beforeId) };
+  const made = materializeOutlineNotes(outline, notes, reminders);
+  const realId = (id: string) => made.ids.get(id) ?? id;
+  return {
+    outline: made.outline,
+    notes: placeScratchNotes(made.notes, ids.map(realId), place, beforeId && realId(beforeId)),
+  };
+}
+
 /**
  * Each outline node's own notes — a point's (without its sub-points') and each sub-point's — for the screens
  * that only show where the notes were filed (the structure page, the structure editor).
