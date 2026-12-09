@@ -13519,3 +13519,11 @@ In Sermons → open a sermon → Structure → Sort thoughts, Undo after moving 
 The page regression went red to green. All 251 related tests in eight suites passed, along with TypeScript, the production build, scoped ESLint with zero errors and independent review. Hidden Chrome recorded from an artificial input. On the isolated emulator, a deliberately held upload left the point in place, then its transcript and the deferred Undo survived reload. A deliberately refused upload left the point and Retry available. Retrying saved the thought in the same point while its location stayed unchanged. Evidence is in artifacts/dec09-outline-recording-undo/README.md.
 
 After authorized release, use a disposable sermon to move a point, briefly record into it, choose Undo while recording, then finish the take. Reopen the sermon and confirm both the point and its new thought. Keep controlled upload delays and failures on the local emulator.
+
+### BUG-20261207-inline-outline-rejected-save-hides-the-outline · Keep the Classic outline available after a refused save
+
+In Sermons → open a sermon → Classic, a save error now appears next to the outline. A refused point title or new point can be retried with its original words in the field. A later open editor keeps its focus. A new point retry uses the same ID if the engine already holds it in memory.
+
+The two regressions went red to green. All 119 related tests passed, along with TypeScript, the production build, scoped ESLint with zero errors and independent review. Hidden Chrome on local emulators confirmed both refusals through an actual IndexedDB checkpoint write that the test forced to fail. The outline stayed visible, each retry advanced Firestore by one revision, and each result held after reload. A separate Escape check found that saving a later point can also deliver the earlier title still held in RAM. That remains tracked as `BUG-20261209-classic-escape-keeps-refused-title-for-next-save`. Evidence is in artifacts/dec09-classic-outline-refusal/README.md.
+
+After authorized release, rename and add points in a disposable sermon from Classic, then reopen it. Keep the forced storage refusals on the isolated emulator.

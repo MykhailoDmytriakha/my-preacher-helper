@@ -129,6 +129,97 @@ describe('the sermon page outline on an engine document', () => {
     await waitFor(() => expect(documentCopy.outline!.introduction[0]).toMatchObject({ id: 'p1', text: 'A first impression' }));
   });
 
+  it.each(['rename', 'add'])('keeps the outline and failed %s available for retry', async (kind) => {
+    const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const existing = { id: 'p2', text: 'An unaffected point' };
+      documentCopy = { ...documentCopy, outline: { ...documentCopy.outline!, introduction: [...documentCopy.outline!.introduction, existing] } };
+      renderPanel(documentCopy);
+      const button = kind === 'rename'
+        ? within(introSection()).getAllByLabelText('common.edit')[0]
+        : within(introSection()).getByLabelText('structure.addPointButton');
+      fireEvent.click(button);
+      const field = kind === 'rename'
+        ? screen.getByDisplayValue('First impression') : screen.getByPlaceholderText('structure.addPointPlaceholder');
+      fireEvent.change(field, { target: { value: 'Words to save again' } });
+      fakeDocument.update.mockRejectedValueOnce(new Error('Local capture refused'));
+      await act(async () => { fireEvent.keyDown(field, { key: 'Enter', code: 'Enter' }); });
+
+      expect(screen.getByText('errors.saveOutlineError')).toBeInTheDocument();
+      expect(screen.getByText(existing.text)).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('errors.saveOutlineError');
+      const retry = screen.getByDisplayValue('Words to save again');
+      expect(retry).toBeEnabled();
+      expect(documentCopy.outline!.introduction.map(point => point.text)).toEqual(['First impression', existing.text]);
+
+      await act(async () => { fireEvent.keyDown(retry, { key: 'Enter', code: 'Enter' }); });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(documentCopy.outline!.introduction.map(point => point.text)).toEqual(kind === 'rename'
+        ? ['Words to save again', existing.text] : ['First impression', existing.text, 'Words to save again']);
+      expect(fakeDocument.update).toHaveBeenCalledTimes(2);
+    } finally { report.mockRestore(); }
+  });
+
+  it('keeps a later open editor and the latest confirmed list when an earlier edit is refused', async () => {
+    const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const second = { id: 'p2', text: 'Second point' };
+      documentCopy = { ...documentCopy, outline: { ...documentCopy.outline!, introduction: [...documentCopy.outline!.introduction, second] } };
+      const { rerenderWith } = renderPanel(documentCopy);
+      let refuse!: (error: Error) => void;
+      fakeDocument.update.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { refuse = reject; }));
+      fireEvent.click(within(introSection()).getAllByLabelText('common.edit')[0]);
+      const first = screen.getByDisplayValue('First impression');
+      fireEvent.change(first, { target: { value: 'Earlier attempted title' } });
+      fireEvent.keyDown(first, { key: 'Enter', code: 'Enter' });
+
+      fireEvent.click(within(introSection()).getAllByLabelText('common.edit')[1]);
+      fireEvent.change(screen.getByDisplayValue(second.text), { target: { value: 'Later words in the open editor' } });
+      const third = { id: 'p3', text: 'Third point from the phone' };
+      documentCopy = { ...documentCopy, outline: { ...documentCopy.outline!, introduction: [...documentCopy.outline!.introduction, third] } };
+      rerenderWith(documentCopy);
+      await act(async () => { refuse(new Error('Earlier capture refused')); });
+
+      expect(screen.getByText('First impression')).toBeInTheDocument();
+      expect(screen.getByText(third.text)).toBeInTheDocument();
+      expect(screen.getByDisplayValue('Later words in the open editor').tagName).toBe('INPUT');
+      expect(screen.getByDisplayValue('Earlier attempted title').tagName).toBe('TEXTAREA');
+      expect(screen.getByRole('alert')).toHaveTextContent('errors.saveOutlineError');
+    } finally { report.mockRestore(); }
+  });
+
+  it('reuses the reserved ID when a failed addition is already visible in the engine draft', async () => {
+    const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { rerenderWith } = renderPanel(documentCopy);
+      let refuse!: (error: Error) => void;
+      let keep!: () => void;
+      fakeDocument.update.mockImplementationOnce(apply => {
+        documentCopy = apply(documentCopy as unknown as DocumentData) as unknown as Sermon;
+        return new Promise<void>((_resolve, reject) => { refuse = reject; });
+      });
+      fireEvent.click(within(introSection()).getByLabelText('structure.addPointButton'));
+      const words = 'New point kept for retry';
+      const input = screen.getByPlaceholderText('structure.addPointPlaceholder');
+      fireEvent.change(input, { target: { value: words } });
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+      const originalId = documentCopy.outline!.introduction[1].id;
+      rerenderWith(documentCopy);
+      await act(async () => { refuse(new Error('Capture refused after the draft changed')); });
+
+      fakeDocument.update.mockImplementationOnce(apply => {
+        documentCopy = apply(documentCopy as unknown as DocumentData) as unknown as Sermon;
+        return new Promise<void>(resolve => { keep = resolve; });
+      });
+      fireEvent.keyDown(screen.getByPlaceholderText('structure.addPointPlaceholder'), { key: 'Enter', code: 'Enter' });
+      expect(screen.getAllByText(words)).toHaveLength(1);
+      await act(async () => { keep(); });
+
+      expect(documentCopy.outline!.introduction.filter(point => point.text === words).map(point => point.id)).toEqual([originalId]);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally { report.mockRestore(); }
+  });
+
   it('releases the thoughts of a deleted point in the same write', async () => {
     renderPanel(documentCopy);
     await act(async () => { fireEvent.click(within(introSection()).getByLabelText('common.delete')); });

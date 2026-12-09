@@ -12,6 +12,7 @@ import planActions from '@/components/ui/HoverActions.module.css';
 import { useConfirm } from '@/hooks/useConfirm';
 import { usePangeaAnnouncements } from '@/hooks/useDragAnnouncements';
 import { useAuth } from '@/providers/AuthProvider';
+import { isOutlineCollisionError } from '@/services/sermons.client';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { newClientId } from '@/utils/clientId';
 import { OutlineCapture } from '@/utils/outlineCapture';
@@ -41,6 +42,8 @@ interface SermonOutlineProps {
 
 // Define valid section types
 type SectionType = 'introduction' | 'mainPart' | 'conclusion';
+type OutlineSections = Record<SectionType, SermonPoint[]>;
+type RestorePointForm = (shown: OutlineSections) => void;
 
 const DISABLED_ACTION_CLASSES = 'opacity-50 cursor-not-allowed';
 const COMMON_COLLAPSE_KEY = 'common.collapse';
@@ -109,7 +112,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   }, [outlineCapture, sermon.outline]);
 
   // --- All useState hooks at the top ---
-  const [error, setError] = useState<(FailureWords & { placement?: true }) | null>(null);
+  const [error, setError] = useState<FailureWords | null>(null);
   const [sectionPoints, setSectionPoints] = useState(() => mapOutline(sermon.outline));
   const [carryingPoint, setCarryingPoint] = useState(false);
   const [expandedSections, setExpandedSections] = useState(() => expandedOutline(sermon.outline));
@@ -161,6 +164,9 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   const settledGenerationRef = useRef(0);
   const addInputRef = useRef<HTMLInputElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
+  const pointFormOpening = useRef(0);
+  const canRestorePointForm = (opening: number) => pointFormOpening.current === opening
+    && activeSubPointDrafts.current.size === 0 && !heldPoint.current;
 
   // --- All useEffect hooks after useState and useRef ---
   // Focus input when starting to add/edit
@@ -221,13 +227,18 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       text: textToSave,
     };
 
-    // Create new points array for this section
-    const updatedSectionArray = [...sectionPoints[section], newPoint];
+    // A refused local capture can still be present in the engine's in-memory draft.
+    const existingSection = (Object.keys(sectionPoints) as SectionType[])
+      .find(key => sectionPoints[key].some(point => point.id === newPoint.id));
+    const targetSection = existingSection ?? section;
+    const updatedSectionArray = existingSection
+      ? sectionPoints[existingSection].map(point => point.id === newPoint.id ? { ...point, text: textToSave } : point)
+      : [...sectionPoints[section], newPoint];
 
     // Create a new object instead of modifying the existing one
     const updatedSectionPoints = {
       ...sectionPoints,
-      [section]: updatedSectionArray,
+      [targetSection]: updatedSectionArray,
     };
 
     // Clear input and reset adding state before state update
@@ -248,11 +259,18 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     // Update state
     setSectionPoints(updatedSectionPoints);
 
-    newTitleDraft.handoff(directlySaveOutlineChanges(updatedSectionPoints), textToSave);
+    const submittedForm = pointFormOpening.current;
+    const words = newPointTexts[section];
+    newTitleDraft.handoff(directlySaveOutlineChanges(updatedSectionPoints, undefined, undefined, () => {
+      if (!canRestorePointForm(submittedForm)) return;
+      setAddingNewToSection(section);
+      setNewPointTexts(previous => ({ ...previous, [section]: words }));
+    }), textToSave);
   };
 
   // Local ownership begins with the accepted edit; the engine schedules delivery.
-  const directlySaveOutlineChanges = (pointsToSave: Record<SectionType, SermonPoint[]>, pointMove?: OutlinePointMove, titleOpening?: OutlineTitleOpening) => {
+  const directlySaveOutlineChanges = (pointsToSave: OutlineSections, pointMove?: OutlinePointMove,
+    titleOpening?: OutlineTitleOpening, restorePointForm?: RestorePointForm) => {
     if (isReadOnly) return;
     saveGenerationRef.current += 1;
     const generationAtRequest = saveGenerationRef.current;
@@ -271,14 +289,19 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       failed: err => {
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;
         settledGenerationRef.current = generationAtRequest;
-        if (pointMove) {
-          const parent = parentOutlineRef.current;
-          setAcceptedOutline({ parent, value: parent });
+        const parent = parentOutlineRef.current;
+        const visible = acceptedOutline?.parent === parent ? acceptedOutline.value : parent;
+        const shown = mapOutline(visible ?? undefined);
+        setAcceptedOutline({ parent, value: visible });
+        if (!heldPoint.current) {
+          setSectionPoints(shown);
+          baseOutlineRef.current = visible;
         }
+        if (!isOutlineCollisionError(err)) restorePointForm?.(shown);
         console.error('Error saving sermon outline:', err);
         const placeChanged = pointMove && (err as { code?: unknown } | null)?.code === 'decision-changed';
         const key = placeChanged ? 'structure.movePointPlaceChanged' : writeFailureTranslationKey(err, 'errors.saveOutlineError');
-        setError({ key, placement: pointMove ? true : undefined });
+        setError({ key });
       },
     }) });
   };
@@ -311,6 +334,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
 
   const handleStartEdit = (point: SermonPoint) => {
     if (isReadOnly) return;
+    pointFormOpening.current += 1;
     const title = capitalizeFirstLetter(point.text);
     const opening: OutlineTitleOpening = { target: { kind: 'point', id: point.id }, text: point.text };
     titleDraft.open(opening, title);
@@ -325,6 +349,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   const handleCancelEdit = () => {
+    pointFormOpening.current += 1;
     titleDraft.cancel();
     closeEdit();
   };
@@ -347,7 +372,15 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
 
     setSectionPoints(updatedPoints);
     closeEdit();
-    titleDraft.handoff(directlySaveOutlineChanges(updatedPoints, undefined, opening));
+    const submittedForm = pointFormOpening.current;
+    titleDraft.handoff(directlySaveOutlineChanges(updatedPoints, undefined, opening, shown => {
+      if (!canRestorePointForm(submittedForm)) return;
+      const section = (Object.keys(shown) as SectionType[]).find(key => shown[key].some(point => point.id === editingPointId));
+      if (!section) return;
+      setEditingPointId(editingPointId);
+      setEditingText(editingText);
+      setExpandedSections(previous => previous[section] ? previous : { ...previous, [section]: true });
+    }));
   };
 
   const handleDeletePoint = async (pointToDelete: SermonPoint) => {
@@ -369,6 +402,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   const startAdding = (section: SectionType) => {
+    pointFormOpening.current += 1;
     newTitleDraft.open();
     setNewPointTexts(previous => ({ ...previous, [section]: '' }));
     setAddingNewToSection(section);
@@ -376,6 +410,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   const handleCancelAdd = (section: SectionType) => {
+    pointFormOpening.current += 1;
     newTitleDraft.cancel();
     setAddingNewToSection(null);
     setNewPointTexts({
@@ -414,7 +449,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     const gapClosed = heldParent && latest !== heldParent && !hasOutlinePointOrder(latest, outlinePointOrder(heldParent))
       && projectOutlinePoint(heldParent, draggableId, gap) && (!latest || !projectOutlinePoint(latest, draggableId, gap));
     if (gapClosed || (!version && !hasOutlinePointOrder(latest, outlinePointOrder(before)))) {
-      setError({ key: 'structure.movePointPlaceChanged', placement: true });
+      setError({ key: 'structure.movePointPlaceChanged' });
       return;
     }
     const updated = mapOutline(positioned);
@@ -484,11 +519,6 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     setSectionPoints(updatedPoints);
     directlySaveOutlineChanges(updatedPoints);
   };
-
-  // Main component return
-  if (error && !error.placement) {
-    return <div className="text-center p-4 text-red-500">{sayFailure(error, t)}</div>;
-  }
 
   // Function to get count of thoughts for a point
   const getThoughtCount = (pointId: string) => thoughtsPerSermonPoint[pointId] || 0;
