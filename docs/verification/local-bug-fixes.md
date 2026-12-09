@@ -13575,3 +13575,11 @@ In Studies → open a note → Create sermon → Note's passages, the hint under
 The chapter test went red to green and the long-quote control passed. All 81 related tests and 10 translation checks passed with TypeScript, scoped ESLint and a local production build. Hidden Chrome confirmed both hints in Russian, English and Ukrainian, including a Russian phone-width view. A local save with a synthetic cut response recorded the exact chapter address and preserved the source note. Evidence is in artifacts/dec09-note-chapter-hint/README.md. The long quote's initial scroll position remains tracked in `BUG-20261209-note-picked-quote-scrolls-to-end`.
 
 After authorized release, open the creation dialog for a disposable note with a whole chapter and a multi-verse citation. Choose each in turn and check the hint before creating the sermon. This production check needs no model call.
+
+### BUG-20261209-note-picked-quote-scrolls-to-end · Keep a new quote's beginning visible
+
+In Studies → open a note → Create sermon, a new long quotation from the note, the Bible picker or an initial paste shows its first words. Closing the note's places with Escape returns to the previous selection, so the person can keep editing it.
+
+Three checks went red to green. All 82 related tests passed alongside TypeScript, scoped ESLint, the local production build and independent review. Hidden Chrome compared the same note selection at 254 px of internal scroll before and 0 px after. On desktop and two phone heights, the start was visible, the Bible picker returned focus, and Escape preserved the selected range for the next keystroke. Evidence is in artifacts/dec09-note-quote-scroll/README.md.
+
+After authorized release, pick a chapter and then a long quotation from a disposable note. Verify the citation and the first words appear and that Escape preserves the existing selection. The check ends before creating a sermon, so it needs no model call.

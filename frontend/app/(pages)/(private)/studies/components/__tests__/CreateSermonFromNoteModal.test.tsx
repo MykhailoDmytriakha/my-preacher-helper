@@ -659,9 +659,28 @@ describe('CreateSermonFromNoteModal', () => {
     await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => expect(verseInput().tagName).toBe('TEXTAREA'));
     expect(verseInput()).toHaveFocus();
+    expect(verseInput().selectionStart).toBe(0);
     await user.clear(verseInput());
     expect(verseInput().tagName).toBe('INPUT');
     expect(verseInput()).toHaveFocus();
+  });
+
+  it('returns from the list to the existing editing position on Escape', async () => {
+    const user = userEvent.setup();
+    renderModal({ noteContent: SECTIONED_NOTE });
+    await user.click(verseInput());
+    await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: /4:9/ }));
+    const field = verseInput();
+    field.setSelectionRange(18, 24);
+
+    await user.click(screen.getByRole('button', { name: 'studiesWorkspace.createSermon.verseField.placesButton:{"count":2}' }));
+    expect(screen.getByRole('combobox', { name: 'studiesWorkspace.createSermon.verseField.panelLabel' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    expect(field).toHaveFocus();
+    expect(field.selectionStart).toBe(18);
+    expect(field.selectionEnd).toBe(24);
+    expect(field.value).toMatch(KEY_QUOTE);
   });
 
   it('a note\'s own place typed in another spelling is found in the note, never offered from the Bible', async () => {
@@ -690,6 +709,7 @@ describe('CreateSermonFromNoteModal', () => {
     expect(field.className).toContain('resize-none');
     expect(field.value).toBe('И воззвал Иавис к Богу Израилеву: о, если бы Ты благословил меня!');
     expect(field).toHaveFocus();
+    expect(field.selectionStart).toBe(0);
     expect(screen.getByTestId('note-verse-hint')).toHaveTextContent('studiesWorkspace.createSermon.verseField.hintEdited');
 
     // A short paste is a search, like typing.

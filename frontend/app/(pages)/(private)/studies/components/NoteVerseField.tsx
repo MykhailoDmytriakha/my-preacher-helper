@@ -1,7 +1,7 @@
 'use client';
 
 import { BookmarkIcon, CheckIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { readTranslation } from '@/components/bible/translation';
@@ -77,8 +77,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
   const listId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const textRef = useRef<HTMLTextAreaElement | null>(null);
-  /** The field changes between search and text under the person's hand: the caret follows into the new one. */
-  const focusAfterSwitch = useRef(false);
+  const focusAfterSwitch = useRef<'start' | 'preserve' | null>(null);
   const [open, setOpen] = useState(false);
   const [panelQuery, setPanelQuery] = useState('');
   /**
@@ -99,16 +98,21 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
   }, []);
 
   const searchMode = source === 'none' || source === 'search';
-  useEffect(() => {
-    if (!focusAfterSwitch.current) return;
-    focusAfterSwitch.current = false;
+  useLayoutEffect(() => {
+    const position = focusAfterSwitch.current;
+    if (!position) return;
+    focusAfterSwitch.current = null;
     const field = searchMode ? inputRef.current : textRef.current;
-    field?.focus();
-    field?.setSelectionRange(field.value.length, field.value.length);
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    // A newly placed quote opens at its citation. Returning from the list keeps the existing selection.
+    if (position === 'start') {
+      field.setSelectionRange(0, 0);
+      field.scrollTop = 0;
+    }
   }, [searchMode, focusTick]);
-  /** Back into the field after the list goes, whichever field it is now. */
-  const refocus = () => {
-    focusAfterSwitch.current = true;
+  const refocus = (position: 'start' | 'preserve') => {
+    focusAfterSwitch.current = position;
     setFocusTick((tick) => tick + 1);
   };
   const query = searchMode ? value : panelQuery;
@@ -199,7 +203,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
     picking.current = null;
     onPendingChange?.(false);
     if (!quote) return;
-    refocus();
+    refocus(quote.quoted ? 'start' : 'preserve');
     // Words not at hand: the place stays typed, so «Создать» asks the Bible for them again.
     onChange(quote.text, quote.quoted ? 'place' : 'search');
     setChosen(option.kind === 'note' ? {
@@ -240,7 +244,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
       event.preventDefault();
       event.stopPropagation();
       close();
-      if (!searchMode) refocus();
+      if (!searchMode) refocus('preserve');
     }
   };
 
@@ -259,7 +263,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
   const hint = verseHint(source, open, chosen, t);
 
   const bibleButton = (
-    <SermonScripturePicker disabled={disabled} onPick={(verse) => { close(); focusAfterSwitch.current = true; onChange(verse, 'place'); setChosen(null); }} />
+    <SermonScripturePicker disabled={disabled} onPick={(verse) => { close(); refocus('start'); onChange(verse, 'place'); setChosen(null); }} />
   );
   const placesLabel = open
     ? t('studiesWorkspace.createSermon.verseField.collapse')
@@ -284,7 +288,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
                 .replace(/[\r\n]+/g, ' ');
               if (!isPastedVerse(next)) return;
               event.preventDefault();
-              focusAfterSwitch.current = true;
+              refocus('start');
               close();
               onChange(next, 'typed');
             }}
@@ -306,7 +310,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
           value={value}
           onChange={(next) => {
             dropPick();
-            if (!next.trim()) focusAfterSwitch.current = true;
+            if (!next.trim()) refocus('preserve');
             onChange(next, next.trim() ? 'typed' : 'none');
             setChosen(null);
           }}
