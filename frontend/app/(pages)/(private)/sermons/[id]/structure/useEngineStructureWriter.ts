@@ -220,7 +220,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
         return finish(editEngineSermon({ update: fn => document.commitThoughtBoardRepair!(fn, repair) }, owner, apply));
       }
       if (options?.handMove) {
-        return finish(editEngineSermon(document, owner, apply, { storeThoughtMove: true,
+        return finish(editEngineSermon(document, owner, apply, { storeThoughtChange: true,
           ...(options.thoughtIds?.length && { action: { kind: 'thought-placement', rowIds: options.thoughtIds } }),
         }));
       }
@@ -248,7 +248,11 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
         return { next: { ...current, thoughts }, result: undefined };
       }, { action: { kind: 'thought-lock', rowIds: [...selected.keys()] } });
     },
-    deleteThought: (_sermonId, thought) => edit(current => ({ next: deleteSermonThought(current, thought.id), result: undefined })),
+    deleteThought: (_sermonId, shown) => editEngineSermon(document, owner, current => {
+      const live = current.thoughts.find(thought => thought.id === shown.id);
+      if (live && live.date !== shown.date) throw unavailable();
+      return { next: live ? deleteSermonThought(current, live.id) : current, result: undefined };
+    }, { storeThoughtChange: true }),
     outlineTitleVersion: document.outlineTitleVersion,
     outlinePlacementVersion: document.outlinePlacementVersion,
     storeOutlineAddition: document.storeOutlineAddition && ((addition, shown) => editEngineSermon({ update: document.storeOutlineAddition! }, owner, current => {

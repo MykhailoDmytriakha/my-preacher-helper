@@ -1357,7 +1357,7 @@ export interface DocumentUpdateOptions {
   handlesRefusal?: (failure: unknown) => boolean;
   retainSermonOutlineReview?: (failure: unknown) => SermonOutlineReviewInput | undefined;
   storeOutlineAddition?: true;
-  storeThoughtMove?: true;
+  storeThoughtChange?: true;
   /** A blank creation may be dropped while it still has no captured request. */
   blankBeforeCreation?: (draft: DocumentData) => boolean;
   action?: 'group-title' | 'group-status' | 'group-description' | 'council-title' | 'council-date'
@@ -1702,7 +1702,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         || action === 'group-title' || action === 'group-description');
       let refused: { error: unknown } | null = null;
       return run(editor => {
-        if (options?.storeThoughtMove) {
+        if (options?.storeThoughtChange) {
           if (!editor.storeStructureEdit) throw new Error(EDITOR_CHANGED);
           const stamp = typeof action === 'object' && action.kind === 'thought-placement' && 'rowIds' in action
             ? { field: action.kind, rowIds: action.rowIds, time: time ?? null } : undefined;
@@ -1768,8 +1768,8 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
           return editor.edit(next, shown, { field: action.kind, ...rows, time: time ?? null });
         }
         return time || observeWithoutClock ? editor.edit(next, shown, { field, time: time ?? null }) : editor.edit(next, shown);
-      }, (options?.retainSermonOutlineReview || options?.storeOutlineAddition || options?.storeThoughtMove) && {
-        allowClosedReceipt: true, ...(options?.storeThoughtMove && { reportsOwnRefusal: true }),
+      }, (options?.retainSermonOutlineReview || options?.storeOutlineAddition || options?.storeThoughtChange) && {
+        allowClosedReceipt: true, ...(options?.storeThoughtChange && { reportsOwnRefusal: true }),
       }).then(() => {
         if (refused) throw refused.error;
       }, error => {

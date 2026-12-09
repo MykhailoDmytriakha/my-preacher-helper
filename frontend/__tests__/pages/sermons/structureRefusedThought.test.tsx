@@ -89,6 +89,36 @@ it.each(['edit', 'create'])('keeps the saved board after discarding a refused th
 
 afterEach(() => { mockFocus = false; });
 
+it('does not delete a replacement thought under an older open confirmation', async () => {
+  const waiting = { ...thought, tags: [] };
+  const replacement = { ...waiting, text: 'A different thought that replaced the opening', date: '2026-12-09' };
+  const placement = { introduction: [], main: [], conclusion: [], ambiguous: [waiting.id] };
+  const harness = documentEngineHarness({
+    resource,
+    metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false },
+    value: { userId: 'owner', title: 'Test sermon', verse: '', date: '2026-11-07', thoughts: [waiting],
+      structure: placement, thoughtsBySection: placement },
+  });
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({ withCollections: true }));
+  const announce = jest.spyOn(toast, 'error');
+  try {
+    render(<TestProviders><DataEngineProvider><StructurePage /></DataEngineProvider></TestProviders>);
+    expect(await screen.findByText(waiting.text)).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('structure.removeFromStructure'));
+    const confirmation = await screen.findByRole('dialog');
+    await act(async () => harness.remote({ thoughts: [replacement] }));
+    expect(await screen.findByText(replacement.text)).toBeInTheDocument();
+
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'common.delete' }));
+
+    await waitFor(() => expect(announce).toHaveBeenCalledWith('errors.deletingError'));
+    expect(screen.getByText(replacement.text)).toBeVisible();
+    expect(harness.transport.send).not.toHaveBeenCalled();
+  } finally {
+    announce.mockRestore();
+  }
+});
+
 it.each(['accepted', 'refused', 'promoted'] as const)('announces a sub-point move only after the server result (%s)', async outcome => {
   mockFocus = true;
   const parent = { id: 'opening', text: 'Original parent', subPoints: [{ id: 'subpoint', text: 'Moveable sub-point', position: 1000 }] };

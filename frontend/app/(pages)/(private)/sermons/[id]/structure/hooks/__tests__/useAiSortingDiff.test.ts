@@ -439,7 +439,7 @@ describe('useAiSortingDiff', () => {
         const { actions } = hook.result.current;
         const operation = action === 'move'
           ? actions.handleMoveToAmbiguous(outside.id, 'introduction')
-          : actions.handleDeleteThought(outside.id);
+          : actions.handleDeleteThought(mockSermon.id, mockSermon.thoughts.find(thought => thought.id === outside.id)!);
         void awaitWriteOperation(operation, () => undefined).catch(() => undefined);
       });
       await act(async () => { reply.resolve([b, a]); });

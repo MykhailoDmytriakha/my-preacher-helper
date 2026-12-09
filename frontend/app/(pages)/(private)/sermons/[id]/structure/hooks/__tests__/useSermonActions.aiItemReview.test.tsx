@@ -63,7 +63,7 @@ describe('useSermonActions while an AI order is awaiting review', () => {
   it('deletes one thought without saving the unreviewed order of the remaining thoughts', async () => {
     const hook = setup();
     let submission!: WriteOperation;
-    act(() => { submission = hook.result.current.handleDeleteThought('a'); });
+    act(() => { submission = hook.result.current.handleDeleteThought(initial.id, initial.thoughts[0]); });
     await act(async () => { await awaitWriteOperation(submission, () => undefined); });
 
     expect(hook.saved().structure?.main).toEqual(['b', 'c', 'd']);

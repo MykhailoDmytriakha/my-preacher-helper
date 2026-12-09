@@ -560,7 +560,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     if (!(await confirm({ title: question, confirmText: { key: 'common.delete' } }))) {
       return;
     }
-    const submission = handleDeleteThought(itemId);
+    const submission = handleDeleteThought(sermon.id, thoughtToDelete);
     let failureReported = false;
     const reportFailure = () => {
       if (failureReported) return;

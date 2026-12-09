@@ -171,7 +171,7 @@ describe('useSermonActions', () => {
             const { result } = renderHook(() => useSermonActions(defaultProps));
 
             await act(async () => {
-                await result.current.handleDeleteThought('thought-1');
+                await result.current.handleDeleteThought(mockSermon.id, mockSermon.thoughts[0]);
             });
 
             expect(mockDeleteThought).toHaveBeenCalled();

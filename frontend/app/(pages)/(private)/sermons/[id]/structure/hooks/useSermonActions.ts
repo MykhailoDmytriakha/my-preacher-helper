@@ -2,9 +2,10 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { toast } from 'sonner';
 
 import { useStructureWriter } from "@/components/sermon/structureWriter";
-import { Sermon, Item, ThoughtsBySection } from "@/models/models";
+import { Sermon, Item, Thought, ThoughtsBySection } from "@/models/models";
 import { debugLog } from "@/utils/debugMode";
 import { skippedWrite, type WriteOperation } from '@/utils/recoverableWrite';
+import { deleteSermonThought } from '@/utils/sermonThoughtEdits';
 import { useTranslation } from "@locales/useTranslation";
 
 import { trackThoughtPlacement } from '../utils/structure';
@@ -67,49 +68,27 @@ export function useSermonActions({
         setAddingThoughtToSection(sectionId);
     }, []);
 
-    const handleDeleteThought = useCallback((thoughtId: string): WriteOperation => {
-        const currentSermon = sermonRef.current;
-        const thoughtToDelete = currentSermon?.thoughts.find((thought) => thought.id === thoughtId);
-        if (!currentSermon || !thoughtToDelete) return skippedWrite();
+    const handleDeleteThought = useCallback((sermonId: string, shown: Thought): WriteOperation => {
+        if (sermonRef.current?.id !== sermonId) return skippedWrite();
+        const thoughtId = shown.id;
 
-        const prevContainers = containersRef.current;
-        const prevSermon = sermonRef.current;
-
-        const newContainers = Object.keys(containersRef.current).reduce((acc, key) => {
-            acc[key] = (containersRef.current[key] || []).filter((item) => item.id !== thoughtId);
-            return acc;
-        }, {} as Record<string, Item[]>);
-        const newStructure = structureFromContainers(newContainers);
-
-        // Optimistic delete.
-        setContainers(newContainers);
-        containersRef.current = newContainers;
-        setSermon((prev) => prev ? {
-            ...prev,
-            thoughts: prev.thoughts.filter((thought) => thought.id !== thoughtId),
-            structure: newStructure,
-            thoughtsBySection: newStructure,
-        } : null);
-
-        const persistence = (async () => {
-            try {
-                await writer.deleteThought(currentSermon.id, thoughtToDelete);
-                // Persist the structure rebuilt from the CURRENT containers (post-await),
-                // so a DnD reorder made while the delete was in flight is preserved
-                // instead of being overwritten by the older pre-await snapshot.
-                const persistStructure = structureFromContainers(containersRef.current);
-                await writer.updateStructure(currentSermon.id, persistStructure, currentSermon.structure, { thoughtIds: [thoughtId] });
-                onPlacementCaptured?.(thoughtId, containersRef.current);
-            } catch (error) {
-                console.error("Error deleting thought:", error);
-                setContainers(prevContainers);
-                containersRef.current = prevContainers;
-                setSermon(() => prevSermon);
-                // The caller owns the visible refusal: either the still-open editor
-                // or the explicit deletion action. Do not add a second toast here.
-                throw error;
-            }
-        })();
+        const sameOpening = (current: Sermon | null): current is Sermon => {
+            if (current?.id !== sermonId) return false;
+            const live = current.thoughts.find(candidate => candidate.id === thoughtId);
+            return !live || live.date === shown.date;
+        };
+        // The writer removes the thought from both saved lists in this edit. The visible board can
+        // still carry an AI preview, so remove the card from that current layout after capture.
+        const persistence = writer.deleteThought(sermonId, shown).then(() => {
+            if (!sameOpening(sermonRef.current)) return;
+            const next = Object.fromEntries(Object.entries(containersRef.current)
+                .map(([section, items]) => [section, items.filter(card => card.id !== thoughtId)]));
+            containersRef.current = next;
+            setContainers(next);
+            setSermon(current => sameOpening(current) ? deleteSermonThought(current, thoughtId) : current);
+            onPlacementCaptured?.(thoughtId, next);
+        });
+        void persistence.catch(() => undefined);
         trackThoughtPlacement(persistence, pendingThoughtPlacements);
         return persistence;
     }, [containersRef, pendingThoughtPlacements, setContainers, setSermon, writer, onPlacementCaptured]);

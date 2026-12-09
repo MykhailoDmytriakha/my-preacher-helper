@@ -13844,4 +13844,14 @@ Five hidden Chrome scenarios passed on the exact local production build with dis
 
 Gates passed with 496 related Jest tests in nine suites, including the engine boundary guard, TypeScript and the production build. Scoped ESLint reported zero errors and 87 warnings. Sampled Next.js memory peaked at 0.433 GiB and all seven test ports closed. Production verification is pending.
 
-After authorized deployment, move one thought between sections of a disposable sermon and reopen it. Verify the destination, its order relative to a neighbour and its words. Inject storage failures and run offline cases on the isolated emulator. The tracker entry retains the separate paths for deleting a thought, sending it to Under Consideration, and moving a plan node or changing its level.
+After authorized deployment, move one thought between sections of a disposable sermon and reopen it. Verify the destination, its order relative to a neighbour and its words. Inject storage failures and run offline cases on the isolated emulator.
+
+### Delete a thought under consideration
+
+In Structure → Under Consideration, the confirmation names the exact thought being deleted. One device write removes its row and both section memberships. The board removes that card once the device accepts the write. Cancel leaves the cards and the saved version unchanged. If a different thought with the same ID arrives while the confirmation is open, the earlier confirmation leaves it in place.
+
+Three regressions cover a refused second write following an accepted deletion, a later thought disappearing when local storage refuses the deletion, and an older open confirmation after a same-ID replacement. Independent review repeated the controller cases with the real writer and checked the handover from the confirmation dialog.
+
+Four hidden Chrome scenarios passed on the exact local production build. Cancel sent no update. Accepted deletion removed the card and both memberships in one update. An injected local refusal showed one warning and kept the original card. Another thought saved through the same page, and reopening showed both. Offline deletion sent one update after reconnecting and held after reopening. Visually inspected the dialog, the refusal, and the resulting boards. Evidence is in `artifacts/dec09-thought-delete-refusal/`. Production verification is pending.
+
+The final gates passed with 138 related tests in seven suites, TypeScript and the production build. Scoped ESLint reported zero errors and 40 warnings. All seven temporary ports closed.

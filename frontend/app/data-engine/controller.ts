@@ -756,15 +756,15 @@ export class EditorController {
   }
 
   storeOutlineAddition(update: (current: DocumentData | null) => DocumentData | null): Promise<void> {
-    return this.storeStructureEdit(update);
+    return this.storeStructureEdit(update, undefined, undefined, true);
   }
 
   storeStructureEdit(update: (current: DocumentData | null) => DocumentData | null, shown?: ShownCopy,
-    stamp?: AutosaveFieldStamp): Promise<void> {
+    stamp?: AutosaveFieldStamp, reportFailure = false): Promise<void> {
     this.assertCurrent();
     return this.stageOutlineEdit((session, generation) => {
       session.edit(update(session.checkpoint().draft), shown, stamp, generation);
-    }, (_before, current) => current.draft !== null, { reportFailure: stamp === undefined }).then(() => undefined);
+    }, (_before, current) => current.draft !== null, { reportFailure }).then(() => undefined);
   }
 
   storeThoughtBoardRepair(update: (draft: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null,
