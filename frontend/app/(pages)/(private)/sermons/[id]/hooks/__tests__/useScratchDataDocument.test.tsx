@@ -10,7 +10,7 @@ import { useScratchDataDocument } from '../useScratchDataDocument';
 
 import type { EditorState } from '@/data-engine/controller';
 import type { SyncStatus } from '@/data-engine/status';
-import type { DocumentData, Json } from '@/data-engine/types';
+import type { DocumentData, Json, ResourceSnapshot } from '@/data-engine/types';
 import type { ScratchNote } from '@/models/models';
 
 jest.mock('@/data-engine/react.client', () => ({ useDataDocument: jest.fn(), useDocumentActions: jest.fn() }));
@@ -38,8 +38,8 @@ function setup(initial: DocumentData | null = { userId: 'owner', title: 'Keep ti
   });
   const save = jest.fn(async () => undefined);
   const captured: (DocumentData | null)[] = [];
-  const commit = jest.fn(async (updater: (current: DocumentData | null) => DocumentData | null) => {
-    const staged = update(updater);
+  const commit = jest.fn(async (updater: (current: DocumentData | null, confirmed?: ResourceSnapshot) => DocumentData | null) => {
+    const staged = update(current => updater(current, session.checkpoint().confirmed));
     captured.push(session.checkpoint().draft);
     await staged;
     await save();
@@ -150,6 +150,68 @@ describe('useScratchDataDocument', () => {
     expect(s.notes()).toEqual([note('b'), { ...note('a', 'Edited'), section: 'conclusion' }]);
     await act(async () => { result.current.setScratchNoteSection('a', null); result.current.deleteScratchNote('b'); });
     expect(s.notes()).toEqual([note('a', 'Edited')]);
+  });
+
+  it('captures collection as one write and retries the same point if the first local capture failed', async () => {
+    const s = setup();
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+    let fail!: (reason: Error) => void;
+    s.defer(new Promise((_resolve, reject) => { fail = reject; }));
+    const collect = result.current.createPointWithScratch;
+    const attempt = ['main', 'Saved point words', ['a'], 'same-point'] as const;
+    await act(async () => {
+      const started = collect(attempt[0], attempt[1], attempt[2], attempt[3]);
+      fail(new Error('Local store refused the first capture'));
+      await expect(started).rejects.toThrow('Local store refused');
+    });
+    s.defer(Promise.resolve());
+    await act(async () => { await expect(collect(attempt[0], attempt[1], attempt[2], attempt[3], 'same')).resolves.toBe(true); });
+
+    expect(s.draft().outline).toMatchObject({ main: [{ id: 'same-point', text: 'Saved point words' }] });
+    expect(s.notes()).toEqual([note('b'), { ...note('a'), section: 'main', outlinePointId: 'same-point' }]);
+    expect(s.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not repeat an already captured collection over later edits to the point or its notes', async () => {
+    const later = { userId: 'owner', outline: json({ introduction: [], main: [], conclusion: [{ id: 'same-point', text: 'Later title' }] }),
+      scratch: json([note('a', 'Later words'), note('b')]) };
+    const s = setup(later);
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+    await act(async () => {
+      await expect(result.current.createPointWithScratch('main', 'Earlier title', ['a'], 'same-point', 'same')).resolves.toBe(false);
+    });
+    expect(s.draft()).toEqual(later);
+  });
+
+  it('keeps a staged point deleted when the original collection form retries', async () => {
+    const s = setup();
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+    let fail!: (reason: Error) => void;
+    s.defer(new Promise((_resolve, reject) => { fail = reject; }));
+    const collect = (retry?: 'same') => result.current.createPointWithScratch('main', 'Point from note A', ['a'], 'then-removed', retry);
+    await act(async () => {
+      const started = collect();
+      fail(new Error('Local store refused the first capture'));
+      await expect(started).rejects.toThrow();
+    });
+    expect(s.draft().outline).toMatchObject({ main: [{ id: 'then-removed' }] });
+    const afterDeletion = { ...s.draft(), outline: json({ introduction: [], main: [], conclusion: [] }), scratch: json([note('a'), note('b')]) };
+    s.session.edit(afterDeletion);
+    s.defer(Promise.resolve());
+    await act(async () => { await expect(collect('same')).resolves.toBe(false); });
+    expect(s.draft()).toEqual(afterDeletion);
+  });
+
+  it('keeps other notes and does not create an incomplete point if a selected card is gone', async () => {
+    const s = setup();
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+    await act(async () => {
+      await expect(result.current.createPointWithScratch('main', 'Point from two notes', ['a', 'removed'], 'not-created'))
+        .rejects.toMatchObject({ code: 'scratch-collection-selection-changed' });
+    });
+    expect(s.draft().outline).toBeUndefined();
+    expect(s.notes()).toEqual([note('a'), note('b')]);
+    expect(s.save).not.toHaveBeenCalled();
   });
 
   const destination = { section: 'conclusion', pointId: 'end', subPointId: 'end-sub' } as const;

@@ -9,8 +9,10 @@ import { createPortal } from 'react-dom';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDndKitAccessibility } from '@/hooks/useDragAnnouncements';
+import { failureWords, sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { resolveNoteSlot, type Point } from '@/utils/boardDnd';
+import { newClientId } from '@/utils/clientId';
 import { deviceChoice } from '@/utils/deviceChoice';
 import { SECTION_KEYS, type SectionKey } from '@/utils/outlineDnd';
 import { materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketches, outlineNoteTargetOf, POOL_PLACE, resolveScratchDestination, resolveStoredScratchCard, sameScratchPlace, sortScratch, type ScratchEditLocation, type ScratchNoteIdentity, type ScratchPlace } from '@/utils/scratchPlacement';
@@ -74,7 +76,7 @@ interface ScratchSortingBoardProps {
   onDelete: (noteId: string) => void;
   /** Resolves after the placement is saved on this device. */
   onPlace: (noteIds: string[], place: ScratchPlace, beforeId?: string) => Promise<void>;
-  onCreatePoint: (section: SectionKey, title: string, noteIds: string[]) => void;
+  onCreatePoint: (section: SectionKey, title: string, noteIds: readonly string[], pointId: string, retry?: 'same' | 'edited') => Promise<boolean>;
   onAddPoint: (section: SectionKey, title: string) => void;
   onAddSubPoint: (pointId: string, title: string) => void;
   onRemovePoint: (pointId: string) => void;
@@ -110,6 +112,7 @@ const poolPanelChoice = deviceChoice<{ folded: boolean }>({
 export const resetPoolPanelForTests = () => poolPanelChoice.resetForTests();
 
 type Sheet = { kind: 'move' | 'group'; ids: string[] } | null;
+type GroupSubmission = { pointId: string; payload: string };
 type ScratchUndoGap = { notes: ScratchNoteIdentity[]; place: ScratchPlace; beforeId?: string };
 interface LastMove { words: string; back: ScratchUndoGap[] }
 
@@ -202,12 +205,13 @@ export default function ScratchSortingBoard({
   const previousPlace = t('scratch.sort.previousPlace');
   const [tab, setTab] = useState<'pool' | 'plan'>('pool');
   const [selected, setSelected] = useState<string[]>([]);
+  const [grouping, setGrouping] = useState<{ submittedIds?: string[] } | null>(null);
   const [drag, setDrag] = useState<{ id: string; folded: boolean } | null>(null);
   const dragging = drag?.id ?? null;
   const { folded: poolFolded } = poolPanelChoice.useChoice();
-  // Active capture and selected notes normally keep the pool open.
+  // Active capture, selected notes and their open form keep the pool visible.
   // During a drag, keep its starting width so the drop targets stay in place.
-  const poolBusy = selected.length > 0 || captureBusy;
+  const poolBusy = selected.length > 0 || captureBusy || Boolean(grouping);
   const folded = drag?.folded ?? (poolFolded && !poolBusy);
   const foldPool = useCallback((next: boolean) => {
     const saved = poolPanelChoice.save({ folded: next });
@@ -238,7 +242,10 @@ export default function ScratchSortingBoard({
   };
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [sheet, setSheet] = useState<Sheet>(null);
-  const [grouping, setGrouping] = useState(false);
+  const [groupSaving, setGroupSaving] = useState(false);
+  const [groupError, setGroupError] = useState<FailureWords | null>(null);
+  const activeGroup = useRef<GroupSubmission | null>(null);
+  const pendingGroups = useRef(new Map<string, GroupSubmission>());
   const [groupTitle, setGroupTitle] = useState('');
   /** No part is chosen for the new point until the preacher picks one. */
   const [groupSection, setGroupSection] = useState<SectionKey | null>(null);
@@ -424,18 +431,51 @@ export default function ScratchSortingBoard({
   };
 
   const toggle = (id: string) => setSelected((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]);
-  const collect = (ids: string[]) => {
-    if (isReadOnly) return;
+  const collect = async (ids: string[]) => {
     const title = groupTitle.trim();
-    if (!title || !groupSection || !ids.length || isReadOnly) return;
-    placementAttempt.current += 1;
-    onCreatePoint(groupSection, title, ids);
-    setLastMove({ words: t('scratch.sort.collected', { what: t(NOTE_COUNT_KEY, { count: ids.length }), point: title }), back: [] });
-    setSelected([]);
-    setGrouping(false);
-    setGroupTitle('');
+    if (!title || !groupSection || !ids.length || isReadOnly || groupSaving) return;
+    const attempt = ++placementAttempt.current;
+    const payload = JSON.stringify([groupSection, title, ids]);
+    const known = activeGroup.current ?? pendingGroups.current.get(payload);
+    const retry = known ? (known.payload === payload ? 'same' : 'edited') : undefined;
+    const submission = known ?? { pointId: newClientId(), payload };
+    activeGroup.current = submission;
+    setGrouping(current => current && { submittedIds: ids });
+    setLastMove(null);
+    setGroupError(null);
+    setGroupSaving(true);
+    try {
+      const savedAsShown = await onCreatePoint(groupSection, title, ids, submission.pointId, retry);
+      if (savedAsShown && attempt === placementAttempt.current) {
+        setLastMove({ words: t('scratch.sort.collected', { what: t(NOTE_COUNT_KEY, { count: ids.length }), point: title }), back: [] });
+      }
+      setSelected(current => current.filter(id => !ids.includes(id)));
+      setGrouping(null);
+      setGroupTitle('');
+      setGroupSection(null);
+      for (const [key, group] of pendingGroups.current) {
+        if (group === submission) pendingGroups.current.delete(key);
+      }
+      activeGroup.current = null;
+      setSheet(current => current?.kind === 'group' ? null : current);
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code !== 'scratch-collection-already-saved') {
+        submission.payload = payload;
+        pendingGroups.current.set(payload, submission);
+      }
+      setGroupError(failureWords(error, 'dataSync.phase.localFailure'));
+    } finally {
+      setGroupSaving(false);
+    }
+  };
+  const openGroup = (inSheet: boolean) => {
+    activeGroup.current = null;
+    setGroupError(null);
     setGroupSection(null);
-    setSheet(null);
+    if (inSheet) {
+      setGroupTitle('');
+      setSheet({ kind: 'group', ids: selected });
+    } else setGrouping({});
   };
   const addPoint = (section: SectionKey) => {
     if (pointDraft.trim() && !isReadOnly) onAddPoint(section, pointDraft);
@@ -559,6 +599,7 @@ export default function ScratchSortingBoard({
   const card = (note: ScratchNote, variant: 'pool' | 'plan', selectable: boolean) => (
     <ScratchSketchCard key={note.id} note={note} variant={variant} isReadOnly={isReadOnly}
       selected={selected.includes(note.id)} onToggleSelect={selectable ? () => toggle(note.id) : undefined}
+      selectionLocked={Boolean(grouping?.submittedIds)}
       expanded={Boolean(expanded[note.id])} onToggleExpanded={() => setExpanded((current) => ({ ...current, [note.id]: !current[note.id] }))}
       text={renderText(note, editRequest?.id === note.id ? editRequest.n : 0,
         (editing) => {
@@ -580,25 +621,27 @@ export default function ScratchSortingBoard({
   const groupForm = (ids: string[], inSheet: boolean) => (
     <div className="flex flex-col gap-2.5">
       <label className="sr-only" htmlFor={inSheet ? 'scratch-group-title-sheet' : 'scratch-group-title'}>{t('scratch.sort.pointTitle')}</label>
-      <input id={inSheet ? 'scratch-group-title-sheet' : 'scratch-group-title'} type="text" value={groupTitle} autoFocus
+      <input id={inSheet ? 'scratch-group-title-sheet' : 'scratch-group-title'} type="text" value={groupTitle} autoFocus readOnly={groupSaving}
         onChange={(event) => setGroupTitle(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); collect(ids); } if (event.key === 'Escape' && !inSheet) setGrouping(false); }}
+        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void collect(ids); } if (event.key === 'Escape' && !inSheet && !groupSaving) setGrouping(null); }}
         placeholder={t('scratch.sort.pointTitlePlaceholder')} className={`${INPUT} h-11 flex-none md:h-9`} />
       {/* Each part in its own colour, the chosen one filled; one line of three, a name never broken in two.
           The rail of a mid-size screen is too narrow for that line, so there they stand one under another. */}
       <div role="radiogroup" aria-label={t('scratch.sort.whichPart')}
         className={`grid gap-1.5 ${inSheet ? 'grid-cols-[1fr_1.25fr_1fr]' : 'grid-cols-[1fr_1.25fr_1fr] md:grid-cols-1 lg:grid-cols-[1fr_1.25fr_1fr]'}`}>
         {SECTION_KEYS.map((section) => (
-          <button key={section} type="button" role="radio" aria-checked={groupSection === section} onClick={() => setGroupSection(section)}
+          <button key={section} type="button" role="radio" aria-checked={groupSection === section} disabled={groupSaving} onClick={() => setGroupSection(section)}
             className={`inline-flex h-11 min-w-0 items-center justify-center whitespace-nowrap rounded-full border px-2 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-1 md:h-8 ${
               groupSection === section ? SECTION_LOOK[section].radioOn : SECTION_LOOK[section].radioOff}`}>
             {getSectionLabel(t, section)}
           </button>
         ))}
       </div>
+      {groupError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{sayFailure(groupError, t)}</p>}
       <div className="flex items-center justify-end gap-2">
-        {!inSheet && <button type="button" onClick={() => setGrouping(false)} className={`${SECONDARY} h-9`}>{t('common.cancel')}</button>}
-        <button type="button" onClick={() => collect(ids)} disabled={!groupTitle.trim() || !groupSection} className={`${PRIMARY} h-11 flex-1 md:h-9 md:flex-none`}>{t('scratch.sort.createPoint')}</button>
+        {!inSheet && <button type="button" onClick={() => setGrouping(null)} disabled={groupSaving} className={`${SECONDARY} h-9`}>{t('common.cancel')}</button>}
+        <button type="button" onClick={() => { void collect(ids); }} disabled={groupSaving || !ids.length || !groupTitle.trim() || !groupSection}
+          className={`${PRIMARY} h-11 flex-1 md:h-9 md:flex-none`}>{t(groupSaving ? 'dataSync.phase.savingLocally' : 'scratch.sort.createPoint')}</button>
       </div>
     </div>
   );
@@ -675,16 +718,17 @@ export default function ScratchSortingBoard({
                 </button>}
               </div>
               {capture}
-              {selected.length > 0 && (
+              {(grouping || selected.length > 0) && (
                 <div className="mt-3 hidden rounded-xl border border-violet-200 bg-violet-50 p-2.5 md:block dark:border-violet-800 dark:bg-violet-950/30">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-violet-800 dark:text-violet-200">{t('scratch.sort.selected', { count: selected.length })}</span>
+                    <span className="text-sm font-semibold text-violet-800 dark:text-violet-200">{t('scratch.sort.selected', { count: (grouping?.submittedIds ?? selected).length })}</span>
                     <span className="flex-1" />
-                    {!grouping && <button type="button" onClick={() => { setGroupSection(null); setGrouping(true); }} disabled={isReadOnly} className={`${PRIMARY} h-8`}>{t('scratch.sort.collect')}</button>}
-                    <button type="button" onClick={() => setSelected([])} aria-label={t('scratch.sort.clearSelection')} title={t('scratch.sort.clearSelection')}
+                    {!grouping && <button type="button" onClick={() => openGroup(false)} disabled={isReadOnly || groupSaving} className={`${PRIMARY} h-8`}>{t('scratch.sort.collect')}</button>}
+                    <button type="button" onClick={() => { setGrouping(null); setSelected([]); }} disabled={groupSaving}
+                      aria-label={t('scratch.sort.clearSelection')} title={t('scratch.sort.clearSelection')}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:bg-white dark:hover:bg-gray-800"><XMarkIcon className="h-4 w-4" aria-hidden="true" /></button>
                   </div>
-                  {grouping && <div className="mt-2.5">{groupForm(selected, false)}</div>}
+                  {grouping && <div className="mt-2.5">{groupForm(grouping.submittedIds ?? selected, false)}</div>}
                 </div>
               )}
             </div>
@@ -851,14 +895,14 @@ export default function ScratchSortingBoard({
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-500"><XMarkIcon className="h-5 w-5" aria-hidden="true" /></button>
               <span className="whitespace-nowrap text-sm font-semibold text-violet-800 dark:text-violet-200">{t('scratch.sort.selected', { count: selected.length })}</span>
               <span className="flex-1" />
-              <button type="button" onClick={() => { setGroupTitle(''); setGroupSection(null); setSheet({ kind: 'group', ids: selected }); }} disabled={isReadOnly} className={`${PRIMARY} h-11`}>{t('scratch.sort.collectShort')}</button>
+              <button type="button" onClick={() => openGroup(true)} disabled={isReadOnly || groupSaving} className={`${PRIMARY} h-11`}>{t('scratch.sort.collectShort')}</button>
               <button type="button" onClick={() => setSheet({ kind: 'move', ids: selected })} disabled={isReadOnly} className={`${SECONDARY} h-11`}>{t('scratch.sort.moveShort')}</button>
             </div>,
               document.body)}
           </>
         )}
 
-        <Dialog open={Boolean(sheet)} onClose={() => setSheet(null)} className="relative z-50 md:hidden">
+        <Dialog open={Boolean(sheet)} onClose={() => { if (sheet?.kind !== 'group' || !groupSaving) setSheet(null); }} className="relative z-50 md:hidden">
           <div className="fixed inset-0 bg-gray-900/40" aria-hidden="true" />
           <div className="fixed inset-x-0 bottom-0">
             <DialogPanel className="max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 shadow-2xl dark:bg-gray-900">

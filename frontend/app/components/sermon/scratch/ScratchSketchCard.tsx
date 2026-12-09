@@ -33,6 +33,7 @@ interface ScratchSketchCardProps {
   selected?: boolean;
   /** Absent where a note is not picked for a group (notes already on a point). */
   onToggleSelect?: () => void;
+  selectionLocked?: boolean;
   expanded?: boolean;
   onToggleExpanded?: () => void;
   /** The note's words, editable where editing is allowed (the panel owns saving). */
@@ -84,7 +85,7 @@ const ICON_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-lg
  * (the same targets, chosen by CSS, never by guessing the width in JS).
  */
 export default function ScratchSketchCard({
-  note, variant, isReadOnly, selected = false, onToggleSelect, expanded = false, onToggleExpanded,
+  note, variant, isReadOnly, selected = false, onToggleSelect, selectionLocked = false, expanded = false, onToggleExpanded,
   text, targets, currentKey, onMove, onOpenMoveSheet, onDelete, onEdit, editing, noteLocked = false, editLocked = false, carried, landing, justPlaced, swallowClick,
 }: ScratchSketchCardProps) {
   const { t } = useTranslation();
@@ -112,7 +113,7 @@ export default function ScratchSketchCard({
       <div className={`flex min-w-0 flex-1 items-start gap-1 ${inHand ? 'opacity-40' : ''}`}>
         {onToggleSelect && (
           <button type="button" role="checkbox" aria-checked={selected} aria-label={t('scratch.sort.select')}
-            onClick={onToggleSelect} disabled={isReadOnly}
+            onClick={onToggleSelect} disabled={isReadOnly || selectionLocked}
             className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-40 md:h-9 md:w-9">
             <span className={`inline-flex h-5 w-5 items-center justify-center rounded-md border-[1.5px] transition-colors ${selected
               ? 'border-violet-600 bg-violet-600 text-white' : 'border-gray-400 bg-white dark:border-gray-500 dark:bg-gray-900'}`}>

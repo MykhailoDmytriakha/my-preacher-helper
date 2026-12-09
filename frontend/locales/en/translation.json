@@ -3478,6 +3478,8 @@
       "subPointTitle": "Sub-point title",
       "whichPart": "Which part",
       "createPoint": "Create point",
+      "pointAlreadySaved": "This point has already been saved or removed. Check the structure before continuing.",
+      "collectSelectionChanged": "A selected scratch note is no longer available. Close this form and choose the notes again.",
       "add": "Add",
       "addPointShort": "Point",
       "addSubPoint": "Add sub-point",

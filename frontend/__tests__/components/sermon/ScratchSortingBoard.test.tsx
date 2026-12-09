@@ -50,7 +50,7 @@ function boardProps(overrides: Partial<Props> = {}): Props {
     renderText: (shown, editSignal) => <span data-signal={editSignal}>{shown.text}</span>,
     onDelete: jest.fn(),
     onPlace: jest.fn(() => Promise.resolve()),
-    onCreatePoint: jest.fn(),
+    onCreatePoint: jest.fn(() => Promise.resolve(true)),
     onAddPoint: jest.fn(),
     onAddSubPoint: jest.fn(),
     onRemovePoint: jest.fn(),
@@ -313,10 +313,61 @@ describe('ScratchSortingBoard', () => {
     expect(create).toBeEnabled();
 
     await user.click(create);
-    expect(props.onCreatePoint).toHaveBeenCalledWith('conclusion', 'Family first', ['n1', 'n2']);
+    expect(props.onCreatePoint).toHaveBeenCalledWith('conclusion', 'Family first', ['n1', 'n2'], expect.any(String), undefined);
   });
 
+  it.each([false, true])('keeps a refused collection and retries the same point (reopened: %s)', async reopen => {
+    const user = userEvent.setup();
+    let refuse!: (reason: Error) => void;
+    const pending = new Promise<boolean>((_resolve, reject) => { refuse = reject; });
+    const onCreatePoint = jest.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(true);
+    renderBoard({ onCreatePoint });
+    const selected = within(card('n1')).getByRole('checkbox', { name: 'scratch.sort.select' });
+    await user.click(selected);
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.collect' }));
+    const field = screen.getByPlaceholderText('scratch.sort.pointTitlePlaceholder');
+    await user.type(field, 'Words to keep');
+    const part = screen.getByRole('radio', { name: 'structure.conclusion' });
+    await user.click(part);
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.createPoint' }));
+    await user.keyboard('{Enter}{Enter}');
 
+    expect(onCreatePoint).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('scratch.sort.collected')).not.toBeInTheDocument();
+    await act(async () => { refuse(new Error('Local store refused the write')); });
+    expect(field).toHaveValue('Words to keep');
+    expect(part).toBeChecked();
+    expect(selected).toBeChecked();
+    expect(screen.getByRole('alert')).toHaveTextContent('dataSync.phase.localFailure');
+    expect(screen.queryByText('scratch.sort.collected')).not.toBeInTheDocument();
+    if (reopen) {
+      await user.click(screen.getByRole('button', { name: 'common.cancel' }));
+      await user.click(screen.getByRole('button', { name: 'scratch.sort.collect' }));
+      await user.click(screen.getByRole('radio', { name: 'structure.conclusion' }));
+    }
+
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.createPoint' }));
+    expect(await screen.findByText('scratch.sort.collected')).toBeInTheDocument();
+    expect(onCreatePoint).toHaveBeenCalledTimes(2);
+    expect(onCreatePoint.mock.calls[0].slice(0, 4)).toEqual(onCreatePoint.mock.calls[1].slice(0, 4));
+    expect(onCreatePoint.mock.calls[1][4]).toBe('same');
+  });
+
+  it('uses the latest checked cards before the first collection save', async () => {
+    const user = userEvent.setup();
+    const { onCreatePoint } = renderBoard();
+    const first = within(card('n1')).getByRole('checkbox', { name: 'scratch.sort.select' });
+    const second = within(card('n2')).getByRole('checkbox', { name: 'scratch.sort.select' });
+    await user.click(first);
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.collect' }));
+    await user.click(first);
+    await user.click(second);
+    await user.type(screen.getByPlaceholderText('scratch.sort.pointTitlePlaceholder'), 'Only note two');
+    await user.click(screen.getByRole('radio', { name: 'structure.conclusion' }));
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.createPoint' }));
+
+    expect(onCreatePoint).toHaveBeenCalledWith('conclusion', 'Only note two', ['n2'], expect.any(String), undefined);
+  });
   it('renames a point and a sub-point in place', async () => {
     const user = userEvent.setup();
     const props = renderBoard();

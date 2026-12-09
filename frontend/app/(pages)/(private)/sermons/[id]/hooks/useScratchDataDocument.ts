@@ -1,17 +1,19 @@
+import { useRef } from 'react';
+
 import { useDataDocument, useDocumentActions } from '@/data-engine/react.client';
 import { newClientId } from '@/utils/clientId';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
+import { findPointSection, movePoint, type SectionKey } from '@/utils/outlineDnd';
 import { moveNoteTo } from '@/utils/scratchOrder';
 import {
   materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketches, outlineNoteTargetOf, resolveScratchDestination, sameScratchPlace, scratchNoteAt, scratchPlaceOf, outlineOrEmpty, outlineWithPoint, outlineWithSubPoint, outlineWithoutPoint, outlineWithoutSubPoint,
   placeScratchNotes, placeScratchNotesWithReminders, type ScratchPlace,
 } from '@/utils/scratchPlacement';
-import { readOutlineNoteText, withOutlineNoteText, withOutlineTitleText, type OutlineNoteTarget } from '@/utils/sermonNoteText';
+import { readOutlineNoteText, readOutlineTitleText, withOutlineNoteText, withOutlineTitleText, type OutlineNoteTarget } from '@/utils/sermonNoteText';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 
 import type { DocumentData, Json } from '@/data-engine/types';
 import type { ScratchNote, Sermon, SermonOutline } from '@/models/models';
-import type { SectionKey } from '@/utils/outlineDnd';
 
 type ScratchPatch = { text?: string; section?: ScratchNote['section'] | null };
 
@@ -30,6 +32,7 @@ function existing(document: DocumentData | null): DocumentData {
 export function useScratchDataDocument(sermonId: string | null) {
   const document = useDataDocument(sermonId ? { collection: 'sermons', id: sermonId } : null, { slot: 'scratch' });
   const actions = useDocumentActions();
+  const stagedPointIds = useRef(new Set<string>());
   // useDataDocument publishes failures. Void UI callbacks must not add an unhandled rejection.
   const write = (change: (sermon: DocumentData) => DocumentData) => {
     const captured = document.update(current => change(existing(current)));
@@ -44,15 +47,49 @@ export function useScratchDataDocument(sermonId: string | null) {
   const commitNow = (change: (sermon: DocumentData) => DocumentData): Promise<void> =>
     Promise.resolve(document.commit(current => change(existing(current)))).then(() => undefined, () => undefined);
   /** One gesture, one write: a new point and the notes it was made from land together. */
-  const createPointWithScratch = (section: SectionKey, title: string, noteIds: string[]): string | null => {
+  const createPointWithScratch = async (section: SectionKey, title: string, noteIds: readonly string[], pointId: string,
+    retry?: 'same' | 'edited'): Promise<boolean> => {
     const text = title.trim();
-    if (!text) return null;
-    const pointId = newClientId();
-    write(sermon => withNotes(
-      withOutline(sermon, outlineWithPoint(outlineOf(sermon), section, { id: pointId, text })),
-      placeScratchNotes(notesOf(sermon), noteIds, { section, pointId, subPointId: null }),
-    ));
-    return pointId;
+    if (!text) return false;
+    let savedAsShown = true;
+    await document.commit((current, confirmed) => {
+      const sermon = existing(current);
+      const outline = outlineOrEmpty(outlineOf(sermon));
+      const place = { section, pointId, subPointId: null };
+      const target = { kind: 'point', id: pointId } as const;
+      const present = resolveScratchDestination(outline, place);
+      const saved = confirmed?.value && resolveScratchDestination(outlineOf(confirmed.value), place);
+      if (retry === 'same' && (present || saved || stagedPointIds.current.has(pointId))) {
+        // A failed save can still have captured the point. Retry persistence without repeating the move or title edit.
+        const stillFiled = new Set(notesOf(sermon).filter(note => sameScratchPlace(scratchPlaceOf(note, outline), place)).map(note => note.id));
+        savedAsShown = Boolean(present && sameScratchPlace(present, place)
+          && readOutlineTitleText(outline, target) === text && noteIds.every(id => stillFiled.has(id)));
+        return sermon;
+      }
+      if (retry === 'edited' && (saved || present?.subPointId || (!present && stagedPointIds.current.has(pointId)))) {
+        throw Object.assign(new Error('The collected point has already been saved'), { code: 'scratch-collection-already-saved' });
+      }
+      const liveIds = new Set(notesOf(sermon).map(note => note.id));
+      if (noteIds.some(id => !liveIds.has(id))) {
+        throw Object.assign(new Error('A selected scratch note is no longer available'), { code: 'scratch-collection-selection-changed' });
+      }
+      const priorSection = findPointSection(outline, pointId);
+      let nextOutline = priorSection ? withOutlineTitleText(outline, target, text) ?? outline
+        : outlineWithPoint(outline, section, { id: pointId, text });
+      if (priorSection && priorSection !== section) nextOutline = movePoint(nextOutline, pointId, section, nextOutline[section].length);
+      const next = withOutline(sermon, nextOutline);
+      const notes = notesOf(next);
+      const byId = new Map(notes.map(note => [note.id, note]));
+      // A revised draft keeps the relative order of notes already filed here.
+      const unfiled = noteIds.filter(id => {
+        const note = byId.get(id);
+        return note && !sameScratchPlace(scratchPlaceOf(note, nextOutline), place);
+      });
+      stagedPointIds.current.add(pointId);
+      return unfiled.length ? withNotes(next, placeScratchNotes(notes, unfiled, place)) : next;
+    });
+    stagedPointIds.current.delete(pointId);
+    return savedAsShown;
   };
   const addOutlinePoint = (section: SectionKey, title: string) => {
     const text = title.trim();
