@@ -345,12 +345,16 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
     measureNavFit();
   });
 
-  useLayoutEffect(() => {
-    const zone = navZoneRef.current;
+  // Conduct can replace this node without remounting DashboardNav itself.
+  const observeNavZone = useCallback((zone: HTMLDivElement | null) => {
+    navZoneRef.current = zone;
     if (!zone || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => measureNavFit());
+    const observer = new ResizeObserver(measureNavFit);
     observer.observe(zone);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      navZoneRef.current = null;
+    };
   }, [measureNavFit]);
 
   /**
@@ -362,13 +366,22 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
     const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
     if (!fonts?.ready) return;
     let cancelled = false;
-    fonts.ready.then(() => {
-      if (!cancelled) resetNavFit();
-    }).catch(() => { });
+    const refitForFonts = () => {
+      if (cancelled) return;
+      resetNavFit();
+      // A reset of the full row doesn't cause a render. Other layouts first
+      // need to render the widest row so its new widths can be measured.
+      if (navLabelsShownRef.current && !navTightShownRef.current && wordmarkShownRef.current && feedbackLabelShownRef.current) {
+        measureNavFit();
+      }
+    };
+    fonts.addEventListener?.('loadingdone', refitForFonts);
+    fonts.ready.then(refitForFonts).catch(() => { });
     return () => {
       cancelled = true;
+      fonts.removeEventListener?.('loadingdone', refitForFonts);
     };
-  }, [resetNavFit]);
+  }, [measureNavFit, resetNavFit]);
 
   const settingsNavItem = navItems.find((item) => item.key === 'settings');
   const SettingsIcon = settingsNavItem?.icon;
@@ -502,7 +515,7 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
             icons stay out in the open — the accessible name still carries the
             label, and `title` gives it back on hover.
           */}
-          <div ref={navZoneRef} className={`min-w-0 flex-1 ${modeToggle ? 'lg:col-start-1 lg:row-start-1' : ''}`}>
+          <div ref={observeNavZone} className={`min-w-0 flex-1 ${modeToggle ? 'lg:col-start-1 lg:row-start-1' : ''}`}>
           <ul
             ref={navListRef}
             /*

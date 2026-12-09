@@ -13487,3 +13487,11 @@ In Sermons → open a sermon → Structure → Sort thoughts, the signed-in erro
 Both regressions went red to green. All 37 related tests, TypeScript, the production build, scoped ESLint and independent review passed. Hidden Chrome on local emulators triggered both real boundaries. In each case it found the heading focused, moved to Back with Tab, and returned to the previous sermon with Enter. The captured screens show the Back focus indicator. Evidence is in artifacts/dec09-error-screen-focus/README.md.
 
 After authorized release, verify that ordinary keyboard navigation still reaches Structure. Exercise forced boundary failures and the full keyboard sequence on the isolated emulator.
+
+### BUG-20261208-top-bar-does-not-measure-after-font-swap-or-conduct-page · Refit the navigation after a font loads and after Conduct
+
+The desktop navigation now remeasures its full row after a font loads, even when the viewport and the navigation container stay the same width. The resize observer follows its mounted container into and out of Groups → open a group → Start Meeting.
+
+Three regressions went red to green. The smaller-font control and all 99 related tests passed. TypeScript, the production build and independent review passed. Scoped ESLint had zero errors and the same existing complexity warning as the baseline. In hidden Chrome on local emulators, a delayed font switched all eight labels to accessible icons at a fixed viewport width. After returning from Conduct, narrowing and widening the window removed and restored the labels. Calendar opened from the fitted bar. Evidence is in artifacts/dec09-navbar-fit/README.md.
+
+After authorized release, open and exit Conduct with a disposable group, then narrow and widen the desktop window. Look for all section links and verify an ordinary navigation. Keep the delayed test font on the local emulator.

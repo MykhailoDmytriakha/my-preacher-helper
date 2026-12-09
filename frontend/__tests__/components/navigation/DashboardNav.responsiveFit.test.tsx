@@ -29,8 +29,9 @@ jest.mock('next/link', () => ({
   ),
 }));
 
+let mockPathname = '/dashboard';
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/dashboard',
+  usePathname: () => mockPathname,
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
   useSearchParams: () => ({ get: () => undefined, toString: () => '' }),
 }));
@@ -86,15 +87,21 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
-const observerCallbacks: ResizeObserverCallback[] = [];
+const observedZones = new Map<Element, ResizeObserverCallback>();
 
 class TestResizeObserver {
-  constructor(callback: ResizeObserverCallback) {
-    observerCallbacks.push(callback);
+  private target?: Element;
+
+  constructor(private readonly callback: ResizeObserverCallback) { }
+
+  observe(target: Element) {
+    this.target = target;
+    observedZones.set(target, this.callback);
   }
-  observe() { }
-  unobserve() { }
-  disconnect() { }
+
+  disconnect() {
+    if (this.target) observedZones.delete(this.target);
+  }
 }
 
 const LABELLED_LIST = 900;
@@ -123,13 +130,18 @@ const sizeWords = () => {
  * would make dropping a word look like it bought nothing, and the component would read as
  * broken while being right.
  */
-const layout = ({ available }: { available: number }) => {
+const layout = ({ available, labelled = LABELLED_LIST, tight = TIGHT_LIST, resize = true }: {
+  available: number;
+  labelled?: number;
+  tight?: number;
+  resize?: boolean;
+}) => {
   const list = screen.getByRole('list', { name: 'Основная навигация' });
   // Read, not fixed: a squeezed row really is narrower, and a constant here would make the
   // squeeze look like it bought nothing.
   Object.defineProperty(list, 'scrollWidth', {
     configurable: true,
-    get: () => (list.className.includes('gap-0.5') ? TIGHT_LIST : LABELLED_LIST),
+    get: () => (list.className.includes('gap-0.5') ? tight : labelled),
   });
   const zone = list.parentElement;
   if (!zone) throw new Error('no nav zone');
@@ -142,31 +154,95 @@ const layout = ({ available }: { available: number }) => {
   });
   sizeWords();
 
-  act(() => {
-    observerCallbacks.forEach((callback) => callback([], {} as ResizeObserver));
-  });
+  if (resize) act(() => observedZones.get(zone)?.([], {} as ResizeObserver));
   // The words are re-sized after each pass too: a span that has just come back has no stub.
   sizeWords();
+  return zone;
 };
 
 describe('DashboardNav fitting the width it actually has', () => {
   const originalResizeObserver = globalThis.ResizeObserver;
+  const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  let fonts: EventTarget & { ready: Promise<void> };
+  let finishInitialFonts: () => void;
+  let view: ReturnType<typeof render>;
+
+  const bar = () => <TestProviders><DashboardNav /></TestProviders>;
+  const calendar = () => screen.getByRole('link', { name: 'Календарь' });
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    observerCallbacks.length = 0;
+    observedZones.clear();
+    mockPathname = '/dashboard';
     globalThis.ResizeObserver = TestResizeObserver as unknown as typeof ResizeObserver;
+    fonts = Object.assign(new EventTarget(), {
+      ready: new Promise<void>((resolve) => { finishInitialFonts = resolve; }),
+    });
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
 
-    render(
-      <TestProviders>
-        <DashboardNav />
-      </TestProviders>
-    );
+    view = render(bar());
     await screen.findByRole('list', { name: 'Основная навигация' });
   });
 
   afterEach(() => {
     globalThis.ResizeObserver = originalResizeObserver;
+    if (originalFonts) Object.defineProperty(document, 'fonts', originalFonts);
+    else Reflect.deleteProperty(document, 'fonts');
+  });
+
+  it('remeasures changed font metrics when the full row was already shown and the zone did not resize', async () => {
+    layout({ available: 940 });
+    expect(calendar()).toHaveTextContent('Календарь');
+
+    layout({ available: 940, labelled: 1550, tight: 1380, resize: false });
+    await act(async () => finishInitialFonts());
+
+    expect(calendar()).toHaveAttribute('title', 'Календарь');
+  });
+
+  it('refits again when a font starts loading after the first set was ready', async () => {
+    layout({ available: 940 });
+    await act(async () => finishInitialFonts());
+    expect(calendar()).toHaveTextContent('Календарь');
+
+    layout({ available: 940, labelled: 1550, tight: 1380, resize: false });
+    act(() => { fonts.dispatchEvent(new Event('loadingdone')); });
+
+    expect(calendar()).toHaveAttribute('title', 'Календарь');
+  });
+
+  it('takes a fresh full measurement when a smaller font makes the names fit again', async () => {
+    layout({ available: 600, labelled: 1550, tight: 1380 });
+    expect(calendar()).toHaveAttribute('title', 'Календарь');
+
+    layout({ available: 600, labelled: 500, tight: 420, resize: false });
+    await act(async () => finishInitialFonts());
+
+    expect(calendar()).toHaveTextContent('Календарь');
+  });
+
+  it('observes the mounted zone through Conduct and back to the regular page', () => {
+    const dashboardZone = layout({ available: 1200 });
+    expect(calendar()).toHaveTextContent('Календарь');
+
+    mockPathname = '/groups/g1/conduct';
+    view.rerender(bar());
+    const conductZone = layout({ available: 400 });
+    expect(conductZone).not.toBe(dashboardZone);
+    expect(calendar()).toHaveAttribute('title', 'Календарь');
+    expect(observedZones.has(dashboardZone)).toBe(false);
+
+    mockPathname = '/groups/g1';
+    view.rerender(bar());
+    const groupZone = layout({ available: 1200 });
+    expect(groupZone).not.toBe(conductZone);
+    expect(calendar()).toHaveTextContent('Календарь');
+    expect(observedZones.has(conductZone)).toBe(false);
+
+    layout({ available: 400 });
+    expect(calendar()).toHaveAttribute('title', 'Календарь');
+    view.unmount();
+    expect(observedZones.has(groupZone)).toBe(false);
   });
 
   it('keeps every word on the bar when the sections fit as they are', () => {
