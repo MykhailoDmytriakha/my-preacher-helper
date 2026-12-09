@@ -30,7 +30,7 @@ export default function ScriptureOpening({ text, places = [], onOpen }: Scriptur
       <button
         type="button"
         onClick={() => {
-          if (links) links.onOpen(place.reference);
+          if (links) links.onOpen(place.citationBible ? { ...place.reference, visitBible: place.citationBible } : place.reference);
           else onOpen?.(place.href, place);
         }}
         className={SCRIPTURE_LINK_CLASSES}

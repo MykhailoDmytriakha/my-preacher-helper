@@ -107,13 +107,15 @@ export function WrittenInMark({ bible }: { bible: BibleId }) {
   );
 }
 
-function ScriptureLink({ found, children, tone = 'default' }: { found: Pick<ReferenceInText, 'raw' | 'reference' | 'writtenIn'>; children: ReactNode; tone?: ScriptureLinkTone }) {
+type ScriptureLinkData = Pick<ReferenceInText, 'raw' | 'reference' | 'writtenIn' | 'citationBible'>;
+
+function ScriptureLink({ found, children, tone = 'default' }: { found: ScriptureLinkData; children: ReactNode; tone?: ScriptureLinkTone }) {
   const links = useScriptureLinks();
   if (!links) return <>{children}</>;
   const open = (event: MouseEvent) => {
     // The text may sit in something pressable — a block row selects its block: the press is the link's.
     event.stopPropagation();
-    links.onOpen(found.reference);
+    links.onOpen(found.citationBible ? { ...found.reference, visitBible: found.citationBible } : found.reference);
   };
   return (
     <>
@@ -151,7 +153,7 @@ export function MarkdownScriptureLink({ children, ...props }: { children?: React
   const data = props['data-reference'];
   const found = useMemo(() => {
     try {
-      return JSON.parse(data ?? '') as Pick<ReferenceInText, 'raw' | 'reference' | 'writtenIn'>;
+      return JSON.parse(data ?? '') as ScriptureLinkData;
     } catch {
       return null;
     }

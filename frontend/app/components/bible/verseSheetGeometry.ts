@@ -12,7 +12,7 @@ import type { ScriptureRefShape } from '@/utils/scriptureReference';
  * A reference the window opens: its numbers are in `bible`. The window names it itself, in the Bible
  * it reads, so the words a person pressed never travel with it.
  */
-export type SheetReference = ScriptureRefShape & { bible: BibleId };
+export type SheetReference = ScriptureRefShape & { bible: BibleId; visitBible?: BibleId };
 
 /** The longest passage lit at once: a chapter range is a few chapters, never a whole book by accident. */
 const MAX_LIT_VERSES = 600;

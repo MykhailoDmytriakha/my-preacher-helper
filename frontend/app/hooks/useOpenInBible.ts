@@ -6,6 +6,7 @@ import { useCallback } from 'react';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { bibleHref } from '@/utils/bibleLink';
 
+import type { BibleId } from '@/utils/bibles';
 import type { ScriptureRefShape } from '@/utils/scriptureReference';
 
 /**
@@ -36,8 +37,8 @@ export function useOpenInBible(beforeSwitch?: () => Promise<boolean>, fallbackPa
   );
 
   const openReference = useCallback(
-    (reference: ScriptureRefShape): Promise<boolean> => {
-      const href = bibleHref(reference, { locale, from: here });
+    (reference: ScriptureRefShape & { visitBible?: BibleId }): Promise<boolean> => {
+      const href = bibleHref(reference, { locale, from: here, visitBible: reference.visitBible });
       return href ? openHref(href) : Promise.resolve(false);
     },
     [here, locale, openHref]

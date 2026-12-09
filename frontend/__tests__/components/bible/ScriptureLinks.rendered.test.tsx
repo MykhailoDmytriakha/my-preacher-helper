@@ -39,6 +39,17 @@ describe('ScriptureLinks — a reference in text is a link where a screen opens 
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ book: 'Romans', chapter: 12, fromVerse: 1, toVerse: 2 }));
   });
 
+  it('opens an explicitly marked quote in its own Bible from formatted Markdown', () => {
+    const onOpen = jest.fn();
+    render(<ScriptureLinks onOpen={onOpen} writtenIn="ru">
+      <MarkdownDisplay content={'Прочитайте **1Цар 3:5** (Огиенко).'} />
+    </ScriptureLinks>);
+    const link = screen.getByRole('button', { name: '1Цар 3:5' });
+    fireEvent.click(link);
+    expect(onOpen).toHaveBeenCalledWith({ book: '1 Kings', bible: 'ubio', chapter: 3, fromVerse: 5, visitBible: 'ubio' });
+    expect(link.closest('p')).toHaveTextContent('Прочитайте 1Цар 3:5 (Огиенко).');
+  });
+
   it.each([
     ['bold', '**Притч. 1:23**; 3:11–12; 9:8–9', 'strong'],
     ['italic', '*Притч. 1:23*; 3:11–12; 9:8–9', 'em'],

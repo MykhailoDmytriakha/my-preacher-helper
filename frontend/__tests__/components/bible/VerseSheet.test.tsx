@@ -39,6 +39,19 @@ describe('VerseSheet — the passage over the screen', () => {
     expect(fetchBookText).toHaveBeenCalledWith('Ruth', 'rst', expect.objectContaining({ fetchFn: expect.any(Function) }));
   });
 
+  it('reads a copied quote in its recorded Bible and takes the same visit to the full reader', async () => {
+    const reference = { bible: 'ubio', book: 'Ruth', chapter: 1, fromVerse: 2, visitBible: 'ubio' } as const;
+    const openInBible = jest.fn();
+    render(<VerseSheet reference={reference} onClose={jest.fn()} openInBible={openInBible} />);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(lit(dialog)).toEqual(['1:2']));
+    expect(fetchBookText).toHaveBeenCalledWith('Ruth', 'ubio', expect.objectContaining({ fetchFn: expect.any(Function) }));
+    expect(within(dialog).getByText('bible.translations.ubio.name')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'bible.sheet.openInBible' }));
+    expect(openInBible).toHaveBeenCalledWith(reference);
+    expect(window.localStorage.getItem('bible:translation')).toBe('rst');
+  });
+
   it('keeps both endpoint chapters in the verse window', async () => {
     render(<VerseSheet reference={{ bible: 'rst', book: 'Ruth', chapter: 1, fromVerse: 2, endChapter: 2, toVerse: 1 }} onClose={jest.fn()} />);
     const dialog = await screen.findByRole('dialog', { name: 'Ruth.1:2-2:1' });

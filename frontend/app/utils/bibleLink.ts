@@ -1,6 +1,6 @@
 import { textLanguage, type AppLocale } from '@/utils/appLocale';
 import { getBookById } from '@/utils/bibleBooks';
-import { BIBLES } from '@/utils/bibles';
+import { bibleForCitationMark, BIBLES } from '@/utils/bibles';
 import { bookSlug } from '@/utils/bibleText';
 import { verseEndChapter, referenceBibleFor, sameScriptureReference, withStoredBible } from '@/utils/scriptureReferenceNumbering';
 import { bookNameLanguages, exactBook, MAX_REFERENCE_BOOK_WORDS, parseReferenceText } from '@/utils/scriptureReferenceParser';
@@ -18,6 +18,7 @@ import type { ScriptureRefShape } from '@/utils/scriptureReference';
  * - `to`   — the last verse of the passage, with its chapter when different: `at`…`to` are lit on arrival;
  * - `tr`   — the Bible the numbers are in; the reader finds the place in the Bible it reads
  *            (`utils/versification`), so a screen never renumbers a reference itself;
+ * - `visit` — the Bible the quoted words came from, used for this arrival;
  * - `from` — the screen the reference was tapped on: the reader's way back.
  *
  * Screens build the address here and the Bible page reads it here; neither spells the query.
@@ -94,6 +95,8 @@ export type BibleLinkOptions = {
   locale: AppLocale;
   /** Explicitly open the translation that owns word-level marks, rather than renumbering a reference. */
   readingBible?: BibleId;
+  /** Open a copied quote in its source Bible for this visit, without changing the reading preference. */
+  visitBible?: BibleId;
   /**
    * The language of the text a typed reference stands in (`textLanguage`), when its letters say it:
    * it decides a book Russian and Ukrainian write alike ("1Цар"), before the interface does.
@@ -104,7 +107,7 @@ export type BibleLinkOptions = {
 };
 
 /** The address that opens a stored reference in the Bible, or null when its book is unknown. */
-export function bibleHref(ref: ScriptureRefShape, { locale, from, readingBible }: BibleLinkOptions): string | null {
+export function bibleHref(ref: ScriptureRefShape, { locale, from, readingBible, visitBible }: BibleLinkOptions): string | null {
   if (!getBookById(ref.book)) return null;
   // A reference written before Bibles were kept is read as the interface typed it then.
   const stored = ref.bible ? ref : withStoredBible(ref, locale);
@@ -125,6 +128,7 @@ export function bibleHref(ref: ScriptureRefShape, { locale, from, readingBible }
     query.set('tr', bible);
   }
   if (readingBible) query.set('read', readingBible);
+  if (visitBible) query.set('visit', visitBible);
   const back = wayBackPath(from);
   if (back) query.set('from', back);
   return `/bible?${query.toString()}`;
@@ -262,18 +266,17 @@ export type LinkedReference = ReferenceInText & { href: string };
  */
 export function verseReferences(text: string, options: BibleLinkOptions): LinkedReference[] {
   const opening = leadingReference(text, options);
-  const places: LinkedReference[] = opening ? [
-    { start: 0, end: opening.end, raw: text.slice(0, opening.end), reference: opening.reference, href: opening.href,
+  const places: ReferenceInText[] = opening ? [
+    { start: 0, end: opening.end, raw: text.slice(0, opening.end), reference: opening.reference,
       ...(opening.writtenIn ? { writtenIn: opening.writtenIn } : {}) },
     ...(opening.rest ?? []),
   ] : [];
   const after = places.length ? places[places.length - 1].end : 0;
-  for (const found of referencesInText(text, options.locale, options.written ?? textLanguage(text))) {
-    if (found.start < after) continue;
-    const href = bibleHref(found.reference, options);
-    if (href) places.push({ ...found, href });
-  }
-  return places;
+  places.push(...unmarkedReferencesInText(text, options.locale, options.written).filter(found => found.start >= after));
+  return applyCitationMarks(text, places).flatMap(found => {
+    const href = bibleHref(found.reference, { ...options, visitBible: found.citationBible ?? options.visitBible });
+    return href ? [{ ...found, href }] : [];
+  });
 }
 
 /**
@@ -306,6 +309,8 @@ function withRestOfList(text: string, opening: LeadingReference | null, options:
  */
 export type ReferenceInText = {
   start: number; end: number; raw: string; reference: ScriptureRefShape & { bible: BibleId }; writtenIn?: BibleId;
+  /** An explicit Bible mark present in the original text, so it needs no additional chip. */
+  citationBible?: BibleId;
   /**
    * For a place of a list written without its book ("17" in "Притч. 29:15, 17"), the list's first
    * place, where the book is named: words that point a person to the place show that one.
@@ -364,6 +369,10 @@ const OPENING_MARKS = /^[([«"'“„*_]*/u;
  * "Даниил 3 года"; and a place the book does not have is no reference.
  */
 export function referencesInText(text: string, locale: AppLocale, written?: AppLocale | null): ReferenceInText[] {
+  return applyCitationMarks(text, unmarkedReferencesInText(text, locale, written));
+}
+
+function unmarkedReferencesInText(text: string, locale: AppLocale, written?: AppLocale | null): ReferenceInText[] {
   // The document's words decide (`written`); the text's own only where the screen gives none.
   const language = written ?? textLanguage(text);
   // Words end at spaces and at list marks: "Рим 8:28;Еф 4:1" holds two.
@@ -394,6 +403,53 @@ export function referencesInText(text: string, locale: AppLocale, written?: AppL
     }
   });
   return found;
+}
+
+/** A copy puts its mark immediately after a single address or a same-book list. */
+function applyCitationMarks(text: string, inferred: ReferenceInText[]): ReferenceInText[] {
+  const marked: { start: number; end: number; references: ReferenceInText[] }[] = [];
+  let previousMarkEnd = 0;
+  for (const match of text.matchAll(/\(([^()\r\n]{1,32})\)/gu)) {
+    const bible = bibleForCitationMark(match[1]);
+    if (!bible) continue;
+    const from = Math.max(previousMarkEnd, text.lastIndexOf('\n', match.index - 1) + 1, text.lastIndexOf('\r', match.index - 1) + 1);
+    const prefix = text.slice(from, match.index).trimEnd();
+    if (!/\d$/u.test(prefix)) continue;
+    const end = from + prefix.length;
+    const language = BIBLES[bible].language;
+    const source = unmarkedReferencesInText(prefix, language, language);
+    const last = source.at(-1);
+    previousMarkEnd = match.index + match[0].length;
+    if (!last || !onlyListPlaces(prefix.slice(last.end), language)) {
+      // A marked place missing in its source Bible must not become a link to another book.
+      const guess = inferred.findLast(found => found.start >= from && found.end <= end
+        && onlyListPlaces(prefix.slice(found.end - from), language));
+      if (guess) marked.push({ start: guess.listHead?.start ?? guess.start, end, references: [] });
+      continue;
+    }
+    const start = last.listHead?.start ?? last.start;
+    const references = source.filter(found => found.start >= start).map(({ start, end, raw, reference, listHead }) => ({
+      start: from + start, end: from + end, raw, reference: { ...reference, bible }, citationBible: bible,
+      ...(listHead ? { listHead: { ...listHead, start: from + listHead.start } } : {}),
+    }));
+    marked.push({ start: from + start, end, references });
+  }
+  if (!marked.length) return inferred;
+  return [...inferred.filter(found => !marked.some(group => found.start < group.end && group.start < found.end)),
+    ...marked.flatMap(group => group.references)].sort((a, b) => a.start - b.start);
+}
+
+/** Syntactic list continuations still belong to the citation when a verse number is out of bounds. */
+function onlyListPlaces(tail: string, locale: AppLocale): boolean {
+  let rest = tail;
+  while (rest) {
+    const separator = LIST_MARK.exec(rest);
+    if (!separator) return false;
+    const place = proseNumbers(rest.slice(separator[0].length), locale, locale);
+    if (!place) return false;
+    rest = rest.slice(separator[0].length + place[0].length);
+  }
+  return true;
 }
 
 /** A rejected «1 - John 4 - 5» also stays plain when the scanner reaches the word «John». */

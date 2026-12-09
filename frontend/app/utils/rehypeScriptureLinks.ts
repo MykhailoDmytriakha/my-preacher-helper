@@ -118,11 +118,11 @@ function linkGroup(children: ElementContent[], found: ReferenceInText): Element 
   if (children.length === 1 && first.type === 'element' && joinsInlineText(first)) {
     return { ...first, children: [linkGroup(first.children, found)] };
   }
-  const { raw, reference, writtenIn } = found;
+  const { raw, reference, writtenIn, citationBible } = found;
   return {
     type: 'element',
     tagName: SCRIPTURE_LINK_TAG,
-    properties: { dataReference: JSON.stringify({ raw, reference, writtenIn }) },
+    properties: { dataReference: JSON.stringify({ raw, reference, writtenIn, citationBible }) },
     children,
   };
 }

@@ -34,5 +34,18 @@ export const BIBLES: Readonly<Record<BibleId, BibleInfo>> = {
 export const isBibleId = (value: unknown): value is BibleId =>
   typeof value === 'string' && (BIBLE_IDS as readonly string[]).includes(value);
 
+/** Copied quotes outlive changes in the interface language and in its short labels. */
+const citationMarks: Record<BibleId, readonly string[]> = {
+  rst: ['Synodal', 'Синод.', 'RST', 'РСТ'],
+  ubio: ['Ohienko', 'Огиенко', 'Огієнко', 'UBIO', 'УБІО'],
+  kjv: ['KJV'],
+};
+const markKey = (title: string) => title.normalize('NFKC').trim().toLowerCase().replace(/\.$/u, '');
+
+export function bibleForCitationMark(title: string): BibleId | undefined {
+  const key = markKey(title);
+  return BIBLE_IDS.find(bible => citationMarks[bible].some(mark => markKey(mark) === key));
+}
+
 /** The Bible a person reads before choosing one: the one in the interface's language. */
 export const bibleForLocale = (locale: AppLocale): BibleId => ({ ru: 'rst', uk: 'ubio', en: 'kjv' } as const)[locale];

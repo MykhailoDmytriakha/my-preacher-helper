@@ -21,13 +21,13 @@ jest.mock('@/components/bible/BibleBookReader', () => ({
 beforeEach(() => { mockChangeBible.mockClear(); jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
-it('clears an explicit reading arrival using the current address without reviving a closed analysis', () => {
-  mockParams = new URLSearchParams('book=ephesians&at=1:1&tr=rst&read=rst&analysis=closed-analysis&mode=view&from=/studies');
-  window.history.replaceState({ __NA: true, _N: true, bibleEntry: 'visit', custom: 'kept' }, '', '/bible?book=ephesians&at=1:1&tr=rst&read=rst&from=/studies');
+it.each(['read', 'visit'])('clears a %s arrival without reviving a closed analysis', (arrival) => {
+  mockParams = new URLSearchParams(`book=ephesians&at=1:1&tr=rst&${arrival}=rst&analysis=closed-analysis&mode=view&from=/studies`);
+  window.history.replaceState({ __NA: true, _N: true, bibleEntry: 'visit', custom: 'kept' }, '', `/bible?book=ephesians&at=1:1&tr=rst&${arrival}=rst&from=/studies`);
   render(<BiblePage />);
   fireEvent.click(screen.getByRole('button', { name: 'Choose KJV' }));
   const address = new URL(window.location.href);
-  expect(address.searchParams.has('read')).toBe(false);
+  expect(address.searchParams.has(arrival)).toBe(false);
   expect(address.searchParams.has('analysis')).toBe(false);
   expect(address.searchParams.has('mode')).toBe(false);
   expect(address.searchParams.get('book')).toBe('ephesians');

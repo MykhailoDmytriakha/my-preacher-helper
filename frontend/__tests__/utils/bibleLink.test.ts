@@ -1,4 +1,9 @@
 import { bibleHref, bibleHrefForText, leadingReference, namesAPlace, parsePassageEnd, referenceFromText, referencesInText, verseReferences, wayBackKind, wayBackPath } from '@/utils/bibleLink';
+import { bibleForCitationMark, BIBLE_IDS } from '@/utils/bibles';
+
+import en from '../../locales/en/translation.json';
+import ru from '../../locales/ru/translation.json';
+import uk from '../../locales/uk/translation.json';
 
 const query = (href: string | null) => Object.fromEntries(new URL(href ?? '/none', 'https://app.test').searchParams);
 
@@ -172,6 +177,44 @@ describe('leadingReference — the passage a sermon\'s verse names first', () =>
 describe('verseReferences — every place a sermon\'s verse names', () => {
   const places = (text: string) => verseReferences(text, { locale: 'ru', from: '/sermons/s1' })
     .map((place) => ({ text: text.slice(place.start, place.end), ...query(place.href) }));
+
+  it('recognizes the short mark that a copy can write in each interface language', () => {
+    for (const locale of [en, ru, uk]) {
+      for (const bible of BIBLE_IDS) expect(bibleForCitationMark(locale.bible.translations[bible].short)).toBe(bible);
+    }
+  });
+
+  it.each(['Огиенко', 'УБІО'])('opens a copied quote in the Bible named by its %s mark', (mark) => {
+    const verse = `1Цар 3:5 (${mark}): "Й Господь з’явився Соломонові."`;
+    expect(verseReferences(verse, { locale: 'ru', written: 'ru', from: '/sermons/s1' }).map(place => ({
+      text: verse.slice(place.start, place.end), ...query(place.href),
+    }))).toEqual([{ text: '1Цар 3:5', book: '1-kings', at: '3:5', to: '5', tr: 'ubio', visit: 'ubio', from: '/sermons/s1' }]);
+  });
+
+  it('applies a mark to the whole shorthand list and leaves later unmarked references alone', () => {
+    expect(places('1Цар 3:5, 7 (Огиенко): "Цитата."\n1Цар 3:5: "Другой стих."')).toEqual([
+      expect.objectContaining({ text: '1Цар 3:5', book: '1-kings', at: '3:5', visit: 'ubio' }),
+      expect.objectContaining({ text: '7', book: '1-kings', at: '3:7', visit: 'ubio' }),
+      expect.objectContaining({ text: '1Цар 3:5', book: '1-samuel', at: '3:5', tr: 'rst' }),
+    ]);
+  });
+
+  it('does not link to a different book if the marked Bible does not contain the chapter', () => {
+    expect(places('1Цар 30:4 (Огиенко): "Ошибочный номер главы."')).toEqual([]);
+    expect(places('1Цар 30:4, 5 (Огиенко): "Ошибочный номер главы."')).toEqual([]);
+  });
+
+  it('keeps the valid head of a marked list in its own book when a later verse is missing', () => {
+    expect(places('1Цар 3:5, 40 (Огиенко): "Ошибочный номер стиха."')).toEqual([
+      expect.objectContaining({ text: '1Цар 3:5', book: '1-kings', at: '3:5', visit: 'ubio' }),
+    ]);
+  });
+
+  it('reads an explicit mark on a quotation inside ordinary text without adding another mark', () => {
+    const result = referencesInText('Прочитайте 1Цар 3:5 (Ohienko).', 'ru', 'ru');
+    expect(result).toMatchObject([{ raw: '1Цар 3:5', citationBible: 'ubio', reference: { book: '1 Kings', bible: 'ubio' } }]);
+    expect(result[0]).not.toHaveProperty('writtenIn');
+  });
 
   // Feedback 2026-12-01, «Текст не подсвечивается для открытия в библии»: the second passage stayed words.
   it('links a second passage on its own line, each to its own place', () => {

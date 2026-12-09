@@ -37,15 +37,18 @@ export default function BiblePage() {
   const place = parsePlaceParam(searchParams?.get('at'));
   const placeBible = searchParams?.get('tr');
   const requestedBible = searchParams?.get('read');
+  const quotedBible = searchParams?.get('visit');
   const passageEnd = parsePassageEndpoint(searchParams?.get('to'));
   const cameFrom = wayBackPath(searchParams?.get('from'));
   const bookId = slug ? bookIdFromSlug(slug) : undefined;
   const [lastPlace, setLastPlace] = useState<LastPlace | null>(null);
   const [storageFailed, setStorageFailed] = useState(false);
   const analysisBible = searchParams?.get('analysis') && isBibleId(placeBible) ? placeBible : undefined;
+  const visitBible = isBibleId(quotedBible) ? quotedBible : analysisBible;
   // An unnumbered arrival waits for known numbering; an analysis visits its own Bible without replacing the device choice.
   const { bible, changeBible } = useReadingBible(Boolean(bookId && place && !isBibleId(placeBible)),
-    bookId ? (isBibleId(requestedBible) ? requestedBible : analysisBible) : undefined, { persistRequested: !analysisBible });
+    bookId ? (isBibleId(requestedBible) ? requestedBible : visitBible) : undefined,
+    { persistRequested: !analysisBible && isBibleId(requestedBible) });
 
   useEffect(() => {
     if (!slug) setLastPlace(readLastPlace());
@@ -111,8 +114,9 @@ export default function BiblePage() {
   const chooseBible = useCallback((next: Parameters<typeof changeBible>[0]) => {
     // The arrival has been followed; an explicit later picker choice owns this visit.
     const query = new URLSearchParams(window.location.search);
-    if (query.has('read')) {
+    if (query.has('read') || query.has('visit')) {
       query.delete('read');
+      query.delete('visit');
       replaceHistoryAddress(`/bible?${query.toString()}`);
     }
     changeBible(next);

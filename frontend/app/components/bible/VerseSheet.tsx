@@ -71,7 +71,7 @@ export function VerseSheet({ reference, onClose, keepVisible, related, openInBib
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   if (!reference || !mounted) return null;
-  const key = `${reference.bible}|${reference.book}|${reference.chapter ?? ''}:${reference.fromVerse ?? ''}-${reference.toChapter ?? ''}:${reference.toVerse ?? ''}:${verseEndChapter(reference) ?? ''}`;
+  const key = `${reference.bible}|${reference.visitBible ?? ''}|${reference.book}|${reference.chapter ?? ''}:${reference.fromVerse ?? ''}-${reference.toChapter ?? ''}:${reference.toVerse ?? ''}:${verseEndChapter(reference) ?? ''}`;
   // Over everything the page draws, a meeting's own full-screen layer included.
   return createPortal(<Sheet key={key} reference={reference} onClose={onClose} keepVisible={keepVisible} related={related} openInBible={openInBible} />, document.body);
 }
@@ -79,9 +79,12 @@ export function VerseSheet({ reference, onClose, keepVisible, related, openInBib
 type LoadState = { status: 'loading' } | { status: 'ready'; text: BookText } | { status: 'error' };
 
 /** "Open" on a cross-reference read in the window: the screen's way out, at that passage in the Bible read; none without one. */
-const crossReferenceExit = (openInBible: VerseSheetProps['openInBible'], bible: BibleId) =>
+const crossReferenceExit = (openInBible: VerseSheetProps['openInBible'], bible: BibleId, visitBible?: BibleId) =>
   openInBible
-    ? (target: CrossReference) => openInBible({ bible, book: target.book, chapter: target.chapter, fromVerse: target.fromVerse, toVerse: target.toVerse, ...(target.endChapter !== undefined ? { endChapter: target.endChapter } : {}) })
+    ? (target: CrossReference) => openInBible({
+      bible, book: target.book, chapter: target.chapter, fromVerse: target.fromVerse, toVerse: target.toVerse,
+      ...(target.endChapter !== undefined ? { endChapter: target.endChapter } : {}), ...(visitBible ? { visitBible } : {}),
+    })
     : undefined;
 
 /** The passage on the Bible page, where the screen gives a way out; on a phone the short word leaves the reference its room. */
@@ -105,8 +108,8 @@ function OpenInBibleButton({ reference, openInBible }: { reference: SheetReferen
 function Sheet({ reference, onClose, keepVisible, related, openInBible }: { reference: SheetReference; onClose: () => void; keepVisible: VerseSheetProps['keepVisible']; related: VerseSheetProps['related']; openInBible: VerseSheetProps['openInBible'] }) {
   const { t, language: interfaceLanguage } = useTranslation();
   const locale = resolveAppLocale(interfaceLanguage);
-  // The Bible this device reads, as on the Bible page.
-  const reading: BibleId = useMemo(() => readTranslation(locale), [locale]);
+  // Quote markers select a Bible for this visit, while ordinary references use the device choice.
+  const reading: BibleId = useMemo(() => reference.visitBible ?? readTranslation(locale), [locale, reference.visitBible]);
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const { round, begin, due, asking, failed } = useReadAgainWhenReachable();
@@ -375,7 +378,7 @@ function Sheet({ reference, onClose, keepVisible, related, openInBible }: { refe
                 set={crossRefs.set}
                 verseText={crossRefs.verseText}
                 onClose={crossRefs.close}
-                onOpenReference={crossReferenceExit(openInBible, reading)}
+                onOpenReference={crossReferenceExit(openInBible, reading, reference.visitBible)}
                 layerClassName="z-[260]"
                 linkLayerClassName="z-[270]"
               />
