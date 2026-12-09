@@ -113,6 +113,7 @@ import { useRecoveryDiscovery as useDiscovery, type RecoveryDiscoveryOptions } f
 
 
 import type { StudyAnalysisWrite } from './analysisReshape';
+import type { DocumentWriteReceipt } from './commitReceipt';
 import type { EditorRecord, EditorState, RecoveryCheckpoint } from './controller';
 import type { DatedRowActionCapture } from './datedRowAction';
 import type { ManagedEditor, ManagedManualForm, ManualRecoveryPolicy } from './engine';
@@ -1839,7 +1840,8 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
       action?: 'bible-mark-stroke' | 'council-lifecycle' | ExegeticalPointEdit | { kind: 'thought-placement'; rowId: string }
         | Pick<Extract<EditorCommitAction, { kind: 'sermon-preparation-check' }>, 'kind' | 'field'>
         | Pick<Extract<EditorCommitAction, { kind: 'account-preference' }>, 'kind' | 'fields'>
-        | Extract<EditorCommitAction, { kind: 'council-assembly' | 'council-topic-kind' | 'sermon-plan-mode' | 'sermon-plan-text' | 'sermon-scratch-add' | 'sermon-scratch-placement' | 'outline-point-placement' | 'outline-subpoint-placement' | 'group-flow-step-placement' | 'council-topic-placement' | 'analysis-frame' | 'study-note-references' | 'document-tags' }>) => {
+        | Extract<EditorCommitAction, { kind: 'council-assembly' | 'council-topic-kind' | 'sermon-plan-mode' | 'sermon-plan-text' | 'sermon-scratch-add' | 'sermon-scratch-placement' | 'outline-point-placement' | 'outline-subpoint-placement' | 'group-flow-step-placement' | 'council-topic-placement' | 'analysis-frame' | 'study-note-references' | 'document-tags' }>,
+      onCaptured?: (receipt: DocumentWriteReceipt) => void) => {
       const timed = typeof action === 'string' || action?.kind === 'exegetical-point' || action?.kind === 'thought-placement' || action?.kind === 'sermon-preparation-check' || action?.kind === 'account-preference' || action?.kind === 'group-flow-step-placement' || action?.kind === 'council-topic-placement';
       const time = owner && timed ? actionClock.capture(owner) : undefined;
       const checkpoint = current?.state.checkpoint;
@@ -1858,6 +1860,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
           && isStableResourceReplacement(checkpoint.confirmed, editor.getState().checkpoint.confirmed)) {
           throw Object.assign(new Error('The shown record changed'), { code: 'decision-changed' });
         }
+        if (onCaptured) return editor.commit(updater, capture, receipt => { if (isCurrent()) onCaptured(receipt); });
         return capture ? editor.commit(updater, capture) : editor.commit(updater);
       });
     },

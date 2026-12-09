@@ -560,6 +560,7 @@ describe('ScratchPanel', () => {
       ['n1'],
       { section: 'main', pointId: 'existing-main', subPointId: 'existing-sub' },
       undefined,
+      expect.any(Function),
     );
   });
 });

@@ -74,8 +74,8 @@ interface ScratchSortingBoardProps {
   /** The note's words; each new `editSignal` opens them for editing. */
   renderText: (note: ScratchNote, editSignal: number, onEditingChange: (editing: boolean) => void) => React.ReactNode;
   onDelete: (noteId: string) => void;
-  /** Resolves after the placement is saved on this device. */
-  onPlace: (noteIds: string[], place: ScratchPlace, beforeId?: string) => Promise<void>;
+  /** Calls onPlaced when this placement is saved on the device, even if it needed a retry. */
+  onPlace: (noteIds: string[], place: ScratchPlace, beforeId?: string, onPlaced?: () => void) => Promise<void>;
   onCreatePoint: (section: SectionKey, title: string, noteIds: readonly string[], pointId: string, retry?: 'same' | 'edited') => Promise<boolean>;
   onAddPoint: (section: SectionKey, title: string) => void;
   onAddSubPoint: (pointId: string, title: string) => void;
@@ -114,7 +114,9 @@ export const resetPoolPanelForTests = () => poolPanelChoice.resetForTests();
 type Sheet = { kind: 'move' | 'group'; ids: string[] } | null;
 type GroupSubmission = { pointId: string; payload: string };
 type ScratchUndoGap = { notes: ScratchNoteIdentity[]; place: ScratchPlace; beforeId?: string };
-interface LastMove { words: string; back: ScratchUndoGap[] }
+type LandingAnchor = ScratchNoteIdentity & { inlineId?: string };
+type ScratchLanding = { place: ScratchPlace; before?: LandingAnchor; after?: LandingAnchor };
+interface LastMove { words: string; back: ScratchUndoGap[]; landing?: ScratchLanding }
 
 /** Restore each run before the first card that stayed in its original place. */
 function scratchUndoGaps(order: readonly string[], moved: ReadonlyMap<string, ScratchNoteIdentity>, place: ScratchPlace): ScratchUndoGap[] {
@@ -132,9 +134,21 @@ function scratchUndoGaps(order: readonly string[], moved: ReadonlyMap<string, Sc
   return gaps;
 }
 
-function resolveScratchUndo(gaps: readonly ScratchUndoGap[], notes: readonly ScratchNote[], outline: SermonOutline | undefined,
-  placeById: ReadonlyMap<string, ScratchPlace>) {
+function resolveScratchUndo(gaps: readonly ScratchUndoGap[], landing: ScratchLanding, notes: readonly ScratchNote[], outline: SermonOutline | undefined,
+  placeById: ReadonlyMap<string, ScratchPlace>, orderByPlace: ReadonlyMap<string, readonly string[]>) {
+  const placedAt = resolveScratchDestination(outline, landing.place);
+  if (!placedAt) return;
+  const order = orderByPlace.get(placeKey(placedAt)) ?? [];
   const existing = new Map(notes.map(note => [note.id, note]));
+  const anchorIndex = (anchor?: LandingAnchor) => {
+    if (!anchor) return -1;
+    const inline = anchor.inlineId ? order.indexOf(anchor.inlineId) : -1;
+    if (inline >= 0) return inline;
+    const card = resolveStoredScratchCard(outline, existing, anchor);
+    return card ? order.indexOf(card.id) : -1;
+  };
+  const left = anchorIndex(landing.after);
+  const right = anchorIndex(landing.before);
   const addressed = new Set(gaps.flatMap(gap => [...gap.notes.map(note => note.id), ...(gap.beforeId ? [gap.beforeId] : [])]));
   const resolved: { ids: string[]; place: ScratchPlace; beforeId?: string }[] = [];
   for (const { notes: moving, beforeId, place: original } of gaps) {
@@ -145,6 +159,9 @@ function resolveScratchUndo(gaps: readonly ScratchUndoGap[], notes: readonly Scr
     for (const wanted of moving) {
       const card = resolveStoredScratchCard(outline, existing, wanted);
       if (!card || (card.id !== wanted.id && addressed.has(card.id))) return;
+      const position = order.indexOf(card.id);
+      // An unrelated insertion is fine. Crossing a surviving neighbour means this is a different landing.
+      if (position <= left || (right >= 0 && position >= right)) return;
       addressed.add(card.id);
       ids.push(card.id);
     }
@@ -408,20 +425,28 @@ export default function ScratchSortingBoard({
       return [placeKey(from), from];
     }));
     const back = [...origins].flatMap(([key, from]) => scratchUndoGaps(orderByPlace.get(key) ?? [], moved, from));
+    const targetOrder = (orderByPlace.get(placeKey(place)) ?? []).filter(id => !moving.includes(id));
+    const slot = beforeId ? targetOrder.indexOf(beforeId) : targetOrder.length;
+    const anchorOf = (id?: string): LandingAnchor | undefined => {
+      if (!id) return;
+      const identity = identityAfterMove(id);
+      return identity && (outlineNoteTargetOf(id) ? { ...identity, inlineId: id } : identity);
+    };
+    const landing = { place, before: anchorOf(beforeId), after: anchorOf(targetOrder[slot - 1]) };
     const attempt = ++placementAttempt.current;
     setLastMove(null);
     setJustPlaced([]);
     setSelected((current) => current.filter((id) => !moving.includes(id)));
     // The document header reports a refusal. The move and Undo are announced after local capture.
-    void onPlace(moving, place, beforeId).then(() => {
+    void onPlace(moving, place, beforeId, () => {
       if (attempt !== placementAttempt.current) return;
       setJustPlaced([...moved.values()].map(note => note.id));
-      setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back });
-    }, () => undefined);
+      setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back, landing });
+    }).catch(() => undefined);
   }, [changesNothing, identityAfterMove, isReadOnly, onPlace, orderByPlace, placeById, t, targetLabel]);
   const undoLastMove = () => {
-    if (isReadOnly || !lastMove) return;
-    const back = resolveScratchUndo(lastMove.back, notes, outline, placeById);
+    if (isReadOnly || !lastMove?.landing) return;
+    const back = resolveScratchUndo(lastMove.back, lastMove.landing, notes, outline, placeById, orderByPlace);
     if (!back) {
       setLastMove({ words: t('structure.moveSketchNoWayBack'), back: [] });
       return;

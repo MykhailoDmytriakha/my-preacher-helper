@@ -236,8 +236,9 @@ export interface ManagedEditor {
   holdPlanCellAlternative?(alternative: PlanCellAlternative): HeldPlanCellAlternative;
   retainSermonOutlineReview?(input: SermonOutlineReviewInput): { location: 'active' | 'deferred'; durable: Promise<void> } | undefined;
   editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time?: ActionTime | null): Promise<DocumentData | null>;
-  /** Capture, stage and durably save one invocation without including later typing. */
-  commit(updater: (current: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null, action?: EditorCommitAction): Promise<void>;
+  /** Capture and durably save one invocation. Its observer also runs if local capture succeeds on retry. */
+  commit(updater: (current: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null, action?: EditorCommitAction,
+    onCaptured?: (receipt: DocumentWriteReceipt) => void): Promise<void>;
   /** Same local capture, with separate exact-request server acceptance for backup cleanup. */
   commitWithReceipt(updater: (current: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null, options?: { captureScope?: string; action?: EditorCommitAction; noteContent?: StudyNoteContentCapture | null }): Promise<DocumentWriteReceipt>;
   removeWithReceipt(options?: { captureScope?: string }): Promise<DocumentWriteReceipt>;
@@ -4138,7 +4139,7 @@ export class DataEngine {
           return { location: 'deferred', durable };
         },
         editOutlineTitle: (shown, opening, title, time) => { active(); return controller.editOutlineTitle(shown, opening, title, time); },
-        commit: (updater, action) => commit(updater, undefined, undefined, action),
+        commit: (updater, action, onCaptured) => commit(updater, onCaptured, undefined, action),
         commitWithReceipt: (updater, options) => withReceipt(captured => commit(updater, captured, options?.captureScope, options?.action, options?.noteContent)),
         removeWithReceipt: options => withReceipt(captured => remove(captured, options?.captureScope)),
         save: async () => { active(); await controller.save(); active(); this.backgroundDrain(); this.prepareCommitsInBackground(); active(); },

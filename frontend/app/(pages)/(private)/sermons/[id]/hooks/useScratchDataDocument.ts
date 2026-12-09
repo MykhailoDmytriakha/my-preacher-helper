@@ -238,7 +238,7 @@ export function useScratchDataDocument(sermonId: string | null) {
     },
     moveScratchNote: (noteId: string, neighbourIds: string[], index: number) => mutateNotes(notes => moveNoteTo(notes, noteId, neighbourIds, index)),
     setScratchNoteSection: (noteId: string, section: ScratchNote['section'] | null) => updateScratchNote(noteId, { section }),
-    placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string) => {
+    placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string, onPlaced?: () => void) => {
       const apply = (sermon: DocumentData) => {
         const outline = outlineOf(sermon);
         const notes = notesOf(sermon);
@@ -252,7 +252,9 @@ export function useScratchDataDocument(sermonId: string | null) {
         return withNotes(placed.outline && placed.outline !== outline ? withOutline(sermon, placed.outline) : sermon, placed.notes);
       };
       const move = { ids: noteIds, place, beforeId: beforeId ?? null, time: actions.captureActionTime() ?? null };
-      const captured = document.commit(current => apply(existing(current)), { kind: 'sermon-scratch-placement', move });
+      const captured = document.commit(current => apply(existing(current)), { kind: 'sermon-scratch-placement', move }, onPlaced && (receipt => {
+        if (receipt.kind === 'submitted') onPlaced();
+      }));
       void captured.catch(() => undefined);
       return captured;
     },

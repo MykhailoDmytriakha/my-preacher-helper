@@ -1264,6 +1264,26 @@ describe('DataEngine composition', () => {
     } finally { s.engine.dispose(); }
   });
 
+  it('reports the exact durable capture after retrying a rejected explicit save offline', async () => {
+    const s = setup({ online: false });
+    try {
+      const editor = await s.engine.openEditor(resource, 'tab');
+      const onCaptured = jest.fn();
+      jest.spyOn(s.commits, 'create').mockRejectedValueOnce(new Error('temporary capture failure'));
+      await expect(editor.commit(value => ({ ...value, content: 'Keep this explicit save' }), undefined, onCaptured))
+        .rejects.toThrow('temporary capture failure');
+      expect(onCaptured).not.toHaveBeenCalled();
+
+      await s.engine.retry(resource);
+      const [request] = await s.commits.list('owner');
+      expect(request.value?.content).toBe('Keep this explicit save');
+      expect(onCaptured).toHaveBeenCalledWith(expect.objectContaining({ kind: 'submitted', requestId: request.id }));
+      expect(s.transport.send).not.toHaveBeenCalled();
+      await s.engine.retry(resource);
+      expect(onCaptured).toHaveBeenCalledTimes(1);
+    } finally { s.engine.dispose(); }
+  });
+
   it.each([false, true])('retries a prepared command after journal failure with later typing=%s', async laterTyping => {
     const s = setup({ online: false });
     try {
