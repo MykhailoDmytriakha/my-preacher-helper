@@ -28,7 +28,7 @@ import { validateResourceDocument } from './resourceSchemas';
 import { validScratchPlacement } from './scratchPlacementAction';
 import { isSeriesReorderTrace } from './seriesReorder';
 import { preservesSermonLinks, recordedPreachDayConflicts, scratchConsumptionConflicts } from './sermonIntegrity';
-import { planSubpointTransferConflicts, preserveUnorderedPlanText, restoreRetiredPlanText, retireObservedPlanText, stalePlanTextDiscards } from './sermonPlanText';
+import { planSubpointTransferConflicts, preserveUnorderedPlanText, projectMergedPromotedPlanText, restoreRetiredPlanText, retireObservedPlanText, stalePlanTextDiscards, withoutDerivedPromotedPlanText, withPromotedPlanText } from './sermonPlanText';
 import { sameScratchNoteWords } from './sermonScratchFrame';
 import { isSermonTextRoot } from './sermonTextOpenings';
 import { serviceOrderStepField } from './serviceOrderStepAction';
@@ -917,10 +917,16 @@ export function mergeDocumentFields(base: DocumentData | null, mine: DocumentDat
   return merged;
 }
 
-/** Rebase held note work through the server's confirmed reference identities. */
+/** Rebase held work through the server's confirmed derived fields. */
 export function mergeDocumentAfterAcknowledgement(base: DocumentData | null, mine: DocumentData | null,
-  stored: ResourceSnapshot): ReturnType<typeof mergeFields> {
+  stored: ResourceSnapshot, priorConfirmed?: DocumentData | null): ReturnType<typeof mergeFields> {
   const { value, metadata } = stored;
+  if (stored.resource.collection === 'sermons' && base && mine && value) {
+    let authored = withoutDerivedPromotedPlanText(base, mine);
+    // An earlier receipt may have refreshed the split while this save still held the old opening.
+    if (authored === mine && priorConfirmed) authored = withoutDerivedPromotedPlanText(base, mine, priorConfirmed);
+    if (authored !== mine) return projectMergedPromotedPlanText(mergeDocumentFields(base, authored, value), value);
+  }
   const aliases = metadata?.studyNoteReferenceAliases;
   if (stored.resource.collection !== 'studyNotes' || !aliases?.length
     || !isOrdinaryReferenceDocument(base) || !isOrdinaryReferenceDocument(mine) || !isOrdinaryReferenceDocument(value)) {
@@ -1241,11 +1247,23 @@ export function applyCommand(command: DataCommand, current: ResourceSnapshot,
     && changedFields.length === 1 && changedFields[0] === 'thoughts'
     && isExactSermonTagCleanup(current.value, value, guardedTagCleanupName);
   if (!exactTagCleanup && !validCandidate(command, value, current.value, changedFields)) return refused('invalid-document');
-  const snapshot = advanceResourceSnapshot(current, command.kind === 'delete' ? null : value, command.operationId, changedFields);
+  const promoted = acceptedPromotedPlanText(command, current.value, value, changedFields);
+  const snapshot = advanceResourceSnapshot(current, command.kind === 'delete' ? null : promoted?.value ?? value,
+    command.operationId, promoted?.fields ?? changedFields);
   if (addedReferenceAliases.length) {
     snapshot.metadata!.studyNoteReferenceAliases = [...(snapshot.metadata!.studyNoteReferenceAliases ?? []), ...addedReferenceAliases];
   }
   return { kind: 'acknowledged', operationId: command.operationId, snapshot };
+}
+
+function acceptedPromotedPlanText(command: Exclude<DataCommand, { kind: 'relation' }>, previous: DocumentData | null,
+  candidate: DocumentData, changedFields: string[]) {
+  if (!previous || command.kind !== 'update' || command.resource.collection !== 'sermons' || !changedFields.includes('outline')) return;
+  const value = withPromotedPlanText(previous, candidate);
+  if (!value) return;
+  const fields = changedFields.includes('planText') ? changedFields : [...changedFields, 'planText'];
+  // The outline may contain a historical ID that cannot be stored as a Firestore map key.
+  if (validCandidate(command, value, previous, fields)) return { value, fields };
 }
 
 function ordinaryStudyNoteReferenceChange(command: Extract<DataCommand, { kind: 'update' | 'delete' }>, previous: DocumentData): FieldChange | undefined {

@@ -904,6 +904,7 @@ export class DataSession {
       : { ...acceptedAncestor, scriptureRefs: nextPlaceRefs };
     const templateAncestor = accepted.resource.collection === 'planTemplates' && outlineMoves.length
       ? alignPendingOutlinePointPlacements('planTemplates', acceptedAncestor, this.state.draft, outlineMoves) : placeAncestor;
+    const priorConfirmed = accepted.metadata?.generation === this.state.confirmed.metadata?.generation ? this.state.confirmed.value : undefined;
     const rebased = groupMoves.length
       ? mergeDocumentFields(groupPlacementMergeFrame(acceptedAncestor, groupMoves), groupPlacementMergeFrame(this.state.draft, []),
         groupPlacementMergeFrame(incoming, groupMoves))
@@ -911,7 +912,7 @@ export class DataSession {
         this.state.draft, councilMoves.reduce(projectCouncilTopicOnDocument, incoming))
       : accepted.resource.collection === 'groups' ? mergeGroupFlowRebase(acceptedAncestor, this.state.draft, incoming)
         : rebaseOptionalPrayerTags(accepted.resource.collection, acceptedAncestor, this.state.draft, incoming,
-          mergeDocumentAfterAcknowledgement(templateAncestor, this.state.draft, { ...accepted, value: incoming }));
+          mergeDocumentAfterAcknowledgement(templateAncestor, this.state.draft, { ...accepted, value: incoming }, priorConfirmed));
     if (wholeAnalysisFrame) keepAnalysisReshapeFrame(ancestor, this.state.draft, accepted.value, rebased);
     adoptFirstPlanCellVersion(this.state, accepted, result.committed ?? result.snapshot.metadata, result.operationId, submitted.value);
     acknowledgeServiceOrderInput(this.state, request);

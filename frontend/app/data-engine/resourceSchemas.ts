@@ -1,13 +1,12 @@
 import { z } from 'zod';
 
 import { providerIds } from '@/api/clients/ai/providerId';
-import { getUtf8ByteLength } from '@/utils/feedbackPayload';
 import { GROUP_STATUSES } from '@/utils/groupDocument';
 import { groupMeetingDay } from '@/utils/groupMeeting';
 import { SERVICE_ORDER_CATALOG } from '@/utils/serviceOrderCatalog';
 import { preservesStudyAnalysisSource } from '@/utils/studyAnalysisSource';
 
-import { equalValues } from './fieldValues';
+import { equalValues, isFirestoreFieldName } from './fieldValues';
 import { keepsBasisScripture } from './hardQuestionThemeLists';
 import { childIdentityIssue, childIdentityIssues, keepsExistingChildIdentities } from './legacyChildIdentity';
 import { hasOneOccasionPlaceShape } from './occasionPlaceChoice';
@@ -164,7 +163,7 @@ function validateStorage(value: unknown, depth = 0, parentArray = false): void {
   }
   if (!value || typeof value !== 'object') invalid('Document must contain JSON values');
   for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (['__proto__', 'constructor', 'prototype'].includes(key) || /^__.*__$/.test(key) || getUtf8ByteLength(key) > 1500) invalid('Invalid Firestore field name');
+    if (!isFirestoreFieldName(key)) invalid('Invalid Firestore field name');
     validateStorage(child, depth + (child !== null && typeof child === 'object' ? 1 : 0));
   }
 }

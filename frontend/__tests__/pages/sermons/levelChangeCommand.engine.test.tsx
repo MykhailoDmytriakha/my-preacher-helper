@@ -1,9 +1,11 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 
+import { createEnginePlanWriter } from '@/(pages)/(private)/sermons/[id]/plan/useEnginePlanWriter';
 import { useEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { placeNestedPoint, placePromotedSubpoint } from '@/utils/outlineDnd';
+import { renderPlanForReading } from '@/utils/planText';
 import { readPlanText } from '@/utils/planTextStorage';
 import { getVisualOrderedThoughtsBySection } from '@/utils/sermonVisualOrder';
 
@@ -43,8 +45,8 @@ beforeEach(() => {
 });
 afterEach(() => { delete process.env.NEXT_PUBLIC_DATA_ENGINE_COLLECTIONS; });
 
-async function openWriter() {
-  const harness = membershipEngineHarness([initial]);
+async function openWriter(snapshot = initial) {
+  const harness = membershipEngineHarness([snapshot]);
   jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
   const { result } = renderHook(() => useEngineStructureWriter(resource.id, 'owner'), {
     wrapper: ({ children }) => <DataEngineProvider>{children}</DataEngineProvider>,
@@ -58,6 +60,20 @@ async function openWriter() {
       expect(result.current.document.state?.checkpoint.conflicts).toEqual([]);
     },
     read: () => harness.read(resource).value as unknown as Sermon,
+    replace: harness.replace,
+    setOnline: (online: boolean) => act(() => harness.engine.setOnline(online)),
+    retry: async () => { await act(async () => { await harness.engine.retry(); await settleEngine(); }); },
+    holdSend: (matches: (command: DataCommand) => boolean) => {
+      const send = jest.mocked(harness.transport.send);
+      const run = send.getMockImplementation()!;
+      let release: () => void = () => undefined;
+      const blocked = new Promise<void>(resolve => { release = resolve; });
+      send.mockImplementation(async command => {
+        if (matches(command)) await blocked;
+        return run(command);
+      });
+      return release;
+    },
     sent: () => jest.mocked(harness.transport.send).mock.calls.map(([command]) => command as Extract<DataCommand, { kind: 'update' }>),
   };
 }
@@ -150,6 +166,169 @@ it('promotes a sub-point into another section and takes back its thoughts and sk
   expect(links(restored, ['q1', 'q2'])).toEqual([['welcome', 'question'], ['welcome', 'question']]);
   expectSectionLists(restored, ['w1', 'q1', 'q2'], ['f1']);
   expect(restored.scratch).toEqual(scratch);
+});
+
+it('moves the former embedded plan words into the promoted cell once and keeps them there through Undo', async () => {
+  const nextSub = { id: 'next', text: 'Next', position: 3500 };
+  const before = { ...outline, introduction: [{ ...welcome, subPoints: [question, nextSub] }] };
+  const parentWords = 'Welcome words\n\n### Question\n- Question words\n\n### Next\n- Next words';
+  const planText = { welcome: parentWords, faith: 'Faith words' };
+  const { write, read } = await openWriter({ ...initial, value: { ...initial.value, outline: before, planText } });
+  const after = placePromotedSubpoint(before, 'question', { section: 'main', previous: 'faith', next: null })!;
+  await write(before, after);
+
+  const promoted = read();
+  expect(promoted.planText).toEqual({
+    welcome: 'Welcome words\n\n',
+    question: '- Question words\n',
+    next: '- Next words',
+    faith: 'Faith words',
+  });
+  expect(renderPlanForReading(promoted)).toEqual({
+    introduction: '## Welcome\n\nWelcome words\n\n### Next\n\n- Next words',
+    main: '## Faith\n\nFaith words\n\n## Question\n\n- Question words',
+    conclusion: '',
+  });
+
+  await write(after, before);
+  expect(read().outline).toEqual(before);
+  expect(read().planText).toEqual(promoted.planText);
+  const restored = renderPlanForReading(read());
+  expect(restored.introduction.match(/### Question\n\n- Question words/g)).toHaveLength(1);
+  expect(restored.introduction.indexOf('### Question')).toBeLessThan(restored.introduction.indexOf('### Next'));
+  expect(restored.main).not.toContain('Question');
+});
+
+it('splits the current stored text when an older promotion arrives after a newer plan edit', async () => {
+  const planText = { welcome: 'Welcome words\n\n### Question\nEarlier question words' };
+  const { write, read, replace, sent } = await openWriter({ ...initial, value: { ...initial.value, planText } });
+  const updated = 'Revised welcome\n\n### Question\nRevised question words';
+  replace({ ...initial, metadata: { ...initial.metadata!, revision: 2 },
+    value: { ...initial.value, planText: { welcome: updated } } });
+  const after = placePromotedSubpoint(outline, 'question', { section: 'main', previous: 'faith', next: null })!;
+
+  await write(outline, after);
+  const saved = read();
+  expect(saved.outline).toEqual(after);
+  expect(readPlanText(saved)).toEqual({ welcome: 'Revised welcome\n\n', question: 'Revised question words' });
+  expect(saved.rev).toEqual(expect.objectContaining({ outline: 1, plan: 1 }));
+  expect(sent()[0].changes.map(change => change.path[0])).not.toContain('planText');
+});
+
+it('shows the promoted words offline and delivers the preacher’s next edit after the promotion', async () => {
+  const planText = { welcome: 'Welcome words\n\n### Question\nQuestion words' };
+  const { result, write, read, sent, setOnline, retry } = await openWriter({ ...initial, value: { ...initial.value, planText } });
+  const after = placePromotedSubpoint(outline, 'question', { section: 'main', previous: 'faith', next: null })!;
+  setOnline(false);
+  await write(outline, after);
+
+  expect(readPlanText(result.current.document.data as unknown as Sermon)).toEqual({ welcome: 'Welcome words\n\n', question: 'Question words' });
+  const revision = result.current.document.confirmed!.metadata!.revision;
+  const plan = createEnginePlanWriter(result.current.document, 'owner', result.current.writer);
+  await act(async () => {
+    await plan.savePlanText(resource.id, { question: 'Question words, then my offline addition' }, [], {
+      baselineByNodeId: { question: 'Question words' }, revisionsByNodeId: { question: revision },
+    });
+    await result.current.document.save();
+  });
+  expect(read().planText).toEqual(planText);
+  expect(sent()).toHaveLength(0);
+  setOnline(true);
+  await retry();
+  await waitFor(() => expect(readPlanText(read())).toEqual({
+    welcome: 'Welcome words\n\n', question: 'Question words, then my offline addition',
+  }));
+  expect(sent().map(command => command.changes.map(change => change.path[0]))).toEqual([
+    expect.arrayContaining(['outline']), expect.arrayContaining(['planText']),
+  ]);
+  expect(sent()[0].changes.map(change => change.path[0])).not.toContain('planText');
+  expect(result.current.document.state?.checkpoint.conflicts).toEqual([]);
+});
+
+it.each([1, 2])('reuses the latest parent text after %i earlier local outline saves', async (earlierSaves) => {
+  const planText = { welcome: 'Welcome words\n\n### Question\nEarlier words' };
+  const { result, write, read, replace, sent, setOnline, retry, holdSend } =
+    await openWriter({ ...initial, value: { ...initial.value, planText } });
+  const renamed = { ...outline, main: [{ ...faith, text: 'Faith updated by the preacher' }] };
+  const last = earlierSaves === 1 ? renamed : { ...renamed, main: [{ ...faith, text: 'Final title from the preacher' }] };
+  const after = placePromotedSubpoint(last, 'question', { section: 'main', previous: 'faith', next: null })!;
+  setOnline(false);
+  await write(outline, renamed);
+  if (last !== renamed) await write(renamed, last);
+  await write(last, after);
+  expect(sent()).toHaveLength(0);
+  expect(readPlanText(result.current.document.data as unknown as Sermon).question).toBe('Earlier words');
+
+  replace({ ...initial, metadata: { ...initial.metadata!, revision: 2 },
+    value: { ...initial.value, planText: { welcome: 'Revised welcome\n\n### Question\nNewer words from the phone' } } });
+  const release = holdSend(command => command.kind === 'update' && command.changes.some(change =>
+    change.path[0] === 'outline' && (change.after.value as unknown as SermonOutline).main.some(point => point.id === 'question')));
+  try {
+    setOnline(true);
+    await waitFor(() => {
+      expect(sent()).toHaveLength(earlierSaves + 1);
+      expect(result.current.document.confirmed?.metadata?.revision).toBe(2 + earlierSaves);
+    });
+    expect(read().outline).toEqual(last);
+    expect(result.current.document.state?.checkpoint.conflicts).toEqual([]);
+    expect(readPlanText(result.current.document.data as unknown as Sermon).question).toBe('Newer words from the phone');
+  } finally {
+    release();
+  }
+  await retry();
+
+  await waitFor(() => expect(read().outline).toEqual(after));
+  expect(readPlanText(read())).toEqual({ welcome: 'Revised welcome\n\n', question: 'Newer words from the phone' });
+  expect(sent()).toHaveLength(earlierSaves + 1);
+  expect(sent().at(-1)?.changes.map(change => change.path[0])).not.toContain('planText');
+  expect(result.current.document.state?.checkpoint.conflicts).toEqual([]);
+});
+
+it('moves literal Markdown from the legacy section map without mistaking a fenced line for a heading', async () => {
+  const beforeWords = 'Welcome\n\n```md\n### Question\nCode sample\n```\n\n';
+  const questionWords = 'Keep the **whole** paragraph.\n\n    A literal example.';
+  const plan = { introduction: { outlinePoints: { welcome: beforeWords + '### Question\n' + questionWords } } };
+  const { write, read } = await openWriter({ ...initial, value: { ...initial.value, plan } });
+  const after = placePromotedSubpoint(outline, 'question', { section: 'main', previous: 'faith', next: null })!;
+
+  await write(outline, after);
+  expect(read().plan).toEqual(plan);
+  expect(readPlanText(read())).toEqual({ welcome: beforeWords, question: questionWords });
+});
+
+it('does not hide the destination section when its only written plan is an older assembled document', async () => {
+  const planText = { welcome: 'Welcome\n\n### Question\nQuestion words' };
+  const legacyMain = 'Keep the old plan written for the Main section.';
+  const plan = { main: { outline: legacyMain } };
+  const { write, read } = await openWriter({ ...initial, value: { ...initial.value, plan, planText } });
+  const after = placePromotedSubpoint(outline, 'question', { section: 'main', previous: 'faith', next: null })!;
+
+  await write(outline, after);
+  expect(read().outline).toEqual(after);
+  expect(read().planText).toEqual(planText);
+  expect(renderPlanForReading(read()).main).toBe(legacyMain);
+});
+
+it.each([
+  ['a cell the preacher already cleared', { welcome: '### Question\nEarlier words', question: '' }, 'Question'],
+  ['a cell the preacher wrote', { welcome: '### Question\nEarlier words', question: 'New words' }, 'Question'],
+  ['an unmatched heading', { welcome: '### Question\nWords\n\n### My own heading\nKeep this' }, 'Question'],
+  ['two headings of the same title', { welcome: '### Question\nFirst\n\n### Question\nSecond' }, 'Next'],
+  ['a duplicate sub-point title', { welcome: '### Question\nWords\n\n### Next\nKeep this' }, 'Question'],
+  ['a reference defined in the parent cell', { welcome: '[ref]: https://example.test\n\n### Question\n[Read more][ref]' }, 'Next'],
+  ['a reference inside a quote in another group', { welcome: 'Welcome [read more][ref]\n\n### Question\nWords\n\n> [ref]: https://example.test' }, 'Next'],
+  ['a jump to a local anchor', { welcome: 'Welcome [read more](#ref)\n\n### Question\nWords\n\n<a id="ref"></a>' }, 'Next'],
+  ['a sibling that has only an embedded heading', { welcome: 'Welcome\n\n### Question\nWords\n\n### Next' }, 'Next'],
+  ['a group starting with an indented code block', { welcome: 'Welcome\n\n### Question\n\n    Code\n    literal' }, 'Next'],
+] as const)('preserves the original plan text when there is %s', async (_reason, value, siblingTitle) => {
+  const before = { ...outline, introduction: [{ ...welcome, subPoints: [question, { id: 'next', text: siblingTitle, position: 3500 }] }] };
+  const planText = { ...value };
+  const { write, read } = await openWriter({ ...initial, value: { ...initial.value, outline: before, planText } });
+  const after = placePromotedSubpoint(before, 'question', { section: 'main', previous: 'faith', next: null })!;
+
+  await write(before, after);
+  expect(read().outline).toEqual(after);
+  expect(read().planText).toEqual(planText);
 });
 
 it('nests a point and its child and restores both levels with their thoughts and sketch', async () => {

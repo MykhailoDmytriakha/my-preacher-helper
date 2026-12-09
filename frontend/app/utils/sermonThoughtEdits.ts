@@ -1,5 +1,6 @@
 import { contentFingerprint } from '@/utils/contentFingerprint';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
+import { applyPromotedPlanText } from '@/utils/promotedPlanText';
 import { scratchAfterOutlineChange } from '@/utils/scratchPlacement';
 import { getVisualOrderedThoughtsBySection, VISUAL_SECTION_ORDER } from '@/utils/sermonVisualOrder';
 import { getCanonicalTagForSection, normalizeStructureTag, type StructureSectionId } from '@/utils/structureTags';
@@ -120,6 +121,7 @@ function carriedInReadingOrder(before: Sermon, after: Sermon): Sermon {
 /**
  * Replace an outline and repair only the assignments affected by this explicit outline edit: thoughts and
  * scratch notes follow their points and sub-points, and a removed node's old reminder stays as a note.
+ * Older embedded plan text becomes available under its own node before network delivery.
  */
 export function replaceSermonOutline(current: Sermon, outline: SermonOutline): Sermon {
   const before = outlineEntries(current.outline), after = outlineEntries(outline);
@@ -132,7 +134,7 @@ export function replaceSermonOutline(current: Sermon, outline: SermonOutline): S
     const patch = outlineThoughtPatch(thought, previous, after);
     if (Object.keys(patch).length) next = patchSermonThought(next, thought.id, patch);
   }
-  return carriedInReadingOrder(current, next);
+  return applyPromotedPlanText(current, carriedInReadingOrder(current, next));
 }
 
 function outlineThoughtPatch(thought: Thought, previous: ReturnType<typeof outlineEntries>[number], after: ReturnType<typeof outlineEntries>): ThoughtFieldPatch {

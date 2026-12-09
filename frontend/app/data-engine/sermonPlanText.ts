@@ -1,9 +1,10 @@
 import { liveNodeIds, readPlanText } from '@/utils/planTextStorage';
+import { applyPromotedPlanText } from '@/utils/promotedPlanText';
 import { findOutlinePointLocation } from '@/utils/subPoints';
 
-import { equalValues, object, own, readField } from './fieldValues';
+import { equalValues, object, own, readField, writeField } from './fieldValues';
 
-import type { ConflictDetail, DataCommand, DocumentData, FieldChange } from './types';
+import type { ConflictDetail, DataCommand, DocumentData, FieldChange, FieldValue } from './types';
 import type { Sermon } from '@/models/models';
 
 type CapturedPlan = { before: DocumentData | null; after: DocumentData | null };
@@ -13,6 +14,33 @@ export type PlanTextEvidence = Pick<PlanTextUpdate, 'observedPlanTextRemoval' | 
   | 'observedPlanTextRestore' | 'planSubpointTransfer'>;
 
 const asSermon = (value: DocumentData | null) => value as unknown as Sermon | null;
+
+export function withPromotedPlanText(previous: DocumentData, candidate: DocumentData): DocumentData | undefined {
+  if (equalValues(previous.outline, candidate.outline)) return;
+  const updated = applyPromotedPlanText((previous as unknown as Sermon), candidate as unknown as Sermon) as unknown as DocumentData;
+  return updated === candidate ? undefined : updated;
+}
+
+/** An exact provisional split is locally visible but is not an authored plan edit. */
+export function withoutDerivedPromotedPlanText(ancestor: DocumentData, draft: DocumentData, observed = ancestor): DocumentData {
+  if (equalValues(observed.planText, draft.planText)) return draft;
+  const projected = withPromotedPlanText(observed, { ...draft, planText: observed.planText });
+  return projected && equalValues(projected.planText, draft.planText)
+    ? writeField(draft, ['planText'], readField(ancestor, ['planText'])) : draft;
+}
+
+export function omitDerivedPlanText(command: PlanTextUpdate, previous: DocumentData | null, draft: DocumentData | null): PlanTextUpdate {
+  return previous && draft && command.changes.some(change => change.path[0] === 'outline')
+    && withoutDerivedPromotedPlanText(previous, draft) !== draft
+    ? { ...command, changes: command.changes.filter(change => change.path[0] !== 'planText') } : command;
+}
+
+/** A merge uses the newest words and the merged outline, once the placement is certain. */
+export function projectMergedPromotedPlanText(merged: { value: FieldValue; conflicts: ConflictDetail[] }, stored: DocumentData) {
+  if (!merged.value.exists || !object(merged.value.value) || merged.conflicts.some(conflict => conflict.path[0] === 'outline')) return merged;
+  const value = withPromotedPlanText(stored, merged.value.value);
+  return value ? { ...merged, value: { exists: true, value } } : merged;
+}
 
 const hasSubpoint = (document: DocumentData, { pointId, subPointId }: PlanSubpointTransfer) =>
   Boolean(findOutlinePointLocation(asSermon(document)?.outline, pointId)?.outlinePoint.subPoints?.some(child => child.id === subPointId));

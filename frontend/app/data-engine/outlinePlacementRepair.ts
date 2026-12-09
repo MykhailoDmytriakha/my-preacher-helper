@@ -7,6 +7,7 @@ import { equalValues, object, readField } from './fieldValues';
 import { diffFields, mergeDocumentFields, mergeFields } from './protocol';
 import { matchesRowDetailBirth, rowDetailConflict } from './rowDetailAction';
 import { boundedRowId, matchesRowAction } from './rowFieldAction';
+import { projectMergedPromotedPlanText, withoutDerivedPromotedPlanText } from './sermonPlanText';
 import { isThoughtLocation, projectThoughtMoveFields, readThoughtLocation, THOUGHT_PLACEMENT_POLICY } from './thoughtPlacementAction';
 
 import type { ThoughtLocation } from './thoughtPlacementAction';
@@ -197,10 +198,11 @@ export function prepareOutlinePlacementRepair(command: DataCommand, current: Res
 
 /** The device queue uses the same projection when an earlier Save returns a newer sermon. */
 export function mergeOutlineAfterAcknowledgement(command: Omit<Update, 'changes'>, ancestor: DocumentData, draft: DocumentData, current: ResourceSnapshot) {
-  const update = { ...command, changes: diffFields(ancestor, draft) };
+  const authored = withoutDerivedPromotedPlanText(ancestor, draft);
+  const update = { ...command, changes: diffFields(ancestor, authored) };
   const prepared = prepareOutlinePlacementRepair(update, current);
-  if (prepared.command === update || prepared.command.kind !== 'update') return;
-  const before = { ...ancestor }, after = { ...draft };
+  if ((prepared.command === update && authored === draft) || prepared.command.kind !== 'update') return;
+  const before = { ...ancestor }, after = { ...authored };
   const project = (target: DocumentData, field: string, side: FieldValue) => {
     if (side.exists && side.value !== undefined) target[field] = side.value;
     else delete target[field];
@@ -211,5 +213,6 @@ export function mergeOutlineAfterAcknowledgement(command: Omit<Update, 'changes'
     project(after, change.path[0], change.after);
   }
   const merged = mergeDocumentFields(before, after, current.value);
-  return { ...merged, conflicts: [...merged.conflicts, ...prepared.uncertain] };
+  const result = { ...merged, conflicts: [...merged.conflicts, ...prepared.uncertain] };
+  return authored !== draft && current.value ? projectMergedPromotedPlanText(result, current.value) : result;
 }

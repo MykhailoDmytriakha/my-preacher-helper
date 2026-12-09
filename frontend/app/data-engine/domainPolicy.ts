@@ -12,7 +12,7 @@ import { appendHardQuestionGroup, HARD_QUESTION_GROUP_CREATE, type HardQuestionG
 import { hardQuestionRankOpening, HARD_QUESTION_REORDER, type HardQuestionRankOpening, type HardQuestionRankScope, type HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
 import { diffFields, equalValues, readField, validateCommand, MAX_RELATION_RESOURCES } from './protocol';
 import { relationMirrorFields } from './relationMirrors';
-import { capturePlanTextEvidence, withPlanTextEvidence, type PlanTextEvidence } from './sermonPlanText';
+import { capturePlanTextEvidence, omitDerivedPlanText, withPlanTextEvidence, type PlanTextEvidence } from './sermonPlanText';
 import { isSermonTextRoot, sermonTextChanges } from './sermonTextOpenings';
 
 import type { SeriesMembershipCapture } from './membershipIntent';
@@ -196,7 +196,8 @@ export function prepareDomainCommand(owner: string, operationId: string, confirm
     prepared.command.sermonTextObservedRevision = confirmed.metadata.revision;
   }
   const command = confirmed.resource.collection === 'sermons' && prepared.command.kind === 'update'
-    ? withPlanTextEvidence(prepared.command, planTextEvidence ?? capturePlanTextEvidence({ before: confirmed.value, after: draft }))
+    ? withPlanTextEvidence(omitDerivedPlanText(prepared.command, confirmed.value, draft),
+      planTextEvidence ?? capturePlanTextEvidence({ before: confirmed.value, after: draft }))
     : prepared.command;
   return { ...prepared, command: copy(validateCommand(command)) };
 }
