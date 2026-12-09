@@ -14,7 +14,7 @@ import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlin
 import { captureOutlinePlanChange, restoreOutlinePlanChange, restoreOutlinePoint, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import { placeOfNode, scratchNoteAt } from '@/utils/scratchPlacement';
 import { readOutlineTitleText, sermonNoteChanged, withOutlineTitleText } from '@/utils/sermonNoteText';
-import { addSermonThought, deleteSermonThought, patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
+import { deleteSermonThought, patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { resolveThoughtOutlineLocation } from '@/utils/subPoints';
 import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/utils/thoughtOrdering';
 
@@ -203,7 +203,6 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       }, { action: { kind: 'thought-lock', rowIds: [...selected.keys()] } });
     },
     deleteThought: (_sermonId, thought) => edit(current => ({ next: deleteSermonThought(current, thought.id), result: undefined })),
-    createManualThought: (_sermonId, thought, section) => edit(current => ({ next: addSermonThought(current, thought, section), result: thought })),
     outlineTitleVersion: document.outlineTitleVersion,
     outlinePlacementVersion: document.outlinePlacementVersion,
     captureNoteEdit: captureSermonNoteText,

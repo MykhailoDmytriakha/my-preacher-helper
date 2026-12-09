@@ -30,7 +30,7 @@ function setup(value: DocumentData | null = { userId: 'owner', title: 'Original'
     saveServiceOrderInput: jest.fn(), useStoredServiceOrderInput: jest.fn(),
     backsUpPlanCell: jest.fn(), bindPlanCellBackups: jest.fn(),
     captureTemplateTitle: jest.fn(), captureSermonNoteText: jest.fn(),
-    readLiveSermonOutline: jest.fn(), editSermonOutlineTitle: jest.fn(),
+    editSermonOutlineTitle: jest.fn(),
     captureSermonPlanMode: jest.fn(),
     update: jest.fn(async (updater: (current: DocumentData | null) => DocumentData | null) => {
       session.edit(updater(session.checkpoint().draft));

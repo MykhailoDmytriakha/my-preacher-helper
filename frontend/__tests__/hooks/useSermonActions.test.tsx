@@ -19,7 +19,6 @@ jest.mock('@/hooks/useOnlineStatus', () => ({
 const thoughtService = {
   deleteThought: jest.fn(),
   updateThought: jest.fn(),
-  createManualThought: jest.fn(),
 };
 const mockWriter: StructureWriter = {
   updateStructure: jest.fn().mockResolvedValue({}),

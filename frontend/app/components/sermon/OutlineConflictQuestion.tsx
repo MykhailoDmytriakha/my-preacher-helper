@@ -17,8 +17,7 @@ import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
 import { useTranslation } from '@locales/useTranslation';
 
-import type { OutlineConflictController } from '@/components/plan-editor/OutlineConflictScope';
-import type { OutlineConflictPayload, OutlineConflictRecord } from '@/components/plan-editor/useOutlineConflict';
+import type { OutlineConflictController, OutlineConflictPayload, OutlineConflictRecord } from '@/components/plan-editor/useOutlineConflict';
 import type { StructureWriter } from '@/components/sermon/structureWriter';
 import type { OutlinePoint, SermonOutline } from '@/models/models';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';

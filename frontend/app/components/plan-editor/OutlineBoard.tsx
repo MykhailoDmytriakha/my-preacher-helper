@@ -10,14 +10,11 @@ import {
   type Over,
 } from '@dnd-kit/core';
 import { ChevronDownIcon, PlusIcon } from '@heroicons/react/20/solid';
-import { Bars2Icon, Bars3Icon, CheckIcon, LightBulbIcon, PencilIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { Bars2Icon, Bars3Icon, CheckIcon, PencilIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import TextareaAutosize from 'react-textarea-autosize';
 
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
-import { noteAddOnHoverClass } from '@/components/PointNote';
-import { NodeSketches } from '@/components/sermon/scratch/PlacedSketches';
 import planActions from '@/components/ui/HoverActions.module.css';
 import { useDndKitAccessibility } from '@/hooks/useDragAnnouncements';
 import { useModalLayer } from '@/hooks/useModalLayer';
@@ -44,7 +41,7 @@ import { useOutlineBoardDrag } from './useOutlineBoardDrag';
 
 import type { ScratchLayerProps } from './outlineBoardTypes';
 import type { OutlinePoint, ScratchNote, SermonOutline, SubPoint } from '@/models/models';
-import type { CaptureOutlineNote, OutlineTitleOpening } from '@/utils/sermonNoteText';
+import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 const ACTIVE_DROP_INDICATOR_CLASS = 'bg-indigo-500';
 const INACTIVE_DROP_INDICATOR_CLASS = 'bg-transparent';
@@ -107,41 +104,12 @@ const toOutline = (outline: Record<SectionKey, OutlinePoint[]>): SermonOutline =
 interface OutlineBoardProps {
   value: SermonOutline;
   onChange: (next: SermonOutline) => OutlineCreation;
-  onTitleChange?: (next: SermonOutline, opening: OutlineTitleOpening) => OutlineCreation;
-  captureNoteEdit?: CaptureOutlineNote;
   captureTitleEdit?: (opening: OutlineTitleOpening) => (title: string) => Promise<void>;
   onPointMove?: (next: SermonOutline, pointId: string) => void;
   onSubPointPlacement?: (next: SermonOutline, subPointId: string) => void;
   isReadOnly?: boolean;
-  /** Points whose thoughts are all locked: a lock pins the place, so they are neither lifted nor deleted (`utils/outlineLocks`). */
-  lockedPointIds?: ReadonlySet<string>;
-  /** Optional: count of thoughts attached to a sub-point, for the delete warning. */
-  getSubPointThoughtCount?: (subPointId: string) => number;
-  /** Optional: count of thoughts attached to a point (incl. its sub-points), for the delete warning. */
-  getPointThoughtCount?: (pointId: string) => number;
-  /** Called after a point is deleted — lets the sermon detach thoughts that referenced it. */
-  onPointDeleted?: (pointId: string) => void;
-  /** Called after a sub-point is deleted — lets the sermon clear its thoughts' subPointId. */
-  onSubPointDeleted?: (pointId: string, subPointId: string) => void;
-  /** Called after a point moves to a different section, so attached thoughts can re-sync their section. */
-  onOutlinePointMoved?: (pointId: string, destinationSection: SectionKey, updatedOutline: SermonOutline) => void;
-  /** Called after a sub-point moves to a different point, so attached thoughts can follow the sub-point. */
-  onSubPointMoved?: (
-    subPointId: string,
-    sourcePointId: string,
-    destinationPointId: string,
-    destinationSection: SectionKey,
-    updatedOutline: SermonOutline
-  ) => void;
   /** Tailwind classes for the columns grid container. */
   className?: string;
-  /**
-   * Enable the per-point / per-sub-point reminder note ("what I want to say here").
-   * Off by default so contexts like the template editor stay note-free.
-   */
-  showNotes?: boolean;
-  /** Emit every keystroke to a parent-owned draft with one explicit form Save. */
-  directText?: boolean;
   scratch?: ScratchLayerProps;
 }
 
@@ -156,25 +124,13 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
   onChange,
   onPointMove,
   onSubPointPlacement,
-  captureNoteEdit,
-  onTitleChange,
   captureTitleEdit,
   isReadOnly = false,
-  lockedPointIds,
-  getSubPointThoughtCount,
-  getPointThoughtCount,
-  onPointDeleted,
-  onSubPointDeleted,
-  onOutlinePointMoved,
-  onSubPointMoved,
   className = `${outlinePointGridClass} gap-3 sm:gap-4 min-h-min md:h-full`,
-  showNotes = false,
-  directText = false,
   scratch,
 }) => {
   const { t } = useTranslation();
   const points = withSection(value);
-  const editingDirectly = directText && !isReadOnly;
   const noteIndex = useMemo(() => indexScratchNotes(scratch), [scratch]);
   const notesInContainer = (id: string) => noteIndex.get(id) ?? [];
   // The drag hint and announcements in the interface language, naming the place a card would land
@@ -220,8 +176,6 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     return '';
   };
 
-  // Direct-text mode: ids whose empty note field was opened via the "+ note" affordance.
-  const [openedNoteIds, setOpenedNoteIds] = useState<Set<string>>(new Set());
   const [editingPointId, setEditingPointId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const openingPointTitle = useRef('');
@@ -235,9 +189,9 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
   const [editingSubPointText, setEditingSubPointText] = useState('');
   const openingSubPointTitle = useRef('');
   const titleEdits = useRef<Partial<Record<'point' | 'subpoint', (title: string) => Promise<void>>>>({});
-  const pointDraft = useOutlineTitleDraft(!editingDirectly && editingPointId && SECTIONS.some(section =>
+  const pointDraft = useOutlineTitleDraft(editingPointId && SECTIONS.some(section =>
     points[section.key].some(point => point.id === editingPointId)) ? editingPointId : null);
-  const subPointDraft = useOutlineTitleDraft(!editingDirectly && editingSubPointId && SECTIONS.some(section =>
+  const subPointDraft = useOutlineTitleDraft(editingSubPointId && SECTIONS.some(section =>
     points[section.key].some(point => !collapsedPoints[point.id] && point.subPoints?.some(sub => sub.id === editingSubPointId)))
     ? editingSubPointId : null);
   const newPointDraft = useNewOutlineTitleDraft('point', !isReadOnly && addingToSection !== null);
@@ -261,11 +215,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     subPointId: string;
   } | null>(null);
 
-  const emit = (next: Record<SectionKey, OutlinePoint[]>, opening?: OutlineTitleOpening) => {
-    const outline = toOutline(next);
-    if (opening && onTitleChange) return onTitleChange(outline, opening);
-    return onChange(outline);
-  };
+  const emit = (next: Record<SectionKey, OutlinePoint[]>) => onChange(toOutline(next));
 
   const addPoint = (section: SectionKey) => {
     if (isReadOnly) return;
@@ -316,14 +266,12 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     }, {} as Record<SectionKey, OutlinePoint[]>);
     setEditingPointId(null);
     setEditingText('');
-    pointDraft.handoff(emit(next, pointDraft.opening()));
+    pointDraft.handoff(emit(next));
   };
 
-  // Two-step delete via a custom in-board confirm overlay (no window.confirm — it
-  // blocks, and the project uses dialog components). The overlay is `fixed` at a
-  // z-index above the plan-editor modal so it works both inside it and standalone.
+  // Ask before removing a point.
   const deletePoint = (point: OutlinePoint) => {
-    if (isReadOnly || lockedPointIds?.has(point.id)) return;
+    if (isReadOnly) return;
     setPendingDelete(point);
   };
 
@@ -336,16 +284,14 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     }, {} as Record<SectionKey, OutlinePoint[]>);
     setPendingDelete(null);
     emit(next);
-    // Detach any thoughts that pointed at the deleted point (sermon context only).
-    onPointDeleted?.(target.id);
   };
 
-  const mutatePoint = (outlinePointId: string, fn: (p: OutlinePoint) => OutlinePoint, opening?: OutlineTitleOpening) => {
+  const mutatePoint = (outlinePointId: string, fn: (p: OutlinePoint) => OutlinePoint) => {
     const next = SECTIONS.reduce((acc, s) => {
       acc[s.key] = points[s.key].map((p) => (p.id === outlinePointId ? fn(p) : p));
       return acc;
     }, {} as Record<SectionKey, OutlinePoint[]>);
-    return emit(next, opening);
+    return emit(next);
   };
 
   const addSubPoint = (outlinePointId: string, text: string) => {
@@ -358,13 +304,13 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     });
   };
 
-  const editSubPoint = (outlinePointId: string, subPointId: string, newText: string, opening?: OutlineTitleOpening) => {
+  const editSubPoint = (outlinePointId: string, subPointId: string, newText: string) => {
     const value2 = normalizeCapitalizedTitle(newText);
     if (isReadOnly || !value2) return;
     return mutatePoint(outlinePointId, (p) => ({
       ...p,
       subPoints: (p.subPoints ?? []).map((sp) => (sp.id === subPointId ? { ...sp, text: value2 } : sp)),
-    }), opening);
+    }));
   };
 
   const deleteSubPoint = (outlinePointId: string, subPointId: string) => {
@@ -373,17 +319,10 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
       ...p,
       subPoints: (p.subPoints ?? []).filter((sp) => sp.id !== subPointId),
     }));
-    // Clear subPointId on any thoughts attached to the removed sub-point.
-    onSubPointDeleted?.(outlinePointId, subPointId);
   };
 
   const startAddingSubPoint = (outlinePointId: string) => {
     if (isReadOnly) return;
-    if (directText) {
-      mutatePoint(outlinePointId, point => ({ ...point, subPoints: [...(point.subPoints ?? []),
-        { id: newClientId(), text: '', position: Math.max(0, ...(point.subPoints ?? []).map(sub => sub.position)) + 1000 }] }));
-      return;
-    }
     newSubPointDraft.open();
     setAddingSubPointTo(outlinePointId);
     setNewSubPointText('');
@@ -425,7 +364,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
         setEditingSubPointId(null);
         setEditingSubPointText('');
       })) return;
-      subPointDraft.handoff(editSubPoint(outlinePointId, subPointId, value2, subPointDraft.opening()));
+      subPointDraft.handoff(editSubPoint(outlinePointId, subPointId, value2));
     }
     setEditingSubPointId(null);
     setEditingSubPointText('');
@@ -439,10 +378,9 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
 
   const requestDeleteSubPoint = (outlinePointId: string, subPointId: string) => {
     if (isReadOnly) return;
-    const count = getSubPointThoughtCount?.(subPointId) ?? 0;
     const subPoint = SECTIONS.flatMap((s) => points[s.key])
       .find((p) => p.id === outlinePointId)?.subPoints?.find((sp) => sp.id === subPointId);
-    if (subPointDeletionNeedsConfirm(subPoint, count)) {
+    if (subPointDeletionNeedsConfirm(subPoint, 0)) {
       setPendingSubPointDelete({ outlinePointId, subPointId });
     } else {
       deleteSubPoint(outlinePointId, subPointId);
@@ -475,13 +413,10 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     }
     if (isReadOnly) return;
     if (!subject || !overId) return;
-    // A lock pins the place: a locked point is neither moved nor put under another point, whatever lifted it.
-    if (subject.kind === 'point' && lockedPointIds?.has(subject.id)) return;
-
     const outline = toOutline(points);
     const transition = resolveOutlineDrop(outline, subject, overId, scratch?.placements);
     if (!transition) return;
-    const { next, movedPointTo, placementChanges, subPointMove } = transition;
+    const { next, placementChanges, subPointMove } = transition;
 
     const remainsAPoint = subject.kind === 'point' && findPointSection(next, subject.id);
     if (remainsAPoint && onPointMove) onPointMove(next, subject.id);
@@ -489,21 +424,6 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     else onChange(next);
     // Re-file the notes whose address the move invalidated (pure remap above).
     placementChanges.forEach(({ noteId, placement }) => scratch?.onPlace(noteId, placement));
-
-    /*
-     * THOUGHTS FOLLOW THE THING THEY WERE ATTACHED TO.
-     *
-     * A point that changes section, or a sub-point that changes parent, leaves
-     * thoughts pointing at a place that no longer describes them. These two
-     * callbacks are how the sermon page re-syncs them, and they were wired into
-     * the old drag handler — losing them here would have been a silent regression
-     * that no type or test would catch, only a preacher finding his notes under
-     * the wrong heading.
-     */
-    if (movedPointTo) onOutlinePointMoved?.(subject.id, movedPointTo, next);
-    if (subPointMove) {
-      onSubPointMoved?.(subject.id, subPointMove.sourcePointId, subPointMove.destinationPointId, subPointMove.section, next);
-    }
   };
 
   /**
@@ -557,49 +477,9 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
   const renderNoteStrip = ({ containerId, notes, testId }: { containerId: string; notes: ScratchNote[]; testId: string }) => scratch
     ? <ScratchNoteStrip {...noteListProps} scratch={scratch} containerId={containerId} notes={notes} testId={testId} /> : null;
 
-  const renderDirectNote = (id: string, note: string | undefined, onNote: (value: string) => void, indentClass: string) => {
-    if (!note && !openedNoteIds.has(id)) {
-      return (
-        <button type="button" aria-label={t('planEditor.note.label')}
-          onClick={() => setOpenedNoteIds(prev => new Set(prev).add(id))}
-          className={`${indentClass} mt-1 inline-flex items-center gap-1 rounded text-xs text-slate-400 transition-colors hover:text-amber-600 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400/50 dark:text-gray-500 dark:hover:text-amber-400 ${noteAddOnHoverClass}`}>
-          <LightBulbIcon className="h-3 w-3" />
-          <span>{t('planEditor.note.add')}</span>
-        </button>
-      );
-    }
-    return (
-      <div className={`${indentClass} mt-1`}>
-        <TextareaAutosize minRows={1} value={note ?? ''} autoFocus={!note}
-          aria-label={t('planEditor.note.label')} placeholder={t('planEditor.note.placeholder')}
-          className="w-full resize-none overflow-hidden rounded border border-transparent bg-amber-50/60 px-2 py-1 text-xs italic text-slate-600 placeholder:text-amber-700/40 hover:border-amber-200 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400 dark:bg-amber-900/10 dark:text-amber-50/90 dark:placeholder:text-amber-200/30 dark:hover:border-amber-800"
-          onChange={event => onNote(event.target.value)} />
-      </div>
-    );
-  };
-
-  const renderPointReminder = (point: OutlinePoint) => editingDirectly ? (
-    renderDirectNote(point.id, point.note, note => mutatePoint(point.id, current => ({ ...current, note })),
-      'ml-6')
-  ) : (
-    <NodeSketches node={{ kind: 'point', id: point.id }} isReadOnly={isReadOnly} indentClass="ml-6"
-      addRevealClass={noteAddOnHoverClass}
-      outlineNote={{ text: point.note, onChange: note => mutatePoint(point.id, current => ({ ...current, note })),
-        captureSave: captureNoteEdit && (() => captureNoteEdit({ kind: 'point', id: point.id }, point.note)) }} />
-  );
-
   const renderSubPointControls = (point: OutlinePoint, sp: SubPoint) => {
     const isEditing = editingSubPointId === sp.id;
 
-    if (editingDirectly) return <>
-      <TextareaAutosize minRows={1} value={sp.text} aria-label={t('structure.subPointPlaceholder')}
-        className="min-w-0 flex-1 resize-none overflow-hidden rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm text-gray-800 hover:border-gray-200 focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-400 dark:text-gray-200 dark:hover:border-gray-600"
-        onChange={event => mutatePoint(point.id, current => ({ ...current,
-          subPoints: (current.subPoints ?? []).map(sub => sub.id === sp.id ? { ...sub, text: event.target.value } : sub) }))} />
-      <button type="button" aria-label={t(DELETE_KEY)} onClick={() => requestDeleteSubPoint(point.id, sp.id)}>
-        <TrashIcon className="h-3.5 w-3.5" />
-      </button>
-    </>;
     if (isEditing) {
       return (
         <div className="flex-1 flex items-center gap-1 min-w-0">
@@ -613,7 +493,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Enter') saveSubPointEdit(point.id, sp.id);
               if (e.key === 'Escape') {
-                e.stopPropagation(); // answered here: the window around the board stays open
+                e.stopPropagation();
                 subPointDraft.cancel();
                 setEditingSubPointId(null);
                 setEditingSubPointText('');
@@ -681,9 +561,6 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
     const sorted = sortSubPointsByPosition(point.subPoints);
     const pendingDeleteForPoint =
       pendingSubPointDelete?.outlinePointId === point.id ? pendingSubPointDelete : null;
-    const pendingThoughtCount = pendingDeleteForPoint
-      ? getSubPointThoughtCount?.(pendingDeleteForPoint.subPointId) ?? 0
-      : 0;
     const showWrapper = sorted.length > 0 || addingSubPointTo === point.id || pendingDeleteForPoint !== null || !isReadOnly;
 
     if (!showWrapper) return null;
@@ -739,24 +616,6 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                             )}
                             {renderSubPointControls(point, sp)}
                           </div>
-                          {showNotes && (
-                            editingDirectly ? renderDirectNote(sp.id, sp.note, value => mutatePoint(point.id, current => ({ ...current,
-                                subPoints: (current.subPoints ?? []).map(sub => sub.id === sp.id ? { ...sub, note: value } : sub) })),
-                              'ml-5') : <NodeSketches
-                              node={{ kind: 'subpoint', id: sp.id }}
-                              isReadOnly={isReadOnly}
-                              indentClass="ml-5"
-                              addRevealClass={noteAddOnHoverClass}
-                              outlineNote={{
-                                text: sp.note,
-                                captureSave: captureNoteEdit && (() => captureNoteEdit({ kind: 'subpoint', id: sp.id }, sp.note)),
-                                onChange: (n) => mutatePoint(point.id, (p) => ({
-                                  ...p,
-                                  subPoints: (p.subPoints ?? []).map((s) => (s.id === sp.id ? { ...s, note: n } : s)),
-                                })),
-                              }}
-                            />
-                          )}
                           {scratch &&
                             renderNoteStrip({
                               containerId: noteSubContainerId(sp.id),
@@ -777,12 +636,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
             {pendingDeleteForPoint && (
               <div ref={revealWhenShown} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 px-2 mt-1 rounded bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50 text-xs">
                 <span className="text-red-600 dark:text-red-400 min-w-0 flex-1 basis-32">
-                  {pendingThoughtCount > 0
-                    ? t('structure.subPointDeleteConfirm', {
-                        defaultValue: '{{count}} thought(s) will be ungrouped',
-                        count: pendingThoughtCount,
-                      })
-                    : t('structure.subPointDeleteTextConfirm')}
+                  {t('structure.subPointDeleteTextConfirm')}
                 </span>
                 <div className="ml-auto flex items-center gap-2">
                   <button type="button"
@@ -817,7 +671,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') saveNewSubPoint(point.id);
                         if (e.key === 'Escape') {
-                          e.stopPropagation(); // answered here: the window around the board stays open
+                          e.stopPropagation();
                           cancelNewSubPoint();
                         }
                       }}
@@ -898,7 +752,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
               {colPoints.map((point, index) => (
                 <React.Fragment key={point.id}>
                   {renderDropGap(gapDropId(section, index))}
-                  <DraggableCard dragId={dragIdFor('point', point.id)} disabled={isReadOnly || Boolean(lockedPointIds?.has(point.id))}>
+                  <DraggableCard dragId={dragIdFor('point', point.id)} disabled={isReadOnly}>
                   {({ setNodeRef: setCardRef, handleProps, isDragging }) => (
                       <DropZone
                         dropId={intoPointDropId(point.id)}
@@ -953,18 +807,13 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                         <div className="flex items-start gap-1.5 p-2">
                           <div
                             {...handleProps}
-                            title={lockedPointIds?.has(point.id) ? t('structure.pointLocked') : undefined}
-                            className={`mt-0.5 touch-none text-gray-400 dark:text-gray-500 ${isReadOnly || lockedPointIds?.has(point.id) ? 'cursor-not-allowed opacity-50' : 'cursor-grab hover:text-gray-600 dark:hover:text-gray-300'}`}
+                            className={`mt-0.5 touch-none text-gray-400 dark:text-gray-500 ${isReadOnly ? 'cursor-not-allowed opacity-50' : 'cursor-grab hover:text-gray-600 dark:hover:text-gray-300'}`}
                             aria-label={t('common.dragToReorder')}
                           >
                             <Bars3Icon className="h-5 w-5" />
                           </div>
 
-                          {editingDirectly ? (
-                            <TextareaAutosize minRows={1} value={point.text} aria-label={t('structure.editPointPlaceholder')}
-                              className="min-w-0 flex-1 resize-none overflow-hidden rounded border border-transparent bg-transparent px-1.5 py-0.5 text-sm text-gray-800 hover:border-gray-200 focus:border-indigo-400 focus:outline-none focus:ring-1 focus:ring-indigo-400 dark:text-gray-200 dark:hover:border-gray-600"
-                              onChange={event => mutatePoint(point.id, current => ({ ...current, text: event.target.value }))} />
-                          ) : editingPointId === point.id ? (
+                          {editingPointId === point.id ? (
                             <div className="flex-1 flex items-center gap-1">
                               <input
                                 type="text"
@@ -976,7 +825,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') saveEdit();
                                   if (e.key === 'Escape') {
-                                    e.stopPropagation(); // answered here: the window around the board stays open
+                                    e.stopPropagation();
                                     pointDraft.cancel();
                                     setEditingPointId(null);
                                     setEditingText('');
@@ -1025,25 +874,22 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
 
                           {editingPointId !== point.id && !isReadOnly && (
                             <div className={`flex items-center gap-0.5 max-lg:opacity-100 max-lg:pointer-events-auto ${planActions.actions}`}>
-                              {!directText && <button type="button"
+                              <button type="button"
                                 aria-label={t('common.edit')}
                                 onClick={() => startEditingPoint(point)}
                                 className="p-1 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400"
                               >
                                 <PencilIcon className="h-4 w-4" />
-                              </button>}
-                              {!lockedPointIds?.has(point.id) && <button type="button" aria-label={t(DELETE_KEY)} onClick={() => deletePoint(point)} className="p-1 text-gray-400 hover:text-red-600 dark:hover:text-red-400">
+                              </button>
+                              <button type="button" aria-label={t(DELETE_KEY)} onClick={() => deletePoint(point)} className="p-1 text-gray-400 hover:text-red-600 dark:hover:text-red-400">
                                 <TrashIcon className="h-4 w-4" />
-                              </button>}
+                              </button>
                             </div>
                           )}
                         </div>
-                        {/* The point's notes, sketches and sub-points stay in sight while its title is renamed (the owner, 2026-12-05). */}
+                        {/* The point's sketches and sub-points stay in sight while its title is renamed (the owner, 2026-12-05). */}
                         {(
                           <div className="min-w-0 px-2 pb-2">
-                            {showNotes && (
-                              renderPointReminder(point)
-                            )}
                             {scratch &&
                               renderNoteStrip({
                                 containerId: notePointContainerId(point.id),
@@ -1081,7 +927,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') addPoint(section);
                     if (e.key === 'Escape') {
-                      e.stopPropagation(); // answered here: the window around the board stays open
+                      e.stopPropagation();
                       cancelNewPoint();
                     }
                   }}
@@ -1103,10 +949,6 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
             ) : (
               <button type="button"
                 onClick={() => {
-                  if (directText) {
-                    emit({ ...points, [section]: [...points[section], { id: newClientId(), text: '' }] });
-                    return;
-                  }
                   newPointDraft.open();
                   setAddingToSection(section);
                   setNewPointText('');
@@ -1133,14 +975,6 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
         <p className="mt-2 text-sm text-slate-500 dark:text-gray-400">
           {t('structure.deletePointConfirm', { text: pendingDelete.text })}
         </p>
-        {(getPointThoughtCount?.(pendingDelete.id) ?? 0) > 0 && (
-          <p className="mt-2 text-sm font-medium text-amber-700 dark:text-amber-400">
-            {t('planEditor.thoughtsUnassignedWarning', {
-              defaultValue: '{{count}} thought(s) will be unassigned, not deleted',
-              count: getPointThoughtCount?.(pendingDelete.id) ?? 0,
-            })}
-          </p>
-        )}
         <div className="mt-4 flex justify-end gap-2">
           <button type="button"
             onClick={() => setPendingDelete(null)}
@@ -1210,8 +1044,7 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
           Without an overlay the original just dims in place, which is what the
           owner reported as "I don't see that the card is being dragged". And the
           overlay has to leave this subtree: an ancestor carries a transform
-          (the panel animates), and a transformed ancestor becomes the containing
-          block for fixed positioning — the copy then renders relative to it and
+          and becomes the containing block for fixed positioning. The copy then renders relative to it and
           lands off-screen. Measured: `left: -2345px`. The official tree example
           portals it to the body for the same reason.
         */}
@@ -1247,8 +1080,8 @@ const OutlineBoard: React.FC<OutlineBoardProps> = ({
 };
 
 /**
- * The question before a point is deleted: a window of its own over the board and over the editor window the board
- * may stand in — drawn into the page's body, it keeps its own ring and answers Escape (BUG-20261023-windows-let-tab-out).
+ * The point deletion question is drawn into the page's body with its own focus ring and Escape handler
+ * (BUG-20261023-windows-let-tab-out).
  */
 function DeleteQuestion({ onCancel, children }: { onCancel: () => void; children: React.ReactNode }) {
   const panelRef = useRef<HTMLDivElement>(null);

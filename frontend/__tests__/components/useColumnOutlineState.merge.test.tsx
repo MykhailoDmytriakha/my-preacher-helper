@@ -42,7 +42,6 @@ const mergingWriter: StructureWriter = {
   updateStructure: jest.fn(),
   updateThought: jest.fn(),
   deleteThought: jest.fn(),
-  createManualThought: jest.fn(),
   updateSermonOutline: jest.fn(
     async (
       _sermonId: string,

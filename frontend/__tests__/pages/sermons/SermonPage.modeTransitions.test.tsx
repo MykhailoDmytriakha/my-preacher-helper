@@ -45,7 +45,6 @@ const mockEngineWriter = {
   updateStructure: jest.fn(async () => undefined),
   updateThought: jest.fn(),
   deleteThought: jest.fn(),
-  createManualThought: jest.fn(),
   updateSermonOutline: jest.fn(),
 };
 

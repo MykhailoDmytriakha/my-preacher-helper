@@ -66,7 +66,7 @@ a document failure. Real storage errors remain visible. The writer retains the
 original input and the effective per-input ancestor through the existing
 `useOutlineConflict` store before a late UI outcome can be ignored. Ordinary,
 structure-board and plan routes share `OutlineWriteRecovery`, which answers the kept
-refusal in place (`OutlineConflictQuestion`); `OutlineConflictScope` binds it to that same controller,
+refusal in place by passing the same controller to `OutlineConflictQuestion`,
 including its in-memory fallback when durable storage is full. Do not create another
 backup reader or a separate transport for this notice.
 

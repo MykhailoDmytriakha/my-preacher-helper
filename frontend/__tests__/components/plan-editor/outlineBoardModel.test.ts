@@ -27,10 +27,10 @@ it('distinguishes a reorder from a section move and suppresses unchanged drops',
   expect(resolveOutlineDrop(value, { kind: 'point', id: 'a' }, 'gap:introduction:0')).toBeNull();
   const reorder = resolveOutlineDrop(value, { kind: 'point', id: 'b' }, 'gap:introduction:0');
   expect(reorder?.next.introduction.map(p => p.id)).toEqual(['b', 'a']);
-  expect(reorder?.movedPointTo).toBeNull();
+  expect(reorder?.next.main).toEqual(value.main);
   const move = resolveOutlineDrop(value, { kind: 'point', id: 'a' }, 'gap:main:0');
   expect(move?.next.main.map(p => p.id)).toEqual(['a', 'c']);
-  expect(move?.movedPointTo).toBe('main');
+  expect(move?.next.introduction.map(p => p.id)).toEqual(['b']);
 });
 
 it('reports parent and placement changes for a gap whose point id contains colons', () => {

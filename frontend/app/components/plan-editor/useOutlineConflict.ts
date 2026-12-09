@@ -19,6 +19,7 @@ export interface OutlineConflictPayload {
   reviewWhole?: boolean;
 }
 export type OutlineConflictRecord = PersistedConflict<OutlineConflictPayload>;
+export type OutlineConflictController = ReturnType<typeof useOutlineConflict>;
 
 /** One durable question or selected pending value; storage and conditional clearing stay shared. */
 export function useOutlineConflict(owner: string, id: string) {
@@ -68,10 +69,6 @@ export function useOutlineConflict(owner: string, id: string) {
   const retire=useCallback((captured:OutlineConflictRecord | null) => {
     if (captured?.payload.resolution==='local') setRecord(null,id,captured,{preserveSelection:(holds.current.get(identity)??0)>0});
   },[id,setRecord,identity]);
-  const requireWholeReview=useCallback(() => {
-    const previous=get();
-    if (previous) put({...previous,payload:{...previous.payload,reviewWhole:true}});
-  },[get,put]);
   const reload=choices.reload;
   const holdSelection=useCallback(() => {
     const heldIdentity=identity;
@@ -90,5 +87,5 @@ export function useOutlineConflict(owner: string, id: string) {
       }
     };
   },[identity,reload]);
-  return {record:ready ? record : null,ready,editing,get,ask,retain,reask,edit,select,clear,retire,requireWholeReview,holdSelection,choices,choose:choices.select,activation:choices.activation};
+  return {record:ready ? record : null,ready,editing,get,ask,retain,reask,edit,select,clear,retire,holdSelection,choices};
 }

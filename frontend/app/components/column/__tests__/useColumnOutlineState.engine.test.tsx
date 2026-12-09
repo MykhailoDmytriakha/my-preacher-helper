@@ -34,7 +34,6 @@ const engineWriter = () => {
     updateStructure: jest.fn(),
     updateThought: jest.fn(),
     deleteThought: jest.fn(),
-    createManualThought: jest.fn(),
     updateSermonOutline: jest.fn(async (_id: string, outline: SermonOutline) => { handed.push(outline); return outline; }),
   };
   return { writer, handed };

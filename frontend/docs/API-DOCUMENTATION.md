@@ -288,12 +288,11 @@ The User API allows for management of user settings and preferences.
 
 ### Thought Service
 
+For manual text entry, `EngineThoughtModal` creates the thought through the sermon document.
+
 ```typescript
 // Create a thought from audio recording
 createAudioThought(audioBlob: Blob, sermonId: string): Promise<Thought>
-
-// Create a thought manually from text
-createManualThought(sermonId: string, thought: Thought): Promise<Thought>
 
 // Update an existing thought
 updateThought(sermonId: string, thought: Thought): Promise<Thought>

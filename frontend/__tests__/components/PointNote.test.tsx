@@ -5,6 +5,14 @@ import React from 'react';
 import PointNote from '@/components/PointNote';
 import { useModalLayer } from '@/hooks/useModalLayer';
 
+const labels = {
+  label: 'Reminder',
+  placeholder: 'What to say here',
+  clear: 'Delete reminder',
+  add: 'Add reminder',
+  deleteConfirm: { key: 'Delete this reminder?' },
+};
+
 describe('PointNote editing', () => {
   const longNote = 'First paragraph\nSecond paragraph\nThird paragraph\nFourth paragraph';
   let scrollHeight: PropertyDescriptor | undefined;
@@ -30,7 +38,7 @@ describe('PointNote editing', () => {
 
   it('fits existing multiline text and grows and shrinks while editing without saving', () => {
     const onChange = jest.fn();
-    render(<PointNote note={longNote} onChange={onChange} />);
+    render(<PointNote labels={labels} note={longNote} onChange={onChange} />);
     fireEvent.click(screen.getByText(/First paragraph/));
     const editor = screen.getByRole('textbox');
     expect(editor).toHaveValue(longNote);
@@ -52,10 +60,10 @@ describe('PointNote editing', () => {
     { action: 'blur', opening: undefined },
   ])('leaves the newer note alone on $action from an untouched opening ($opening)', ({ action, opening }) => {
     const onChange = jest.fn();
-    const { rerender } = render(<PointNote note={opening} onChange={onChange} />);
-    fireEvent.click(opening ? screen.getByText(opening) : screen.getByRole('button', { name: 'planEditor.note.label' }));
+    const { rerender } = render(<PointNote labels={labels} note={opening} onChange={onChange} />);
+    fireEvent.click(opening ? screen.getByText(opening) : screen.getByRole('button', { name: labels.label }));
     expect(screen.getByRole('textbox')).toHaveValue(opening ?? '');
-    rerender(<PointNote note="Newer saved note" onChange={onChange} />);
+    rerender(<PointNote labels={labels} note="Newer saved note" onChange={onChange} />);
     const field = screen.getByRole('textbox');
     if (action === 'Enter') fireEvent.keyDown(field, { key: 'Enter' });
     else fireEvent.blur(field);
@@ -65,10 +73,10 @@ describe('PointNote editing', () => {
 
   it('saves words the user actually entered even if the underlying note updates', () => {
     const onChange = jest.fn();
-    const { rerender } = render(<PointNote note="Original note" onChange={onChange} />);
+    const { rerender } = render(<PointNote labels={labels} note="Original note" onChange={onChange} />);
     fireEvent.click(screen.getByText('Original note'));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Words typed here' } });
-    rerender(<PointNote note="Newer saved note" onChange={onChange} />);
+    rerender(<PointNote labels={labels} note="Newer saved note" onChange={onChange} />);
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith('Words typed here');
@@ -79,7 +87,7 @@ describe('PointNote editing', () => {
     const save = jest.fn().mockImplementationOnce(() => new Promise<void>((_resolve, fail) => { reject = fail; }))
       .mockResolvedValueOnce(undefined);
     const onEditingChange = jest.fn();
-    render(<PointNote note="Opening note" onChange={jest.fn()} captureSave={() => save} onEditingChange={onEditingChange} />);
+    render(<PointNote labels={labels} note="Opening note" onChange={jest.fn()} captureSave={() => save} onEditingChange={onEditingChange} />);
     fireEvent.click(screen.getByText('Opening note'));
     const field = screen.getByRole('textbox');
     fireEvent.change(field, { target: { value: 'Kept private words' } });
@@ -100,15 +108,15 @@ describe('PointNote editing', () => {
   // The owner, 2026-12-05: the × of a note under a point shows only while the note is pointed at (with a mouse;
   // on touch always) — the shared rule of `HoverActions.module.css`, whose classes Jest names as they are.
   it('puts its × under the hover rule: the note is the item, the × its action', () => {
-    render(<PointNote note="Remember the road" onChange={jest.fn()} />);
-    const clear = screen.getByRole('button', { name: 'planEditor.note.delete' });
+    render(<PointNote labels={labels} note="Remember the road" onChange={jest.fn()} />);
+    const clear = screen.getByRole('button', { name: labels.clear });
     expect(clear).toHaveClass('actions');
     expect(clear.parentElement).toHaveClass('row');
   });
 
   it('still clears a note when the user removes its text', () => {
     const onChange = jest.fn();
-    render(<PointNote note="Original note" onChange={onChange} />);
+    render(<PointNote labels={labels} note="Original note" onChange={onChange} />);
     fireEvent.click(screen.getByText('Original note'));
     const field = screen.getByRole('textbox');
     fireEvent.change(field, { target: { value: '' } });
@@ -119,7 +127,7 @@ describe('PointNote editing', () => {
 
   it('cancels an expanded draft with Escape without persisting it', () => {
     const onChange = jest.fn();
-    render(<PointNote note="Original note" onChange={onChange} />);
+    render(<PointNote labels={labels} note="Original note" onChange={onChange} />);
     fireEvent.click(screen.getByText('Original note'));
     const editor = screen.getByRole('textbox');
     fireEvent.change(editor, { target: { value: longNote } });
@@ -133,7 +141,7 @@ describe('PointNote editing', () => {
     const onClose = jest.fn();
     function InWindow() {
       const layer = useModalLayer({ onClose });
-      return <div {...layer}><PointNote note="Original note" onChange={jest.fn()} /></div>;
+      return <div {...layer}><PointNote labels={labels} note="Original note" onChange={jest.fn()} /></div>;
     }
     render(<InWindow />);
     fireEvent.click(screen.getByText('Original note'));
@@ -145,7 +153,7 @@ describe('PointNote editing', () => {
 
   it('keeps Shift+Enter for a newline and Enter for saving', () => {
     const onChange = jest.fn();
-    render(<PointNote note="Original note" onChange={onChange} />);
+    render(<PointNote labels={labels} note="Original note" onChange={onChange} />);
     fireEvent.click(screen.getByText('Original note'));
     const editor = screen.getByRole('textbox');
     expect(fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true })).toBe(true);
@@ -157,24 +165,24 @@ describe('PointNote editing', () => {
 
   it('closes the question on Escape pressed inside it and returns focus to the ×', async () => {
     const onChange = jest.fn();
-    render(<PointNote note="Keep me" onChange={onChange} />);
-    const clear = screen.getByLabelText('planEditor.note.delete');
+    render(<PointNote labels={labels} note="Keep me" onChange={onChange} />);
+    const clear = screen.getByLabelText(labels.clear);
     clear.focus();
     fireEvent.click(clear);
     const question = await screen.findByRole('dialog');
     // The key goes where a real key goes: to the focused control inside the question.
     fireEvent.keyDown(within(question).getByText('common.cancel'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await waitFor(() => expect(screen.getByLabelText('planEditor.note.delete')).toHaveFocus());
+    await waitFor(() => expect(screen.getByLabelText(labels.clear)).toHaveFocus());
     expect(onChange).not.toHaveBeenCalled();
   });
 
   it('does not delete a note that became read-only while the question was open', async () => {
     const onChange = jest.fn();
-    const { rerender } = render(<PointNote note="Locked meanwhile" onChange={onChange} />);
-    fireEvent.click(screen.getByLabelText('planEditor.note.delete'));
+    const { rerender } = render(<PointNote labels={labels} note="Locked meanwhile" onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText(labels.clear));
     const question = await screen.findByRole('dialog');
-    rerender(<PointNote note="Locked meanwhile" onChange={onChange} isReadOnly />);
+    rerender(<PointNote labels={labels} note="Locked meanwhile" onChange={onChange} isReadOnly />);
     fireEvent.click(within(question).getByText('common.delete'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(onChange).not.toHaveBeenCalled();
@@ -185,13 +193,13 @@ describe('PointNote editing', () => {
     const hostClick = jest.fn();
     render(
       <div onClick={hostClick}>
-        <PointNote note="What I want to say here" onChange={onChange} />
+        <PointNote labels={labels} note="What I want to say here" onChange={onChange} />
       </div>
     );
 
-    fireEvent.click(screen.getByLabelText('planEditor.note.delete'));
+    fireEvent.click(screen.getByLabelText(labels.clear));
     const question = await screen.findByRole('dialog');
-    expect(within(question).getByText('planEditor.note.deleteConfirm')).toBeInTheDocument();
+    expect(within(question).getByText(labels.deleteConfirm.key)).toBeInTheDocument();
     expect(within(question).getByText('What I want to say here')).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
 
@@ -200,7 +208,7 @@ describe('PointNote editing', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByText('What I want to say here')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByLabelText('planEditor.note.delete'));
+    fireEvent.click(screen.getByLabelText(labels.clear));
     fireEvent.click(within(await screen.findByRole('dialog')).getByText('common.delete'));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(undefined));
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -211,17 +219,17 @@ describe('PointNote editing', () => {
   });
 
   it('asks in the host\'s own words when the host renames the note', async () => {
-    render(<PointNote note="Scratch idea" onChange={jest.fn()} labels={{ clear: 'Delete scratch', deleteConfirm: { key: 'Delete this scratch?' } }} />);
+    render(<PointNote note="Scratch idea" onChange={jest.fn()} labels={{ ...labels, clear: 'Delete scratch', deleteConfirm: { key: 'Delete this scratch?' } }} />);
     fireEvent.click(screen.getByLabelText('Delete scratch'));
     expect(await screen.findByRole('dialog', { name: 'Delete this scratch?' })).toBeInTheDocument();
   });
 
   it('withdraws the question when the note text changes while asking, and never clears the new text', async () => {
     const onChange = jest.fn();
-    const { rerender } = render(<PointNote note="Old text" onChange={onChange} />);
-    fireEvent.click(screen.getByLabelText('planEditor.note.delete'));
+    const { rerender } = render(<PointNote labels={labels} note="Old text" onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText(labels.clear));
     await screen.findByRole('dialog');
-    rerender(<PointNote note="New text" onChange={onChange} />);
+    rerender(<PointNote labels={labels} note="New text" onChange={onChange} />);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByText('New text')).toBeInTheDocument();
@@ -229,11 +237,11 @@ describe('PointNote editing', () => {
 
   it('does not bring back a question once the note it was about is gone', async () => {
     const onChange = jest.fn();
-    const { rerender } = render(<PointNote note="First" onChange={onChange} />);
-    fireEvent.click(screen.getByLabelText('planEditor.note.delete'));
+    const { rerender } = render(<PointNote labels={labels} note="First" onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText(labels.clear));
     await screen.findByRole('dialog');
-    rerender(<PointNote note={undefined} onChange={onChange} />);
-    rerender(<PointNote note="Written again" onChange={onChange} />);
+    rerender(<PointNote labels={labels} note={undefined} onChange={onChange} />);
+    rerender(<PointNote labels={labels} note="Written again" onChange={onChange} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
@@ -241,14 +249,14 @@ describe('PointNote editing', () => {
 
   it('keeps tracking the newest question when × is pressed again while one is open', async () => {
     const onChange = jest.fn();
-    const { rerender } = render(<PointNote note="Old text" onChange={onChange} />);
-    const clear = screen.getByLabelText('planEditor.note.delete');
+    const { rerender } = render(<PointNote labels={labels} note="Old text" onChange={onChange} />);
+    const clear = screen.getByLabelText(labels.clear);
     fireEvent.click(clear);
     await screen.findByRole('dialog');
     fireEvent.click(clear); // e.g. reached again with Shift+Tab and Enter behind the window
     await act(async () => {}); // let the replaced question's continuation run
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    rerender(<PointNote note="New text" onChange={onChange} />);
+    rerender(<PointNote labels={labels} note="New text" onChange={onChange} />);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -257,7 +265,7 @@ describe('PointNote editing', () => {
 it.each([false, true])('opens a verse from a displayed reminder without editing it (read-only=%s)', (isReadOnly) => {
   const onOpen = jest.fn();
   const onChange = jest.fn();
-  render(<ScriptureLinks onOpen={onOpen}><PointNote note="Read Ruth 1:2" onChange={onChange} isReadOnly={isReadOnly} /></ScriptureLinks>);
+  render(<ScriptureLinks onOpen={onOpen}><PointNote labels={labels} note="Read Ruth 1:2" onChange={onChange} isReadOnly={isReadOnly} /></ScriptureLinks>);
   fireEvent.click(screen.getByRole('button', { name: 'Ruth 1:2' }));
   expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ book: 'Ruth', chapter: 1, fromVerse: 2 }));
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();

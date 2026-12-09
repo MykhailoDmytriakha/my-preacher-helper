@@ -9,14 +9,12 @@ import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
 
-import { outlineTitleComparison } from './outlineTitleComparison';
-
 import type { useDataDocument } from '@/data-engine/react.client';
 import type { SermonOutline } from '@/models/models';
 import type { TFunction } from 'i18next';
 
 type OutlineDocument = Pick<ReturnType<typeof useDataDocument>, 'state' | 'status' | 'confirmed' | 'recoveryIdentity' | 'outlineReviewVersion'
-  | 'listRecoverable' | 'recover' | 'discardRecovery' | 'keepLocal' | 'acceptRemote' | 'readLiveSermonOutline'>;
+  | 'listRecoverable' | 'recover' | 'discardRecovery' | 'keepLocal' | 'acceptRemote'>;
 
 const hasUnsettledSave = (document: OutlineDocument) => Boolean(Object.keys(document.state?.checkpoint.pending ?? {}).length);
 
@@ -72,19 +70,9 @@ function waitsToReview(context: NonNullable<ContextType<typeof ReviewContext>>) 
   return hasUnsettledSave(context.document) && context.saved.choices.some(choice => choice.wholeOutline);
 }
 
-export function useHasActiveOutlineEditReview() {
-  const context = useContext(ReviewContext);
-  const checkpoint = context?.document.state?.checkpoint;
-  return Boolean(context?.enabled && checkpoint
-    && (readSermonOutlineReview(checkpoint) || readSermonPointMoveRecovery(checkpoint) || readOutlineNoteConflict(checkpoint) || waitsToReview(context)));
-}
-
-/** The plan editor opens over the workspace and gives the same document's active question a place inside it. */
-export function OutlineEditReview({ includeActive, includeActiveOutline = includeActive, className, onResolved }: {
-  includeActive?: boolean;
+function OutlineEditReview({ includeActiveOutline, className }: {
   includeActiveOutline?: boolean;
   className?: string;
-  onResolved?: (outline: SermonOutline) => void;
 }) {
   const { t } = useTranslation();
   const context = useContext(ReviewContext);
@@ -92,7 +80,6 @@ export function OutlineEditReview({ includeActive, includeActiveOutline = includ
   const { document, saved } = context;
   const checkpoint = document.state?.checkpoint;
   const outline = includeActiveOutline && checkpoint ? readSermonOutlineReview(checkpoint) : undefined;
-  const note = includeActive && checkpoint ? readOutlineNoteConflict(checkpoint) : undefined;
   const move = includeActiveOutline && checkpoint ? readSermonPointMoveRecovery(checkpoint) : undefined;
   const comparison = outline ? {
     identity: outline.identity, title: t('structure.planQuestion.plan'), valueKind: 'field' as const, scopedChoice: true as const,
@@ -106,10 +93,7 @@ export function OutlineEditReview({ includeActive, includeActiveOutline = includ
     mine: outlineWords(move.mine, t), stored: outlineWords(move.stored, t),
     keepMineDisabled: !move.canSave,
     actions: { local: t('planEditor.savePointPosition'), stored: t('planEditor.keepStoredPointOrder') },
-  } : note ? {
-    identity: note.identity, title: t('planEditor.note.label'), valueKind: 'field' as const, scopedChoice: true as const,
-    mine: note.mine ?? t('dataSync.emptyField'), stored: note.stored ?? t('dataSync.emptyField'),
-  } : includeActive && checkpoint ? outlineTitleComparison(checkpoint, t) : undefined;
+  } : undefined;
   const status = (outline || move) && document.status ? { ...document.status, phase: 'conflict' as const,
     canKeepLocal: outline ? true : Boolean(move?.canUseStored), canAcceptRemote: outline ? true : Boolean(move?.canUseStored) } : document.status;
   const choices = document.status?.phase === 'saved' ? saved.choices : [];
@@ -122,8 +106,6 @@ export function OutlineEditReview({ includeActive, includeActiveOutline = includ
   const choose = async (side: 'local' | 'stored') => {
     if (side === 'local') await document.keepLocal(checkpoint);
     else await document.acceptRemote(checkpoint);
-    const outline = document.readLiveSermonOutline();
-    if (outline) onResolved?.(outline);
   };
   return <DataSyncStatus subject={document.recoveryIdentity} status={comparison ? status : null}
     className={className} comparison={comparison}

@@ -31,13 +31,11 @@ const mockSortItemsWithAI = sortItemsWithAI as jest.MockedFunction<typeof sortIt
 /** Every write the hook makes goes through the structure writer; these are its recording stand-ins. */
 const mockUpdateStructure = jest.fn();
 const mockUpdateThought = jest.fn();
-const mockCreateManualThought = jest.fn();
 const mockDeleteThought = jest.fn();
 const mockWriter: StructureWriter = {
   updateStructure: mockUpdateStructure,
   updateThought: mockUpdateThought,
   deleteThought: mockDeleteThought,
-  createManualThought: mockCreateManualThought,
   updateSermonOutline: jest.fn(),
 };
 

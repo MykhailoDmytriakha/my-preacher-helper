@@ -2860,13 +2860,9 @@
     "wholeStructureDescription": "For this saved edit, choose between two complete structures. Review the saved structure before replacing it with yours.",
     "useWholeLocalStructure": "Use my entire structure",
     "note": {
-      "add": "note",
       "placeholder": "What I want to say here…",
-      "label": "Reminder note",
-      "delete": "Delete note",
-      "deleteConfirm": "Delete this note?"
-    },
-    "thoughtsUnassignedWarning": "{{count}} thought(s) will be unassigned, not deleted"
+      "label": "Reminder note"
+    }
   },
   "planTemplates": {
     "description": "Reusable structure skeletons (sections, points and sub-points) you can apply to any sermon's structure.",

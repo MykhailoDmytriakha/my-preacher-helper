@@ -605,7 +605,7 @@
 ### BUG-20261205-plan-editor-order-jumps-after-drop · «Настройки → Шаблоны структуры», доска шаблона: после броска пункта соседи встают на новое место одним скачком, когда копия под рукой уже исчезла
 
 **Severity.** P3 — вид, данные не страдают: бросок ложится верно, но окно перестраивается одним кадром на 213–264 px без посадки копии. **Найден.** 2026-12-05 · контрольный замер на стенде (дело `2026-12-05-odna-stranitsa-struktury-vmesto-redaktora-i-razlozhit-mysli`).
-**Якоря.** Копия снимается в момент отпускания, без посадки: `frontend/app/components/plan-editor/OutlineBoard.tsx:1213` (`<DragOverlay dropAnimation={null} …>`); порядок на доске меняется позже, когда пришёл новый скелет. Для сравнения доска «Наброски» сажает копию анимацией и прячет под ней ту же смену порядка: `frontend/app/components/sermon/scratch/ScratchSortingBoard.tsx:836`.
+**Якоря.** Копия снимается в момент отпускания, без посадки: `frontend/app/components/plan-editor/OutlineBoard.tsx:1052` (`<DragOverlay dropAnimation={null} …>`); порядок на доске меняется позже, когда пришёл новый скелет. Для сравнения доска «Наброски» сажает копию анимацией и прячет под ней ту же смену порядка: `frontend/app/components/sermon/scratch/ScratchSortingBoard.tsx:836`.
 **Стенд.** Собранное приложение из `d60ca803e` на эмуляторах (`.cases/2026-12-05-odna-stranitsa-struktury-vmesto-redaktora-i-razlozhit-mysli/stand/`), Chrome 1440×900, мышь.
 
 **Ожидалось.** После отпускания ничего не двигается рывком: предмет встаёт туда, где показал знак, соседи занимают места под его посадкой.

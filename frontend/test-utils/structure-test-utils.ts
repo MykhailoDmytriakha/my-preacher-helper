@@ -193,54 +193,6 @@ export const setupCommonMocks = () => {
   );
 };
 
-export const mockServices = {
-  structure: {
-    updateStructure: jest.fn().mockResolvedValue({}),
-  },
-  thought: {
-    updateThought: jest.fn().mockResolvedValue({}),
-    deleteThought: jest.fn().mockResolvedValue({}),
-    createManualThought: jest.fn().mockResolvedValue({
-      id: 'new-thought',
-      text: 'New thought',
-      tags: [],
-      date: new Date().toISOString(),
-    }),
-  },
-  sortAI: {
-    sortItemsWithAI: jest.fn().mockResolvedValue([]),
-  },
-  outline: {
-    updateSermonOutline: jest.fn().mockResolvedValue({}),
-    getSermonOutline: jest.fn().mockResolvedValue({
-      introduction: [],
-      main: [],
-      conclusion: [],
-    }),
-  },
-};
-
-export const setupServiceMocks = () => {
-  jest.mock('@/services/structure.service', () => ({
-    updateStructure: mockServices.structure.updateStructure,
-  }));
-
-  jest.mock('@/services/thought.service', () => ({
-    updateThought: mockServices.thought.updateThought,
-    deleteThought: mockServices.thought.deleteThought,
-    createManualThought: mockServices.thought.createManualThought,
-  }));
-
-  jest.mock('@/services/sortAI.service', () => ({
-    sortItemsWithAI: mockServices.sortAI.sortItemsWithAI,
-  }));
-
-  jest.mock('@/services/outline.service', () => ({
-    updateSermonOutline: mockServices.outline.updateSermonOutline,
-    getSermonOutline: mockServices.outline.getSermonOutline,
-  }));
-};
-
 export const createDragEvent = (
   activeId: string,
   overId: string,
