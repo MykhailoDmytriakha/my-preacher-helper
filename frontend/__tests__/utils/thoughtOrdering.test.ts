@@ -141,16 +141,15 @@ describe('thoughtOrdering', () => {
     });
 
     describe('getPreachOrderedThoughtsBySection', () => {
-        it('returns ordered thoughts without orphans if includeOrphans is false', () => {
+        it('keeps a thought without a saved section or a tag in the ambiguous section', () => {
             const t1 = buildThought({ id: 't1' });
             const t2 = buildThought({ id: 't2' });
             const sermon = buildSermon({
                 thoughts: [t1, t2],
-                structure: { introduction: ['t2'], main: [], conclusion: [], ambiguous: [] } // t1 is orphan in intro
+                structure: { introduction: ['t2'], main: [], conclusion: [], ambiguous: [] }
             });
-            // with orphans
-            expect(getPreachOrderedThoughtsBySection(sermon, 'introduction')).toHaveLength(1); // wait default is true but let's see. t1 is not assigned to any section so it's ambiguous orphan
-            expect(getPreachOrderedThoughtsBySection(sermon, 'introduction', { includeOrphans: false })).toHaveLength(1);
+            expect(getPreachOrderedThoughtsBySection(sermon, 'introduction')).toEqual([t2]);
+            expect(getPreachOrderedThoughtsBySection(sermon, 'ambiguous')).toEqual([t1]);
         });
 
         it('includes outline orphans mapped to section', () => {

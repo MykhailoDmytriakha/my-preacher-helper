@@ -310,7 +310,7 @@ describe('thoughtOrdering utilities', () => {
       outline: mockOutline,
     } as Sermon;
 
-    const ordered = getPreachOrderedThoughtsBySection(sermon, 'ambiguous', { includeOrphans: true });
+    const ordered = getPreachOrderedThoughtsBySection(sermon, 'ambiguous');
     expect(ordered.map((t) => t.id)).toEqual(['5', '6']);
   });
 

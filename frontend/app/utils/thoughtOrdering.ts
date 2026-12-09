@@ -99,20 +99,6 @@ export function findThoughtSectionInStructure(
   return null;
 }
 
-function belongsToSection(
-  thought: Thought,
-  section: SectionKey,
-  sermon: Pick<Sermon, "outline">
-): boolean {
-  const outlineSection = resolveSectionFromOutline(sermon, thought.outlinePointId ?? null);
-  if (outlineSection) return outlineSection === section;
-
-  const tagSection = resolveSectionFromTags(thought.tags);
-  if (tagSection) return tagSection === section;
-
-  return section === "ambiguous";
-}
-
 type SermonOrderingInput = Pick<
   Sermon,
   "thoughts" | "structure" | "thoughtsBySection" | "outline"
@@ -240,60 +226,24 @@ export function canonicalizeStructure(sermon: SermonOrderingInput): ThoughtsBySe
 }
 
 export function getPreachOrderedThoughtsBySection(
-  sermon: Pick<Sermon, "thoughts" | "structure" | "thoughtsBySection" | "outline">,
-  section: SectionKey,
-  options: { includeOrphans?: boolean } = {}
+  sermon: SermonOrderingInput,
+  section: SectionKey
 ): Thought[] {
-  const includeOrphans = options.includeOrphans ?? true;
   const structure = canonicalizeStructure(sermon);
   const thoughtMap = new Map((sermon.thoughts ?? []).map((t) => [t.id, t]));
-
-  const ordered: Thought[] = [];
-  const usedIds = new Set<string>();
-
-  const sectionIds = structure[section] ?? [];
-  sectionIds.forEach((id) => {
+  // Canonical placement already assigns every thought, including ones missing from the saved lists.
+  return (structure[section] ?? []).flatMap(id => {
     const thought = thoughtMap.get(id);
-    if (!thought) return;
-    ordered.push(thought);
-    usedIds.add(id);
+    return thought ? [thought] : [];
   });
-
-  if (!includeOrphans) return ordered;
-
-  const outlinePoints =
-    section !== "ambiguous" ? sermon.outline?.[section] ?? [] : [];
-  if (outlinePoints.length > 0) {
-    outlinePoints.forEach((point) => {
-      const pointThoughts = (sermon.thoughts ?? [])
-        .filter((thought) => thought.outlinePointId === point.id && !usedIds.has(thought.id))
-        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      pointThoughts.forEach((thought) => {
-        ordered.push(thought);
-        usedIds.add(thought.id);
-      });
-    });
-  }
-
-  const orphans = (sermon.thoughts ?? []).filter((thought) => {
-    if (usedIds.has(thought.id)) return false;
-    return belongsToSection(thought, section, { outline: sermon.outline });
-  });
-
-  orphans.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
-  return [...ordered, ...orphans];
 }
 
-export function getPreachOrderedThoughts(
-  sermon: Pick<Sermon, "thoughts" | "structure" | "thoughtsBySection" | "outline">,
-  options: { includeOrphans?: boolean } = {}
-): Thought[] {
+export function getPreachOrderedThoughts(sermon: SermonOrderingInput): Thought[] {
   const used = new Set<string>();
   const result: Thought[] = [];
 
   SECTION_ORDER.forEach((section) => {
-    const sectionThoughts = getPreachOrderedThoughtsBySection(sermon, section, options);
+    const sectionThoughts = getPreachOrderedThoughtsBySection(sermon, section);
     sectionThoughts.forEach((thought) => {
       if (used.has(thought.id)) return;
       used.add(thought.id);
@@ -310,8 +260,8 @@ export function getThoughtsForOutlinePoint(
 ): Thought[] {
   const outlineSection = resolveSectionFromOutline(sermon, outlinePointId);
   const ordered = outlineSection
-    ? getPreachOrderedThoughtsBySection(sermon, outlineSection, { includeOrphans: true })
-    : getPreachOrderedThoughts(sermon, { includeOrphans: true });
+    ? getPreachOrderedThoughtsBySection(sermon, outlineSection)
+    : getPreachOrderedThoughts(sermon);
 
   return ordered.filter((thought) => thought.outlinePointId === outlinePointId);
 }

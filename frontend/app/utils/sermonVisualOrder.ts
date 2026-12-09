@@ -35,7 +35,7 @@ export function getVisualOrderedThoughtsBySection(
   sermon: VisualOrderSermon,
   section: VisualSectionKey,
 ): Thought[] {
-  const sectionThoughts = getPreachOrderedThoughtsBySection(sermon, section, { includeOrphans: true });
+  const sectionThoughts = getPreachOrderedThoughtsBySection(sermon, section);
   const outlinePoints = getVisualSectionOutlinePoints(sermon, section);
 
   if (outlinePoints.length === 0) {

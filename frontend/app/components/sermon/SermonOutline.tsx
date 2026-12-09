@@ -539,7 +539,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     conclusion: sectionPoints.conclusion,
   };
 
-  // Get total thoughts count per section, including unassigned thoughts with section tags.
+  // Count every thought in the same section used by the board and export.
   const getTotalThoughtsForSection = (sectionType: SectionType) => {
     return getPreachOrderedThoughtsBySection(
       {
@@ -548,8 +548,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
         thoughtsBySection: sermon.thoughtsBySection,
         outline: outlineForCounting,
       },
-      SECTION_TO_SERMON_KEY[sectionType],
-      { includeOrphans: true }
+      SECTION_TO_SERMON_KEY[sectionType]
     ).length;
   };
 

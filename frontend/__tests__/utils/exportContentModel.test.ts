@@ -20,6 +20,30 @@ it('retains explicit loose structure order and appends dated orphans', () => {
   expect(buildExportSections(sermon, 'main')[0].blocks[0].thoughts.map(t => t.id)).toEqual(['second', 'first', 'orphan']);
 });
 
+it('writes a thought once when an old list repeats its ID', () => {
+  const sermon = exportSermon({
+    thoughts: [exportThought('first'), exportThought('second')],
+    structure: { introduction: [], main: ['second', 'first', 'second'], conclusion: [] },
+  });
+
+  expect(buildExportSections(sermon, 'main')[0].blocks[0].thoughts.map(thought => thought.id)).toEqual(['second', 'first']);
+});
+
+it('exports a thought only in its saved section when a legacy tag names another section', () => {
+  const olderTag = exportThought('saved-in-main', { tags: ['intro'] });
+  const tagOnly = exportThought('tag-only', { tags: ['intro'] });
+  const sermon = exportSermon({
+    thoughts: [olderTag, tagOnly],
+    structure: { introduction: [], main: [olderTag.id], conclusion: [] },
+  });
+
+  const exported = buildExportSections(sermon).map(section => ({
+    key: section.key,
+    ids: section.blocks.flatMap(block => block.thoughts.map(thought => thought.id)),
+  }));
+  expect(exported).toEqual([{ key: 'introduction', ids: [tagOnly.id] }, { key: 'main', ids: [olderTag.id] }]);
+});
+
 it('groups multiple tags before loose thoughts, orders dates and leaves empty outlines out', () => {
   const sermon = exportSermon({
     thoughts: [exportThought('multi-new', { tags: ['intro', 'main'], date: '2026-01-02' }), exportThought('multi-old', { tags: ['intro', 'main'] }), exportThought('loose', { tags: ['main'] })],

@@ -13527,3 +13527,11 @@ In Sermons → open a sermon → Classic, a save error now appears next to the o
 The two regressions went red to green. All 119 related tests passed, along with TypeScript, the production build, scoped ESLint with zero errors and independent review. Hidden Chrome on local emulators confirmed both refusals through an actual IndexedDB checkpoint write that the test forced to fail. The outline stayed visible, each retry advanced Firestore by one revision, and each result held after reload. A separate Escape check found that saving a later point can also deliver the earlier title still held in RAM. That remains tracked as `BUG-20261209-classic-escape-keeps-refused-title-for-next-save`. Evidence is in artifacts/dec09-classic-outline-refusal/README.md.
 
 After authorized release, rename and add points in a disposable sermon from Classic, then reopen it. Keep the forced storage refusals on the isolated emulator.
+
+### BUG-20261207-thought-with-disagreeing-tag-shown-twice-in-export-and-counters · Count and export each thought in its own section
+
+In Classic and in the TXT export, a valid outline point determines a thought's section first, followed by an explicit saved section, then a legacy tag. A stale tag no longer counts the thought in a second section. TXT also ignores a repeated ID within one saved list and keeps its first position.
+
+Three regressions went red to green. All 314 related tests in 22 suites passed, along with TypeScript, the production build, scoped ESLint with zero errors and independent review. Hidden Chrome on local emulators checked both section counters and downloaded both section exports. The preview and each file agreed. The same checks passed with a repeated legacy ID replayed in the local read responses. Both fixture documents kept their original revision. Evidence is in artifacts/dec09-legacy-tag-section/README.md.
+
+After authorized release, check the Classic counters and a TXT export for a disposable sermon. Keep verification with repeated legacy IDs on the local emulator.

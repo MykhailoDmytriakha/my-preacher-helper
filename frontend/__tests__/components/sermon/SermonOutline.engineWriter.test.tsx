@@ -88,6 +88,16 @@ describe('the sermon page outline on an engine document', () => {
     } as unknown as Sermon;
   });
 
+  it('counts a legacy tag mismatch only in the saved section', () => {
+    const mismatched = { id: 'mismatch', text: 'Thought in main', tags: ['intro'], date: '2026-12-08' };
+    documentCopy = { ...documentCopy, thoughts: [mismatched],
+      structure: { introduction: [], main: [mismatched.id], conclusion: [] } };
+    renderPanel(documentCopy);
+
+    expect(within(screen.getByTestId('outline-section-introduction')).getByText('0 structure.entries')).toBeInTheDocument();
+    expect(within(screen.getByTestId('outline-section-mainPart')).getByText('1 structure.entries')).toBeInTheDocument();
+  });
+
   it('hands a confirmed inline edit to the engine before leaving can cancel its timer', () => {
     jest.useFakeTimers();
     try {

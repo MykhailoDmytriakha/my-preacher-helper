@@ -22,7 +22,7 @@ function orderLooseThoughts(thoughts: Thought[], structure: ThoughtsBySection | 
   const ids = section === 'ambiguous' ? undefined : structure?.[section];
   if (ids?.length) {
     const byId = new Map(thoughts.map(thought => [thought.id, thought]));
-    const ordered = ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : []);
+    const ordered = [...new Set(ids)].flatMap(id => byId.has(id) ? [byId.get(id)!] : []);
     const used = new Set(ordered.map(thought => thought.id));
     return [...ordered, ...thoughts.filter(thought => !used.has(thought.id)).sort(byDate)];
   }
