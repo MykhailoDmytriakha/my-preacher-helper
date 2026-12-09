@@ -1,0 +1,279 @@
+/** @jest-environment node */
+import { DeviceWorld, sermonRef, sermonValue } from '@test-utils/deviceWorld';
+
+import { placeScratchNotes, type ScratchPlace } from '@/utils/scratchPlacement';
+
+import type { WorldDevice } from '@test-utils/deviceWorld';
+
+import type { DocumentData, Json } from '../../types';
+import type { ScratchNote } from '@/models/models';
+
+const notes: ScratchNote[] = [
+  { id: 'first', text: 'The first written note', createdAt: '2026-12-05T12:00:00.000Z' },
+  { id: 'second', text: 'The second written note', createdAt: '2026-12-05T12:01:00.000Z' },
+  { id: 'kept', text: 'An independent note', createdAt: '2026-12-05T12:02:00.000Z' },
+];
+const outline = {
+  introduction: [{ id: 'opening', text: 'Opening' }], main: [{ id: 'body', text: 'Main point' }], conclusion: [],
+};
+const opening: ScratchPlace = { section: 'introduction', pointId: 'opening', subPointId: null };
+const body: ScratchPlace = { section: 'main', pointId: 'body', subPointId: null };
+const scratchOf = (value: DocumentData | null) => value?.scratch as unknown as ScratchNote[];
+const scratchValue = (notes: ScratchNote[]) => notes as unknown as Json;
+type Editor = Awaited<ReturnType<WorldDevice['open']>>;
+
+function move(device: WorldDevice, editor: Editor, id: string | string[], place: ScratchPlace, beforeId: string | null = null, timed = true) {
+  const ids = typeof id === 'string' ? [id] : id;
+  return device.run(() => editor.commit(value => ({
+    ...value!, scratch: scratchValue(placeScratchNotes(scratchOf(value), ids, place, beforeId ?? undefined)),
+  }), { kind: 'sermon-scratch-placement', move: { ids, place, beforeId,
+    time: timed ? device.clock.capture('owner') ?? null : null } }));
+}
+
+describe('moving scratch notes from two devices signed into the same account', () => {
+  let world: DeviceWorld;
+  afterEach(() => world?.dispose());
+
+  async function openPair(initial = notes) {
+    world = new DeviceWorld();
+    await world.seed(sermonRef, { ...sermonValue(), scratch: scratchValue(initial), outline });
+    const phone = await world.device('phone'), desk = await world.device('desk');
+    const phoneEditor = await phone.open(sermonRef), deskEditor = await desk.open(sermonRef);
+    phone.goOffline();
+    return { phone, desk, phoneEditor, deskEditor };
+  }
+
+  it('keeps both placements when distinct notes are moved before the offline device returns', async () => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    await move(phone, phoneEditor, 'first', opening);
+    await world.advance(3000);
+    await move(desk, deskEditor, 'second', body);
+    await world.settle();
+    await phone.goOnline();
+
+    const stored = scratchOf((await world.snapshot(sermonRef)).value);
+    expect(stored.find(note => note.id === 'first')).toMatchObject({ outlinePointId: 'opening', text: notes[0].text });
+    expect(stored.find(note => note.id === 'second')).toMatchObject({ outlinePointId: 'body', text: notes[1].text });
+    expect(stored.find(note => note.id === 'kept')).toEqual(notes[2]);
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it.each([false, true])('keeps the latest action on the same note when the offline move was later: %s', async offlineLater => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    expect(phone.clock.capture('owner')).toBeDefined();
+    expect(desk.clock.capture('owner')).toBeDefined();
+    if (!offlineLater) await move(phone, phoneEditor, 'first', opening);
+    await world.advance(7000);
+    await move(desk, deskEditor, 'first', body);
+    await world.advance(7000);
+    if (offlineLater) await move(phone, phoneEditor, 'first', opening);
+    await phone.goOnline();
+    const destination = offlineLater ? 'opening' : 'body';
+    const snapshot = await world.snapshot(sermonRef);
+    expect(scratchOf(snapshot.value).find(note => note.id === 'first')?.outlinePointId).toBe(destination);
+    expect(scratchOf(phone.shown(sermonRef).draft)).toEqual(scratchOf(snapshot.value));
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('combines changes to the order inside two different outline points', async () => {
+    const initial = [
+      ...notes.slice(0, 2).map(note => ({ ...note, outlinePointId: 'opening', section: 'introduction' as const })),
+      { ...notes[2], outlinePointId: 'body', section: 'main' as const },
+      { ...notes[2], id: 'other', text: 'Another independent note', outlinePointId: 'body', section: 'main' as const },
+    ];
+    const { phone, desk, phoneEditor, deskEditor } = await openPair(initial);
+    await move(phone, phoneEditor, 'second', opening, 'first');
+    await move(desk, deskEditor, 'other', body, 'kept');
+    await phone.goOnline();
+    const stored = scratchOf((await world.snapshot(sermonRef)).value);
+    expect(stored.filter(note => note.outlinePointId === 'opening').map(note => note.id)).toEqual(['second', 'first']);
+    expect(stored.filter(note => note.outlinePointId === 'body').map(note => note.id)).toEqual(['other', 'kept']);
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('combines a placement with a change to the same note’s words', async () => {
+    const { phone, desk, phoneEditor } = await openPair();
+    await move(phone, phoneEditor, 'first', opening);
+    await desk.save(sermonRef, value => ({
+      ...value, scratch: scratchValue(scratchOf(value).map(note => note.id === 'first' ? { ...note, text: 'Edited at the desk' } : note)),
+    }));
+    await phone.goOnline();
+    const snapshot = await world.snapshot(sermonRef);
+    expect(scratchOf(snapshot.value).find(note => note.id === 'first')).toMatchObject({ outlinePointId: 'opening', text: 'Edited at the desk' });
+    expect(scratchOf(phone.shown(sermonRef).draft)).toEqual(scratchOf(snapshot.value));
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('delivers the same device’s offline moves in order even without a clock', async () => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    await move(phone, phoneEditor, 'first', opening, null, false);
+    await move(phone, phoneEditor, 'first', body, null, false);
+    await move(desk, deskEditor, 'second', opening);
+    await phone.goOnline();
+    const snapshot = await world.snapshot(sermonRef);
+    expect(scratchOf(snapshot.value).find(note => note.id === 'first')?.outlinePointId).toBe('body');
+    expect(scratchOf(snapshot.value).find(note => note.id === 'second')?.outlinePointId).toBe('opening');
+    expect(scratchOf(phone.shown(sermonRef).draft)).toEqual(scratchOf(snapshot.value));
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('keeps the same-device sequence through another offline move and an independent desktop edit', async () => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    await move(phone, phoneEditor, 'first', opening, null, false);
+    await move(phone, phoneEditor, 'second', opening, null, false);
+    await move(phone, phoneEditor, 'first', body, null, false);
+    await move(desk, deskEditor, 'kept', body, null, false);
+    await phone.goOnline();
+    const snapshot = await world.snapshot(sermonRef);
+    expect(scratchOf(snapshot.value).map(note => [note.id, note.outlinePointId])).toEqual([
+      ['kept', 'body'], ['second', 'opening'], ['first', 'body'],
+    ]);
+    expect(scratchOf(phone.shown(sermonRef).draft)).toEqual(scratchOf(snapshot.value));
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it.each(['keepLocal', 'acceptRemote'] as const)('lets the user %s only the competing placement when clocks are unknown', async choice => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    await move(phone, phoneEditor, ['first', 'kept'], opening, null, false);
+    await move(desk, deskEditor, 'first', body, null, false);
+    await world.settle();
+    await move(desk, deskEditor, 'second', opening, null, false);
+    await world.settle();
+    await phone.goOnline();
+    expect(await world.questions()).toEqual([expect.objectContaining({ device: 'phone' })]);
+    await phone.run(() => phoneEditor[choice]());
+    await world.settle();
+    const stored = scratchOf((await world.snapshot(sermonRef)).value);
+    expect(stored.find(note => note.id === 'first')?.outlinePointId).toBe(choice === 'keepLocal' ? 'opening' : 'body');
+    expect(stored.find(note => note.id === 'second')?.outlinePointId).toBe('opening');
+    expect(stored.find(note => note.id === 'kept')?.outlinePointId).toBe('opening');
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('does not give another card a new move time when the person answers about a different card', async () => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    const tablet = await world.device('tablet');
+    const tabletEditor = await tablet.open(sermonRef);
+    tablet.goOffline();
+    await move(phone, phoneEditor, ['first', 'second'], opening);
+    await move(desk, deskEditor, 'first', body, null, false);
+    await world.advance(7000);
+    await move(tablet, tabletEditor, 'second', body);
+    await phone.goOnline();
+    expect(await world.questions()).toEqual([expect.objectContaining({ device: 'phone' })]);
+    await world.advance(7000);
+    await phone.run(() => phoneEditor.keepLocal(undefined, undefined, phone.clock.capture('owner')));
+    await world.settle();
+    await tablet.goOnline();
+    const snapshot = await world.snapshot(sermonRef);
+    expect(scratchOf(snapshot.value).find(note => note.id === 'first')?.outlinePointId).toBe('opening');
+    expect(scratchOf(snapshot.value).find(note => note.id === 'second')?.outlinePointId).toBe('body');
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('keeps unsent words on a sibling when the person resolves a move', async () => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    await move(phone, phoneEditor, 'first', opening, null, false);
+    await phone.update(sermonRef, value => ({ ...value, scratch: scratchValue(scratchOf(value).map(note =>
+      note.id === 'second' ? { ...note, text: 'A later unsent edit' } : note)), title: 'A later unsent title' }), { autosave: false });
+    await move(desk, deskEditor, 'first', body, null, false);
+    await phone.goOnline();
+    expect(await world.questions()).toEqual([expect.objectContaining({ device: 'phone' })]);
+    await phone.run(() => phoneEditor.keepLocal());
+    await world.settle();
+    expect(scratchOf(phone.shown(sermonRef).draft).find(note => note.id === 'second')?.text).toBe('A later unsent edit');
+    expect(phone.shown(sermonRef).draft?.title).toBe('A later unsent title');
+    expect((await world.snapshot(sermonRef)).value?.title).toBe('Original');
+    await phone.save(sermonRef);
+    const stored = scratchOf((await world.snapshot(sermonRef)).value);
+    expect(stored.find(note => note.id === 'first')?.outlinePointId).toBe('opening');
+    expect(stored.find(note => note.id === 'second')?.text).toBe('A later unsent edit');
+    expect((await world.snapshot(sermonRef)).value?.title).toBe('A later unsent title');
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('can settle the first move without discarding a later queued move and unsent typing', async () => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    await move(phone, phoneEditor, 'first', opening, null, false);
+    await move(phone, phoneEditor, 'second', opening, null, false);
+    await phone.update(sermonRef, value => ({ ...value, scratch: scratchValue(scratchOf(value).map(note =>
+      note.id === 'kept' ? { ...note, text: 'Do not lose the newest words' } : note)) }), { autosave: false });
+    await move(desk, deskEditor, 'first', body, null, false);
+    await world.settle();
+    await phone.goOnline();
+    await phone.run(() => phoneEditor.keepLocal());
+    await world.settle();
+    const stored = (await world.snapshot(sermonRef)).value;
+    expect(scratchOf(stored).find(note => note.id === 'first')?.outlinePointId).toBe('opening');
+    const alternatives = await phone.run(() => phone.engine.listRecoverable());
+    const available = [stored, phone.shown(sermonRef).draft, ...alternatives.map(item => item.record.checkpoint.draft)];
+    expect(available.some(value => scratchOf(value).some(note => note.id === 'second' && note.outlinePointId === 'opening'))).toBe(true);
+    expect(available.some(value => scratchOf(value).some(note => note.id === 'kept' && note.text === 'Do not lose the newest words'))).toBe(true);
+  });
+
+  it('lets the person take the saved place after a different selected card was deleted', async () => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    await move(phone, phoneEditor, ['first', 'second'], opening, null, false);
+    await move(desk, deskEditor, 'first', body, null, false);
+    await world.settle();
+    await phone.goOnline();
+    expect(await world.questions()).toEqual([expect.objectContaining({ device: 'phone' })]);
+    await desk.save(sermonRef, value => ({ ...value, scratch: scratchValue(scratchOf(value).filter(note => note.id !== 'second')) }));
+    await phone.refresh(sermonRef);
+    await phone.run(() => phoneEditor.acceptRemote());
+    await world.settle();
+    const stored = scratchOf((await world.snapshot(sermonRef)).value);
+    expect(stored.find(note => note.id === 'first')?.outlinePointId).toBe('body');
+    expect(stored.some(note => note.id === 'second')).toBe(false);
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('accepts a newly added card’s first offline placement after an unrelated edit', async () => {
+    const { phone, desk, phoneEditor } = await openPair([]);
+    await phone.save(sermonRef, value => ({ ...value, scratch: scratchValue([notes[0]]) }));
+    await move(phone, phoneEditor, 'first', opening, null, false);
+    await desk.saveField(sermonRef, 'title', 'A separate title edit');
+    await phone.goOnline();
+    const stored = await world.snapshot(sermonRef);
+    expect(scratchOf(stored.value)).toEqual([{ ...notes[0], section: 'introduction', outlinePointId: 'opening' }]);
+    expect(stored.value?.title).toBe('A separate title edit');
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('uses the remaining neighbour when another card leaves the chosen gap', async () => {
+    const anchored = ['left', 'right', 'after'].map(id => ({
+      ...notes[0], id, outlinePointId: 'opening', section: 'introduction' as const,
+    }));
+    const { phone, desk, phoneEditor, deskEditor } = await openPair([...notes, ...anchored]);
+    await move(phone, phoneEditor, 'first', opening, 'right');
+    await move(desk, deskEditor, 'right', body);
+    await phone.goOnline();
+    const snapshot = await world.snapshot(sermonRef);
+    expect(scratchOf(snapshot.value).filter(note => note.outlinePointId === 'opening').map(note => note.id)).toEqual(['left', 'first', 'after']);
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('retains a later move through removal and restoration of the same card', async () => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    await move(phone, phoneEditor, 'first', opening);
+    await world.advance(7000);
+    await move(desk, deskEditor, 'first', body);
+    await world.settle();
+    const saved = scratchOf((await world.snapshot(sermonRef)).value).find(note => note.id === 'first')!;
+    await desk.save(sermonRef, value => ({ ...value, scratch: scratchValue(scratchOf(value).filter(note => note.id !== saved.id)) }));
+    await desk.save(sermonRef, value => ({ ...value, scratch: scratchValue([...scratchOf(value), saved]) }));
+    await phone.goOnline();
+    expect(scratchOf((await world.snapshot(sermonRef)).value).find(note => note.id === 'first')?.outlinePointId).toBe('body');
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('leaves malformed legacy cards intact during an unrelated sermon edit', async () => {
+    world = new DeviceWorld();
+    world.server.documents.set(`${sermonRef.collection}/${sermonRef.id}`, { ...sermonValue(), scratch: [null] });
+    const desk = await world.device('legacy-desk');
+    await desk.open(sermonRef);
+    await desk.saveField(sermonRef, 'title', 'Updated legacy sermon');
+    expect((await world.snapshot(sermonRef)).value).toMatchObject({ title: 'Updated legacy sermon', scratch: [null] });
+    expect(await world.questions()).toEqual([]);
+  });
+});

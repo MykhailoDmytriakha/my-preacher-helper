@@ -1,10 +1,11 @@
 import { preachDateComparison } from '@/components/calendar/preachDateForm';
 import { outlinePointConflictComparison } from '@/components/plan-editor/outlinePointPlacementWords';
 import { outlineTitleComparison } from '@/components/plan-editor/outlineTitleComparison';
-import { churchFieldWords, pendingScratchRemoval, pendingThoughtRemoval, readGuardedScratchTextReview, readPlacedSketchComparison, readSermonConflict, recoveredScratchRemoval, recoveredThoughtLock, recoveredThoughtRemoval } from '@/data-engine/react.client';
+import { churchFieldWords, pendingScratchRemoval, pendingThoughtRemoval, readGuardedScratchTextReview, readPlacedSketchComparison, readSermonConflict, recoveredScratchRemoval, recoveredThoughtLock, recoveredThoughtRemoval, scratchPlacementReviewVersions } from '@/data-engine/react.client';
 import { formatDateForLocale } from '@/utils/dateFormatter';
 import { isDateOnlyKey, shownDayOf } from '@/utils/dateOnly';
 import { fieldLabel } from '@/utils/storedFieldLabel';
+import { getSectionLabel } from '@lib/sections';
 
 import type { ApplyOutlineReview, TextComparison } from '@/data-engine/DataSyncStatus';
 import type { SessionCheckpoint } from '@/data-engine/session';
@@ -17,6 +18,16 @@ export function sermonConflictComparison(checkpoint: SessionCheckpoint, t: TFunc
     stored: guarded.stored ?? t('dataSync.emptyField') };
   const sketch = readPlacedSketchComparison(checkpoint);
   if (sketch) return { ...sketch, title: t('scratch.card.label'), valueKind: 'field', scopedChoice: true };
+  const sketchPlacement = scratchPlacementReviewVersions(checkpoint);
+  if (sketchPlacement) {
+    const words = (rows: typeof sketchPlacement.mine) => rows.map(({ text, place, point, child, next }) => {
+      const lane = place.section ? [getSectionLabel(t, place.section), point, child].filter(Boolean).join(' › ') : t('scratch.sort.pool');
+      return [text, lane, next ? t('scratch.sort.placementBefore', { text: next }) : t('scratch.sort.placementAtEnd')].join('\n');
+    }).join('\n\n') || t('planEditor.pointPlacement.unavailable');
+    return { identity: sketchPlacement.identity, title: t('scratch.sort.placementTitle'),
+      description: t('scratch.sort.placementQuestion'), valueKind: 'field', scopedChoice: true,
+      mine: words(sketchPlacement.mine), stored: words(sketchPlacement.stored), keepMineDisabled: sketchPlacement.keepMineDisabled };
+  }
   const scratchRemoval = pendingScratchRemoval(checkpoint) ?? (checkpoint.remoteCandidate && !Object.keys(checkpoint.pending).length
     ? recoveredScratchRemoval(checkpoint, checkpoint.remoteCandidate) : undefined);
   if (scratchRemoval) {

@@ -42,6 +42,7 @@ import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, me
 import { compactRowTextStamps } from './rowDetailAction';
 import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
 import { keepReselectedRowFields } from './rowReselectionChoice';
+import { resolveScratchPlacementReview } from './scratchPlacementAction';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
 import { chooseSermonThoughtText, readSermonPlanModeComparison, readSermonPreparationConfirmation, readSermonThoughtTextReview, refreshSermonThoughtTextReview } from './sermonFieldChoice';
 import { capturedGuardedScratchTextPath, guardAppendedScratchWordsAfterReceipt, guardedScratchTextReview, isGuardedScratchTextConflict, preparedRecoveredScratchText, projectGuardedScratchText, reviewedPlacedSketchOpening, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
@@ -77,6 +78,7 @@ import type { GroupMeetingReview } from './groupMeetingReview';
 import type { GroupTextDecision } from './groupTextReview';
 import type { PreachStatusAction } from './preachStatusAction';
 import type { AutosaveRowFieldActions, RowFieldDrafts, RowTextReceipts } from './rowFieldAutosave';
+import type { ScratchPlacementAction } from './scratchPlacementAction';
 import type { PlanCellDraft, PlanCellEdit, PlanCellOpening } from './sermonPlanCellSession';
 import type { SourceNoteLinkCapture } from './sourceNoteLinkCapture';
 import type { CommandResult, ConflictDetail, CouncilTopicPlacementCapture, DataCommand, DocumentData, ResourceSnapshot, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture, ServiceOrderPlacementCapture, ServiceOrderPlacementComparison, ServiceOrderStepPlacementCapture } from './types';
@@ -1630,6 +1632,12 @@ export class DataSession {
     this.clearAutosaveFieldDrafts();
     this.state.editGeneration = this.reserveEditGeneration();
     this.state.dirty = !equalValues(draft, this.state.confirmed.value);
+  }
+
+  chooseScratchPlacement(captured: ScratchPlacementAction | undefined, side: 'local' | 'remote', time: ActionTime | null) {
+    const choice = resolveScratchPlacementReview(this.state, captured, side, time);
+    if (choice) this.finishChoiceAgainstRemote(choice.draft);
+    return choice;
   }
 
   /** Explicit conflict choice: keep edited fields and retain untouched remote siblings. */

@@ -200,7 +200,7 @@ export function ordinaryChoiceCheckpoint(choice: OrdinaryAnswerChoice, source: S
   if (scope.length === 1 || !latest) return source;
   const path = new Set(lineage(new Map(scope.map(request => [request.id, request])), latest));
   const templateMove = first.baseline.resource.collection === 'planTemplates' && first.outlinePointPlacement;
-  const separateTail = (first.groupFlowStepPlacement || first.councilTopicPlacement || templateMove
+  const separateTail = (first.scratchPlacement || first.groupFlowStepPlacement || first.councilTopicPlacement || templateMove
     || isAnchoredPlacementRefusal(first) || preserveTextTail) && anchoredPlacementChoiceTail(source, latest.id);
   if (Object.keys(source.pending).some(id => !path.has(id)) || (!hasOnlyCapturedWords(source, latest) && !separateTail)) {
     throw Object.assign(new Error('Save or resolve other document changes before choosing'), { code: 'other-changes-first' });

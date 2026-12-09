@@ -201,12 +201,19 @@ export function useScratchDataDocument(sermonId: string | null) {
     },
     moveScratchNote: (noteId: string, neighbourIds: string[], index: number) => mutateNotes(notes => moveNoteTo(notes, noteId, neighbourIds, index)),
     setScratchNoteSection: (noteId: string, section: ScratchNote['section'] | null) => updateScratchNote(noteId, { section }),
-    // An old reminder moved — or dropped before — becomes an ordinary note, then moves like one.
-    placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string) => write(sermon => {
-      const outline = outlineOf(sermon);
-      const placed = placeScratchNotesWithReminders(outline, notesOf(sermon), noteIds, place, beforeId);
-      return withNotes(placed.outline && placed.outline !== outline ? withOutline(sermon, placed.outline) : sermon, placed.notes);
-    }),
+    placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string) => {
+      const apply = (sermon: DocumentData) => {
+        const outline = outlineOf(sermon);
+        const placed = placeScratchNotesWithReminders(outline, notesOf(sermon), noteIds, place, beforeId);
+        return withNotes(placed.outline && placed.outline !== outline ? withOutline(sermon, placed.outline) : sermon, placed.notes);
+      };
+      // An older inline reminder must first be converted together with its outline field.
+      if (noteIds.some(outlineNoteTargetOf) || (beforeId && outlineNoteTargetOf(beforeId))) return write(apply);
+      const move = { ids: noteIds, place, beforeId: beforeId ?? null, time: actions.captureActionTime() ?? null };
+      const captured = document.commit(current => apply(existing(current)), { kind: 'sermon-scratch-placement', move });
+      void captured.catch(() => undefined);
+      return captured;
+    },
     createPointWithScratch,
     addOutlinePoint,
     addOutlineSubPoint,

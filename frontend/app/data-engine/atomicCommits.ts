@@ -34,6 +34,7 @@ import { alignImplicitPreachStatuses, isCapturedPreachStatusConflict, replacedPr
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, MAX_RELATION_RESOURCES } from './protocol';
 import { isCapturedRowConflict } from './rowFieldAction';
 import { captureQueuedCreationRowFields, isCapturedAutosaveRowFieldConflict, retainQueuedThoughtPlacements } from './rowFieldAutosave';
+import { projectScratchPlacement } from './scratchPlacementAction';
 import { rebaseSermonChurchFill } from './sermonChurchFill';
 import { planUndoFollowupOpening, SERMON_TEXT_ROOTS, sermonTextLeaves } from './sermonTextOpenings';
 import { SERVICE_ORDER_FLAG_TARGET, SERVICE_ORDER_STEP_BODY_TARGET, SERVICE_ORDER_STEP_TITLE_TARGET } from './serviceOrderStepAction';
@@ -231,6 +232,14 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
         return { ...record, initialized: true, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'generation-mismatch' } };
       }
       return { ...record, initialized: true, working: snapshot, ...legacyLineage, intended: projectGroupStepOnDocument(snapshot.value, move) };
+    }
+    if (record.scratchPlacement && snapshot.value) {
+      const generation = record.baseline.metadata?.generation;
+      const intended = (!generation || generation === snapshot.metadata?.generation)
+        ? projectScratchPlacement(snapshot.value, record.scratchPlacement) : null;
+      return intended ? { ...record, initialized: true, working: snapshot, intended }
+        : { ...record, initialized: true, state: 'refused',
+          result: { kind: 'refused', operationId: record.id, code: 'decision-changed' } };
     }
     if (record.outlinePointPlacement && snapshot.value) {
       const move = record.outlinePointPlacement;

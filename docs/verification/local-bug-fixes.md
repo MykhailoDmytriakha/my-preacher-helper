@@ -13461,3 +13461,13 @@ In Sermons → Structure → Sort thoughts, moving 40 thoughts without a network
 The 40-move regression went red to green. The controls preserved both an independent move and a comparison for a competing move. All 879 related tests, TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome performed 40 real pointer gestures on local emulators. All 40 writes reached Firestore, and all cards were at their new point after reloading. Evidence is in artifacts/dec09-forty-thought-moves/README.md.
 
 After authorized release, move a few thoughts in a disposable sermon and reopen it. Run the 40-move offline check on the emulator.
+
+### BUG-20261206-scratch-moves-on-two-devices-do-not-merge · Keep independent scratch note moves
+
+In Sermons → open a sermon → Scratch notes, moving a card saves its identity, destination, gap and action time. The server replays the move against the current cards. Independent moves and text edits can coexist. For competing moves of the same card, the later action wins when the clock evidence establishes the order. If a choice is needed, the screen shows the two locations and retains unrelated moves and drafts.
+
+The independent-move regression went red to green. A second red test caught a version choice that gave an independent card a new timestamp. The fixed version passed 491 tests in 12 suites, the production build, TypeScript and scoped ESLint with zero errors. Independent review checked queue lineage, stored action times, legacy data, and choice recovery. Six checks in hidden Chrome on isolated emulators covered both time orders, independent moves, drag order in separate points, words and location from different devices, and the location comparison. The word change on the second screen was confirmed after refresh. Evidence is in artifacts/dec09-scratch-moves-across-devices/README.md.
+
+An existing inline reminder still converts to a separate card through its own write path. A separate reproducer for competing moves of that same reminder is tracked in `BUG-20261209-inline-reminder-conversion-loses-later-placement`.
+
+After authorized release, open a disposable sermon as the same test owner on two devices. Move two different ordinary cards, reconnect the offline device, reopen both screens and verify both places. Run controlled clock changes and queue stress on the emulator.

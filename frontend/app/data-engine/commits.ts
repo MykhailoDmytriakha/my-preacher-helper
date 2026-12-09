@@ -56,6 +56,7 @@ import { compactRowTextStamps } from './rowDetailAction';
 import { matchingRowDetailActions, pendingRowDetailRebases } from './rowDetailCapture';
 import { existingRowField, replaceExistingRowField } from './rowFieldAction';
 import { captureQueuedCreationRowFields, captureRowFields, hasQueuedCreationRowFields, matchingRowFields, pendingAutosaveRowFieldRebases, sameAutosaveRowFieldCaptures } from './rowFieldAutosave';
+import { captureScratchPlacement, type ScratchPlacementAction } from './scratchPlacementAction';
 import { validSermonChurchRecovery } from './sermonChurchRecovery';
 import { capturePlanCellOpenings, reservePrivatePlanCells, selectPlanCellSave } from './sermonPlanCellSession';
 import { capturePlanTextEvidence, captureStandingPlanTextRestore, type PlanTextEvidence } from './sermonPlanText';
@@ -143,6 +144,7 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   predecessor: string | null;
   /** Immutable evidence taken before this action leaves its editor. */
   planTextEvidence?: PlanTextEvidence;
+  scratchPlacement?: ScratchPlacementAction;
   preachDateAction?: DatedRowActionEvidence;
   meetingDateAction?: DatedRowActionEvidence;
   groupMeetingFieldActions?: GroupMeetingFieldActions;
@@ -368,6 +370,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
   if (current.owner !== incoming.owner || current.editorId !== incoming.editorId || current.editGeneration !== incoming.editGeneration
     || current.predecessor !== incoming.predecessor || !equalValues(current.baseline, incoming.baseline)
     || !equalValues(current.planTextEvidence ?? null, incoming.planTextEvidence ?? null)
+    || !equalValues(current.scratchPlacement ?? null, incoming.scratchPlacement ?? null)
     || !equalValues(current.serviceOrderTitleAction ?? null, incoming.serviceOrderTitleAction ?? null)
     || !equalValues(current.serviceOrderFlagActions ?? null, incoming.serviceOrderFlagActions ?? null)
     || !equalValues(current.serviceOrderStepTitleActions ?? null, incoming.serviceOrderStepTitleActions ?? null)
@@ -572,7 +575,7 @@ function initialMeetingChange(record: CommitRequest): FieldChange | undefined {
 }
 
 export function hasTimedAncestor(record: CommitRequest): boolean {
-  return record.sequence === 0 && Boolean(record.sourceNoteLink || record.seriesMembership || record.serviceOrderPlacement || record.serviceOrderStepPlacement || record.outlinePointPlacement || record.outlineSubpointMoves?.length || record.groupFlowStepPlacement || record.councilTopicPlacement || record.serviceOrderTitleAction || record.prayerTitleAction || record.prayerTextActions || record.planTemplateNameAction || record.tagColorAction || record.studyNoteTitleAction || record.studyNoteContentAction || record.studyNoteTypeAction || record.commentKindAction || record.commentPlaceAction || record.prayerStatusAction || record.prayerAnsweredAtAction || record.sermonTitleAction || record.sermonVerseAction || record.sermonChurchAction || record.sermonGoalTypeAction || record.sermonThesisFieldActions || record.sermonPreparationTextActions || record.sermonRepeatedWordsAction || record.sermonPlanModeAction || record.accountPreferenceActions || record.sermonPreparationCheckActions || record.exegeticalPlanActions?.length || record.homileticTitleActions || record.homileticMoveActions || record.seriesFieldActions || record.hardQuestionFieldActions || record.hardQuestionPlacement || record.groupTitleAction || record.groupStatusAction || record.groupDescriptionAction || record.councilTitleAction || record.councilDateAction || record.councilLifecycleAction || pendingBibleMarkRebase(record) || initialMeetingChange(record) || pendingMeetingDateRebase(record) || pendingDocumentTags(record).length || pendingRowFields(record).length || pendingPreachStatusActions(record).length);
+  return record.sequence === 0 && Boolean(record.scratchPlacement || record.sourceNoteLink || record.seriesMembership || record.serviceOrderPlacement || record.serviceOrderStepPlacement || record.outlinePointPlacement || record.outlineSubpointMoves?.length || record.groupFlowStepPlacement || record.councilTopicPlacement || record.serviceOrderTitleAction || record.prayerTitleAction || record.prayerTextActions || record.planTemplateNameAction || record.tagColorAction || record.studyNoteTitleAction || record.studyNoteContentAction || record.studyNoteTypeAction || record.commentKindAction || record.commentPlaceAction || record.prayerStatusAction || record.prayerAnsweredAtAction || record.sermonTitleAction || record.sermonVerseAction || record.sermonChurchAction || record.sermonGoalTypeAction || record.sermonThesisFieldActions || record.sermonPreparationTextActions || record.sermonRepeatedWordsAction || record.sermonPlanModeAction || record.accountPreferenceActions || record.sermonPreparationCheckActions || record.exegeticalPlanActions?.length || record.homileticTitleActions || record.homileticMoveActions || record.seriesFieldActions || record.hardQuestionFieldActions || record.hardQuestionPlacement || record.groupTitleAction || record.groupStatusAction || record.groupDescriptionAction || record.councilTitleAction || record.councilDateAction || record.councilLifecycleAction || pendingBibleMarkRebase(record) || initialMeetingChange(record) || pendingMeetingDateRebase(record) || pendingDocumentTags(record).length || pendingRowFields(record).length || pendingPreachStatusActions(record).length);
 }
 
 function freezeSaveOptions(options: CommitSaveOptions | undefined): CommitSaveOptions | undefined {
@@ -1021,6 +1024,21 @@ export class CommitQueue {
     const earlierCouncilMove = councilMove && councilTopicPlacementPredecessor(records, predecessor, councilMove);
     const councilPredecessor = earlierCouncilMove?.councilTopicQueue === councilTopicQueue ? earlierCouncilMove?.id : undefined;
     const planTextEvidence = baseline.resource.collection === 'sermons' ? captureSermonPlan(baseline, intent.draft, predecessor) : undefined;
+    const shownScratchPlacement = editorAction?.kind === 'sermon-scratch-placement' && baseline.resource.collection === 'sermons'
+      ? captureScratchPlacement(sermonPlanBasis(baseline, predecessor), intent.draft, baseline.metadata, editorAction.move) : undefined;
+    if (editorAction?.kind === 'sermon-scratch-placement' && !shownScratchPlacement) {
+      throw Object.assign(new Error('The shown scratch placement changed'), { code: 'decision-changed' });
+    }
+    const scratchChain = shownScratchPlacement && predecessor ? records.filter(request => request.editorId === editorId
+      && request.editGeneration <= predecessor.editGeneration
+      && request.baseline.metadata?.generation === baseline.metadata?.generation
+      && !['cancelled', 'refused', 'conflict'].includes(request.state)).sort((a, b) => b.editGeneration - a.editGeneration) : [];
+    const scratchPlacement = shownScratchPlacement && {
+      ...shownScratchPlacement, notes: shownScratchPlacement.notes.map(note => {
+        const prior = scratchChain.find(request => request.scratchPlacement?.notes.some(row => row.id === note.id && row.createdAt === note.createdAt));
+        return prior ? { ...note, predecessorOperationId: prior.id } : note;
+      }),
+    };
     if (planTextEvidence && editorAction?.kind === 'sermon-plan-text') {
       const { transfer, undoWords } = editorAction;
       if (transfer) {
@@ -1251,6 +1269,7 @@ export class CommitQueue {
       ...(removalLineage && { removalLineage }),
       baseline, value: clone(value), predecessor: predecessor?.id ?? null,
       ...(planTextEvidence ? { planTextEvidence } : {}),
+      ...(scratchPlacement && { scratchPlacement }),
       revision: 0, initialized: false, working: baseline, intended: clone(value),
       command: null, submitted: null, sequence: 0, state: 'queued', result: null, unfinalized: [],
     };
@@ -1880,6 +1899,8 @@ export class CommitQueue {
     }
     const mode = record.sequence === 0 ? record.sermonPlanModeAction : undefined;
     if (mode && equalValues(mode.before, mode.after)) retainedRoots.push('planMode');
+    const scratchPlacement = record.sequence === 0 ? record.scratchPlacement : undefined;
+    if (scratchPlacement) retainedRoots.push('scratch');
     const firstMeeting = initialMeetingChange(record);
     if (firstMeeting) retainedRoots.push('meetingDates');
     try {
@@ -1909,6 +1930,9 @@ export class CommitQueue {
         && sameAnalysisFrame(record.value, intended)) command.analysisFrameActionTime = record.analysisFrameActionTime;
     }
     if (command.kind === 'update' && command.resource.collection === 'sermons' && record.sequence === 0) {
+      if (scratchPlacement) command.scratchPlacement = { ...scratchPlacement,
+        observedRevision: record.ownRun && scratchPlacement.observedRevision >= record.ownRun.base
+          ? Math.max(scratchPlacement.observedRevision, record.ownRun.head) : scratchPlacement.observedRevision };
       if (record.sermonTextPredecessorRevision !== undefined && command.sermonTextObservedRevision !== undefined) {
         command.sermonTextObservedRevision = record.sermonTextPredecessorRevision;
       }

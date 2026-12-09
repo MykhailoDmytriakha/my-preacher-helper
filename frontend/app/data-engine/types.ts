@@ -27,6 +27,7 @@ import type { PreachDateFieldWire } from './preachDateFieldAction';
 import type { PreachStatusAction } from './preachStatusAction';
 import type { RowTextStamp } from './rowDetailAction';
 import type { AutosaveRowFieldActions } from './rowFieldAutosave';
+import type { ScratchPlacementAction, ScratchPlacementInput } from './scratchPlacementAction';
 import type { SeriesFieldStamps } from './seriesFieldAction';
 import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { SermonChurchFill } from './sermonChurchFill';
@@ -132,6 +133,7 @@ export type EditorCommitAction =
   | { kind: 'sermon-source-note-links'; selection: SourceNoteLinkCapture }
   | { kind: 'sermon-note-text'; opening: SermonNoteOpening }
   | { kind: 'sermon-scratch-add' }
+  | { kind: 'sermon-scratch-placement'; move: ScratchPlacementInput }
   | { kind: 'sermon-plan-text'; openings: SermonTextOpenings; transfer?: PlanSubpointTransfer; undoWords?: Record<string, string>; draftCaptureScope?: string }
   | { kind: 'plan-template-name'; name: PlanTemplateNameCapture }
   | { kind: 'tag-color'; color: TagColorCapture }
@@ -344,6 +346,7 @@ export type DataCommand = CommandBase & (
       /** Exact plan cells observed before an explicit outline removal. */
       observedPlanTextRemoval?: Record<string, string>;
       observedPlanTextRestore?: { words: Record<string, string>; revision: number };
+      scratchPlacement?: ScratchPlacementAction;
       /** Transfer and removal are one decision over this exact child and its original parent. */
       planSubpointTransfer?: PlanSubpointTransfer;
       /** Exact orphaned text explicitly cleared while its point was absent. */

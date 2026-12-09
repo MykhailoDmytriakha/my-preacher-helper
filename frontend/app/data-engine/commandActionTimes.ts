@@ -13,7 +13,7 @@ export const updateActionTimePaths = [
     'commentKindAction', 'commentPlaceAction', 'councilDateAction', 'councilLifecycleAction', 'councilTitleAction',
     'councilTopicPlacement', 'groupDescriptionAction', 'groupFlowStepPlacement', 'groupStatusAction', 'groupTitleAction',
     'hardQuestionPlacement', 'meetingDateAction', 'outlinePointPlacement', 'planTemplateNameAction',
-    'prayerAnsweredAtAction', 'prayerStatusAction', 'prayerTitleAction', 'preachDateAction',
+    'prayerAnsweredAtAction', 'prayerStatusAction', 'prayerTitleAction', 'preachDateAction', 'scratchPlacement',
     'sermonChurchAction', 'sermonGoalTypeAction', 'sermonPlanModeAction', 'sermonRepeatedWordsAction', 'sermonTitleAction',
     'sermonVerseAction', 'serviceOrderPlacement', 'serviceOrderStepPlacement', 'serviceOrderTitleAction', 'sourceNoteLinkAction',
     'studyNoteContentAction', 'studyNoteTitleAction', 'studyNoteTypeAction', 'tagColorAction',
@@ -30,6 +30,7 @@ export const updateActionTimePaths = [
   'serviceOrderFlagActions.flagged.time', 'serviceOrderStepTitleActions.title.time',
   'serviceOrderStepScriptureActions.scriptureRefs.time', 'serviceOrderStepScriptureActions.reviewed.[].time',
   'sourceNoteLinkAction.changes.[].prior.time',
+  'scratchPlacement.notes.[].original.time',
   ...[
     'groupMeetingFieldActions', 'prayerTextActions', 'preachDateFieldActions', 'seriesFieldActions',
     'sermonPreparationCheckActions', 'sermonPreparationTextActions', 'sermonThesisFieldActions',

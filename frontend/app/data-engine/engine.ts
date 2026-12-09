@@ -3767,7 +3767,7 @@ export class DataEngine {
         // so any unsaved words or independent fields keep their own durable Save.
         // CaptureContinuations retries earlier attempts before the exact Save.
         const move = captured?.kind === 'outline-point-placement' || captured?.kind === 'group-flow-step-placement'
-          || captured?.kind === 'council-topic-placement' ? captured : undefined;
+          || captured?.kind === 'council-topic-placement' || captured?.kind === 'sermon-scratch-placement' ? captured : undefined;
         if (blocksIndependentActionDuringScratchRecovery(checkpoint, captured)) {
           throw Object.assign(new Error('Finish the recovered sketch before saving another field'), { code: 'resolve-version-first' });
         }
@@ -4308,7 +4308,8 @@ export class DataEngine {
     if (!controller || entry.closed) return undefined;
     void entry.serviceOrderAutosave?.flush().catch(() => undefined);
     const actions = [...entry.pendingActionSaves.values()].flat().filter(intent =>
-      intent.action?.kind === 'sermon-plan-text' || intent.planCellSaveIds || intent.serviceOrderInput);
+      intent.action?.kind === 'sermon-plan-text' || intent.action?.kind === 'sermon-scratch-placement'
+      || intent.planCellSaveIds || intent.serviceOrderInput);
     const stage = controller.closingPlanCellStage(actions.length > 0);
     const unwritten = stage ? this.closingRecord(controller) : this.unwrittenRecord(controller);
     if (!actions.length && !unwritten) return undefined;

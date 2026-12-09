@@ -57,6 +57,7 @@ import { recoveryChoiceFingerprint } from './recoveryChoice';
 import { separateRefusedSermonTail } from './refusedSermonSave';
 import { readServiceOrderTitleConflict, readTagColorConflict } from './rowConflictDetails';
 import { carryOrderedPreachDateFields, hasAutosaveRowFieldCaptures, isAutosaveRowFieldPath, missingAutosaveRowFieldTarget, withQueuedRowFieldProofs } from './rowFieldAutosave';
+import { readScratchPlacementReview } from './scratchPlacementAction';
 import { isReturnedSeriesField } from './seriesFieldAction';
 import { keepUncontestedSermonFields, readSermonSettingComparison } from './sermonFieldChoice';
 import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, guardedScratchTextSubmission, pendingGuardedScratchTextReview } from './sermonGuardedScratchText';
@@ -1529,7 +1530,7 @@ export class EditorController {
         const checkpoint = expected?.checkpoint;
         const path = checkpoint?.conflicts.length === 1 ? checkpoint.conflicts[0].path : undefined;
         const collection = checkpoint?.confirmed.resource.collection;
-        const comparedField = Boolean(checkpoint?.serviceOrderPlacementComparison || (checkpoint && (readOutlinePointPlacementComparison(checkpoint) || readOutlineParentComparison(checkpoint) || readStudyNoteReferenceComparison(checkpoint) || readGroupFlowTextChoice(checkpoint) || readCouncilSummaryChoice(checkpoint)))) || isAutosaveRowFieldPath(path, collection ?? '') || (collection === 'serviceOrders' ? serviceOrderStepField(path)
+        const comparedField = Boolean(checkpoint?.serviceOrderPlacementComparison || (checkpoint && (readScratchPlacementReview(checkpoint) || readOutlinePointPlacementComparison(checkpoint) || readOutlineParentComparison(checkpoint) || readStudyNoteReferenceComparison(checkpoint) || readGroupFlowTextChoice(checkpoint) || readCouncilSummaryChoice(checkpoint)))) || isAutosaveRowFieldPath(path, collection ?? '') || (collection === 'serviceOrders' ? serviceOrderStepField(path)
           : collection === 'councils' ? councilAssemblyRow(path) || councilTopicKindRow(path)
             : path?.length === 1 && (collection === 'planTemplates' && path[0] === 'name' || collection === 'tags' && path[0] === 'color' || collection === 'studyNotes' && path[0] === 'type'));
         if (expected && (comparedField || Boolean(sourceNoteComparison && !ordinary) || retired.some(request => expected.checkpoint.pending[request.id]
@@ -1693,7 +1694,12 @@ export class EditorController {
         const scratchText = !selection && !correction ? pendingGuardedScratchTextReview(source) : undefined;
         const scratchRemoval = !selection && !correction ? pendingScratchRemoval(source) : undefined;
         const rowRemoval = scratchRemoval ?? (!selection && !correction ? pendingThoughtRemoval(source) : undefined);
-        if (scratchText) {
+        const scratchRequest = !selection && !correction && readScratchPlacementReview(decided)
+          ? ordinary?.first ?? retired.find(request => request.scratchPlacement && source!.pending[request.id]) : undefined;
+        const scratchPlacement = scratchRequest && session.chooseScratchPlacement(scratchRequest.scratchPlacement, choice, choiceTime ?? null);
+        if (scratchPlacement) {
+          anchoredChoice = scratchRequest.id;
+        } else if (scratchText) {
           if (!expected || !ordinary || ordinary.first.id !== scratchText.requestId || !source.remoteCandidate
             || !equalValues(decided.remoteCandidate, source.remoteCandidate) || (choice === 'local' && !scratchText.proposed)) {
             throw Object.assign(new Error('The compared sketch text changed'), { code: 'decision-changed' });
@@ -1923,6 +1929,18 @@ export class EditorController {
         const serviceChoiceIntent = (checkpoint: SessionCheckpoint) => serviceInput
           ? { ...checkpoint, draft: projectServiceOrderInput(checkpoint.confirmed.value, serviceInput) } : checkpoint;
         const replacements: CommitRequest[] = [];
+        if (scratchPlacement?.retry) {
+          const replacement = this.options.commits!.choiceReplacement(record.editorId, session.checkpoint(), {
+            action: { kind: 'sermon-scratch-placement', move: scratchPlacement.retry },
+          });
+          if (!replacement) throw Object.assign(new Error('The chosen scratch placement could not be saved'), { code: 'decision-changed' });
+          session.applyCommit(replacement);
+          replacements.push(replacement);
+        }
+        if (scratchPlacement) {
+          const latest = ordinary?.scope.findLast(item => source!.pending[item.id]) ?? scratchRequest;
+          preservePlacementTail(scratchRequest.id, anchoredPlacementChoiceTail(source, latest.id));
+        }
         if (decided.confirmed.resource.collection === 'hardQuestionThemes'
           && decided.conflicts.some(({ path }) => hardQuestionThemeListPath(path)) && session.checkpoint().dirty) {
           const replacement = this.options.commits!.choiceReplacement(record.editorId, session.checkpoint(), {});

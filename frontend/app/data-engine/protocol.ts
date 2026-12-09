@@ -25,6 +25,7 @@ import { outlinePlacementField } from './outlinePlacementResource';
 import { MAX_OUTLINE_SUBPOINT_MOVES } from './outlineSubpointMove';
 import { preferredTopologicalOrder } from './preferredTopologicalOrder';
 import { validateResourceDocument } from './resourceSchemas';
+import { validScratchPlacement } from './scratchPlacementAction';
 import { isSeriesReorderTrace } from './seriesReorder';
 import { preservesSermonLinks, recordedPreachDayConflicts, scratchConsumptionConflicts } from './sermonIntegrity';
 import { planSubpointTransferConflicts, preserveUnorderedPlanText, restoreRetiredPlanText, retireObservedPlanText, stalePlanTextDiscards } from './sermonPlanText';
@@ -241,6 +242,10 @@ function validateUpdate(command: Extract<DataCommand, { kind: 'update' }>, polic
         || (sermonOpenings !== undefined && (!object(sermonOpenings)
           || !Object.values(sermonOpenings).every(revision => revision === null
             || (typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0)))))) fail('Invalid sermon text opening');
+    if (command.scratchPlacement !== undefined && (command.resource.collection !== 'sermons'
+      || paths.filter(path => path[0] === 'scratch').length !== 1 || !paths.some(path => path[0] === 'scratch' && path.length === 1)
+      || !validScratchPlacement(command.scratchPlacement)
+      || command.scratchPlacement.notes.some(row => row.predecessorOperationId === command.operationId))) fail('Invalid scratch placement');
     const removal = command.observedPlanTextRemoval;
     if (removal !== undefined && (command.resource.collection !== 'sermons' || !paths.some(path => path[0] === 'outline')
       || !validPlanTextEvidence(removal))) fail('Invalid plan text removal evidence');
