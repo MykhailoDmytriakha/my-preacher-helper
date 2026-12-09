@@ -13735,3 +13735,11 @@ An explicit clear in the shared Structure and Plan thought writer now removes op
 The writer regression reproduced the schema rejecting `null` for the lock and fragment list. It now passes and verifies that a text-only edit preserves both fields. The existing controls already supply valid values. In hidden Chrome on isolated emulators, Structure → Unlock thought stored `false`. Plan → Mark Key Fragments → Clear all stored `[]`. Reopening Plan showed the empty list, with the thought text, position and link intact. Visually checked the unlocked thought and the empty list. TypeScript, the production build, scoped ESLint and 842 related tests passed. Evidence is under `artifacts/dec09-clear-thought/`.
 
 After authorized deployment, unlock a thought in a disposable sermon with existing key fragments, then clear its list in the Plan and reopen the window. Check that the thought remains in its original point.
+
+## BUG-20261207-subpoint-move-command-edges (case 1)
+
+In Sermons → open a sermon → Structure → Move on a sub-point, identical names in the list of destinations now show the ordinal suffixes already used for points. Long titles retain their full text.
+
+The component regression and baseline Chrome showed two identical buttons. The corrected dialog displayed distinct labels in English and Russian. Choosing the first placed the sub-point between the two examples. Choosing the second placed it after both. Reopening showed each selected location, and the linked thought followed the sub-point. The neighbors retained their stored positions. Visually checked the menus and the reopened outline. The 291 related tests, TypeScript, production build and scoped ESLint passed. Evidence is under `artifacts/dec09-duplicate-subpoint/`.
+
+After authorized deployment, choose each of the two numbered destinations in a disposable sermon with two identical sub-point titles. Reopen the sermon to verify the selected location and the linked thought.

@@ -61,7 +61,7 @@ export default function MoveSubPointDialog({ outline, subPointId, lockedPointIds
                             <li key={`${place.gap.previous ?? ''}|${place.gap.next ?? ''}`}>
                               <button type="button" disabled={place.current} onClick={() => onMove(place.gap)} className={PLACE}>
                                 <span className="min-w-0 break-words">
-                                  {place.after ? t('structure.moveSubPointAfter', { subPoint: place.after.text })
+                                  {place.after ? t('structure.moveSubPointAfter', { subPoint: outlinePointText(outline, place.after.id, { fullText: true }) })
                                     : places.length > 1 ? t('structure.movePointToStart') : t('structure.moveSubPointIntoPoint')}
                                 </span>
                                 {place.current && <span className="shrink-0 text-xs">{t('structure.movePointHere')}</span>}

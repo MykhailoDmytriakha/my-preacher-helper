@@ -41,17 +41,18 @@ const SPOKEN_LIMIT = 60;
 export const shortSpokenText = (text: string) => (text.length > SPOKEN_LIMIT ? `${text.slice(0, SPOKEN_LIMIT - 3).trimEnd()}…` : text);
 
 /**
- * A point's or sub-point's own words, cut to what a screen reader says aloud; '' when it is gone.
+ * A point's or sub-point's own words; '' when it is gone. Spoken labels are shortened by default.
  * Two points that would sound alike get their order among them ("Grace (2)"): a live region does
  * not repeat a sentence it has just said, so the second place would go silent
  * (BUG-20261006-drag-announcement-place-imprecise).
  */
-export function outlinePointText(outline: SermonOutline, id: string): string {
+export function outlinePointText(outline: SermonOutline, id: string, { fullText = false } = {}): string {
   const entries: { id: string; label: string }[] = [];
+  const labelOf = (text: string) => fullText ? text : shortSpokenText(text);
   for (const section of ['introduction', 'main', 'conclusion'] as const) {
     for (const point of outline[section] ?? []) {
-      entries.push({ id: point.id, label: shortSpokenText(point.text) });
-      for (const sub of point.subPoints ?? []) entries.push({ id: sub.id, label: shortSpokenText(sub.text) });
+      entries.push({ id: point.id, label: labelOf(point.text) });
+      for (const sub of point.subPoints ?? []) entries.push({ id: sub.id, label: labelOf(sub.text) });
     }
   }
   if (!entries.some(entry => entry.id === id)) return '';
