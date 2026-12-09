@@ -78,13 +78,8 @@ function SectionColumn({ id, title, items, points, headerColor }: {
   id: SectionId; title: string; items: Item[]; points: SermonPoint[]; headerColor?: string;
 }) {
   const { t } = useTranslation();
-  const index = buildColumnItemIndex(items);
-  // Without points every thought is listed; with them, the ones outside any point follow — including
-  // thoughts still linked to a point removed elsewhere, so reading never loses a thought.
-  const loose = points.length === 0 ? items : [
-    ...[...index.byPoint.entries()].filter(([pointId]) => !points.some((point) => point.id === pointId)).flatMap(([, group]) => group.items),
-    ...index.unassigned,
-  ];
+  const index = buildColumnItemIndex(items, points);
+  const loose = index.unassigned;
   return (
     <section className="flex flex-col" aria-label={title}>
       <div className="mb-2 rounded-t-md p-3" style={getSectionHeaderBgStyle(id, headerColor)}>

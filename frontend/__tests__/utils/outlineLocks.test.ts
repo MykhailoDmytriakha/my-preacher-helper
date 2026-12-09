@@ -55,7 +55,7 @@ describe('a lock pins the place of a point', () => {
 
   it('agrees with the lock the structure page shows on a point card', () => {
     const items = thoughts.map(({ id, outlinePointId, isLocked }) => ({ id, content: id, outlinePointId, isLocked }) as unknown as Item);
-    const shown = buildColumnItemIndex(items);
+    const shown = buildColumnItemIndex(items, plan.main);
     for (const pointId of ['grace', 'faith', 'works', 'call']) {
       expect(shown.byPoint.get(pointId)?.isLocked ?? false).toBe(isOutlinePointLocked(pointId, thoughts));
     }

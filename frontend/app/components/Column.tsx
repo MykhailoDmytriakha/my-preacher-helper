@@ -135,11 +135,6 @@ export default function Column({
   // State for responsive sidebar visibility on small screens
   const [isSidebarVisible, setIsSidebarVisible] = useState(false);
 
-  // Calculate counts for assigned and unassigned items
-  const itemIndex = React.useMemo(() => buildColumnItemIndex(items), [items]);
-  const unassignedItems = itemIndex.unassigned.length;
-  const assignedItems = items.length - unassignedItems;
-
   // Calculate if this column has any highlighted items
   const hasHighlightedItems = items.some(item => item.id in highlightedItems);
 
@@ -192,6 +187,9 @@ export default function Column({
     t,
   });
 
+  const itemIndex = React.useMemo(() => buildColumnItemIndex(items, localSermonPoints), [items, localSermonPoints]);
+  const unassignedItems = itemIndex.unassigned.length;
+  const assignedItems = items.length - unassignedItems;
   const isPointLocked = (pointId: string) => itemIndex.byPoint.get(pointId)?.isLocked ?? false;
   const resolvedPointToggleHandler = onTogglePointLock ?? onToggleReviewed;
 
@@ -252,7 +250,6 @@ export default function Column({
   const borderColor = getSectionBorderColor(id, headerColor);
   const outlineInsertAccent = getOutlineInsertAccent(id);
 
-  // Filter unassigned items (not linked to any outline point)
   const unassignedItemsForDisplay = itemIndex.unassigned;
 
   // A section without points is one lane of thoughts across the whole column body; with points, the lanes are the

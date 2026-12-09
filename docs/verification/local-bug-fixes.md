@@ -13503,3 +13503,11 @@ In Sermons → open a sermon → Structure → Sort thoughts, an old sermon can 
 Two regressions went red to green using the real mover and writer. All 1405 related tests in 13 suites passed, together with TypeScript, the production build and independent review. Scoped ESLint had zero errors and the same eight existing warnings as the baseline. Two mouse drops in hidden Chrome on local emulators reached Firestore and held their order after reload. The case where a neighbour is explicitly stored in the wrong section reproduced separately and remains tracked as `BUG-20261209-thought-anchor-is-stored-in-another-section`. Evidence is in artifacts/dec09-thought-legacy-placement/README.md.
 
 After authorized release, move a thought beside another in a disposable sermon and reopen the board. Keep the checks for missing or contradictory legacy membership on the local emulator.
+
+### BUG-20261207-thought-linked-to-missing-point-is-drawn-nowhere · Show a thought after its point is gone
+
+In Sermons → open a sermon → Structure → Sort thoughts, a legacy thought whose outline point is missing now appears in the unassigned lane. The full board, focus view and read-only board use the same classification. Thoughts linked to existing points stay at those points.
+
+Both view regressions went red to green. All 207 related tests, TypeScript, the production build, scoped ESLint with zero errors and independent review passed. Hidden Chrome confirmed the unassigned lane and count in both editable views. Its disposable fixture replayed the older link in actual local read responses because current writes reject that link. The emulator document stayed at its original revision. Evidence is in artifacts/dec09-missing-outline-thought/README.md.
+
+After authorized release, check assigned and unassigned cards in the full board and focus view of a disposable sermon. Keep the stale-link fixture on the local emulator.

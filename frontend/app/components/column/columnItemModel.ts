@@ -1,11 +1,12 @@
-import type { Item } from '@/models/models';
+import type { Item, SermonPoint } from '@/models/models';
 
-/** Group once without sorting or dropping legacy orphan links. Empty points are unlocked. */
-export function buildColumnItemIndex(items: Item[]) {
+/** Keep the board's order. A thought with a missing point belongs in the unassigned lane. */
+export function buildColumnItemIndex(items: readonly Item[], points: readonly Pick<SermonPoint, 'id'>[]) {
+  const pointIds = new Set(points.map(point => point.id));
   const byPoint = new Map<string, { items: Item[]; isLocked: boolean }>();
   const unassigned: Item[] = [];
   for (const item of items) {
-    if (!item.outlinePointId) {
+    if (!item.outlinePointId || !pointIds.has(item.outlinePointId)) {
       unassigned.push(item);
       continue;
     }

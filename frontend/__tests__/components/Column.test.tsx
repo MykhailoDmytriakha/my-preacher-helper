@@ -1037,6 +1037,24 @@ describe('Column Component', () => {
       { id: '2', content: 'Item 2', customTagNames: [], outlinePointId: 'point2' },
       { id: '3', content: 'Unassigned Item', customTagNames: [] }
     ];
+
+    it.each([false, true])('shows a thought whose point is missing in the unassigned lane (focus mode %s)', (isFocusMode) => {
+      const live = { id: 'linked', content: 'Thought at an existing point', customTagNames: [], outlinePointId: 'point1' };
+      const missing = { id: 'missing', content: 'Thought at a deleted point', customTagNames: [], outlinePointId: 'deleted' };
+      const free = { id: 'free', content: 'Unassigned thought', customTagNames: [] };
+      const { container } = render(<Column
+        id="introduction" title="Introduction" items={[live, missing, free]} outlinePoints={mockSermonPoints} isFocusMode={isFocusMode}
+      />);
+      const lane = container.querySelector<HTMLElement>('[data-mover-container="thoughts/introduction//"]');
+      if (!lane) throw new Error('Unassigned thought lane is missing');
+
+      expect(within(lane).getByText(missing.content)).toBeInTheDocument();
+      expect(within(lane).getByText(free.content)).toBeInTheDocument();
+      expect(within(lane).queryByText(live.content)).toBeNull();
+      expect(screen.getByText(live.content)).toBeInTheDocument();
+      expect(screen.getByText('Unassigned Thoughts (2)')).toBeInTheDocument();
+    });
+
     it('validates outline rendering in normal mode via scenarios', async () => {
       await runScenarios(
         [
