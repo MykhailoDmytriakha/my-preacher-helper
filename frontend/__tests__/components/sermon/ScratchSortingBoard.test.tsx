@@ -2,6 +2,8 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import ScratchSortingBoard, { resetPoolPanelForTests } from '@/components/sermon/scratch/ScratchSortingBoard';
+import { nestPointUnderPoint } from '@/utils/outlineDnd';
+import { materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketchId, placeScratchNotes, placeScratchNotesWithReminders, POOL_PLACE } from '@/utils/scratchPlacement';
 
 import type { DndContext, DragEndEvent } from '@dnd-kit/core';
 import type { ScratchNote, SermonOutline } from '@/models/models';
@@ -117,6 +119,121 @@ describe('ScratchSortingBoard', () => {
     await user.click(move);
     await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
     expect(props.onPlace).toHaveBeenCalledWith(['n1'], { section: 'main', pointId: 'p1', subPointId: null }, undefined);
+  });
+
+  it('restores the middle card before its original neighbour when undoing a move', async () => {
+    const user = userEvent.setup();
+    const opening = [note('first'), note('middle'), note('last')];
+    const { props, rerender } = renderBoardWithRerender({ notes: opening });
+    await user.click(within(card('middle')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
+    const moved = placeScratchNotes(opening, ['middle'], { section: 'main', pointId: 'p1', subPointId: null });
+    rerender(<ScratchSortingBoard {...props} notes={moved} />);
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+
+    const [, undo] = jest.mocked(props.onPlace).mock.calls;
+    expect(undo).toBeDefined();
+    const restored = placeScratchNotes(moved, ...undo);
+    rerender(<ScratchSortingBoard {...props} notes={restored} />);
+    const pool = screen.getByLabelText('scratch.sort.pool', { selector: 'div' });
+    expect(within(pool).getAllByTestId(/^scratch-sketch-/).map(row => row.dataset.testid)).toEqual([
+      'scratch-sketch-first', 'scratch-sketch-middle', 'scratch-sketch-last',
+    ]);
+    expect(undo[1]).toEqual(POOL_PLACE);
+  });
+
+  it('returns non-adjacent selected cards to their separate former gaps', async () => {
+    const user = userEvent.setup();
+    const opening = ['first', 'second', 'third', 'fourth', 'last'].map(id => note(id));
+    const { props, rerender } = renderBoardWithRerender({ notes: opening });
+    await user.click(within(card('fourth')).getByRole('checkbox', { name: 'scratch.sort.select' }));
+    await user.click(within(card('second')).getByRole('checkbox', { name: 'scratch.sort.select' }));
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.moveShort' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Point one' }));
+    const [forward] = jest.mocked(props.onPlace).mock.calls;
+    const moved = placeScratchNotes(opening, ...forward);
+    rerender(<ScratchSortingBoard {...props} notes={moved} />);
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+
+    const undo = jest.mocked(props.onPlace).mock.calls.slice(1);
+    const restored = undo.reduce((current, args) => placeScratchNotes(current, ...args), moved);
+    rerender(<ScratchSortingBoard {...props} notes={restored} />);
+    expect(within(screen.getByLabelText('scratch.sort.pool', { selector: 'div' })).getAllByTestId(/^scratch-sketch-/).map(row => row.dataset.testid))
+      .toEqual(opening.map(row => `scratch-sketch-${row.id}`));
+  });
+
+  it('does not run half an undo when one card from the moved group was removed', async () => {
+    const user = userEvent.setup();
+    const opening = ['first', 'second', 'third', 'fourth', 'last'].map(id => note(id));
+    const { props, rerender } = renderBoardWithRerender({ notes: opening });
+    await user.click(within(card('fourth')).getByRole('checkbox', { name: 'scratch.sort.select' }));
+    await user.click(within(card('second')).getByRole('checkbox', { name: 'scratch.sort.select' }));
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.moveShort' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Point one' }));
+    const [forward] = jest.mocked(props.onPlace).mock.calls;
+    const moved = placeScratchNotes(opening, ...forward).filter(row => row.id !== 'fourth');
+    rerender(<ScratchSortingBoard {...props} notes={moved} />);
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+    expect(props.onPlace).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('structure.moveSketchNoWayBack')).toBeInTheDocument();
+    expect(within(pointZone()).getByTestId('scratch-sketch-second')).toBeInTheDocument();
+  });
+
+  it('leaves a moved card where it is if its original neighbour is no longer in that place', async () => {
+    const user = userEvent.setup();
+    const opening = [note('first'), note('middle'), note('last')];
+    const { props, rerender } = renderBoardWithRerender({ notes: opening });
+    await user.click(within(card('middle')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
+    const p1 = { section: 'main', pointId: 'p1', subPointId: null } as const;
+    const moved = placeScratchNotes(opening, ['middle', 'last'], p1);
+    rerender(<ScratchSortingBoard {...props} notes={moved} />);
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+    expect(props.onPlace).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('structure.moveSketchNoWayBack')).toBeInTheDocument();
+    expect(within(pointZone()).getByTestId('scratch-sketch-middle')).toBeInTheDocument();
+  });
+
+  it('returns a converted outline reminder before the ordinary card that originally followed it', async () => {
+    const user = userEvent.setup();
+    const words = 'A reminder already in the outline';
+    const initialOutline = { ...outline, main: [{ ...outline.main[0], note: words }] };
+    const source = { kind: 'point', id: 'p1' } as const;
+    const opening = [note('neighbour', { section: 'main', outlinePointId: 'p1' })];
+    const { props, rerender } = renderBoardWithRerender({ notes: opening, outline: initialOutline });
+    await user.click(within(card(outlineNoteSketchId(source))).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'scratch.card.placeIntoPool' }));
+    const [forward] = jest.mocked(props.onPlace).mock.calls;
+    const moved = placeScratchNotesWithReminders(initialOutline, opening, ...forward);
+    rerender(<ScratchSortingBoard {...props} notes={moved.notes} outline={moved.outline} />);
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+
+    const [, undo] = jest.mocked(props.onPlace).mock.calls;
+    const restored = placeScratchNotesWithReminders(moved.outline, moved.notes, ...undo);
+    rerender(<ScratchSortingBoard {...props} notes={restored.notes} outline={restored.outline} />);
+    expect(within(pointZone()).getAllByTestId(/^scratch-sketch-/).map(row => row.dataset.testid)).toEqual([
+      `scratch-sketch-${materializedNoteId(source, words)}`, 'scratch-sketch-neighbour',
+    ]);
+    expect(restored.notes.find(note => note.id === materializedNoteId(source, words))?.text).toBe(words);
+  });
+
+  it('undoes a reminder move using the saved card ID when another device converted it under its new role', async () => {
+    const user = userEvent.setup();
+    const words = 'A reminder already in the outline';
+    const initialOutline = { ...outline, main: [{ ...outline.main[0], note: words }, { id: 'parent', text: 'Parent point' }] };
+    const opening = [note('neighbour', { section: 'main', outlinePointId: 'p1' })];
+    const { props, rerender } = renderBoardWithRerender({ notes: opening, outline: initialOutline });
+    await user.click(within(card(outlineNoteSketchId({ kind: 'point', id: 'p1' }))).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'scratch.card.placeIntoPool' }));
+
+    const movedOutline = nestPointUnderPoint({ ...initialOutline, main: [{ ...outline.main[0] }, initialOutline.main[1]] }, 'p1', 'parent');
+    const savedId = materializedNoteId({ kind: 'subpoint', id: 'p1' }, words);
+    const moved = [note('neighbour', { section: 'main', outlinePointId: 'parent', subPointId: 'p1' }),
+      { id: savedId, text: words, createdAt: OLD_REMINDER_CREATED_AT }];
+    rerender(<ScratchSortingBoard {...props} notes={moved} outline={movedOutline} />);
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+
+    expect(props.onPlace).toHaveBeenLastCalledWith([savedId], { section: 'main', pointId: 'parent', subPointId: 'p1' }, 'neighbour');
   });
 
   it('collects ticked notes into a new point only once it has a title and a part', async () => {

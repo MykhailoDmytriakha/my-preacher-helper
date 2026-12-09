@@ -13629,3 +13629,11 @@ In Sermons → Scratch, a device can submit an older reference to a reminder aft
 The later-move, repeated-queue and comparison regressions went red to green. All 551 related tests passed with TypeScript, scoped ESLint, the local production build and independent review. Hidden Chrome on local emulators confirmed four paths, including the second queued transfer and the comparison of a replacement. Evidence is in artifacts/dec09-reminder-alias/README.md. The conflict response retains the submitted identities. Code review confirmed that the earlier client can keep the saved location. Both choices are available in the updated client when the card is identified.
 
 After authorized release, use a disposable sermon and two test profiles. Reopen the sermon on one profile and take it offline. On the other, move the source into a subpoint and then convert its reminder by moving it in Scratch. Make a later move on the offline profile, reconnect it and verify that the original card now appears only at the later location.
+
+### BUG-20261208-scratch-board-move-edges · Undo returns scratch cards to their original gaps
+
+In Sermons → Scratch, Undo now restores the original position of a moved card. A group that occupied several separate gaps returns each run to its own gap. The board verifies all captured cards and neighbours before submitting the return. It shows that the previous place is unavailable if the gap no longer exists. A previously converted outline reminder keeps its stored card identity.
+
+The original-order, missing-neighbour, removed-card and converted-ID checks passed with 491 related tests, scoped ESLint, TypeScript, the local production build and independent review. Hidden Chrome at phone width verified the stored order after a reopen for a single card and a group, plus the unavailable-gap message with no write when the neighbour moved. Evidence is in artifacts/dec09-scratch-undo-gap/README.md. This closes the Undo variant of the tracker entry.
+
+After authorized release, use a disposable sermon at phone width. Move the middle card from a pool of at least three cards and undo the move. Reopen Scratch and verify their original order. Repeat with two non-adjacent cards selected in the pool.

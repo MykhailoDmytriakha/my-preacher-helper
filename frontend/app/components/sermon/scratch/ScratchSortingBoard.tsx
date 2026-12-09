@@ -13,7 +13,7 @@ import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { resolveNoteSlot, type Point } from '@/utils/boardDnd';
 import { deviceChoice } from '@/utils/deviceChoice';
 import { SECTION_KEYS, type SectionKey } from '@/utils/outlineDnd';
-import { materializedNoteId, outlineNoteSketches, outlineNoteTargetOf, placeScratchNotes, POOL_PLACE, sameScratchPlace, scratchPlaceOf, sortScratch, type ScratchEditLocation, type ScratchPlace } from '@/utils/scratchPlacement';
+import { materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketches, outlineNoteTargetOf, placeScratchNotes, POOL_PLACE, resolveScratchDestination, resolveStoredScratchCard, sameScratchPlace, scratchPlaceOf, sortScratch, type ScratchEditLocation, type ScratchNoteIdentity, type ScratchPlace } from '@/utils/scratchPlacement';
 import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
@@ -109,7 +109,45 @@ const poolPanelChoice = deviceChoice<{ folded: boolean }>({
 export const resetPoolPanelForTests = () => poolPanelChoice.resetForTests();
 
 type Sheet = { kind: 'move' | 'group'; ids: string[] } | null;
-interface LastMove { words: string; back: { ids: string[]; place: ScratchPlace }[] }
+type ScratchUndoGap = { notes: ScratchNoteIdentity[]; place: ScratchPlace; beforeId?: string };
+interface LastMove { words: string; back: ScratchUndoGap[] }
+
+/** Restore each run before the first card that stayed in its original place. */
+function scratchUndoGaps(order: readonly string[], moved: ReadonlyMap<string, ScratchNoteIdentity>, place: ScratchPlace): ScratchUndoGap[] {
+  const gaps: ScratchUndoGap[] = [];
+  let notes: ScratchNoteIdentity[] = [];
+  for (const beforeId of order) {
+    const note = moved.get(beforeId);
+    if (note) notes.push(note);
+    else if (notes.length) {
+      gaps.push({ notes, place, beforeId });
+      notes = [];
+    }
+  }
+  if (notes.length) gaps.push({ notes, place });
+  return gaps;
+}
+
+function resolveScratchUndo(gaps: readonly ScratchUndoGap[], notes: readonly ScratchNote[], outline: SermonOutline | undefined,
+  placeById: ReadonlyMap<string, ScratchPlace>) {
+  const existing = new Map(notes.map(note => [note.id, note]));
+  const addressed = new Set(gaps.flatMap(gap => [...gap.notes.map(note => note.id), ...(gap.beforeId ? [gap.beforeId] : [])]));
+  const resolved: { ids: string[]; place: ScratchPlace; beforeId?: string }[] = [];
+  for (const { notes: moving, beforeId, place: original } of gaps) {
+    const place = resolveScratchDestination(outline, original);
+    const neighbour = beforeId ? placeById.get(beforeId) : undefined;
+    if (!place || (beforeId && (!neighbour || !sameScratchPlace(neighbour, place)))) return;
+    const ids: string[] = [];
+    for (const wanted of moving) {
+      const card = resolveStoredScratchCard(outline, existing, wanted);
+      if (!card || (card.id !== wanted.id && addressed.has(card.id))) return;
+      addressed.add(card.id);
+      ids.push(card.id);
+    }
+    resolved.push({ ids, place, beforeId });
+  }
+  return resolved;
+}
 
 /** With a mouse a title's buttons appear while its row is pointed at or focused by a key; touch screens keep them. */
 
@@ -296,11 +334,12 @@ export default function ScratchSortingBoard({
   const total = placeById.size;
   const placed = total - displayed.pool.length;
   const shownNotes = useMemo(() => [...outlineNoteSketches(outline), ...notes], [notes, outline]);
-  /** The id a note has after a move: an old reminder becomes an ordinary note under its stable id. */
-  const idAfterMove = useCallback((id: string) => {
+  /** The identity a note has after a move: an old reminder becomes an ordinary note. */
+  const identityAfterMove = useCallback((id: string): ScratchNoteIdentity | undefined => {
     const target = outlineNoteTargetOf(id);
-    const shown = target ? shownNotes.find((note) => note.id === id) : undefined;
-    return target && shown ? materializedNoteId(target, shown.text) : id;
+    const shown = shownNotes.find((note) => note.id === id);
+    if (shown) return target ? { id: materializedNoteId(target, shown.text), createdAt: OLD_REMINDER_CREATED_AT }
+      : { id: shown.id, createdAt: shown.createdAt };
   }, [shownNotes]);
 
   // Ticks and the open panel follow the notes: a note that left or vanished is no longer picked.
@@ -350,20 +389,28 @@ export default function ScratchSortingBoard({
     const moving = ids.filter((id) => { const current = placeById.get(id); return current && (exact ? id !== beforeId : !sameScratchPlace(current, place)); });
     if (!moving.length || isReadOnly) return;
     if (changesNothing(moving, place, beforeId)) return;
-    const back = new Map<string, { ids: string[]; place: ScratchPlace }>();
-    moving.forEach((id) => {
+    const moved = new Map(moving.flatMap(id => {
+      const identity = identityAfterMove(id);
+      return identity ? [[id, identity] as const] : [];
+    }));
+    const origins = new Map(moving.map(id => {
       const from = placeById.get(id) ?? POOL_PLACE;
-      const key = placeKey(from);
-      back.set(key, { ids: [...(back.get(key)?.ids ?? []), idAfterMove(id)], place: from });
-    });
+      return [placeKey(from), from];
+    }));
+    const back = [...origins].flatMap(([key, from]) => scratchUndoGaps(orderByPlace.get(key) ?? [], moved, from));
     onPlace(moving, place, beforeId);
-    setJustPlaced(moving.map(idAfterMove));
+    setJustPlaced([...moved.values()].map(note => note.id));
     setSelected((current) => current.filter((id) => !moving.includes(id)));
-    setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back: [...back.values()] });
-  }, [changesNothing, idAfterMove, isReadOnly, onPlace, placeById, t, targetLabel]);
+    setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back });
+  }, [changesNothing, identityAfterMove, isReadOnly, onPlace, orderByPlace, placeById, t, targetLabel]);
   const undoLastMove = () => {
-    if (isReadOnly) return;
-    lastMove?.back.forEach(({ ids, place }) => onPlace(ids, place));
+    if (isReadOnly || !lastMove) return;
+    const back = resolveScratchUndo(lastMove.back, notes, outline, placeById);
+    if (!back) {
+      setLastMove({ words: t('structure.moveSketchNoWayBack'), back: [] });
+      return;
+    }
+    back.forEach(({ ids, place, beforeId }) => onPlace(ids, place, beforeId));
     setLastMove(null);
   };
 

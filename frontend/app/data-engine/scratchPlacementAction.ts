@@ -1,5 +1,5 @@
 import { SECTION_KEYS } from '@/utils/outlineDnd';
-import { alternateOutlineNoteTarget, materializedNoteAddress, materializeOutlineNotes, OLD_REMINDER_CREATED_AT, outlineNoteSketchId, outlineNoteTargetOf, placeOfNode, placeScratchNotes, sameScratchPlace, scratchNoteAt, scratchPlaceOf } from '@/utils/scratchPlacement';
+import { alternateOutlineNoteTarget, materializedNoteAddress, materializeOutlineNotes, OLD_REMINDER_CREATED_AT, outlineNoteTargetOf, placeOfNode, placeScratchNotes, resolveScratchDestination, resolveStoredScratchCard, sameScratchPlace, scratchNoteAt, scratchPlaceOf } from '@/utils/scratchPlacement';
 import { readOutlineNoteText } from '@/utils/sermonNoteText';
 
 import { boundedActionTime } from './actionClock';
@@ -11,10 +11,9 @@ import type { ActionTime } from './actionClock';
 import type { SessionCheckpoint } from './session';
 import type { DocumentData, EngineMetadata, Json } from './types';
 import type { ScratchNote, SermonOutline } from '@/models/models';
-import type { ScratchPlace } from '@/utils/scratchPlacement';
-import type { OutlineNoteTarget } from '@/utils/sermonNoteText';
+import type { ScratchNoteIdentity, ScratchPlace } from '@/utils/scratchPlacement';
 
-type Identity = Pick<ScratchNote, 'id' | 'createdAt'>;
+type Identity = ScratchNoteIdentity;
 type PlacementTime = { observedRevision: number; time: ActionTime | null };
 type MovingNote = Identity & { predecessorOperationId?: string; original?: PlacementTime };
 type ReminderSource = { id: string; source: string };
@@ -107,21 +106,6 @@ function validComparison(value: unknown): value is ScratchPlacementComparison {
   return [...value.competing, ...value.independent].every(id => typeof id === 'string' && ids.delete(id));
 }
 
-function destination(outline: SermonOutline | undefined, place: ScratchPlace) {
-  const id = place.subPointId ?? place.pointId;
-  if (!id) return place;
-  const target = { id, kind: place.subPointId ? 'subpoint' : 'point' } as const;
-  return placeOfNode(outline, target) ?? placeOfNode(outline, alternateOutlineNoteTarget(target));
-}
-
-function outlineHasUnsettledReminder(outline: SermonOutline | undefined, target: OutlineNoteTarget): boolean {
-  if (!outline) return false;
-  const live = readOutlineNoteText(outline, target);
-  if (live) return Boolean(live.text?.trim());
-  // An existing row that has no unique text reading is ambiguous, even if those rows are empty.
-  return Boolean(placeOfNode(outline, target) || placeOfNode(outline, alternateOutlineNoteTarget(target)));
-}
-
 /** Keep the existing card and its move history when an older device names it by the previous outline role. */
 export function resolveScratchReminderIds(value: DocumentData, move: ScratchPlacementAction): ScratchPlacementAction {
   const identities = move.notes.concat(move.anchor ? [move.anchor] : [], move.leftAnchor ? [move.leftAnchor] : []);
@@ -133,14 +117,11 @@ export function resolveScratchReminderIds(value: DocumentData, move: ScratchPlac
   const addressed = new Set(identities.map(note => note.id));
   const sources = new Map(move.reminders?.map(({ source, id }) => [id, source]));
   const aliases = new Map<string, string>();
-  for (const { id } of converted) {
-    if (existing.has(id)) continue;
-    const address = materializedNoteAddress(id);
-    if (!address || addressed.has(address.alternateId) || existing.get(address.alternateId)?.createdAt !== OLD_REMINDER_CREATED_AT) continue;
-    const capturedSource = sources.get(id);
-    if ((capturedSource && capturedSource !== outlineNoteSketchId(address.target)) || outlineHasUnsettledReminder(outline, address.target)) continue;
-    aliases.set(id, address.alternateId);
-    addressed.add(address.alternateId);
+  for (const shown of converted) {
+    const current = resolveStoredScratchCard(outline, existing, shown, sources.get(shown.id));
+    if (!current || addressed.has(current.id)) continue;
+    aliases.set(shown.id, current.id);
+    addressed.add(current.id);
   }
   if (!aliases.size) return move;
   const resolve = <T extends { id: string }>(entry: T): T => {
@@ -158,7 +139,7 @@ export function scratchPlacementOpening(value: DocumentData, move: ScratchPlacem
   if (move.anchor) requested.add(move.anchor.id);
   const outline = scratchOutline(value), notes = sketchRows(value);
   if (!outline || !notes) return value;
-  const place = destination(outline, move.place);
+  const place = resolveScratchDestination(outline, move.place);
   const candidates = new Map(move.reminders.filter(({ id }) => requested.has(id) && !notes.some(note => note.id === id))
     .map(({ source, id }) => [source, id]));
   const converted = materializeOutlineNotes(outline, notes, [...candidates.keys()], (source, id, origin) => {
@@ -197,7 +178,7 @@ export function projectScratchPlacement(value: DocumentData | null, requested: S
   const opening = scratchPlacementOpening(value, move);
   const outline = scratchOutline(opening), notes = sketchRows(opening);
   if (outline === null || !notes) return null;
-  const place = destination(outline, move.place);
+  const place = resolveScratchDestination(outline, move.place);
   const saved = new Map(notes.map(note => [note.id, note]));
   if (!place || move.notes.some(identity => {
     const note = saved.get(identity.id);
@@ -307,7 +288,7 @@ export function resolveScratchPlacementReview(checkpoint: SessionCheckpoint, cap
     || !equalValues(submitted.notes.map(identityOf), review.move.notes.map(identityOf))) throw changed();
   const rows = sketchRows(value);
   const outline = scratchOutline(value);
-  const place = outline !== null && destination(outline, review.move.place);
+  const place = outline !== null && resolveScratchDestination(outline, review.move.place);
   const ids = notes.map(note => note.id);
   // A surviving left anchor can resolve to a different right neighbour on the reviewed copy.
   const last = rows?.findLastIndex(note => ids.includes(note.id)) ?? -1;

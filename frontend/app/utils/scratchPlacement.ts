@@ -101,6 +101,14 @@ export function sameScratchPlace(a: ScratchPlace, b: ScratchPlace): boolean {
   return a.section === b.section && a.pointId === b.pointId && a.subPointId === b.subPointId;
 }
 
+/** A chosen node can move to a different part or change role before the placement is written. */
+export function resolveScratchDestination(outline: SermonOutline | undefined, place: ScratchPlace): ScratchPlace | null {
+  const id = place.subPointId ?? place.pointId;
+  if (!id) return place;
+  const target = { id, kind: place.subPointId ? 'subpoint' : 'point' } as const;
+  return placeOfNode(outline, target) ?? placeOfNode(outline, alternateOutlineNoteTarget(target));
+}
+
 /* ------------------------------------------------------ the old one-line reminder */
 
 /**
@@ -179,6 +187,27 @@ export function materializedNoteAddress(id: string) {
  * so two devices writing the same converted note write the same row (a different time would conflict).
  */
 export const OLD_REMINDER_CREATED_AT = '1970-01-01T00:00:00.000Z';
+
+export type ScratchNoteIdentity = Pick<ScratchNote, 'id' | 'createdAt'>;
+
+/** A saved card can be found by the ID that the same reminder had under its other outline role. */
+export function resolveStoredScratchCard(outline: SermonOutline | undefined, cards: ReadonlyMap<string, ScratchNote>,
+  shown: ScratchNoteIdentity, capturedSource?: string): ScratchNote | undefined {
+  const existing = cards.get(shown.id);
+  if (existing) return existing.createdAt === shown.createdAt ? existing : undefined;
+  if (shown.createdAt !== OLD_REMINDER_CREATED_AT) return;
+  const address = materializedNoteAddress(shown.id);
+  if (!address || (capturedSource && capturedSource !== outlineNoteSketchId(address.target))) return;
+  const alternate = cards.get(address.alternateId);
+  if (alternate?.createdAt !== shown.createdAt) return;
+  if (outline) {
+    const live = readOutlineNoteText(outline, address.target);
+    if (live?.text?.trim()) return;
+    // A row without a unique note reading must not be treated as an empty reminder.
+    if (!live && (placeOfNode(outline, address.target) || placeOfNode(outline, alternateOutlineNoteTarget(address.target)))) return;
+  }
+  return alternate;
+}
 
 /**
  * Turn old one-line reminders (`outline-note:` ids) into ordinary notes of the same node: the words move
