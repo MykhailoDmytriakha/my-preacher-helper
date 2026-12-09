@@ -35,7 +35,7 @@ import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, MA
 import { isCapturedRowConflict } from './rowFieldAction';
 import { captureQueuedCreationRowFields, isCapturedAutosaveRowFieldConflict, retainQueuedThoughtPlacements } from './rowFieldAutosave';
 import { rebaseSermonChurchFill } from './sermonChurchFill';
-import { SERMON_TEXT_ROOTS, sermonTextLeaves } from './sermonTextOpenings';
+import { planUndoFollowupOpening, SERMON_TEXT_ROOTS, sermonTextLeaves } from './sermonTextOpenings';
 import { SERVICE_ORDER_FLAG_TARGET, SERVICE_ORDER_STEP_BODY_TARGET, SERVICE_ORDER_STEP_TITLE_TARGET } from './serviceOrderStepAction';
 import { placementSteps } from './serviceOrderStepPlacement';
 import { coversCommittedEffect } from './snapshotFreshness';
@@ -274,9 +274,11 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     }
     const markAncestor = rebaseBibleMarkAncestor(predecessor.value, snapshot, record.baseline, record.bibleMarkStroke);
     const projectedAncestor = markAncestor ?? pendingDocumentFieldAncestor(record, predecessor.value, snapshot);
-    const ancestor = record.commentTextOpening && projectedAncestor
-      ? writeField(projectedAncestor, ['content'], record.commentTextOpening) : projectedAncestor;
     const sameGeneration = snapshot.metadata?.generation === record.baseline.metadata?.generation;
+    const undoOpening = sameGeneration || record.baseline.metadata === null
+      ? planUndoFollowupOpening(projectedAncestor, record, predecessor, snapshot) : undefined;
+    const ancestor = record.commentTextOpening && projectedAncestor
+      ? writeField(projectedAncestor, ['content'], record.commentTextOpening) : (undoOpening ?? projectedAncestor);
     if (sameGeneration && record.outlineSubpointMoves?.length && ancestor && record.value && snapshot.value
       && outlinePlacementField(snapshot.resource.collection)) {
       // The prior ACK may already show the desired placement through a different
@@ -400,12 +402,13 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     // An ACK can return the newer head. Start from what this editor actually observed.
     const sermonTextRebase = snapshot.resource.collection === 'sermons' && sameGeneration;
     const sermonTextPredecessorRevision = sermonTextRebase ? record.baseline.metadata?.revision : undefined;
-    const ownPriorText = sermonTextRebase && predecessor.committedSermonText
+    const ownPriorText = (sermonTextRebase || undoOpening) && predecessor.committedSermonText
       && committed && committed.operationId === predecessor.committedSermonText.operationId
       && committed.generation === snapshot.metadata?.generation && record.editorId === predecessor.editorId
       && (sermonTextPredecessorRevision ?? 0) < committed.revision;
     const sermonTextContinuation = ownPriorText ? Object.fromEntries(SERMON_TEXT_ROOTS.flatMap(root => {
-      const shown = sermonTextLeaves(root, predecessor.value?.[root]), live = sermonTextLeaves(root, snapshot.value?.[root]);
+      const opening = root === 'planText' && undoOpening ? undoOpening : predecessor.value;
+      const shown = sermonTextLeaves(root, opening?.[root]), live = sermonTextLeaves(root, snapshot.value?.[root]);
       return predecessor.committedSermonText!.changes.filter(({ key, path, after }) => path[0] === root
         && equalValues(shown.get(key)?.value ?? { exists: false }, after)
         && equalValues(live.get(key)?.value ?? { exists: false }, after))

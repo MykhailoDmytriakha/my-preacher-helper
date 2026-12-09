@@ -9,7 +9,8 @@ import type { Sermon } from '@/models/models';
 type CapturedPlan = { before: DocumentData | null; after: DocumentData | null };
 type PlanTextUpdate = Extract<DataCommand, { kind: 'update' }>;
 export type PlanSubpointTransfer = { pointId: string; subPointId: string; openingText: string; parentOpeningText: string };
-export type PlanTextEvidence = Pick<PlanTextUpdate, 'observedPlanTextRemoval' | 'observedPlanTextDiscard' | 'planSubpointTransfer'>;
+export type PlanTextEvidence = Pick<PlanTextUpdate, 'observedPlanTextRemoval' | 'observedPlanTextDiscard'
+  | 'observedPlanTextRestore' | 'planSubpointTransfer'>;
 
 const asSermon = (value: DocumentData | null) => value as unknown as Sermon | null;
 
@@ -70,19 +71,55 @@ export function stalePlanTextDiscards(
   });
 }
 
-/** The merged outline and exact observed words must both match before a retirement can land. */
-export function retireObservedPlanText(previous: DocumentData, candidate: DocumentData, evidence: Record<string, string>): void {
+function removedPlanWords(previous: DocumentData, candidate: DocumentData, evidence: Record<string, string>): [string, string][] {
   const wasLive = liveNodeIds(asSermon(previous)?.outline);
   const nowLive = liveNodeIds(asSermon(candidate)?.outline);
   const wasText = readPlanText(asSermon(previous));
+  return Object.entries(evidence).filter(([id, text]) => text !== '' && wasLive.has(id) && !nowLive.has(id)
+    && own(wasText, id) && wasText[id] === text);
+}
+
+/** The merged outline and exact observed words must both match before a retirement can land. */
+export function retireObservedPlanText(previous: DocumentData, candidate: DocumentData, evidence: Record<string, string>): void {
   const nowText = readPlanText(asSermon(candidate));
-  const retired = Object.entries(evidence).filter(([id, text]) => text !== '' && wasLive.has(id) && !nowLive.has(id)
-    && own(wasText, id) && wasText[id] === text && own(nowText, id) && nowText[id] === text);
+  const retired = removedPlanWords(previous, candidate, evidence).filter(([id, text]) => own(nowText, id) && nowText[id] === text);
   if (!retired.length) return;
   // A blank overlays the same node in legacy plan/draft cells as well.
   candidate.planText = {
     ...(object(candidate.planText) ? candidate.planText : {}),
     ...Object.fromEntries(retired.map(([id]) => [id, ''])),
+  };
+}
+
+/** Record retirement only if the command removed a live node, with the observed words, and left its cell blank. */
+export function acceptedPlanTextRetirements(previous: DocumentData, saved: DocumentData, command?: DataCommand): [string, string][] {
+  if (command?.kind !== 'update' || !command.observedPlanTextRemoval) return [];
+  const after = readPlanText(asSermon(saved));
+  return removedPlanWords(previous, saved, command.observedPlanTextRemoval).filter(([id]) => after[id] === '');
+}
+
+function newlyRestoredWords(before: DocumentData | null, after: DocumentData | null, words: Record<string, string>,
+  keep: (id: string, text: string) => boolean): [string, string][] {
+  const wasLive = liveNodeIds(asSermon(before)?.outline);
+  const nowLive = liveNodeIds(asSermon(after)?.outline);
+  return Object.entries(words).filter(([id, text]) => text !== '' && !wasLive.has(id) && nowLive.has(id) && keep(id, text));
+}
+
+/** The local copy can still have the old words when the person presses Undo. */
+export function captureStandingPlanTextRestore({ before, after }: CapturedPlan, words: Record<string, string>, revision: number):
+  PlanTextEvidence['observedPlanTextRestore'] {
+  const text = readPlanText(asSermon(before));
+  const restores = newlyRestoredWords(before, after, words, (id, body) => own(text, id) && text[id] === body);
+  return restores.length ? { words: Object.fromEntries(restores), revision } : undefined;
+}
+
+/** Only fill cells retired by the time Undo arrives, as part of putting their nodes back. */
+export function restoreRetiredPlanText(previous: DocumentData, candidate: DocumentData, words: Record<string, string>): void {
+  const prior = readPlanText(asSermon(previous));
+  const current = readPlanText(asSermon(candidate));
+  const restoring = newlyRestoredWords(previous, candidate, words, id => prior[id] === '' && current[id] === '');
+  if (restoring.length) candidate.planText = {
+    ...(object(candidate.planText) ? candidate.planText : {}), ...Object.fromEntries(restoring),
   };
 }
 
@@ -135,13 +172,20 @@ export function capturePlanTextEvidence(captured: CapturedPlan): PlanTextEvidenc
 /** Enrich the current command without changing the frozen draft used for ACK projection. */
 export function withPlanTextEvidence(command: DataCommand, evidence: PlanTextEvidence): DataCommand {
   if (command.kind !== 'update' || command.resource.collection !== 'sermons') return command;
-  const removal = command.changes.some(change => change.path[0] === 'outline') ? evidence.observedPlanTextRemoval : undefined;
+  const outline = command.changes.find(change => change.path[0] === 'outline');
+  const removal = outline ? evidence.observedPlanTextRemoval : undefined;
+  const restore = outline && evidence.observedPlanTextRestore;
+  const restoration = outline && restore ? newlyRestoredWords({ outline: outline.before.value ?? null },
+    { outline: outline.after.value ?? null }, restore.words, () => true) : [];
   const next = command.changes.find(change => change.path[0] === 'planText')?.after.value;
   const discard = evidence.observedPlanTextDiscard && object(next)
     ? Object.entries(evidence.observedPlanTextDiscard).filter(([id]) => own(next, id) && next[id] === '') : [];
   return {
     ...command,
     ...(removal ? { observedPlanTextRemoval: removal } : {}),
+    ...(restore && restoration.length ? {
+      observedPlanTextRestore: { ...restore, words: Object.fromEntries(restoration) },
+    } : {}),
     ...(removal && evidence.planSubpointTransfer ? { planSubpointTransfer: evidence.planSubpointTransfer } : {}),
     ...(discard.length ? { observedPlanTextDiscard: Object.fromEntries(discard) } : {}),
   };

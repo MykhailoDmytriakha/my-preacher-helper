@@ -1,3 +1,5 @@
+import { request } from '@test-utils/checkpointFixtures';
+
 import { projectExactManualChoice } from '../manualChoice';
 import { applyCommand, validateCommand } from '../protocol';
 import { readThoughtPlacementComparison } from '../rowConflictDetails';
@@ -9,6 +11,27 @@ import type { DocumentData, ResourceSnapshot } from '../types';
 const snap = (content = 'base', revision = 1): ResourceSnapshot => ({ resource: { collection: 'studyNotes', id: 'one' }, value: { content }, metadata: { protocol: 1, generation: 'g1', revision, deleted: false } });
 
 describe('DataSession', () => {
+  it('does not turn the retirement blank into a new edit when a reopened plan receives the Undo answer', () => {
+    const point = { id: 'point', text: 'Point heading' };
+    const outline = { introduction: [], main: [point], conclusion: [] };
+    const retired: ResourceSnapshot = { resource: { collection: 'sermons', id: 'sermon' },
+      metadata: { protocol: 1, generation: 'g1', revision: 2, deleted: false, operationId: 'remove' },
+      value: { outline: { ...outline, main: [] }, planText: { point: '' } } };
+    const words = 'The words restored by Undo';
+    const saved: ResourceSnapshot = { ...retired, metadata: { ...retired.metadata!, revision: 3, operationId: 'undo' },
+      value: { outline, planText: { point: words } } };
+    const reopened = new DataSession(retired);
+    reopened.edit({ ...retired.value!, outline });
+    reopened.registerCommit('undo', reopened.checkpoint().editGeneration, saved.value);
+    reopened.accept({ kind: 'acknowledged', operationId: 'undo', snapshot: saved, committed: saved.metadata! }, false, {
+      ...request('undo'), planTextEvidence: { observedPlanTextRestore: { words: { point: words }, revision: 1 } },
+      committedSermonText: { operationId: 'undo', changes: [{ key: '["planText","point",null]',
+        path: ['planText', 'point'], after: { exists: true, value: words } }] },
+    });
+
+    expect(reopened.checkpoint()).toMatchObject({ confirmed: saved, draft: saved.value, conflicts: [], dirty: false });
+  });
+
   it('keeps a deliberately reselected plan mode and words from both devices', () => {
     const base = { ...snap(), resource: { collection: 'sermons', id: 'sermon' },
       value: { planMode: 'manual', planText: { start: 'Opening', end: 'Closing' } } };

@@ -27,7 +27,7 @@ import { preferredTopologicalOrder } from './preferredTopologicalOrder';
 import { validateResourceDocument } from './resourceSchemas';
 import { isSeriesReorderTrace } from './seriesReorder';
 import { preservesSermonLinks, recordedPreachDayConflicts, scratchConsumptionConflicts } from './sermonIntegrity';
-import { planSubpointTransferConflicts, preserveUnorderedPlanText, retireObservedPlanText, stalePlanTextDiscards } from './sermonPlanText';
+import { planSubpointTransferConflicts, preserveUnorderedPlanText, restoreRetiredPlanText, retireObservedPlanText, stalePlanTextDiscards } from './sermonPlanText';
 import { sameScratchNoteWords } from './sermonScratchFrame';
 import { isSermonTextRoot } from './sermonTextOpenings';
 import { serviceOrderStepField } from './serviceOrderStepAction';
@@ -244,6 +244,10 @@ function validateUpdate(command: Extract<DataCommand, { kind: 'update' }>, polic
     const removal = command.observedPlanTextRemoval;
     if (removal !== undefined && (command.resource.collection !== 'sermons' || !paths.some(path => path[0] === 'outline')
       || !validPlanTextEvidence(removal))) fail('Invalid plan text removal evidence');
+    const restore = command.observedPlanTextRestore;
+    if (restore !== undefined && (command.resource.collection !== 'sermons' || !paths.some(path => path[0] === 'outline')
+      || !object(restore) || !Number.isSafeInteger(restore.revision) || restore.revision < 0
+      || !validPlanTextEvidence(restore.words))) fail('Invalid plan text restore evidence');
     const transfer = command.planSubpointTransfer;
     if (transfer !== undefined && (command.resource.collection !== 'sermons' || !removal || !object(transfer)
       || !isValidIdentifier(transfer.pointId) || !isValidIdentifier(transfer.subPointId) || transfer.pointId === transfer.subPointId
@@ -1147,6 +1151,7 @@ function applyPlanTextUpdate(command: Extract<DataCommand, { kind: 'update' }>, 
     putField(candidate, change.path, merged.value);
   }
   if (command.observedPlanTextRemoval) retireObservedPlanText(previous, candidate, command.observedPlanTextRemoval);
+  if (command.observedPlanTextRestore) restoreRetiredPlanText(previous, candidate, command.observedPlanTextRestore.words);
   return [];
 }
 
@@ -1160,7 +1165,7 @@ function commandFields(command: Exclude<DataCommand, { kind: 'relation' }>, valu
   const fields = command.changes.map(change => change.path[0]);
   if ((command.groupFlowCopySources?.length || command.groupFlowRetirements?.length) && !fields.includes('templates')
     && !equalValues(previous?.templates, value.templates)) fields.push('templates');
-  if (command.observedPlanTextRemoval && !equalValues(previous?.planText, value.planText)
+  if ((command.observedPlanTextRemoval || command.observedPlanTextRestore) && !equalValues(previous?.planText, value.planText)
     && !fields.includes('planText')) fields.push('planText');
   return fields;
 }

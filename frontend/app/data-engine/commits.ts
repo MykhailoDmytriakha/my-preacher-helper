@@ -58,7 +58,7 @@ import { existingRowField, replaceExistingRowField } from './rowFieldAction';
 import { captureQueuedCreationRowFields, captureRowFields, hasQueuedCreationRowFields, matchingRowFields, pendingAutosaveRowFieldRebases, sameAutosaveRowFieldCaptures } from './rowFieldAutosave';
 import { validSermonChurchRecovery } from './sermonChurchRecovery';
 import { capturePlanCellOpenings, reservePrivatePlanCells, selectPlanCellSave } from './sermonPlanCellSession';
-import { capturePlanTextEvidence, type PlanTextEvidence } from './sermonPlanText';
+import { capturePlanTextEvidence, captureStandingPlanTextRestore, type PlanTextEvidence } from './sermonPlanText';
 import { validPreparationCheckRetry } from './sermonPreparationCheckRecovery';
 import { exactAmendedScratchAppend } from './sermonScratchFrame';
 import { committedSermonText, selectSermonTextOpenings, sermonTextKey, type CommittedSermonText, type SermonTextOpenings } from './sermonTextOpenings';
@@ -1021,12 +1021,20 @@ export class CommitQueue {
     const earlierCouncilMove = councilMove && councilTopicPlacementPredecessor(records, predecessor, councilMove);
     const councilPredecessor = earlierCouncilMove?.councilTopicQueue === councilTopicQueue ? earlierCouncilMove?.id : undefined;
     const planTextEvidence = baseline.resource.collection === 'sermons' ? captureSermonPlan(baseline, intent.draft, predecessor) : undefined;
-    if (planTextEvidence && editorAction?.kind === 'sermon-plan-text' && editorAction.transfer) {
-      const { transfer } = editorAction;
-      if (planTextEvidence.observedPlanTextRemoval?.[transfer.subPointId] !== transfer.openingText) {
-        throw Object.assign(new Error('The subpoint opening could not be verified'), { code: 'decision-changed' });
+    if (planTextEvidence && editorAction?.kind === 'sermon-plan-text') {
+      const { transfer, undoWords } = editorAction;
+      if (transfer) {
+        if (planTextEvidence.observedPlanTextRemoval?.[transfer.subPointId] !== transfer.openingText) {
+          throw Object.assign(new Error('The subpoint opening could not be verified'), { code: 'decision-changed' });
+        }
+        planTextEvidence.planSubpointTransfer = transfer;
       }
-      planTextEvidence.planSubpointTransfer = transfer;
+      if (undoWords) {
+        const restore = captureStandingPlanTextRestore({
+          before: sermonPlanBasis(baseline, predecessor), after: intent.draft,
+        }, undoWords, baseline.metadata?.revision ?? 0);
+        if (restore) planTextEvidence.observedPlanTextRestore = restore;
+      }
     }
     const dateTarget = datedRowTarget(baseline.resource.collection);
     const reviewedMeeting = groupMeetingReviewForSave(intent.groupMeetingReview, baseline, intent.draft);
@@ -2072,7 +2080,7 @@ export class CommitQueue {
     const intended = rebased.value.exists ? rebased.value.value as DocumentData : null;
     const complete = equalValues(intended, result.snapshot.value);
     const command = record.command!;
-    const sermonText = committedSermonText(command, result);
+    const sermonText = committedSermonText(command, result, record.working);
     const deliveredSermonChanges = command.resource.collection === 'sermons' ? [
       ...(record.deliveredSermonChanges ?? []), ...(command.kind === 'update' ? command.changes : []),
     ] : undefined;

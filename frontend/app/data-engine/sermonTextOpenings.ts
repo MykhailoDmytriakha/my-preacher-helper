@@ -1,9 +1,12 @@
 import { SECTION_KEYS } from '@/utils/outlineDnd';
+import { liveNodeIds, readPlanText } from '@/utils/planTextStorage';
 
 import { isChurchValue } from './churchFieldValue';
-import { equalValues, object, own } from './fieldValues';
+import { equalValues, object, own, readField, writeField } from './fieldValues';
 
-import type { CommandResult, DataCommand, DocumentData, FieldChange, FieldValue, Json } from './types';
+import type { CommitRequest } from './commits';
+import type { CommandResult, DataCommand, DocumentData, FieldChange, FieldValue, Json, ResourceSnapshot } from './types';
+import type { Sermon, SermonOutline } from '@/models/models';
 
 export const SERMON_TEXT_ROOTS = ['planText', 'outline', 'scratch', 'preachDates'] as const;
 export type SermonTextRoot = typeof SERMON_TEXT_ROOTS[number];
@@ -110,7 +113,8 @@ export function selectSermonTextOpenings(changes: readonly FieldChange[], openin
 }
 
 /** The immediate successor can adopt an ACK for a specific leaf this request demonstrably wrote. */
-export function committedSermonText(command: DataCommand | null, result: Extract<CommandResult, { kind: 'acknowledged' }>): CommittedSermonText | undefined {
+export function committedSermonText(command: DataCommand | null, result: Extract<CommandResult, { kind: 'acknowledged' }>,
+  working?: ResourceSnapshot): CommittedSermonText | undefined {
   const committed = result.committed;
   if (!command || command.kind !== 'update' || command.resource.collection !== 'sermons'
     || !committed || committed.generation !== command.generation || committed.operationId !== command.operationId
@@ -127,5 +131,61 @@ export function committedSermonText(command: DataCommand | null, result: Extract
     if (!isSermonTextRoot(root) || !equalValues(live.get(root)?.get(key)?.value ?? text(undefined), after)) return [];
     return [{ key, path, after }];
   });
+  const restore = command.observedPlanTextRestore;
+  if (restore && working?.metadata?.generation === committed.generation && working.metadata.revision + 1 === committed.revision
+    && result.snapshot.metadata?.revision === committed.revision && result.snapshot.metadata.operationId === committed.operationId) {
+    const before = sermonTextLeaves('planText', working.value?.planText);
+    const after = sermonTextLeaves('planText', value.planText);
+    const removed = liveNodeIds(working.value?.outline as unknown as SermonOutline | undefined);
+    const restored = liveNodeIds(value.outline as unknown as SermonOutline | undefined);
+    for (const [id, words] of Object.entries(restore.words)) {
+      const key = sermonTextKey('planText', id);
+      const saved = after.get(key);
+      if (!removed.has(id) && restored.has(id) && before.get(key)?.value.value === '' && saved?.value.value === words
+        && !changes.some(change => change.key === key)) changes.push({ key, path: saved.path, after: saved.value });
+    }
+  }
   if (changes.length) return { operationId: committed.operationId, changes };
+}
+
+function acceptedPlanUndoCells(request: CommitRequest | undefined, accepted: ResourceSnapshot) {
+  const restored = request?.planTextEvidence?.observedPlanTextRestore?.words;
+  const written = request?.committedSermonText;
+  if (!restored || !written || written.operationId !== accepted.metadata?.operationId) return [];
+  return written.changes.filter(({ path, after }) => isPlanCellPath(path) && own(restored, path[1]) && restored[path[1]] === after.value);
+}
+
+/** A reopened editor can inherit the removal's blank while Undo is queued. */
+export function planUndoAcknowledgementAncestor(ancestor: DocumentData | null, draft: DocumentData | null,
+  accepted: ResourceSnapshot, request: CommitRequest | undefined, keepDraft: (path: readonly string[]) => boolean): DocumentData | null {
+  if (!ancestor || !draft) return ancestor;
+  let opening = ancestor;
+  for (const { path, after } of acceptedPlanUndoCells(request, accepted)) {
+    const before = readField(opening, path);
+    if ((!before.exists || equalValues(before, after)) && readField(draft, path).value === '' && !keepDraft(path)) {
+      opening = writeField(opening, path, { exists: true, value: '' });
+    }
+  }
+  return opening;
+}
+
+/** Give a queued edit the opening it actually saw while Undo was pending. */
+export function planUndoFollowupOpening(ancestor: DocumentData | null, record: CommitRequest,
+  request: CommitRequest, accepted: ResourceSnapshot): DocumentData | undefined {
+  const draft = record.value;
+  if (!ancestor || !draft) return;
+  const cells = acceptedPlanUndoCells(request, accepted);
+  if (!cells.length) return;
+  const words = readPlanText(ancestor as unknown as Sermon);
+  let opening = ancestor;
+  for (const { key, path, after } of cells) {
+    const proposed = readField(draft, path);
+    if (!proposed.exists || words[path[1]] !== after.value) continue;
+    const seen = record.baseline.value && readField(record.baseline.value, path);
+    // A later edit may have inherited the blank projected by the removal ACK.
+    const inherited = seen?.value === '' && equalValues(seen, proposed) && !own(record.sermonTextOpenings ?? {}, key);
+    if (readField(opening, path).exists && !inherited) continue;
+    opening = writeField(opening, path, inherited ? seen : after);
+  }
+  if (opening !== ancestor) return opening;
 }

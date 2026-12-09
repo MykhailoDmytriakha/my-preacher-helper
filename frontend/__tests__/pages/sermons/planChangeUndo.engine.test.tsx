@@ -145,3 +145,41 @@ it('puts a template into an empty plan in one command, with ids of its own, and 
   expect(harness.transport.send).toHaveBeenCalledTimes(2);
   expect(stored().outline).toEqual({ introduction: [], main: [], conclusion: [] });
 });
+
+it.each(['clear', 'replace'])('keeps the plan text when Undo of %s is delivered after leaving Structure', async kind => {
+  const harness = membershipEngineHarness([initial]);
+  let offline = false;
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => {
+    const browser = harness.createBrowser();
+    browser.engine.setOnline(!offline);
+    return browser;
+  });
+  const wrapper = ({ children }: { children: React.ReactNode }) => <DataEngineProvider>{children}</DataEngineProvider>;
+  const page = renderHook(() => useEngineStructureWriter(resource.id, 'owner'), { wrapper });
+  await waitFor(() => expect(page.result.current.document.state?.durable).toBe(true));
+  offline = true;
+  act(() => harness.engine.setOnline(false));
+
+  await act(async () => {
+    const change = await page.result.current.writer.changeOutlinePlan!(current => kind === 'clear'
+      ? outlineCleared(current.outline, new Set()) : outlineWithTemplate(current.outline, template, 'replace', new Set()));
+    expect(change?.removed).toHaveLength(4);
+    await page.result.current.document.save();
+    expect(await page.result.current.writer.restoreOutlinePlanChange!(change!)).toBe(true);
+  });
+  expect(harness.transport.send).not.toHaveBeenCalled();
+  page.unmount();
+  await act(settleEngine);
+
+  renderHook(() => null, { wrapper });
+  await waitFor(() => expect(jest.mocked(createBrowserDataEngine)).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    harness.engine.setOnline(true);
+    await harness.engine.retry(resource);
+    await settleEngine();
+  });
+  await waitFor(() => expect(harness.read(resource).metadata?.revision).toBe(3));
+  expect(harness.read(resource).value?.outline).toEqual(outline);
+  expect(harness.read(resource).value?.planText).toEqual(planText);
+  expect(harness.transport.send).toHaveBeenCalledTimes(2);
+});

@@ -51,6 +51,7 @@ import { acceptPlanCellComparison, adoptFirstPlanCellVersion, preservePlanCellCo
 import { hasPrivateSermonPointMove, readRootPointOrder, retainedRootOrderChanged, storedSermonPointOrderChoice, unreadableOutlinePointPosition } from './sermonPointMoveRecovery';
 import { capturePreparationCheckRetry, changedPreparationChecks, privatePreparationCheck, validPreparationCheckRetry, type PreparationCheckRetry } from './sermonPreparationCheckRecovery';
 import { capturedScratchRemovalPath, projectRecoveredScratchRemoval, recordScratchRemovalAcknowledgement, recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
+import { planUndoAcknowledgementAncestor } from './sermonTextOpenings';
 import { observedSermonText } from './sermonTextRecovery';
 import { openingKeepingReviewedThoughtLocks, recoveredThoughtLock, unresolvedThoughtLock } from './sermonThoughtLockRecovery';
 import { openingKeepingReviewedThoughtPlacements, recoveredThoughtPlacement, retainReplacedThoughtPlacementReturns, unresolvedThoughtPlacement } from './sermonThoughtPlacementRecovery';
@@ -865,11 +866,22 @@ export class DataSession {
       ? { ...ancestor, content: accepted.value.content } : ancestor;
     const fieldAncestor = autosaveAcknowledgementAncestor(bodyAncestor, accepted, this.state);
     const rowAncestor = rowFieldAckAncestor(fieldAncestor, accepted, this.state);
-    const acceptedAncestor = !newerSubmitted && this.state.editGeneration === submitted.generation
+    const placementAncestor = !newerSubmitted && this.state.editGeneration === submitted.generation
       && request?.predecessor && rowAncestor && this.state.draft
       && this.state.confirmed.metadata?.generation === accepted.metadata?.generation
       ? returnedPlacementAncestor(request, rowAncestor, this.state.confirmed.value, this.state.draft, accepted.value) : rowAncestor;
     const horizon = newerSubmitted ? newerSubmitted.generation : submitted.generation;
+    const later = Object.values(this.state.pending).filter(pending => pending.generation > horizon);
+    const acceptedAncestor = newerSubmitted ? placementAncestor
+      : planUndoAcknowledgementAncestor(placementAncestor, this.state.draft, accepted, request, path => {
+        if (this.state.planCellDrafts?.[path[1]]) return true;
+        const current = this.state.confirmed.value && readField(this.state.confirmed.value, path);
+        if (current?.value !== '') return true;
+        return later.some(pending => {
+          const text = pending.value && readField(pending.value, path);
+          return text?.exists && !equalValues(current, text);
+        });
+      });
     const outlineMoves = Object.values(this.state.pending).filter(pending => pending.generation > horizon)
       .sort((a, b) => a.generation - b.generation).flatMap(pending => pending.outlinePointPlacement
         && pending.outlinePointPlacement.generation === (accepted.metadata?.generation ?? null) ? [pending.outlinePointPlacement] : []);

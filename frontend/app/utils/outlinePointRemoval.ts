@@ -114,19 +114,8 @@ function pointToPutBack(current: Sermon, outline: SermonOutline, { point, remind
 }
 
 /**
- * The plan text of removed points that still stands in this copy of the sermon. The server blanks those cells
- * when it answers the removal; while they stand, the removal is unanswered (or retired nothing), and «Отменить»
- * has nothing to write there yet. The caller keeps these words and writes them back once the cells are blank.
- */
-export function planTextStillStanding(current: Sermon, removed: readonly RemovedOutlinePoint[]): Record<string, string> {
-  const now = readPlanText(current);
-  return Object.fromEntries(removed.flatMap(taken => Object.entries(taken.planText)).filter(([id, text]) => text && now[id] === text));
-}
-
-/**
  * The plan text of the nodes that came back, written again where the cell is empty — where the answer to the
- * removal has already blanked it. A cell that holds words now is left alone: they stand from before the removal
- * was answered (`planTextStillStanding`), or were written since.
+ * removal has already blanked it. Words still standing in the draft are carried with the Undo command.
  */
 function withPlanTextBack(sermon: Sermon, removed: RemovedOutlinePoint, back: SermonPoint): Sermon {
   const came = new Set([back.id, ...(back.subPoints ?? []).map(sub => sub.id)]), live = liveNodeIds(sermon.outline), now = readPlanText(sermon);

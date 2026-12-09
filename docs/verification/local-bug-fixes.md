@@ -13445,3 +13445,11 @@ In Sermons → open a sermon → Structure → Sort thoughts, a remote promotion
 Three regressions went red to green, and 61 related tests passed. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome with local emulators proved an edited reminder and a new sketch survived the acknowledged move, saved under the moved node and remained after reload. Evidence is in artifacts/dec08-node-reminder-level-change/README.md.
 
 After authorized release, use one disposable sermon on two devices to move an outline node while a reminder is being edited. Save and confirm the words under the same node in its new location after reopening.
+
+### BUG-20261207-undo-before-removal-answer-and-page-closed-loses-plan-text · Restore plan words after closing Structure
+
+In Sermons → Structure → Sort thoughts, Undo after deleting a point, clearing the structure or replacing it with a template now carries the plan words in the same durable command. The words return after closing the tab before delivery. Opening the manual plan while Undo is still in transit also keeps the returned text once the answer arrives. The editor does not resend the temporary blank.
+
+Three close-and-reopen regressions and the unwanted autosave went red to green. All 462 related tests, TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome on isolated emulators proved all four paths and showed the original text under the point and sub-point. Two commands reached the server in each run. Evidence is in artifacts/dec09-plan-undo-after-close/README.md.
+
+After authorized release, use a disposable sermon with text under a point and a sub-point. Delete the point, choose Undo, reopen the plan and confirm both cells. Keep deliberately delayed delivery and offline closure on the emulator.

@@ -107,13 +107,54 @@ it('brings the plan text back even when «Отменить» is pressed before t
 
   await act(async () => { await result.current.writer.restoreOutlinePoint!(removed); });
   open();
-  // The answer to the removal blanks the cells; the page then writes the kept words back under the returned nodes.
-  const deliver = async () => { await act(async () => { await result.current.document.save(); await harness.engine.retry(); await settleEngine(); }); };
-  await deliver();
-  await deliver();
-  await deliver();
+  await act(async () => { await harness.engine.retry(resource); await settleEngine(); });
+  await waitFor(() => expect(harness.read(resource).metadata?.revision).toBe(3));
 
   expect(stored().outline).toEqual(outline);
   expect(stored().planText).toEqual(planText);
+  expect(harness.transport.send).toHaveBeenCalledTimes(2);
   expect(stored().thoughts.map(item => [item.id, item.outlinePointId ?? null])).toEqual(thoughts.map(item => [item.id, item.outlinePointId]));
+});
+
+it('brings the plan text back after the page that pressed «Отменить» is closed', async () => {
+  const harness = membershipEngineHarness([initial]);
+  let offline = false;
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => {
+    const browser = harness.createBrowser();
+    browser.engine.setOnline(!offline);
+    return browser;
+  });
+  const open = () => renderHook(() => useEngineStructureWriter(resource.id, 'owner'), {
+    wrapper: ({ children }) => <DataEngineProvider>{children}</DataEngineProvider>,
+  });
+  const page = open();
+  await waitFor(() => expect(page.result.current.document.state?.durable).toBe(true));
+  offline = true;
+  act(() => harness.engine.setOnline(false));
+
+  const removed = captureOutlinePointRemoval(initial.value as unknown as Sermon, 'grace')!;
+  await act(async () => {
+    await page.result.current.writer.updateSermonOutline(resource.id, outlineWithoutPoint(outline, 'grace'), outline);
+    await page.result.current.document.save();
+  });
+  await act(async () => {
+    expect(await page.result.current.writer.restoreOutlinePoint!(removed)).toBe(true);
+  });
+  expect(page.result.current.document.data?.planText).toEqual(planText);
+  expect(harness.transport.send).not.toHaveBeenCalled();
+  page.unmount();
+  await act(settleEngine);
+
+  // Return to the app at another screen, with no structure writer to put words back.
+  renderHook(() => null, { wrapper: ({ children }) => <DataEngineProvider>{children}</DataEngineProvider> });
+  await waitFor(() => expect(jest.mocked(createBrowserDataEngine)).toHaveBeenCalledTimes(2));
+  await act(async () => {
+    harness.engine.setOnline(true);
+    await harness.engine.retry(resource);
+    await settleEngine();
+  });
+  await waitFor(() => expect(harness.read(resource).metadata?.revision).toBe(3));
+  expect(harness.read(resource).value?.outline).toEqual(outline);
+  expect(harness.read(resource).value?.planText).toEqual(planText);
+  expect(harness.transport.send).toHaveBeenCalledTimes(2);
 });

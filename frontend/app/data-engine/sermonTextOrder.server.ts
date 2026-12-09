@@ -1,15 +1,18 @@
 import { createHash } from 'node:crypto';
 
+import { liveNodeIds, readPlanText } from '@/utils/planTextStorage';
+
 import { documentProofHeadroom } from './documentProofBudget.server';
 import { commandFingerprint, equalValues, object, own } from './fieldValues';
 import { preachDateDetailConflict, preachDateFieldTarget } from './preachDateFieldAction';
 import { proofRevision, rowConflictPath } from './rowFieldAction';
-import { preserveUnorderedPlanText } from './sermonPlanText';
-import { changedSermonText, isPlanCellPath, isSermonTextRoot, SERMON_TEXT_ROOTS as roots, sermonTextChanges, sermonTextLeaves } from './sermonTextOpenings';
+import { acceptedPlanTextRetirements, preserveUnorderedPlanText } from './sermonPlanText';
+import { changedSermonText, isPlanCellPath, isSermonTextRoot, SERMON_TEXT_ROOTS as roots, sermonTextChanges, sermonTextKey, sermonTextLeaves } from './sermonTextOpenings';
 
 import type { PreachDateField, PreachDateFieldValue } from './preachDateFieldAction';
 import type { RowDetailOrder } from './rowDetailOrder.server';
 import type { ConflictDetail, DataCommand, ResourceSnapshot } from './types';
+import type { Sermon } from '@/models/models';
 
 const PROOF = 'sermonTextReturn';
 const MAX_DEPARTURES = 96;
@@ -17,11 +20,14 @@ const MAX_DEPARTURES = 96;
 type PreachingOrder = RowDetailOrder<PreachDateField, PreachDateFieldValue>;
 type TextEdits = ReturnType<typeof sermonTextChanges>;
 
-type Departure = { digest: string; revision: number };
+type Departure = { digest: string; revision: number; retiredCell?: string };
 type History = { floor: number; departures: Departure[] };
 type HistoryByRoot = Record<typeof roots[number], History>;
 const empty = (): History => ({ floor: 0, departures: [] });
 const digest = (key: string, value: unknown) => createHash('sha256').update(commandFingerprint([key, value])).digest('base64url');
+const planDigest = (id: string, words: string) => digest(sermonTextKey('planText', id), { exists: true, value: words });
+
+const historicalDepartures = (departures: Departure[]) => departures.filter(entry => entry.retiredCell === undefined);
 
 function history(raw: unknown, generation: string, revision: number): HistoryByRoot {
   const evidence = object(raw) ? raw[PROOF] : undefined;
@@ -30,17 +36,35 @@ function history(raw: unknown, generation: string, revision: number): HistoryByR
     // Records written before date notes joined this policy have no notes history.
     if (root === 'preachDates' && object(evidence) && evidence.generation === generation && !own(evidence, root)) return empty();
     const entries = object(evidence) && evidence.generation === generation ? evidence[root] : undefined;
-    if (!object(entries) || !Array.isArray(entries.departures) || entries.departures.length > MAX_DEPARTURES
+    if (!object(entries) || !Array.isArray(entries.departures)
       || !(entries.floor === 0 || (proofRevision(entries.floor) && entries.floor <= revision))) return { floor: revision, departures: [] };
     const departures: Departure[] = [];
     for (const entry of entries.departures) {
       if (!object(entry) || typeof entry.digest !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(entry.digest)
+        || (entry.retiredCell !== undefined && (root !== 'planText' || typeof entry.retiredCell !== 'string' || !entry.retiredCell))
         || !proofRevision(entry.revision) || entry.revision > revision) return { floor: revision, departures: [] };
-      departures.push({ digest: entry.digest, revision: entry.revision });
+      departures.push({ digest: entry.digest, revision: entry.revision,
+        ...(typeof entry.retiredCell === 'string' && { retiredCell: entry.retiredCell }) });
     }
+    if (historicalDepartures(departures).length > MAX_DEPARTURES) return { floor: revision, departures: [] };
     return { floor: entries.floor, departures };
   };
   return { planText: read('planText'), outline: read('outline'), scratch: read('scratch'), preachDates: read('preachDates') };
+}
+
+/** Require the exact surviving retirement, even when unrelated edits have filled the text-history window. */
+export function orderPlanTextRestore(command: DataCommand, current: ResourceSnapshot, raw: unknown): DataCommand {
+  if (command.kind !== 'update' || !command.observedPlanTextRestore) return command;
+  const { observedPlanTextRestore: restore, ...update } = command;
+  if (!current.metadata) return update;
+  const { generation, revision } = current.metadata;
+  const { departures } = history(raw, generation, revision).planText;
+  const departed = new Map(departures.map(entry => [entry.digest, entry]));
+  const words = Object.entries(restore.words).filter(([id, body]) => {
+    const retirement = departed.get(planDigest(id, body));
+    return retirement?.retiredCell === id && retirement.revision > restore.revision;
+  });
+  return words.length ? { ...update, observedPlanTextRestore: { ...restore, words: Object.fromEntries(words) } } : update;
 }
 
 export function compareReturnedSermonText(command: DataCommand, current: ResourceSnapshot, raw: unknown, orderedPaths: ReadonlySet<string>): ConflictDetail[] {
@@ -110,38 +134,67 @@ export function preachingWithReaffirmations(order: PreachingOrder | undefined, e
 }
 
 /** Carry accepted departures and reaffirmations forward with their per-field revisions. */
-export function metadataAfterSermonText(snapshot: ResourceSnapshot, previous: ResourceSnapshot, raw: unknown, reaffirmed: TextEdits) {
+export function metadataAfterSermonText(snapshot: ResourceSnapshot, previous: ResourceSnapshot, raw: unknown, reaffirmed: TextEdits,
+  command?: DataCommand) {
   const { value, metadata } = snapshot;
-  if (snapshot.resource.collection !== 'sermons' || !value || !metadata || !previous.value
-    || metadata.generation !== previous.metadata?.generation) return metadata;
+  if (snapshot.resource.collection !== 'sermons' || !value || !metadata || !previous.value) return metadata;
   const prior = previous.value;
+  const retirements = new Map(acceptedPlanTextRetirements(prior, value, command).map(([id, words]) => [planDigest(id, words), id]));
+  const firstRetirement = previous.metadata === null && metadata.revision === 1 && retirements.size > 0
+    && command?.generation === null && command.operationId === metadata.operationId;
+  if (metadata.generation !== previous.metadata?.generation && !firstRetirement) return metadata;
   const updates = roots.map(root => {
     const departed = equalValues(prior[root], value[root]) ? []
       : changedSermonText(root, sermonTextLeaves(root, prior[root]), sermonTextLeaves(root, value[root]), true);
     return { root, digests: [
       ...departed.map(({ key, before }) => digest(key, before)),
       ...reaffirmed.filter(({ path }) => path[0] === root).map(({ key, after }) => digest(key, after)),
+      ...(root === 'planText' ? retirements.keys() : []),
     ] };
   });
   if (!updates.some(update => update.digests.length) && (!object(raw) || raw[PROOF] === undefined)) return metadata;
-  const evidence = history(raw, metadata.generation, previous.metadata.revision);
+  const evidence = history(firstRetirement ? undefined : raw, metadata.generation, previous.metadata?.revision ?? 0);
+  invalidateConsumedRetirements(evidence.planText, value as unknown as Sermon, reaffirmed);
   for (const { root, digests } of updates) {
     const history = evidence[root];
     const departures = new Map(history.departures.map(entry => [entry.digest, entry]));
     for (const keyDigest of digests) {
       departures.delete(keyDigest);
-      departures.set(keyDigest, { digest: keyDigest, revision: metadata.revision });
+      const retiredCell = root === 'planText' ? retirements.get(keyDigest) : undefined;
+      departures.set(keyDigest, { digest: keyDigest, revision: metadata.revision, ...(retiredCell && { retiredCell }) });
     }
-    const recent = [...departures.values()];
-    const removed = recent.splice(0, Math.max(0, recent.length - MAX_DEPARTURES));
-    evidence[root] = { floor: Math.max(history.floor, ...removed.map(entry => entry.revision)), departures: recent };
+    const older = historicalDepartures([...departures.values()]);
+    const removed = older.slice(0, Math.max(0, older.length - MAX_DEPARTURES));
+    for (const entry of removed) departures.delete(entry.digest);
+    evidence[root] = { floor: removed.reduce((floor, entry) => Math.max(floor, entry.revision), history.floor),
+      departures: [...departures.values()] };
   }
   const withHistory = () => ({ ...metadata, [PROOF]: { generation: metadata.generation, ...evidence } });
   const result = withHistory();
   if (documentProofHeadroom(value, result) >= 0) return result;
   for (const root of roots) {
     const { departures, floor } = evidence[root];
-    evidence[root] = { departures: [], floor: Math.max(floor, ...departures.map(entry => entry.revision)) };
+    evidence[root] = {
+      departures: departures.filter(entry => entry.retiredCell !== undefined),
+      floor: historicalDepartures(departures).reduce((checked, entry) => Math.max(checked, entry.revision), floor),
+    };
   }
+  const exactRetirements = withHistory();
+  if (documentProofHeadroom(value, exactRetirements) >= 0) return exactRetirements;
+  const { departures, floor } = evidence.planText;
+  evidence.planText = { departures: [], floor: departures.reduce((checked, entry) => Math.max(checked, entry.revision), floor) };
   return withHistory();
+}
+
+/** An explicit write or a returning node ends that cell's retirement, even if it is later blank and absent again. */
+function invalidateConsumedRetirements(history: History, sermon: Sermon, reaffirmed: TextEdits): void {
+  if (!history.departures.some(entry => entry.retiredCell !== undefined)) return;
+  const live = liveNodeIds(sermon.outline);
+  const words = readPlanText(sermon);
+  const rewritten = new Set(reaffirmed.filter(({ path }) => isPlanCellPath(path)).map(({ path }) => path[1]));
+  history.departures = history.departures.map(entry => {
+    const id = entry.retiredCell;
+    if (id === undefined || (!live.has(id) && words[id] === '' && !rewritten.has(id))) return entry;
+    return { digest: entry.digest, revision: entry.revision };
+  });
 }

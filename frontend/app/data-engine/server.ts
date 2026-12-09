@@ -76,7 +76,7 @@ import { orderRowText, settledRowDetailComparisons } from './rowTextOrder.server
 import { SERIES_METADATA_SETTLED, type SeriesMetadataHistoryPage } from './seriesFieldAction';
 import { metadataAfterSeriesItemPlacement, SERIES_ITEM_PLACEMENT_HISTORY } from './seriesItemPlacement.server';
 import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, seriesLocation, verifiedSeriesLocationVersion, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
-import { compareReturnedSermonText, metadataAfterSermonText, preachingWithReaffirmations, reaffirmedSermonText } from './sermonTextOrder.server';
+import { compareReturnedSermonText, metadataAfterSermonText, orderPlanTextRestore, preachingWithReaffirmations, reaffirmedSermonText } from './sermonTextOrder.server';
 import { assembleChangePage, collectionHeadId, HEADS_COLLECTION, parseChangePointer, planFeedWrites, readHeadVersion, sequenceId } from './serverFeed';
 import { planDataCommand, tagNameIsTaken, type RelationReader } from './serverRelations';
 import { metadataAfterServiceOrderPlacement, SERVICE_ORDER_PLACEMENT_HISTORY, type ServiceOrderPlacementWrite } from './serviceOrderPlacement.server';
@@ -946,7 +946,8 @@ async function persistAcceptedCommand(transaction: Transaction, { owner, command
       : referenceMetadata;
     const withTitles = boundOutlineTitleMetadata(value, analysisMetadata ?? referenceMetadata);
     const sermonMetadata = sermonOpening
-      ? metadataAfterSermonText({ ...snapshot, metadata: withTitles ?? snapshot.metadata }, sermonOpening, raw?._dataEngine, reaffirmedText)
+      ? metadataAfterSermonText({ ...snapshot, metadata: withTitles ?? snapshot.metadata }, sermonOpening, raw?._dataEngine,
+        reaffirmedText, primary ? analysisFrameOrder?.command : undefined)
       : snapshot.resource.collection === 'councils' ? boundCouncilTopicTextMetadata(value, withTitles) : withTitles;
     transaction.set(adminDb.collection(snapshot.resource.collection).doc(snapshot.resource.id), { ...value,
       _dataEngine: { ...sermonMetadata, ...firstGroupMeetingLegacyMetadata(snapshot, raw, primary ? command : undefined),
@@ -1265,7 +1266,7 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
       homileticOrder = orderHomileticPlans(exegeticalOrder.command, current, raw?._dataEngine, serverMs);
       outlineTitleOrder = orderOutlineTitles(homileticOrder.command, current, raw?._dataEngine, serverMs);
       analysisFrameOrder = orderAnalysisFrame(outlineTitleOrder?.command ?? homileticOrder.command, current, raw?._dataEngine, serverMs);
-      const orderedCommand = analysisFrameOrder.command;
+      const orderedCommand = orderPlanTextRestore(analysisFrameOrder.command, current, raw?._dataEngine);
       studyNoteReferenceOrder = planStudyNoteReferenceOrder(orderedCommand, current, raw?._dataEngine, serverMs);
       const planned = await planDataCommand(orderedCommand, current, {
         guardedTagCleanupName: tagCleanup?.absentTagName,

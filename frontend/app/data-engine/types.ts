@@ -132,7 +132,7 @@ export type EditorCommitAction =
   | { kind: 'sermon-source-note-links'; selection: SourceNoteLinkCapture }
   | { kind: 'sermon-note-text'; opening: SermonNoteOpening }
   | { kind: 'sermon-scratch-add' }
-  | { kind: 'sermon-plan-text'; openings: SermonTextOpenings; transfer?: PlanSubpointTransfer; draftCaptureScope?: string }
+  | { kind: 'sermon-plan-text'; openings: SermonTextOpenings; transfer?: PlanSubpointTransfer; undoWords?: Record<string, string>; draftCaptureScope?: string }
   | { kind: 'plan-template-name'; name: PlanTemplateNameCapture }
   | { kind: 'tag-color'; color: TagColorCapture }
   | { kind: 'prayer-status'; status: PrayerStatusCapture };
@@ -343,6 +343,7 @@ export type DataCommand = CommandBase & (
       sermonTextOpenings?: SermonTextOpenings;
       /** Exact plan cells observed before an explicit outline removal. */
       observedPlanTextRemoval?: Record<string, string>;
+      observedPlanTextRestore?: { words: Record<string, string>; revision: number };
       /** Transfer and removal are one decision over this exact child and its original parent. */
       planSubpointTransfer?: PlanSubpointTransfer;
       /** Exact orphaned text explicitly cleared while its point was absent. */

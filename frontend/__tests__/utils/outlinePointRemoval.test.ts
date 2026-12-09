@@ -1,4 +1,4 @@
-import { captureOutlinePlanChange, captureOutlinePointRemoval, planTextStillStanding, restoreOutlinePlanChange, restoreOutlinePoint } from '@/utils/outlinePointRemoval';
+import { captureOutlinePlanChange, captureOutlinePointRemoval, restoreOutlinePlanChange, restoreOutlinePoint } from '@/utils/outlinePointRemoval';
 import { liveNodeIds } from '@/utils/planTextStorage';
 import { patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { scratchPlaceOf } from '@/utils/scratchPlacement';
@@ -283,7 +283,6 @@ describe('the plan text of a removed point', () => {
     const taken = captureOutlinePointRemoval(written, 'grace')!;
     const deleted = answered(written, withoutGrace);
     expect(deleted.planText).toEqual({ law: 'Law words', grace: '', given: '', received: '' });
-    expect(planTextStillStanding(deleted, [taken])).toEqual({});
 
     const back = restoreOutlinePoint(deleted, taken)!;
 
@@ -291,10 +290,9 @@ describe('the plan text of a removed point', () => {
     expect(back.outline).toEqual(outline);
   });
 
-  it('is told apart while the removal is unanswered: the words still stand, nothing is written, and they are named to be kept', () => {
+  it('does not alter the plan cells still present in the draft before the removal is answered', () => {
     const taken = captureOutlinePointRemoval(written, 'grace')!;
     const unanswered = replaceSermonOutline(written, withoutGrace);
-    expect(planTextStillStanding(unanswered, [taken])).toEqual({ grace: 'Main words', given: 'Sub-point words' });
 
     const back = restoreOutlinePoint(unanswered, taken)!;
 
@@ -308,7 +306,6 @@ describe('the plan text of a removed point', () => {
     // Meanwhile «given» became a point of its own elsewhere, and the cell of «grace» got other words.
     const since = { ...replaceSermonOutline(deleted, { ...deleted.outline!, conclusion: [{ id: 'given', text: 'Given' }] }),
       planText: { ...deleted.planText, grace: 'Written since' } } as Sermon;
-    expect(planTextStillStanding(since, [taken])).toEqual({});
 
     const back = restoreOutlinePoint(since, taken)!;
 
