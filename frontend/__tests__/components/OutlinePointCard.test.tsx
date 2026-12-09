@@ -15,6 +15,7 @@ import uk from '@locales/uk/translation.json';
 
 import type { Translate } from '@/components/column/types';
 import type { Item } from '@/models/models';
+import type { MoverGripProps } from '@/mover/react';
 
 jest.unmock('i18next');
 
@@ -37,12 +38,17 @@ jest.mock('@/components/SermonGuidanceTooltips', () => ({ OutlinePointGuidanceTo
 jest.mock('@/components/PointNote', () => ({ __esModule: true, default: ({ note, onChange, isReadOnly }: { note?: string; onChange: (note: string) => void; isReadOnly: boolean }) =>
   <input aria-label="Note" value={note ?? ''} onChange={event => onChange(event.target.value)} readOnly={isReadOnly} /> }));
 
-type RecorderProps = { disabled?: boolean; isProcessing?: boolean; transcriptionError?: FailureWords | null; onClearError: () => void; onError: (words: FailureWords) => void; onRecordingComplete: (blob: Blob) => void };
+type RecorderProps = { disabled?: boolean; isProcessing?: boolean; transcriptionError?: FailureWords | null; onClearError: () => void; onError: (words: FailureWords) => void; onRecordingComplete: (blob: Blob) => void; onRecordingStateChange?: (active: boolean) => void };
 function mockRecorder(label: string, props: RecorderProps) {
   return <div>
     <button type="button" disabled={props.disabled} aria-busy={props.isProcessing} onClick={() => props.onRecordingComplete(new Blob(['audio']))}>{label} record</button>
     <button type="button" onClick={() => props.onError({ said: 'Device error' })}>{label} error</button>
     {props.transcriptionError && <button type="button" onClick={props.onClearError}>{label} clear: {sayFailure(props.transcriptionError, key => key)}</button>}
+    {/* The microphone itself: on and off, as the real recorder reports it. */}
+    {props.onRecordingStateChange && <>
+      <button type="button" onClick={() => props.onRecordingStateChange!(true)}>{label} microphone on</button>
+      <button type="button" onClick={() => props.onRecordingStateChange!(false)}>{label} microphone off</button>
+    </>}
   </div>;
 }
 // The point header and each sub-point lane use the same round recorder; which one is told by where it stands.
@@ -327,4 +333,158 @@ it('offers «Переместить…» on an unlocked point outside focus mode
 
   rerender(<OutlinePointCard {...props} isFocusMode />);
   expect(screen.queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
+});
+
+describe('the grip that carries the point', () => {
+  const gripProps = (): MoverGripProps => ({ onPointerDown: jest.fn(), style: {}, 'data-gesture-ignore': true });
+  const grip = () => screen.queryByTestId('point-grip-point');
+
+  it('is the grip the block is lifted by: what it is given goes on it', () => {
+    const props = gripProps();
+    render(<OutlinePointCard {...base} gripProps={props} />);
+    expect(grip()).toHaveAttribute('data-gesture-ignore', 'true');
+    fireEvent.pointerDown(grip()!);
+    expect(props.onPointerDown).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not there when the block is not lifted here', () => {
+    render(<OutlinePointCard {...base} gripProps={null} />);
+    expect(grip()).toBeNull();
+  });
+
+  it('is the grip it is given, on a locked point too: the column decides which point stays put', () => {
+    render(<OutlinePointCard {...base} gripProps={gripProps()} pointItems={[item('first', true)]} />);
+    expect(grip()).not.toBeNull();
+  });
+
+  it('is not offered while the title is typed, and comes back when it is closed', () => {
+    render(<OutlinePointCard {...base} gripProps={gripProps()} onSaveEdit={jest.fn()} />);
+    fireEvent.click(screen.getByRole('heading', { name: 'Point' }));
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(grip()).toBeNull();
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    expect(grip()).not.toBeNull();
+  });
+
+  it('is not offered while the microphone of the point is on', () => {
+    render(<OutlinePointCard {...base} sermonId="sermon" gripProps={gripProps()} />);
+    fireEvent.click(recorderButton('Rec microphone on', 'point'));
+    expect(grip()).toBeNull();
+    fireEvent.click(recorderButton('Rec microphone off', 'point'));
+    expect(grip()).not.toBeNull();
+  });
+
+  it('is not offered while the microphone of one of its sub-points is on: carried to another section, the block is drawn anew', () => {
+    render(<OutlinePointCard {...base} sermonId="sermon" gripProps={gripProps()} />);
+    // The sub-point's recorder has to say when its microphone is on, as the point's does.
+    const subMicrophone = screen.queryAllByRole('button', { name: 'Rec microphone on' })
+      .find(button => button.closest('[data-testid^="sub-point-drop-"]'));
+    expect(subMicrophone).toBeDefined();
+    fireEvent.click(subMicrophone!);
+    expect(grip()).toBeNull();
+  });
+
+  it.each(['point', 'sub'] as const)('is not offered while a take of the %s is being sent, and comes back once it is in', async owner => {
+    let resolveAudio!: (value: Awaited<ReturnType<typeof createAudioThought>>) => void;
+    jest.mocked(createAudioThought).mockImplementationOnce(() => new Promise(resolve => { resolveAudio = resolve; }) as ReturnType<typeof createAudioThought>);
+    render(<OutlinePointCard {...base} sermonId="sermon" onAudioThoughtCreated={jest.fn()} gripProps={gripProps()} />);
+    fireEvent.click(recorderButton('Rec record', owner));
+    await waitFor(() => expect(createAudioThought).toHaveBeenCalled());
+    expect(grip()).toBeNull();
+    await act(async () => resolveAudio({ id: 'created' } as Awaited<ReturnType<typeof createAudioThought>>));
+    expect(grip()).not.toBeNull();
+  });
+});
+
+describe('«Переместить…» of a sub-point in the lanes while the block records', () => {
+  // Sent under another point, a sub-point's lane is drawn anew there, and the take would be lost with the old one.
+  const subMove = () => within(screen.getByTestId('sub-point-drop-sub')).queryByRole('button', { name: 'structure.movePoint' });
+  const inSubLane = (name: string) => screen.getAllByRole('button', { name }).find(button => button.closest('[data-testid^="sub-point-drop-"]'))!;
+  const lanes = { onAddSubPoint: jest.fn(), onEditSubPoint: jest.fn(), onDeleteSubPoint: jest.fn(), onMoveSubPoint: jest.fn() };
+
+  it.each([
+    ['the point\'s', (name: string) => recorderButton(name, 'point')],
+    ['a sub-point\'s', inSubLane],
+  ])('is not offered while %s microphone is on, and comes back once it is off', (_owner, microphone) => {
+    render(<OutlinePointCard {...base} {...lanes} sermonId="sermon" />);
+    expect(subMove()).not.toBeNull();
+    fireEvent.click(microphone('Rec microphone on'));
+    expect(subMove()).toBeNull();
+    fireEvent.click(microphone('Rec microphone off'));
+    expect(subMove()).not.toBeNull();
+  });
+
+  it('is not offered while a take is being sent, and comes back once it is in', async () => {
+    let resolveAudio!: (value: Awaited<ReturnType<typeof createAudioThought>>) => void;
+    jest.mocked(createAudioThought).mockImplementationOnce(() => new Promise(resolve => { resolveAudio = resolve; }) as ReturnType<typeof createAudioThought>);
+    render(<OutlinePointCard {...base} {...lanes} sermonId="sermon" onAudioThoughtCreated={jest.fn()} />);
+    fireEvent.click(recorderButton('Rec record', 'point'));
+    await waitFor(() => expect(subMove()).toBeNull());
+    await act(async () => resolveAudio({ id: 'created' } as Awaited<ReturnType<typeof createAudioThought>>));
+    expect(subMove()).not.toBeNull();
+  });
+});
+
+describe('what the block tells the column about its recordings', () => {
+  // The column keeps a point that records where it is: no grip, no «Переместить…» (a block drawn anew loses the take).
+  const said = (onRecordingChange: jest.Mock) => onRecordingChange.mock.calls.at(-1);
+  const subMicrophone = (name: string) => screen.getAllByRole('button', { name })
+    .find(button => button.closest('[data-testid^="sub-point-drop-"]'))!;
+
+  it('says the point records while its microphone is on, and no longer once it is off', () => {
+    const onRecordingChange = jest.fn();
+    render(<OutlinePointCard {...base} sermonId="sermon" onRecordingChange={onRecordingChange} />);
+    expect(said(onRecordingChange)).toEqual(['point', false]);
+    fireEvent.click(recorderButton('Rec microphone on', 'point'));
+    expect(said(onRecordingChange)).toEqual(['point', true]);
+    fireEvent.click(recorderButton('Rec microphone off', 'point'));
+    expect(said(onRecordingChange)).toEqual(['point', false]);
+  });
+
+  it('says the point records while the microphone of one of its sub-points is on', () => {
+    const onRecordingChange = jest.fn();
+    render(<OutlinePointCard {...base} sermonId="sermon" onRecordingChange={onRecordingChange} />);
+    fireEvent.click(subMicrophone('Rec microphone on'));
+    expect(said(onRecordingChange)).toEqual(['point', true]);
+    fireEvent.click(subMicrophone('Rec microphone off'));
+    expect(said(onRecordingChange)).toEqual(['point', false]);
+  });
+
+  it('says the point records until every open microphone of the block is off', () => {
+    const onRecordingChange = jest.fn();
+    render(<OutlinePointCard {...base} sermonId="sermon" onRecordingChange={onRecordingChange} />);
+    fireEvent.click(recorderButton('Rec microphone on', 'point'));
+    fireEvent.click(subMicrophone('Rec microphone on'));
+    fireEvent.click(recorderButton('Rec microphone off', 'point'));
+    expect(said(onRecordingChange)).toEqual(['point', true]);
+    fireEvent.click(subMicrophone('Rec microphone off'));
+    expect(said(onRecordingChange)).toEqual(['point', false]);
+  });
+
+  it.each(['point', 'sub'] as const)('says the point records while a take of the %s is being sent, and no longer once it is in', async owner => {
+    const onRecordingChange = jest.fn();
+    let resolveAudio!: (value: Awaited<ReturnType<typeof createAudioThought>>) => void;
+    jest.mocked(createAudioThought).mockImplementationOnce(() => new Promise(resolve => { resolveAudio = resolve; }) as ReturnType<typeof createAudioThought>);
+    render(<OutlinePointCard {...base} sermonId="sermon" onAudioThoughtCreated={jest.fn()} onRecordingChange={onRecordingChange} />);
+    fireEvent.click(recorderButton('Rec record', owner));
+    await waitFor(() => expect(said(onRecordingChange)).toEqual(['point', true]));
+    await act(async () => resolveAudio({ id: 'created' } as Awaited<ReturnType<typeof createAudioThought>>));
+    expect(said(onRecordingChange)).toEqual(['point', false]);
+  });
+
+  it('says the point records nothing any more when its block goes away', () => {
+    const onRecordingChange = jest.fn();
+    const { unmount } = render(<OutlinePointCard {...base} sermonId="sermon" onRecordingChange={onRecordingChange} />);
+    fireEvent.click(recorderButton('Rec microphone on', 'point'));
+    expect(said(onRecordingChange)).toEqual(['point', true]);
+    unmount();
+    expect(said(onRecordingChange)).toEqual(['point', false]);
+  });
+});
+
+it('marks the card as what flies under the hand: the outermost element of the block, its spacing outside', () => {
+  const { container } = render(<OutlinePointCard {...base} />);
+  expect(container.children).toHaveLength(1);
+  expect(container.firstElementChild).toHaveAttribute('data-mover-body');
+  expect(container.firstElementChild).toContainElement(screen.getByRole('heading', { name: 'Point' }));
 });

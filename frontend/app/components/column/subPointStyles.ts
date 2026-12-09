@@ -40,5 +40,7 @@ export const getSubPointStyles = (isSidebar: boolean) => ({
   cloneItemClass: isSidebar
     ? "flex items-center gap-2 py-1 px-2 rounded-md bg-blue-900 shadow-xl ring-1 ring-white/20 text-[13px]"
     : "flex items-center gap-2 py-1 px-2 rounded-md bg-white dark:bg-slate-800 shadow-lg ring-1 ring-blue-400/50 text-sm",
+  // What a row carried by the mover wears under the hand: it takes its background from the panel it left.
+  carriedCopyClass: isSidebar ? "rounded-md bg-blue-900 ring-1 ring-white/20" : "rounded-md bg-white dark:bg-slate-800 ring-1 ring-blue-400/50",
   labelFontClass: isSidebar ? "text-[13px]" : "text-sm",
 });

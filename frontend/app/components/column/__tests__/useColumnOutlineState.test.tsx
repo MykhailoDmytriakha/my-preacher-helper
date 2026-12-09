@@ -1,5 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import React from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 
 import { StructureWriterContext, type StructureWriter } from "@/components/sermon/structureWriter";
@@ -242,15 +244,11 @@ describe("useColumnOutlineState", () => {
       expect.arrayContaining([expect.objectContaining({ id: "sub-1", text: "123 первый подпункт" })])
     );
 
-    act(() => {
-      result.current.handleReorderSubPoints("point-1", 0, 1);
-    });
-    await settle();
-
-    expect(result.current.localSermonPoints[0].subPoints?.map((subPoint) => subPoint.position)).toEqual([
-      1000,
-      2000,
-      3000,
+    // Renaming a sub-point leaves every sub-point where it stood.
+    expect(result.current.localSermonPoints[0].subPoints?.map((subPoint) => [subPoint.id, subPoint.position])).toEqual([
+      ["sub-1", 1000],
+      ["sub-2", 2000],
+      [expect.any(String), 3000],
     ]);
 
     act(() => {
@@ -263,20 +261,41 @@ describe("useColumnOutlineState", () => {
       expect.arrayContaining([expect.objectContaining({ id: "sub-2" })])
     );
 
-    act(() => {
-      result.current.handleDragEnd({
-        draggableId: "point-1",
-        type: "DEFAULT",
-        source: { droppableId: "main", index: 0 },
-        destination: { droppableId: "main", index: 1 },
-        reason: "DROP",
-        mode: "FLUID",
-        combine: null,
-      });
-    });
-    await settle();
+    // A point or a sub-point carried to another place is written by the page (its «Переместить…» writers), not
+    // by the column: the column has no reorder writer of its own that could write the same move a second time.
+    expect(result.current).not.toHaveProperty("handleDragEnd");
+    expect(result.current).not.toHaveProperty("handleReorderSubPoints");
+  });
 
-    expect(result.current.localSermonPoints[1].id).toBe("point-1");
+  it("shows the order the page gives in the very commit that brings it: a point carried by hand stands there before the screen is painted", () => {
+    // The mover reads the page right after a release (`flushSync`); an adoption one effect later would show the old
+    // order first and land the copy on the old place.
+    function Points({ points }: { points: SermonPoint[] }) {
+      const { localSermonPoints } = useColumnOutlineState({ id: "main", sermonId: "sermon-1", initialSermonPoints: points, scheduleTask, t });
+      return <ul>{localSermonPoints.map((point) => <li key={point.id}>{point.id}</li>)}</ul>;
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const board = (points: SermonPoint[]) => (
+      <StructureWriterContext.Provider value={writer}><Points points={points} /></StructureWriterContext.Provider>
+    );
+    const shown = () => Array.from(host.querySelectorAll("li")).map((row) => row.textContent);
+    act(() => root.render(board(initialSermonPoints)));
+    expect(shown()).toEqual(["point-1", "point-2"]);
+
+    // Outside `act`, as the mover's release is: what is on the page when `flushSync` returns is what it measures.
+    const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const wasAct = environment.IS_REACT_ACT_ENVIRONMENT;
+    environment.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      flushSync(() => root.render(board([initialSermonPoints[1], initialSermonPoints[0]])));
+      expect(shown()).toEqual(["point-2", "point-1"]);
+    } finally {
+      environment.IS_REACT_ACT_ENVIRONMENT = wasAct;
+      act(() => root.unmount());
+      host.remove();
+    }
   });
 
   it("handles insert, generate, and save guard paths", async () => {

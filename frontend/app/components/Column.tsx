@@ -1,24 +1,23 @@
 "use client";
 
 
-import { DragDropContext, Draggable, Droppable } from "@hello-pangea/dnd";
-import { PlusIcon, PencilIcon, CheckIcon, XMarkIcon, TrashIcon, Bars3Icon, ArrowUturnLeftIcon, SparklesIcon, ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { PlusIcon, PencilIcon, CheckIcon, XMarkIcon, TrashIcon, Bars3Icon, ArrowUturnLeftIcon, ArrowsUpDownIcon, SparklesIcon, ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import "@locales/i18n";
 
+import { POINT_KIND, pointListId, subPointKind, subPointListId } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
 import { THOUGHT_KIND, thoughtLaneId, useThoughtLane } from '@/(pages)/(private)/sermons/[id]/structure/thoughtMover';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { MicrophoneIcon, SwitchViewIcon } from "@/components/Icons";
 import hoverActions from "@/components/ui/HoverActions.module.css";
 import { useAiUsage } from "@/hooks/useAiUsage";
-import { usePangeaAnnouncements } from '@/hooks/useDragAnnouncements';
 import { usePanelPosition } from '@/hooks/usePanelPosition';
 import { useRecordingOwner } from '@/hooks/useRecordingOwner';
 import { getSectionLabel } from "@/lib/sections";
 import { Item, SermonPoint } from "@/models/models";
-import { moverContainerProps } from "@/mover/react";
+import { MoverGap, MoverGripItem, moverContainerProps, useMoverCarried, useMoverGap, useMoverList } from "@/mover/react";
 import { debugLog } from "@/utils/debugMode";
 import { structureBodyPaddingClass } from "@/utils/structureBoardLayout";
 import { sortSubPointsByPosition } from "@/utils/subPoints";
@@ -58,7 +57,14 @@ import SortableItem from "./SortableItem";
 
 import type { ColumnProps, ThoughtItemRenderer } from "./column/types";
 import type { FailureWords } from "@/utils/actionFailureMessage";
+import type { SectionKey } from "@/utils/outlineDnd";
 import type { BoardSection } from "@/utils/thoughtPlace";
+
+/** Room kept clear at the right of a side-panel row's title for what stands over it: the count of thoughts and the row's actions. */
+const sidebarTitleRoom = (hasThoughtCount: boolean, hasMove: boolean): string => {
+  if (hasMove) return hasThoughtCount ? 'pr-[6.5rem]' : 'pr-[4.5rem]';
+  return hasThoughtCount ? 'pr-20' : 'pr-12';
+};
 
 type ColumnComponentProps = ColumnProps & { showNotes?: boolean };
 
@@ -118,8 +124,6 @@ export default function Column({
   // State for responsive sidebar visibility on small screens
   const [isSidebarVisible, setIsSidebarVisible] = useState(false);
 
-  // The drag hint and announcements in the interface language (BUG-20261006-library-screen-reader-words-english).
-  const dragWords = usePangeaAnnouncements();
   // Calculate counts for assigned and unassigned items
   const itemIndex = React.useMemo(() => buildColumnItemIndex(items), [items]);
   const unassignedItems = itemIndex.unassigned.length;
@@ -158,14 +162,12 @@ export default function Column({
     openInsertPointForm,
     closeInsertPointForm,
     handleInsertSave,
-    handleDragEnd,
     handleGenerateSermonPoints,
     // Sub-point operations
     handleAddSubPoint,
     handleEditSubPoint,
     handleSetSubPointNote,
     handleDeleteSubPoint,
-    handleReorderSubPoints,
   } = useColumnOutlineState({
     id,
     sermonId,
@@ -250,6 +252,40 @@ export default function Column({
   const sectionLaneProps = hasPoints ? {} : moverContainerProps(sectionLaneId, THOUGHT_KIND);
   const sectionLaneHeld = !hasPoints && sectionLane.gap !== null;
 
+  // The section's points carried by hand (`structure/outlineMover.ts`). In the ordinary view the list is the whole
+  // body of the column, so a point let go below the last one still comes to this section; with one section in
+  // focus it is the list of the side panel, and the full cards beside it follow at the release.
+  const pointsListId = pointListId(id as SectionKey);
+  const pointList = useMoverList(pointsListId, POINT_KIND, localSermonPoints.map(point => point.id));
+  // The form of a new point stands between two points by their order, and an AI review owns the board: the
+  // points of this section stay where they are meanwhile — none is lifted, none is taken in. The form is on the
+  // screen only while the point it stands before is: an index left behind by a point that went away holds nothing.
+  // (It is drawn in the ordinary view only: with one section in focus it is off the screen, and holds nothing.)
+  const insertFormShown = !isFocusMode && insertPointIndex !== null && insertPointIndex < localSermonPoints.length;
+  const pointsHeld = isDiffModeActive || insertFormShown;
+  // The points whose block records or sends a take right now. A block put into another section — by hand or by
+  // «Переместить…» — is drawn anew there, and the take would be lost with the old one: such a point stays put.
+  const [recordingPoints, setRecordingPoints] = useState<ReadonlySet<string>>(() => new Set());
+  const reportPointRecording = useCallback((pointId: string, busy: boolean) => {
+    setRecordingPoints(current => {
+      if (current.has(pointId) === busy) return current;
+      const next = new Set(current);
+      if (busy) next.add(pointId); else next.delete(pointId);
+      return next;
+    });
+  }, []);
+  const pointStaysPut = (pointId: string) => pointsHeld || isPointLocked(pointId) || recordingPoints.has(pointId);
+  const carried = useMoverCarried();
+  // A section without points takes its first one across the same body that is its one lane of thoughts.
+  const firstPointTarget = useMoverGap(sectionLaneId);
+  const firstPointGap = !hasPoints && carried?.kind === POINT_KIND && firstPointTarget ? firstPointTarget.height : null;
+  const bodyMoverProps = (() => {
+    if (!hasPoints) return moverContainerProps(sectionLaneId, pointsHeld ? THOUGHT_KIND : `${THOUGHT_KIND} ${POINT_KIND}`);
+    return pointsHeld ? {} : moverContainerProps(pointsListId, POINT_KIND);
+  })();
+  /** The room a carried point's neighbours make; a point block keeps its 16px of spacing inside itself. */
+  const pointGap = (height: number, inset = 16) => <MoverGap key="mover-gap" height={height} inset={inset} />;
+
   const renderThoughtItem: ThoughtItemRenderer = (item, subPointText) => (
     <SortableItem
       key={item.id}
@@ -275,7 +311,7 @@ export default function Column({
     && [pointToDeleteDetail.id, ...(pointToDeleteDetail.subPoints ?? []).map(sub => sub.id)].some(id => writtenPlanNodeIds.has(id)));
 
 
-  const renderPoint = (point: SermonPoint, normalActions?: Pick<React.ComponentProps<typeof OutlinePointCard>, "dragHandleProps" | "onEditPoint" | "onDeletePoint" | "onMovePoint" | "onMoveSubPoint" | "onSaveEdit">) => (
+  const renderPoint = (point: SermonPoint, normalActions?: Pick<React.ComponentProps<typeof OutlinePointCard>, "gripProps" | "onEditPoint" | "onDeletePoint" | "onMovePoint" | "onMoveSubPoint" | "onSaveEdit">) => (
     <OutlinePointCard
       point={point}
       pointItems={itemIndex.byPoint.get(point.id)?.items ?? []}
@@ -303,7 +339,7 @@ export default function Column({
       onSetPointNote={handleSetPointNote}
       onSetSubPointNote={handleSetSubPointNote}
       onDeleteSubPoint={handleDeleteSubPoint}
-      onReorderSubPoints={isFocusMode ? handleReorderSubPoints : undefined}
+      onRecordingChange={reportPointRecording}
       {...normalActions}
       showNotes={showNotes}
     />
@@ -500,35 +536,33 @@ export default function Column({
           </button>
         )}
       </div>
-      <DragDropContext dragHandleUsageInstructions={dragWords.dragHandleUsageInstructions}
-        onDragStart={dragWords.announceStart} onDragUpdate={dragWords.announceUpdate}
-        onDragEnd={(result, provided) => { dragWords.announceEnd(result, provided); handleDragEnd(result); }}>
-        <Droppable droppableId={`outline-${id}`}>
-          {(provided) => (
+            {/* The list a point is carried in while one section is in focus: rows are put among the rows here. Each
+                row keeps its 8px of spacing outside its box, and the gap a carried row leaves has the same. */}
             <ul
-              {...provided.droppableProps}
-              ref={provided.innerRef}
+              {...(pointsHeld ? {} : moverContainerProps(pointsListId, POINT_KIND))}
               className="flex-grow"
             >
-              {localSermonPoints.map((point, index) => {
+              {localSermonPoints.map((point) => {
                 const pointLocked = isPointLocked(point.id);
                 const thoughtCount = thoughtsPerSermonPoint[point.id] ?? 0;
                 const hasThoughtCount = thoughtCount > 0;
                 return (
-                <Draggable key={point.id} draggableId={point.id} index={index} isDragDisabled={pointLocked}>
-                  {(providedDraggable, snapshot) => (
-                    <li
-                      ref={providedDraggable.innerRef}
-                      {...providedDraggable.draggableProps}
-                      className={`relative rounded p-2 mb-2 ${snapshot.isDragging ? 'bg-white/30 dark:bg-gray-200/30 shadow-md' : 'hover:bg-white/15 dark:hover:bg-gray-200/15'}`}
-                      style={providedDraggable.draggableProps.style}
-                    >
+                <React.Fragment key={point.id}>
+                {pointList.gap?.before === point.id && <li key="mover-gap" role="presentation" className="mb-2">{pointGap(pointList.gap.height, 0)}</li>}
+                {/* A row is not lifted while its title is edited: the hand that types is not the hand that carries. */}
+                <MoverGripItem as="li" id={point.id} kind={POINT_KIND} disabled={pointStaysPut(point.id) || editingPointId === point.id}
+                  data-mover-copy-class="bg-slate-700 text-white"
+                  className="relative rounded p-2 mb-2 hover:bg-white/15 dark:hover:bg-gray-200/15">
+                  {(gripProps) => (
+                    <>
                       <div className={`relative flex min-h-[28px] items-start ${hoverActions.row}`}>
-                        {/* Drag handle */}
+                        {/* The grip: the one part of the row that lifts it */}
                         <div
-                          {...(pointLocked ? {} : (providedDraggable.dragHandleProps ?? {}))}
+                          {...(gripProps ?? {})}
+                          data-testid={gripProps ? `point-grip-${point.id}` : undefined}
+                          title={gripProps ? t('common.dragToReorder', { defaultValue: 'Drag to reorder' }) : undefined}
                           className={`mr-2 mt-0.5 h-5 w-5 shrink-0 text-white dark:text-gray-100 ${
-                            pointLocked ? 'cursor-default opacity-50' : 'cursor-grab'
+                            gripProps ? 'cursor-grab' : 'cursor-default opacity-50'
                           }`}
                         >
                           {!pointLocked && <Bars3Icon className="h-5 w-5" />}
@@ -557,11 +591,7 @@ export default function Column({
                         ) : (
                           <>
                             <div
-                              className={`min-w-0 flex-1 ${
-                                hasThoughtCount
-                                  ? 'pr-20'
-                                  : 'pr-12'
-                              }`}
+                              className={`min-w-0 flex-1 ${sidebarTitleRoom(hasThoughtCount, Boolean(onMovePoint))}`}
                             >
                               <span
                                 className="block min-w-0 whitespace-normal break-words text-sm leading-snug text-white dark:text-gray-100"
@@ -579,6 +609,12 @@ export default function Column({
                                   hasThoughtCount ? 'right-7' : 'right-0'
                                 }`}
                               >
+                                {/* Another place or another section without carrying: the keyboard's way to move a point. */}
+                                {onMovePoint && !recordingPoints.has(point.id) && (
+                                  <button aria-label={t('structure.movePoint')} title={t('structure.movePoint')} onClick={() => onMovePoint(point.id)} className="p-1 text-white/70 dark:text-gray-400 hover:text-white dark:hover:text-gray-200">
+                                    <ArrowsUpDownIcon className="h-4 w-4" />
+                                  </button>
+                                )}
                                 <button aria-label={t('common.edit')} onClick={() => handleStartEdit(point)} className="p-1 text-white/70 dark:text-gray-400 hover:text-white dark:hover:text-gray-200">
                                   <PencilIcon className="h-4 w-4" />
                                 </button>
@@ -604,17 +640,19 @@ export default function Column({
                           onAdd={handleAddSubPoint}
                           onEdit={handleEditSubPoint}
                           onDelete={handleDeleteSubPoint}
-                          onReorder={handleReorderSubPoints}
+                          carry={{ listId: subPointListId(point.id), kind: subPointKind(point.id), held: pointsHeld }}
+                          onMove={recordingPoints.has(point.id) ? undefined : onMoveSubPoint}
                           getAffectedThoughtCount={(spId) => items.filter((it) => it.subPointId === spId).length}
                           t={t}
                           isSidebar={true}
                         />
                       )}
-                    </li>
+                    </>
                   )}
-                </Draggable>
+                </MoverGripItem>
+                </React.Fragment>
               )})}
-              {provided.placeholder}
+              {pointList.gap && pointList.gap.before === null && <li role="presentation" className="mb-2">{pointGap(pointList.gap.height, 0)}</li>}
 
 	              {addingNewPoint ? (
 	                <div className="mt-2 flex items-center space-x-1">
@@ -645,9 +683,6 @@ export default function Column({
                 </button>
               )}
             </ul>
-          )}
-        </Droppable>
-      </DragDropContext>
     </div>
   );
 
@@ -974,7 +1009,7 @@ export default function Column({
 
   const renderNormalBody = () => (
       <div
-        {...sectionLaneProps}
+        {...bodyMoverProps}
         className={`min-h-[300px] ${structureBodyPaddingClass} ${UI_COLORS.neutral.bg} dark:${UI_COLORS.neutral.darkBg} rounded-b-md border-2 shadow-lg transition-all ${borderColor} dark:${UI_COLORS.neutral.darkBorder} ${sectionLaneHeld ? "ring-2 ring-blue-400 dark:ring-blue-500" : ""}`}
         style={headerColor ? { borderColor: headerColor } : {}}
       >
@@ -982,16 +1017,11 @@ export default function Column({
         {/* Show outline points with grouped thoughts */}
         {localSermonPoints && localSermonPoints.length > 0 ? (
           <div className="space-y-6">
-            {/* Render placeholders wrapped in DragDropContext for reordering */}
-            <DragDropContext dragHandleUsageInstructions={dragWords.dragHandleUsageInstructions}
-              onDragStart={dragWords.announceStart} onDragUpdate={dragWords.announceUpdate}
-              onDragEnd={(result, provided) => { dragWords.announceEnd(result, provided); handleDragEnd(result); }}>
-              <Droppable droppableId={`normal-outline-${id}`}>
-                {(provided) => (
-                  <div {...provided.droppableProps} ref={provided.innerRef}>
+            {/* The points of the section; each is lifted by its grip and put between the points of any section. */}
+                  <div>
                     {localSermonPoints.map((point, index) => (
                       <React.Fragment key={`frag-${point.id}`}>
-                        {/* Divider moved inside Draggable to prevent DnD layout jumping */}
+                        {pointList.gap?.before === point.id && pointGap(pointList.gap.height)}
 
                         {/* Inline input for inserting a new point */}
                         {insertPointIndex === index && (
@@ -1028,19 +1058,16 @@ export default function Column({
                           </div>
                         )}
 
-                        <Draggable key={point.id} draggableId={`normal-${point.id}`} index={index}>
-                          {(providedDraggable, snapshot) => (
-                            <div
-                              ref={providedDraggable.innerRef}
-                              {...providedDraggable.draggableProps}
-                              className={`relative group/container pb-4 ${snapshot.isDragging ? 'shadow-lg opacity-90 z-50' : ''}`}
-                              style={providedDraggable.draggableProps.style}
-                            >
-                              {/* Keep spacing inside the draggable box so the DnD placeholder does not add a late gap snap on drop. */}
-                              {/* Hover Divider inside Draggable for perfect centering and no DnD jumping */}
+                        {/* The spacing to the next point is inside the block (`pb-4`): the gap a carried point leaves
+                            is as tall as the block, so lifting moves nothing. */}
+                        <MoverGripItem key={point.id} id={point.id} kind={POINT_KIND} disabled={pointStaysPut(point.id)}
+                          className="relative group/container pb-4">
+                          {(gripProps) => (
+                            <>
+                              {/* The divider that offers a new point here hides while anything is carried. */}
                               {!isFocusMode && onAddOutlinePoint && index > 0 && insertPointIndex !== index && (
                                 <div
-                                  className={`absolute left-0 right-0 h-4 -top-4 flex items-center justify-center cursor-pointer group/divider transition-opacity z-10 ${snapshot.isDragging ? 'opacity-0 pointer-events-none' : 'opacity-0 hover:opacity-100'}`}
+                                  className={`absolute left-0 right-0 h-4 -top-4 flex items-center justify-center cursor-pointer group/divider transition-opacity z-10 ${carried ? 'opacity-0 pointer-events-none' : 'opacity-0 hover:opacity-100'}`}
 	                                  onClick={(e) => {
 	                                    e.preventDefault();
 	                                    e.stopPropagation();
@@ -1061,23 +1088,20 @@ export default function Column({
                                 </div>
                               )}
                               {renderPoint(point, {
-                                dragHandleProps: providedDraggable.dragHandleProps as unknown as React.HTMLAttributes<HTMLElement>,
+                                gripProps,
                                 onEditPoint: handleStartEdit,
                                 onDeletePoint: setDeletePointId,
-                                onMovePoint,
+                                onMovePoint: recordingPoints.has(point.id) ? undefined : onMovePoint,
                                 onMoveSubPoint,
                                 onSaveEdit: handleSaveEditDirect,
                               })}
-                            </div>
+                            </>
                           )}
-                        </Draggable>
+                        </MoverGripItem>
                       </React.Fragment>
                     ))}
-                    {provided.placeholder}
+                    {pointList.gap && pointList.gap.before === null && pointGap(pointList.gap.height)}
                   </div>
-                )}
-              </Droppable>
-            </DragDropContext>
 
             {/* Bottom Add Point Button for normal mode */}
             {localSermonPoints.length > 0 && renderAddPointButton()}
@@ -1088,6 +1112,8 @@ export default function Column({
           /* Fallback: show all items in simple list if no outline points exist. The thought in the hand stays
              rendered (hidden) even when the list looks empty without it. */
           <div className={sectionLane.empty && !sectionLane.gap ? "space-y-6" : "space-y-4"}>
+            {/* The first point of the section arrives at its top; the thoughts here stay as they are, unassigned. */}
+            {firstPointGap !== null && pointGap(firstPointGap, 0)}
             {renderAddPointButton()}
             {withGap(items, item => item.id, sectionLane.gap, item => renderThoughtItem(item))}
             {sectionLane.empty && !sectionLane.gap && (

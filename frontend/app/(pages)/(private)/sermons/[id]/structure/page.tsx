@@ -33,7 +33,7 @@ import "@locales/i18n";
 import { newClientId } from "@/utils/clientId";
 import { sermonLanguage } from '@/utils/documentLanguage';
 import { getExportContent } from "@/utils/exportContent";
-import { findPointSection, findSubPointParent, outlinePointGap, outlinePointText, outlineSubpointGap, placeNestedPoint, placeOutlineSubpoint, placePromotedSubpoint, projectOutlinePoint,
+import { findPointSection, findSubPointParent, hasOutlinePointOrder, outlinePointGap, outlinePointOrder, outlinePointText, outlineSubpointGap, placeNestedPoint, placeOutlineSubpoint, placePromotedSubpoint, projectOutlinePoint,
   type OutlinePointGap, type OutlineSubpointGap } from '@/utils/outlineDnd';
 import { canMoveOutlinePoint, canMoveOutlineSubPoint, canNestOutlinePoint, canPromoteOutlineSubPoint, canTakeOutlineSubPointBack, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
@@ -42,6 +42,7 @@ import {
   awaitWriteOperation,
 } from "@/utils/recoverableWrite";
 import { outlineOrEmpty, outlineWithoutPoint } from '@/utils/scratchPlacement';
+import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
 import { normalizeStructureTag } from "@/utils/tagUtils";
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -59,6 +60,7 @@ import { useFocusMode } from "./hooks/useFocusMode";
 import { useOutlineStats } from "./hooks/useOutlineStats";
 import { useSermonActions } from "./hooks/useSermonActions";
 import { useThoughtMover } from "./hooks/useThoughtMover";
+import { POINT_KIND, isSubPointKind, pointGapFromMover, subPointGapFromMover } from "./outlineMover";
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
 import { boardLayoutClass, showLayoutToggle } from "./utils/sectionLayout";
@@ -90,6 +92,9 @@ interface UseSermonStructureDataReturn {
   /** Catches the board up with the document once a held card is let go. */
   syncFromEngine: () => void;
   projectBoard: (sermon: Sermon) => Record<string, Item[]>;
+  /** Shows a move made by hand at once; `showDocument` returns the board to the document when its write is refused. */
+  showSermon: (sermon: Sermon) => void;
+  showDocument: () => void;
 }
 
 export default function StructurePage() {
@@ -253,6 +258,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     setIsAmbiguousVisible,
     syncFromEngine,
     projectBoard,
+    showSermon,
+    showDocument,
   }: UseSermonStructureDataReturn = useSermonStructureData(t, engine);
 
   // Handle switching to plan view
@@ -316,6 +323,11 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     setSermon,
   });
   const { carriedThoughtId } = thoughtMover;
+  // A point or a sub-point carried by hand: its release is written by the «Переместить…» writers below.
+  const [carriedPlanNode, setCarriedPlanNode] = useState<string | null>(null);
+  // Such a move stands on the board before the document holds it. Until the document has kept it (on this device,
+  // within a moment) the board waits, so an older copy of the document cannot repaint the move away and back.
+  const [handWrites, setHandWrites] = useState(0);
 
   // AI sorting diff hook
   const {
@@ -364,8 +376,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     await refreshAiUsage();
   }, [handleAiSort, refreshAiUsage]);
 
-  // A thought in the hand or an AI review owns the board; the engine's rebuild waits and then catches up.
-  const holdingBoard = carriedThoughtId !== null || isDiffModeActive;
+  // A thing in the hand or an AI review owns the board; the engine's rebuild waits and then catches up.
+  const holdingBoard = carriedThoughtId !== null || carriedPlanNode !== null || handWrites > 0 || isDiffModeActive;
   holdingRef.current = holdingBoard;
   useEffect(() => {
     if (!holdingBoard) syncFromEngine();
@@ -559,12 +571,47 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // Read at the moment of writing: a window opened, or an «Отменить» offered, before an AI review began.
   const boardHeld = useRef(isDiffModeActive);
   boardHeld.current = isDiffModeActive;
-  const showMoveCommands = !readOnly && !isFocusMode && !isDiffModeActive;
+  // With one section in focus the commands stand in the rows of the side panel: nothing but the pointer carries there.
+  const showMoveCommands = !readOnly && !isDiffModeActive;
   // The saved version this board last drew its plan from. A move names it as the version the person saw; a newer
   // saved copy the board has not drawn yet (it waits while an AI review holds the board) must not be claimed.
   const shownOutline = sermon?.outline;
   const shownPlacementVersion = useRef(structureWriter.outlinePlacementVersion?.());
-  useEffect(() => { shownPlacementVersion.current = structureWriter.outlinePlacementVersion?.(); }, [shownOutline, structureWriter]);
+  // A move made by hand shows a plan the document does not hold yet: the version stays the one of the last plan the
+  // board drew from the document, or the move after it would claim to have seen a copy that was never on the screen.
+  const handShownOutline = useRef<SermonOutline | undefined>(undefined);
+  useEffect(() => {
+    if (shownOutline !== handShownOutline.current) shownPlacementVersion.current = structureWriter.outlinePlacementVersion?.();
+  }, [shownOutline, structureWriter]);
+  /**
+   * The saved version a POINT's move names as the one the person saw — or none, and the move is then written as an
+   * ordinary change of the plan.
+   *
+   * A signature names a saved copy that showed the plan the move starts from. When the saved copy shows another plan
+   * because the board is AHEAD of it — what the board shows is the person's own work still waiting to be sent (a
+   * point just added without the network, a move just made) — there is no such copy to name: the move is the next
+   * step of that work and is written after it, unsigned. Signed with the older version it would reach the server as
+   * the move of a point that version never held, and the server would ask the person about their own edits.
+   * When the board is BEHIND (it stood still for the hand while another device's change arrived), the move keeps the
+   * version the board last drew: the writer and the server then refuse it or put it in order.
+   */
+  const versionSeenBy = (before: SermonOutline) => {
+    const saved = structureWriter.outlinePlacementVersion?.(before);
+    if (saved) return saved;
+    const ahead = hasOutlinePointOrder(engine.sermon?.outline, outlinePointOrder(before));
+    return ahead ? undefined : shownPlacementVersion.current;
+  };
+  /** Shows what a move made by hand leaves, at once, and holds the board until the document has kept the move. */
+  const showHandMove = (current: Sermon, after: SermonOutline) => {
+    handShownOutline.current = after;
+    showSermon(replaceSermonOutline(current, after));
+    setHandWrites(count => count + 1);
+  };
+  /** The write of a move made by hand settled: `kept` — the document holds it; otherwise the board returns to the document. */
+  const settleHandMove = (kept: boolean) => {
+    if (!kept) showDocument();
+    setHandWrites(count => count - 1);
+  };
   // A lock pins the place: a locked point gets no window, whoever asks for it.
   const openMovePoint = (pointId: string) => { if (sermon && canMoveOutlinePoint(pointId, sermon.thoughts)) setMovingPointId(pointId); };
   // The sermon as the board shows it now, for an «Отменить» pressed some seconds after the action it undoes.
@@ -590,8 +637,14 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // The nodes with plan text written under them: removing a point says that its text leaves with it.
   const writtenPlanNodeIds = useMemo(() => new Set(Object.entries(readPlanText(sermon)).filter(([, text]) => text.trim()).map(([id]) => id)), [sermon]);
   const saveFailed = () => { if (boardOpen.current) toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })); };
-  /** Puts a point into a gap of the plan the board shows; `undoable` offers the way back. */
-  const writePointMove = (pointId: string, gap: OutlinePointGap, undoable: boolean) => {
+  /**
+   * Puts a point into a gap of the plan the board shows; `undoable` offers the way back.
+   *
+   * `byHand`: the point was carried there. The board shows it at once — the hand has just shown where, and the mover
+   * reads the page right after the release — and says nothing when the write went well; a refused write returns the
+   * board to the document.
+   */
+  const writePointMove = (pointId: string, gap: OutlinePointGap, undoable: boolean, byHand = false) => {
     if (heldByReview()) return;
     const current = shownSermon.current, before = current?.outline;
     if (!current || !before) return;
@@ -600,20 +653,22 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const opening = outlinePointGap(before, pointId);
     const after = projectOutlinePoint(before, pointId, gap);
     // The way back of an earlier move may be gone: a neighbour it named was removed since.
-    if (!after && !undoable) toast.info(t('structure.movePointNoWayBack'));
+    if (!after && !undoable && !byHand) toast.info(t('structure.movePointNoWayBack'));
     if (!opening || !after || after === before) return;
     // One write carries the point and, with it, its thoughts and sketches to the new section (`replaceSermonOutline`).
-    // The board follows the document, so it redraws from the answer.
-    const version = shownPlacementVersion.current;
+    // After a command the board follows the document, so it redraws from the answer.
+    if (byHand) showHandMove(current, after);
+    const version = versionSeenBy(before);
     void structureWriter.updateSermonOutline(sermonId, after, before, undefined, undefined, version ? { pointId, before, version } : undefined)
       .then(() => {
-        if (!boardOpen.current) return;
+        if (byHand) settleHandMove(true);
+        if (!boardOpen.current || byHand) return;
         // The point may have left for a column that is not on the screen (one section in focus): say where it went.
         const words = opening.section !== gap.section ? t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }) : t('structure.movePointMovedHere');
         // The way back is the same command to the gap the point left.
         const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writePointMove(pointId, opening, false) } } : undefined);
         if (undoable) offerUndo(offered);
-      }, saveFailed);
+      }, () => { saveFailed(); if (byHand) settleHandMove(false); });
   };
   const movePoint = (gap: OutlinePointGap) => {
     const pointId = movingPointId;
@@ -633,7 +688,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
    * height the sub-point had among the point's own thoughts (it returns there, not merely between the same two)
    * and which thoughts were locked when it was moved. Without `back` the move offers its own way back.
    */
-  const writeSubPointMove = (subPointId: string, gap: OutlineSubpointGap, back?: { position: number; locks: string; lockEdits: number }) => {
+  const writeSubPointMove = (subPointId: string, gap: OutlineSubpointGap, back?: { position: number; locks: string; lockEdits: number }, byHand = false) => {
     const undoable = !back;
     if (heldByReview()) return;
     const current = shownSermon.current, before = current?.outline && outlineOrEmpty(current.outline);
@@ -655,16 +710,21 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     if (!opening || !after || after === before) return;
     // One write carries the sub-point and, with it, its thoughts and sketches to the new point (`replaceSermonOutline`).
     // It names the sub-point, the plan it left and the version the board drew: a move the server can order.
+    // Carried by hand, it stands on the board at once and says nothing when the write went well (see `writePointMove`).
+    if (byHand) showHandMove(current, after);
+    // A sub-point's move is always signed with the version the board last drew: for a chain of the person's own
+    // moves the engine itself names the answer of the earlier one (`atomicCommits.ts`, `outlineSubpointSeen`).
     const version = shownPlacementVersion.current;
     void structureWriter.updateSermonOutline(sermonId, after, before, undefined,
       { apply: (base, _input, edit) => edit(base), ...(version && { subPointMove: { pointId: subPointId, before, version } }) })
       .then(() => {
-        if (!boardOpen.current) return;
+        if (byHand) settleHandMove(true);
+        if (!boardOpen.current || byHand) return;
         // The sub-point may have left for a column that is not on the screen: say under which point it stands now.
         const words = home.point.id !== gap.parentId ? t('structure.moveSubPointMoved', { point: outlinePointText(after, gap.parentId) }) : t('structure.moveSubPointMovedHere');
         const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writeSubPointMove(subPointId, opening, here) } } : undefined);
         if (undoable) offerUndo(offered);
-      }, saveFailed);
+      }, () => { saveFailed(); if (byHand) settleHandMove(false); });
   };
   const moveSubPoint = (gap: OutlineSubpointGap) => {
     const subPointId = movingSubPointId;
@@ -932,6 +992,36 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     }).catch(() => undefined);
   };
 
+  /**
+   * A thing was let go at another place. A point and a sub-point go where the «Переместить…» commands would put
+   * them: the place the hand names becomes the same gap of the plan (`outlineMover.ts`), and the same writer stores it.
+   */
+  const isPlanNode = (carried: MoverCarried) => carried.kind === POINT_KIND || isSubPointKind(carried.kind);
+  const placeCarried = (carried: MoverCarried, place: MoverPlace) => {
+    if (!isPlanNode(carried)) { placeCarriedThought(carried, place); return; }
+    const shown = shownSermon.current?.outline;
+    // The board stood still while the node was in the hand; the document may have moved on (another device). The
+    // move is made only for a node the document still holds where the board shows it and has not locked meanwhile.
+    // Otherwise the release is a release in place, and the board catches up with the document as the hold ends.
+    const live = engine.sermon;
+    if (!shown || !live?.outline) return;
+    if (carried.kind === POINT_KIND) {
+      const gap = pointGapFromMover(shown, place, carried.id);
+      // The section may have left the screen under the hand (its switch was pressed): its place is not a place any more.
+      if (!gap || !isSectionVisible(gap.section) || !findPointSection(live.outline, carried.id)) return;
+      if (!canMoveOutlinePoint(carried.id, live.thoughts)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
+      writePointMove(carried.id, gap, true, true);
+      return;
+    }
+    const gap = subPointGapFromMover(outlineOrEmpty(shown), place, carried.id);
+    const home = gap && findSubPointParent(live.outline, carried.id);
+    if (!gap || !home || home.point.id !== gap.parentId || !isSectionVisible(home.section)) return;
+    if (!canMoveOutlineSubPoint(gap.parentId, gap.parentId, live.thoughts)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
+    writeSubPointMove(carried.id, gap, undefined, true);
+  };
+  const liftCarried = (carried: MoverCarried) => { thoughtMover.onLift(carried); if (isPlanNode(carried)) setCarriedPlanNode(carried.id); };
+  const endCarried = (carried: MoverCarried) => { thoughtMover.onEnd(carried); if (isPlanNode(carried)) setCarriedPlanNode(null); };
+
   // Add loading and error handling based on the hook's state
   if (loading) {
     return <StructurePageSkeleton isFocusMode={!!focusedColumn} />;
@@ -1020,7 +1110,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
           titles={columnTitles}
           headerColors={requiredTagColors}
           isVerticalLayout={isVerticalLayout}
-        /> : <MoverBoard onPlace={placeCarriedThought} onLift={thoughtMover.onLift} onEnd={thoughtMover.onEnd}
+        /> : <MoverBoard onPlace={placeCarried} onLift={liftCarried} onEnd={endCarried}
           // The shell's sticky bar: the page starts rolling below it.
           topInset={64}>
           <AmbiguousSection

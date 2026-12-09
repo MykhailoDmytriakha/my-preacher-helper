@@ -10,7 +10,7 @@ import {
   type DraggableStateSnapshot,
   type DropResult,
 } from "@hello-pangea/dnd";
-import { PlusIcon, PencilIcon, CheckIcon, XMarkIcon, TrashIcon, Bars2Icon } from "@heroicons/react/24/outline";
+import { PlusIcon, PencilIcon, CheckIcon, XMarkIcon, TrashIcon, Bars2Icon, ArrowsUpDownIcon } from "@heroicons/react/24/outline";
 import React from "react";
 
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
@@ -18,6 +18,7 @@ import { noteAddOnHoverClass } from '@/components/PointNote';
 import { NodeSketches } from "@/components/sermon/scratch/PlacedSketches";
 import hoverActions from "@/components/ui/HoverActions.module.css";
 import { usePangeaAnnouncements } from '@/hooks/useDragAnnouncements';
+import { MoverGap, MoverGripItem, moverContainerProps, useMoverList } from '@/mover/react';
 import { sortSubPointsByPosition } from "@/utils/subPoints";
 
 import { getSubPointStyles } from "./subPointStyles";
@@ -36,6 +37,15 @@ interface SubPointListProps {
   onTitleDraftChange?: (outlinePointId: string, active: boolean) => void;
   onDelete: (outlinePointId: string, subPointId: string) => void;
   onReorder?: (outlinePointId: string, sourceIndex: number, destinationIndex: number) => void;
+  /**
+   * The rows are carried by the project's own mover (`frontend/app/mover/`) instead of the library: the list is the
+   * container `listId` that takes things of `kind`, each row lifts by its grip, and the board the list stands on
+   * turns the place of a release into a move. `held`: nothing is lifted or taken in now (an AI review owns the
+   * board, a form holds the order). The sermon structure page passes it; the classic outline keeps `onReorder`.
+   */
+  carry?: { listId: string; kind: string; held?: boolean };
+  /** Opens «Переместить…» for a sub-point: its place without carrying. */
+  onMove?: (subPointId: string) => void;
   onEditNote?: (outlinePointId: string, subPointId: string, note?: string) => void;
   getAffectedThoughtCount?: (subPointId: string) => number;
   showNotes?: boolean;
@@ -62,6 +72,8 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   onTitleDraftChange,
   onDelete,
   onReorder,
+  carry,
+  onMove,
   onEditNote,
   getAffectedThoughtCount,
   showNotes = false,
@@ -91,7 +103,10 @@ export const SubPointList: React.FC<SubPointListProps> = ({
 
   const sorted = sortSubPointsByPosition(subPoints);
 
-  const canReorder = !isPointLocked && onReorder && sorted.length > 1;
+  // A single sub-point has no other place in its list, so it shows no grip.
+  const canReorder = !isPointLocked && Boolean(onReorder || carry) && sorted.length > 1;
+  const carriedList = useMoverList(carry?.listId ?? '', carry?.kind ?? '', sorted.map(sp => sp.id));
+  const takesCarried = Boolean(carry) && canReorder && !carry?.held;
 
   const styles = getSubPointStyles(isSidebar);
   const rowClass = isSidebar
@@ -115,7 +130,17 @@ export const SubPointList: React.FC<SubPointListProps> = ({
         <ScriptureText text={sp.text} tone={isSidebar ? 'inherit' : 'default'} />
       </span>
       {!isPointLocked && (
-        <div className={`flex w-10 flex-shrink-0 items-center justify-end gap-0.5 transition-opacity ${hoverActions.actions}`}>
+        <div className={`flex ${onMove ? 'w-[3.75rem]' : 'w-10'} flex-shrink-0 items-center justify-end gap-0.5 transition-opacity ${hoverActions.actions}`}>
+          {onMove && (
+            <button type="button"
+              onClick={() => onMove(sp.id)}
+              className={styles.editButtonClass}
+              aria-label={t("structure.movePoint")}
+              title={t("structure.movePoint")}
+            >
+              <ArrowsUpDownIcon className={SMALL_ACTION_ICON_CLASS} />
+            </button>
+          )}
           <button type="button"
             onClick={() => startEditingSubPoint(sp)}
             className={styles.editButtonClass}
@@ -228,7 +253,23 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   const list = shouldShowList() ? (
     <ListTag className={containerClass}>
       {sorted.length > 0 && (
-        canReorder ? (
+        carry ? (
+          // On the mover: each row keeps its 2px of spacing outside its box, and the gap a carried row leaves has the
+          // same. A row is not lifted while its title is edited. The list is always a container of its rows — taking
+          // nothing while it is held or has one row — or the rows would count as cards of the list of points around it.
+          <div {...moverContainerProps(carry.listId, takesCarried ? carry.kind : '')}>
+            {sorted.map((sp) => (
+              <React.Fragment key={sp.id}>
+                {carriedList.gap?.before === sp.id && <MoverGap height={carriedList.gap.height} className="mb-0.5" />}
+                <MoverGripItem id={sp.id} kind={carry.kind} disabled={!takesCarried || editingId === sp.id}
+                  className="mb-0.5" data-mover-copy-class={styles.carriedCopyClass}>
+                  {(gripProps) => renderSubPointItem(sp, gripProps)}
+                </MoverGripItem>
+              </React.Fragment>
+            ))}
+            {carriedList.gap && carriedList.gap.before === null && <MoverGap height={carriedList.gap.height} className="mb-0.5" />}
+          </div>
+        ) : canReorder ? (
           <DragDropContext dragHandleUsageInstructions={dragWords.dragHandleUsageInstructions}
             onDragStart={dragWords.announceStart} onDragUpdate={dragWords.announceUpdate}
             onDragEnd={(result, provided) => { dragWords.announceEnd(result, provided); handleDragEnd(result); }}>

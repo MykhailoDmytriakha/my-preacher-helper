@@ -2,8 +2,11 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
+import { POINT_KIND, pointListId, subPointKind, subPointListId } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
 import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
 import { useSermonStructureData } from '@/hooks/useSermonStructureData';
+import type { MoverCarried, MoverPlace } from '@/mover/react';
+import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { getExportContent } from '@/utils/exportContent';
 import { mergeOutline } from '@/utils/mergeOutline';
 import { skippedWrite } from '@/utils/recoverableWrite';
@@ -90,13 +93,30 @@ let mockAiReviewPending = true;
 const mockPlacementCaptured = jest.fn();
 const mockThoughtPlace = jest.fn((): Promise<void> | ReturnType<typeof skippedWrite> => Promise.resolve());
 
+// The thought the board reports in the hand; `null` — nothing is carried (the tests of points carried by hand).
+let mockCarriedThoughtId: string | null = 't1';
+// What the page gives its board: the tests of points carried by hand let things go through it themselves.
+type MockBoardProps = {
+  onPlace: (carried: MoverCarried, place: MoverPlace) => void;
+  onLift?: (carried: MoverCarried) => void;
+  onEnd?: (carried: MoverCarried, placed: boolean) => void;
+};
+let mockBoard: MockBoardProps | null = null;
+let mockAutoPlaceThought = true;
+// What the page gives each column, by section.
+let mockColumnProps: Record<string, any> = {};
+// The tag catalogue of the page's own data hook, in the tests that run it for real.
+const mockTags = { allTags: [], error: null };
+jest.mock('@/hooks/useTags', () => ({ useTags: () => mockTags }));
+
 // The board lets a thought go at another place once, as a hand would: the page hands the release to its hook.
 jest.mock('@/mover/react', () => ({
   ...jest.requireActual('@/mover/react'),
-  MoverBoard: ({ children, onPlace }: any) => {
+  MoverBoard: ({ children, onPlace, onLift, onEnd }: any) => {
+    mockBoard = { onPlace, onLift, onEnd };
     const placed = React.useRef(false);
     React.useEffect(() => {
-      if (placed.current) return;
+      if (placed.current || !mockAutoPlaceThought) return;
       placed.current = true;
       onPlace?.({ id: 't1', kind: 'thought', height: 100, home: { container: 'home', previous: null, next: null } },
         { container: 'there', previous: null, next: null });
@@ -168,7 +188,7 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useSermonActions', (
 
 // A thought is in the hand: the board holds still, as while a card was dragged before.
 jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useThoughtMover', () => ({
-  useThoughtMover: () => ({ carriedThoughtId: 't1', onLift: jest.fn(), onEnd: jest.fn(), onPlace: mockThoughtPlace }),
+  useThoughtMover: () => ({ carriedThoughtId: mockCarriedThoughtId, onLift: jest.fn(), onEnd: jest.fn(), onPlace: mockThoughtPlace }),
 }));
 
 jest.mock('@/components/SortableItem', () => ({
@@ -192,6 +212,7 @@ jest.mock('@/components/ui/ConfirmModal', () => ({
 
 jest.mock('@/components/Column', () => {
   const MockColumn = (props: any) => {
+    mockColumnProps[props.id] = props;
     const clickedPointLock = React.useRef(false);
     React.useEffect(() => {
       addOutlinePointHandler = props.onAddOutlinePoint;
@@ -250,6 +271,18 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/components/AmbiguousSectio
   },
 }));
 
+/**
+ * The writer's `outlinePlacementVersion(shown)` as the engine writer answers it (`savedPlacementVersion`): the version
+ * of the saved copy when that copy shows the points of the plan asked about in that order; asked about no plan, the
+ * saved copy's version.
+ */
+const savedCopy = (outline: unknown, revision: number) => {
+  const { savedPlacementVersion } = jest.requireActual<typeof import('@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter')>(
+    '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter');
+  const saved = { value: { outline }, metadata: { generation: 'g', revision } } as unknown as Parameters<typeof savedPlacementVersion>[0];
+  return jest.fn((shown?: unknown) => savedPlacementVersion(saved, shown as never));
+};
+
 describe('StructurePage handlers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -266,6 +299,10 @@ describe('StructurePage handlers', () => {
     moveSubPointHandler = undefined;
     deletedPointHandler = undefined;
     mockAiReviewPending = true;
+    mockCarriedThoughtId = 't1';
+    mockAutoPlaceThought = true;
+    mockBoard = null;
+    mockColumnProps = {};
     localStorage.clear();
   });
 
@@ -746,12 +783,11 @@ describe('StructurePage handlers', () => {
     });
 
     it('names the version the board last drew, not a newer saved one it has not shown yet', async () => {
-      const outlinePlacementVersion = jest.fn(() => version);
       openPage();
-      Object.assign(mockEngineWriter, { outlinePlacementVersion });
       await waitFor(() => expect(movePointHandler).toBeDefined());
-      // A newer copy reaches the device; the board has not redrawn (its plan object is the same).
-      outlinePlacementVersion.mockReturnValue({ generation: 'g', observedRevision: 8 });
+      // A newer copy, with another order of the main part, reaches the device; the board has not redrawn (its plan
+      // object is the same), so no saved copy shows the plan on the screen.
+      Object.assign(mockEngineWriter, { outlinePlacementVersion: savedCopy({ ...outline, main: [outline.main[1], outline.main[0]] }, 8) });
       act(() => movePointHandler!('faith'));
       fireEvent.click(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button')[0]);
 
@@ -1108,20 +1144,31 @@ describe('StructurePage handlers', () => {
           expect(updateSermonOutline).toHaveBeenCalledTimes(1);
         });
 
-        it('offers neither move command in focus mode or on the read-only board', () => {
+        it('offers both move commands in focus mode, and neither on the read-only board', () => {
           const page = openLevelChange();
           expect(movePointHandler).toBeDefined();
           expect(moveSubPointHandler).toBeDefined();
+          // With one section in focus the commands stand in the rows of the side panel, and they open their windows.
           focusModeState.focusedColumn = 'introduction';
           page.rerender(<StructurePage />);
-          expect(movePointHandler).toBeUndefined();
-          expect(moveSubPointHandler).toBeUndefined();
+          expect(movePointHandler).toBeDefined();
+          expect(moveSubPointHandler).toBeDefined();
+          act(() => movePointHandler!('faith'));
+          expect(screen.getByRole('region', { name: 'structure.mainPart' })).toBeInTheDocument();
+          fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
+          act(() => moveSubPointHandler!('question'));
+          expect(screen.getByRole('group', { name: 'Faith' })).toBeInTheDocument();
+          fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
+          expect(updateSermonOutline).not.toHaveBeenCalled();
 
+          // A copy for reading: no column, no board a hand could carry on, so neither command nor grip.
           focusModeState.focusedColumn = null;
           mockReadOnly = true;
           page.rerender(<StructurePage />);
           expect(screen.getAllByTestId('structure-read-thought').length).toBeGreaterThan(0);
           expect(screen.queryByTestId('column-introduction')).not.toBeInTheDocument();
+          expect(screen.queryByTestId('mover-board')).not.toBeInTheDocument();
+          expect(document.querySelector('[data-testid^="point-grip-"], [data-mover-container]')).toBeNull();
         });
 
         it('reports rejected writes in both directions without another Undo offer', async () => {
@@ -1334,6 +1381,397 @@ describe('StructurePage handlers', () => {
       fireEvent.click(within(screen.getByRole('region', { name: 'structure.conclusion' })).getAllByRole('button')[0]);
 
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save the outline'));
+    });
+  });
+
+  // A point or a sub-point let go by hand goes the way of its «Переместить…» command: the same gap of the plan, the
+  // same writer. The board runs on the page's own data hook here, as on the real page, so what the columns are given
+  // is what the person sees.
+  describe('a plan node carried by hand', () => {
+    const date = '2026-12-07T00:00:00.000Z';
+    const version = { generation: 'g', observedRevision: 7 };
+    const welcome = createMockSermonPoint({ id: 'welcome', text: 'Welcome', subPoints: [{ id: 'hook', text: 'Hook', position: 1000 }, { id: 'question', text: 'Question', position: 2750 }] });
+    const grace = createMockSermonPoint({ id: 'grace', text: 'Grace', subPoints: [{ id: 'given', text: 'Given', position: 1000 }, { id: 'kept', text: 'Kept', position: 2000 }] });
+    const faith = createMockSermonPoint({ id: 'faith', text: 'Faith' });
+    const plan = { introduction: [welcome], main: [grace, faith], conclusion: [] as typeof welcome[] };
+    // «welcome» holds an open thought; «grace» is locked: its only thought is locked.
+    const thoughts = [
+      createMockThought({ id: 't1', date, text: 'Opening words', tags: ['Introduction'], outlinePointId: 'welcome' }),
+      createMockThought({ id: 't2', date, text: 'Grace words', tags: ['Main Part'], outlinePointId: 'grace', isLocked: true }),
+    ];
+    const documentOf = (outline: typeof plan, list = thoughts) => ({
+      ...createMockSermon({ id: 'sermon-1', userId: 'user-1', thoughts: list, outline,
+        structure: { introduction: ['t1'], main: ['t2'], conclusion: [], ambiguous: [] } }),
+    });
+    /** `drawnVersion`: the version of the plan the board drew; `null` — the board knows none. */
+    const openBoard = (document = documentOf(plan), drawnVersion: typeof version | null = version) => {
+      suppressAutomaticColumnHandlers = true;
+      mockAiReviewPending = false;
+      mockCarriedThoughtId = null;
+      mockAutoPlaceThought = false;
+      focusModeState.focusedColumn = null;
+      mockEngineDocumentData = document;
+      (useSermonStructureData as jest.Mock).mockImplementation(
+        jest.requireActual<typeof import('@/hooks/useSermonStructureData')>('@/hooks/useSermonStructureData').useSermonStructureData);
+      Object.assign(mockEngineWriter, { outlinePlacementVersion: drawnVersion ? savedCopy(document.outline, drawnVersion.observedRevision) : jest.fn(() => undefined) });
+      return render(<StructurePage />);
+    };
+    /** A new copy of the document reaches the board. */
+    const arrive = (page: ReturnType<typeof render>, outline: typeof plan, list = thoughts) => {
+      mockEngineDocumentData = documentOf(outline, list);
+      page.rerender(<StructurePage />);
+    };
+    afterEach(() => {
+      (useSermonStructureData as jest.Mock).mockReset();
+      mockEngineDocumentData = null;
+      delete (mockEngineWriter as { outlinePlacementVersion?: unknown }).outlinePlacementVersion;
+    });
+    /** The points each column shows, by section. */
+    const shown = () => Object.fromEntries(['introduction', 'main', 'conclusion']
+      .map(section => [section, (mockColumnProps[section].outlinePoints as { id: string }[]).map(point => point.id)]));
+    const itemsOf = (section: string) => (mockColumnProps[section].items as { id: string }[]).map(item => item.id);
+    const subPointsShown = (section: string, pointId: string) => [...(mockColumnProps[section].outlinePoints as typeof plan.main)
+      .find(point => point.id === pointId)!.subPoints!].sort((a, b) => a.position - b.position).map(sub => sub.id);
+    const carried = (id: string, kind = POINT_KIND): MoverCarried => ({ id, kind, height: 120, home: { container: 'home', previous: null, next: null } });
+    const lift = (thing: MoverCarried) => act(() => { mockBoard!.onLift?.(thing); });
+    /** The hand lets go as the board does: the release is placed, then the carry ends. */
+    const letGo = (thing: MoverCarried, place: MoverPlace) => act(() => { mockBoard!.onPlace(thing, place); mockBoard!.onEnd?.(thing, true); });
+    const carry = (thing: MoverCarried, place: MoverPlace) => { lift(thing); letGo(thing, place); };
+    /** The next write answers only when the test says so. */
+    const holdWrite = () => {
+      const answer: { resolve?: (value: null) => void; reject?: (error: Error) => void } = {};
+      updateSermonOutline.mockImplementationOnce(() => new Promise<null>((resolve, reject) => { answer.resolve = resolve; answer.reject = reject; }));
+      return {
+        resolve: () => act(async () => { answer.resolve!(null); }),
+        reject: () => act(async () => { answer.reject!(new Error('refused')); }),
+      };
+    };
+    const ready = () => waitFor(() => expect(mockColumnProps.main).toBeDefined());
+
+    describe('a point', () => {
+      it('is written once, the way its «Переместить…» command writes it, and stands in its new place before the write is answered, without a word', async () => {
+        openBoard();
+        await ready();
+        expect(shown()).toEqual({ introduction: ['welcome'], main: ['grace', 'faith'], conclusion: [] });
+        const write = holdWrite();
+
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+
+        const after = { ...plan, main: [faith, grace] };
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', after, plan, undefined, undefined, { pointId: 'faith', before: plan, version });
+        expect(shown().main).toEqual(['faith', 'grace']);
+        await write.resolve();
+        expect(shown().main).toEqual(['faith', 'grace']);
+        expect(toast.success).not.toHaveBeenCalled();
+        expect(toast.info).not.toHaveBeenCalled();
+        expect(toast.error).not.toHaveBeenCalledWith('Failed to save the outline');
+      });
+
+      it('takes its thoughts with it into another section at once', async () => {
+        openBoard();
+        await ready();
+        holdWrite();
+        expect(itemsOf('introduction')).toEqual(['t1']);
+
+        carry(carried('welcome'), { container: pointListId('main'), previous: 'grace', next: 'faith' });
+
+        expect(shown()).toEqual({ introduction: [], main: ['grace', 'welcome', 'faith'], conclusion: [] });
+        expect(itemsOf('main')).toContain('t1');
+        expect(itemsOf('introduction')).not.toContain('t1');
+      });
+
+      it('goes back to where the document has it when its write is refused, and says so', async () => {
+        openBoard();
+        await ready();
+        const write = holdWrite();
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+        expect(shown().main).toEqual(['faith', 'grace']);
+
+        await write.reject();
+
+        expect(toast.error).toHaveBeenCalledWith('Failed to save the outline');
+        expect(shown().main).toEqual(['grace', 'faith']);
+        expect(toast.success).not.toHaveBeenCalled();
+      });
+
+      it('is not written when it is locked: the lock pins its place, and the board says so', async () => {
+        openBoard();
+        await ready();
+        carry(carried('grace'), { container: pointListId('main'), previous: 'faith', next: null });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+        expect(shown().main).toEqual(['grace', 'faith']);
+      });
+
+      it('is not written while an AI review holds the board', async () => {
+        const page = openBoard();
+        await ready();
+        mockAiReviewPending = true;
+        page.rerender(<StructurePage />);
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(toast.info).toHaveBeenCalledWith('structure.planCommands.boardHeld');
+        expect(shown().main).toEqual(['grace', 'faith']);
+      });
+
+      it('writes nothing and says nothing when let go at its own place', async () => {
+        openBoard();
+        await ready();
+        carry(carried('faith'), { container: pointListId('main'), previous: 'grace', next: null });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(toast.info).not.toHaveBeenCalled();
+        expect(shown().main).toEqual(['grace', 'faith']);
+      });
+
+      it('is written as an ordinary plan write, as its command is, when the board knows no version of the plan it drew, and is shown at once', async () => {
+        // The owner's decision: without a known version a move made by hand is written the way dragging always was here.
+        openBoard(documentOf(plan), null);
+        await ready();
+        holdWrite();
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', { ...plan, main: [faith, grace] }, plan, undefined, undefined, undefined);
+        expect(shown().main).toEqual(['faith', 'grace']);
+      });
+
+      it('moves a second time from the plan the first move left: that plan is the person\'s own unsent work, so the move is written after it, unsigned', async () => {
+        const page = openBoard();
+        await ready();
+        holdWrite();
+        holdWrite();
+        const first = { ...plan, main: [faith, grace] };
+
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+        // The document on the device holds the first move at once; no saved copy shows it yet.
+        arrive(page, first);
+        carry(carried('welcome'), { container: pointListId('main'), previous: 'grace', next: null });
+
+        const second = { ...first, introduction: [], main: [faith, grace, welcome] };
+        expect(updateSermonOutline).toHaveBeenCalledTimes(2);
+        expect(updateSermonOutline.mock.calls[0][5]).toEqual({ pointId: 'faith', before: plan, version });
+        expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', second, first, undefined, undefined, undefined]);
+        expect(shown()).toEqual({ introduction: [], main: ['faith', 'grace', 'welcome'], conclusion: [] });
+      });
+
+      it('names the version the board last drew when the board stood still for the hand while another device changed the plan', async () => {
+        const page = openBoard();
+        await ready();
+        const welcomeInHand = carried('welcome');
+        lift(welcomeInHand);
+        // Another device turned the main part round; its copy is saved as revision 8. The held board still shows the old order.
+        const turned = { ...plan, main: [faith, grace] };
+        Object.assign(mockEngineWriter, { outlinePlacementVersion: savedCopy(turned, 8) });
+        arrive(page, turned);
+
+        letGo(welcomeInHand, { container: pointListId('main'), previous: 'grace', next: 'faith' });
+
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        expect(updateSermonOutline.mock.calls[0][5]).toEqual({ pointId: 'welcome', before: plan, version });
+      });
+
+      it('keeps naming the version it last drew from the document after a move shown by hand, for a plan no saved copy shows', async () => {
+        openBoard();
+        await ready();
+        // A newer saved copy of the same plan reaches the device; the board has not drawn it.
+        Object.assign(mockEngineWriter, { outlinePlacementVersion: savedCopy(plan, 8) });
+        holdWrite();
+        holdWrite();
+
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+        carry(carried('welcome'), { container: pointListId('main'), previous: 'grace', next: null });
+
+        const first = { ...plan, main: [faith, grace] };
+        // The first move starts from a plan the newer copy shows: it names that copy.
+        expect(updateSermonOutline.mock.calls[0][5]).toEqual({ pointId: 'faith', before: plan, version: { generation: 'g', observedRevision: 8 } });
+        // The second starts from what the hand showed; no saved copy shows it, and the board drew revision 7 last.
+        expect(updateSermonOutline.mock.calls[1][5]).toEqual({ pointId: 'welcome', before: first, version });
+      });
+
+      it('holds the board while its write is unanswered: a newer copy of the document is painted once the write is answered', async () => {
+        const page = openBoard();
+        await ready();
+        const write = holdWrite();
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+
+        // The document keeps the move, and another device has added a point to the conclusion.
+        const late = createMockSermonPoint({ id: 'late', text: 'Late' });
+        arrive(page, { ...plan, main: [faith, grace], conclusion: [late] });
+        expect(shown().conclusion).toEqual([]);
+        expect(shown().main).toEqual(['faith', 'grace']);
+
+        await write.resolve();
+        expect(shown()).toEqual({ introduction: ['welcome'], main: ['faith', 'grace'], conclusion: ['late'] });
+      });
+
+      it('holds the board while it is in the hand: a newer copy of the document waits until the hand lets go', async () => {
+        const page = openBoard();
+        await ready();
+        const faithInHand = carried('faith');
+        lift(faithInHand);
+
+        arrive(page, { ...plan, conclusion: [createMockSermonPoint({ id: 'late', text: 'Late' })] });
+        expect(shown().conclusion).toEqual([]);
+
+        // Called off: nothing is placed.
+        act(() => { mockBoard!.onEnd?.(faithInHand, false); });
+        expect(shown().conclusion).toEqual(['late']);
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+      });
+    });
+
+    // The board stands still while a node is in the hand; the document may move on meanwhile (another device). The
+    // release is checked against the document as it is now, not only against the board the hand saw.
+    describe('when the document moved on while the node was in the hand', () => {
+      const [hook, question] = welcome.subPoints!;
+      /** Lifts the node, lets the new copy of the document arrive (the held board waits), and lets go. */
+      const carryWhileItArrives = async (thing: MoverCarried, place: MoverPlace, outline: typeof plan, list = thoughts) => {
+        const page = openBoard();
+        await ready();
+        lift(thing);
+        arrive(page, outline, list);
+        letGo(thing, place);
+        return page;
+      };
+      const lockedWelcome = thoughts.map(thought => (thought.id === 't1' ? { ...thought, isLocked: true } : thought));
+
+      it('writes nothing for a point the document no longer holds, shows nothing and says nothing', async () => {
+        await carryWhileItArrives(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' }, { ...plan, main: [grace] });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(toast.info).not.toHaveBeenCalled();
+        expect(toast.success).not.toHaveBeenCalled();
+        // The hold is over: the board shows the document.
+        expect(shown().main).toEqual(['grace']);
+      });
+
+      it('does not move a point the document locked meanwhile, though the board still showed it open, and says so', async () => {
+        await carryWhileItArrives(carried('welcome'), { container: pointListId('main'), previous: 'grace', next: 'faith' }, plan, lockedWelcome);
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+      });
+
+      it('does not move a point into a section that left the screen under the hand', async () => {
+        const page = openBoard();
+        await ready();
+        const thing = carried('welcome');
+        lift(thing);
+        focusModeState.focusedColumn = 'introduction';
+        page.rerender(<StructurePage />);
+        letGo(thing, { container: pointListId('main'), previous: 'grace', next: 'faith' });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['stands under another point now', { ...plan, introduction: [{ ...welcome, subPoints: [hook] }], main: [grace, { ...faith, subPoints: [question] }] }],
+        ['lost its point', { ...plan, introduction: [] }],
+      ])('writes nothing for a sub-point that %s in the document', async (_name, outline) => {
+        await carryWhileItArrives(carried('question', subPointKind('welcome')), { container: subPointListId('welcome'), previous: null, next: 'hook' }, outline);
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+      });
+
+      it('does not move a sub-point whose point the document locked meanwhile, and says so', async () => {
+        await carryWhileItArrives(carried('question', subPointKind('welcome')), { container: subPointListId('welcome'), previous: null, next: 'hook' }, plan, lockedWelcome);
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+      });
+
+      it('does not move a sub-point whose section left the screen under the hand', async () => {
+        const page = openBoard();
+        await ready();
+        const thing = carried('question', subPointKind('welcome'));
+        lift(thing);
+        focusModeState.focusedColumn = 'main';
+        page.rerender(<StructurePage />);
+        letGo(thing, { container: subPointListId('welcome'), previous: null, next: 'hook' });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('a sub-point', () => {
+      const question = (kind = subPointKind('welcome')) => carried('question', kind);
+
+      it('is written once with the sub-point move its command writes, and stands in its new place at once, without a word', async () => {
+        openBoard();
+        await ready();
+        const write = holdWrite();
+
+        carry(question(), { container: subPointListId('welcome'), previous: null, next: 'hook' });
+
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        const call = updateSermonOutline.mock.calls[0];
+        expect(call).toHaveLength(5);
+        const [id, after, before, collision, sequence] = call;
+        expect([id, before, collision]).toEqual(['sermon-1', plan, undefined]);
+        expect(sortSubPointsByPosition(after.introduction[0].subPoints).map((sub: { id: string }) => sub.id)).toEqual(['question', 'hook']);
+        expect(sequence).toEqual({ apply: expect.any(Function), subPointMove: { pointId: 'question', before: plan, version } });
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['question', 'hook']);
+
+        await write.resolve();
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['question', 'hook']);
+        expect(toast.success).not.toHaveBeenCalled();
+      });
+
+      it('is signed with the version the board last drew a second time right after the first, though the board is ahead of the saved copy', async () => {
+        // The engine chains the person's own sub-point moves itself: a sub-point's move is never written unsigned.
+        const page = openBoard();
+        await ready();
+        holdWrite();
+        holdWrite();
+        carry(question(), { container: subPointListId('welcome'), previous: null, next: 'hook' });
+        const first = updateSermonOutline.mock.calls[0][1];
+        // The document on the device holds the first move at once; the saved copy still shows the old plan.
+        arrive(page, first);
+
+        carry(carried('hook', subPointKind('welcome')), { container: subPointListId('welcome'), previous: null, next: 'question' });
+
+        expect(updateSermonOutline).toHaveBeenCalledTimes(2);
+        const [, after, before, , sequence] = updateSermonOutline.mock.calls[1];
+        expect(before).toEqual(first);
+        expect(sortSubPointsByPosition(after.introduction[0].subPoints).map((sub: { id: string }) => sub.id)).toEqual(['hook', 'question']);
+        expect(sequence.subPointMove).toEqual({ pointId: 'hook', before: first, version });
+      });
+
+      it('goes back to where the document has it when its write is refused, and says so', async () => {
+        openBoard();
+        await ready();
+        const write = holdWrite();
+        carry(question(), { container: subPointListId('welcome'), previous: null, next: 'hook' });
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['question', 'hook']);
+
+        await write.reject();
+
+        expect(toast.error).toHaveBeenCalledWith('Failed to save the outline');
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['hook', 'question']);
+      });
+
+      it('is not written when let go among the sub-points of another point', async () => {
+        openBoard();
+        await ready();
+        carry(question(), { container: subPointListId('faith'), previous: null, next: null });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['hook', 'question']);
+      });
+
+      it('is not written under a locked point', async () => {
+        openBoard();
+        await ready();
+        carry(carried('kept', subPointKind('grace')), { container: subPointListId('grace'), previous: null, next: 'given' });
+        expect(updateSermonOutline).not.toHaveBeenCalled();
+        expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
+      });
+
+      it('is written as an ordinary plan write, as its command is, when the board knows no version of the plan it drew, and is shown at once', async () => {
+        openBoard(documentOf(plan), null);
+        await ready();
+        holdWrite();
+        carry(question(), { container: subPointListId('welcome'), previous: null, next: 'hook' });
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        const [, , before, collision, sequence] = updateSermonOutline.mock.calls[0];
+        expect([before, collision]).toEqual([plan, undefined]);
+        expect(sequence).toEqual({ apply: expect.any(Function) });
+        expect(sequence).not.toHaveProperty('subPointMove');
+        expect(subPointsShown('introduction', 'welcome')).toEqual(['question', 'hook']);
+      });
     });
   });
 

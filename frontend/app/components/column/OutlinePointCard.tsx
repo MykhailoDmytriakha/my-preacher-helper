@@ -15,7 +15,7 @@ import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { OutlinePointGuidanceTooltip } from '@/components/SermonGuidanceTooltips';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useRecordingOwner } from '@/hooks/useRecordingOwner';
-import { moverContainerProps, useMoverGap } from '@/mover/react';
+import { moverContainerProps, useMoverGap, type MoverGripProps } from '@/mover/react';
 import { getOutlinePointAiSortState } from '@/utils/aiSorting';
 import { debugLog } from '@/utils/debugMode';
 import { capitalizeFirstLetter, changedCapitalizedTitle } from '@/utils/textNormalization';
@@ -58,8 +58,11 @@ export const OutlinePointCard: React.FC<{
   isSorting?: boolean;
   isSortReviewPending?: boolean;
   sortingOutlinePointId?: string | null;
-  // Drag handle props for normal mode reordering
-  dragHandleProps?: React.HTMLAttributes<HTMLElement> | null;
+  /**
+   * For the grip that lifts the whole block (`MoverGripItem` around it); `null` or absent — the block is not lifted
+   * here (it is locked, an AI review owns the board, one section is in focus).
+   */
+  gripProps?: MoverGripProps | null;
   onEditPoint?: (point: SermonPoint) => void;
   onDeletePoint?: (pointId: string) => void;
   /** Opens «Переместить…»: another place in the section or another section, without dragging. */
@@ -73,7 +76,8 @@ export const OutlinePointCard: React.FC<{
   onSetPointNote?: (pointId: string, note?: string) => void;
   onSetSubPointNote?: (pointId: string, subPointId: string, note?: string) => void;
   onDeleteSubPoint?: (outlinePointId: string, subPointId: string) => void;
-  onReorderSubPoints?: (outlinePointId: string, sourceIndex: number, destinationIndex: number) => void;
+  /** Told when the block starts and stops recording or sending a take (its own microphone or a sub-point's). */
+  onRecordingChange?: (pointId: string, busy: boolean) => void;
   showNotes?: boolean;
 }> = ({
   point,
@@ -98,7 +102,7 @@ export const OutlinePointCard: React.FC<{
   isSorting = false,
   isSortReviewPending = false,
   sortingOutlinePointId,
-  dragHandleProps,
+  gripProps,
   onEditPoint,
   onDeletePoint,
   onMovePoint,
@@ -109,7 +113,7 @@ export const OutlinePointCard: React.FC<{
   onSetPointNote,
   onSetSubPointNote,
   onDeleteSubPoint,
-  onReorderSubPoints,
+  onRecordingChange,
   showNotes = false,
   // eslint-disable-next-line sonarjs/cognitive-complexity -- dense UI component with multiple conditional controls
 }) => {
@@ -136,6 +140,18 @@ export const OutlinePointCard: React.FC<{
 
   // Local state for audio recording (per outline point)
   const [isRecordingAudio, setIsRecordingAudio] = React.useState<boolean>(false);
+  // The microphones that are on in this block: the point's own ('') and each sub-point's. A block put into another
+  // section is drawn anew there, and a take in progress would be lost with the old one — so the block is not lifted,
+  // and not sent away by «Переместить…», while it records or sends a take.
+  const [openMicrophones, setOpenMicrophones] = React.useState<ReadonlySet<string>>(() => new Set());
+  const reportMicrophone = React.useCallback((owner: string, on: boolean) => {
+    setOpenMicrophones(current => {
+      if (current.has(owner) === on) return current;
+      const next = new Set(current);
+      if (on) next.add(owner); else next.delete(owner);
+      return next;
+    });
+  }, []);
   const [subPointProcessingTarget, setSubPointProcessingTarget] = React.useState<string | null>(null);
   const [subPointAudioErrors, setSubPointAudioErrors] = React.useState<Record<string, FailureWords>>({});
 
@@ -148,6 +164,13 @@ export const OutlinePointCard: React.FC<{
       });
     };
   }, []);
+
+  const isRecordingBusy = openMicrophones.size > 0 || isRecordingAudio || subPointProcessingTarget !== null;
+  React.useEffect(() => {
+    onRecordingChange?.(point.id, isRecordingBusy);
+  }, [onRecordingChange, point.id, isRecordingBusy]);
+  // The block is gone (the point was removed): it records nothing any more.
+  React.useEffect(() => () => onRecordingChange?.(point.id, false), [onRecordingChange, point.id]);
 
   const setSubPointAudioError = React.useCallback((subPointId: string, error: FailureWords | null) => {
     setSubPointAudioErrors((previous) => {
@@ -231,6 +254,7 @@ export const OutlinePointCard: React.FC<{
           });
         }}
         isProcessing={subPointProcessingTarget === subPoint.id}
+        onRecordingStateChange={(on) => reportMicrophone(subPoint.id, on)}
         onError={(error) => {
           setSubPointAudioError(subPoint.id, error);
           setSubPointProcessingTarget((current) => current === subPoint.id ? null : current);
@@ -383,7 +407,9 @@ export const OutlinePointCard: React.FC<{
 
   return (
     <>
+      {/* `data-mover-body`: carried, the block flies as this card, without the spacing kept around it. */}
       <div
+        data-mover-body=""
         {...(isCollapsed ? moverContainerProps(ownLaneId, THOUGHT_KIND) : {})}
         className={`group ${hoverActions.row} ${colors.border} ${colors.bg} rounded-lg transition duration-200 ${isShellTarget ? 'ring-2 ring-blue-400 shadow-lg' : 'shadow-sm hover:shadow-md'
           }`}
@@ -396,7 +422,6 @@ export const OutlinePointCard: React.FC<{
           onAdd={onAddSubPoint ?? (() => undefined)}
           onEdit={onEditSubPoint ?? (() => undefined)}
           onDelete={onDeleteSubPoint ?? (() => undefined)}
-          onReorder={onReorderSubPoints}
           getAffectedThoughtCount={(spId) => pointItems.filter((it) => it.subPointId === spId).length}
           t={t}
           // Sub-points live in the lanes below (rename, delete, «+ Добавить подпункт»); the list above repeated them.
@@ -410,14 +435,17 @@ export const OutlinePointCard: React.FC<{
                   cannot hold the whole title beside the actions, the actions move to a second line
                   instead of squeezing the title to a few letters. */}
               <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 w-full">
-                {/* Drag handle for normal mode reordering */}
-                {dragHandleProps && (
+                {/* The grip: the one part of the block that lifts it. The column gives none for a block that stays
+                    put (locked, held); the block itself offers none while its title is typed or it records or
+                    sends a take — it knows that a moment before the column does. */}
+                {gripProps && !isEditingLocally && !isRecordingBusy && (
                   <div
-                    {...(dragHandleProps as React.HTMLAttributes<HTMLDivElement>)}
-                    className={isPointLocked ? "hidden" : `cursor-grab opacity-50 hover:opacity-90 flex-shrink-0 transition-opacity ${colors.headerText}`}
-                    title={!isPointLocked ? t('common.dragToReorder', { defaultValue: 'Drag to reorder' }) : undefined}
+                    {...gripProps}
+                    data-testid={`point-grip-${point.id}`}
+                    className={`cursor-grab opacity-50 hover:opacity-90 flex-shrink-0 transition-opacity ${colors.headerText}`}
+                    title={t('common.dragToReorder', { defaultValue: 'Drag to reorder' })}
                   >
-                    {!isPointLocked && <Bars3Icon className="h-4 w-4" />}
+                    <Bars3Icon className="h-4 w-4" />
                   </div>
                 )}
 
@@ -479,6 +507,7 @@ export const OutlinePointCard: React.FC<{
                         title={transcriptionBlocked ? transcriptionUnavailableLabel : undefined}
                         transcriptionError={audioError ?? null}
                         onClearError={onClearAudioError}
+                        onRecordingStateChange={(on) => reportMicrophone('', on)}
                         onRecordingComplete={(audioBlob) => {
                           if (transcriptionBlocked) return;
                           if (!sermonId) return;
@@ -534,7 +563,8 @@ export const OutlinePointCard: React.FC<{
           onEditSubPoint={onEditSubPoint}
           onDeleteSubPoint={onDeleteSubPoint}
           getAffectedThoughtCount={(spId) => pointItems.filter((it) => it.subPointId === spId).length}
-          onMoveSubPoint={isFocusMode ? undefined : onMoveSubPoint}
+          // Sent under another point, a sub-point's lane is drawn anew there: not while the block records or sends a take.
+          onMoveSubPoint={isFocusMode || isRecordingBusy ? undefined : onMoveSubPoint}
           t={t}
         />}
       </div>

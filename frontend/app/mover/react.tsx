@@ -32,7 +32,7 @@ class MoverStore {
 
 interface MoverContextValue {
   store: MoverStore;
-  press: (event: React.PointerEvent, item: { id: string; kind: string; element: HTMLElement }) => void;
+  press: (event: React.PointerEvent, item: { id: string; kind: string; element: HTMLElement; grip?: boolean }) => void;
 }
 
 const MoverContext = createContext<MoverContextValue | null>(null);
@@ -75,7 +75,13 @@ export function MoverBoard({ onPlace, onLift, onEnd, topInset = 0, children }: M
       },
     }, { topInset: () => live.current.topInset });
     mover.current = created;
-    return () => { created.destroy(); mover.current = null; state.set(IDLE); };
+    return () => {
+      // The board goes away with a thing in the hand (the page shows its loading or error screen): the host is told
+      // the carry is over, or what it holds still for the hand would stay held.
+      const { carried } = state.get();
+      created.destroy(); mover.current = null; state.set(IDLE);
+      if (carried) live.current.onEnd?.(carried, false);
+    };
   }, []);
 
   const value = useMemo<MoverContextValue>(() => ({
@@ -100,16 +106,20 @@ export function useMoverCarried(): MoverCarried | null {
 /**
  * A card that can be carried. Spread `props` on its root element. While it is in the hand the element is `hidden`
  * (it keeps its React state and takes no room — the gap stands for it).
+ *
+ * `grip`: the card lifts by its grip only — spread `gripProps` on it; a press anywhere else on the card is not a lift
+ * (a point's block is full of thoughts and buttons of its own).
  */
-export function useMoverItem(id: string, kind: string, options: { disabled?: boolean } = {}) {
+export function useMoverItem(id: string, kind: string, options: { disabled?: boolean; grip?: boolean } = {}) {
   const context = useContext(MoverContext);
   const element = useRef<HTMLElement | null>(null);
   const carried = useMoverState(state => state.carried?.id === id && state.carried.kind === kind);
   const liftable = Boolean(context) && !options.disabled;
+  const byGrip = Boolean(options.grip);
   const press = context?.press;
   const onPointerDown = useCallback((event: React.PointerEvent) => {
-    if (element.current && press) press(event, { id, kind, element: element.current });
-  }, [press, id, kind]);
+    if (element.current && press) press(event, { id, kind, element: element.current, grip: byGrip });
+  }, [press, id, kind, byGrip]);
   const ref = useCallback((node: HTMLElement | null) => { element.current = node; }, []);
   return {
     carried,
@@ -117,9 +127,28 @@ export function useMoverItem(id: string, kind: string, options: { disabled?: boo
       ref,
       'data-mover-item': id,
       hidden: carried || undefined,
-      ...(liftable && { onPointerDown, style: LIFTABLE_STYLE }),
+      ...(liftable && !byGrip && { onPointerDown, style: LIFTABLE_STYLE }),
     },
+    /** For the grip of a card lifted by its grip; empty while the card cannot be lifted. */
+    gripProps: liftable && byGrip ? { onPointerDown, style: LIFTABLE_STYLE, 'data-gesture-ignore': true } : null,
   };
+}
+
+export type MoverGripProps = NonNullable<ReturnType<typeof useMoverItem>['gripProps']>;
+
+/**
+ * A card lifted by its grip, as an element of its own: a list that maps over its rows cannot call a hook per row.
+ * `children` gets the props for the grip — `null` while the card cannot be lifted (it is locked, the board is held).
+ */
+export function MoverGripItem({ id, kind, disabled, as: Tag = 'div', children, ...rest }: {
+  id: string;
+  kind: string;
+  disabled?: boolean;
+  as?: 'div' | 'li';
+  children: (gripProps: MoverGripProps | null) => React.ReactNode;
+} & Omit<React.HTMLAttributes<HTMLElement>, 'children' | 'id'>) {
+  const mover = useMoverItem(id, kind, { disabled, grip: true });
+  return React.createElement(Tag, { ...rest, ...mover.props }, children(mover.gripProps));
 }
 
 /** A resting finger must not call up the system's text selection or link menu on a card that lifts. */
@@ -156,10 +185,38 @@ export function moverGapIndex(ids: string[], gap: { previous: string | null; nex
   return gap.previous === null && gap.next === null ? 0 : undefined;
 }
 
-/** The room the neighbours make: as tall as the thing in the hand. */
-export function MoverGap({ height, className = '' }: { height: number; className?: string }) {
+/**
+ * What a list draws for the hand while a thing of `kind` is carried. `entryIds` are the list's entries in the order
+ * it renders them, the carried one included: it stays rendered, hidden by the mover, and the gap stands for it.
+ * A thing of another kind over the same container opens no gap here (a section's body takes thoughts and points).
+ */
+export interface MoverListView {
+  /** Where the open gap goes: right before the rendered entry `before`, or after the last one when it is null. */
+  gap: { before: string | null; height: number } | null;
+  /** The list shows nothing but, perhaps, the thing in the hand. */
+  empty: boolean;
+}
+
+export function useMoverList(containerId: string, kind: string, entryIds: readonly string[]): MoverListView {
+  const target = useMoverGap(containerId);
+  const carried = useMoverCarried();
+  const mine = carried?.kind === kind;
+  const shown = mine ? entryIds.filter(id => id !== carried.id) : [...entryIds];
+  const index = mine && target ? moverGapIndex(shown, target) : undefined;
+  const gap = target && index !== undefined ? { before: shown[index] ?? null, height: target.height } : null;
+  return { gap, empty: shown.length === 0 };
+}
+
+/**
+ * The room the neighbours make: as tall as the thing in the hand. `inset`: the card carries its spacing to the next
+ * card inside itself (padding), so the gap keeps that much of its height clear below the dashed box.
+ */
+export function MoverGap({ height, className = '', inset = 0 }: { height: number; className?: string; inset?: number }) {
+  const box = 'rounded-lg border-2 border-dashed border-blue-300/80 bg-blue-50/50 dark:border-blue-500/50 dark:bg-blue-900/15';
+  if (!inset) return <div data-mover-gap aria-hidden="true" style={{ height }} className={`${box} ${className}`} />;
   return (
-    <div data-mover-gap aria-hidden="true" style={{ height }}
-      className={`rounded-lg border-2 border-dashed border-blue-300/80 bg-blue-50/50 dark:border-blue-500/50 dark:bg-blue-900/15 ${className}`} />
+    <div data-mover-gap aria-hidden="true" style={{ height, paddingBottom: inset }} className={className}>
+      <div className={`h-full ${box}`} />
+    </div>
   );
 }

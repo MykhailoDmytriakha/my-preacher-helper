@@ -1,5 +1,4 @@
 
-import { type DropResult } from "@hello-pangea/dnd";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -106,7 +105,10 @@ export function useColumnOutlineState({
     return () => { captureOwner.active = false; captureOwner.capture.observeView({}); };
   }, [captureOwner]);
   useLayoutEffect(() => { captureOwner.capture.observeView(incomingOutline); }, [captureOwner, incomingOutline]);
-  useEffect(() => {
+  // Before the screen is painted: a point carried by hand must stand in this column's list by the time its release
+  // returns (the mover reads the page right after it). A layout effect redraws at once, inside the same synchronous
+  // update; a passive effect would let the old list be measured, and painted, first.
+  useLayoutEffect(() => {
     setLocalSermonPoints(initialSermonPoints);
     baseOutlineRef.current = incomingOutline;
   }, [initialSermonPoints, incomingOutline]);
@@ -326,21 +328,6 @@ export function useColumnOutlineState({
     }
   };
 
-  const handleDragEnd = (result: DropResult) => {
-    const { source, destination } = result;
-
-    if (!destination || destination.index === source.index) {
-      return;
-    }
-
-    const updatedPoints = Array.from(localSermonPoints);
-    const [removed] = updatedPoints.splice(source.index, 1);
-    updatedPoints.splice(destination.index, 0, removed);
-
-    setLocalSermonPoints(updatedPoints);
-    triggerSaveOutline(updatedPoints);
-  };
-
   const handleGenerateSermonPoints = async () => {
     if (aiBlocked || !sermonId) return;
 
@@ -459,26 +446,6 @@ export function useColumnOutlineState({
     onSubPointDeleted?.(outlinePointId, subPointId, id);
   };
 
-  const handleReorderSubPoints = (outlinePointId: string, sourceIndex: number, destinationIndex: number) => {
-    if (sourceIndex === destinationIndex) return;
-
-    const updatedPoints = localSermonPoints.map((point) => {
-      if (point.id !== outlinePointId || !point.subPoints) return point;
-      const reordered = Array.from(point.subPoints);
-      const [removed] = reordered.splice(sourceIndex, 1);
-      reordered.splice(destinationIndex, 0, removed);
-      // Re-assign positions after reorder
-      const repositioned = reordered.map((sp, idx) => ({
-        ...sp,
-        position: (idx + 1) * 1000,
-      }));
-      return { ...point, subPoints: repositioned };
-    });
-
-    setLocalSermonPoints(updatedPoints);
-    triggerSaveOutline(updatedPoints);
-  };
-
   return {
     localSermonPoints,
     editingPointId,
@@ -509,13 +476,11 @@ export function useColumnOutlineState({
     openInsertPointForm,
     closeInsertPointForm,
     handleInsertSave,
-    handleDragEnd,
     handleGenerateSermonPoints,
     // Sub-point operations
     handleAddSubPoint,
     handleEditSubPoint,
     handleSetSubPointNote,
     handleDeleteSubPoint,
-    handleReorderSubPoints,
   };
 }

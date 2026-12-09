@@ -245,6 +245,192 @@ describe('a box that is a card of its lane and a lane of its own', () => {
   });
 });
 
+describe('the page scrolling under the hand', () => {
+  // The hand stands at 250, inside the lane; «c» (200–290) is the nearest card, and the hand is in its lower half.
+  // Then «c» is drawn at 500–590: read again, the nearest card is «a», and the place is right after it.
+  const scrollWhileCarrying = (scrolled: EventTarget) => {
+    press(); moveTo(150, 150);
+    moveTo(150, 30);
+    place(c, rect(0, 500, 300, 90));
+    scrolled.dispatchEvent(new Event('scroll'));
+    moveTo(150, 250);
+    return calls[calls.length - 1][2];
+  };
+  const stickTo = (element: HTMLElement) => { element.style.position = 'sticky'; };
+
+  it('does not read the places again for a page scroll: places are kept in page coordinates', () => {
+    expect(scrollWhileCarrying(document)).toEqual({ container: 'lane', previous: 'c', next: null });
+  });
+
+  it('reads the places again for a page scroll when a place stays with the window (a sticky panel)', () => {
+    stickTo(lane);
+    expect(scrollWhileCarrying(document)).toEqual({ container: 'lane', previous: 'a', next: 'c' });
+  });
+
+  it('reads the places again for a page scroll when the place stands inside a sticky panel', () => {
+    const panel = document.createElement('div');
+    lane.before(panel);
+    panel.append(lane);
+    stickTo(panel);
+    expect(scrollWhileCarrying(document)).toEqual({ container: 'lane', previous: 'a', next: 'c' });
+  });
+
+  it('asks again which places stay with the window after the window changes size', () => {
+    // At the lift the lane is an ordinary box; on the new width it is a sticky panel.
+    press(); moveTo(150, 150);
+    moveTo(150, 30);
+    stickTo(lane);
+    window.dispatchEvent(new Event('resize'));
+    place(c, rect(0, 500, 300, 90));
+    document.dispatchEvent(new Event('scroll'));
+    moveTo(150, 250);
+    expect(calls[calls.length - 1][2]).toEqual({ container: 'lane', previous: 'a', next: 'c' });
+  });
+
+  it('reads the places again when a box with its own scrollbar scrolls', () => {
+    expect(scrollWhileCarrying(lane)).toEqual({ container: 'lane', previous: 'a', next: 'c' });
+  });
+});
+
+describe('a card lifted by its grip', () => {
+  // The grip of «b» is a button: a control the card would otherwise leave to itself.
+  const pressGrip = (grip: boolean) => {
+    const event = pointer('pointerdown', 150, 140);
+    Object.defineProperty(event, 'target', { value: b.querySelector('button') });
+    mover.press(event, { id: 'b', kind: 'thought', element: b, grip });
+  };
+
+  it('lifts from a press on its grip, whatever the grip is made of', () => {
+    pressGrip(true);
+    moveTo(150, 200);
+    expect(names()).toEqual(['lift']);
+    expect(calls[0][1]).toEqual(expect.objectContaining({ id: 'b', home: { container: 'lane', previous: 'a', next: 'c' } }));
+  });
+
+  it('still leaves a press on that control to the control when the card is not lifted by its grip', () => {
+    pressGrip(false);
+    moveTo(150, 200);
+    expect(names()).toEqual([]);
+    expect(mover.carrying).toBe(false);
+  });
+});
+
+describe('the copy under the hand', () => {
+  // «b» is wider than what is seen of it: its body (10–290 × 100–174) is the card, the rest is the spacing below it.
+  const dressB = (copyClass: string | null) => {
+    b.innerHTML = '<div data-mover-body="" data-testid="body">Seen <button type="button">menu</button></div><span>spacing</span>';
+    if (copyClass !== null) b.setAttribute('data-mover-copy-class', copyClass);
+    place(b.querySelector('[data-mover-body]')!, rect(10, 100, 280, 74));
+  };
+
+  it('is the card\'s body, as large as the body, held where the hand took it', () => {
+    dressB(null);
+    press(150, 140); moveTo(150, 150);
+    expect(copy()!.textContent).toBe('Seen menu');
+    expect(copy()!.hasAttribute('data-mover-body')).toBe(false);
+    expect((copy() as HTMLElement).style.width).toBe('280px');
+    expect((copy() as HTMLElement).style.height).toBe('74px');
+    // Taken 140 px right of the body's left edge and 40 px below its top: the copy keeps that under the hand.
+    expect((copy() as HTMLElement).style.transform).toBe('translate(10px, 110px)');
+    // The gap stands for the whole card, its spacing included: lifting moves nothing.
+    expect(calls[0][1].height).toBe(90);
+  });
+
+  it('is the whole card when the card names no body', () => {
+    press(150, 140); moveTo(150, 150);
+    expect((copy() as HTMLElement).style.width).toBe('300px');
+    expect((copy() as HTMLElement).style.height).toBe('90px');
+  });
+
+  it('wears the classes the card names for it, and takes no focus or press', () => {
+    dressB('bg-slate-700  text-white');
+    press(150, 140); moveTo(150, 150);
+    expect(copy()!.classList.contains('bg-slate-700')).toBe(true);
+    expect(copy()!.classList.contains('text-white')).toBe(true);
+    expect(copy()!.hasAttribute('inert')).toBe(true);
+    expect(copy()!.getAttribute('aria-hidden')).toBe('true');
+  });
+});
+
+describe('the landing', () => {
+  const shown = (el: Element) => { el.getClientRects = () => [rect(0, 0, 300, 90)] as unknown as DOMRectList; };
+  let animated: Array<{ element: Element; keyframes: Keyframe[] }>;
+  const originalAnimate = Element.prototype.animate;
+  beforeEach(() => {
+    animated = [];
+    Element.prototype.animate = function animate(this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null) {
+      animated.push({ element: this, keyframes: keyframes as Keyframe[] });
+      return { cancel: () => undefined, onfinish: null, oncancel: null } as unknown as Animation;
+    };
+  });
+  afterEach(() => { Element.prototype.animate = originalAnimate; });
+  /** What faded in under the landing copy: the card the copy landed on. */
+  const landedOn = () => animated.filter(({ keyframes }) => keyframes[0]?.opacity === 0.25).map(({ element }) => element);
+  /** The host draws the card in the container it was put into, as React would on release. */
+  const drawOnRelease = (card: Element) => {
+    mover.destroy();
+    mover = new Mover({ ...host, onRelease: (carried, target) => { host.onRelease(carried, target); other.append(card); } });
+  };
+
+  it('lands on the card in the container it was put into, though the page shows the same id earlier elsewhere', () => {
+    // A heading among thoughts carries the same id, before the board, and it is on the screen.
+    const elsewhere = document.createElement('div');
+    elsewhere.setAttribute('data-mover-item', 'b');
+    document.body.prepend(elsewhere);
+    shown(elsewhere);
+    const landed = document.createElement('div');
+    landed.setAttribute('data-mover-item', 'b');
+    shown(landed);
+    drawOnRelease(landed);
+
+    press(); moveTo(150, 150);
+    release(550, 150);
+
+    // The very element, not one that looks the same: the two cards are equal in everything but where they stand.
+    expect(landedOn()).toHaveLength(1);
+    expect(landedOn()[0]).toBe(landed);
+  });
+
+  it('lands on the card\'s body when the card names one', () => {
+    b.innerHTML = '<div data-mover-body="">Seen</div>';
+    shown(b);
+    drawOnRelease(b);
+
+    press(); moveTo(150, 150);
+    release(550, 150);
+
+    expect(landedOn()).toHaveLength(1);
+    expect(landedOn()[0]).toBe(b.querySelector('[data-mover-body]'));
+  });
+});
+
+describe('Escape', () => {
+  const pageHears = jest.fn();
+  beforeEach(() => { pageHears.mockClear(); document.addEventListener('keydown', pageHears); });
+  afterEach(() => document.removeEventListener('keydown', pageHears));
+  const escapeInTheEditor = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+
+  it('calls a carry off before the page hears it: the editor that has the focus keeps its text', () => {
+    press(); moveTo(150, 150);
+    escapeInTheEditor();
+    expect(pageHears).not.toHaveBeenCalled();
+    expect(mover.carrying).toBe(false);
+    expect(names()).toEqual(['lift', 'release']);
+  });
+
+  it('is the page\'s when nothing is in the hand', () => {
+    escapeInTheEditor();
+    expect(pageHears).toHaveBeenCalledTimes(1);
+  });
+
+  it('is the page\'s when a press has not lifted anything yet', () => {
+    press();
+    escapeInTheEditor();
+    expect(pageHears).toHaveBeenCalledTimes(1);
+    expect(names()).toEqual([]);
+  });
+});
+
 describe('calling it off', () => {
   it.each([
     ['Escape', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))],

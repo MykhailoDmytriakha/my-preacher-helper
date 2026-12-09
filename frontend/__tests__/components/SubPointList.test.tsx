@@ -1,4 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+
+import { MoverBoard } from '@/mover/react';
 
 jest.mock('@hello-pangea/dnd', () => {
   const React = require('react');
@@ -403,6 +405,115 @@ describe('SubPointList', () => {
 });
 
 
+
+// The structure page carries sub-points by the project's own mover; the classic outline keeps the library.
+describe('SubPointList carried by the mover', () => {
+  const rect = (left: number, top: number, width: number, height: number) =>
+    ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+  const pointer = (type: string, x: number, y: number) =>
+    Object.assign(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }), { pointerId: 1, pointerType: 'mouse' });
+  const three = [
+    { id: 'sub-1', text: 'Saul', position: 1000 },
+    { id: 'sub-2', text: 'Barnabas', position: 2000 },
+    { id: 'sub-3', text: 'Silas', position: 3000 },
+  ];
+  const carry = { listId: 'subpoints/point-1', kind: 'subpoint:point-1' };
+  const list = () => document.querySelector('[data-mover-container="subpoints/point-1"]') as HTMLElement;
+  const row = (text: string) => screen.getByText(text).closest('[data-mover-item]') as HTMLElement;
+  const gripOf = (text: string) => row(text).querySelector('[data-gesture-ignore]');
+  const renderList = (props: Partial<React.ComponentProps<typeof SubPointList>> = {}, onPlace = jest.fn()) => {
+    const view = render(
+      <MoverBoard onPlace={onPlace}>
+        <SubPointList subPoints={three} outlinePointId="point-1" isPointLocked={false} onAdd={jest.fn()} onEdit={jest.fn()} onDelete={jest.fn()}
+          carry={carry} t={t} isSidebar {...props} />
+      </MoverBoard>,
+    );
+    return { ...view, onPlace };
+  };
+  afterEach(() => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); }));
+
+  it('is a list that takes the sub-points of its point, each row lifted by its grip', () => {
+    renderList();
+    expect(list()).toHaveAttribute('data-mover-accepts', 'subpoint:point-1');
+    expect(['Saul', 'Barnabas', 'Silas'].map(text => row(text).getAttribute('data-mover-item'))).toEqual(['sub-1', 'sub-2', 'sub-3']);
+    expect(['Saul', 'Barnabas', 'Silas'].every(text => gripOf(text) !== null)).toBe(true);
+    expect(row('Saul')).toHaveClass('mb-0.5');
+    expect(row('Saul').getAttribute('data-mover-copy-class')).toContain('bg-blue-900');
+    expect(screen.queryByTestId('subpoint-droppable')).not.toBeInTheDocument();
+  });
+
+  /**
+   * jsdom's selector engine rewrites `:scope` into the element's own classes and fails on a class like `mb-0.5`
+   * (a browser does not): the row answers the mover's one `:scope` question itself.
+   */
+  const answerScope = (element: HTMLElement) => {
+    const own = element.querySelector.bind(element);
+    element.querySelector = ((selector: string) => selector === ':scope > [data-mover-body]'
+      ? Array.from(element.children).find(child => child.hasAttribute('data-mover-body')) ?? null
+      : own(selector)) as typeof element.querySelector;
+  };
+
+  it('opens the gap among the rows where the hand is, as tall as the row in the hand', () => {
+    const { onPlace } = renderList();
+    list().getBoundingClientRect = () => rect(0, 0, 300, 120);
+    ['Saul', 'Barnabas', 'Silas'].forEach((text, index) => { row(text).getBoundingClientRect = () => rect(0, index * 30, 300, 28); });
+    const saul = row('Saul');
+    answerScope(saul);
+    act(() => { gripOf('Saul')!.dispatchEvent(pointer('pointerdown', 5, 10)); });
+    act(() => { window.dispatchEvent(pointer('pointermove', 5, 30)); });
+    // Lower half of «Silas»: after it, at the end.
+    act(() => { window.dispatchEvent(pointer('pointermove', 5, 80)); });
+    const shown = Array.from(list().children).map(child => child.hasAttribute('data-mover-gap') ? 'gap' : child.textContent);
+    expect(shown).toEqual(['Saul', 'Barnabas', 'Silas', 'gap']);
+    expect(saul).not.toBeVisible();
+    expect((list().querySelector('[data-mover-gap]') as HTMLElement).style.height).toBe('28px');
+    act(() => { window.dispatchEvent(pointer('pointerup', 5, 80)); });
+    expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 'sub-1', kind: 'subpoint:point-1' }), { container: 'subpoints/point-1', previous: 'sub-3', next: null });
+  });
+
+  it('shows no grip on a single sub-point: it has no other place in its list', () => {
+    renderList({ subPoints: [three[0]] });
+    expect(gripOf('Saul')).toBeNull();
+    expect(list()).toHaveAttribute('data-mover-accepts', '');
+  });
+
+  it('does not lift the row whose title is being edited', () => {
+    renderList();
+    fireEvent.click(within(row('Saul')).getByRole('button', { name: 'common.edit' }));
+    const edited = screen.getByDisplayValue('Saul').closest('[data-mover-item]') as HTMLElement;
+    expect(edited.querySelector('[data-gesture-ignore]')).toBeNull();
+    expect(gripOf('Barnabas')).not.toBeNull();
+  });
+
+  it('lifts nothing and takes nothing while it is held', () => {
+    renderList({ carry: { ...carry, held: true } });
+    expect(['Saul', 'Barnabas', 'Silas'].map(gripOf)).toEqual([null, null, null]);
+    expect(list()).toHaveAttribute('data-mover-accepts', '');
+  });
+
+  it('lifts nothing under a locked point', () => {
+    renderList({ isPointLocked: true });
+    expect(['Saul', 'Barnabas', 'Silas'].map(gripOf)).toEqual([null, null, null]);
+  });
+
+  it('moves a sub-point by its «Переместить…» command', () => {
+    const onMove = jest.fn();
+    renderList({ onMove });
+    fireEvent.click(within(row('Barnabas')).getByRole('button', { name: 'structure.movePoint' }));
+    expect(onMove).toHaveBeenCalledWith('sub-2');
+  });
+
+  it('keeps the library for a list carried without the mover', () => {
+    render(
+      <SubPointList subPoints={three} outlinePointId="point-1" isPointLocked={false} onAdd={jest.fn()} onEdit={jest.fn()} onDelete={jest.fn()}
+        onReorder={jest.fn()} t={t} />,
+    );
+    expect(screen.getAllByTestId('subpoint-draggable')).toHaveLength(3);
+    expect(screen.getAllByTestId('subpoint-drag-handle')).toHaveLength(3);
+    expect(document.querySelector('[data-mover-container], [data-mover-item]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
+  });
+});
 
 // Collapsing only hides the shared editor; returning to it must restore its keyboard target.
 describe('SubPointList header composition visibility', () => {

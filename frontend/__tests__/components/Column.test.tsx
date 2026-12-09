@@ -816,22 +816,26 @@ describe('Column Component', () => {
             }
           },
           {
-            name: 'sidebar outline entries keep a stable drag handle for new points',
+            name: 'sidebar outline entries offer the grip that carries them, a new point too',
             run: () => {
               render(
-                <Column
-                  {...focusScaffold}
-                  outlinePoints={[{ id: 'outline-point-1', text: 'New outline point' }]}
-                />
+                <MoverBoard onPlace={jest.fn()}>
+                  <Column
+                    {...focusScaffold}
+                    outlinePoints={[{ id: 'outline-point-1', text: 'New outline point' }]}
+                  />
+                </MoverBoard>
               );
               const sidebarPoint = screen
                 .getAllByText('New outline point')
                 .map(el => el.closest('li'))
                 .find(Boolean) as HTMLElement;
-              const dragHandle = within(sidebarPoint).getByTestId('drag-handle');
+              const grip = within(sidebarPoint).getByTestId('point-grip-outline-point-1');
 
-              expect(dragHandle).toHaveClass('cursor-grab');
-              expect(within(dragHandle).getByTestId('icon-bars-3')).toBeInTheDocument();
+              expect(sidebarPoint).toHaveAttribute('data-mover-item', 'outline-point-1');
+              expect(grip).toHaveClass('cursor-grab');
+              expect(grip).toHaveAttribute('data-gesture-ignore', 'true');
+              expect(within(grip).getByTestId('icon-bars-3')).toBeInTheDocument();
             }
           },
           {

@@ -5,6 +5,7 @@ import { TFunction } from 'i18next';
 import { toast } from 'sonner';
 
 import { Sermon, Thought, Tag, ThoughtsBySection, SermonOutline } from '@/models/models';
+import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 
 import { useSermonStructureData, type StructureEngineSource } from './useSermonStructureData';
 
@@ -525,5 +526,58 @@ describe('useSermonStructureData on the engine', () => {
     holding = false;
     act(() => { result.current.syncFromEngine(); });
     expect(ids(result.current.containers.main)).toContain('t7');
+  });
+
+  describe('a move made by hand', () => {
+    // The document: «Opening point» (op1, holding t1) in the introduction, «Main point A» (op2) in the main part.
+    // The hand carries op1 into the main part, after op2: its thought goes with it.
+    const document = sermonWith({ introduction: ['t1', 't7'], main: [], conclusion: [], ambiguous: [] });
+    const moved = replaceSermonOutline(document, { introduction: [], main: [mockOutline.main[0], mockOutline.introduction[0]], conclusion: [] });
+    const points = (outline: { introduction: { id: string }[]; main: { id: string }[] }) =>
+      ({ introduction: ids(outline.introduction), main: ids(outline.main) });
+    const open = async (holding: () => boolean = () => false) => {
+      const view = renderHook(() => useSermonStructureData(mockT as MockTFunction, engineOf(document, { isHolding: holding })), { wrapper });
+      await waitFor(() => expect(view.result.current.loading).toBe(false));
+      return view;
+    };
+
+    it('is shown at once from the sermon it leaves: the points and the thoughts that went with them', async () => {
+      const { result } = await open();
+      expect(points(result.current.outlinePoints)).toEqual({ introduction: ['op1'], main: ['op2'] });
+
+      act(() => { result.current.showSermon(moved); });
+
+      expect(points(result.current.outlinePoints)).toEqual({ introduction: [], main: ['op2', 'op1'] });
+      expect(ids(result.current.containers.main)).toContain('t1');
+      expect(ids(result.current.containers.introduction)).not.toContain('t1');
+      expect(result.current.sermon).toBe(moved);
+    });
+
+    it('goes back to the document when its write is refused: what was shown was not stored', async () => {
+      const { result } = await open();
+      act(() => { result.current.showSermon(moved); });
+
+      act(() => { result.current.showDocument(); });
+
+      expect(points(result.current.outlinePoints)).toEqual({ introduction: ['op1'], main: ['op2'] });
+      expect(ids(result.current.containers.introduction)).toContain('t1');
+      expect(result.current.sermon).toBe(document);
+    });
+
+    it('goes back to the document only when the board is no longer held', async () => {
+      let holding = false;
+      const { result } = await open(() => holding);
+      holding = true;
+      act(() => { result.current.showSermon(moved); });
+
+      act(() => { result.current.showDocument(); });
+      expect(points(result.current.outlinePoints)).toEqual({ introduction: [], main: ['op2', 'op1'] });
+
+      // The hold ends: the board repaints from the document, though the document itself did not change meanwhile.
+      holding = false;
+      act(() => { result.current.syncFromEngine(); });
+      expect(points(result.current.outlinePoints)).toEqual({ introduction: ['op1'], main: ['op2'] });
+      expect(ids(result.current.containers.introduction)).toContain('t1');
+    });
   });
 });

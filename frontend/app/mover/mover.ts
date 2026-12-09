@@ -10,6 +10,11 @@
  *   data-mover-layout="grid"                                         on a container: its cards stand in rows, side by
  *                                                                    side (the default is a list, top to bottom)
  *   data-mover-item="<id>"                                           a card of its nearest container
+ *   data-mover-body                                                  on a child of a card: the part that flies under the
+ *                                                                    hand, when the card itself is wider than what is
+ *                                                                    seen (it carries the spacing to the next card)
+ *   data-mover-copy-class="<classes>"                                on a card: added to its copy, for a card that
+ *                                                                    takes its background from what is around it
  *   data-mover-gap                                                   the open gap the host draws at the chosen place
  *   data-mover-flip                                                  anything else that should travel smoothly
  *
@@ -84,19 +89,23 @@ interface Carry {
   boxes: MoverContainerBox[];
   gap: Rect | null;
   stale: boolean;
+  /** One of the places stays with the window while the page scrolls (a sticky panel): a scroll of the page moves it on the page. */
+  pinned: boolean;
   frame?: number;
 }
 
 export class Mover {
   private carry: Carry | null = null;
   private heightHeld = false;
+  private withWindow = new WeakMap<Element, boolean>();
 
   constructor(private readonly host: MoverHost, private readonly options: MoverOptions = {}) {
     if (typeof window === 'undefined') return;
     window.addEventListener('pointermove', this.move, { passive: true });
     window.addEventListener('pointerup', this.release);
     window.addEventListener('pointercancel', this.cancelEvent);
-    window.addEventListener('keydown', this.key);
+    // Before the page hears it: Escape with a thing in the hand calls the carry off, not the editor that has the focus.
+    window.addEventListener('keydown', this.key, { capture: true });
     window.addEventListener('resize', this.resized);
     window.addEventListener('blur', this.blurred);
     window.addEventListener('scroll', this.releaseHeight, { passive: true });
@@ -116,7 +125,7 @@ export class Mover {
     window.removeEventListener('pointermove', this.move);
     window.removeEventListener('pointerup', this.release);
     window.removeEventListener('pointercancel', this.cancelEvent);
-    window.removeEventListener('keydown', this.key);
+    window.removeEventListener('keydown', this.key, { capture: true });
     window.removeEventListener('resize', this.resized);
     window.removeEventListener('blur', this.blurred);
     window.removeEventListener('scroll', this.releaseHeight);
@@ -128,12 +137,16 @@ export class Mover {
   /** Whether a thing is in the hand right now. */
   get carrying(): boolean { return Boolean(this.carry?.live); }
 
-  /** A pointer went down on a card. Nothing lifts yet: a mouse must travel, a finger must rest. */
-  press(event: PointerEvent, item: { id: string; kind: string; element: HTMLElement }): void {
+  /**
+   * A pointer went down on a card. Nothing lifts yet: a mouse must travel, a finger must rest.
+   * `grip`: the press is on the card's own grip — the one part that lifts it, whatever it is made of. Without a grip
+   * the whole card lifts, and a press on a control inside it stays that control's.
+   */
+  press(event: PointerEvent, item: { id: string; kind: string; element: HTMLElement; grip?: boolean }): void {
     if (this.carry || event.button > 0 || event.defaultPrevented) return;
     const origin = event.target instanceof Element ? event.target : null;
     const interactive = origin?.closest(INTERACTIVE);
-    if (interactive && item.element.contains(interactive)) return;
+    if (!item.grip && interactive && item.element.contains(interactive)) return;
     const container = containerOf(item.element.parentElement);
     if (!container) return;
     const touch = event.pointerType !== 'mouse';
@@ -141,7 +154,7 @@ export class Mover {
       carried: { id: item.id, kind: item.kind, height: 0, home: { container: container.getAttribute(CONTAINER_ATTR) ?? '', previous: null, next: null } },
       element: item.element, pointerId: event.pointerId, touch,
       x0: event.clientX, y0: event.clientY, x: event.clientX, y: event.clientY,
-      live: false, grabX: 0, grabY: 0, liftedAt: 0, target: null, boxes: [], gap: null, stale: false,
+      live: false, grabX: 0, grabY: 0, liftedAt: 0, target: null, boxes: [], gap: null, stale: false, pinned: false,
     };
     this.carry = carry;
     if (touch) carry.timer = setTimeout(() => { if (this.carry === carry && !carry.live) this.lift(); }, HOLD_MS);
@@ -185,20 +198,46 @@ export class Mover {
     window.addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
     this.travel(() => { this.finish(carry); this.host.onRelease(carry.carried, place); });
-    this.land(copy, carry.carried.id);
+    this.land(copy, carry.carried.id, (place ?? carry.carried.home).container);
   };
 
   private cancelEvent = (event: PointerEvent): void => { if (this.carry && event.pointerId === this.carry.pointerId) this.cancel(); };
   /** The window left for another one: its release would never come here. */
   private blurred = (): void => { if (this.carry) this.cancel(); };
-  private key = (event: KeyboardEvent): void => { if (event.key === 'Escape' && this.carry) { if (this.carry.live) event.preventDefault(); this.cancel(); } };
+  private key = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || !this.carry) return;
+    if (this.carry.live) { event.preventDefault(); event.stopPropagation(); }
+    this.cancel();
+  };
   private touchMove = (event: TouchEvent): void => { if (this.carry?.live && event.cancelable) event.preventDefault(); };
   private contextMenu = (event: Event): void => { if (this.carry) event.preventDefault(); };
-  private scrolled = (event: Event): void => { if (this.carry?.live && event.target !== document) this.carry.stale = true; };
+  /**
+   * Places are read in page coordinates, so the page may scroll under the hand and they stay true — unless a box
+   * scrolls by itself (a panel with its own scrollbar) or stays with the window (a sticky panel): then they are read again.
+   */
+  private scrolled = (event: Event): void => {
+    const carry = this.carry;
+    if (carry?.live && (event.target !== document || carry.pinned)) carry.stale = true;
+  };
+
+  /** Whether the box, or something around it, is sticky or fixed. Asked once for a box, and again after the window changes size. */
+  private staysWithWindow(box: Element): boolean {
+    const known = this.withWindow.get(box);
+    if (known !== undefined) return known;
+    let found = false;
+    for (let up: Element | null = box; up && up !== document.body && !found; up = up.parentElement) {
+      const position = window.getComputedStyle(up).position;
+      found = position === 'sticky' || position === 'fixed';
+    }
+    this.withWindow.set(box, found);
+    return found;
+  }
 
   /** The window was resized or turned under the hand: read the places again and keep the chosen one. */
   private resized = (): void => {
     const carry = this.carry;
+    // Another width may pin other boxes (a panel that is sticky on a wide screen only): ask again.
+    this.withWindow = new WeakMap();
     if (!carry?.live) return;
     this.settle();
     this.measure();
@@ -224,14 +263,17 @@ export class Mover {
     };
     carry.live = true;
     carry.liftedAt = performance.now();
-    carry.grabX = carry.x0 - rect.left; carry.grabY = carry.y0 - rect.top;
+    // What flies under the hand is the card as it is seen: its body, when the card names one.
+    const body = carry.element.querySelector<HTMLElement>(':scope > [data-mover-body]') ?? carry.element;
+    const seen = body.getBoundingClientRect();
+    carry.grabX = carry.x0 - seen.left; carry.grabY = carry.y0 - seen.top;
     carry.target = carry.carried.home;
     window.getSelection?.()?.removeAllRanges();
     document.body.classList.add('mover-carrying');
     // The page keeps its height while the thing is in the hand: a shorter page would pull the scroll from under it.
     document.body.style.minHeight = `${document.documentElement.scrollHeight}px`;
     this.heightHeld = true;
-    carry.copy = this.makeCopy(carry.element, rect);
+    carry.copy = this.makeCopy(body, seen);
     this.host.onLift(carry.carried);
     this.measure();
     this.follow();
@@ -241,9 +283,14 @@ export class Mover {
   private makeCopy(element: HTMLElement, rect: DOMRect): HTMLElement {
     const copy = element.cloneNode(true) as HTMLElement;
     for (const node of [copy, ...Array.from(copy.querySelectorAll('*'))]) {
-      for (const name of ['id', 'data-testid', ITEM_ATTR, CONTAINER_ATTR, 'data-mover-flip']) node.removeAttribute(name);
+      for (const name of ['id', 'data-testid', ITEM_ATTR, CONTAINER_ATTR, 'data-mover-flip', 'data-mover-body']) node.removeAttribute(name);
     }
+    // A card that takes its background from the panel around it would fly as bare text.
+    const dress = element.closest(ITEM)?.getAttribute('data-mover-copy-class');
+    if (dress) copy.classList.add(...dress.split(/\s+/).filter(Boolean));
     copy.setAttribute('aria-hidden', 'true');
+    // A picture of the card: its buttons and fields take no focus and no press.
+    copy.setAttribute('inert', '');
     copy.setAttribute('data-mover-copy', '');
     Object.assign(copy.style, {
       position: 'fixed', left: '0', top: '0', width: `${rect.width}px`, height: `${rect.height}px`, margin: '0',
@@ -264,6 +311,7 @@ export class Mover {
     const carry = this.carry;
     if (!carry) return;
     const boxes: MoverContainerBox[] = [];
+    let pinned = false;
     this.root().querySelectorAll(CONTAINER).forEach(container => {
       if (!(container.getAttribute('data-mover-accepts') ?? '').split(/\s+/).includes(carry.carried.kind)) return;
       if (carry.element.contains(container)) return;
@@ -279,8 +327,10 @@ export class Mover {
         .map(card => ({ id: card.getAttribute(ITEM_ATTR) ?? '', rect: pageRect(card) }))
         .filter(card => card.rect.width > 0 && card.rect.height > 0);
       boxes.push({ id: container.getAttribute(CONTAINER_ATTR) ?? '', rect, depth, cards, grid: container.getAttribute(LAYOUT_ATTR) === 'grid' });
+      pinned ||= this.staysWithWindow(container);
     });
     carry.boxes = boxes;
+    carry.pinned = pinned;
     const gap = this.root().querySelector('[data-mover-gap]');
     carry.gap = gap ? pageRect(gap) : null;
     carry.stale = false;
@@ -346,10 +396,17 @@ export class Mover {
     });
   }
 
-  /** The copy under the hand lands on the thing's place and fades as the thing itself appears. */
-  private land(copy: HTMLElement | undefined, id: string): void {
+  /**
+   * The copy under the hand lands on the thing's place and fades as the thing itself appears. The thing is looked for
+   * in the container it was put into: a page may show the same id elsewhere (a sub-point is a row of a list and a
+   * heading among thoughts).
+   */
+  private land(copy: HTMLElement | undefined, id: string, containerId: string): void {
     if (!copy) return;
-    const target = Array.from(this.root().querySelectorAll<HTMLElement>(ITEM)).find(el => el.getAttribute(ITEM_ATTR) === id && el.getClientRects().length > 0);
+    const shown = (el: HTMLElement) => el.getAttribute(ITEM_ATTR) === id && el.getClientRects().length > 0;
+    const container = Array.from(this.root().querySelectorAll(CONTAINER)).find(el => el.getAttribute(CONTAINER_ATTR) === containerId);
+    const landed = (container && this.cardsOf(container, null).find(shown)) ?? Array.from(this.root().querySelectorAll<HTMLElement>(ITEM)).find(shown);
+    const target = landed?.querySelector<HTMLElement>(':scope > [data-mover-body]') ?? landed;
     if (!target || reducedMotion() || typeof copy.animate !== 'function') { copy.remove(); return; }
     const from = copy.getBoundingClientRect(), to = target.getBoundingClientRect();
     target.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: LAND_MS, easing: 'ease-out' });
@@ -371,7 +428,7 @@ export class Mover {
     const bounds = inner ? inner.getBoundingClientRect() : { top: this.options.topInset?.() ?? 0, bottom: window.innerHeight };
     const speed = ramp * edgeScrollSpeed(carry.y, bounds.top, bounds.bottom);
     if (speed) {
-      if (inner) { inner.scrollTop += speed; carry.stale = true; } else window.scrollBy(0, speed);
+      if (inner) { inner.scrollTop += speed; carry.stale = true; } else { window.scrollBy(0, speed); if (carry.pinned) carry.stale = true; }
       this.aim();
     }
     carry.frame = requestAnimationFrame(this.roll);

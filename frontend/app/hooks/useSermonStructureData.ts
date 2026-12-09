@@ -246,6 +246,27 @@ export function useSermonStructureData(t: TFunction, engine: StructureEngineSour
     else applyCatalogue(catalogueRef.current);
   }, [applyEngineSermon, applyCatalogue]);
 
+  /**
+   * Shows the sermon as a move made by hand leaves it, before the document says so: the hand has just shown where
+   * the thing goes, and the mover reads the page right after the release. The document stays the only store — its
+   * next version repaints the board, and `showDocument` returns to it when the write is refused.
+   */
+  const showSermon = useCallback((next: Sermon) => {
+    const board = buildBoard(next, catalogueRef.current);
+    setSermonState(next);
+    setSermonPoints(board.outlinePoints);
+    setContainers(board.containers);
+  }, []);
+
+  /** Repaints the board from the document as it is: what `showSermon` showed was not stored. */
+  const showDocument = useCallback(() => {
+    const current = engineRef.current.sermon;
+    if (!current) return;
+    appliedEngineSermonRef.current = null;
+    if (engineRef.current.isHolding()) { engineBoardPendingRef.current = true; return; }
+    applyEngineSermon(current, catalogueRef.current);
+  }, [applyEngineSermon]);
+
   // Sync outlinePoints state with sermon.outline when it changes
   useEffect(() => {
     const outlineData = sermon?.outline;
@@ -275,5 +296,7 @@ export function useSermonStructureData(t: TFunction, engine: StructureEngineSour
     setIsAmbiguousVisible,
     syncFromEngine,
     projectBoard,
+    showSermon,
+    showDocument,
   };
 }

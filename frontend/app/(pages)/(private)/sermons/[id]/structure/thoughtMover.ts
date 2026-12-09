@@ -5,7 +5,7 @@
  * The mover knows containers by a string and cards by their ids. A lane of thoughts is a section, a point or none,
  * a sub-point or none; its container id carries the three, so the place read off the page needs no lookup.
  */
-import { moverGapIndex, useMoverCarried, useMoverGap, type MoverPlace } from '@/mover/react';
+import { moverGapIndex, useMoverList, type MoverListView, type MoverPlace } from '@/mover/react';
 import { BOARD_SECTIONS, thoughtLaneEntries, type BoardSection, type PlacedThought, type ThoughtBoard, type ThoughtLane, type ThoughtPlace } from '@/utils/thoughtPlace';
 
 import type { SermonOutline } from '@/models/models';
@@ -62,25 +62,17 @@ export function thoughtPlaceFromMover<T extends PlacedThought>(
   return { ...lane, previous: entries[index - 1] ?? null, next: entries[index] ?? null };
 }
 
-export interface ThoughtLaneView {
-  /**
-   * Where the lane draws the open gap while a thought is in the hand: right before the rendered entry `before`, or
-   * after the last one when `before` is null. `null` while the gap is in another lane, or its neighbours are gone.
-   */
-  gap: { before: string | null; height: number } | null;
-  /** The lane shows nothing but, perhaps, the thought in the hand: it draws its invitation, or the gap instead. */
-  empty: boolean;
-}
+/**
+ * What a lane draws for the hand: the open gap while a thought is carried (`null` while the gap is in another lane,
+ * its neighbours are gone, or the thing in the hand is not a thought), and whether the lane shows nothing but,
+ * perhaps, the thought in the hand — it draws its invitation then, or the gap instead.
+ */
+export type ThoughtLaneView = MoverListView;
 
 /**
  * What a lane draws for the hand. `entryIds` are the lane's entries in the order it renders them, the carried thought
  * included: it stays rendered, hidden by the mover, and the gap stands for it.
  */
 export function useThoughtLane(laneId: string, entryIds: readonly string[]): ThoughtLaneView {
-  const target = useMoverGap(laneId);
-  const carried = useMoverCarried();
-  const shown = carried?.kind === THOUGHT_KIND ? entryIds.filter(id => id !== carried.id) : [...entryIds];
-  const index = target ? moverGapIndex(shown, target) : undefined;
-  const gap = target && index !== undefined ? { before: shown[index] ?? null, height: target.height } : null;
-  return { gap, empty: shown.length === 0 };
+  return useMoverList(laneId, THOUGHT_KIND, entryIds);
 }

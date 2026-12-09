@@ -6,31 +6,6 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import Column from '@/components/Column';
 
-jest.mock('@hello-pangea/dnd', () => ({
-  DragDropContext: ({ children }: any) => <div>{children}</div>,
-  Droppable: ({ children }: any) => (
-    <div data-testid="droppable">
-      {children({
-        innerRef: jest.fn(),
-        droppableProps: {},
-        placeholder: null,
-      })}
-    </div>
-  ),
-  Draggable: ({ children }: any) => (
-    <div data-testid="draggable">
-      {children(
-        {
-          innerRef: jest.fn(),
-          draggableProps: { style: {} },
-          dragHandleProps: {},
-        },
-        { isDragging: false }
-      )}
-    </div>
-  ),
-}));
-
 // Mock sonner to avoid side effects
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 
@@ -73,7 +48,7 @@ describe('Column layout', () => {
     }
   });
 
-  it('keeps normal-mode outline spacing inside draggable rows instead of sibling gaps', () => {
+  it('keeps normal-mode outline spacing inside each carried point block instead of sibling gaps', () => {
     render(
       <Column
         id="main"
@@ -86,19 +61,15 @@ describe('Column layout', () => {
       />
     );
 
-    const normalOutlineList = screen.getByTestId('droppable').firstElementChild as HTMLElement | null;
-    expect(normalOutlineList).toBeTruthy();
-    if (normalOutlineList) {
-      expect(normalOutlineList.className).not.toMatch(/space-y-4/);
-    }
-
-    const draggableRoots = screen
-      .getAllByTestId('draggable')
-      .map((wrapper) => wrapper.firstElementChild as HTMLElement | null)
-      .filter((element): element is HTMLElement => Boolean(element));
-
-    expect(draggableRoots[0]?.className).toMatch(/\bpb-4\b/);
-    expect(draggableRoots[1]?.className).toMatch(/\bpb-4\b/);
+    // Each point block is a card of the mover; the gap a carried block leaves is as tall as the block, so the
+    // spacing to the next point must be inside it, not between the blocks.
+    const blocks = ['point-1', 'point-2'].map((id) => document.querySelector(`[data-mover-item="${id}"]`) as HTMLElement | null);
+    expect(blocks.every(Boolean)).toBe(true);
+    expect(blocks[0]?.parentElement).toBe(blocks[1]?.parentElement);
+    expect(blocks[0]?.parentElement?.className).not.toMatch(/space-y-/);
+    expect(blocks[0]?.className).toMatch(/\bpb-4\b/);
+    expect(blocks[1]?.className).toMatch(/\bpb-4\b/);
+    expect(screen.getByRole('heading', { name: 'Point 1' }).closest('[data-mover-body]')?.parentElement).toBe(blocks[0]);
   });
 });
 
