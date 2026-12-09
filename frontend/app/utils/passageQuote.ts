@@ -22,6 +22,8 @@ export type PassageQuote = {
   quoted: boolean;
 };
 
+export type PassageSelection = { reference: ScriptureRefShape; bible: BibleId };
+
 /**
  * Whether a place is worth quoting into a verse: it names verses. A whole chapter, and a chapter range
  * the notes store with `fromVerse: 1` beside a `toChapter` (`pickVerseFromRefs`'s old reading), would put

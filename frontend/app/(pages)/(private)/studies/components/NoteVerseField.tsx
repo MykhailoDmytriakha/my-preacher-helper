@@ -13,7 +13,7 @@ import { leadingReference } from '@/utils/bibleLink';
 import { BIBLES } from '@/utils/bibles';
 import { fetchBookText, type BookText } from '@/utils/bibleText';
 import { matchesSearch, notePlacesBySection, searchWords } from '@/utils/notePlaces';
-import { namesVerses, passageLine, placeAsWritten, quotePassage } from '@/utils/passageQuote';
+import { namesVerses, passageLine, placeAsWritten, quotePassage, type PassageSelection } from '@/utils/passageQuote';
 import { placeShown } from '@/utils/placeText';
 import { formatScriptureReference } from '@/utils/scriptureReference';
 import { sameScriptureReference, versesHeldIn } from '@/utils/scriptureReferenceNumbering';
@@ -65,7 +65,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
   noteContent: string;
   value: string;
   source: VerseSource;
-  onChange: (value: string, source: VerseSource) => void;
+  onChange: (value: string, source: VerseSource, retry?: PassageSelection) => void;
   /** A picked place's words are on their way: the dialog does not make the sermon until they land. */
   onPendingChange?: (pending: boolean) => void;
   disabled?: boolean;
@@ -204,8 +204,8 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
     onPendingChange?.(false);
     if (!quote) return;
     refocus(quote.quoted ? 'start' : 'preserve');
-    // Words not at hand: the place stays typed, so «Создать» asks the Bible for them again.
-    onChange(quote.text, quote.quoted ? 'place' : 'search');
+    // A converted passage may have several parts. Keep the selection even if only its addresses are shown.
+    onChange(quote.text, quote.quoted ? 'place' : 'search', quote.quoted ? undefined : { reference: option.ref, bible });
     setChosen(option.kind === 'note' ? {
       key: option.key, heading: option.heading,
       quotedVerses: namesAQuote ? versesHeldIn(option.ref, bible).length : undefined,
@@ -263,7 +263,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
   const hint = verseHint(source, open, chosen, t);
 
   const bibleButton = (
-    <SermonScripturePicker disabled={disabled} onPick={(verse) => { close(); refocus('start'); onChange(verse, 'place'); setChosen(null); }} />
+    <SermonScripturePicker disabled={disabled} onPick={(verse, retry) => { close(); refocus('start'); onChange(verse, 'place', retry); setChosen(null); }} />
   );
   const placesLabel = open
     ? t('studiesWorkspace.createSermon.verseField.collapse')

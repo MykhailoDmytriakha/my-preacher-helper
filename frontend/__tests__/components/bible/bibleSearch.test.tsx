@@ -144,7 +144,9 @@ describe('the one line', () => {
       fireEvent.change(line, { target: { value: 'Ин 3:35-4:2' } });
       fireEvent.keyDown(line, { key: 'Enter' });
 
-      await waitFor(() => expect(onPick).toHaveBeenCalledWith('Ин 3:35–4:2'));
+      await waitFor(() => expect(onPick).toHaveBeenCalledWith('Ин 3:35–4:2', {
+        bible: 'rst', reference: { bible: 'rst', book: 'John', chapter: 3, fromVerse: 35, endChapter: 4, toVerse: 2 },
+      }));
     } finally {
       fetch.mockImplementation(completeText);
     }

@@ -33,7 +33,7 @@ import { isKnownOffline } from '@/utils/connectivity';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { measureNoteForCut, WORDS_PER_CLAIM_HIGH, WORDS_PER_CLAIM_LOW } from '@/utils/noteCutCorridor';
 import { CUT_SOURCE_CHANGED } from '@/utils/noteCutSource';
-import { quoteWrittenPlace } from '@/utils/passageQuote';
+import { quotePassage, quoteWrittenPlace, type PassageSelection } from '@/utils/passageQuote';
 import { noteLanguage } from '@/utils/scriptureReferenceNumbering';
 import { NEUTRAL_CAPTION, NOTE_TO_SERMON_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
@@ -195,6 +195,7 @@ export default function CreateSermonFromNoteModal({
   const [versePending, setVersePending] = useState(false);
   /** The language the field's text was written in, when it came from the note's key passage: a retry reads it so. */
   const verseLanguageRef = useRef<AppLocale | null>(null);
+  const verseSelectionToRetry = useRef<PassageSelection | null>(null);
   const [appliedKeyPassage, setAppliedKeyPassage] = useState<string | null>(null);
   /**
    * The reasoning behind the expected count, folded away. It answers "why that many and
@@ -330,14 +331,17 @@ export default function CreateSermonFromNoteModal({
     return { locale: bibleLocale, bible, names: (book: string) => copyNamesOf(bible, book, interfaceLanguage, t) };
   };
   /**
-   * Typed and not picked, or the field's text replaced by hand: when the whole text is one place it is quoted in
-   * full; any other words stay as they were written. Until a quote lands the field stays typed, so a retry after
-   * a failed fetch asks for the words again.
+   * Retry a selected passage in its chosen Bible. A manually entered address is quoted only when it is one place;
+   * other words stay as entered. An unavailable quote keeps the displayed address for this attempt.
    */
-  const quoteTypedVerse = async (typed: string): Promise<string> => {
-    if ((verseSource !== 'search' && verseSource !== 'typed') || !typed) return typed;
-    const quoted = await quoteWrittenPlace(typed, { ...quoteOptions(), written: verseLanguageRef.current });
-    if (!quoted.quoted || !aliveRef.current) return typed;
+  const quoteBeforeCreate = async (typed: string): Promise<string> => {
+    const retry = verseSelectionToRetry.current;
+    if (!typed || (!retry && verseSource !== 'search' && verseSource !== 'typed')) return typed;
+    const quoted = retry
+      ? await quotePassage(retry.reference, retry.bible, copyNamesOf(retry.bible, retry.reference.book, interfaceLanguage, t))
+      : await quoteWrittenPlace(typed, { ...quoteOptions(), written: verseLanguageRef.current });
+    if (!quoted?.quoted || !aliveRef.current) return typed;
+    verseSelectionToRetry.current = null;
     setVerse(quoted.text);
     setVerseSource('place');
     return quoted.text;
@@ -376,7 +380,7 @@ export default function CreateSermonFromNoteModal({
 
     let current = PLAN_STEP;
     try {
-      const cleanVerse = await quoteTypedVerse(verse.trim());
+      const cleanVerse = await quoteBeforeCreate(verse.trim());
       if (!aliveRef.current) return;
       let plan = outlineRef.current;
       if (!plan) {
@@ -556,8 +560,9 @@ export default function CreateSermonFromNoteModal({
                 value={verse}
                 source={verseSource}
                 onPendingChange={setVersePending}
-                onChange={(next, source) => {
+                onChange={(next, source, retry) => {
                   verseLanguageRef.current = null;
+                  verseSelectionToRetry.current = retry ?? null;
                   setVerse(next);
                   setVerseSource(source);
                 }}

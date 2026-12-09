@@ -13591,3 +13591,11 @@ In Sermons → open a sermon → Scratch, moving a legacy inline reminder now us
 Two action-order regressions went red to green. All 653 related tests passed, along with TypeScript, scoped ESLint, the local production build and independent review. Both possible action orders were checked in hidden Chrome with isolated Firebase emulators. A third run made the action time unavailable and verified that choosing the local location saved once. Both browsers reopened the same card with its original wording. Evidence is in artifacts/dec09-inline-reminder-order/README.md. The source node changing type is tracked separately as `BUG-20261209-inline-reminder-kind-change-loses-placement`. The identical group placement against an older writer is still a recheck.
 
 After authorized release, use two test sessions for the same account and a disposable sermon with an old reminder. Move it on one session, make a later move in the offline session, reconnect and reopen. Verify the original words appear in one card in the place chosen later. Leave forced clock changes on the local emulator.
+
+### BUG-20261209-chosen-passage-retry-loses-reference · Retry the selected passage before creating a sermon
+
+In Studies → open a note → Create sermon, selecting a Bible passage while its text is unavailable puts the address in the field. Create now retries the original selection in its chosen translation. A reference that splits across translations receives both quoted fragments. A later edit to the field takes priority, and a second failure preserves the same address. This closes the first variant of `BUG-20261205-note-verse-field-edges`.
+
+The split-passage regression went red to green. All 241 related tests passed, together with TypeScript, scoped ESLint, a local production build and independent review. Four hidden Chrome runs on local emulators checked both pickers, manual replacement and continued unavailability. The actual local sermon write kept the source-note link and the expected text. Only the model's cut response was synthetic. Evidence is in artifacts/dec09-note-passage-retry/README.md.
+
+After authorized release, choose a multi-verse passage while creating a disposable sermon from a saved note. Verify that the saved sermon shows the whole selection and links to the note. Keep simulated book-load failures and the synthetic cut on the emulator.

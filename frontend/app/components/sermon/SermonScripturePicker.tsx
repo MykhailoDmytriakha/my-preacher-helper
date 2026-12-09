@@ -10,13 +10,13 @@ import { copyNamesOf } from '@/components/bible/verseCopy/useVerseCopy';
 import { useRoomyHeader } from '@/hooks/useWideViewport';
 import { resolveAppLocale } from '@/utils/appLocale';
 import { referenceForSearchPlace, type BibleSearchPlace } from '@/utils/bibleSearch/place';
-import { quotePassage } from '@/utils/passageQuote';
+import { quotePassage, type PassageSelection } from '@/utils/passageQuote';
 import { passagesIn } from '@/utils/scriptureReferenceNumbering';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { BibleId } from '@/utils/bibles';
 
-export function SermonScripturePicker({ disabled, onPick }: { disabled: boolean; onPick: (verse: string) => void }) {
+export function SermonScripturePicker({ disabled, onPick }: { disabled: boolean; onPick: (verse: string, retry?: PassageSelection) => void }) {
   const { t, language } = useTranslation();
   const locale = resolveAppLocale(language);
   const wide = useRoomyHeader();
@@ -43,8 +43,11 @@ export function SermonScripturePicker({ disabled, onPick }: { disabled: boolean;
     const quote = await quotePassage(reference, bible, copyNamesOf(bible, book, language, t));
     if (selection.current !== request || !quote) return;
 
-    onPick(quote.text);
-    if (!quote.quoted) toast.info(t('addSermon.referenceOnly'));
+    if (quote.quoted) onPick(quote.text);
+    else {
+      onPick(quote.text, { reference, bible });
+      toast.info(t('addSermon.referenceOnly'));
+    }
     close();
   };
 

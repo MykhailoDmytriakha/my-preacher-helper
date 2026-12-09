@@ -652,6 +652,48 @@ describe('CreateSermonFromNoteModal', () => {
     expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ verse: expect.stringMatching(KEY_QUOTE) }));
   });
 
+  it.each(['recovered', 'edited', 'retry'] as const)('handles a chosen split passage after failed loading: %s', async scenario => {
+    const user = userEvent.setup();
+    const romans = Array.from({ length: 16 }, () => Array.from({ length: 33 }, () => 'Слова стиха.'));
+    romans[13][23] = 'Могущему же утвердить вас.';
+    romans[15][23] = 'Благодать Господа нашего Иисуса Христа со всеми вами.';
+    let available = false;
+    mockFetchBookText.mockImplementation(async (book: string) => {
+      if (book !== 'Romans') return bookTexts(book);
+      if (!available) throw new Error('Temporary book load failure');
+      return { id: book, chapters: romans };
+    });
+    localStorage.setItem('bible:translation', 'rst');
+    try {
+      renderModal({ scriptureRefs: [{ id: 'romans', bible: 'kjv', book: 'Romans', chapter: 16, fromVerse: 24, toVerse: 27 }] });
+      await user.click(verseInput());
+      await user.click(within(screen.getByRole('listbox')).getByRole('option'));
+      await waitFor(() => expect(verseInput().value).toMatch(/^Рим 14:24–26 .*; Рим 16:24/u));
+      if (scenario === 'edited') {
+        await user.clear(verseInput());
+        await user.type(verseInput(), 'My own opening words');
+      }
+      if (scenario === 'retry') {
+        mockOutline.mockRejectedValueOnce(new Error('Note outline temporarily unavailable'));
+        await user.click(createButton());
+        await waitFor(() => expect(screen.getByTestId('create-sermon-step-plan')).toHaveAttribute('data-status', 'error'));
+        expect(mockCreate).not.toHaveBeenCalled();
+      }
+      available = true;
+      await user.click(scenario === 'retry' ? retryButton() : createButton());
+      await waitFor(() => expect(screen.getByTestId('create-sermon-done')).toBeInTheDocument());
+
+      const savedVerse = mockCreate.mock.calls[0][0].verse;
+      if (scenario === 'edited') expect(savedVerse).toBe('My own opening words');
+      else expect(savedVerse.split(';\n')).toEqual([
+        expect.stringMatching(/^Рим 14:24–26 .*: "Могущему же утвердить вас/u),
+        expect.stringMatching(/^Рим 16:24 .*: "Благодать Господа нашего/u),
+      ]);
+    } finally {
+      localStorage.removeItem('bible:translation');
+    }
+  });
+
   it('the caret follows the field: into the text after a pick, back into the search after clearing it', async () => {
     const user = userEvent.setup();
     renderModal({ noteContent: SECTIONED_NOTE });
