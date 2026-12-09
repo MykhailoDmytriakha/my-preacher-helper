@@ -3542,6 +3542,7 @@
       "more": "Ще",
       "less": "Згорнути",
       "moved": "{{what}} → {{where}}",
+      "undoPartial": "Повернуто {{restored}} з {{total}} начерків.",
       "collected": "{{what}} → новий пункт «{{point}}»",
       "dropBefore": "{{where}}, перед карткою",
       "renamePoint": "Перейменувати пункт",

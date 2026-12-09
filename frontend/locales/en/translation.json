@@ -3495,6 +3495,7 @@
       "more": "More",
       "less": "Less",
       "moved": "{{what}} → {{where}}",
+      "undoPartial": "Returned {{restored}} of {{total}} scratch notes.",
       "collected": "{{what}} → new point “{{point}}”",
       "dropBefore": "{{where}}, before this card",
       "renamePoint": "Rename point",

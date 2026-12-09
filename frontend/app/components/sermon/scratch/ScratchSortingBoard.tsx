@@ -439,14 +439,21 @@ export default function ScratchSortingBoard({
     }
     const attempt = ++placementAttempt.current;
     setLastMove(null);
-    back.forEach(({ ids, place, beforeId }) => {
-      void onPlace(ids, place, beforeId, ({ acceptedUndo }) => {
-        void acceptedUndo?.then(accepted => {
-          if (accepted === false && attempt === placementAttempt.current) {
-            setLastMove({ words: t('structure.moveSketchNoWayBack'), back: [] });
-          }
-        });
-      }, operationId).catch(() => undefined);
+    void Promise.all(back.map(async ({ ids, place, beforeId }) => {
+      let confirmation: Promise<boolean | null> | undefined;
+      try {
+        await onPlace(ids, place, beforeId, ({ acceptedUndo }) => { confirmation = acceptedUndo; }, operationId);
+      } catch {
+        // The captured command can still deliver after rebuilding the local view fails.
+      }
+      return { count: ids.length, returned: (await confirmation?.catch(() => null)) ?? null };
+    })).then(results => {
+      if (attempt !== placementAttempt.current || results.some(result => result.returned === null)) return;
+      const total = results.reduce((count, result) => count + result.count, 0);
+      const restored = results.reduce((count, result) => count + (result.returned ? result.count : 0), 0);
+      if (restored === total) return;
+      const words = restored > 0 ? t('scratch.sort.undoPartial', { restored, total }) : t('structure.moveSketchNoWayBack');
+      setLastMove({ words, back: [] });
     });
   };
 

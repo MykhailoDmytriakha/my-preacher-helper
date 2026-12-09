@@ -251,6 +251,34 @@ describe('ScratchSortingBoard', () => {
       .toEqual(opening.map(row => `scratch-sketch-${row.id}`));
   });
 
+  it.each([false, true])('reports a partial group Undo after both returns settle (local projection fails: %s)', async projectionFails => {
+    const user = userEvent.setup();
+    const opening = ['first', 'second', 'third', 'fourth', 'last'].map(id => note(id));
+    let confirmReturn!: (value: boolean) => void;
+    const laterReceipt = new Promise<boolean>(resolve => { confirmReturn = resolve; });
+    const onPlace = jest.fn(async (ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: OnCaptured, undoOf?: string) => {
+      const acceptedUndo = ids.includes('second') ? Promise.resolve(false) : laterReceipt;
+      onCaptured?.(undoOf ? { ...undoReceipt, acceptedUndo } : moveReceipt);
+      if (undoOf && projectionFails && ids.includes('second')) throw new Error('local projection failed after capture');
+    });
+    const { props, rerender } = renderBoardWithRerender({ notes: opening, onPlace });
+    await user.click(within(card('second')).getByRole('checkbox', { name: 'scratch.sort.select' }));
+    await user.click(within(card('fourth')).getByRole('checkbox', { name: 'scratch.sort.select' }));
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.moveShort' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Point one' }));
+    const [forward] = onPlace.mock.calls;
+    rerender(<ScratchSortingBoard {...props} notes={placeScratchNotes(opening, ...placementArgs(forward))} />);
+
+    await user.click(screen.getByRole('button', { name: 'scratch.card.undoDelete' }));
+    expect(onPlace.mock.calls.slice(1).map(([ids]) => ids)).toEqual([['second'], ['fourth']]);
+    expect(screen.queryByText('structure.moveSketchNoWayBack')).not.toBeInTheDocument();
+    expect(screen.queryByText('scratch.sort.undoPartial')).not.toBeInTheDocument();
+
+    await act(async () => { confirmReturn(true); });
+    expect(await screen.findByText('scratch.sort.undoPartial')).toBeInTheDocument();
+    expect(screen.queryByText('structure.moveSketchNoWayBack')).not.toBeInTheDocument();
+  });
+
   it('reports that Undo was skipped when the original placement has been superseded', async () => {
     const user = userEvent.setup();
     const onPlace = jest.fn(async (_ids: string[], _place: ScratchPlace, _before?: string, onCaptured?: OnCaptured, undoOf?: string) => {

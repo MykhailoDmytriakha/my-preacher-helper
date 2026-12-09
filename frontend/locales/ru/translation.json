@@ -3542,6 +3542,7 @@
       "more": "Ещё",
       "less": "Свернуть",
       "moved": "{{what}} → {{where}}",
+      "undoPartial": "Возвращено {{restored}} из {{total}} набросков.",
       "collected": "{{what}} → новый пункт «{{point}}»",
       "dropBefore": "{{where}}, перед карточкой",
       "renamePoint": "Переименовать пункт",

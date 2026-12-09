@@ -13793,3 +13793,11 @@ The ten historical Bible citation marks are stored as parsing data. The locale g
 In hidden Chrome on local emulators, a Russian Studies note with the Огиенко mark and an English Studies note with the УБІО mark each opened Ohiienko's 1 Kings 3:5 in the note sheet and the full Bible reader. Visually checked both sheets. Both notes kept their revision and both sessions kept the Synodal reading preference. Evidence is under `artifacts/dec09-citation-locale-boundary/`.
 
 After authorized deployment, open one existing test note with a marked citation and check that its verse appears in the source translation while the usual reader choice stays selected for subsequent reading.
+
+## BUG-20261209-scratch-group-undo-partial-result
+
+On the mobile Scratch board, Undo for a group waits for the receipt from each original gap before showing the partial count. A saved receipt still counts if the local view fails to refresh. If an outcome remains unknown, the board leaves the decision to its existing sync status. The same protection for a later placement remains in effect.
+
+Hidden Chrome on local emulators reproduced the old refusal message while one of two cards had already returned. The corrected build showed “Returned 1 of 2 scratch notes.” The newer position of the other card was preserved. Both locations remained correct after reopening, and the mobile screen was visually checked. Two regressions went from red to green. The 112 related tests, translation coverage, TypeScript, ESLint and the production build passed. Independent review also checked a larger group and a superseding move. Evidence is under `artifacts/dec09-scratch-group-undo/`.
+
+After authorized deployment, move and undo two disposable sketches on the mobile board to verify the normal path. Replay the deliberate partial result on local emulators.
