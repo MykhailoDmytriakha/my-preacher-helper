@@ -2568,6 +2568,12 @@
     "moveSubPointPromote": "Сделать пунктом",
     "moveSubPointPromoteToStart": "В начало раздела",
     "moveSubPointPromoted": "Подпункт стал пунктом раздела «{{section}}»",
+    "moveSketchTitle": "Куда переместить набросок?",
+    "moveSketchAfter": "После «{{sketch}}»",
+    "moveSketchIntoSubPoint": "В этот подпункт",
+    "moveSketchMoved": "Набросок перемещён: «{{place}}»",
+    "moveSketchUndone": "Набросок вернулся на место",
+    "moveSketchNoWayBack": "Вернуть набросок на прежнее место уже нельзя",
     "levelChangeNoWayBack": "Структура с тех пор изменилась — отменить нельзя",
     "levelChangeUndone": "Прежняя структура восстановлена",
     "planQuestion": {

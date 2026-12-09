@@ -1,10 +1,11 @@
 import {
   materializeOutlineNotes, outlineNoteSketchId, outlineNoteTargetOf, placeOfNode, scratchNoteAt,
   outlineWithPoint, outlineWithSubPoint, outlineWithoutPoint, outlineWithoutSubPoint, placeScratchNotes, POOL_PLACE,
-  materializedNoteId, OLD_REMINDER_CREATED_AT, sameScratchPlace, scratchAfterOutlineChange, scratchByOutlineNode, scratchPlaceOf, sortScratch,
+  materializedNoteId, OLD_REMINDER_CREATED_AT, outlineSketchMovePlaces, resolveOutlineSketchMove, sameScratchPlace, scratchAfterOutlineChange, scratchByOutlineNode, scratchPlaceOf, sortScratch,
 } from '@/utils/scratchPlacement';
 
 import type { ScratchNote, SermonOutline } from '@/models/models';
+import type { OutlineSketchGap } from '@/utils/scratchPlacement';
 
 const note = (id: string, extra: Partial<ScratchNote> = {}): ScratchNote => ({ id, text: `text ${id}`, createdAt: '2026-11-19T00:00:00.000Z', ...extra });
 
@@ -13,6 +14,90 @@ const outline: SermonOutline = {
   main: [{ id: 'p-main', text: 'When a family drifts apart', subPoints: [{ id: 's-late', text: 'Late', position: 2 }, { id: 's-early', text: 'Early', position: 1 }] }],
   conclusion: [],
 };
+
+describe('outline sketch move gaps', () => {
+  const plan: SermonOutline = {
+    ...outline,
+    introduction: [{ ...outline.introduction[0], subPoints: [{ id: 's-intro', text: 'Opening question', position: 1 }] }],
+    conclusion: [{ id: 'p-end', text: 'Conclusion', subPoints: [{ id: 's-end', text: 'Application', position: 1 }] }],
+  };
+  const notes = [
+    note('pool'), note('loose', { section: 'introduction' }),
+    note('first', { outlinePointId: 'p-intro' }), note('moving', { outlinePointId: 'p-intro' }),
+    note('next', { outlinePointId: 'p-intro' }), note('anchor', { subPointId: 's-early' }),
+  ];
+  const home = { section: 'introduction', pointId: 'p-intro', subPointId: null } as const;
+  const destination = { section: 'main', pointId: 'p-main', subPointId: 's-early' } as const;
+  const chosen: OutlineSketchGap = { place: destination, beforeId: 'anchor' };
+
+  it('lists the gaps of every point and sub-point in order, excluding loose notes and the moving sketch', () => {
+    const places = outlineSketchMovePlaces(notes, plan, 'moving');
+    expect(places.map(({ section, points }) => [section, points.map(point => [point.id, point.subPoints.map(sub => sub.id)])])).toEqual([
+      ['introduction', [['p-intro', ['s-intro']]]],
+      ['main', [['p-main', ['s-early', 's-late']]]],
+      ['conclusion', [['p-end', ['s-end']]]],
+    ]);
+    const [intro, main, end] = places.map(section => section.points[0]);
+    expect(intro.gaps.map(({ gap, after, current }) => [gap.beforeId, after?.id, current])).toEqual([
+      ['first', undefined, false], ['next', 'first', true], [undefined, 'next', false],
+    ]);
+    expect(main.subPoints[0].gaps.map(({ gap }) => gap)).toEqual([chosen, { place: destination, beforeId: undefined }]);
+    for (const empty of [intro.subPoints[0], main, main.subPoints[1], end, end.subPoints[0]]) {
+      expect(empty.gaps).toHaveLength(1);
+      expect(empty.gaps[0]).toMatchObject({ gap: { beforeId: undefined }, after: undefined, current: false });
+    }
+    const onlySketch = outlineSketchMovePlaces(notes, plan, 'anchor')[1].points[0].subPoints[0];
+    expect(onlySketch.gaps).toEqual([{ gap: { place: destination, beforeId: undefined }, after: undefined, current: true }]);
+  });
+
+  it('resolves a gap in a different node and a new gap in the same node, keeping the opening', () => {
+    const opening = { place: home, beforeId: 'next' };
+    expect(resolveOutlineSketchMove(notes, plan, 'moving', chosen)).toEqual({ gap: chosen, opening, movedId: 'moving' });
+    const start = { place: home, beforeId: 'first' };
+    expect(resolveOutlineSketchMove(notes, plan, 'moving', start)).toEqual({ gap: start, opening, movedId: 'moving' });
+    const empty = { place: { ...destination, subPointId: 's-late' } };
+    expect(resolveOutlineSketchMove(notes, plan, 'moving', empty)).toEqual({ gap: empty, opening, movedId: 'moving' });
+  });
+
+  it('refuses a missing sketch, a missing destination point or sub-point, and a sketch no longer on a node', () => {
+    expect(resolveOutlineSketchMove(notes, plan, 'missing', chosen)).toBeUndefined();
+    expect(resolveOutlineSketchMove(notes, { ...plan, main: [] }, 'moving', chosen)).toBeUndefined();
+    const withoutSubPoint = { ...plan, main: [{ ...plan.main[0], subPoints: [] }] };
+    expect(resolveOutlineSketchMove(notes, withoutSubPoint, 'moving', chosen)).toBeUndefined();
+    expect(resolveOutlineSketchMove(notes, plan, 'pool', chosen)).toBeUndefined();
+  });
+
+  it('refuses a missing or relocated anchor, the moving sketch as its own anchor, and the current gap', () => {
+    expect(resolveOutlineSketchMove(notes.filter(item => item.id !== 'anchor'), plan, 'moving', chosen)).toBeUndefined();
+    const relocated = notes.map(item => item.id === 'anchor' ? { ...item, subPointId: 's-late' } : item);
+    expect(resolveOutlineSketchMove(relocated, plan, 'moving', chosen)).toBeUndefined();
+    expect(resolveOutlineSketchMove(notes, plan, 'moving', { place: home, beforeId: 'moving' })).toBeUndefined();
+    expect(resolveOutlineSketchMove(notes, plan, 'moving', { place: home, beforeId: 'next' })).toBeUndefined();
+    expect(resolveOutlineSketchMove(notes, plan, 'next', { place: home })).toBeUndefined();
+  });
+
+  it('follows the same destination node and its neighbour after it changes parent and section', () => {
+    const reparented = {
+      ...plan, main: [], conclusion: [{ ...plan.conclusion[0], subPoints: [plan.main[0].subPoints![1]] }],
+    };
+    expect(resolveOutlineSketchMove(notes, reparented, 'moving', chosen)?.gap).toEqual({
+      place: { section: 'conclusion', pointId: 'p-end', subPointId: 's-early' }, beforeId: 'anchor',
+    });
+  });
+
+  it('accepts a legacy reminder as an anchor and names its materialized id when it moves', () => {
+    const target = { kind: 'point', id: 'p-intro' } as const;
+    const reminderId = outlineNoteSketchId(target);
+    const withReminder = { ...plan, introduction: [{ ...plan.introduction[0], note: 'Old words' }] };
+    const beforeReminder = { place: home, beforeId: reminderId };
+    expect(resolveOutlineSketchMove(notes, withReminder, 'moving', beforeReminder)?.gap).toEqual(beforeReminder);
+    expect(resolveOutlineSketchMove(notes, withReminder, reminderId, chosen)).toEqual({
+      gap: chosen,
+      opening: { place: home, beforeId: 'first' },
+      movedId: materializedNoteId(target, 'Old words'),
+    });
+  });
+});
 
 describe('scratchPlaceOf', () => {
   it('reads a note without a place as the pool', () => {

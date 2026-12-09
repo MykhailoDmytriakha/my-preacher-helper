@@ -32,7 +32,9 @@ export function useScratchDataDocument(sermonId: string | null) {
   const actions = useDocumentActions();
   // useDataDocument publishes failures. Void UI callbacks must not add an unhandled rejection.
   const write = (change: (sermon: DocumentData) => DocumentData) => {
-    void document.update(current => change(existing(current))).catch(() => undefined);
+    const captured = document.update(current => change(existing(current)));
+    void captured.catch(() => undefined);
+    return captured;
   };
   const mutateNotes = (mutate: (notes: ScratchNote[]) => ScratchNote[]) => write(sermon => withNotes(sermon, mutate(notesOf(sermon))));
   /**
@@ -81,7 +83,7 @@ export function useScratchDataDocument(sermonId: string | null) {
   /** Old reminders among `ids` become ordinary notes first (`materializedNoteId`), then the change runs on real notes. */
   const onRealNotes = (ids: readonly (string | undefined)[], change: (sermon: DocumentData, realId: (id: string) => string) => DocumentData) => {
     const reminders = ids.filter((id): id is string => Boolean(id && outlineNoteTargetOf(id)));
-    write(sermon => {
+    return write(sermon => {
       if (!reminders.length) return change(sermon, id => id);
       const made = materializeOutlineNotes(outlineOf(sermon), notesOf(sermon), reminders);
       return change(withNotes(withOutline(sermon, made.outline), made.notes), id => made.ids.get(id) ?? id);

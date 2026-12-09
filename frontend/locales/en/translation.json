@@ -2534,6 +2534,12 @@
     "moveSubPointPromote": "Make a point",
     "moveSubPointPromoteToStart": "At the beginning of the section",
     "moveSubPointPromoted": "The sub-point is now a point in “{{section}}”",
+    "moveSketchTitle": "Where to move the sketch?",
+    "moveSketchAfter": "After “{{sketch}}”",
+    "moveSketchIntoSubPoint": "Into this sub-point",
+    "moveSketchMoved": "Sketch moved to “{{place}}”",
+    "moveSketchUndone": "The sketch is back in place",
+    "moveSketchNoWayBack": "The sketch can no longer be put back in its previous place",
     "levelChangeNoWayBack": "The outline has changed since then. This change cannot be undone.",
     "levelChangeUndone": "The previous outline was restored",
     "planQuestion": {

@@ -22,6 +22,19 @@ export interface ScratchPlace {
   subPointId: string | null;
 }
 
+type OutlineScratchPlace = ScratchPlace & { section: SectionKey; pointId: string };
+
+export interface OutlineSketchGap {
+  place: OutlineScratchPlace;
+  beforeId?: string;
+}
+
+export interface OutlineSketchChoice {
+  gap: OutlineSketchGap;
+  after?: ScratchNote;
+  current: boolean;
+}
+
 export const POOL_PLACE: ScratchPlace = { section: null, pointId: null, subPointId: null };
 
 export interface ScratchEditLocation {
@@ -128,6 +141,8 @@ export function outlineNoteSketches(outline: SermonOutline | undefined): Scratch
   }
   return sketches;
 }
+
+const withOutlineReminders = (notes: readonly ScratchNote[], outline: SermonOutline | undefined) => [...outlineNoteSketches(outline), ...notes];
 
 /** A short stable hash of words, the same on every device. */
 function wordsHash(text: string): string {
@@ -244,7 +259,7 @@ export function sortScratch(
   editPlace?: ScratchEditLocation,
 ): SortedScratch {
   const index = indexOutline(outline);
-  const all = withOutlineNotes ? [...outlineNoteSketches(outline), ...notes] : notes;
+  const all = withOutlineNotes ? withOutlineReminders(notes, outline) : notes;
   const previous = editPlace && all.some(note => note.id === editPlace.id) ? editPlace : undefined;
   const placed = all.map(note => ({
     note,
@@ -272,6 +287,64 @@ export function sortScratch(
     return [section, { loose: inSection.filter(({ place }) => !place.pointId).map(({ note }) => note), points }];
   })) as Record<SectionKey, SectionScratch>;
   return { pool, sections };
+}
+
+function sketchGapAfter(place: OutlineScratchPlace, notes: readonly ScratchNote[], index: number): OutlineSketchGap {
+  return { place, beforeId: notes[index + 1]?.id };
+}
+
+function sketchGaps(place: OutlineScratchPlace, notes: readonly ScratchNote[], sketchId: string): OutlineSketchChoice[] {
+  const index = notes.findIndex(note => note.id === sketchId);
+  const opening = index === -1 ? undefined : sketchGapAfter(place, notes, index);
+  const remaining = notes.filter(note => note.id !== sketchId);
+  return Array.from({ length: remaining.length + 1 }, (_, i) => {
+    const gap = sketchGapAfter(place, remaining, i - 1);
+    return { gap, after: remaining[i - 1], current: Boolean(opening && opening.beforeId === gap.beforeId) };
+  });
+}
+
+/** The gaps the structure board can draw, in outline order, as if the moving sketch were lifted out. */
+export function outlineSketchMovePlaces(notes: readonly ScratchNote[], outline: SermonOutline, sketchId: string) {
+  const { sections } = sortScratch(notes, outline);
+  return SECTION_KEYS.map(section => ({
+    section,
+    points: sections[section].points.map(({ id: pointId, notes: onPoint, subPoints }) => ({
+      id: pointId,
+      gaps: sketchGaps({ section, pointId, subPointId: null }, onPoint, sketchId),
+      subPoints: subPoints.map(({ id, notes: onSubPoint }) => ({
+        id,
+        gaps: sketchGaps({ section, pointId, subPointId: id }, onSubPoint, sketchId),
+      })),
+    })),
+  }));
+}
+
+/** A named neighbour must still be in that node. The writer would otherwise insert by its global id or append. */
+export function resolveOutlineSketchMove(notes: readonly ScratchNote[], outline: SermonOutline, sketchId: string, chosen: OutlineSketchGap) {
+  const shown = withOutlineReminders(notes, outline);
+  const sketch = shown.find(note => note.id === sketchId);
+  if (!sketch) return;
+
+  const { subPointId, pointId } = chosen.place;
+  // Follow the named node if it changed section or parent while the window was open.
+  const place = placeOfNode(outline, subPointId ? { kind: 'subpoint', id: subPointId } : { kind: 'point', id: pointId });
+  if (!place) return;
+  const index = indexOutline(outline);
+  const from = resolve(sketch, index);
+  if (!from.section || !from.pointId) return; // The structure board has no source gap outside its nodes.
+  const { beforeId } = chosen;
+  if (beforeId !== undefined) {
+    const neighbour = shown.find(note => note.id === beforeId);
+    if (!neighbour || neighbour === sketch || !sameScratchPlace(resolve(neighbour, index), place)) return;
+  }
+
+  const source = shown.filter(note => sameScratchPlace(resolve(note, index), from));
+  const opening = sketchGapAfter({ ...from, section: from.section, pointId: from.pointId }, source, source.indexOf(sketch));
+  if (sameScratchPlace(from, place) && opening.beforeId === beforeId) return;
+  const reminder = outlineNoteTargetOf(sketchId);
+  // Undo uses the ordinary note id the writer gives a moved reminder, as on the scratch board.
+  const movedId = reminder ? materializedNoteId(reminder, sketch.text) : sketchId;
+  return { gap: { place, beforeId }, opening, movedId };
 }
 
 /**
@@ -342,7 +415,7 @@ export function outlineWithSubPoint(outline: SermonOutline | undefined, pointId:
 
 /** The outline without one point; its notes keep their part (see `scratchPlaceOf`). */
 /** Where a note added on a point or a sub-point is filed: the node's part, point and sub-point; null when it is gone. */
-export function placeOfNode(outline: SermonOutline | undefined, target: OutlineNoteTarget): ScratchPlace | null {
+export function placeOfNode(outline: SermonOutline | undefined, target: OutlineNoteTarget): OutlineScratchPlace | null {
   const index = indexOutline(outline);
   const pointId = target.kind === 'point' ? target.id : index.subPointParent.get(target.id);
   const section = pointId ? index.pointSection.get(pointId) : undefined;

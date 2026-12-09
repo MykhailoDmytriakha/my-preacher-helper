@@ -2568,6 +2568,12 @@
     "moveSubPointPromote": "Зробити пунктом",
     "moveSubPointPromoteToStart": "На початок розділу",
     "moveSubPointPromoted": "Підпункт став пунктом розділу «{{section}}»",
+    "moveSketchTitle": "Куди перемістити начерк?",
+    "moveSketchAfter": "Після «{{sketch}}»",
+    "moveSketchIntoSubPoint": "У цей підпункт",
+    "moveSketchMoved": "Начерк переміщено: «{{place}}»",
+    "moveSketchUndone": "Начерк повернувся на місце",
+    "moveSketchNoWayBack": "Повернути начерк на попереднє місце вже неможливо",
     "levelChangeNoWayBack": "Відтоді структура змінилася, тому скасувати дію неможливо",
     "levelChangeUndone": "Попередню структуру відновлено",
     "planQuestion": {

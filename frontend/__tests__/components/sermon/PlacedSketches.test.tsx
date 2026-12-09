@@ -42,6 +42,7 @@ describe('NodeSketches', () => {
     const node = within(screen.getByTestId('node'));
     const texts = node.getAllByText(/Old glued reminder|On the point/).map((element) => element.textContent);
     expect(texts).toEqual(['Old glued reminder', 'On the point']);
+    expect(node.queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
     expect(node.queryByText('On the sub-point')).not.toBeInTheDocument();
     expect(node.queryByText('Still in the pool')).not.toBeInTheDocument();
   });

@@ -1,7 +1,7 @@
 'use client';
 
 
-import { LightBulbIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowsUpDownIcon, LightBulbIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 
@@ -31,6 +31,8 @@ interface PointNoteProps {
   addRevealClass?: string;
   /** Hide the inline × clear button (e.g. when the parent already provides its own delete). */
   hideClearButton?: boolean;
+  /** Open the host's move window for this filled note. */
+  onMove?: () => void;
   /**
    * Accent family for the note affordance. `'note'` (default) = the amber "idea/lightbulb"
    * styling used in the plan editor & structure columns. `'neutral'` = gray + violet-focus,
@@ -87,6 +89,7 @@ const PointNote: React.FC<PointNoteProps> = ({
   indentClass = '',
   addRevealClass = 'opacity-100',
   hideClearButton = false,
+  onMove,
   tone = 'note',
   appearance = 'reminder',
   clickToEdit = true,
@@ -264,6 +267,13 @@ const PointNote: React.FC<PointNoteProps> = ({
         >
           {!body && <LightBulbIcon className={`mt-px h-3 w-3 flex-shrink-0 not-italic ${bulbClass}`} />}
           <span className="min-w-0 flex-1 break-words whitespace-pre-wrap"><ScriptureText text={note} /></span>
+          {!isReadOnly && onMove && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); onMove(); }}
+              className={`${hoverActions.actions} not-italic flex-shrink-0 rounded p-0.5 text-slate-400 hover:text-blue-600 dark:text-gray-500 dark:hover:text-blue-400 focus:outline-none focus-visible:ring-1 focus-visible:ring-blue-400/50`}
+              aria-label={t('structure.movePoint')} title={t('structure.movePoint')}>
+              <ArrowsUpDownIcon className="h-3 w-3" aria-hidden="true" />
+            </button>
+          )}
           {!isReadOnly && !hideClearButton && (
             <button type="button"
               ref={clearButtonRef}

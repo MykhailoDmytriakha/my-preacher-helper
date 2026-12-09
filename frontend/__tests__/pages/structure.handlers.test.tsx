@@ -108,6 +108,10 @@ let mockColumnProps: Record<string, any> = {};
 // The tag catalogue of the page's own data hook, in the tests that run it for real.
 const mockTags = { allTags: [], error: null };
 jest.mock('@/hooks/useTags', () => ({ useTags: () => mockTags }));
+// The sketch command's writer is the «Наброски» board's own hook; its tests are in structure.sketchMove.test.tsx.
+jest.mock('@/(pages)/(private)/sermons/[id]/hooks/useScratchDataDocument', () => ({
+  useScratchDataDocument: () => ({ placeScratchNotes: jest.fn(() => Promise.resolve()) }),
+}));
 
 // The board lets a thought go at another place once, as a hand would: the page hands the release to its hook.
 jest.mock('@/mover/react', () => ({

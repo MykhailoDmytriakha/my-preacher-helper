@@ -38,7 +38,7 @@ const renumber = (subPoints: SubPoint[]): SubPoint[] =>
   subPoints.map((sp, index) => ({ ...sp, position: index }));
 
 const SPOKEN_LIMIT = 60;
-const spoken = (text: string) => (text.length > SPOKEN_LIMIT ? `${text.slice(0, SPOKEN_LIMIT - 3).trimEnd()}…` : text);
+export const shortSpokenText = (text: string) => (text.length > SPOKEN_LIMIT ? `${text.slice(0, SPOKEN_LIMIT - 3).trimEnd()}…` : text);
 
 /**
  * A point's or sub-point's own words, cut to what a screen reader says aloud; '' when it is gone.
@@ -50,8 +50,8 @@ export function outlinePointText(outline: SermonOutline, id: string): string {
   const entries: { id: string; label: string }[] = [];
   for (const section of ['introduction', 'main', 'conclusion'] as const) {
     for (const point of outline[section] ?? []) {
-      entries.push({ id: point.id, label: spoken(point.text) });
-      for (const sub of point.subPoints ?? []) entries.push({ id: sub.id, label: spoken(sub.text) });
+      entries.push({ id: point.id, label: shortSpokenText(point.text) });
+      for (const sub of point.subPoints ?? []) entries.push({ id: sub.id, label: shortSpokenText(sub.text) });
     }
   }
   if (!entries.some(entry => entry.id === id)) return '';

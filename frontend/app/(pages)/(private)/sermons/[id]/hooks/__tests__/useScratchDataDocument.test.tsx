@@ -4,6 +4,7 @@ import { useDataDocument, useDocumentActions } from '@/data-engine/react.client'
 import { UNKNOWN_RECORD_PRESENCE } from '@/data-engine/recordPresence';
 import { DataSession } from '@/data-engine/session';
 import { newClientId } from '@/utils/clientId';
+import { materializedNoteId, outlineNoteSketchId } from '@/utils/scratchPlacement';
 
 import { useScratchDataDocument } from '../useScratchDataDocument';
 
@@ -146,6 +147,57 @@ describe('useScratchDataDocument', () => {
     expect(s.notes()).toEqual([note('b'), { ...note('a', 'Edited'), section: 'conclusion' }]);
     await act(async () => { result.current.setScratchNoteSection('a', null); result.current.deleteScratchNote('b'); });
     expect(s.notes()).toEqual([note('a', 'Edited')]);
+  });
+
+  const destination = { section: 'conclusion', pointId: 'end', subPointId: 'end-sub' } as const;
+  const moving = { ...note('moving', 'Keep every word'), section: 'introduction' as const, outlinePointId: 'intro' };
+  const first = { ...note('first'), section: destination.section, outlinePointId: destination.pointId, subPointId: destination.subPointId };
+  const next = { ...first, ...note('next') };
+  const moveOutline = {
+    introduction: [{ id: 'intro', text: 'Opening' }], main: [],
+    conclusion: [{ id: 'end', text: 'Close', subPoints: [{ id: 'end-sub', text: 'Application', position: 1 }] }],
+  };
+
+  it('captures a move from a point to a gap under another section’s sub-point with its words intact', async () => {
+    const s = setup({ userId: 'owner', outline: json(moveOutline), scratch: json([moving, first, next]) });
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+
+    await act(async () => { await result.current.placeScratchNotes([moving.id], destination, next.id); });
+
+    expect(s.update).toHaveBeenCalledTimes(1);
+    expect(s.notes()).toEqual([first, { ...moving, section: 'conclusion', outlinePointId: 'end', subPointId: 'end-sub' }, next]);
+    expect(s.draft().outline).toEqual(moveOutline);
+  });
+
+  it('preserves the order and fields of all other rows after inserting at a gap', async () => {
+    const others = [note('pool'), first, { ...note('at-source'), outlinePointId: 'intro' }, next, note('last')];
+    const s = setup({ userId: 'owner', outline: json(moveOutline), scratch: json([others[0], moving, ...others.slice(1)]) });
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+
+    await act(async () => { await result.current.placeScratchNotes([moving.id], destination, next.id); });
+
+    expect(s.notes().filter(row => row.id !== moving.id)).toEqual(others);
+  });
+
+  it('materializes both a moved legacy reminder and a legacy gap anchor in one write', async () => {
+    const from = { kind: 'point', id: 'intro' } as const;
+    const before = { kind: 'subpoint', id: 'end-sub' } as const;
+    const legacy = {
+      ...moveOutline, introduction: [{ ...moveOutline.introduction[0], note: 'Opening words' }],
+      conclusion: [{ ...moveOutline.conclusion[0], subPoints: [{ ...moveOutline.conclusion[0].subPoints[0], note: 'Application words' }] }],
+    };
+    const s = setup({ userId: 'owner', outline: json(legacy), scratch: json([first]) });
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+
+    await act(async () => { await result.current.placeScratchNotes([outlineNoteSketchId(from)], destination, outlineNoteSketchId(before)); });
+
+    expect(s.update).toHaveBeenCalledTimes(1);
+    expect(s.draft().outline).toEqual(moveOutline);
+    expect(s.notes()).toEqual([
+      expect.objectContaining({ id: materializedNoteId(from, 'Opening words'), text: 'Opening words', outlinePointId: 'end', subPointId: 'end-sub' }),
+      expect.objectContaining({ id: materializedNoteId(before, 'Application words'), text: 'Application words', subPointId: 'end-sub' }),
+      first,
+    ]);
   });
 
   it('uses canonical durability, dirty, delivery and error state to block composing unconfirmed notes', () => {

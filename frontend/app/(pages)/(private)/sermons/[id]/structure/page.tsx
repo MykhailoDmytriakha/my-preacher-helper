@@ -15,6 +15,7 @@ import MoveSubPointDialog from '@/components/column/MoveSubPointDialog';
 import { TechnicalDetailsButton } from '@/components/diagnostics/TechnicalDetailsButton';
 import { OutlineTitleDraftNotices, outlineTitleDraftResource, OutlineTitleDraftScope } from "@/components/plan-editor/OutlineTitleDrafts";
 import { OutlineWriteRecovery } from '@/components/sermon/OutlineWriteRecovery';
+import MoveSketchDialog from '@/components/sermon/scratch/MoveSketchDialog';
 import { PlacedSketchesProvider } from '@/components/sermon/scratch/PlacedSketches';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { useStructureWriter } from "@/components/sermon/structureWriter";
@@ -35,13 +36,13 @@ import { sermonLanguage } from '@/utils/documentLanguage';
 import { getExportContent } from "@/utils/exportContent";
 import { findPointSection, findSubPointParent, hasOutlinePointOrder, outlinePointGap, outlinePointOrder, outlinePointText, outlineSubpointGap, placeNestedPoint, placeOutlineSubpoint, placePromotedSubpoint, projectOutlinePoint,
   type OutlinePointGap, type OutlineSubpointGap } from '@/utils/outlineDnd';
-import { canMoveOutlinePoint, canMoveOutlineSubPoint, canNestOutlinePoint, canPromoteOutlineSubPoint, canTakeOutlineSubPointBack, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
+import { canMoveOutlinePoint, canMoveOutlineSketch, canMoveOutlineSubPoint, canNestOutlinePoint, canPromoteOutlineSubPoint, canTakeOutlineSubPointBack, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import { readPlanText } from '@/utils/planTextStorage';
 import {
   awaitWriteOperation,
 } from "@/utils/recoverableWrite";
-import { outlineOrEmpty, outlineWithoutPoint } from '@/utils/scratchPlacement';
+import { outlineOrEmpty, outlineWithoutPoint, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
 import { normalizeStructureTag } from "@/utils/tagUtils";
@@ -50,6 +51,8 @@ import { getSectionLabel } from "@lib/sections";
 import { useTranslation } from '@locales/useTranslation';
 import { getSermonPlanData, planEditorRoute } from "@utils/sermonPlanAccess";
 import { insertThoughtIdInStructure, resolveSectionFromOutline } from "@utils/thoughtOrdering";
+
+import { useScratchDataDocument } from '../hooks/useScratchDataDocument';
 
 import { AmbiguousSection } from "./components/AmbiguousSection";
 import { PlanCommands } from "./components/PlanCommands";
@@ -732,6 +735,39 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     if (subPointId) writeSubPointMove(subPointId, gap);
   };
 
+  const [movingSketchId, setMovingSketchId] = useState<string | null>(null);
+  const { placeScratchNotes } = useScratchDataDocument(sermonId);
+  const writeSketchMove = (sketchId: string, chosen: OutlineSketchGap, undoable: boolean) => {
+    if (heldByReview() || !boardOpen.current) return;
+    const current = shownSermon.current;
+    const outline = current?.outline;
+    const move = outline && resolveOutlineSketchMove(current?.scratch ?? [], outline, sketchId, chosen);
+    if (!current || !outline || !move) {
+      if (!undoable) toast.info(t('structure.moveSketchNoWayBack'));
+      return;
+    }
+    const { gap, opening, movedId } = move;
+    if (!canMoveOutlineSketch(opening.place.pointId, gap.place.pointId, lockedOutlinePointIds(current.thoughts))) {
+      if (undoable) toast.info(t(TRANSLATION_KEYS.POINT_LOCKED));
+      else toast.info(t('structure.moveSketchNoWayBack'), { description: t(TRANSLATION_KEYS.POINT_LOCKED) });
+      return;
+    }
+
+    // The scratch writer publishes the new order through the shared document.
+    void placeScratchNotes([sketchId], gap.place, gap.beforeId).then(() => {
+      if (!boardOpen.current) return;
+      if (!undoable) { toast.success(t('structure.moveSketchUndone')); return; }
+      const place = outlinePointText(outline, gap.place.subPointId ?? gap.place.pointId);
+      offerUndo(toast.success(t('structure.moveSketchMoved', { place }), {
+        duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writeSketchMove(movedId, opening, false) },
+      }));
+    }, saveFailed);
+  };
+  const moveSketch = (gap: OutlineSketchGap) => {
+    setMovingSketchId(null);
+    if (movingSketchId) writeSketchMove(movingSketchId, gap, true);
+  };
+
   const undoLevelChange = (before: SermonOutline, after: SermonOutline,
     locksAtChange: { mark: string; edits: number }, canGoBack: (locked: ReadonlySet<string>) => boolean) => {
     if (heldByReview() || !boardOpen.current) return;
@@ -787,7 +823,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   };
   // A window chosen for a plan that is gone does not come back when a plan appears again.
   const planShown = Boolean(sermon?.outline);
-  useEffect(() => { if (!planShown) { setMovingPointId(null); setMovingSubPointId(null); } }, [planShown]);
+  useEffect(() => { if (!planShown) { setMovingPointId(null); setMovingSubPointId(null); setMovingSketchId(null); } }, [planShown]);
 
   // A removed point can be put back whole — with the thoughts and sketches it held — while the page is open.
   const offerPointBack = (removed: RemovedOutlinePoint) => {
@@ -1044,7 +1080,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   return (
     <ScriptureLinksInWindow writtenIn={sermonLanguage(sermon)} toBible={false}>
     {/* The notes filed on the «Наброски» board show under their points. */}
-    <PlacedSketchesProvider notes={sermon.scratch} outline={sermon.outline}>
+    <PlacedSketchesProvider notes={sermon.scratch} outline={sermon.outline} onMoveSketch={showMoveCommands ? setMovingSketchId : undefined}>
     <div className="px-4 pb-4">
       {/* `empty:hidden`: a silent status leaves no margin behind. */}
       <div className="mb-4 empty:hidden">{syncStatus}</div>
@@ -1276,6 +1312,10 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       {movingSubPointId && sermon?.outline && (
         <MoveSubPointDialog outline={sermon.outline} subPointId={movingSubPointId} lockedPointIds={lockedOutlinePointIds(sermon.thoughts)}
           onMove={moveSubPoint} onPromote={promoteSubPoint} onClose={() => setMovingSubPointId(null)} />
+      )}
+      {movingSketchId && sermon.outline && (
+        <MoveSketchDialog outline={sermon.outline} notes={sermon.scratch ?? []} sketchId={movingSketchId}
+          lockedPointIds={lockedOutlinePointIds(sermon.thoughts)} onMove={moveSketch} onClose={() => setMovingSketchId(null)} />
       )}
     </div>
     </PlacedSketchesProvider>
