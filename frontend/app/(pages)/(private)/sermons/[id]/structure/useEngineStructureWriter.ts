@@ -31,6 +31,7 @@ import type { DocumentData, OutlinePointPlacementCapture, OutlineSubpointMove, R
 import type { Sermon, SermonOutline, Thought, ThoughtsBySection } from '@/models/models';
 import type { OutlineTitleOpening, OutlineTitleVersion } from '@/utils/sermonNoteText';
 import type { ThoughtFieldPatch } from '@/utils/sermonThoughtEdits';
+import type { ThoughtBoardRepairCapture } from '@/utils/thoughtPlace';
 
 type SermonDocument = ReturnType<typeof useDataDocument>;
 type DocumentUpdater = Parameters<SermonDocument['update']>[0];
@@ -40,6 +41,7 @@ type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDoc
   admitOutlineTitle?: (opening: OutlineTitleOpening, title: string, storeBeforeShowing?: boolean) => Promise<SermonOutline | null> | undefined;
   storeOutlineAddition?: (update: DocumentUpdater) => Promise<void>;
   commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove, onCaptured?: (receipt: DocumentWriteReceipt) => void) => Promise<void>;
+  commitThoughtBoardRepair?: (fn: DocumentUpdater, repair: ThoughtBoardRepairCapture) => Promise<void>;
   outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
   commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture) => Promise<void>;
   captureActionTime?: () => ActionTime | undefined;
@@ -175,7 +177,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
           // Fill legacy omissions while preserving every existing unselected placement.
           const stored = completeStoredThoughtPlacement(edited);
           const byNeighbour = options.thoughtPlace && thoughtIds.length === 1
-            ? placeThoughtInStructure(stored, edited, thoughtIds[0], options.thoughtPlace)
+            ? placeThoughtInStructure(stored, edited, thoughtIds[0], options.thoughtPlace, options.thoughtBoardRepair)
             : undefined;
           intended = byNeighbour ?? applyScopedThoughtPlacement(stored, structure, thoughtIds);
         } else {
@@ -188,6 +190,10 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
         const selected = options.thoughtIds;
         if (!selected?.length || !document.captureReview) return Promise.reject(unavailable());
         return editEngineSermon({ update: fn => document.captureReview!(selected, fn) }, owner, apply);
+      }
+      const repair = options?.thoughtBoardRepair;
+      if (repair && document.commitThoughtBoardRepair) {
+        return editEngineSermon({ update: fn => document.commitThoughtBoardRepair!(fn, repair) }, owner, apply);
       }
       const assigned = options?.thoughtUpdates?.filter(({ baseThought, thought }) => changesLocation(baseThought, thought)).map(({ thought }) => thought.id);
       return edit(apply, assigned);
@@ -418,6 +424,7 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
     captureActionTime: () => opening.captureActionTime(),
     commitOutlineMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-point-placement', move }),
     commitSubpointMove: (fn, move, onCaptured) => opening.document.commit(fn, { kind: 'outline-subpoint-placement', move }, onCaptured),
+    commitThoughtBoardRepair: (fn, repair) => opening.document.commit(fn, { kind: 'thought-board-repair', repair }),
     captureReview: (selected, fn) => captureAiReview(opening.document, opening.captureActionTime(), selected, fn),
     commitPlanUndo: (fn, undoWords) => opening.document.commit(fn, { kind: 'sermon-plan-text', openings: {}, undoWords }),
   }), [opening]);

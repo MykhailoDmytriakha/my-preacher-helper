@@ -150,6 +150,49 @@ describe('a release at another place: what the board shows and what is stored', 
     expect(saved.thoughtsBySection).toEqual(saved.structure);
   });
 
+  it.each([
+    { available: ['B', 'A', 'U'], previous: 'A', expected: ['A', 'B', 'U'], storedOrder: ['U', 'A', 'B'] },
+    { available: ['B', 'A', 'Z', 'U'], previous: 'Z', expected: ['A', 'Z', 'B', 'U'], storedOrder: ['U', 'A', 'Z', 'B'] },
+  ])('keeps the placed order when A is stored in another section ($expected)', async ({ available, previous, expected, storedOrder }) => {
+    const board = sections({
+      introduction: [item('outside', { outlinePointId: null, subPointId: null })],
+      main: available.map(id => item(id, { outlinePointId: id === 'U' ? null : 'main-1', subPointId: null })),
+    });
+    const projected = sermonOf(board);
+    const placement = { ...projected.structure!, introduction: ['outside', 'A'], main: ['U', 'B'] };
+    const opened = { ...projected, structure: placement, thoughtsBySection: placement };
+    let current = opened as unknown as DocumentData | null;
+    const engineWriter = createEngineStructureWriter({ update: async apply => { current = apply(current); } }, opened.userId);
+    expect(canonicalizeStructure(opened).main).toEqual(available);
+    const { result, drop, settle } = setup(board, opened, engineWriter);
+
+    await settle(drop('B', at(lane('main', 'main-1'), previous, null)));
+
+    expect(ids(result.current.containers).main).toEqual(expected);
+    const saved = current as unknown as Sermon;
+    expect(canonicalizeStructure(saved).main).toEqual(expected);
+    expect(saved.structure).toEqual({ ...placement, introduction: ['outside'], main: storedOrder });
+    expect(saved.thoughtsBySection).toEqual(saved.structure);
+    expect(saved.thoughts).toEqual(opened.thoughts);
+  });
+
+  it('leaves the neighbour at a different live point when it moved after the board opened', async () => {
+    const board = sections({ main: ['B', 'A'].map(id => item(id, { outlinePointId: 'main-1', subPointId: null })) });
+    const projected = sermonOf(board, { outline: { ...outline, main: [...outline.main, { id: 'alternate', text: 'Another point' }] } });
+    const placement = { ...projected.structure!, introduction: ['A'], main: ['B'] };
+    const opened = { ...projected, structure: placement, thoughtsBySection: placement };
+    const live = { ...opened, thoughts: opened.thoughts.map(row => row.id === 'A' ? { ...row, outlinePointId: 'alternate' } : row) };
+    let current = live as unknown as DocumentData | null;
+    const engineWriter = createEngineStructureWriter({ update: async apply => { current = apply(current); } }, opened.userId);
+    const { drop, settle } = setup(board, opened, engineWriter);
+
+    await settle(drop('B', at(lane('main', 'main-1'), 'A', null)));
+
+    const saved = current as unknown as Sermon;
+    expect(saved.structure).toEqual(placement);
+    expect(saved.thoughts.find(row => row.id === 'A')?.outlinePointId).toBe('alternate');
+  });
+
   it('keeps the live order of other cards when one arrived between the two shown neighbours', async () => {
     const board = sections({ main: ['Y', 'A', 'C', 'B'].map(id => item(id, { outlinePointId: 'main-1' })) });
     const opened = sermonOf(board);

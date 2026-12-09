@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { isOfflineQueuedError } from '@/services/conflictSafeUpdate.client';
 import { skippedWrite, type WriteOperation } from '@/utils/recoverableWrite';
-import { placeThought } from '@/utils/thoughtPlace';
+import { captureThoughtBoardRepair, placeThought } from '@/utils/thoughtPlace';
 import { useTranslation } from '@locales/useTranslation';
 
 import { THOUGHT_KIND, thoughtPlaceFromMover } from '../thoughtMover';
@@ -104,9 +104,10 @@ export function useThoughtMover({ setContainers, containersRef, pendingThoughtPl
     // `sermon.structure` is the arrangement this screen holds as stored: with it, a thought moved on another device
     // keeps that section instead of jumping back.
     // An AI preview has its own proposed neighbours. Its unreviewed order is not a saved anchor for a hand move.
+    const thoughtBoardRepair = duringAiReview ? undefined : captureThoughtBoardRepair(sermon, carried.id, target);
     const structureWrite = isStructureChanged(sermon.structure || {}, structure)
       ? writer.updateStructure(sermon.id, structure, sermon.structure, {
-        thoughtIds: [carried.id], ...(duringAiReview ? {} : { thoughtPlace: target }),
+        thoughtIds: [carried.id], ...(duringAiReview ? {} : { thoughtPlace: target, ...(thoughtBoardRepair && { thoughtBoardRepair }) }),
       }).then(() => {
         setSermon((previous) => (previous ? { ...previous, structure } : previous));
       })

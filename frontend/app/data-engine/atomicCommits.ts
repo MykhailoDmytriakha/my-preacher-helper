@@ -291,6 +291,10 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       ? planUndoFollowupOpening(projectedAncestor, record, predecessor, snapshot) : undefined;
     const ancestor = record.commentTextOpening && projectedAncestor
       ? writeField(projectedAncestor, ['content'], record.commentTextOpening) : (undoOpening ?? projectedAncestor);
+    if (sameGeneration && record.thoughtBoardRepair && ancestor && record.value && snapshot.value) {
+      // The server needs the original section lists to tell an already repaired companion from the card the person moved.
+      return { ...record, initialized: true, working: { ...snapshot, value: ancestor }, intended: record.value };
+    }
     if (sameGeneration && record.outlineSubpointMoves?.length && ancestor && record.value && snapshot.value
       && outlinePlacementField(snapshot.resource.collection)) {
       // The prior ACK may already show the desired placement through a different

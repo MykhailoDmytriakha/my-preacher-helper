@@ -42,6 +42,7 @@ import type { ThoughtTagAction } from './thoughtTagAction';
 import type { OutlinePointGap, OutlinePointOrder, OutlineSubpointGap } from '@/utils/outlineDnd';
 import type { PreparationConfirmation, PreparationTextField } from '@/utils/preparationFieldValues';
 import type { SermonNoteOpening } from '@/utils/sermonNoteText';
+import type { ThoughtBoardRepairCapture } from '@/utils/thoughtPlace';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type DocumentData = Record<string, Json>;
@@ -106,6 +107,7 @@ export type EditorCommitAction =
   | { kind: 'hard-question-group-title'; groupTitle: HardQuestionGroupTitleCapture }
   | { kind: 'sermon-preparation-check'; field: PreparationConfirmation; time: ActionTime | null; reviewed?: true }
   | { kind: 'thought-placement'; rowId: string; time: ActionTime | null; shown?: ShownCopy }
+  | { kind: 'thought-board-repair'; repair: ThoughtBoardRepairCapture }
   | { kind: 'service-order-placement'; move: ServiceOrderPlacementCapture }
   | { kind: 'service-order-step-placement'; move: ServiceOrderStepPlacementCapture }
   | { kind: 'outline-point-placement'; move: OutlinePointPlacementCapture }
@@ -314,6 +316,7 @@ export type DataCommand = CommandBase & (
       councilTopicPlacement?: ServiceOrderStepPlacement;
       outlinePointPlacement?: OutlinePointPlacement;
       outlineSubpointMoves?: OutlineSubpointMove[];
+      thoughtBoardRepair?: ThoughtBoardRepairCapture;
       sermonPreparationCheckActions?: Partial<Record<PreparationConfirmation, import('./documentFieldAction').ReviewedSermonFieldStamp>>;
       sermonChurchFill?: SermonChurchFill;
       exegeticalPlanActions?: ExegeticalPointStamp[];

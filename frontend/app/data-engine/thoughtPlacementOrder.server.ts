@@ -3,8 +3,10 @@ import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/u
 
 import { object } from './fieldValues';
 import { prepareOutlinePlacementRepair } from './outlinePlacementRepair';
+import { mergeFields } from './protocol';
 import { orderRowDetails } from './rowDetailOrder.server';
 import { replaceExistingRowField } from './rowFieldAction';
+import { rebaseThoughtBoardRepair } from './thoughtBoardRepair';
 import { repairThoughtDestinations } from './thoughtDestinationRepair.server';
 import { alignThoughtPlacementRepresentation, isThoughtLocation, projectThoughtMoveFields, THOUGHT_PLACEMENT_POLICY, thoughtPlacementConflictId } from './thoughtPlacementAction';
 
@@ -87,10 +89,14 @@ function withoutDisputedLocations(command: DataCommand, conflicts: readonly Conf
 /** Move-related board order follows the winning assignment, while other rows and words still merge normally. */
 export function orderThoughtPlacement(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs: number,
   authoredCommand = command) {
-  const { command: prepared, repairs, uncertain } = prepareOutlinePlacementRepair(command, current, authoredCommand);
+  const boardRepair = command.kind === 'update' && command.resource.collection === 'sermons' && command.thoughtBoardRepair
+    && current.value && command.generation === (current.metadata?.generation ?? null)
+    ? rebaseThoughtBoardRepair(command.changes, command.thoughtBoardRepair, current.value, mergeFields) : undefined;
+  const incoming = boardRepair && command.kind === 'update' ? { ...command, changes: boardRepair.changes } : command;
+  const { command: prepared, repairs, uncertain } = prepareOutlinePlacementRepair(incoming, current, authoredCommand);
   const positioned = repairThoughtDestinations(prepared, current, raw, serverMs);
   const rowOrder = orderRowDetails(positioned, current, raw, serverMs, THOUGHT_PLACEMENT_POLICY);
-  const order = { ...rowOrder, uncertain: [...rowOrder.uncertain, ...uncertain] };
+  const order = { ...rowOrder, uncertain: [...rowOrder.uncertain, ...uncertain, ...boardRepair?.conflicts ?? []] };
   const normalized = alignThoughtPlacementRepresentation(withoutDisputedLocations(order.command, order.uncertain), current);
   const decisions = (order.fields.get('outlineLocation') ?? []).flatMap(({ displaced, stamp, uncertain, rebasedRepair }): Decision[] => {
     if (rebasedRepair) return [{ rowId: rebasedRepair, incomingWins: true }];

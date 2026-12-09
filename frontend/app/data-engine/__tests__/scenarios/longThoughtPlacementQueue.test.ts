@@ -89,3 +89,51 @@ describe('a long offline queue of thought placements', () => {
     })]);
   });
 });
+
+describe('an offline move beside a misfiled thought', () => {
+  let world: DeviceWorld;
+  afterEach(() => world?.dispose());
+
+  it.each(['deleted', 'moved', 'listed after the card moved', 'listed after the other card moved'] as const)(
+    'keeps a later %s anchor when an earlier Save supplies the next queue baseline', async change => {
+    world = new DeviceWorld();
+    const [card, sibling, anchor] = thoughts;
+    const opening = { ...structure, introduction: [anchor.id], main: [extra.id, card.id, sibling.id] };
+    await world.seed(sermonRef, { ...sermonValue(), outline, thoughts: [card, sibling, anchor, extra],
+      structure: opening, thoughtsBySection: opening });
+    const phone = await world.device('phone');
+    const editor = await phone.open(sermonRef);
+    phone.goOffline();
+
+    const observed = await world.snapshot(sermonRef);
+    await phone.run(async () => {
+      await editor.commit(draft => ({ ...draft, title: 'Offline title' }));
+      const repaired = { ...opening, introduction: [], main: [extra.id, sibling.id, anchor.id, card.id] };
+      await editor.commit(draft => ({ ...draft, structure: repaired, thoughtsBySection: repaired }), {
+        kind: 'thought-board-repair', repair: {
+          movedId: card.id, lane: { section: 'main', pointId: 'source', subPointId: null }, previous: anchor.id, next: null,
+          anchors: [{ id: anchor.id, date: anchor.date }],
+        },
+      });
+    });
+    expect(Object.keys(editor.getState().checkpoint.pending)).toHaveLength(2);
+
+    const moved = change === 'moved';
+    const sameCard = change === 'listed after the card moved';
+    const otherCard = change === 'listed after the other card moved';
+    const latest = { ...opening, introduction: moved ? [anchor.id] : [],
+      main: sameCard ? [extra.id, sibling.id, card.id, anchor.id] : otherCard ? [extra.id, card.id, anchor.id, sibling.id] : opening.main };
+    const finalThoughts = moved ? [card, sibling, { ...anchor, outlinePointId: 'other' }, extra]
+      : sameCard || otherCard ? [card, sibling, anchor, extra] : [card, sibling, extra];
+    const { command } = prepareDomainCommand('owner', world.id('desk-delete'), observed,
+      { ...observed.value!, thoughts: finalThoughts, structure: latest, thoughtsBySection: latest });
+    expect((await processCommand('owner', command)).kind).toBe('acknowledged');
+    await phone.goOnline();
+
+    const final = sameCard ? latest : { ...latest, main: otherCard ? [extra.id, anchor.id, sibling.id, card.id] : [extra.id, sibling.id, card.id] };
+    expect((await world.snapshot(sermonRef)).value).toMatchObject({
+      title: 'Offline title', thoughts: finalThoughts, structure: final, thoughtsBySection: final,
+    });
+    expect(await world.questions()).toEqual(sameCard ? [expect.objectContaining({ device: 'phone', kind: 'conflict' })] : []);
+  });
+});

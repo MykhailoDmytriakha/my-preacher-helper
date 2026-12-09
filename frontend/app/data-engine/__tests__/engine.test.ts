@@ -119,6 +119,36 @@ describe('DataEngine composition', () => {
   beforeEach(() => { jest.useFakeTimers(); });
   afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
 
+  it('keeps the thought board repair when closing behind an unfinished checkpoint write', async () => {
+    const s = setup({ online: false });
+    const ref = { collection: 'sermons', id: 'misfiled-board' };
+    const before = { introduction: ['anchor'], main: ['card'], conclusion: [], ambiguous: [] };
+    const after = { ...before, introduction: [], main: ['anchor', 'card'] };
+    const snapshot = { ...initial(), resource: ref, value: { userId: 'owner', title: 'Sermon', structure: before, thoughtsBySection: before } };
+    s.cache.set(keyOf('owner', ref), snapshot);
+    s.server.set(keyOf('owner', ref), snapshot);
+    const editor = await s.engine.openEditor(ref, 'misfiled-board-editor');
+    const held = deferred<void>();
+    const put = jest.mocked(s.checkpoints.put).getMockImplementation()!;
+    jest.mocked(s.checkpoints.put).mockImplementationOnce(async record => { await held.promise; await put(record); });
+    const independent = editor.edit({ ...snapshot.value, title: 'Independent title' }).catch(() => undefined);
+    const repair = { movedId: 'card', lane: { section: 'main' as const, pointId: 'point', subPointId: null }, previous: 'anchor', next: null,
+      anchors: [{ id: 'anchor', date: '2026-12-09' }] };
+    try {
+      await drainMicrotasks();
+      const saving = editor.commit(draft => ({ ...draft, structure: after, thoughtsBySection: after }),
+        { kind: 'thought-board-repair', repair }).catch(() => undefined);
+      editor.close({ flush: true });
+      held.resolve(undefined);
+      await Promise.all([independent, saving]);
+      await drainMicrotasks();
+      const requests = await s.commits.list('owner');
+      expect(requests).toEqual(expect.arrayContaining([expect.objectContaining({
+        thoughtBoardRepair: repair, value: { ...snapshot.value, title: 'Independent title', structure: after, thoughtsBySection: after },
+      })]));
+    } finally { held.resolve(undefined); s.engine.dispose(); }
+  });
+
   describe('a replacement at a stable resource address', () => {
     const account = { collection: 'users', id: 'owner' };
     const version = (generation: string, revision: number, displayName: string): ResourceSnapshot => ({

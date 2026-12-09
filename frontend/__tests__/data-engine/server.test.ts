@@ -24,7 +24,7 @@ import { stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import type { ActionTime } from '@/data-engine/actionClock';
 import type { CommandResult, DataCommand, DocumentData, FieldValue, Json, ResourceSnapshot } from '@/data-engine/types';
-import type { SermonOutline } from '@/models/models';
+import type { SermonOutline, ThoughtsBySection } from '@/models/models';
 
 jest.mock('@/api/auth/requireAuthenticatedUid.server', () => ({ getRequiredAuthenticatedUid: async () => 'owner-1' }));
 jest.mock('@/services/storeAvailability.server', () => ({
@@ -11446,6 +11446,72 @@ it.each([
   await expect(listThoughtPlacementHistory(create.owner, resource.id, 'other-generation')).rejects.toMatchObject({ status: 404 });
 });
 
+
+describe('a hand move beside a thought listed under the wrong section', () => {
+  it.each(['deleted', 'moved to another section', 'moved to another point', 'listed by a move before the card', 'listed by a move after the anchor',
+    'listed by a later move of the same card', 'listed before a bundled reassignment'] as const)(
+    'keeps the neighbour %s by a later edit delivered first', async change => {
+    const owner = 'owner-1';
+    const date = '2026-12-09';
+    const anchor = { id: 'anchor', text: 'Anchor', date, tags: [], outlinePointId: 'main-point', subPointId: null };
+    const card = { ...anchor, id: 'card', text: 'Dragged card' };
+    const sibling = { ...anchor, id: 'sibling', text: 'Other card in this point' };
+    const other = { ...anchor, id: 'other', text: 'Another thought', outlinePointId: null };
+    const companion = { ...anchor, id: 'companion', text: 'Explicitly reassigned thought' };
+    const bundled = change === 'listed before a bundled reassignment';
+    const thoughts = [card, sibling, anchor, other, ...(bundled ? [companion] : [])];
+    const structure: ThoughtsBySection = { introduction: [anchor.id, ...(bundled ? [companion.id] : [])],
+      main: [other.id, card.id, sibling.id], conclusion: [], ambiguous: [] };
+    const outline = {
+      introduction: [], main: [{ id: 'main-point', text: 'Main point' }, { id: 'another-point', text: 'Another point' }],
+      conclusion: [{ id: 'last-point', text: 'Last point' }],
+    };
+    const generation = 'misfiled-thought-neighbour';
+    expect(await processCommand(owner, {
+      protocol: 1, kind: 'create', owner, resource, generation: null, operationId: generation, dependsOn: [],
+      value: { userId: owner, title: 'Sermon', verse: 'John 3:16', date, isPreached: false, outline, thoughts,
+        structure, thoughtsBySection: structure },
+    })).toMatchObject({ kind: 'acknowledged' });
+
+    const update = { protocol: 1, kind: 'update', owner, resource, generation, dependsOn: [] };
+    const edit = (field: string, before: unknown, after: unknown) => ({
+      path: [field], before: { exists: true, value: before }, after: { exists: true, value: after },
+    });
+    const boardEdits = (after: typeof structure) => ['structure', 'thoughtsBySection'].map(field => edit(field, structure, after));
+    const withinSection = change === 'moved to another point';
+    const acrossSections = change === 'moved to another section';
+    const beforeCard = change === 'listed by a move before the card';
+    const afterAnchor = change === 'listed by a move after the anchor';
+    const sameCard = change === 'listed by a later move of the same card';
+    const ambiguous = beforeCard || sameCard;
+    const newestMain = ambiguous ? [other.id, sibling.id, card.id, anchor.id] : afterAnchor ? [other.id, card.id, anchor.id, sibling.id]
+      : bundled ? [...structure.main, anchor.id] : structure.main;
+    const latest = { ...structure, introduction: withinSection ? [anchor.id] : bundled ? [companion.id] : [],
+      conclusion: acrossSections ? [anchor.id] : [], main: newestMain };
+    const point = acrossSections ? 'last-point' : 'another-point';
+    const latestThoughts = change === 'deleted' ? [card, sibling, other]
+      : ambiguous || afterAnchor || bundled ? thoughts : [card, sibling, { ...anchor, outlinePointId: point }, other];
+    expect(await processCommand(owner, {
+      ...update, operationId: 'later-change-to-anchor',
+      changes: [edit('thoughts', thoughts, latestThoughts), ...boardEdits(latest)],
+    })).toMatchObject({ kind: 'acknowledged' });
+
+    const handMove = { ...structure, introduction: [], main: [other.id, sibling.id, anchor.id, card.id],
+      conclusion: bundled ? [companion.id] : [] };
+    const finalThoughts = bundled ? latestThoughts.map(row => row.id === companion.id ? { ...row, outlinePointId: 'last-point' } : row) : latestThoughts;
+    const final = ambiguous ? latest : { ...latest, introduction: bundled ? [] : latest.introduction,
+      main: afterAnchor ? [other.id, anchor.id, sibling.id, card.id] : bundled ? handMove.main : [other.id, sibling.id, card.id],
+      conclusion: bundled ? [companion.id] : latest.conclusion };
+    expect(await processCommand(owner, {
+      ...update, operationId: 'earlier-hand-move', changes: [...boardEdits(handMove), ...(bundled ? [edit('thoughts', thoughts, finalThoughts)] : [])], thoughtBoardRepair: {
+        movedId: card.id, lane: { section: 'main', pointId: 'main-point', subPointId: null }, previous: anchor.id, next: bundled ? companion.id : null,
+        anchors: [{ id: anchor.id, date }, ...(bundled ? [{ id: companion.id, date }] : [])],
+      },
+    })).toMatchObject({
+      kind: ambiguous ? 'conflict' : 'acknowledged', snapshot: { value: { thoughts: finalThoughts, structure: final, thoughtsBySection: final } },
+    });
+  });
+});
 
 describe('deleting an outline node while a thought is linked to it', () => {
   function fixture(wholePoint: boolean) {

@@ -6,13 +6,13 @@ import { outlineMoveProof } from './outlineMoveProof.server';
 import { matchesRowDetailBirth } from './rowDetailAction';
 import { existingRowField } from './rowFieldAction';
 import { readRowObservation } from './rowFieldOrder.server';
+import { THOUGHT_BOARD_FIELDS as boardFields } from './thoughtBoardRepair';
 import { THOUGHT_PLACEMENT_POLICY, thoughtOutlineDestinations } from './thoughtPlacementAction';
 
 import type { ThoughtOutlineDestination } from './thoughtPlacementAction';
 import type { DataCommand, DocumentData, FieldChange, FieldValue, Json, ResourceSnapshot } from './types';
 import type { ThoughtsBySection } from '@/models/models';
 
-const boardFields = ['structure', 'thoughtsBySection'] as const;
 const { birth } = THOUGHT_PLACEMENT_POLICY;
 const target = THOUGHT_PLACEMENT_POLICY.target('outlineLocation');
 type Update = Extract<DataCommand, { kind: 'update' }>;

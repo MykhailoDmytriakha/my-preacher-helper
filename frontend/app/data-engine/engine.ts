@@ -3780,7 +3780,7 @@ export class DataEngine {
         if (captured?.kind === 'sermon-scratch-add') captured = undefined;
         if (move) void controller.save(checkpoint).catch(() => undefined);
         const persistence = controller.edit(next, captured?.kind === 'thought-placement' || captured?.kind === 'exegetical-point' ? captured.shown : undefined, stamp);
-        const keepOnClose = move || (captured?.kind === 'sermon-plan-text' ? captured : undefined);
+        const keepOnClose = move || (captured?.kind === 'sermon-plan-text' || captured?.kind === 'thought-board-repair' ? captured : undefined);
         const stagedAction = keepOnClose && controller.getState().checkpoint;
         const scope = captureScope ?? (captured?.kind === 'sermon-plan-text' ? captured.draftCaptureScope : undefined);
         const saving = controller.save(stagedAction, undefined, onCaptured, scope, stamp ? undefined : captured, undefined, noteContent);

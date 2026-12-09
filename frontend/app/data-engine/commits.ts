@@ -72,6 +72,7 @@ import { SOURCE_NOTE_FIELD, sourceNoteLinkChange, validSourceNoteLinkAction } fr
 import { matchesSourceNoteOpening, sourceNoteCommandCopies, sourceNoteQueueCapture, type SourceNoteLinkCapture } from './sourceNoteLinkCapture';
 import { captureStudyNoteContent, type StudyNoteContentObservation } from './studyNoteContentCapture';
 import { captureStudyNoteReferenceChange } from './studyNoteReferenceMerge';
+import { THOUGHT_BOARD_FIELDS } from './thoughtBoardRepair';
 import { captureThoughtTagActions, pendingThoughtTagRebases, thoughtTagCommandActions } from './thoughtTagAction';
 import { hasTwoPrivateServiceOrderMoves, hasUnreadableDraftProof } from './unreadableDraftProof';
 
@@ -158,6 +159,7 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   serviceOrderStepPlacement?: ServiceOrderStepPlacementCapture;
   outlinePointPlacement?: OutlinePointPlacementCapture;
   outlineSubpointMoves?: OutlineSubpointMove[];
+  thoughtBoardRepair?: Extract<EditorCommitAction, { kind: 'thought-board-repair' }>['repair'];
   outlineSubpointPredecessor?: { operationId: string; childIds: string[] };
   /** The revision of the answer to this device's own earlier command, when that answer shows the sub-points where these gestures found them. */
   outlineSubpointSeen?: number;
@@ -418,6 +420,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
     || !equalValues(current.homileticTitleActions ?? null, incoming.homileticTitleActions ?? null)
     || !equalValues(current.homileticMoveActions ?? null, incoming.homileticMoveActions ?? null)
     || !equalValues(current.outlineSubpointMoves ?? null, incoming.outlineSubpointMoves ?? null)
+    || !equalValues(current.thoughtBoardRepair ?? null, incoming.thoughtBoardRepair ?? null)
     || !equalValues(current.homileticPositionReviews ?? null, incoming.homileticPositionReviews ?? null)
     || !equalValues(current.sermonPreparationCheckActions ?? null, incoming.sermonPreparationCheckActions ?? null)
     || !equalValues(current.sermonChurchFill ?? null, incoming.sermonChurchFill ?? null)
@@ -1241,6 +1244,7 @@ export class CommitQueue {
       ...(homileticTitleActions && { homileticTitleActions }),
       ...(homileticMoveActions && { homileticMoveActions }),
       ...(outlineSubpointMoves?.length && { outlineSubpointMoves: clone([...outlineSubpointMoves]) }),
+      ...(editorAction?.kind === 'thought-board-repair' && { thoughtBoardRepair: clone(editorAction.repair) }),
       ...(homileticPositionReviews && { homileticPositionReviews }),
       ...autosaveFields,
       ...rowFields,
@@ -2030,6 +2034,10 @@ export class CommitQueue {
       }
       const homileticReviews = matchingHomileticPositionReviews(command.changes, record);
       if (homileticReviews) command.homileticPositionReviews = homileticReviews;
+      if (record.thoughtBoardRepair && command.resource.collection === 'sermons'
+        && command.changes.some(change => THOUGHT_BOARD_FIELDS.some(field => field === change.path[0]))) {
+        command.thoughtBoardRepair = clone(record.thoughtBoardRepair);
+      }
       const tags = thoughtTagCommandActions(command.changes, record.thoughtTagActions);
       if (tags.length) command.thoughtTagActions = tags;
       const membership = documentTagChange(command.changes);

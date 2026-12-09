@@ -37,6 +37,7 @@ import { sourceNoteLinkChange, validSourceNoteLinkAction } from './sourceNoteLin
 import { alignStudyNoteReferenceChange, coalesceStudyNoteReferences, isOrdinaryReferenceDocument, reviewedStudyNoteReferences, studyNoteReferenceReview, studyNoteReferencesPath, type StudyNoteReferenceOrder } from './studyNoteReferenceMerge';
 import { isExactSermonTagCleanup } from './tagCleanupChange';
 import { duplicatesMergedOutlineIdentity, hasAmbiguousOutlineTextMerge, mergeOutlineContent } from './templateOutlineMerge';
+import { THOUGHT_BOARD_FIELDS, validThoughtBoardRepair } from './thoughtBoardRepair';
 
 export { commandFingerprint, equalValues, readField } from './fieldValues';
 export { ANALYSIS_RESHAPE_FIELDS, ANALYSIS_RESHAPE_FRAME } from './analysisReshapeFields';
@@ -225,6 +226,9 @@ function validateUpdate(command: Extract<DataCommand, { kind: 'update' }>, polic
       || command.outlineSubpointMoves.length > MAX_OUTLINE_SUBPOINT_MOVES
       || !command.outlineSubpointMoves.every(move => validOutlineSubpointMove(move)
         && (!move.predecessorOperationId || command.dependsOn.includes(move.predecessorOperationId))))) fail('Invalid outline subpoint placement');
+    if (command.thoughtBoardRepair !== undefined && (command.resource.collection !== 'sermons'
+      || !paths.some(path => THOUGHT_BOARD_FIELDS.some(field => field === path[0]))
+      || !validThoughtBoardRepair(command.thoughtBoardRepair, isValidIdentifier))) fail('Invalid thought board repair');
     if (command.sourceNoteLinkAction !== undefined && (command.resource.collection !== 'sermons'
       || !validSourceNoteLinkAction(command.sourceNoteLinkAction, sourceNoteLinkChange(command.changes), isValidIdentifier))) fail('Invalid source note selection');
     if (command.commentPlaceAction !== undefined && (command.resource.collection !== 'studyNotes'

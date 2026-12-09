@@ -14,7 +14,7 @@
  * build that still sorts a lane by number shows the same order.
  */
 import { buildSubPointRenderableEntries } from '@/utils/subPoints';
-import { removeThoughtIdFromStructure } from '@/utils/thoughtOrdering';
+import { canonicalizeStructure, normalizeStructure, removeThoughtIdFromStructure } from '@/utils/thoughtOrdering';
 
 import type { Sermon, SermonOutline, SermonPoint, ThoughtsBySection } from '@/models/models';
 
@@ -35,6 +35,15 @@ export interface ThoughtLane {
 export interface ThoughtPlace extends ThoughtLane {
   previous: string | null;
   next: string | null;
+}
+
+/** The hand moved one card. These other rows only need their existing lane recorded in the section list. */
+export interface ThoughtBoardRepairCapture {
+  movedId: string;
+  lane: ThoughtLane & { pointId: string };
+  previous: string | null;
+  next: string | null;
+  anchors: { id: string; date: string }[];
 }
 
 /** What the board keeps per thought; the board's own item type has more fields, and they are carried untouched. */
@@ -77,6 +86,25 @@ const sameLane = (a: ThoughtLane, b: ThoughtLane): boolean =>
 
 export const sameThoughtPlace = (a: ThoughtPlace, b: ThoughtPlace): boolean =>
   sameLane(a, b) && a.previous === b.previous && a.next === b.next;
+
+export function captureThoughtBoardRepair(sermon: Pick<Sermon, 'thoughts' | 'outline' | 'structure' | 'thoughtsBySection'>,
+  movedId: string, place: ThoughtPlace): ThoughtBoardRepairCapture | undefined {
+  const { section, pointId, subPointId } = place;
+  if (!pointId) return;
+  const lane = { section, pointId, subPointId };
+  const stored = normalizeStructure(sermon.structure ?? sermon.thoughtsBySection);
+  const listed = new Set(stored[section]);
+  const inferred = new Map(sermon.thoughts.filter(thought => thought.id !== movedId && !listed.has(thought.id)
+    && typeof thought.date === 'string' && sameLane(thoughtLaneOf(thought, section, sermon.outline), lane))
+    .map(thought => [thought.id, thought]));
+  if (!BOARD_SECTIONS.some(other => other !== section && stored[other]?.some(id => inferred.has(id)))) return;
+  // Use the order the board gave the unlisted cards together, including any that are absent from every saved list.
+  const anchors = (canonicalizeStructure(sermon)[section] ?? []).flatMap(id => {
+    const thought = inferred.get(id);
+    return thought ? [{ id, date: thought.date }] : [];
+  });
+  return { movedId, lane, previous: place.previous, next: place.next, anchors };
+}
 
 /** The thoughts of a lane in the order of the section's list. */
 function laneThoughts<T extends PlacedThought>(items: T[], lane: ThoughtLane, outline: SermonOutline | undefined): T[] {
@@ -228,9 +256,27 @@ export function placeThought<T extends PlacedThought>(
 
 /** Keep a hand move next to its live neighbour even when the saved list has a different overall order. */
 export function placeThoughtInStructure(
-  structure: ThoughtsBySection, sermon: Pick<Sermon, 'thoughts' | 'outline'>, thoughtId: string, place: ThoughtPlace,
+  structure: ThoughtsBySection, sermon: Pick<Sermon, 'thoughts' | 'outline' | 'structure' | 'thoughtsBySection'>,
+  thoughtId: string, place: ThoughtPlace,
+  repair?: ThoughtBoardRepairCapture,
 ): ThoughtsBySection | undefined {
   const result = removeThoughtIdFromStructure(structure, thoughtId);
+  if (repair?.movedId === thoughtId && sameLane(repair.lane, place)) {
+    const stored = new Set((sermon.structure ?? sermon.thoughtsBySection)?.[place.section]);
+    const rows = new Map(sermon.thoughts.map(thought => [thought.id, thought]));
+    const repaired = repair.anchors.filter(anchor => {
+      const thought = rows.get(anchor.id);
+      return thought && !stored.has(anchor.id) && thought.date === anchor.date
+        && sameLane(thoughtLaneOf(thought, place.section, sermon.outline), place);
+    }).map(({ id }) => id);
+    const repairedIds = new Set(repaired);
+    if (repairedIds.size) {
+      for (const section of BOARD_SECTIONS) {
+        result[section] = (result[section] ?? []).filter(id => !repairedIds.has(id));
+      }
+      result[place.section]!.push(...repaired);
+    }
+  }
   const list = result[place.section] ?? [];
   const neighbourIndex = (id: string | null) => {
     if (id === null) return -1;
