@@ -50,6 +50,7 @@ export type RowDetailPolicy<Field extends string, Value extends RowValue> = {
   requireObserved?: true;
   compareUnseenText?: true;
   rememberOpenings?: true;
+  trackEvictionsByRow?: true;
   rememberReaffirmations?: true;
   rememberLegacyReaffirmations?: true;
   seedOpeningFromStoredValue?: true;

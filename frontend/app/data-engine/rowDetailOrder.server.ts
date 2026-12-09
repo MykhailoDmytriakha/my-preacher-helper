@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
+import { documentProofHeadroom } from './documentProofBudget.server';
 import { commandFingerprint, equalValues, object } from './fieldValues';
 import { hasUnseenRowText, matchesRowDetailBirth, replacedRowDetail, rowDetailConflict, sameRowText } from './rowDetailAction';
 import { boundedRowId, existingRowField, existingRowFields, isRowChange, proofRevision, replaceExistingRowField } from './rowFieldAction';
@@ -69,7 +70,28 @@ function readProofs(raw: unknown, key: string, field: string) {
       ...(Array.isArray(item.priorFrames) && item.priorFrames.length <= MAX_PRIOR_FRAMES && item.priorFrames.every(proofDigest)
         && { priorFrames: item.priorFrames }) }] : [];
   });
-  return { values, floor };
+  return { values, floor, evictions: object(stored) ? stored.evictions : undefined };
+}
+
+/** Old metadata only recorded a field-wide floor. Keep that uncertainty until an opening has seen it. */
+function rowEvictions(value: unknown, floor: number) {
+  const rows = new Map<string, number>();
+  if (!object(value) || !Array.isArray(value.rows) || (value.untracked !== 0 && !proofRevision(value.untracked))
+    || value.untracked > floor) return { untracked: floor, rows };
+  for (const entry of value.rows) {
+    if (!object(entry) || !boundedRowId(entry.rowId) || !proofRevision(entry.revision) || entry.revision > floor) {
+      return { untracked: floor, rows: new Map<string, number>() };
+    }
+    rows.set(entry.rowId, Math.max(rows.get(entry.rowId) ?? 0, entry.revision));
+  }
+  return { untracked: value.untracked, rows };
+}
+
+function retainRowEvictions(value: unknown, floor: number, dropped: readonly Proof[], active: readonly Proof[], live: Set<string>) {
+  const { untracked, rows } = rowEvictions(value, floor);
+  for (const { rowId, revision } of dropped) rows.set(rowId, Math.max(rows.get(rowId) ?? 0, revision));
+  for (const { rowId } of active) rows.delete(rowId);
+  return { untracked, rows: [...rows].filter(([id]) => live.has(id)).map(([rowId, revision]) => ({ rowId, revision })) };
 }
 
 function matchingProof(values: Proof[], rowId: string, born: string, value: RowValue, scope: RowValue | undefined, revision: number) {
@@ -77,14 +99,19 @@ function matchingProof(values: Proof[], rowId: string, born: string, value: RowV
   return values.find(proof => proof.rowId === rowId && proof.revision <= revision && proof.digest === key);
 }
 
-type ProofIdentity = Pick<RowDetailPolicy<string, RowValue>, 'proofs' | 'proofRowId'>;
+type ProofIdentity = Pick<RowDetailPolicy<string, RowValue>, 'proofs' | 'proofRowId' | 'trackEvictionsByRow'>;
 const proofRowId = (policy: ProofIdentity, rowId: string) => policy.proofRowId?.(rowId) ?? rowId;
 
 export function readRowDetailProofState(raw: unknown, policy: ProofIdentity, field: string,
   rowId: string, born: string, value: RowValue, scope: RowValue | undefined, revision: number) {
-  const { values, floor } = readProofs(raw, policy.proofs, field);
-  const proof = matchingProof(values, proofRowId(policy, rowId), born, value, scope, revision);
-  return { proof, floor: Math.min(floor, revision) };
+  const { values, floor, evictions } = readProofs(raw, policy.proofs, field);
+  const id = proofRowId(policy, rowId);
+  const proof = matchingProof(values, id, born, value, scope, revision);
+  if (!policy.trackEvictionsByRow || (!proof && values.some(item => item.rowId === id))) {
+    return { proof, floor: Math.min(floor, revision) };
+  }
+  const { untracked, rows } = rowEvictions(evictions, floor);
+  return { proof, floor: Math.min(Math.max(untracked, rows.get(id) ?? 0), revision) };
 }
 
 export function readRowDetailProof(raw: unknown, policy: ProofIdentity, field: string,
@@ -365,8 +392,17 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
       return value !== undefined && born !== undefined && !newRows.has(proof.rowId)
         && proof.digest === digest(born, value, currentScopes?.get(rowId));
     })];
-    const floor = retained.slice(MAX_PROOFS).reduce((revision, proof) => Math.max(revision, proof.revision), stored.floor);
-    return retained.length || floor ? [[field, { proofs: retained.slice(0, MAX_PROOFS), floor }]] : [];
+    const dropped = retained.slice(MAX_PROOFS);
+    const active = retained.slice(0, MAX_PROOFS);
+    const floor = dropped.reduce((revision, proof) => Math.max(revision, proof.revision), stored.floor);
+    const evictions = policy.trackEvictionsByRow && floor > 0
+      ? retainRowEvictions(stored.evictions, stored.floor, dropped, active, new Set(proofIds?.keys() ?? current.keys()))
+      : undefined;
+    return retained.length || floor ? [[field, { proofs: active, floor, ...(evictions && { evictions }) }]] : [];
   }));
-  return { ...metadata, ...(Object.keys(proofs).length ? { [policy.proofs]: proofs } : {}) };
+  if (!Object.keys(proofs).length) return metadata;
+  const result = { ...metadata, [policy.proofs]: proofs };
+  if (!Object.values(proofs).some(field => field.evictions) || documentProofHeadroom(snapshot.value, result) >= 0) return result;
+  const coarse = Object.fromEntries(Object.entries(proofs).map(([field, { proofs, floor }]) => [field, { proofs, floor }]));
+  return { ...metadata, [policy.proofs]: coarse };
 }

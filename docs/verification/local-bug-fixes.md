@@ -13453,3 +13453,11 @@ In Sermons → Structure → Sort thoughts, Undo after deleting a point, clearin
 Three close-and-reopen regressions and the unwanted autosave went red to green. All 462 related tests, TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome on isolated emulators proved all four paths and showed the original text under the point and sub-point. Two commands reached the server in each run. Evidence is in artifacts/dec09-plan-undo-after-close/README.md.
 
 After authorized release, use a disposable sermon with text under a point and a sub-point. Delete the point, choose Undo, reopen the plan and confirm both cells. Keep deliberately delayed delivery and offline closure on the emulator.
+
+### BUG-20261207-offline-sorting-over-33-thoughts-asks-about-own-moves · Deliver long offline sorting queues
+
+In Sermons → Structure → Sort thoughts, moving 40 thoughts without a network now delivers all 40 after reconnecting. A genuine competing placement of the same thought still reaches version comparison. The earlier location still counts as changed when another device moved that thought away and back.
+
+The 40-move regression went red to green. The controls preserved both an independent move and a comparison for a competing move. All 879 related tests, TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome performed 40 real pointer gestures on local emulators. All 40 writes reached Firestore, and all cards were at their new point after reloading. Evidence is in artifacts/dec09-forty-thought-moves/README.md.
+
+After authorized release, move a few thoughts in a disposable sermon and reopen it. Run the 40-move offline check on the emulator.
