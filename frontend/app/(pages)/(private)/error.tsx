@@ -20,6 +20,9 @@ import { useTranslation } from '@locales/useTranslation';
 export default function PrivatePageError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => { heading.current?.focus(); }, []);
 
   useEffect(() => {
     recordDiagnostic('runtime-error', {
@@ -47,13 +50,13 @@ export default function PrivatePageError({ error, reset }: { error: Error & { di
 
   return (
     <section role="alert" className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-4 px-6 py-12 text-center">
-      <button type="button" onClick={back} className="group flex flex-col items-center gap-2 focus:outline-none">
+      <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold text-gray-900 dark:text-gray-100">{t('pageError.title')}</h1>
+      <button type="button" onClick={back} className="group order-first flex flex-col items-center gap-2 focus:outline-none">
         <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-md transition-colors group-hover:bg-blue-700 group-focus-visible:ring-2 group-focus-visible:ring-blue-400 group-focus-visible:ring-offset-2 dark:group-focus-visible:ring-offset-gray-900">
           <ArrowLeftIcon className="h-6 w-6" aria-hidden="true" />
         </span>
         <span className="text-sm font-medium text-blue-700 dark:text-blue-300">{t('pageError.back')}</span>
       </button>
-      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">{t('pageError.title')}</h1>
       <p className="text-sm text-gray-600 dark:text-gray-300">{t('pageError.body')}</p>
       <p className="text-sm text-gray-500 dark:text-gray-400">{t('pageError.report')}</p>
       <button type="button" onClick={reset}

@@ -13479,3 +13479,11 @@ In Sermons → open a sermon → Classic, the sidebar keeps the list and the pic
 Three regressions went red to green. TypeScript, production compilation, scoped lint and independent review passed, along with 94 tests in seven suites. Hidden Chrome on local emulators kept the same cloned point during a verified remote update. Both independent moves survived, an invalidated gap showed a single placement message without submitting a write, and Escape let the sidebar adopt the saved order. All three results survived reopening both screens. Evidence is in artifacts/dec09-sidebar-point-drag/README.md.
 
 After authorized release, use a disposable sermon with four points to move one of them in Classic, then reopen it to confirm the position. Keep the controlled delivery race and cancellation checks on the emulator.
+
+### BUG-20261208-error-screen-does-not-take-focus · Focus the heading when an error page opens
+
+In Sermons → open a sermon → Structure → Sort thoughts, the signed-in error page now focuses “This page did not open” when it replaces the previous screen. The whole-application error page does the same. The first Tab selects Back, which stays visibly above the heading. An error update while the same screen is open preserves the current keyboard focus.
+
+Both regressions went red to green. All 37 related tests, TypeScript, the production build, scoped ESLint and independent review passed. Hidden Chrome on local emulators triggered both real boundaries. In each case it found the heading focused, moved to Back with Tab, and returned to the previous sermon with Enter. The captured screens show the Back focus indicator. Evidence is in artifacts/dec09-error-screen-focus/README.md.
+
+After authorized release, verify that ordinary keyboard navigation still reaches Structure. Exercise forced boundary failures and the full keyboard sequence on the isolated emulator.

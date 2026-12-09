@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { runtimeErrorDetails } from '@/utils/runtimeErrorDetails';
@@ -19,6 +19,9 @@ import './globals.css';
  */
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
   const { t, language } = useTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => { heading.current?.focus(); }, []);
 
   useEffect(() => {
     recordDiagnostic('runtime-error', {
@@ -33,11 +36,11 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
       <body className="bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">
         <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 py-12 text-center">
           <div role="alert" className="flex flex-col items-center gap-4">
-            <button type="button" onClick={() => window.history.back()} className="flex flex-col items-center gap-2">
+            <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold">{t('pageError.title')}</h1>
+            <button type="button" onClick={() => window.history.back()} className="order-first flex flex-col items-center gap-2">
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-2xl text-white shadow-md" aria-hidden="true">←</span>
               <span className="text-sm font-medium text-blue-700 dark:text-blue-300">{t('pageError.back')}</span>
             </button>
-            <h1 className="text-xl font-semibold">{t('pageError.title')}</h1>
             <p className="text-sm text-gray-600 dark:text-gray-300">{t('pageError.body')}</p>
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('pageError.report')}</p>
             <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
