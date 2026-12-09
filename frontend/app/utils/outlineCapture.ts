@@ -1,5 +1,6 @@
 import type { OutlinePointMove, StructureWriter } from '@/components/sermon/structureWriter';
-import type { Sermon, SermonOutline } from '@/models/models';
+import type { Sermon, SermonOutline, SermonPoint } from '@/models/models';
+import type { SectionKey } from '@/utils/outlineDnd';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 /** Per-screen input ancestry, not a stored draft or evidence of durable capture. */
@@ -17,10 +18,15 @@ interface OutlineHandlers {
   stored: (stored: SermonOutline, sameView: boolean) => void;
   failed: (error: unknown, mine: SermonOutline, base: SermonOutline | null) => void;
 }
+export interface OutlinePointAddition {
+  section: SectionKey;
+  point: Pick<SermonPoint, 'id' | 'text'>;
+}
 interface OutlineInput {
   outline: SermonOutline;
   base: SermonOutline | null;
   pointMove?: OutlinePointMove;
+  pointAddition?: OutlinePointAddition;
   subPointMove?: OutlinePointMove;
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
@@ -36,7 +42,7 @@ export class OutlineCapture {
   private viewIdentity: unknown;
   private viewGeneration = 0;
 
-  constructor(private readonly writer: Pick<StructureWriter, 'updateSermonOutline'>,
+  constructor(private readonly writer: Pick<StructureWriter, 'updateSermonOutline' | 'storeOutlineAddition'>,
     private readonly id: string, private readonly collision?: 'refuse' | 'preferMine') {
     let previous: { base: SermonOutline | null; input: SermonOutline } | undefined;
     this.sequence = { apply: (base, input, edit) => {
@@ -65,8 +71,10 @@ export class OutlineCapture {
         ...(input.storeTitleBeforeShowing && { storeTitleBeforeShowing: true }), ...(input.subPointMove && { subPointMove: input.subPointMove }) }
       : this.sequence;
     try {
-      writing = this.writer.updateSermonOutline(this.id, input.outline, input.base, this.collision, sequence,
-        ...(input.pointMove ? [input.pointMove] as const : []));
+      writing = input.pointAddition && this.writer.storeOutlineAddition
+        ? this.writer.storeOutlineAddition(input.pointAddition, input.base)
+        : this.writer.updateSermonOutline(this.id, input.outline, input.base, this.collision, sequence,
+          ...(input.pointMove ? [input.pointMove] as const : []));
     } catch (error) { writing = Promise.reject(error); }
     const settled = writing.then(stored => {
       if (this.latest === input) handlers.stored(stored ?? input.outline, viewAtRequest === this.viewGeneration);

@@ -10,7 +10,8 @@ import { serializeContent } from '@/utils/contentFingerprint';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { mergeOutline } from '@/utils/mergeOutline';
 import { mergeSections } from '@/utils/mergeSections';
-import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
+import { findPointSection, findSubPointParent, hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
+import { mergeOutlineOrder } from '@/utils/outlineMergeParts';
 import { captureOutlinePlanChange, restoreOutlinePlanChange, restoreOutlinePoint, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import { placeOfNode, scratchNoteAt } from '@/utils/scratchPlacement';
 import { readOutlineTitleText, sermonNoteChanged, withOutlineTitleText } from '@/utils/sermonNoteText';
@@ -36,6 +37,7 @@ type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDoc
   commitPlanUndo?: (fn: DocumentUpdater, words: Record<string, string>) => Promise<void>;
   outlineTitleVersion?: StructureWriter['outlineTitleVersion'];
   admitOutlineTitle?: (opening: OutlineTitleOpening, title: string, storeBeforeShowing?: boolean) => Promise<SermonOutline | null> | undefined;
+  storeOutlineAddition?: (update: DocumentUpdater) => Promise<void>;
   commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove) => Promise<void>;
   outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
   commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture) => Promise<void>;
@@ -213,6 +215,22 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
     deleteThought: (_sermonId, thought) => edit(current => ({ next: deleteSermonThought(current, thought.id), result: undefined })),
     outlineTitleVersion: document.outlineTitleVersion,
     outlinePlacementVersion: document.outlinePlacementVersion,
+    storeOutlineAddition: document.storeOutlineAddition && (({ section, point }, shown) => editEngineSermon({ update: document.storeOutlineAddition! }, owner, current => {
+      const outline = current.outline ?? { introduction: [], main: [], conclusion: [] };
+      const existingSection = findPointSection(outline, point.id);
+      if (existingSection || findSubPointParent(outline, point.id)) {
+        if (existingSection && readOutlineTitleText(outline, { kind: 'point', id: point.id }) === point.text) return { next: current, result: outline };
+        throw Object.assign(unavailable(), { code: 'decision-changed' });
+      }
+      const rows = outline[section] ?? [];
+      const before = shown?.[section]?.map(row => row.id) ?? null;
+      const live = rows.map(row => row.id);
+      const order = mergeOutlineOrder(before, [...(before ?? []), point.id], live, new Set([...live, point.id]));
+      const previous = order[order.indexOf(point.id) - 1];
+      const at = rows.findIndex(row => row.id === previous) + 1;
+      const next = { ...outline, [section]: [...rows.slice(0, at), point, ...rows.slice(at)] };
+      return { next: replaceSermonOutline(current, next), result: next };
+    })),
     captureNoteEdit: captureSermonNoteText,
     addSketch: (target, text) => {
       // The id is chosen once, outside the update: a replayed update finds its note already there.
@@ -395,6 +413,7 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
       return opening.document.editSermonOutlineTitle(frame, titleOpening, title, storeBeforeShowing).then(draft =>
         (draft?.outline as unknown as SermonOutline | undefined) ?? null);
     },
+    storeOutlineAddition: update => opening.document.update(update, { storeOutlineAddition: true }),
     outlinePlacementVersion: (shown, level) => savedPlacementVersion(opening.document.confirmed, shown, level),
     captureActionTime: () => opening.captureActionTime(),
     commitOutlineMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-point-placement', move }),

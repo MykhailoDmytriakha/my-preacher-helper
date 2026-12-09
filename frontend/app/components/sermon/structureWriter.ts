@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 
 import type { ScratchNote, Sermon, SermonOutline, Thought, ThoughtsBySection } from '@/models/models';
-import type { OutlineInputSequence } from '@/utils/outlineCapture';
+import type { OutlineInputSequence, OutlinePointAddition } from '@/utils/outlineCapture';
 import type { OutlinePlanChange, RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import type { CaptureOutlineNote, OutlineNoteTarget, OutlineTitleOpening, OutlineTitleVersion, SaveSermonNoteText } from '@/utils/sermonNoteText';
 import type { ThoughtPlace } from '@/utils/thoughtPlace';
@@ -49,6 +49,7 @@ export interface StructureWriter {
   captureSketchEdit?(note: ScratchNote): SaveSermonNoteText;
   outlineTitleVersion?(opening: OutlineTitleOpening): OutlineTitleVersion | undefined;
   outlinePlacementVersion?(shown?: SermonOutline): OutlinePlacementVersion | undefined;
+  storeOutlineAddition?(addition: OutlinePointAddition, shown: SermonOutline | null): Promise<SermonOutline | null>;
   updateStructure(sermonId: string, structure: ThoughtsBySection, baseStructure?: ThoughtsBySection | null, options?: StructureWriteOptions): Promise<unknown>;
   updateThought(sermonId: string, thought: Thought, baseThought: Thought | null): Promise<Thought>;
   deleteThought(sermonId: string, thought: Thought): Promise<void>;

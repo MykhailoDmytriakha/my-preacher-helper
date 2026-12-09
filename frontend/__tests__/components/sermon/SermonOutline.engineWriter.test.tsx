@@ -157,6 +157,45 @@ describe('the sermon page outline on an engine document', () => {
     expect(screen.getByDisplayValue('First impression')).toHaveFocus();
   });
 
+  it('keeps a refused new point out of the next edit after Escape', async () => {
+    const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const applyEdit = fakeDocument.update.getMockImplementation()!;
+    let refuseAddition = true;
+    const update = jest.fn(async (apply: Parameters<typeof applyEdit>[0]) => {
+      await applyEdit(apply);
+      if (refuseAddition) throw new Error('Local capture refused');
+    });
+    const storeOutlineAddition = jest.fn(async () => { throw new Error('Local capture refused'); });
+    try {
+      renderPanel(documentCopy, { update, storeOutlineAddition });
+      fireEvent.click(within(introSection()).getByLabelText('structure.addPointButton'));
+      const field = screen.getByPlaceholderText('structure.addPointPlaceholder');
+      fireEvent.change(field, { target: { value: 'Cancelled new point' } });
+      await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+      expect(screen.getByRole('alert')).toHaveTextContent('errors.saveOutlineError');
+      fireEvent.keyDown(screen.getByDisplayValue('Cancelled new point'), { key: 'Escape' });
+      refuseAddition = false;
+      fireEvent.click(within(introSection()).getByLabelText('common.edit'));
+      const editing = screen.getByDisplayValue('First impression');
+      fireEvent.change(editing, { target: { value: 'Independent title' } });
+      await act(async () => { fireEvent.keyDown(editing, { key: 'Enter' }); });
+      expect(documentCopy.outline!.introduction).toEqual([{ id: 'p1', text: 'Independent title' }]);
+    } finally { report.mockRestore(); }
+  });
+
+  it('adds only the new point and preserves a later reorder of the existing points', async () => {
+    const [a] = documentCopy.outline!.introduction;
+    const b = { id: 'p2', text: 'Second point' };
+    const shown = { ...documentCopy.outline!, introduction: [a, b] };
+    documentCopy = { ...documentCopy, outline: { ...shown, introduction: [b, a] } };
+    const storeOutlineAddition = jest.fn(async (apply: Parameters<typeof fakeDocument.update>[0]) => fakeDocument.update(apply));
+    const writer = createEngineStructureWriter({ ...fakeDocument, storeOutlineAddition }, OWNER);
+
+    await writer.storeOutlineAddition!({ section: 'introduction', point: { id: 'p3', text: 'New point' } }, shown);
+    expect(documentCopy.outline!.introduction.map(point => point.id)).toEqual(['p2', 'p3', 'p1']);
+    expect(documentCopy.outline!.main).toEqual([]);
+  });
+
   it.each(['rename', 'add'])('keeps the outline and failed %s available for retry', async (kind) => {
     const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     try {

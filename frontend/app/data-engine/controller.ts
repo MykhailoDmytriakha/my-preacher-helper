@@ -292,9 +292,9 @@ export class EditorController {
   private durable = true;
   private queuedPlanCellStages = 0;
   private planCellStage?: { superseded: Set<string>; stored: Promise<StagedPlanCells> };
-  private outlineTitleStage?: Promise<DocumentData | null>;
-  private finishingOutlineTitlesOnClose = false;
-  private storedOutlineTitleGeneration = 0;
+  private outlineStage?: Promise<DocumentData | null>;
+  private finishingOutlineEditsOnClose = false;
+  private storedOutlineGeneration = 0;
   private error: string | null = null;
   private errorCode: string | null = null;
   /** Requests a manual form handed to this editor (`adoptManualCommit`): resolved by the form, not here. */
@@ -558,17 +558,17 @@ export class EditorController {
     }).finally(() => { this.queuedPlanCellStages -= 1; });
   }
 
-  /** An Enter already handed to the editor can finish writing its own checkpoint after close. */
-  closingOutlineTitleStage() {
-    if (!this.outlineTitleStage) return;
-    this.finishingOutlineTitlesOnClose = true;
+  /** An outline edit already handed to the editor can finish storing its checkpoint after close. */
+  closingOutlineStage() {
+    if (!this.outlineStage) return;
+    this.finishingOutlineEditsOnClose = true;
     const final = () => ({ record: this.record(), durable: this.durable, result: this.result });
-    return this.outlineTitleStage.then(final, final);
+    return this.outlineStage.then(final, final);
   }
 
   /** A close during IndexedDB commit must use its result before writing a final checkpoint. */
-  closingCheckpointStage(hasClosingSaves: boolean, title = this.closingOutlineTitleStage()): Promise<EditorRecord | null> | undefined {
-    if (title) return title.then(({ record, durable }) => hasClosingSaves || !durable ? record : null);
+  closingCheckpointStage(hasClosingSaves: boolean, outline = this.closingOutlineStage()): Promise<EditorRecord | null> | undefined {
+    if (outline) return outline.then(({ record, durable }) => hasClosingSaves || !durable ? record : null);
     const staging = this.planCellStage?.stored;
     if (staging) {
       const unwritten = () => this.durable ? null : this.record();
@@ -618,12 +618,14 @@ export class EditorController {
 
   retainSermonOutlineReview(input: SermonOutlineReviewInput): Promise<void> | undefined {
     this.assertCurrent();
-    if (this.prepared || this.preparations || this.choices || this.pendingCaptures.pending
+    if (this.prepared || this.preparations || this.choices || this.pendingCaptures.pending || this.hasStagedOutlineEdit()
       || !this.session.retainSermonOutlineReview(input)) return;
     this.durable = false;
     this.emit();
     return this.enqueue(() => this.persist());
   }
+
+  hasStagedOutlineEdit(): boolean { return Boolean(this.outlineStage); }
 
   applyAccountPreferenceReview(compared: SessionCheckpoint, choices: AccountPreferenceResolution, time: ActionTime | null): Promise<void> {
     const captures = this.pendingCaptures.boundary();
@@ -742,7 +744,9 @@ export class EditorController {
   editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time: ActionTime | null = null,
     storeBeforeShowing = false): Promise<DocumentData | null> {
     this.assertCurrent();
-    if (storeBeforeShowing) return this.stageSermonOutlineTitle(shown, opening, title, time);
+    if (storeBeforeShowing) return this.stageOutlineEdit(
+      (session, generation) => session.editOutlineTitle(shown, opening, title, time, generation),
+      (before, current) => sameOutlineTitleInput(before, current, opening.target));
     // Close captures the current session while an earlier disk write can still be pending.
     this.session.editOutlineTitle(shown, opening, title, time);
     const draft = this.session.checkpoint().draft;
@@ -751,21 +755,29 @@ export class EditorController {
     return this.enqueue(() => this.persist()).then(() => draft);
   }
 
-  /** The title stays in its own field until the device accepts its checkpoint. */
-  private stageSermonOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time: ActionTime | null) {
+  storeOutlineAddition(update: (current: DocumentData | null) => DocumentData | null): Promise<void> {
+    this.assertCurrent();
+    return this.stageOutlineEdit((session, generation) => {
+      session.edit(update(session.checkpoint().draft), undefined, undefined, generation);
+    }, (_before, current) => current.draft !== null).then(() => undefined);
+  }
+
+  /** Publish the outline edit only after its checkpoint transaction has succeeded. */
+  private stageOutlineEdit(apply: (session: DataSession, generation?: number) => void,
+    canPublishOver: (before: SessionCheckpoint, current: SessionCheckpoint) => boolean) {
     const storing = this.enqueue(async () => {
       const source = this.session.checkpoint();
       const projected = DataSession.restore(source);
-      projected.editOutlineTitle(shown, opening, title, time, this.session.reserveEditGeneration());
+      apply(projected, this.session.reserveEditGeneration());
       const checkpoint = projected.checkpoint();
       const record = { ...this.record(), checkpoint };
       await this.options.store.put(record);
       const live = this.session.checkpoint();
       const laterTyping = live.editGeneration !== source.editGeneration;
-      if (!laterTyping || sameOutlineTitleInput(source, live, opening.target)) {
-        this.session.editOutlineTitle(shown, opening, title, time, laterTyping ? undefined : checkpoint.editGeneration);
+      if (!laterTyping || canPublishOver(source, live)) {
+        apply(this.session, laterTyping ? undefined : checkpoint.editGeneration);
       }
-      this.storedOutlineTitleGeneration = this.session.getState().editGeneration;
+      this.storedOutlineGeneration = this.session.getState().editGeneration;
       this.held = shouldRetainCheckpoint(record);
       this.clearedCommits = record.completedCommits!.length;
       this.durable = !laterTyping;
@@ -773,11 +785,11 @@ export class EditorController {
       this.errorCode = null;
       this.emit();
       return checkpoint.draft;
-    }, () => this.finishingOutlineTitlesOnClose);
+    }, () => this.finishingOutlineEditsOnClose);
     const staged = storing.finally(() => {
-      if (this.outlineTitleStage === staged) this.outlineTitleStage = undefined;
+      if (this.outlineStage === staged) this.outlineStage = undefined;
     });
-    this.outlineTitleStage = staged;
+    this.outlineStage = staged;
     return staged;
   }
 
@@ -817,9 +829,9 @@ export class EditorController {
           .filter(([, request]) => request.generation <= captured.editGeneration);
         const record = this.record();
         const projectCheckpoint = (request: CommitRequest): EditorRecord => {
-          // An older request cannot replace a title already accepted by the device, or
+          // An older request cannot replace an outline edit already accepted by the device, or
           // overwrite newer typing while capturing the selected words of a plan proposal.
-          const preserveStage = planCellSaveIds || this.storedOutlineTitleGeneration > captured.editGeneration;
+          const preserveStage = planCellSaveIds || this.storedOutlineGeneration > captured.editGeneration;
           const checkpoint = preserveStage && record.checkpoint.editGeneration > captured.editGeneration
             ? record.checkpoint : { ...captured, pending: Object.fromEntries(pending) };
           const session = DataSession.restore(checkpoint);

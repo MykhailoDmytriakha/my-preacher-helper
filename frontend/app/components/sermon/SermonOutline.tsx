@@ -28,6 +28,7 @@ import { useTranslation } from '@locales/useTranslation';
 
 import type { OutlinePlacementVersion, OutlinePointMove } from '@/components/sermon/structureWriter';
 import type { Sermon, SermonOutline, SermonPoint, SubPoint } from '@/models/models';
+import type { OutlinePointAddition } from '@/utils/outlineCapture';
 import type { OutlineTitleOpening, OutlineTitleVersion } from '@/utils/sermonNoteText';
 import type { BeforeCapture } from '@hello-pangea/dnd';
 
@@ -256,8 +257,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       });
     }
 
-    // Update state
-    setSectionPoints(updatedSectionPoints);
+    if (!writer.storeOutlineAddition) setSectionPoints(updatedSectionPoints);
 
     const submittedForm = pointFormOpening.current;
     const words = newPointTexts[section];
@@ -265,18 +265,18 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       if (!canRestorePointForm(submittedForm)) return;
       setAddingNewToSection(section);
       setNewPointTexts(previous => ({ ...previous, [section]: words }));
-    }), textToSave);
+    }, { section: SECTION_TO_SERMON_KEY[targetSection], point: newPoint }), textToSave);
   };
 
   // Local ownership begins with the accepted edit; the engine schedules delivery.
   const directlySaveOutlineChanges = (pointsToSave: OutlineSections, pointMove?: OutlinePointMove,
-    titleOpening?: OutlineTitleOpening, restorePointForm?: RestorePointForm) => {
+    titleOpening?: OutlineTitleOpening, restorePointForm?: RestorePointForm, pointAddition?: OutlinePointAddition) => {
     if (isReadOnly) return;
     saveGenerationRef.current += 1;
     const generationAtRequest = saveGenerationRef.current;
     const outlineToSave = asOutline(pointsToSave);
     setError(null);
-    return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, pointMove, titleOpening,
+    return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, pointMove, pointAddition, titleOpening,
       storeTitleBeforeShowing: Boolean(titleOpening), begin: () => ({
       stored: (saved, sameView) => {
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;

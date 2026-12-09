@@ -3,7 +3,7 @@ import { EditorController, type CheckpointStore, type EditorRecord } from '../co
 import { applyCommand } from '../protocol';
 import { DataEngineRuntime } from '../runtime';
 
-import type { EngineTransport, JournalEntry, JournalStore, ResourceSnapshot } from '../types';
+import type { DocumentData, EngineTransport, JournalEntry, JournalStore, ResourceSnapshot } from '../types';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const initial = (): ResourceSnapshot => ({ resource: { collection: 'studyNotes', id: 'note' }, value: { userId: 'owner', content: 'base', tags: [] }, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false } });
@@ -97,6 +97,27 @@ describe('Sermon outline title handoff', () => {
     await Promise.all([writing, later]);
     expect(editor.getState().checkpoint.draft).toEqual(latest);
     expect([...s.records.values()][0].checkpoint.draft).toEqual(latest);
+    editor.dispose();
+  });
+
+  it('leaves a refused addition private while preserving and retrying with the same point identity', async () => {
+    const s = setup(snapshot);
+    const editor = await EditorController.open(s.options);
+    const point = { id: 'reserved-point', text: 'New point' };
+    const outline = snapshot.value!.outline as DocumentData;
+    const append = (live: DocumentData | null) => ({ ...live, outline: { ...outline,
+      introduction: [...outline.introduction as DocumentData[], point] } });
+    jest.mocked(s.store.put).mockRejectedValueOnce(new Error('Storage refused the addition'));
+    await expect(editor.storeOutlineAddition(append)).rejects.toThrow('refused the addition');
+    await editor.edit({ ...editor.getState().checkpoint.draft, title: 'Independent sermon title' });
+    await editor.save(); await s.runtime.drain(); await editor.settled();
+    expect(s.server().value?.title).toBe('Independent sermon title');
+    expect(s.server().value?.outline).toEqual(outline);
+    await editor.storeOutlineAddition(append);
+    await editor.save(); await s.runtime.drain(); await editor.settled();
+    expect(s.server().value?.title).toBe('Independent sermon title');
+    expect(s.server().value?.outline).toEqual(append(snapshot.value).outline);
+    expect(s.server().metadata?.revision).toBe(3);
     editor.dispose();
   });
 });

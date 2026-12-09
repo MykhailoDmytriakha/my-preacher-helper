@@ -481,6 +481,32 @@ describe('DataEngine composition', () => {
       return s.engine.openEditor(ref, editorId);
     }
 
+    it('keeps a separate outline comparison from interrupting a point already writing to storage', async () => {
+      const s = setup({ online: false, nativeChoice: true });
+      const editor = await open(s);
+      const storage = s.storage!;
+      const addition = { ...outline(opening.text), conclusion: [{ id: 'new', text: 'Accepted new point' }] };
+      let held = false;
+      storage.holdCompletionAfterCommit = (rows, mode) => {
+        if (held || mode !== 'readwrite') return false;
+        held = Boolean(rawCheckpoint(rows)?.draft?.outline);
+        return held;
+      };
+      const adding = editor.storeOutlineAddition!(value => ({ ...value, outline: addition }));
+      try {
+        await drainMicrotasks();
+        expect(held).toBe(true);
+        const original = outline(opening.text);
+        const retaining = editor.retainSermonOutlineReview!({ base: original, mine: outline('Separate comparison'), stored: original });
+        storage.finishCompletion();
+        await Promise.all([adding, retaining?.durable]);
+        expect(retaining?.location).toBe('deferred');
+        expect(editor.getState().checkpoint).toMatchObject({ draft: { outline: addition }, conflicts: [] });
+        const recoverable = await s.engine.listRecoverable(ref);
+        expect(recoverable.some(({ record }) => record.checkpoint.conflicts.some(conflict => conflict.code === 'sermon-outline-review'))).toBe(true);
+      } finally { storage.finishCompletion(); editor.dispose(); s.engine.dispose(); }
+    });
+
     it.each(['same account', 'another account'] as const)('finishes an Enter admitted before navigation with %s', async account => {
       const s = setup({ online: false });
       const editor = await open(s);

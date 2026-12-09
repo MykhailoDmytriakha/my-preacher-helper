@@ -1355,6 +1355,7 @@ export function projectCapturedGroupStep(...args: Parameters<typeof projectGroup
 export interface DocumentUpdateOptions {
   handlesRefusal?: (failure: unknown) => boolean;
   retainSermonOutlineReview?: (failure: unknown) => SermonOutlineReviewInput | undefined;
+  storeOutlineAddition?: true;
   /** A blank creation may be dropped while it still has no captured request. */
   blankBeforeCreation?: (draft: DocumentData) => boolean;
   action?: 'group-title' | 'group-status' | 'group-description' | 'council-title' | 'council-date'
@@ -1699,6 +1700,10 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         || action === 'group-title' || action === 'group-description');
       let refused: { error: unknown } | null = null;
       return run(editor => {
+        if (options?.storeOutlineAddition) {
+          if (!editor.storeOutlineAddition) throw new Error(EDITOR_CHANGED);
+          return editor.storeOutlineAddition(updater);
+        }
         const state = editor.getState(), live = state.checkpoint, shown = current?.state.checkpoint;
         const base = shown && deletedUnder(live, shown) ? shown.draft : live.draft;
         let next: DocumentData | null;
@@ -1755,7 +1760,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
           return editor.edit(next, shown, { field: action.kind, ...rows, time: time ?? null });
         }
         return time || observeWithoutClock ? editor.edit(next, shown, { field, time: time ?? null }) : editor.edit(next, shown);
-      }, options?.retainSermonOutlineReview && { allowClosedReceipt: true }).then(() => {
+      }, (options?.retainSermonOutlineReview || options?.storeOutlineAddition) && { allowClosedReceipt: true }).then(() => {
         if (refused) throw refused.error;
       }, error => {
         // A question already established for the departed owner must still reach its backup.

@@ -324,8 +324,8 @@ export class DataSession {
    * deletion arrived, and waits the way such typing does (`observe`): over the copy it was typed on,
    * with the deletion as the newer version the person decides on.
    */
-  edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp): void {
-    this.applyEdit(value, this.reserveEditGeneration(), shown, autosaveStamp);
+  edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp, generation = this.reserveEditGeneration()): void {
+    this.applyEdit(value, generation, shown, autosaveStamp);
   }
 
   private applyEdit(value: DocumentData | null, generation: number, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp): void {
@@ -547,7 +547,7 @@ export class DataSession {
     const { draft, stored, conflicts, conflictingTitle } = prepareOutlineTitleEdit(this.state, shown, opening, title);
     const metadata = shown.confirmed.metadata;
     const version = metadata && !metadata.deleted ? { generation: metadata.generation, observedRevision: metadata.revision } : undefined;
-    this.applyEdit(draft, generation, shown, { field: 'outline-title', rowId: opening.target.id, time, titleOpening: { ...opening, version } });
+    this.edit(draft, shown, { field: 'outline-title', rowId: opening.target.id, time, titleOpening: { ...opening, version } }, generation);
     this.state.conflicts = conflicts;
     if (conflictingTitle) {
       this.state.remoteCandidate = copy(stored);
