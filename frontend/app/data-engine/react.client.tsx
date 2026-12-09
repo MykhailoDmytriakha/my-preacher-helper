@@ -80,6 +80,7 @@ import { isOnlySubmittedCopy } from './recovery.client';
 import { captureRecoveryChoice as captureChoice, recoveryChoiceFingerprint, type RecoveryChoiceScope } from './recoveryChoice';
 import { validateResourceDocument } from './resourceSchemas';
 import { readServiceOrderTitleConflict as serviceOrderTitleConflict, readCouncilTopicConflict as councilTopicConflict, readGroupFlowFieldConflict as groupFlowFieldConflict, readOutlineNoteConflict as outlineNoteConflict, readPlanTemplateNameConflict as planTemplateNameConflict, readSermonConflict as sermonConflict, readServiceStepConflict as serviceStepConflict, readTagColorConflict as tagColorConflict, readThoughtLockComparison as thoughtLockComparison, readThoughtPlacementComparison as thoughtPlacementComparison, readThoughtTagComparison as thoughtTagComparison } from './rowConflictDetails';
+import { scratchPlacementReviewVersions as scratchPlacementVersions } from './scratchPlacementAction';
 import { readRecoveredSermonChurch, sermonChurchDraft as churchDraft } from './sermonChurchRecovery';
 import { readSermonPlanModeComparison as sermonPlanModeComparison, readSermonSettingComparison } from './sermonFieldChoice';
 import { guardedScratchTextReview as scratchTextReview } from './sermonGuardedScratchText';
@@ -507,7 +508,7 @@ export function submittedRecoveryRequestIds(record: EditorRecord): string[] {
 /** Recovery previews for the sermon screens. The engine owns the saved versions and action proof. */
 export function sermonChurchDraft(checkpoint: SessionCheckpoint) { return churchDraft(checkpoint); }
 export function readPlacedSketchComparison(checkpoint: SessionCheckpoint) { return placedSketchComparison(checkpoint); }
-export { scratchPlacementReviewVersions } from './scratchPlacementAction';
+export function scratchPlacementReviewVersions(checkpoint: SessionCheckpoint) { return scratchPlacementVersions(checkpoint); }
 export function sermonSketchRecovery(record: EditorRecord) { return sketchRecovery(record); }
 export function sermonPreparationCheckDraft(checkpoint: SessionCheckpoint) { return preparationCheckDraft(checkpoint); }
 export function recoveredThoughtLock(checkpoint: SessionCheckpoint, saved: ResourceSnapshot) { return thoughtLockRecovery(checkpoint, saved); }

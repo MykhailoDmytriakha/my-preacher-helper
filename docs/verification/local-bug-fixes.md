@@ -13777,3 +13777,11 @@ Six hidden Chrome scenarios on local emulators confirmed the held card, the alre
 After authorized deployment, use one tab and a disposable sermon to check a hand move during a point sort and confirm it still appears after reopening. Replay the precise response timings on the isolated emulator.
 
 The repository-wide Jest run reported three forbidden engine imports in earlier commits. Running the architecture test in an isolated archive of the exact baseline `21dd4d7e1` reported the same three imports. The release-gate failure is tracked as `BUG-20261209-engine-import-boundary-prevents-release`.
+
+## BUG-20261209-engine-import-boundary-prevents-release
+
+The engine and the code that preserves plan words now share the same storage constraints through `firestoreDocumentConstraints.ts`. Scratch placement comparison calls the public React engine function, which returns the same version data as before. The architecture test reproduced three forbidden imports on the exact baseline and passed after the change. The guard and its exceptions are unchanged.
+
+All 157 focused tests, TypeScript and the production build passed. Scoped ESLint reported zero errors. Independent review checked that the document budget, field-name validation and comparison data kept their behavior. In hidden Chrome on local emulators, promoting a sub-point moved its text in the plan and Markdown export. Repeated headings kept their original words. A two-session scratch scenario displayed both placements, saved the selected one and reopened consistently on both screens. Visually checked all three cases. Evidence is under `artifacts/dec09-engine-import-boundary/`.
+
+After authorized deployment, reopen a disposable sermon after promoting a sub-point and check its plan words. The deliberate two-session comparison remains an emulator scenario.

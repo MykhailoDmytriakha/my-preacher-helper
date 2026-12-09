@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
 import { providerIds } from '@/api/clients/ai/providerId';
+import { isFirestoreFieldName } from '@/utils/firestoreDocumentConstraints';
 import { GROUP_STATUSES } from '@/utils/groupDocument';
 import { groupMeetingDay } from '@/utils/groupMeeting';
 import { SERVICE_ORDER_CATALOG } from '@/utils/serviceOrderCatalog';
 import { preservesStudyAnalysisSource } from '@/utils/studyAnalysisSource';
 
-import { equalValues, isFirestoreFieldName } from './fieldValues';
+import { equalValues } from './fieldValues';
 import { keepsBasisScripture } from './hardQuestionThemeLists';
 import { childIdentityIssue, childIdentityIssues, keepsExistingChildIdentities } from './legacyChildIdentity';
 import { hasOneOccasionPlaceShape } from './occasionPlaceChoice';

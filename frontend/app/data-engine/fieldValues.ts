@@ -1,14 +1,8 @@
-import { getUtf8ByteLength } from '@/utils/feedbackPayload';
-
 import type { DocumentData, FieldValue, Json } from './types';
 
 export const own = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 export const object = (value: unknown): value is DocumentData => value !== null
   && typeof value === 'object' && !Array.isArray(value);
-
-export function isFirestoreFieldName(key: string): boolean {
-  return !['__proto__', 'constructor', 'prototype'].includes(key) && !/^__.*__$/.test(key) && getUtf8ByteLength(key) <= 1500;
-}
 
 export function commandFingerprint(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(commandFingerprint).join(',')}]`;

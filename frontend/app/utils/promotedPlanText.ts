@@ -1,7 +1,5 @@
-import { DOCUMENT_PROOF_CEILING } from '@/data-engine/commandSize';
-import { isFirestoreFieldName, own } from '@/data-engine/fieldValues';
-
 import { getUtf8ByteLength } from './feedbackPayload';
+import { DOCUMENT_PROOF_CEILING, isFirestoreFieldName } from './firestoreDocumentConstraints';
 import { markdownBeforeHeading, markdownHeadingRanges } from './markdownHeadings';
 import { formatLegacyPlanHeadings } from './planHierarchy';
 import { legacySectionText, PLAN_TEXT_SECTIONS, planNodeIdsInSection, readPlanText, type PlanTextMap } from './planTextStorage';
@@ -41,7 +39,7 @@ function splitParent(point: SermonPoint, promoted: ReadonlySet<string>, live: Re
     if (matching.length !== 1 || matching[0] <= previous) return;
     previous = matching[0];
     const { id } = subPoints[previous];
-    if (!live.has(id) || own(text, id) || !isFirestoreFieldName(id)) return;
+    if (!live.has(id) || Object.hasOwn(text, id) || !isFirestoreFieldName(id)) return;
     const next = headings[index + 1];
     const body = next ? markdownBeforeHeading(content, heading.bodyStart, next.start) : content.slice(heading.bodyStart);
     // The plan renderer hides blank cells and trims the leading indentation of filled cells.
@@ -70,7 +68,7 @@ function planCellsForPromotedSubpoints(previous: SermonOutline | undefined, cand
     const promoted = new Set(point.subPoints.filter(sub => roots.has(sub.id) && !previousRoots.has(sub.id)).map(sub => sub.id));
     if (!promoted.size) continue;
     const content = text[point.id];
-    if (!own(text, point.id) || !content.includes('### ')) continue;
+    if (!Object.hasOwn(text, point.id) || !content.includes('### ')) continue;
     // Reference definitions and local anchor targets may belong to a different group in the same cell.
     if (/\]:|(?:\]\(\s*<?|\bhref\s*=\s*["']?)#/i.test(content)) continue;
     // The older storage layer also infers pseudo-headings that have no literal boundary.
