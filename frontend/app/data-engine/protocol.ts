@@ -245,6 +245,7 @@ function validateUpdate(command: Extract<DataCommand, { kind: 'update' }>, polic
     if (command.scratchPlacement !== undefined && (command.resource.collection !== 'sermons'
       || paths.filter(path => path[0] === 'scratch').length !== 1 || !paths.some(path => path[0] === 'scratch' && path.length === 1)
       || !validScratchPlacement(command.scratchPlacement)
+      || (command.scratchPlacement.reminders && paths.some(([root]) => root === 'outline'))
       || command.scratchPlacement.notes.some(row => row.predecessorOperationId === command.operationId))) fail('Invalid scratch placement');
     const removal = command.observedPlanTextRemoval;
     if (removal !== undefined && (command.resource.collection !== 'sermons' || !paths.some(path => path[0] === 'outline')

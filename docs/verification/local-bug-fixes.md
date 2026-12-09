@@ -13572,7 +13572,7 @@ After authorized release, search for the book of Obadiah in the Bible picker of 
 
 In Studies → open a note → Create sermon → Note's passages, the hint under a whole-chapter selection now says the sermon includes a link to the passage. Choosing named verses still shows the quotation hint. The wording follows the same selection that fills the field.
 
-The chapter test went red to green and the long-quote control passed. All 81 related tests and 10 translation checks passed with TypeScript, scoped ESLint and a local production build. Hidden Chrome confirmed both hints in Russian, English and Ukrainian, including a Russian phone-width view. A local save with a synthetic cut response recorded the exact chapter address and preserved the source note. Evidence is in artifacts/dec09-note-chapter-hint/README.md. The long quote's initial scroll position remains tracked in `BUG-20261209-note-picked-quote-scrolls-to-end`.
+The chapter test went red to green and the long-quote control passed. All 81 related tests and 10 translation checks passed with TypeScript, scoped ESLint and a local production build. Hidden Chrome confirmed both hints in Russian, English and Ukrainian, including a Russian phone-width view. A local save with a synthetic cut response recorded the exact chapter address and preserved the source note. Evidence is in artifacts/dec09-note-chapter-hint/README.md. The long quote's initial scroll position is documented under `BUG-20261209-note-picked-quote-scrolls-to-end` below.
 
 After authorized release, open the creation dialog for a disposable note with a whole chapter and a multi-verse citation. Choose each in turn and check the hint before creating the sermon. This production check needs no model call.
 
@@ -13583,3 +13583,11 @@ In Studies → open a note → Create sermon, a new long quotation from the note
 Three checks went red to green. All 82 related tests passed alongside TypeScript, scoped ESLint, the local production build and independent review. Hidden Chrome compared the same note selection at 254 px of internal scroll before and 0 px after. On desktop and two phone heights, the start was visible, the Bible picker returned focus, and Escape preserved the selected range for the next keystroke. Evidence is in artifacts/dec09-note-quote-scroll/README.md.
 
 After authorized release, pick a chapter and then a long quotation from a disposable note. Verify the citation and the first words appear and that Escape preserves the existing selection. The check ends before creating a sermon, so it needs no model call.
+
+### BUG-20261209-inline-reminder-conversion-loses-later-placement · Order moves of an old reminder by action time
+
+In Sermons → open a sermon → Scratch, moving a legacy inline reminder now uses the usual placement action. The first move converts the live reminder to a card with its established ID. A later move can find that same card. If the two actions can be ordered reliably, the later one decides its place. If order is unknown and the places differ, the existing comparison keeps both choices available.
+
+Two action-order regressions went red to green. All 653 related tests passed, along with TypeScript, scoped ESLint, the local production build and independent review. Both possible action orders were checked in hidden Chrome with isolated Firebase emulators. A third run made the action time unavailable and verified that choosing the local location saved once. Both browsers reopened the same card with its original wording. Evidence is in artifacts/dec09-inline-reminder-order/README.md. The source node changing type is tracked separately as `BUG-20261209-inline-reminder-kind-change-loses-placement`. The identical group placement against an older writer is still a recheck.
+
+After authorized release, use two test sessions for the same account and a disposable sermon with an old reminder. Move it on one session, make a later move in the offline session, reconnect and reopen. Verify the original words appear in one card in the place chosen later. Leave forced clock changes on the local emulator.

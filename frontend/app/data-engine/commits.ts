@@ -1930,9 +1930,13 @@ export class CommitQueue {
         && sameAnalysisFrame(record.value, intended)) command.analysisFrameActionTime = record.analysisFrameActionTime;
     }
     if (command.kind === 'update' && command.resource.collection === 'sermons' && record.sequence === 0) {
-      if (scratchPlacement) command.scratchPlacement = { ...scratchPlacement,
-        observedRevision: record.ownRun && scratchPlacement.observedRevision >= record.ownRun.base
-          ? Math.max(scratchPlacement.observedRevision, record.ownRun.head) : scratchPlacement.observedRevision };
+      if (scratchPlacement) {
+        // The server clears an inline field only if it still owns the exact reminder being converted.
+        if (scratchPlacement.reminders) command.changes = command.changes.filter(change => change.path[0] !== 'outline');
+        command.scratchPlacement = { ...scratchPlacement,
+          observedRevision: record.ownRun && scratchPlacement.observedRevision >= record.ownRun.base
+            ? Math.max(scratchPlacement.observedRevision, record.ownRun.head) : scratchPlacement.observedRevision };
+      }
       if (record.sermonTextPredecessorRevision !== undefined && command.sermonTextObservedRevision !== undefined) {
         command.sermonTextObservedRevision = record.sermonTextPredecessorRevision;
       }

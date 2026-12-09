@@ -3,12 +3,12 @@ import { sameScratchPlace, scratchAfterOutlineChange, scratchPlaceOf } from '@/u
 import { boundedActionTime, boundedProvisionalActionTime, compareActionTime } from './actionClock';
 import { documentProofHeadroom } from './documentProofBudget.server';
 import { commandFingerprint, equalValues, object, readField } from './fieldValues';
-import { projectScratchPlacement, scratchOutline, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
+import { projectScratchPlacement, scratchOutline, scratchPlacementOpening, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
 import { sketchRows } from './sermonScratchFrame';
 
 import type { ActionTime } from './actionClock';
 import type { ScratchPlacementAction, ScratchPlacementComparison } from './scratchPlacementAction';
-import type { ConflictDetail, DataCommand, Json, ResourceSnapshot } from './types';
+import type { ConflictDetail, DataCommand, DocumentData, FieldChange, Json, ResourceSnapshot } from './types';
 import type { ScratchNote, SermonOutline } from '@/models/models';
 
 type Proof = {
@@ -63,6 +63,40 @@ function decideMove(shown: ScratchPlacementAction['notes'][number], action: Scra
   } : null };
 }
 
+function decideUntrackedConversion(value: DocumentData, action: ScratchPlacementAction, shown: ScratchPlacementAction['notes'][number], revision: number): MoveDecision | undefined {
+  if ((shown.original ?? action).observedRevision >= revision) return;
+  // An older writer already converted this reminder without a move proof. An identical placement needs no decision.
+  const chosen = projectScratchPlacement(value, { ...action, notes: [shown] });
+  const outline = scratchOutline(value), before = sketchRows(value), after = chosen && sketchRows(chosen);
+  if (outline === null || !before || !after || !equalValues(chosen?.outline, value.outline)) return { kind: 'compare' };
+  const retained = new Set(before.map(identity));
+  return equalValues(orderInLanes(before, outline, retained), orderInLanes(after, outline, retained)) ? { kind: 'ignore' } : { kind: 'compare' };
+}
+
+function untrackedConversions(value: DocumentData, action: ScratchPlacementAction, tracked: ReadonlyMap<string, Proof>, revision: number) {
+  const decisions = new Map<string, MoveDecision>();
+  if (!action.reminders) return decisions;
+  const existing = new Set(sketchRows(value)?.map(identity));
+  const reminders = new Set(action.reminders.map(reminder => reminder.id));
+  for (const shown of action.notes) {
+    const id = keyOf(shown.id, shown.createdAt);
+    if (!reminders.has(shown.id) || !existing.has(id) || tracked.has(id)) continue;
+    const decision = decideUntrackedConversion(value, action, shown, revision);
+    if (decision) decisions.set(id, decision);
+  }
+  return decisions;
+}
+
+function orderedScratchChanges(changes: readonly FieldChange[], before: DocumentData, after: DocumentData): FieldChange[] {
+  const ordered = changes.map(change => change.path[0] === 'scratch' ? {
+    ...change, before: readField(before, ['scratch']), after: readField(after, ['scratch']),
+  } : change);
+  if (!equalValues(before.outline, after.outline)) {
+    ordered.push({ path: ['outline'], before: readField(before, ['outline']), after: readField(after, ['outline']) });
+  }
+  return ordered;
+}
+
 export function orderScratchPlacement(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs?: number) {
   const unchanged = { command, conflicts: [] as ConflictDetail[], proofs: [] as Proposed[] };
   if (command.kind !== 'update' || !command.scratchPlacement || !current.value
@@ -70,12 +104,14 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
   const action = command.scratchPlacement;
   const revision = current.metadata?.revision ?? 0;
   const tracked = readTracking(raw, revision);
-  const notes = sketchRows(current.value), outline = scratchOutline(current.value);
+  const opening = scratchPlacementOpening(current.value, action);
+  const notes = sketchRows(opening), outline = scratchOutline(opening);
   if (!notes || outline === null) return {
     ...unchanged, conflicts: [{ path: ['scratch'], base: { exists: false }, mine: { exists: false }, theirs: { exists: false } }],
   };
   const saved = new Map(notes.map(note => [identity(note), note]));
   const previous = new Map(tracked.moves.map(proof => [keyOf(proof.id, proof.born), proof]));
+  const untracked = untrackedConversions(current.value, action, previous, revision);
   const placement = commandFingerprint([action.place, action.anchor, action.leftAnchor ?? null]);
   const unresolved: ScratchNote[] = [], proofs: Proposed[] = [], moving: ScratchPlacementAction['notes'] = [];
 
@@ -83,7 +119,7 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
     const id = keyOf(shown.id, shown.createdAt);
     const note = saved.get(id);
     if (!note) continue;
-    const decision = decideMove(shown, action, previous.get(id), placement, revision, tracked.floor, serverMs);
+    const decision = untracked.get(id) ?? decideMove(shown, action, previous.get(id), placement, revision, tracked.floor, serverMs);
     if (decision.kind === 'compare') {
       unresolved.push(note);
     } else if (decision.kind !== 'ignore') {
@@ -104,10 +140,9 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
       independent: projected ? moving.map(note => note.id) : [] } satisfies ScratchPlacementComparison as unknown as Json },
     theirs: { exists: true, value: scratchPlaceOf(unresolved[0], outline) as unknown as Json },
   }] : [];
-  const changes = command.changes.map(change => change.path[0] === 'scratch' ? {
-    ...change, before: readField(current.value!, ['scratch']), after: readField(projected ?? current.value!, ['scratch']),
-  } : change);
-  return { command: { ...command, changes }, conflicts, proofs };
+  const changes = orderedScratchChanges(command.changes, current.value, projected ?? current.value);
+  const { scratchPlacement: _placement, ...orderedCommand } = command;
+  return { command: { ...orderedCommand, changes }, conflicts, proofs };
 }
 
 /** Compare the relative order only within each lane, so absolute list movement elsewhere is immaterial. */
