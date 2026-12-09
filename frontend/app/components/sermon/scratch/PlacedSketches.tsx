@@ -53,7 +53,7 @@ function SketchRow({ id, onBoard, ...noteProps }: React.ComponentProps<typeof Po
  * lightbulb (owner, 2026-11-19: a reminder and a filed scratch note are one thing, pieces, several to a
  * node). The node's old one-line reminder is the first of them; every note added here is a new piece,
  * never glued onto another. A click edits, the × asks and deletes, «+ набросок» adds — the same on the
- * structure page and in the structure editor, and the same notes as on the «Наброски» board.
+ * structure page, using the same notes as the scratch board.
  */
 export function NodeSketches({ node, outlineNote, isReadOnly = false, indentClass, addRevealClass }: {
   node: OutlineNoteTarget;

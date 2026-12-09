@@ -24,7 +24,6 @@ const mockEngineWriter = {
   updateThought: jest.fn(async (_id: string, thought: unknown) => thought),
   setThoughtLocks: jest.fn<Promise<void>, [readonly { id: string; date: string }[], boolean]>().mockResolvedValue(undefined),
   deleteThought: jest.fn().mockResolvedValue(undefined),
-  createManualThought: jest.fn(async (_id: string, thought: unknown) => thought),
   updateSermonOutline: jest.fn().mockResolvedValue(null),
 };
 let mockEngineDocumentData: Record<string, unknown> | null = null;

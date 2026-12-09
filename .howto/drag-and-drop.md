@@ -74,7 +74,7 @@ Everything on the sermon structure page is carried by it: thought cards (since 2
 ## Drop end
 
 - A true no-op returns before any optimistic write: same index (`handleDragEnd` in `SubPointList.tsx`), the note's own slot (`useOutlineBoardDrag.ts`); the own mover reports no place at all for a release where the thing stood. Otherwise a slight drag-back runs a save cycle and a sync highlight.
-- Hand the new outline to follow-up writes: `onOutlinePointMoved(pointId, destinationSection, updatedOutline)` and `onSubPointMoved(…, updatedOutline)` let thoughts re-sync to the destination before React re-renders.
+- The template editor receives the updated outline and moved row ID through `onPointMove` or `onSubPointPlacement` when a drop matches one of those writes. Other outline changes go through `onChange`.
 
 ## Measuring a drop
 

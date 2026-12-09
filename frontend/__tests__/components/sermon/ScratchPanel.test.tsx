@@ -36,8 +36,6 @@ jest.mock('react-i18next', () => ({
       const translations: Record<string, string> = {
         'common.dragToReorder': 'Drag to reorder',
         'planEditor.note.label': 'Reminder note',
-        'planEditor.note.delete': 'Delete plan note',
-        'planEditor.note.add': 'note',
         'planEditor.note.placeholder': 'What I want to say here',
       };
       if (values?.section) return `${key}:${values.section}`;

@@ -79,7 +79,6 @@ describe("useColumnOutlineState", () => {
       updateStructure: jest.fn(),
       updateThought: jest.fn(),
       deleteThought: jest.fn(),
-      createManualThought: jest.fn(),
       updateSermonOutline: jest.fn(async (_id: string, outline: SermonOutline) => outline),
     };
     onOutlineUpdate = jest.fn();

@@ -3,7 +3,6 @@ import React from 'react';
 
 import '@testing-library/jest-dom';
 import OutlineBoard from '@/components/plan-editor/OutlineBoard';
-import { StructureWriterContext } from '@/components/sermon/structureWriter';
 import { ScriptureLinks } from '@/components/bible/ScriptureLinks';
 import { useModalLayer } from '@/hooks/useModalLayer';
 
@@ -115,15 +114,14 @@ describe('OutlineBoard', () => {
     expect(next.introduction[0].text.toLowerCase()).toContain('new text');
   });
 
-  it('deletes a point after confirming in the overlay and reports it', () => {
+  it('deletes a point after confirming in the overlay', () => {
     const value: SermonOutline = {
       introduction: [{ id: 'p1', text: 'To delete' }],
       main: [],
       conclusion: [],
     };
     const onChange = jest.fn();
-    const onPointDeleted = jest.fn();
-    render(<OutlineBoard value={value} onChange={onChange} onPointDeleted={onPointDeleted} />);
+    render(<OutlineBoard value={value} onChange={onChange} />);
 
     const introCol = screen.getByTestId('outline-board-column-introduction');
     fireEvent.click(within(introCol).getByLabelText('common.delete')); // opens the confirm overlay
@@ -133,7 +131,6 @@ describe('OutlineBoard', () => {
     fireEvent.click(screen.getByText('common.delete')); // the overlay's confirm button (text, not aria)
     const next = onChange.mock.calls.at(-1)![0] as SermonOutline;
     expect(next.introduction).toHaveLength(0);
-    expect(onPointDeleted).toHaveBeenCalledWith('p1');
   });
 
   it('keeps the point when the delete overlay is cancelled', () => {
@@ -148,18 +145,6 @@ describe('OutlineBoard', () => {
     fireEvent.click(within(introCol).getByLabelText('common.delete'));
     fireEvent.click(screen.getByText('common.cancel'));
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('warns that thoughts are unassigned (not deleted) when deleting a point that has thoughts', () => {
-    const value: SermonOutline = {
-      introduction: [{ id: 'p1', text: 'Has thoughts' }],
-      main: [],
-      conclusion: [],
-    };
-    render(<OutlineBoard value={value} onChange={jest.fn()} getPointThoughtCount={() => 3} />);
-    const introCol = screen.getByTestId('outline-board-column-introduction');
-    fireEvent.click(within(introCol).getByLabelText('common.delete'));
-    expect(screen.getByText('planEditor.thoughtsUnassignedWarning')).toBeInTheDocument();
   });
 
   it('does not render add controls when read-only', () => {
@@ -228,26 +213,20 @@ describe('OutlineBoard', () => {
     expect(value.main[0].subPoints).toEqual([first, second]);
   });
 
-  it('confirms sub-point deletion before detaching its thoughts', () => {
+  it('confirms sub-point deletion before emitting an updated outline', () => {
     const value: SermonOutline = {
       introduction: [],
       main: [{ id: 'p1', text: 'Point', subPoints: [{ id: 's1', text: 'Child', position: 1000 }] }],
       conclusion: [],
     };
     const onChange = jest.fn();
-    const onSubPointDeleted = jest.fn();
-    render(
-      <OutlineBoard value={value} onChange={onChange}
-        onSubPointDeleted={onSubPointDeleted} getSubPointThoughtCount={() => 2} />
-    );
+    render(<OutlineBoard value={value} onChange={onChange} />);
     const childRow = screen.getByText('Child').parentElement!;
     fireEvent.click(within(childRow).getByLabelText('common.delete'));
     expect(onChange).not.toHaveBeenCalled();
-    expect(onSubPointDeleted).not.toHaveBeenCalled();
-    expect(screen.getByText('structure.subPointDeleteConfirm')).toBeInTheDocument();
+    expect(screen.getByText('structure.subPointDeleteTextConfirm')).toBeInTheDocument();
     fireEvent.click(screen.getByText('common.delete'));
     expect(onChange.mock.calls[0][0].main[0].subPoints).toEqual([]);
-    expect(onSubPointDeleted).toHaveBeenCalledWith('p1', 's1');
   });
 
   it('asks before deleting a sub-point that carries text even when no thoughts are attached', () => {
@@ -257,11 +236,7 @@ describe('OutlineBoard', () => {
       conclusion: [],
     };
     const onChange = jest.fn();
-    const onSubPointDeleted = jest.fn();
-    render(
-      <OutlineBoard value={value} onChange={onChange}
-        onSubPointDeleted={onSubPointDeleted} getSubPointThoughtCount={() => 0} />
-    );
+    render(<OutlineBoard value={value} onChange={onChange} />);
     const childRow = screen.getByText('My words here').parentElement!;
     fireEvent.click(within(childRow).getByLabelText('common.delete'));
     expect(onChange).not.toHaveBeenCalled();
@@ -270,13 +245,12 @@ describe('OutlineBoard', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByText('My words here')).toBeInTheDocument();
 
-    fireEvent.click(within(screen.getByText('My words here').parentElement!).getByLabelText('common.delete'));
+    fireEvent.click(within(childRow).getByLabelText('common.delete'));
     fireEvent.click(screen.getByText('common.delete'));
     expect(onChange.mock.calls[0][0].main[0].subPoints).toEqual([]);
-    expect(onSubPointDeleted).toHaveBeenCalledWith('p1', 's1');
   });
 
-  it('never submits a surrounding form from its own buttons (the scratch board sits inside one)', () => {
+  it('never submits a surrounding form from its own buttons', () => {
     const value: SermonOutline = {
       introduction: [],
       main: [{ id: 'p1', text: 'Point', subPoints: [{ id: 's1', text: 'My words here', position: 1000 }] }],
@@ -285,12 +259,14 @@ describe('OutlineBoard', () => {
     const onSubmit = jest.fn((event: React.FormEvent) => event.preventDefault());
     const { container } = render(
       <form onSubmit={onSubmit}>
-        <OutlineBoard value={value} onChange={jest.fn()} getSubPointThoughtCount={() => 0} showNotes directText />
+        <OutlineBoard value={value} onChange={jest.fn()} />
       </form>
     );
-    container.querySelectorAll('button').forEach((button) => fireEvent.click(button));
-    fireEvent.click(within(screen.getByText('My words here').closest('div')!.parentElement!).getAllByLabelText('common.delete')[0]);
-    screen.queryAllByLabelText('common.cancel').forEach((button) => fireEvent.click(button));
+    fireEvent.doubleClick(screen.getByText('Point'));
+    fireEvent.click(screen.getByLabelText('common.save'));
+    const childRow = screen.getByText('My words here').parentElement!;
+    fireEvent.click(within(childRow).getByLabelText('common.delete'));
+    fireEvent.click(screen.getByLabelText('common.cancel'));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(container.querySelectorAll('button:not([type="button"])')).toHaveLength(0);
   });
@@ -302,7 +278,7 @@ describe('OutlineBoard', () => {
       conclusion: [],
     };
     const onChange = jest.fn();
-    render(<OutlineBoard value={value} onChange={onChange} getSubPointThoughtCount={() => 0} directText />);
+    render(<OutlineBoard value={value} onChange={onChange} />);
     const mainCol = screen.getByTestId('outline-board-column-main');
     fireEvent.click(within(mainCol).getAllByLabelText('common.delete').at(-1)!);
     expect(onChange.mock.calls[0][0].main[0].subPoints).toEqual([]);
@@ -411,194 +387,30 @@ describe('OutlineBoard', () => {
     expect(screen.getByTestId('scratch-point-drop-zone-p1')).toHaveTextContent('Point note survives remount');
     expect(screen.getByTestId('scratch-subpoint-drop-zone-s1')).toHaveTextContent('Sub note survives remount');
   });
-});
 
-
-/** Scratch notes added on a node go through the shared structure writer, not into the outline. */
-function renderWithSketchWriter(ui: React.ReactElement, addSketch: jest.Mock) {
-  const refused = () => Promise.reject(new Error('unused'));
-  return render(
-    <StructureWriterContext.Provider value={{ updateStructure: refused, updateThought: refused, deleteThought: refused, createManualThought: refused,
-      updateSermonOutline: refused, addSketch, editSketch: jest.fn(() => Promise.resolve()), deleteSketch: jest.fn(() => Promise.resolve()) }}>
-      {ui}
-    </StructureWriterContext.Provider>,
-  );
-}
-
-describe('OutlineBoard — reminder notes', () => {
-  it('shows an existing point note only when showNotes is enabled', () => {
+  it('keeps reminders out of the template board', () => {
     const value: SermonOutline = {
       introduction: [{ id: 'p1', text: 'Point', note: 'remember the story' }],
       main: [],
       conclusion: [],
     };
-    const { rerender } = render(<OutlineBoard value={value} onChange={jest.fn()} />);
-    // Off by default (e.g. template editor) → no note leaks into the UI.
+    render(<OutlineBoard value={value} onChange={jest.fn()} />);
     expect(screen.queryByText('remember the story')).not.toBeInTheDocument();
     expect(screen.queryByText('scratch.node.add')).not.toBeInTheDocument();
-
-    rerender(<OutlineBoard value={value} onChange={jest.fn()} showNotes />);
-    expect(screen.getByText('remember the story')).toBeInTheDocument();
   });
 
-  // The owner, 2026-12-05: a point's notes and sub-points hid while its title was renamed.
-  it('keeps a point\'s note and sub-points in sight while its title is renamed', () => {
+  // The owner, 2026-12-05: a point's sub-points hid while its title was renamed.
+  it('keeps a point\'s sub-points in sight while its title is renamed', () => {
     const value: SermonOutline = {
       introduction: [{ id: 'p1', text: 'Point', note: 'remember the story', subPoints: [{ id: 's1', text: 'Sub', position: 1000 }] }],
       main: [],
       conclusion: [],
     };
-    render(<OutlineBoard value={value} onChange={jest.fn()} showNotes />);
+    render(<OutlineBoard value={value} onChange={jest.fn()} />);
     const introCol = screen.getByTestId('outline-board-column-introduction');
     fireEvent.click(within(introCol).getAllByLabelText('common.edit')[0]);
     expect(within(introCol).getByDisplayValue('Point')).toBeInTheDocument();
-    expect(screen.getByText('remember the story')).toBeInTheDocument();
     expect(screen.getByText('Sub')).toBeInTheDocument();
-  });
-
-  it('adds a note to a point as a new scratch note, never into the point\'s own note', () => {
-    const value: SermonOutline = { introduction: [{ id: 'p1', text: 'Point' }], main: [], conclusion: [] };
-    const onChange = jest.fn();
-    const addSketch = jest.fn(() => Promise.resolve());
-    renderWithSketchWriter(<OutlineBoard value={value} onChange={onChange} showNotes />, addSketch);
-
-    const introCol = screen.getByTestId('outline-board-column-introduction');
-    fireEvent.click(within(introCol).getByLabelText('scratch.node.label')); // "+ набросок"
-    const textarea = within(introCol).getByPlaceholderText('planEditor.note.placeholder');
-    fireEvent.change(textarea, { target: { value: 'start with a question' } });
-    fireEvent.blur(textarea);
-
-    expect(addSketch).toHaveBeenCalledWith({ kind: 'point', id: 'p1' }, 'start with a question');
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it('adds a note with Enter', () => {
-    const value: SermonOutline = { introduction: [{ id: 'p1', text: 'Point' }], main: [], conclusion: [] };
-    const addSketch = jest.fn(() => Promise.resolve());
-    renderWithSketchWriter(<OutlineBoard value={value} onChange={jest.fn()} showNotes />, addSketch);
-    const introCol = screen.getByTestId('outline-board-column-introduction');
-    fireEvent.click(within(introCol).getByLabelText('scratch.node.label'));
-    const textarea = within(introCol).getByPlaceholderText('planEditor.note.placeholder');
-    fireEvent.change(textarea, { target: { value: 'via enter' } });
-    fireEvent.keyDown(textarea, { key: 'Enter' });
-    expect(addSketch).toHaveBeenCalledWith({ kind: 'point', id: 'p1' }, 'via enter');
-  });
-
-  it('deletes a note via the × affordance only after the question is confirmed', async () => {
-    const value: SermonOutline = {
-      introduction: [{ id: 'p1', text: 'Point', note: 'remove me' }],
-      main: [],
-      conclusion: [],
-    };
-    const onChange = jest.fn();
-    render(<OutlineBoard value={value} onChange={onChange} showNotes />);
-    const introCol = screen.getByTestId('outline-board-column-introduction');
-    fireEvent.click(within(introCol).getByLabelText('scratch.node.delete'));
-    const question = await screen.findByRole('dialog', { name: 'scratch.node.deleteConfirm' });
-    expect(onChange).not.toHaveBeenCalled();
-    fireEvent.click(within(question).getByText('common.delete'));
-    await waitFor(() => expect(onChange).toHaveBeenCalled());
-    const next = onChange.mock.calls.at(-1)![0] as SermonOutline;
-    expect(next.introduction[0].note).toBeUndefined();
-    expect(next.introduction[0].text).toBe('Point');
-  });
-
-  it('applies a confirmed note deletion to the outline as it is NOW, not as it was when asked', async () => {
-    const asked: SermonOutline = {
-      introduction: [{ id: 'p1', text: 'Point', note: 'remove me' }],
-      main: [],
-      conclusion: [],
-    };
-    const onChange = jest.fn();
-    const { rerender } = render(<OutlineBoard value={asked} onChange={onChange} showNotes />);
-    fireEvent.click(within(screen.getByTestId('outline-board-column-introduction')).getByLabelText('scratch.node.delete'));
-    const question = await screen.findByRole('dialog', { name: 'scratch.node.deleteConfirm' });
-
-    // While the question is open, a newer outline arrives (another edit, a save echo).
-    const now: SermonOutline = { ...asked, main: [{ id: 'p2', text: 'Added meanwhile' }] };
-    rerender(<OutlineBoard value={now} onChange={onChange} showNotes />);
-
-    fireEvent.click(within(question).getByText('common.delete'));
-    await waitFor(() => expect(onChange).toHaveBeenCalled());
-    const next = onChange.mock.calls.at(-1)![0] as SermonOutline;
-    expect(next.introduction[0].note).toBeUndefined();
-    expect(next.main).toEqual([{ id: 'p2', text: 'Added meanwhile' }]);
-  });
-
-  it('edits an existing sub-point note', () => {
-    const value: SermonOutline = {
-      introduction: [
-        { id: 'p1', text: 'Point', subPoints: [{ id: 's1', text: 'Sub', position: 1000, note: 'old note' }] },
-      ],
-      main: [],
-      conclusion: [],
-    };
-    const onChange = jest.fn();
-    render(<OutlineBoard value={value} onChange={onChange} showNotes />);
-
-    const introCol = screen.getByTestId('outline-board-column-introduction');
-    expect(within(introCol).getByText('old note')).toBeInTheDocument();
-    fireEvent.click(within(introCol).getByTitle('scratch.node.label')); // the sub-point note line
-    const textarea = within(introCol).getByDisplayValue('old note');
-    fireEvent.change(textarea, { target: { value: 'new note' } });
-    fireEvent.blur(textarea);
-
-    const next = onChange.mock.calls.at(-1)![0] as SermonOutline;
-    expect(next.introduction[0].subPoints![0].note).toBe('new note');
-    expect(next.introduction[0].subPoints![0].text).toBe('Sub');
-  });
-
-  it('clears a note back to undefined when emptied', () => {
-    const value: SermonOutline = {
-      introduction: [{ id: 'p1', text: 'Point', note: 'temporary' }],
-      main: [],
-      conclusion: [],
-    };
-    const onChange = jest.fn();
-    render(<OutlineBoard value={value} onChange={onChange} showNotes />);
-
-    const introCol = screen.getByTestId('outline-board-column-introduction');
-    fireEvent.click(within(introCol).getByTitle('scratch.node.label'));
-    const textarea = within(introCol).getByDisplayValue('temporary');
-    fireEvent.change(textarea, { target: { value: '   ' } });
-    fireEvent.blur(textarea);
-
-    const next = onChange.mock.calls.at(-1)![0] as SermonOutline;
-    expect(next.introduction[0].note).toBeUndefined();
-  });
-
-  it('Escape cancels note editing without emitting', () => {
-    const value: SermonOutline = {
-      introduction: [{ id: 'p1', text: 'Point' }],
-      main: [],
-      conclusion: [],
-    };
-    const onChange = jest.fn();
-    const addSketch = jest.fn(() => Promise.resolve());
-    renderWithSketchWriter(<OutlineBoard value={value} onChange={onChange} showNotes />, addSketch);
-
-    const introCol = screen.getByTestId('outline-board-column-introduction');
-    fireEvent.click(within(introCol).getByLabelText('scratch.node.label'));
-    const textarea = within(introCol).getByPlaceholderText('planEditor.note.placeholder');
-    fireEvent.change(textarea, { target: { value: 'discard me' } });
-    fireEvent.keyDown(textarea, { key: 'Escape' });
-
-    expect(onChange).not.toHaveBeenCalled();
-    expect(addSketch).not.toHaveBeenCalled();
-    expect(within(introCol).queryByDisplayValue('discard me')).not.toBeInTheDocument();
-  });
-
-  it('read-only shows an existing note but offers no add/edit affordance', () => {
-    const value: SermonOutline = {
-      introduction: [{ id: 'p1', text: 'Point', note: 'view only' }],
-      main: [],
-      conclusion: [],
-    };
-    render(<OutlineBoard value={value} onChange={jest.fn()} showNotes isReadOnly />);
-    expect(screen.getByText('view only')).toBeInTheDocument();
-    expect(screen.queryByText('scratch.node.add')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('scratch.node.label')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('scratch.node.delete')).not.toBeInTheDocument();
   });
 });
 

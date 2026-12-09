@@ -210,7 +210,6 @@ const mockWriter: StructureWriter = {
   updateStructure: jest.fn(),
   updateThought: jest.fn(),
   deleteThought: jest.fn(),
-  createManualThought: jest.fn(),
   updateSermonOutline: jest.fn(async (_sermonId: string, outline: SermonOutline) => outline),
 };
 const updateSermonOutline = mockWriter.updateSermonOutline as jest.Mock;

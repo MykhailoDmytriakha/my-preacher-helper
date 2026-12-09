@@ -35,7 +35,7 @@ const makeStand = (reorder: boolean, failure?: Error) => {
   const writer: StructureWriter = {
     updateStructure: jest.fn(() => failure ? Promise.reject(failure) : Promise.resolve(undefined)),
     updateThought: jest.fn(async (_id, thought) => thought),
-    deleteThought: jest.fn(), createManualThought: jest.fn(), updateSermonOutline: jest.fn(),
+    deleteThought: jest.fn(), updateSermonOutline: jest.fn(),
   };
   const containersRef = { current: containers };
   const hook = renderHook(() => useThoughtMover({ containersRef, sermon, setContainers: jest.fn(), setSermon: jest.fn() }),

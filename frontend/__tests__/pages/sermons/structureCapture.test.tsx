@@ -22,7 +22,7 @@ function deferred<T>() {
 it('keeps the structural update scoped to the captured deletion', async () => {
   const captured = deferred<void>();
   const writer: StructureWriter = {
-    createManualThought: jest.fn(), updateThought: jest.fn(),
+    updateThought: jest.fn(),
     deleteThought: jest.fn(() => captured.promise), updateStructure: jest.fn().mockResolvedValue(undefined),
     updateSermonOutline: jest.fn(),
   };

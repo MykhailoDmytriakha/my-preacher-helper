@@ -4,7 +4,6 @@ import type { ScratchNote, Sermon, SermonOutline, Thought, ThoughtsBySection } f
 import type { OutlineInputSequence } from '@/utils/outlineCapture';
 import type { OutlinePlanChange, RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import type { CaptureOutlineNote, OutlineNoteTarget, OutlineTitleOpening, OutlineTitleVersion, SaveSermonNoteText } from '@/utils/sermonNoteText';
-import type { StructureSectionId } from '@/utils/structureTags';
 
 /**
  * EVERY WRITE THE STRUCTURE SCREEN MAKES, BEHIND ONE SEAM.
@@ -28,7 +27,6 @@ export interface OutlinePointMove { pointId: string; before: SermonOutline; vers
 
 export interface StructureWriter {
   captureNoteEdit?: CaptureOutlineNote;
-  /** The outline window may keep showing the structure it opened with while the document refreshes. */
   /**
    * Scratch notes («наброски») on a point or a sub-point: each one a piece of its own, never glued into
    * the node's old one-line `note`. Editing is bound to what the person saw through `captureSketchEdit`.
@@ -51,8 +49,6 @@ export interface StructureWriter {
   updateStructure(sermonId: string, structure: ThoughtsBySection, baseStructure?: ThoughtsBySection | null, options?: StructureWriteOptions): Promise<unknown>;
   updateThought(sermonId: string, thought: Thought, baseThought: Thought | null): Promise<Thought>;
   deleteThought(sermonId: string, thought: Thought): Promise<void>;
-  /** `section`: the column it was added in, where it is placed whatever its tags. */
-  createManualThought(sermonId: string, thought: Thought, section?: StructureSectionId): Promise<Thought>;
   updateSermonOutline(sermonId: string, outline: SermonOutline, baseOutline?: SermonOutline | null,
     onCollision?: 'refuse' | 'preferMine', inputSequence?: OutlineInputSequence, pointMove?: OutlinePointMove): Promise<SermonOutline | null>;
 }
@@ -61,7 +57,7 @@ const noWriter = (): Promise<never> => Promise.reject(new Error('No structure wr
 
 /** Outside its provider a structure view can be drawn, but every write is refused out loud. */
 export const StructureWriterContext = createContext<StructureWriter>({
-  updateStructure: noWriter, updateThought: noWriter, deleteThought: noWriter, createManualThought: noWriter, updateSermonOutline: noWriter,
+  updateStructure: noWriter, updateThought: noWriter, deleteThought: noWriter, updateSermonOutline: noWriter,
 });
 
 export function useStructureWriter(): StructureWriter {

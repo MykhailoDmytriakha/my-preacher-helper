@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 
-import { OutlineConflictScopeProvider, type OutlineConflictController } from '@/components/plan-editor/OutlineConflictScope';
 import { OutlineEditReviewProvider } from '@/components/plan-editor/OutlineEditReview';
 import { OutlineConflictQuestion } from '@/components/sermon/OutlineConflictQuestion';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
 import UnreadableConflictDrafts from '@/components/UnreadableConflictDrafts';
 import { useQuietScreen } from '@/utils/quietScreen';
 
+import type { OutlineConflictController } from '@/components/plan-editor/useOutlineConflict';
 import type { useDataDocument } from '@/data-engine/react.client';
 import type { Sermon } from '@/models/models';
 import type { ReactNode } from 'react';
@@ -17,7 +17,7 @@ interface OutlineWriteRecoveryProps {
   owner: string | null;
   sermonId: string;
   document: Pick<ReturnType<typeof useDataDocument>, 'data' | 'readOnly' | 'state' | 'status' | 'confirmed' | 'recoveryIdentity' | 'outlineReviewVersion'
-    | 'listRecoverable' | 'recover' | 'discardRecovery' | 'keepLocal' | 'acceptRemote' | 'readLiveSermonOutline'>;
+    | 'listRecoverable' | 'recover' | 'discardRecovery' | 'keepLocal' | 'acceptRemote'>;
   writer: StructureWriter;
   recovery: OutlineConflictController;
   children: ReactNode;
@@ -39,15 +39,13 @@ export function OutlineWriteRecovery({ owner, sermonId, document, writer, recove
   const engineQuestionOpen = Boolean(document.state?.checkpoint.conflicts.length);
 
   return <StructureWriterContext.Provider value={writer}>
-    <OutlineConflictScopeProvider owner={owner} sermonId={sermonId} controller={recovery}>
-      {!quiet && canReview && <UnreadableConflictDrafts owner={owner} sources={recovery.choices.unreadableSources} failed={recovery.choices.unreadableFailed} />}
-      {/* The engine's own comparison comes first. */}
-      <OutlineEditReviewProvider document={document} enabled={canReview} showActiveOutline={!recovery.editing || answering}>
-        {/* Over a sermon being preached the question waits; the plan page says it after preaching. */}
-        {!quiet && canReview && (!recovery.editing || answering) && <OutlineConflictQuestion sermonId={sermonId} writer={writer} recovery={recovery}
-          engineQuestionOpen={engineQuestionOpen} onAnswering={setAnswering} />}
-        {children}
-      </OutlineEditReviewProvider>
-    </OutlineConflictScopeProvider>
+    {!quiet && canReview && <UnreadableConflictDrafts owner={owner} sources={recovery.choices.unreadableSources} failed={recovery.choices.unreadableFailed} />}
+    {/* The engine's own comparison comes first. */}
+    <OutlineEditReviewProvider document={document} enabled={canReview} showActiveOutline={!recovery.editing || answering}>
+      {/* Over a sermon being preached the question waits; the plan page says it after preaching. */}
+      {!quiet && canReview && (!recovery.editing || answering) && <OutlineConflictQuestion sermonId={sermonId} writer={writer} recovery={recovery}
+        engineQuestionOpen={engineQuestionOpen} onAnswering={setAnswering} />}
+      {children}
+    </OutlineEditReviewProvider>
   </StructureWriterContext.Provider>;
 }

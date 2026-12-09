@@ -121,9 +121,7 @@ export function resolveOutlineDrop(outline: SermonOutline, subject: DragSubject,
       : subject.kind === 'sub' && beforeSub && afterPointSection
         ? remapAfterOutdent(placements, subject.id, beforeSub.point.id)
         : [];
-  const movedPointTo = afterPointSection && (subject.kind === 'sub' ? beforeSub !== null : beforePointSection !== afterPointSection)
-    ? afterPointSection : null;
   const subPointMove = subject.kind === 'sub' && beforeSub && afterSub && beforeSub.point.id !== afterSub.point.id
     ? { sourcePointId: beforeSub.point.id, destinationPointId: afterSub.point.id, section: afterSub.section } : null;
-  return { next, placementChanges, movedPointTo, subPointMove };
+  return { next, placementChanges, subPointMove };
 }

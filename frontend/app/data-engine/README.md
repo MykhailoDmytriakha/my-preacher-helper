@@ -370,11 +370,11 @@ calendar, history and menu wiring tests must prove legacy writers are not called
 Outline edits go through the pure `replaceSermonOutline` transform: hierarchy edits
 affect the outline, thoughts, placement aliases and scratch notes, and it follows IDs
 through move/nest/promotion/delete for thoughts and scratch notes alike (a removed
-node's old `note` becomes a scratch note in its place). A form over the outline selects
-all of those fields, pins the ancestor and owns persistence. `OutlineBoard.directText` emits every
-keystroke into that form, while one outer Save submits the complete action. The board
-itself owns no transport or conflict rules. A pending AI proposal needs the same
-opening discipline; do not apply its old full outline to a newly read document.
+node's old `note` becomes a scratch note in its place). The structure page writer
+applies the transform through the sermon document. In settings, `TemplateOutlineEditor`
+owns persistence for template changes from `OutlineBoard`. A pending AI proposal
+needs the same opening discipline. Do not apply its old full outline to a newly
+read document.
 
 Use `form.propose(async source => next)` for asynchronous proposals. The engine
 waits for the captured source to be durable before calling the producer, and rejects

@@ -61,7 +61,6 @@ describe('SermonOutline drop layout', () => {
 describe('SermonOutline compact sub-point creation', () => {
   const makeWriter = (): StructureWriter => ({
     updateStructure: jest.fn(), updateThought: jest.fn(), deleteThought: jest.fn(),
-    createManualThought: jest.fn(),
     updateSermonOutline: jest.fn(async (_id, outline) => outline),
   });
 

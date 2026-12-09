@@ -18,7 +18,7 @@ jest.mock('sonner');
 const updateStructure = jest.fn();
 const updateThought = jest.fn();
 const writer: StructureWriter = {
-  updateStructure, updateThought, deleteThought: jest.fn(), createManualThought: jest.fn(), updateSermonOutline: jest.fn(),
+  updateStructure, updateThought, deleteThought: jest.fn(), updateSermonOutline: jest.fn(),
 };
 const toastError = toast.error as jest.Mock;
 

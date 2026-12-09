@@ -57,7 +57,6 @@ const mockStructureWriter: StructureWriter = {
   updateStructure: jest.fn(),
   updateThought: jest.fn(),
   deleteThought: jest.fn(),
-  createManualThought: jest.fn(),
   updateSermonOutline: (id, outline, base, collision) => mockUpdateSermonOutline(id, outline, base, collision),
 };
 

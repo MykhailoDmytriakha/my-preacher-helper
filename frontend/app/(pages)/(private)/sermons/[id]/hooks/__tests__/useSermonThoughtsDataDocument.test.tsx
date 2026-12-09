@@ -31,7 +31,7 @@ function setup(value: ResourceSnapshot = snapshot()) {
     saveServiceOrderInput: jest.fn(), useStoredServiceOrderInput: jest.fn(),
     backsUpPlanCell: jest.fn(), bindPlanCellBackups: jest.fn(),
     captureTemplateTitle: jest.fn(), captureSermonNoteText: jest.fn(),
-    readLiveSermonOutline: jest.fn(), editSermonOutlineTitle: jest.fn(),
+    editSermonOutlineTitle: jest.fn(),
     captureSermonPlanMode: jest.fn(),
     update: jest.fn(async (mutate: (current: DocumentData | null) => DocumentData | null) => {
       session.edit(mutate(session.checkpoint().draft));

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { NodeSketches, PlacedSketchesProvider } from '@/components/sermon/scratch/PlacedSketches';
@@ -24,7 +24,7 @@ const rejected = () => Promise.reject(new Error('unused'));
 
 function renderNode(node: { kind: 'point' | 'subpoint'; id: string }, outlineNote?: { text?: string; onChange: jest.Mock }, onBoard = false) {
   const writer: StructureWriter = {
-    updateStructure: rejected, updateThought: rejected, deleteThought: rejected, createManualThought: rejected, updateSermonOutline: rejected,
+    updateStructure: rejected, updateThought: rejected, deleteThought: rejected, updateSermonOutline: rejected,
     addSketch: jest.fn(() => Promise.resolve()), editSketch: jest.fn(() => Promise.resolve()), deleteSketch: jest.fn(() => Promise.resolve()),
   };
   const content = (
@@ -87,6 +87,66 @@ describe('NodeSketches', () => {
     await user.click(screen.getByRole('button', { name: 'scratch.node.label' }));
     await user.type(screen.getByRole('textbox'), 'A second thing to say{Enter}');
     expect(writer.addSketch).toHaveBeenCalledWith({ kind: 'subpoint', id: 's1' }, 'A second thing to say');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each(['blur', 'Enter', 'Escape'])('handles %s on a new point sketch without changing the reminder', async action => {
+    const onChange = jest.fn();
+    const writer = renderNode({ kind: 'point', id: 'p1' }, { onChange });
+    fireEvent.click(screen.getByRole('button', { name: 'scratch.node.label' }));
+    const field = screen.getByPlaceholderText('planEditor.note.placeholder');
+    fireEvent.change(field, { target: { value: 'A new sketch' } });
+
+    if (action === 'blur') fireEvent.blur(field);
+    else fireEvent.keyDown(field, { key: action });
+
+    if (action === 'Escape') expect(writer.addSketch).not.toHaveBeenCalled();
+    else expect(writer.addSketch).toHaveBeenCalledWith({ kind: 'point', id: 'p1' }, 'A new sketch');
+    await waitFor(() => expect(field).not.toBeInTheDocument());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([['A revised reminder', 'A revised reminder'], ['   ', undefined]])(
+    'saves %j from a sub-point reminder on blur',
+    (words, expected) => {
+      const onChange = jest.fn();
+      const writer = renderNode({ kind: 'subpoint', id: 's1' }, { text: 'Old reminder', onChange });
+      fireEvent.click(screen.getByText('Old reminder'));
+      const field = screen.getByDisplayValue('Old reminder');
+      fireEvent.change(field, { target: { value: words } });
+      fireEvent.blur(field);
+
+      expect(onChange).toHaveBeenCalledWith(expected);
+      expect(writer.editSketch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('clears only the reminder from the latest outline after confirmation', async () => {
+    const node = { kind: 'point', id: 'p1' } as const;
+    const before = outline.main;
+    const after = [...before, { id: 'p2', text: 'Added meanwhile' }];
+    const save = jest.fn();
+    const show = (points: typeof before) => <NodeSketches node={node}
+      outlineNote={{ text: points[0].note, onChange: note => save([{ ...points[0], note }, ...points.slice(1)]) }} />;
+    const { rerender } = render(show(before));
+    fireEvent.click(screen.getByRole('button', { name: 'scratch.node.delete' }));
+    const question = await screen.findByRole('dialog', { name: 'scratch.node.deleteConfirm' });
+    expect(save).not.toHaveBeenCalled();
+
+    rerender(show(after));
+    fireEvent.click(within(question).getByRole('button', { name: /delete/i }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith([{ ...before[0], note: undefined }, after[1]]));
+  });
+
+  it('shows an existing reminder without add, edit or delete when read-only', () => {
+    const onChange = jest.fn();
+    render(<NodeSketches node={{ kind: 'point', id: 'p1' }} isReadOnly outlineNote={{ text: 'View only', onChange }} />);
+    fireEvent.click(screen.getByText('View only'));
+
+    expect(screen.getByText('View only')).toBeVisible();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'scratch.node.label' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'scratch.node.delete' })).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
   });
 

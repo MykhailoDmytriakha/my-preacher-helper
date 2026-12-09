@@ -132,7 +132,6 @@ import type { SeriesReorderComparison } from './seriesReorder';
 import type { ServiceOrderInputFilter } from './serviceOrderAutosave';
 import type { EditorCommitAction, StudyNoteContentCapture } from './types';
 import type { CommandResult, OccasionPlaceDeletionTarget, ConflictDetail, DocumentData, EngineReadOptions, FailureAddress, FieldValue, JournalEntry, ResourceRef, ResourceSnapshot } from './types';
-import type { SermonOutline } from '@/models/models';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BookText } from '@/utils/bibleText';
 
@@ -1803,16 +1802,12 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         });
       };
     },
-    readLiveSermonOutline: () => isCurrent()
-      ? (current?.editor.getState().checkpoint.draft?.outline as unknown as SermonOutline | undefined) ?? null : null,
     editSermonOutlineTitle: (shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string) => {
       const time = owner ? actionClock.capture(owner) ?? null : null;
       return run(editor => editor.editOutlineTitle(shown, opening, title, time), { allowClosedReceipt: true });
     },
-    captureSermonNoteText: (target: SermonNoteTarget, text: string | undefined, opening?: SessionCheckpoint) => {
-      const live = current?.state.checkpoint;
-      const checkpoint = live && readSermonNoteText(live.draft, target)?.text === (text ?? null) ? live
-        : opening && opening.confirmed.resource.id === live?.confirmed.resource.id && opening.draft?.userId === owner ? opening : live;
+    captureSermonNoteText: (target: SermonNoteTarget, text: string | undefined) => {
+      const checkpoint = current?.state.checkpoint;
       const birth = checkpoint?.confirmed.value?.createdAt;
       const captured: SermonNoteOpening | undefined = checkpoint && owner && isCurrent()
         && checkpoint.confirmed.resource.collection === 'sermons'

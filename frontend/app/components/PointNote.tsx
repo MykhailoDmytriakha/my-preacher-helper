@@ -35,12 +35,12 @@ interface PointNoteProps {
   onMove?: () => void;
   /**
    * Accent family for the note affordance. `'note'` (default) = the amber "idea/lightbulb"
-   * styling used in the plan editor & structure columns. `'neutral'` = gray + violet-focus,
+   * styling used in the structure columns. `'neutral'` = gray + violet-focus,
    * used where amber would collide (e.g. the scratch capture screen).
    */
   tone?: 'note' | 'neutral';
   /**
-   * `'reminder'` (default) — a small italic hint with a lightbulb, the plan editor's reminder note.
+   * `'reminder'` (default) — a small italic hint with a lightbulb under a structure point.
    * `'body'` — the words themselves at reading size, for hosts where the note IS the content
    * (a scratch note on the sorting board).
    */
@@ -53,23 +53,18 @@ interface PointNoteProps {
   editActions?: { save: string; cancel: string };
   /** Tells the host when editing opens and closes (it may hide its own buttons meanwhile). */
   onEditingChange?: (editing: boolean) => void;
-  /**
-   * Wording overrides for hosts where "reminder note" is the wrong noun. The scratch
-   * board edits a *scratch note* with this same editor, and the plan-editor labels
-   * leaking in there make the screen read as if it were about a different entity.
-   * Anything omitted falls back to the plan-editor wording.
-   */
-  labels?: {
+  /** Wording supplied by the host for the kind of note it edits. */
+  labels: {
     /** Tooltip on the filled note / aria-label on the empty affordance. */
-    label?: string;
+    label: string;
     /** Placeholder of the edit field. */
-    placeholder?: string;
+    placeholder: string;
     /** aria-label of the inline clear button. */
-    clear?: string;
+    clear: string;
     /** Text of the empty "+ note" affordance. */
-    add?: string;
+    add: string;
     /** Title of the question asked before the × clears the note, said when the question is shown. */
-    deleteConfirm?: ConfirmKey;
+    deleteConfirm: ConfirmKey;
   };
 }
 
@@ -78,8 +73,7 @@ interface PointNoteProps {
  * a skeleton hint jotted BEFORE the point is filled with full thoughts, kept separate
  * from them. Buttonless editing: click away (blur) or Enter saves, Escape cancels; a
  * faint × deletes after asking — the hosts autosave, so a cleared note is gone for good.
- * Self-contained edit state, so it drops into any editor (the plan-editor board and the
- * structure-page columns share this one component).
+ * The structure columns and scratch board share the editor's self-contained edit state.
  */
 const PointNote: React.FC<PointNoteProps> = ({
   note,
@@ -100,10 +94,7 @@ const PointNote: React.FC<PointNoteProps> = ({
 }) => {
   const body = appearance === 'body';
   const { t } = useTranslation();
-  const labelText = labels?.label ?? t('planEditor.note.label');
-  const placeholderText = labels?.placeholder ?? t('planEditor.note.placeholder');
-  const clearText = labels?.clear ?? t('planEditor.note.delete');
-  const addText = labels?.add ?? t('planEditor.note.add');
+  const { label: labelText, placeholder: placeholderText, clear: clearText, add: addText } = labels;
   const { confirm, confirmDialog, withdraw } = useConfirm();
   // The answer comes after an await. By then the host may have re-rendered: with a newer
   // outline (its old onChange would write the outline as it was when we asked), locked, or
@@ -182,7 +173,7 @@ const PointNote: React.FC<PointNoteProps> = ({
     const ticket = { text: note ?? '', save: captureSave?.() };
     askedRef.current = ticket;
     const confirmed = await confirm({
-      title: labels?.deleteConfirm ?? { key: 'planEditor.note.deleteConfirm' },
+      title: labels.deleteConfirm,
       description: { said: ticket.text },
       confirmText: { key: 'common.delete' },
     });

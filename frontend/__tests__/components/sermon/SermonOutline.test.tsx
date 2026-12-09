@@ -70,7 +70,6 @@ describe('SermonOutline Component', () => {
     updateStructure: jest.fn(),
     updateThought: jest.fn(),
     deleteThought: jest.fn(),
-    createManualThought: jest.fn(),
     updateSermonOutline: (id, outline, base, collision) => mockUpdateSermonOutline(id, outline, base, collision),
   };
   // As a wrapper option, so that rerender() keeps the provider too.

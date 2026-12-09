@@ -60,7 +60,7 @@ function setup(initial: DocumentData | null = { userId: 'owner', title: 'Keep ti
     saveServiceOrderInput: jest.fn(), useStoredServiceOrderInput: jest.fn(),
     backsUpPlanCell: jest.fn(), bindPlanCellBackups: jest.fn(),
     captureTemplateTitle: jest.fn(), captureSermonNoteText: jest.fn(),
-    readLiveSermonOutline: jest.fn(), editSermonOutlineTitle: jest.fn(),
+    editSermonOutlineTitle: jest.fn(),
     captureSermonPlanMode: jest.fn(),
   }));
   let sequence = 0;
