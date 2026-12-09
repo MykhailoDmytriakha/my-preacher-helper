@@ -28,7 +28,7 @@ import { useTranslation } from '@locales/useTranslation';
 
 import type { OutlinePlacementVersion, OutlinePointMove } from '@/components/sermon/structureWriter';
 import type { Sermon, SermonOutline, SermonPoint, SubPoint } from '@/models/models';
-import type { OutlinePointAddition } from '@/utils/outlineCapture';
+import type { OutlineAddition } from '@/utils/outlineAddition';
 import type { OutlineTitleOpening, OutlineTitleVersion } from '@/utils/sermonNoteText';
 import type { BeforeCapture } from '@hello-pangea/dnd';
 
@@ -127,6 +127,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   });
   const [collapsedPoints, setCollapsedPoints] = useState<Record<string, boolean>>({});
   const activeSubPointDrafts = useRef(new Set<string>());
+  const pointFormOpening = useRef(0);
   const [hasSubPointDraft, setHasSubPointDraft] = useState(false);
   const [acceptedOutline, setAcceptedOutline] = useState<{
     parent: SermonOutline | null;
@@ -138,8 +139,10 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
 
   const handleSubPointDraftChange = useCallback((pointId: string, active: boolean) => {
     const drafts = activeSubPointDrafts.current;
-    if (active) drafts.add(pointId);
-    else drafts.delete(pointId);
+    if (active) {
+      if (!drafts.has(pointId)) pointFormOpening.current += 1;
+      drafts.add(pointId);
+    } else drafts.delete(pointId);
     setHasSubPointDraft(drafts.size > 0);
   }, []);
 
@@ -165,9 +168,12 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   const settledGenerationRef = useRef(0);
   const addInputRef = useRef<HTMLInputElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
-  const pointFormOpening = useRef(0);
   const canRestorePointForm = (opening: number) => pointFormOpening.current === opening
     && activeSubPointDrafts.current.size === 0 && !heldPoint.current;
+  const captureSubPointAddRecovery = () => {
+    const opening = pointFormOpening.current;
+    return () => canRestorePointForm(opening) && !hasPointDraftRef.current;
+  };
 
   // --- All useEffect hooks after useState and useRef ---
   // Focus input when starting to add/edit
@@ -270,7 +276,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
 
   // Local ownership begins with the accepted edit; the engine schedules delivery.
   const directlySaveOutlineChanges = (pointsToSave: OutlineSections, pointMove?: OutlinePointMove,
-    titleOpening?: OutlineTitleOpening, restorePointForm?: RestorePointForm, pointAddition?: OutlinePointAddition) => {
+    titleOpening?: OutlineTitleOpening, restorePointForm?: RestorePointForm, pointAddition?: OutlineAddition) => {
     if (isReadOnly) return;
     saveGenerationRef.current += 1;
     const generationAtRequest = saveGenerationRef.current;
@@ -462,18 +468,19 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   const handleAddSubPoint = (outlinePointId: string, text: string, subPointId?: string) => {
     const textToSave = normalizeCapitalizedTitle(text);
     if (isReadOnly || !textToSave) return;
+    const point = { id: subPointId ?? newClientId(), text: textToSave };
     const updatedPoints = Object.entries(sectionPoints).reduce((acc, [section, points]) => {
       acc[section as SectionType] = points.map((p) => {
         if (p.id !== outlinePointId) return p;
         const existing = p.subPoints ?? [];
         const maxPos = existing.length > 0 ? Math.max(...existing.map((sp) => sp.position)) : 0;
-        const newSp: SubPoint = { id: subPointId ?? `sp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text: textToSave, position: maxPos + 1000 };
+        const newSp: SubPoint = { ...point, position: maxPos + 1000 };
         return { ...p, subPoints: [...existing, newSp] };
       });
       return acc;
     }, {} as Record<SectionType, SermonPoint[]>);
-    setSectionPoints(updatedPoints);
-    return directlySaveOutlineChanges(updatedPoints);
+    if (!writer.storeOutlineAddition) setSectionPoints(updatedPoints);
+    return directlySaveOutlineChanges(updatedPoints, undefined, undefined, undefined, { parentId: outlinePointId, point });
   };
 
   const handleEditSubPoint = (outlinePointId: string, subPointId: string, newText: string, openingText: string, version?: OutlineTitleVersion) => {
@@ -486,7 +493,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       });
       return acc;
     }, {} as Record<SectionType, SermonPoint[]>);
-    setSectionPoints(updatedPoints);
+    if (!version) setSectionPoints(updatedPoints);
     return directlySaveOutlineChanges(updatedPoints, undefined, { target: { kind: 'subpoint', id: subPointId }, text: openingText,
       ...(version && { version }) });
   };
@@ -737,6 +744,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
                             outlinePointId={point.id}
                             isPointLocked={isReadOnly}
                             onAdd={handleAddSubPoint}
+                            captureAddRecovery={writer.storeOutlineAddition ? captureSubPointAddRecovery : undefined}
                             onEdit={handleEditSubPoint}
                             onTitleDraftChange={handleSubPointDraftChange}
                             onDelete={handleDeleteSubPoint}

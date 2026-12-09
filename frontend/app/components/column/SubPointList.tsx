@@ -35,6 +35,7 @@ interface SubPointListProps {
   outlinePointId: string;
   isPointLocked: boolean;
   onAdd: SubPointActionHandlers['onAdd'];
+  captureAddRecovery?: SubPointActionHandlers['captureAddRecovery'];
   onEdit: (outlinePointId: string, subPointId: string, newText: string, openingText: string, version?: OutlineTitleVersion) => Promise<unknown> | void;
   onTitleDraftChange?: (outlinePointId: string, active: boolean) => void;
   onDelete: (outlinePointId: string, subPointId: string) => void;
@@ -70,6 +71,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   outlinePointId,
   isPointLocked,
   onAdd,
+  captureAddRecovery,
   onEdit,
   onTitleDraftChange,
   onDelete,
@@ -87,7 +89,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   // The drag hint and announcements in the interface language (BUG-20261006-library-screen-reader-words-english).
   const dragWords = usePangeaAnnouncements();
   const actions = useSubPointActions({
-    subPoints, outlinePointId, isPointLocked, onAdd, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
+    subPoints, outlinePointId, isPointLocked, onAdd, captureAddRecovery, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
   }, !hideList);
   const {
     isAdding, addText, addInputRef, handleAdd, cancelAdd, editingId, editText, editInputRef, changeEditText,

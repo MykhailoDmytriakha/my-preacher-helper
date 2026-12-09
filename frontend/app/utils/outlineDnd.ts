@@ -217,7 +217,7 @@ function subpointPlaces(outline: SermonOutline, source: { subPointId: string; no
           current: now?.parentId === gap.parentId && now.previous === gap.previous && now.next === gap.next };
       });
       return { section, point: { id: point.id, text: point.text },
-        places: arrivingPoint ? places.filter((_, index) => nestingPositions(others, index, 1 + (arrivingPoint.subPoints?.length ?? 0))) : places };
+        places: arrivingPoint ? places.filter((_, index) => subpointInsertionPositions(others, index, 1 + (arrivingPoint.subPoints?.length ?? 0))) : places };
     }));
 }
 
@@ -240,7 +240,7 @@ function subpointArrivalPositions(before: number | undefined, after: number | un
   return Array.from({ length: count }, (_, index) => start + (index + 1) * step);
 }
 
-function nestingPositions(siblings: readonly SubPoint[], at: number, count: number): number[] | undefined {
+export function subpointInsertionPositions(siblings: readonly SubPoint[], at: number, count: number): number[] | undefined {
   const before = siblings[at - 1]?.position, after = siblings[at]?.position;
   const positions = subpointArrivalPositions(before, after, count);
   // A gap too narrow for the entire block stays unavailable; its neighbours keep their positions.
@@ -441,7 +441,7 @@ export function placeNestedPoint(outline: SermonOutline, pointId: string, gap: O
   if (nested === outline) return undefined;
   const nestedSiblings = listOf(nested, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
   const count = nestedSiblings.length - siblings.length;
-  const positions = nestingPositions(siblings, insertAt, count);
+  const positions = subpointInsertionPositions(siblings, insertAt, count);
   if (!positions) return undefined;
   const arrivals = nestedSiblings.slice(insertAt, insertAt + count).map((sub, index) => ({ ...sub, position: positions[index] }));
   const placed = [...siblings.slice(0, insertAt), ...arrivals, ...siblings.slice(insertAt)];

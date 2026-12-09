@@ -1,6 +1,6 @@
 import type { OutlinePointMove, StructureWriter } from '@/components/sermon/structureWriter';
-import type { Sermon, SermonOutline, SermonPoint } from '@/models/models';
-import type { SectionKey } from '@/utils/outlineDnd';
+import type { Sermon, SermonOutline } from '@/models/models';
+import type { OutlineAddition } from '@/utils/outlineAddition';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 /** Per-screen input ancestry, not a stored draft or evidence of durable capture. */
@@ -18,15 +18,11 @@ interface OutlineHandlers {
   stored: (stored: SermonOutline, sameView: boolean) => void;
   failed: (error: unknown, mine: SermonOutline, base: SermonOutline | null) => void;
 }
-export interface OutlinePointAddition {
-  section: SectionKey;
-  point: Pick<SermonPoint, 'id' | 'text'>;
-}
 interface OutlineInput {
   outline: SermonOutline;
   base: SermonOutline | null;
   pointMove?: OutlinePointMove;
-  pointAddition?: OutlinePointAddition;
+  pointAddition?: OutlineAddition;
   subPointMove?: OutlinePointMove;
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;

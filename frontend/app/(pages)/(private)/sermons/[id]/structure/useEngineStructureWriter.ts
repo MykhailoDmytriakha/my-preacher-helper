@@ -10,8 +10,8 @@ import { serializeContent } from '@/utils/contentFingerprint';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { mergeOutline } from '@/utils/mergeOutline';
 import { mergeSections } from '@/utils/mergeSections';
-import { findPointSection, findSubPointParent, hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
-import { mergeOutlineOrder } from '@/utils/outlineMergeParts';
+import { projectOutlineAddition } from '@/utils/outlineAddition';
+import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
 import { captureOutlinePlanChange, restoreOutlinePlanChange, restoreOutlinePoint, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import { placeOfNode, scratchNoteAt } from '@/utils/scratchPlacement';
 import { readOutlineTitleText, sermonNoteChanged, withOutlineTitleText } from '@/utils/sermonNoteText';
@@ -215,21 +215,11 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
     deleteThought: (_sermonId, thought) => edit(current => ({ next: deleteSermonThought(current, thought.id), result: undefined })),
     outlineTitleVersion: document.outlineTitleVersion,
     outlinePlacementVersion: document.outlinePlacementVersion,
-    storeOutlineAddition: document.storeOutlineAddition && (({ section, point }, shown) => editEngineSermon({ update: document.storeOutlineAddition! }, owner, current => {
+    storeOutlineAddition: document.storeOutlineAddition && ((addition, shown) => editEngineSermon({ update: document.storeOutlineAddition! }, owner, current => {
       const outline = current.outline ?? { introduction: [], main: [], conclusion: [] };
-      const existingSection = findPointSection(outline, point.id);
-      if (existingSection || findSubPointParent(outline, point.id)) {
-        if (existingSection && readOutlineTitleText(outline, { kind: 'point', id: point.id }) === point.text) return { next: current, result: outline };
-        throw Object.assign(unavailable(), { code: 'decision-changed' });
-      }
-      const rows = outline[section] ?? [];
-      const before = shown?.[section]?.map(row => row.id) ?? null;
-      const live = rows.map(row => row.id);
-      const order = mergeOutlineOrder(before, [...(before ?? []), point.id], live, new Set([...live, point.id]));
-      const previous = order[order.indexOf(point.id) - 1];
-      const at = rows.findIndex(row => row.id === previous) + 1;
-      const next = { ...outline, [section]: [...rows.slice(0, at), point, ...rows.slice(at)] };
-      return { next: replaceSermonOutline(current, next), result: next };
+      const next = projectOutlineAddition(outline, shown, addition);
+      if (!next) throw Object.assign(unavailable(), { code: 'decision-changed' });
+      return { next: next === outline ? current : { ...current, outline: next }, result: next };
     })),
     captureNoteEdit: captureSermonNoteText,
     addSketch: (target, text) => {

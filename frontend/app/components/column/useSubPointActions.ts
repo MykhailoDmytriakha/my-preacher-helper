@@ -14,6 +14,7 @@ export interface SubPointActionHandlers {
   outlinePointId: string;
   isPointLocked: boolean;
   onAdd: (outlinePointId: string, text: string, subPointId?: string) => OutlineCreation;
+  captureAddRecovery?: () => () => boolean;
   onEdit: (outlinePointId: string, subPointId: string, newText: string, openingText: string, version?: OutlineTitleVersion) => Promise<unknown> | void;
   onTitleDraftChange?: (outlinePointId: string, active: boolean) => void;
   onDelete: (outlinePointId: string, subPointId: string) => void;
@@ -28,7 +29,7 @@ export interface SubPointActionHandlers {
  * the host does not show its sub-points, so its title draft does not claim the field.
  */
 export function useSubPointActions({
-  subPoints, outlinePointId, isPointLocked, onAdd, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
+  subPoints, outlinePointId, isPointLocked, onAdd, captureAddRecovery, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
 }: SubPointActionHandlers, active = true) {
   const [isAdding, setIsAdding] = useState(false);
   const [addText, setAddTextRaw] = useState('');
@@ -37,11 +38,13 @@ export function useSubPointActions({
   const openingTitle = useRef('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
+  const addOpening = useRef(0);
   const editInputRef = useRef<HTMLInputElement>(null);
   const titleDraft = useOutlineTitleDraft(active && subPoints.some(point => point.id === editingId) ? editingId : null);
 
   const newTitle = useNewOutlineTitleDraft('subpoint', active && !isPointLocked && isAdding);
   const hasTitleDraft = isAdding || editingId !== null;
+  useLayoutEffect(() => () => { addOpening.current += 1; }, [active, isPointLocked]);
   useLayoutEffect(() => {
     if (!onTitleDraftChange || !hasTitleDraft) return;
     onTitleDraftChange(outlinePointId, true);
@@ -60,6 +63,7 @@ export function useSubPointActions({
   }, [editingId, active]);
 
   const startAdding = () => {
+    addOpening.current += 1;
     newTitle.open();
     setAddTextRaw('');
     setIsAdding(true);
@@ -73,6 +77,7 @@ export function useSubPointActions({
     setAddTextRaw('');
   };
   const cancelAdd = () => {
+    addOpening.current += 1;
     newTitle.cancel();
     closeAdd();
   };
@@ -80,7 +85,17 @@ export function useSubPointActions({
     // Locked while the field was open: nothing is written, and the typed words stay in the field.
     if (isPointLocked) return;
     const textToSave = normalizeCapitalizedTitle(addText);
-    if (textToSave) newTitle.handoff(onAdd(outlinePointId, textToSave, newTitle.id()), textToSave);
+    if (textToSave) {
+      const submitted = addOpening.current;
+      const canRecover = captureAddRecovery?.();
+      const writing = onAdd(outlinePointId, textToSave, newTitle.id());
+      newTitle.handoff(writing, textToSave);
+      if (canRecover && writing) void writing.catch(() => {
+        if (addOpening.current !== submitted || !canRecover()) return;
+        setAddTextRaw(addText);
+        setIsAdding(true);
+      });
+    }
     closeAdd();
   };
 
@@ -101,6 +116,7 @@ export function useSubPointActions({
   };
   const startEditing = (subPoint: SubPoint) => {
     if (isPointLocked) return;
+    addOpening.current += 1;
     openingTitle.current = subPoint.text;
     titleDraft.open({ target: { kind: 'subpoint', id: subPoint.id }, text: subPoint.text }, subPoint.text);
     setEditingId(subPoint.id);

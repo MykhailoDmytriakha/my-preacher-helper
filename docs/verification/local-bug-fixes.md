@@ -13703,3 +13703,11 @@ In Sermons → open a sermon → Classic → Add structure point, Escape after a
 The component regression and baseline Chrome showed the cancelled point reaching Firestore with the next rename. The corrected browser run kept it out of the stored outline on ordinary and older fixture sermons. An explicit retry wrote the original ID once. Viewed the error, the reopen after Escape and the reopen after retry in hidden Chrome on isolated emulators. All 858 related tests, TypeScript, the production build, scoped ESLint and independent review passed. Evidence is under `artifacts/dec09-classic-add-escape/`.
 
 After authorized deployment, add a point in a disposable sermon from Classic. Reopen it to verify that it appears once. Open the add form again, type a different title and cancel it. Change another point and reopen to check both outcomes. Keep deliberate storage failures on local emulators.
+
+## BUG-20261209-classic-refused-subpoint-save-needs-recheck
+
+In Sermons → open a sermon → Classic → Add sub-point in the inline outline, a local storage refusal reopens the field with the attempted words. Escape cancels just the new sub-point. Enter retries it with the same ID. If the user opens another field meanwhile, their focus stays there and the earlier words remain available in the private outline draft notice. The addition follows its parent if the parent moves and preserves adjacent positions and existing thought links.
+
+On the earlier build, confirming Discard in the unsubmitted title notice still let the refused sub-point reach Firestore with the next rename. The corrected browser run saved only the later rename after Escape. Enter retry sent the reserved sub-point ID once, and it stayed visible after reload. The separate rename check kept the existing sub-point title after discarding refused words. The 931 related tests, TypeScript, production build, scoped ESLint and independent review passed. Visually inspected the refusal and the outline after both Escape and retry in hidden Chrome on isolated emulators. Evidence is under `artifacts/dec09-classic-subpoint-refusal/`.
+
+After authorized deployment, add a sub-point to a disposable Classic sermon, reopen and check its parent and order. Cancel a second add, edit a different point and reopen again. Use the isolated emulator to reproduce a storage refusal.

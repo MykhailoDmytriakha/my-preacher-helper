@@ -196,6 +196,106 @@ describe('the sermon page outline on an engine document', () => {
     expect(documentCopy.outline!.main).toEqual([]);
   });
 
+  it('reopens a refused subpoint addition and keeps it out of the next save after Escape', async () => {
+    const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const applyEdit = fakeDocument.update.getMockImplementation()!;
+    let refuseAddition = true;
+    const update = jest.fn(async (apply: Parameters<typeof applyEdit>[0]) => {
+      await applyEdit(apply);
+      if (refuseAddition) throw new Error('Local capture refused');
+    });
+    const storeOutlineAddition = jest.fn(async () => { throw new Error('Local capture refused'); });
+    try {
+      renderPanel(documentCopy, { update, storeOutlineAddition });
+      fireEvent.click(within(introSection()).getByLabelText('structure.addSubPoint'));
+      const field = screen.getByPlaceholderText('structure.subPointPlaceholder');
+      fireEvent.change(field, { target: { value: 'Cancelled subpoint' } });
+      await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+      expect(screen.getByRole('alert')).toHaveTextContent('errors.saveOutlineError');
+      const refused = screen.getByPlaceholderText('structure.subPointPlaceholder');
+      expect(refused).toHaveValue('Cancelled subpoint');
+      fireEvent.keyDown(refused, { key: 'Escape' });
+      refuseAddition = false;
+      fireEvent.click(within(introSection()).getByLabelText('common.edit'));
+      const editing = screen.getByDisplayValue('First impression');
+      fireEvent.change(editing, { target: { value: 'Independent title' } });
+      await act(async () => { fireEvent.keyDown(editing, { key: 'Enter' }); });
+      expect(documentCopy.outline!.introduction).toEqual([{ id: 'p1', text: 'Independent title' }]);
+    } finally { report.mockRestore(); }
+  });
+
+  it('adds a subpoint under its moved parent without changing the later sibling positions', async () => {
+    const parent = documentCopy.outline!.introduction[0];
+    const a = { id: 'a', text: 'A', position: 1000 };
+    const b = { id: 'b', text: 'B', position: 3000 };
+    const shown = { ...documentCopy.outline!, introduction: [{ ...parent, subPoints: [a, b] }] };
+    documentCopy = { ...documentCopy, outline: { ...shown, introduction: [], main: [{ ...parent, subPoints: [
+      { ...b, position: 1000 }, { ...a, position: 3000 },
+    ] }] } };
+    const storeOutlineAddition = jest.fn(async (apply: Parameters<typeof fakeDocument.update>[0]) => fakeDocument.update(apply));
+    const writer = createEngineStructureWriter({ ...fakeDocument, storeOutlineAddition }, OWNER);
+
+    await writer.storeOutlineAddition!({ parentId: parent.id, point: { id: 'new', text: 'New subpoint' } }, shown);
+    expect(documentCopy.outline!.introduction).toEqual([]);
+    expect(documentCopy.outline!.main[0].subPoints).toEqual([
+      { ...b, position: 1000 }, { id: 'new', text: 'New subpoint', position: 2000 }, { ...a, position: 3000 },
+    ]);
+  });
+
+  it('leaves both copies of an ambiguous parent untouched', async () => {
+    const point = documentCopy.outline!.introduction[0];
+    const original = { ...documentCopy.outline!, introduction: [
+      { ...point, subPoints: [{ id: 'a', text: 'First words', position: 1000 }] },
+      { ...point, subPoints: [{ id: 'b', text: 'Other words', position: 1000 }] },
+    ] };
+    documentCopy = { ...documentCopy, outline: original };
+    const storeOutlineAddition = jest.fn(async (apply: Parameters<typeof fakeDocument.update>[0]) => fakeDocument.update(apply));
+    const writer = createEngineStructureWriter({ ...fakeDocument, storeOutlineAddition }, OWNER);
+
+    await expect(writer.storeOutlineAddition!({ parentId: point.id, point: { id: 'new', text: 'New subpoint' } }, original))
+      .rejects.toMatchObject({ code: 'decision-changed' });
+    expect(documentCopy.outline).toEqual(original);
+  });
+
+  it('does not reassign earlier thoughts when adding in a different point', async () => {
+    const duplicate = { id: 'old-subpoint', text: 'Old subpoint', position: 1000 };
+    const original = { ...documentCopy.outline!, main: [{ id: 'main', text: 'Main point', subPoints: [duplicate] }],
+      conclusion: [{ id: 'ending', text: 'Closing point', subPoints: [duplicate] }] };
+    const thought = { ...documentCopy.thoughts[0], outlinePointId: 'ending', subPointId: duplicate.id, tags: ['conclusion'] };
+    documentCopy = { ...documentCopy, outline: original, thoughts: [thought] };
+    const storeOutlineAddition = jest.fn(async (apply: Parameters<typeof fakeDocument.update>[0]) => fakeDocument.update(apply));
+    const writer = createEngineStructureWriter({ ...fakeDocument, storeOutlineAddition }, OWNER);
+
+    await writer.storeOutlineAddition!({ parentId: 'p1', point: { id: 'new', text: 'New subpoint' } }, original);
+    expect(documentCopy.thoughts).toEqual([thought]);
+    expect(documentCopy.outline?.main).toEqual(original.main);
+    expect(documentCopy.outline?.conclusion).toEqual(original.conclusion);
+  });
+
+  it('keeps focus and later words under another point when the earlier subpoint is refused', async () => {
+    const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    let refuse!: (error: Error) => void;
+    const storeOutlineAddition = jest.fn(() => new Promise<void>((_resolve, reject) => { refuse = reject; }));
+    documentCopy = { ...documentCopy, outline: { ...documentCopy.outline!, introduction: [
+      ...documentCopy.outline!.introduction, { id: 'p2', text: 'Second point' },
+    ] } };
+    try {
+      renderPanel(documentCopy, { ...fakeDocument, storeOutlineAddition });
+      fireEvent.click(within(introSection()).getAllByLabelText('structure.addSubPoint')[0]);
+      const first = screen.getByPlaceholderText('structure.subPointPlaceholder');
+      fireEvent.change(first, { target: { value: 'Earlier subpoint words' } });
+      fireEvent.keyDown(first, { key: 'Enter' });
+      fireEvent.click(within(introSection()).getAllByLabelText('structure.addSubPoint')[1]);
+      const second = screen.getByPlaceholderText('structure.subPointPlaceholder');
+      fireEvent.change(second, { target: { value: 'Words under the later point' } });
+      await act(async () => { refuse(new Error('Local capture refused')); });
+      expect(screen.getAllByPlaceholderText('structure.subPointPlaceholder')).toEqual([second]);
+      expect(second).toHaveValue('Words under the later point');
+      expect(second).toHaveFocus();
+      expect(screen.getByDisplayValue('Earlier subpoint words').tagName).toBe('TEXTAREA');
+    } finally { report.mockRestore(); }
+  });
+
   it.each(['rename', 'add'])('keeps the outline and failed %s available for retry', async (kind) => {
     const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
