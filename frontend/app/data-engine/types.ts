@@ -107,7 +107,7 @@ export type EditorCommitAction =
   | { kind: 'hard-question-group-title'; groupTitle: HardQuestionGroupTitleCapture }
   | { kind: 'sermon-preparation-check'; field: PreparationConfirmation; time: ActionTime | null; reviewed?: true }
   | { kind: 'thought-placement'; rowId: string; time: ActionTime | null; shown?: ShownCopy }
-  | { kind: 'thought-board-repair'; repair: ThoughtBoardRepairCapture }
+  | { kind: 'thought-board-repair'; repair: ThoughtBoardRepairCapture; time?: ActionTime | null; shown?: ShownCopy }
   | { kind: 'service-order-placement'; move: ServiceOrderPlacementCapture }
   | { kind: 'service-order-step-placement'; move: ServiceOrderStepPlacementCapture }
   | { kind: 'outline-point-placement'; move: OutlinePointPlacementCapture }

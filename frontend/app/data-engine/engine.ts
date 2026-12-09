@@ -238,6 +238,7 @@ export interface ManagedEditor {
   editOutlineTitle(shown: SessionCheckpoint, opening: OutlineTitleOpening, title: string, time?: ActionTime | null,
     storeBeforeShowing?: boolean): Promise<DocumentData | null>;
   storeOutlineAddition?(update: (current: DocumentData | null) => DocumentData | null): Promise<void>;
+  storeStructureEdit?(update: (current: DocumentData | null) => DocumentData | null, shown?: ShownCopy, stamp?: AutosaveFieldStamp): Promise<void>;
   /** Capture and durably save one invocation. Its observer also runs if local capture succeeds on retry. */
   commit(updater: (current: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null, action?: EditorCommitAction,
     onCaptured?: (receipt: DocumentWriteReceipt) => void): Promise<void>;
@@ -3621,6 +3622,11 @@ export class DataEngine {
           new Error('Resolve the conflict before saving'), { code: 'resolve-version-first' });
         if (checkpoint.groupTextReview) throw Object.assign(
           new Error('Finish comparing the group fields before saving another action'), { code: 'resolve-version-first' });
+        if (action?.kind === 'thought-board-repair') {
+          return controller.storeThoughtBoardRepair(updater, action, onCaptured).then(() => {
+            if (this.current(owner, generation)) { this.backgroundDrain(); this.prepareCommitsInBackground(); }
+          });
+        }
         const rowVersion = action?.kind === 'service-order-flag' || action?.kind === 'council-assembly' ? action.flag
           : action?.kind === 'service-order-step-title' ? action.title
             : action?.kind === 'service-order-step-body' ? action.body
@@ -3780,7 +3786,7 @@ export class DataEngine {
         if (captured?.kind === 'sermon-scratch-add') captured = undefined;
         if (move) void controller.save(checkpoint).catch(() => undefined);
         const persistence = controller.edit(next, captured?.kind === 'thought-placement' || captured?.kind === 'exegetical-point' ? captured.shown : undefined, stamp);
-        const keepOnClose = move || (captured?.kind === 'sermon-plan-text' || captured?.kind === 'thought-board-repair' ? captured : undefined);
+        const keepOnClose = move || (captured?.kind === 'sermon-plan-text' ? captured : undefined);
         const stagedAction = keepOnClose && controller.getState().checkpoint;
         const scope = captureScope ?? (captured?.kind === 'sermon-plan-text' ? captured.draftCaptureScope : undefined);
         const saving = controller.save(stagedAction, undefined, onCaptured, scope, stamp ? undefined : captured, undefined, noteContent);
@@ -4144,6 +4150,7 @@ export class DataEngine {
           active(); return controller.editOutlineTitle(shown, opening, title, time, storeBeforeShowing);
         },
         storeOutlineAddition: update => { active(); return controller.storeOutlineAddition(update); },
+        storeStructureEdit: (update, shown, stamp) => { active(); return controller.storeStructureEdit(update, shown, stamp); },
         commit: (updater, action, onCaptured) => commit(updater, onCaptured, undefined, action),
         commitWithReceipt: (updater, options) => withReceipt(captured => commit(updater, captured, options?.captureScope, options?.action, options?.noteContent)),
         removeWithReceipt: options => withReceipt(captured => remove(captured, options?.captureScope)),

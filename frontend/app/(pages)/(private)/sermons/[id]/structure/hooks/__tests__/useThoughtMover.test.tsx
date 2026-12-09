@@ -6,6 +6,7 @@ import { thoughtLaneId } from '@/(pages)/(private)/sermons/[id]/structure/though
 import { createEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
 import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
+import { addSermonThought } from '@/utils/sermonThoughtEdits';
 import { canonicalizeStructure } from '@/utils/thoughtOrdering';
 
 import { useThoughtMover } from '../useThoughtMover';
@@ -78,7 +79,7 @@ function setup(board: Record<string, Item[]>, sermon: Sermon | null = sermonOf(b
     const containersRef = useRef(containers);
     const [shown, setSermon] = useState<Sermon | null>(sermon);
     const mover = useThoughtMover({ setContainers, containersRef, sermon: shown, setSermon });
-    return { mover, containers, containersRef, sermon: shown };
+    return { mover, containers, containersRef, sermon: shown, setContainers, setSermon };
   }, { wrapper: ({ children }) => <StructureWriterContext.Provider value={structureWriter}>{children}</StructureWriterContext.Provider> });
   /** A release at another place, as `<MoverBoard>` reports it: lift, place, end. */
   const drop = (id: string, place: MoverPlace): WriteOperation => {
@@ -91,7 +92,8 @@ function setup(board: Record<string, Item[]>, sermon: Sermon | null = sermonOf(b
   const settle = async (operation: WriteOperation) => { await act(async () => { await awaitWriteOperation(operation, () => undefined).catch(() => undefined); }); };
   return { ...hook, drop, settle };
 }
-const writtenThought = (): Thought => updateThought.mock.calls.at(-1)?.[1];
+const writtenThought = (): Thought => updateThought.mock.calls.at(-1)?.[1]
+  ?? updateStructure.mock.calls.at(-1)?.[3]?.thoughtUpdates?.[0]?.thought;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -207,6 +209,72 @@ describe('a release at another place: what the board shows and what is stored', 
     expect(saved.structure?.main).toEqual(['A', 'Y', 'B', 'C']);
   });
 
+  it('leaves a thought at its newer point if someone reorders the old lane before the board redraws', async () => {
+    const board = sections({ main: [item('A', { outlinePointId: 'main-1' }), item('B', { outlinePointId: 'main-1' })] });
+    const opened = sermonOf(board);
+    const newestThoughts = opened.thoughts.map(row => row.id === 'B' ? { ...row, outlinePointId: 'conclusion-1' } : row);
+    const latest = { ...opened, thoughts: newestThoughts, structure: { ...opened.structure!, main: ['A'], conclusion: ['B'] } };
+    let saved: Sermon = latest;
+    const engineWriter = createEngineStructureWriter({ update: async apply => {
+      saved = apply(saved as unknown as DocumentData) as unknown as Sermon;
+    } }, opened.userId);
+    const { drop } = setup(board, opened, engineWriter);
+
+    await act(async () => {
+      await expect(awaitWriteOperation(drop('B', at(lane('main', 'main-1'), null, 'A')), () => undefined)).rejects.toThrow();
+    });
+    expect(saved).toBe(latest);
+  });
+
+  it('stores a second gesture back at an exact gap while the first capture waits', async () => {
+    const board = sections({ introduction: ['A', 'B'].map(id => item(id, { outlinePointId: 'intro-1' })),
+      main: [item('C', { outlinePointId: 'main-1' })] });
+    const opened = sermonOf(board);
+    let saved = opened;
+    const release = deferred<void>();
+    let queue = release.promise;
+    const engineWriter = createEngineStructureWriter({ update: apply => {
+      queue = queue.then(() => { saved = apply(saved as unknown as DocumentData) as unknown as Sermon; });
+      return queue;
+    } }, opened.userId);
+    const { drop } = setup(board, opened, engineWriter);
+    const first = drop('A', at(lane('main', 'main-1'), null, 'C'));
+    const second = drop('A', at(lane('introduction', 'intro-1'), null, 'B'));
+    await act(async () => {
+      release.resolve();
+      await Promise.all([first, second].map(operation => awaitWriteOperation(operation, () => undefined)));
+    });
+    expect(saved.thoughts.find(row => row.id === 'A')?.outlinePointId).toBe('intro-1');
+    expect(saved.structure).toEqual(opened.structure);
+  });
+
+  it('returns to the saved lane when two quick drops both fail', async () => {
+    const board = sections({ introduction: [item('A', { outlinePointId: 'intro-1' })],
+      main: [item('B', { outlinePointId: 'main-1' })], conclusion: [item('C', { outlinePointId: 'conclusion-1' })] });
+    const opened = sermonOf(board);
+    let saved = opened;
+    const release = deferred<void>();
+    let queue = release.promise;
+    let count = 0;
+    const engineWriter = createEngineStructureWriter({ update: apply => {
+      const next = queue.then(() => {
+        if (++count === 1) throw new Error('The first move was not stored');
+        saved = apply(saved as unknown as DocumentData) as unknown as Sermon;
+      });
+      queue = next.catch(() => undefined);
+      return next;
+    } }, opened.userId);
+    const { result, drop } = setup(board, opened, engineWriter);
+    const first = drop('A', at(lane('main', 'main-1'), null, 'B'));
+    const second = drop('A', at(lane('conclusion', 'conclusion-1'), null, 'C'));
+    await act(async () => {
+      release.resolve();
+      await Promise.all([first, second].map(operation => expect(awaitWriteOperation(operation, () => undefined)).rejects.toThrow()));
+    });
+    expect(saved).toBe(opened);
+    expect(ids(result.current.containers)).toEqual(ids(board));
+  });
+
   it('puts a thought before an earlier thought of its point: the list and the store follow', async () => {
     const board = sections({ introduction: [
       item('thought-1', { outlinePointId: 'main-1' }), item('thought-2', { outlinePointId: 'main-1' }), item('thought-3', { outlinePointId: 'main-1' }),
@@ -226,9 +294,11 @@ describe('a release at another place: what the board shows and what is stored', 
     const { result, drop, settle } = setup(board, sermon);
     await settle(drop('thought-2', at(lane('main', 'main-1'), null, 'thought-1')));
     expect(ids(result.current.containersRef.current).main).toEqual(['thought-2', 'thought-1']);
-    expect(updateThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'thought-2', position: 0 }), sermon.thoughts[1]);
+    expect(updateThought).not.toHaveBeenCalled();
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: [], main: ['thought-2', 'thought-1'], conclusion: [], ambiguous: [] },
-      sermon.structure, expect.objectContaining({ thoughtIds: ['thought-2'] }));
+      sermon.structure, expect.objectContaining({ thoughtIds: ['thought-2'], thoughtUpdates: [
+        { thought: expect.objectContaining({ id: 'thought-2', position: 0 }), baseThought: sermon.thoughts[1] },
+      ] }));
   });
 
   it('puts a thought between two thoughts of a sub-point: stored in that lane, the list carries the order', async () => {
@@ -278,16 +348,18 @@ describe('a release at another place: what the board shows and what is stored', 
     const board = sections({ introduction: [item('thought-1', { outlinePointId: 'intro-1', subPointId: null })] });
     const { drop, settle } = setup(board);
     await settle(drop('thought-1', at(lane('introduction', 'intro-1', 'sub-1'), null, null)));
-    expect(updateThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'thought-1', outlinePointId: 'intro-1', subPointId: 'sub-1' }), expect.anything());
-    expect(updateStructure).not.toHaveBeenCalled();
+    expect(writtenThought()).toEqual(expect.objectContaining({ id: 'thought-1', outlinePointId: 'intro-1', subPointId: 'sub-1' }));
+    expect(updateStructure).toHaveBeenCalledWith('sermon-1', expect.anything(), expect.anything(),
+      expect.objectContaining({ handMove: expect.objectContaining({ orderChanged: false }) }));
   });
 
   it('puts an unassigned thought into its section\'s point: the point is stored with the custom tags only, the lists stay', async () => {
     const board = sections({ main: [item('thought-1', { customTagNames: [CUSTOM_TAG], outlinePointId: null })] });
     const { drop, settle } = setup(board, sermonOf(board, { thoughts: [thought('thought-1', { tags: ['main', CUSTOM_TAG.name] })] }));
     await settle(drop('thought-1', at(lane('main', 'main-1'), null, null)));
-    expect(updateThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'thought-1', outlinePointId: 'main-1', tags: [CUSTOM_TAG.name] }), expect.anything());
-    expect(updateStructure).not.toHaveBeenCalled();
+    expect(writtenThought()).toEqual(expect.objectContaining({ id: 'thought-1', outlinePointId: 'main-1', tags: [CUSTOM_TAG.name] }));
+    expect(updateStructure).toHaveBeenCalledWith('sermon-1', expect.anything(), expect.anything(),
+      expect.objectContaining({ handMove: expect.objectContaining({ orderChanged: false }) }));
   });
 
   it('puts a thought into an empty point of another section: the point and the section change', async () => {
@@ -311,19 +383,17 @@ describe('a release at another place: what the board shows and what is stored', 
     const sermon = sermonOf(board);
     const { result, drop, settle } = setup(board, sermon);
     await settle(drop('thought-1', at(lane('main', 'main-1'), null, 'thought-2')));
-    expect(updateThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'thought-1', outlinePointId: 'main-1', tags: [] }), sermon.thoughts[0]);
+    expect(writtenThought()).toEqual(expect.objectContaining({ id: 'thought-1', outlinePointId: 'main-1', tags: [] }));
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: [], main: ['thought-1', 'thought-2'], conclusion: [], ambiguous: [] },
       sermon.structure, expect.objectContaining({ thoughtIds: ['thought-1'] }));
-    // The displayed sermon holds what was stored: the structure, and the confirmed thought.
-    expect(result.current.sermon?.structure).toEqual({ introduction: [], main: ['thought-1', 'thought-2'], conclusion: [], ambiguous: [] });
-    expect(result.current.sermon?.thoughts.find(candidate => candidate.id === 'thought-1')).toEqual(writtenThought());
+    expect(ids(result.current.containers).main).toEqual(['thought-1', 'thought-2']);
   });
 
   it('puts a thought into the ambiguous section: no point, custom tags only', async () => {
     const board = sections({ introduction: [item('thought-1', { customTagNames: [CUSTOM_TAG], outlinePointId: 'intro-1' })] });
     const { drop, settle } = setup(board, sermonOf(board, { thoughts: [thought('thought-1', { tags: ['intro'], outlinePointId: 'intro-1' })] }));
     await settle(drop('thought-1', at(lane('ambiguous'), null, null)));
-    expect(updateThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'thought-1', outlinePointId: null, tags: [CUSTOM_TAG.name] }), expect.anything());
+    expect(writtenThought()).toEqual(expect.objectContaining({ id: 'thought-1', outlinePointId: null, tags: [CUSTOM_TAG.name] }));
     expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: [], main: [], conclusion: [], ambiguous: ['thought-1'] },
       expect.anything(), expect.objectContaining({ thoughtIds: ['thought-1'] }));
   });
@@ -347,13 +417,18 @@ describe('a release at another place: what the board shows and what is stored', 
     expect(ids(result.current.containers)).toEqual({ introduction: [], main: ['thought-2', 'thought-1'], conclusion: [], ambiguous: [] });
   });
 
-  it('puts the confirmed thought back on the sermon after a reorder inside one section', async () => {
+  it('mirrors the confirmed arrangement and the latest words after a reorder inside one section', async () => {
     const board = sections({ introduction: [item('thought-1', { outlinePointId: 'intro-1', position: 500 }), item('thought-3', { outlinePointId: 'intro-1', position: 700 })] });
-    const { result, drop, settle } = setup(board);
+    const opened = sermonOf(board);
+    let saved = { ...opened, thoughts: opened.thoughts.map(row => row.id === 'thought-3' ? { ...row, text: 'Latest words' } : row) };
+    const engineWriter = createEngineStructureWriter({ update: async apply => {
+      saved = apply(saved as unknown as DocumentData) as unknown as Sermon;
+    } }, opened.userId);
+    const { result, drop, settle } = setup(board, opened, engineWriter);
     await settle(drop('thought-3', at(lane('introduction', 'intro-1'), null, 'thought-1')));
-    const moved = result.current.sermon?.thoughts.find(candidate => candidate.id === 'thought-3');
-    expect(writtenThought()).toBeDefined();
-    expect(moved).toEqual(writtenThought());
+    expect(result.current.sermon?.structure?.introduction).toEqual(['thought-3', 'thought-1']);
+    expect(result.current.sermon?.thoughts.find(row => row.id === 'thought-3')).toEqual(saved.thoughts[1]);
+    expect(saved.thoughts[1].text).toBe('Latest words');
   });
 });
 
@@ -438,13 +513,56 @@ describe('the place the release reads', () => {
 });
 
 describe('a refused or pending write', () => {
-  it('puts the board and the sermon back and says so once when the thought is refused', async () => {
+  it('refuses the assignment and its order together without removing a thought that arrived after the drop', async () => {
+    const board = sections({
+      introduction: [item('moving', { outlinePointId: 'intro-1' })],
+      main: [item('anchor', { outlinePointId: 'main-1' })],
+    });
+    const opened = sermonOf(board);
+    let saved = opened;
+    const reachedOrder = deferred<void>();
+    const release = deferred<void>();
+    const engineWriter = createEngineStructureWriter({ update: async apply => {
+      const next = apply(saved as unknown as DocumentData) as unknown as Sermon;
+      if (next.structure?.main[0] === 'moving') {
+        reachedOrder.resolve();
+        await release.promise;
+        throw new Error('The device refused this save');
+      }
+      saved = next;
+    } }, opened.userId);
+    const { result, drop } = setup(board, opened, engineWriter);
+    const operation = drop('moving', at(lane('main', 'main-1'), null, 'anchor'));
+    await reachedOrder.promise;
+    const audio = thought('audio', { outlinePointId: 'main-1' });
+    saved = addSermonThought(saved, audio);
+    act(() => {
+      const live = result.current.containersRef.current;
+      const next = { ...live, main: [...live.main, item(audio.id, { outlinePointId: 'main-1' })] };
+      result.current.containersRef.current = next;
+      result.current.setContainers(next);
+      result.current.setSermon(current => current && addSermonThought(current, audio));
+    });
+    await act(async () => {
+      release.resolve();
+      await expect(awaitWriteOperation(operation, () => undefined)).rejects.toThrow('The device refused this save');
+    });
+
+    expect(result.current.containers.main.map(card => card.id)).toEqual(['anchor', audio.id]);
+    expect(result.current.containers.introduction.map(card => card.id)).toEqual(['moving']);
+    expect(result.current.sermon?.thoughts).toEqual(saved.thoughts);
+    expect(saved.thoughts.find(row => row.id === 'moving')?.outlinePointId).toBe('intro-1');
+    expect(canonicalizeStructure(saved)).toEqual(canonicalizeStructure(result.current.sermon!));
+    expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the card back and says so once when the only change is its assignment', async () => {
     const board = sections({ introduction: [item('thought-1', { outlinePointId: 'intro-1' })], main: [item('thought-2', { outlinePointId: 'main-1' })] });
     const sermon = sermonOf(board);
     const refusal = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied', name: 'FirebaseError' });
-    updateThought.mockRejectedValueOnce(refusal);
+    updateStructure.mockRejectedValueOnce(refusal);
     const { result, drop } = setup(board, sermon);
-    const operation = drop('thought-1', at(lane('main', 'main-1'), 'thought-2', null));
+    const operation = drop('thought-1', at(lane('introduction', 'intro-1', 'sub-1'), null, null));
     await act(async () => {
       await expect(awaitWriteOperation(operation, () => undefined)).rejects.toMatchObject({ code: 'permission-denied' });
       await nextMacrotask();
@@ -456,7 +574,7 @@ describe('a refused or pending write', () => {
     expect(toastError).toHaveBeenCalledWith('errors.dragDropUpdateFailed');
   });
 
-  it('puts the board back when the lists are refused, after both writes settled', async () => {
+  it('puts the card back when the combined write is refused', async () => {
     const board = sections({ introduction: [item('thought-1', { outlinePointId: 'intro-1' })], main: [] });
     updateStructure.mockRejectedValueOnce(new Error('boom'));
     const { result, drop } = setup(board);
@@ -469,24 +587,21 @@ describe('a refused or pending write', () => {
     expect(toastError).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a drop pending until both writer captures finish, the board already showing it', async () => {
+  it('keeps a drop pending until the combined write is captured, the board already showing it', async () => {
     const board = sections({ introduction: [item('thought-1', { outlinePointId: 'intro-1' })], main: [] });
-    const thoughtCapture = deferred<Thought>();
     const structureCapture = deferred<unknown>();
-    updateThought.mockReturnValueOnce(thoughtCapture.promise);
     updateStructure.mockReturnValueOnce(structureCapture.promise);
     const { result, drop } = setup(board);
     const operation = drop('thought-1', at(lane('main'), null, null));
     let captureFinished = false;
     const waiting = awaitWriteOperation(operation, () => undefined).then(() => { captureFinished = true; });
     await act(async () => { await nextMacrotask(); });
-    expect(updateThought).toHaveBeenCalledTimes(1);
+    expect(updateThought).not.toHaveBeenCalled();
     expect(updateStructure).toHaveBeenCalledTimes(1);
     expect(captureFinished).toBe(false);
     expect(result.current.containersRef.current.main.map(card => card.id)).toEqual(['thought-1']);
     expect(result.current.containersRef.current.main[0].content).toBe('Words of thought-1');
     await act(async () => {
-      thoughtCapture.resolve(thought('thought-1'));
       structureCapture.resolve(undefined);
       await waiting;
     });

@@ -1,28 +1,45 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { useStructureWriter } from '@/components/sermon/structureWriter';
 import { isOfflineQueuedError } from '@/services/conflictSafeUpdate.client';
 import { skippedWrite, type WriteOperation } from '@/utils/recoverableWrite';
-import { captureThoughtBoardRepair, placeThought } from '@/utils/thoughtPlace';
+import { captureThoughtBoardRepair, placeThought, thoughtPlaceOf, type ThoughtPlacement } from '@/utils/thoughtPlace';
 import { useTranslation } from '@locales/useTranslation';
 
 import { THOUGHT_KIND, thoughtPlaceFromMover } from '../thoughtMover';
-import { applyConfirmedThought } from '../utils/confirmedThought';
 import { buildStructureFromContainers, isStructureChanged, trackThoughtPlacement } from '../utils/structure';
 
-import type { Item, Sermon, Thought, ThoughtsBySection } from '@/models/models';
+import type { Item, Sermon, ThoughtsBySection } from '@/models/models';
 import type { MoverCarried, MoverPlace } from '@/mover/react';
 
-/** A queued outbox intent is accepted; any other write rejection must roll back. */
-const settleMoveWrites = (requests: Array<Promise<unknown> | null>): Promise<void> =>
-  Promise.allSettled(requests.filter((request): request is Promise<unknown> => request !== null))
-    .then((results) => {
-      const failed = results.find(
-        (result): result is PromiseRejectedResult => result.status === 'rejected' && !isOfflineQueuedError(result.reason),
-      );
-      if (failed) throw failed.reason;
-    });
+/** Remove only this gesture's projection, leaving any later board edits in place. */
+function restoreMovedThought(move: ThoughtMoveProjection, placed: ThoughtPlacement<Item>, live: Record<string, Item[]>) {
+  let opening = move;
+  while (opening.previous?.refused) opening = opening.previous;
+  const before = opening.before;
+  if (opening === move && live === placed.board) return before;
+  const source = Object.keys(before).find(section => before[section].some(card => card.id === placed.thought.id));
+  const destination = Object.keys(live).find(section => live[section].includes(placed.thought));
+  // A later move or a fresh document projection already owns this card.
+  if (!source || !destination) return live;
+  const without = live[destination].filter(card => card !== placed.thought);
+  const restored = [...(source === destination ? without : live[source] ?? [])];
+  const original = before[source];
+  const index = original.findIndex(card => card.id === placed.thought.id);
+  const later = new Set(original.slice(index + 1).map(card => card.id));
+  const earlier = new Set(original.slice(0, index).map(card => card.id));
+  const following = restored.findIndex(card => later.has(card.id));
+  const preceding = restored.findLastIndex(card => earlier.has(card.id));
+  restored.splice(following >= 0 ? following : preceding + 1, 0, original[index]);
+  return { ...live, [destination]: without, [source]: restored };
+}
+
+interface ThoughtMoveProjection {
+  before: Record<string, Item[]>;
+  previous?: ThoughtMoveProjection;
+  refused: boolean;
+}
 
 interface UseThoughtMoverProps {
   setContainers: React.Dispatch<React.SetStateAction<Record<string, Item[]>>>;
@@ -43,6 +60,7 @@ interface UseThoughtMoverProps {
 export function useThoughtMover({ setContainers, containersRef, pendingThoughtPlacements, sermon, setSermon }: UseThoughtMoverProps) {
   const { t } = useTranslation();
   const writer = useStructureWriter();
+  const projections = useRef(new WeakMap<Item, ThoughtMoveProjection>());
   // While a thought is in the hand the board holds still: the engine's rebuild waits (`holdingBoard` on the page).
   const [carriedThoughtId, setCarriedThoughtId] = useState<string | null>(null);
 
@@ -56,7 +74,7 @@ export function useThoughtMover({ setContainers, containersRef, pendingThoughtPl
 
   /**
    * The thought was let go at another place. The board changes here, synchronously — the card must stand where the
-   * gap was when this returns — and the change is stored by the two writer calls every move of a thought makes.
+   * gap was when this returns. Assignment and section order enter the writer together.
    */
   const onPlace = useCallback((carried: MoverCarried, place: MoverPlace, duringAiReview = false): WriteOperation => {
     if (carried.kind !== THOUGHT_KIND || !sermon) return skippedWrite();
@@ -67,54 +85,58 @@ export function useThoughtMover({ setContainers, containersRef, pendingThoughtPl
     // The place is where the thought already stands, or it is gone from the board: nothing to draw, nothing to store.
     if (!placed) return skippedWrite();
 
-    const previousSermon = { ...sermon };
+    const openingCard = Object.values(previousBoard).flat().find(card => card.id === carried.id);
+    const move = { before: previousBoard, previous: openingCard && projections.current.get(openingCard), refused: false };
+    projections.current.set(placed.thought, move);
     containersRef.current = placed.board;
     setContainers(placed.board);
 
-    let failureReported = false;
-    const rollback = () => {
-      if (failureReported) return;
-      failureReported = true;
-      setContainers(previousBoard);
-      containersRef.current = previousBoard;
-      setSermon(previousSermon);
-      toast.error(t('errors.dragDropUpdateFailed', { defaultValue: 'Could not save the move immediately.' }));
-    };
-
     const stored = sermon.thoughts.find((thought) => thought.id === carried.id);
-    // The stored thought is the baseline: a move states its place only and leaves the words alone. `position` is
-    // stated even when there is none to store — the writer reads the keys of the new thought, and a key left out
-    // would keep the stored number that put the thought somewhere else.
-    const thoughtWrite = stored
-      ? writer.updateThought(sermon.id, {
-        ...stored,
-        tags: (placed.thought.customTagNames ?? []).map((tag) => tag.name),
-        outlinePointId: placed.thought.outlinePointId,
-        subPointId: placed.thought.subPointId ?? null,
-        position: placed.thought.position,
-      }, stored).then((confirmed: Thought) => {
-        // The screen's own copy holds what was just stored, or the freshness banner reads this move as somebody else's.
-        applyConfirmedThought(setSermon, confirmed);
-        return confirmed;
-      })
-      : null;
-
+    // Include the position key even when a move clears the old number.
+    const thought = stored && {
+      ...stored,
+      tags: (placed.thought.customTagNames ?? []).map((tag) => tag.name),
+      outlinePointId: placed.thought.outlinePointId,
+      subPointId: placed.thought.subPointId ?? null,
+      position: placed.thought.position,
+    };
     const built = buildStructureFromContainers(placed.board);
     const structure: ThoughtsBySection = { ...built, ambiguous: built.ambiguous ?? [] };
-    // `sermon.structure` is the arrangement this screen holds as stored: with it, a thought moved on another device
-    // keeps that section instead of jumping back.
+    const orderChanged = isStructureChanged(sermon.structure || {}, structure)
+      || isStructureChanged(buildStructureFromContainers(previousBoard), structure);
     // An AI preview has its own proposed neighbours. Its unreviewed order is not a saved anchor for a hand move.
+    const source = duringAiReview ? undefined : thoughtPlaceOf(previousBoard, sermon.outline, carried.id);
     const thoughtBoardRepair = duringAiReview ? undefined : captureThoughtBoardRepair(sermon, carried.id, target);
-    const structureWrite = isStructureChanged(sermon.structure || {}, structure)
+    const onCaptured = (written: Sermon) => {
+      const saved = written.thoughts.find(row => row.id === carried.id);
+      // The engine already publishes its merged result whenever the document has moved on.
+      setSermon(previous => previous === sermon ? {
+        ...previous, structure: written.structure, thoughtsBySection: written.thoughtsBySection,
+        thoughts: saved ? previous.thoughts.map(row => row.id === saved.id ? saved : row) : previous.thoughts,
+      } : previous);
+    };
+    const request = orderChanged || thought
       ? writer.updateStructure(sermon.id, structure, sermon.structure, {
-        thoughtIds: [carried.id], ...(duringAiReview ? {} : { thoughtPlace: target, ...(thoughtBoardRepair && { thoughtBoardRepair }) }),
-      }).then(() => {
-        setSermon((previous) => (previous ? { ...previous, structure } : previous));
+        thoughtIds: [carried.id],
+        handMove: { orderChanged, source, onCaptured },
+        ...(stored && thought && { thoughtUpdates: [{ thought, baseThought: stored }] }),
+        ...(duringAiReview ? {} : { thoughtPlace: target, ...(thoughtBoardRepair && { thoughtBoardRepair }) }),
       })
-      : null;
-
-    const persistence = settleMoveWrites([thoughtWrite, structureWrite]);
-    void persistence.catch(rollback);
+      : Promise.resolve();
+    const settle = () => { projections.current.delete(placed.thought); };
+    const persistence = request.then(settle, error => {
+      if (isOfflineQueuedError(error)) { settle(); return; }
+      move.refused = true;
+      const live = containersRef.current;
+      const restored = restoreMovedThought(move, placed, live);
+      if (restored !== live) {
+        containersRef.current = restored;
+        setContainers(restored);
+      }
+      toast.error(t('errors.dragDropUpdateFailed', { defaultValue: 'Could not save the move immediately.' }));
+      throw error;
+    });
+    void persistence.catch(() => undefined);
     trackThoughtPlacement(persistence, pendingThoughtPlacements);
     return persistence;
   }, [sermon, containersRef, pendingThoughtPlacements, setContainers, setSermon, writer, t]);

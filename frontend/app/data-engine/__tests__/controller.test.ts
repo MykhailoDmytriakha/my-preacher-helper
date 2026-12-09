@@ -122,6 +122,38 @@ describe('Sermon outline title handoff', () => {
   });
 });
 
+it('keeps an unwritten thought move out of a later save and writes it completely when repeated', async () => {
+  const thought = { id: 'moving', date: '2026-12-09', text: 'Earlier words', tags: [], outlinePointId: 'opening' };
+  const original = { introduction: ['moving'], main: [], conclusion: [], ambiguous: [] };
+  const destination = { ...original, introduction: [], main: ['moving'] };
+  const snapshot: ResourceSnapshot = {
+    ...initial(), resource: { collection: 'sermons', id: 'sermon' },
+    value: { userId: 'owner', title: 'Sermon', thoughts: [thought], structure: original, thoughtsBySection: original,
+      outline: { introduction: [{ id: 'opening', text: 'Opening' }], main: [{ id: 'body', text: 'Body' }], conclusion: [] } },
+  };
+  const s = setup(snapshot);
+  const editor = await EditorController.open(s.options);
+  const move = (draft: DocumentData | null): DocumentData => ({ ...draft, thoughts: (draft?.thoughts as DocumentData[])
+    .map(row => row.id === thought.id ? { ...row, outlinePointId: 'body' } : row), structure: destination, thoughtsBySection: destination });
+  const place = () => editor.storeStructureEdit(move, editor.getState().checkpoint, { field: 'thought-placement', rowIds: [thought.id], time: null });
+  jest.mocked(s.store.put).mockRejectedValueOnce(new Error('Storage refused the move'));
+  await expect(place()).rejects.toThrow('refused the move');
+  expect(editor.getState().checkpoint.draft).toEqual(snapshot.value);
+  expect(editor.getState()).toMatchObject({ durable: true, error: null });
+
+  const pending = editor.getState().checkpoint.draft!;
+  const later = { ...thought, text: 'Newer words on the same thought' };
+  await editor.edit({ ...pending, thoughts: [later] });
+  await editor.save(); await s.runtime.drain(); await editor.settled();
+  expect(s.server().value).toMatchObject({ thoughts: [later], structure: original, thoughtsBySection: original });
+
+  await place();
+  await editor.save(); await s.runtime.drain(); await editor.settled();
+  expect(s.server().value).toMatchObject({ thoughts: [{ ...later, outlinePointId: 'body' }], structure: destination, thoughtsBySection: destination });
+  expect(s.server().metadata?.revision).toBe(3);
+  editor.dispose();
+});
+
 describe('EditorController durable lifecycle', () => {
   it('restores a draft after reload and commits through the actual runtime/reducer contract', async () => {
     const s = setup();

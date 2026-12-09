@@ -149,6 +149,52 @@ describe('DataEngine composition', () => {
     } finally { held.resolve(undefined); s.engine.dispose(); }
   });
 
+  it('keeps a refused thought repair out of a later save and captures its placement proof on retry', async () => {
+    const s = setup({ online: false, nativeChoice: true });
+    const ref = { collection: 'sermons', id: 'thought-repair-refusal' };
+    const card = { id: 'card', text: 'Words', date: '2026-12-09', tags: [], outlinePointId: 'opening', subPointId: null };
+    const anchor = { ...card, id: 'anchor', outlinePointId: 'point' };
+    const before = { introduction: ['card', 'anchor'], main: [], conclusion: [], ambiguous: [] };
+    const after = { ...before, introduction: [], main: ['card', 'anchor'] };
+    const value = { userId: 'owner', title: 'Sermon', thoughts: [card, anchor], structure: before, thoughtsBySection: before,
+      outline: { introduction: [{ id: 'opening', text: 'Opening' }], main: [{ id: 'point', text: 'Point' }], conclusion: [] } };
+    const snapshot = { ...initial(), resource: ref, value };
+    s.cache.set(keyOf('owner', ref), snapshot);
+    s.server.set(keyOf('owner', ref), snapshot);
+    const editor = await s.engine.openEditor(ref, 'misfiled-board-editor');
+    const moved = { ...card, outlinePointId: 'point' };
+    const repair = { movedId: card.id, lane: { section: 'main' as const, pointId: 'point', subPointId: null }, previous: null, next: anchor.id,
+      anchors: [{ id: anchor.id, date: anchor.date }] };
+    const place = () => editor.commit(draft => ({ ...draft, thoughts: [moved, anchor], structure: after, thoughtsBySection: after }), {
+      kind: 'thought-board-repair', repair, time: null, shown: editor.getState().checkpoint,
+    });
+    try {
+      let refused = false;
+      s.storage!.writeFailureFor = (key, record) => {
+        if (refused || !Array.isArray(key) || key[0] !== 'request' || !JSON.stringify(record)?.includes('thoughtBoardRepair')) return false;
+        refused = true;
+        return true;
+      };
+      await expect(place()).rejects.toThrow('disk full');
+      expect(refused).toBe(true);
+      expect(editor.getState().checkpoint.draft).toEqual(value);
+      expect(editor.getState()).toMatchObject({ durable: true, error: null });
+      expect(await s.commits.list('owner')).toEqual([]);
+
+      await editor.edit({ ...editor.getState().checkpoint.draft, title: 'Independent title' });
+      await editor.save();
+      expect(await s.commits.list('owner')).toEqual([expect.objectContaining({ value: { ...value, title: 'Independent title' } })]);
+
+      await place();
+      const written = (await s.commits.list('owner')).find(request => request.thoughtBoardRepair);
+      expect(written).toMatchObject({ thoughtBoardRepair: repair, value: { ...value, title: 'Independent title', thoughts: [moved, anchor], structure: after, thoughtsBySection: after },
+        thoughtPlacementActions: [{ rowId: card.id, before: { outlinePointId: 'opening', subPointId: null }, after: { outlinePointId: 'point', subPointId: null } }] });
+    } finally {
+      s.storage!.writeFailureFor = undefined;
+      s.engine.dispose();
+    }
+  });
+
   describe('a replacement at a stable resource address', () => {
     const account = { collection: 'users', id: 'owner' };
     const version = (generation: string, revision: number, displayName: string): ResourceSnapshot => ({

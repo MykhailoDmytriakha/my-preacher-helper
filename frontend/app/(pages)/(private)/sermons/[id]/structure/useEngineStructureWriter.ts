@@ -17,8 +17,8 @@ import { placeOfNode, scratchNoteAt } from '@/utils/scratchPlacement';
 import { readOutlineTitleText, sermonNoteChanged, withOutlineTitleText } from '@/utils/sermonNoteText';
 import { deleteSermonThought, patchSermonThought, replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { resolveThoughtOutlineLocation } from '@/utils/subPoints';
-import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/utils/thoughtOrdering';
-import { placeThoughtInStructure } from '@/utils/thoughtPlace';
+import { applyScopedThoughtPlacement, canonicalizeStructure, completeStoredThoughtPlacement } from '@/utils/thoughtOrdering';
+import { placeThoughtInStructure, thoughtLaneOf } from '@/utils/thoughtPlace';
 
 import { captureAiReview } from './captureAiReview';
 
@@ -31,7 +31,7 @@ import type { DocumentData, OutlinePointPlacementCapture, OutlineSubpointMove, R
 import type { Sermon, SermonOutline, Thought, ThoughtsBySection } from '@/models/models';
 import type { OutlineTitleOpening, OutlineTitleVersion } from '@/utils/sermonNoteText';
 import type { ThoughtFieldPatch } from '@/utils/sermonThoughtEdits';
-import type { ThoughtBoardRepairCapture } from '@/utils/thoughtPlace';
+import type { ThoughtBoardRepairCapture, ThoughtLane } from '@/utils/thoughtPlace';
 
 type SermonDocument = ReturnType<typeof useDataDocument>;
 type DocumentUpdater = Parameters<SermonDocument['update']>[0];
@@ -99,6 +99,20 @@ const applyThoughtUpdate = (current: Sermon, thought: Thought, baseThought: Thou
   }
   return Object.keys(patch).length ? patchSermonThought(current, thought.id, patch) : current;
 };
+
+function applyCarriedThought(current: Sermon, thought: Thought, shown: Thought | null, source: ThoughtLane, target: ThoughtLane): Sermon {
+  const live = current.thoughts.find(row => row.id === thought.id && row.date === shown?.date);
+  const { outlinePointId, subPointId, position, tags } = thought;
+  const point = resolveThoughtOutlineLocation(current.outline, outlinePointId, subPointId);
+  if (!live || (outlinePointId && point?.section !== target.section) || (subPointId && !point?.subPoint)) throw unavailable();
+  const place = thoughtLaneOf(live, source.section, current.outline);
+  if (place.pointId !== source.pointId || place.subPointId !== source.subPointId
+    || !canonicalizeStructure(current)[source.section]?.includes(live.id)) throw unavailable();
+  return patchSermonThought(current, thought.id, {
+    outlinePointId: outlinePointId ?? null, subPointId: subPointId ?? null, position,
+    ...('tags' in changedFields(shown, thought) && { tags }),
+  });
+}
 
 /**
  * Placement may name only thoughts the document still has, each once. The board can hold a
@@ -170,7 +184,12 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
   return {
     updateStructure: (_sermonId, structure, baseStructure, options) => {
       const apply = (current: Sermon) => {
-        const edited = (options?.thoughtUpdates ?? []).reduce((next, update) => applyThoughtUpdate(next, update.thought, update.baseThought, options?.captureReview), current);
+        const origin = options?.handMove?.source;
+        const destination = options?.thoughtPlace;
+        const edited = (options?.thoughtUpdates ?? []).reduce((next, update) => origin && destination
+          ? applyCarriedThought(next, update.thought, update.baseThought, origin, destination)
+          : applyThoughtUpdate(next, update.thought, update.baseThought, options?.captureReview), current);
+        if (options?.handMove?.orderChanged === false) return { next: edited, result: edited };
         const thoughtIds = options?.thoughtIds;
         let intended: ThoughtsBySection;
         if (thoughtIds) {
@@ -184,19 +203,29 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
           intended = mergeSections(structure, edited.structure ?? edited.thoughtsBySection, baseStructure ?? null);
         }
         const merged = placeExisting(intended, edited.thoughts);
-        return { next: { ...edited, structure: merged, thoughtsBySection: merged }, result: merged };
+        const next = { ...edited, structure: merged, thoughtsBySection: merged };
+        return { next, result: next };
       };
+      const finish = (writing: Promise<Sermon>) => writing.then(written => {
+        options?.handMove?.onCaptured?.(written);
+        return written.structure;
+      });
       if (options?.captureReview) {
         const selected = options.thoughtIds;
         if (!selected?.length || !document.captureReview) return Promise.reject(unavailable());
-        return editEngineSermon({ update: fn => document.captureReview!(selected, fn) }, owner, apply);
+        return finish(editEngineSermon({ update: fn => document.captureReview!(selected, fn) }, owner, apply));
       }
       const repair = options?.thoughtBoardRepair;
       if (repair && document.commitThoughtBoardRepair) {
-        return editEngineSermon({ update: fn => document.commitThoughtBoardRepair!(fn, repair) }, owner, apply);
+        return finish(editEngineSermon({ update: fn => document.commitThoughtBoardRepair!(fn, repair) }, owner, apply));
+      }
+      if (options?.handMove) {
+        return finish(editEngineSermon(document, owner, apply, { storeThoughtMove: true,
+          ...(options.thoughtIds?.length && { action: { kind: 'thought-placement', rowIds: options.thoughtIds } }),
+        }));
       }
       const assigned = options?.thoughtUpdates?.filter(({ baseThought, thought }) => changesLocation(baseThought, thought)).map(({ thought }) => thought.id);
-      return edit(apply, assigned);
+      return finish(edit(apply, assigned));
     },
     updateThought: (_sermonId, thought, baseThought) => edit(current => {
       const next = applyThoughtUpdate(current, thought, baseThought);

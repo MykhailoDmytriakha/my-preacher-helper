@@ -756,27 +756,72 @@ export class EditorController {
   }
 
   storeOutlineAddition(update: (current: DocumentData | null) => DocumentData | null): Promise<void> {
-    this.assertCurrent();
-    return this.stageOutlineEdit((session, generation) => {
-      session.edit(update(session.checkpoint().draft), undefined, undefined, generation);
-    }, (_before, current) => current.draft !== null).then(() => undefined);
+    return this.storeStructureEdit(update);
   }
 
-  /** Publish the outline edit only after its checkpoint transaction has succeeded. */
+  storeStructureEdit(update: (current: DocumentData | null) => DocumentData | null, shown?: ShownCopy,
+    stamp?: AutosaveFieldStamp): Promise<void> {
+    this.assertCurrent();
+    return this.stageOutlineEdit((session, generation) => {
+      session.edit(update(session.checkpoint().draft), shown, stamp, generation);
+    }, (_before, current) => current.draft !== null, { reportFailure: stamp === undefined }).then(() => undefined);
+  }
+
+  storeThoughtBoardRepair(update: (draft: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null,
+    action: Extract<EditorCommitAction, { kind: 'thought-board-repair' }>, onCaptured?: (receipt: DocumentWriteReceipt) => void): Promise<void> {
+    this.assertCurrent();
+    const commits = this.options.commits;
+    if (!commits) return Promise.reject(new Error('A thought board repair requires the commit queue'));
+    const stamp = action.time === undefined ? undefined
+      : { field: 'thought-placement' as const, rowId: action.repair.movedId, time: action.time };
+    const capture = async (record: EditorRecord) => {
+      const { checkpoint, editorId } = record;
+      this.assertNoPlanCellStaging();
+      if (checkpoint.remoteCandidate || checkpoint.conflicts.length || blocksIndependentActionDuringScratchRecovery(checkpoint, action)) {
+        throw Object.assign(new Error('Resolve the conflict before saving'), { code: 'resolve-version-first' });
+      }
+      const options = { ...captureSaveOptions(checkpoint, Object.entries(checkpoint.pending)), action,
+        rowTextReceipts: this.session.getRowTextReceipts(), knowsRowTextRequest: this.knowsRowTextRequest,
+        checkpoint: (request: CommitRequest) => {
+          const saved = DataSession.restore(checkpoint);
+          saved.applyCommit(request);
+          return { ...record, checkpoint: saved.checkpoint() };
+        },
+      };
+      if (!onCaptured) return commits.save(editorId, checkpoint, options);
+      const { request, receipt } = await commits.saveWithReceipt(editorId, checkpoint, options);
+      onCaptured(receipt);
+      return request;
+    };
+    return this.stageOutlineEdit((session, generation) => {
+      const { draft, confirmed } = session.checkpoint();
+      session.edit(update(draft, confirmed), action.shown, stamp, generation);
+    }, (_before, current) => current.draft !== null, { capture, reportFailure: false }).then(() => undefined);
+  }
+
+  /** Publish the structure edit only after its checkpoint transaction has succeeded. */
   private stageOutlineEdit(apply: (session: DataSession, generation?: number) => void,
-    canPublishOver: (before: SessionCheckpoint, current: SessionCheckpoint) => boolean) {
+    canPublishOver: (before: SessionCheckpoint, current: SessionCheckpoint) => boolean,
+    { capture, reportFailure = true }: { capture?: (record: EditorRecord) => Promise<CommitRequest | null>; reportFailure?: boolean } = {}) {
     const storing = this.enqueue(async () => {
       const source = this.session.checkpoint();
       const projected = DataSession.restore(source);
       apply(projected, this.session.reserveEditGeneration());
       const checkpoint = projected.checkpoint();
       const record = { ...this.record(), checkpoint };
-      await this.options.store.put(record);
+      const request = capture ? await capture(record) : null;
+      if (!capture || !request) await this.options.store.put(record);
       const live = this.session.checkpoint();
       const laterTyping = live.editGeneration !== source.editGeneration;
       if (!laterTyping || canPublishOver(source, live)) {
-        apply(this.session, laterTyping ? undefined : checkpoint.editGeneration);
+        try { apply(this.session, laterTyping ? undefined : checkpoint.editGeneration); }
+        catch (error) {
+          // A subsequent edit may have moved the card again during the transaction.
+          // The request is already durable, and that later draft keeps its own placement.
+          if (!request || !laterTyping) throw error;
+        }
       }
+      if (request) this.session.applyCommit(request);
       this.storedOutlineGeneration = this.session.getState().editGeneration;
       this.held = shouldRetainCheckpoint(record);
       this.clearedCommits = record.completedCommits!.length;
@@ -785,7 +830,7 @@ export class EditorController {
       this.errorCode = null;
       this.emit();
       return checkpoint.draft;
-    }, () => this.finishingOutlineEditsOnClose);
+    }, () => this.finishingOutlineEditsOnClose, reportFailure);
     const staged = storing.finally(() => {
       if (this.outlineStage === staged) this.outlineStage = undefined;
     });
@@ -2323,14 +2368,16 @@ export class EditorController {
     return this.enqueue(action).finally(() => { this.choices -= 1; this.emit(); });
   }
 
-  private enqueue<T>(action: () => Promise<T>, finishOnClose?: () => boolean): Promise<T> {
+  private enqueue<T>(action: () => Promise<T>, finishOnClose?: () => boolean, reportFailure = true): Promise<T> {
     const next = this.queue.catch(() => undefined).then(async () => {
       if (!finishOnClose?.()) this.assertCurrent();
       try { return await action(); } catch (error) {
-        this.durable = false;
-        this.error = error instanceof Error ? error.message : 'Data engine storage failed';
-        this.errorCode = failureCode(error);
-        this.emit();
+        if (reportFailure) {
+          this.durable = false;
+          this.error = error instanceof Error ? error.message : 'Data engine storage failed';
+          this.errorCode = failureCode(error);
+          this.emit();
+        }
         throw error;
       }
     });

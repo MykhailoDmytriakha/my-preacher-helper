@@ -1357,6 +1357,7 @@ export interface DocumentUpdateOptions {
   handlesRefusal?: (failure: unknown) => boolean;
   retainSermonOutlineReview?: (failure: unknown) => SermonOutlineReviewInput | undefined;
   storeOutlineAddition?: true;
+  storeThoughtMove?: true;
   /** A blank creation may be dropped while it still has no captured request. */
   blankBeforeCreation?: (draft: DocumentData) => boolean;
   action?: 'group-title' | 'group-status' | 'group-description' | 'council-title' | 'council-date'
@@ -1583,7 +1584,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
   const editorRefusal = editorError === null ? null
     : say(refusalWords(Object.assign(new Error(editorError), { code: editorErrorCode }), DOCUMENT_FAILED));
   const isCurrent = useCallback(() => mounted.current && scope.current === identity, [identity]);
-  const run = useCallback(async <T,>(action: (editor: ManagedEditor) => Promise<T>, options?: { allowClosedReceipt: true }): Promise<T> => {
+  const run = useCallback(async <T,>(action: (editor: ManagedEditor) => Promise<T>, options?: { allowClosedReceipt?: true; reportsOwnRefusal?: true }): Promise<T> => {
     if (!isCurrent()) throw new Error(EDITOR_CHANGED);
     if (!current) throw copy ? readOnlyError(readOnlyReasonKey()) : new Error('The editor is not ready');
     try {
@@ -1592,7 +1593,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
       else if (!options?.allowClosedReceipt) throw new Error(EDITOR_CHANGED);
       return result;
     } catch (failure) {
-      if (isCurrent()) setError(failure);
+      if (isCurrent() && !options?.reportsOwnRefusal) setError(failure);
       throw failure;
     }
   }, [current, copy, readOnlyReason, isCurrent, setError]);
@@ -1701,6 +1702,12 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         || action === 'group-title' || action === 'group-description');
       let refused: { error: unknown } | null = null;
       return run(editor => {
+        if (options?.storeThoughtMove) {
+          if (!editor.storeStructureEdit) throw new Error(EDITOR_CHANGED);
+          const stamp = typeof action === 'object' && action.kind === 'thought-placement' && 'rowIds' in action
+            ? { field: action.kind, rowIds: action.rowIds, time: time ?? null } : undefined;
+          return editor.storeStructureEdit(updater, current?.state.checkpoint, stamp);
+        }
         if (options?.storeOutlineAddition) {
           if (!editor.storeOutlineAddition) throw new Error(EDITOR_CHANGED);
           return editor.storeOutlineAddition(updater);
@@ -1761,7 +1768,9 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
           return editor.edit(next, shown, { field: action.kind, ...rows, time: time ?? null });
         }
         return time || observeWithoutClock ? editor.edit(next, shown, { field, time: time ?? null }) : editor.edit(next, shown);
-      }, (options?.retainSermonOutlineReview || options?.storeOutlineAddition) && { allowClosedReceipt: true }).then(() => {
+      }, (options?.retainSermonOutlineReview || options?.storeOutlineAddition || options?.storeThoughtMove) && {
+        allowClosedReceipt: true, ...(options?.storeThoughtMove && { reportsOwnRefusal: true }),
+      }).then(() => {
         if (refused) throw refused.error;
       }, error => {
         // A question already established for the departed owner must still reach its backup.
@@ -1848,11 +1857,11 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         | Pick<Extract<EditorCommitAction, { kind: 'account-preference' }>, 'kind' | 'fields'>
         | Extract<EditorCommitAction, { kind: 'council-assembly' | 'council-topic-kind' | 'sermon-plan-mode' | 'sermon-plan-text' | 'sermon-scratch-add' | 'sermon-scratch-placement' | 'outline-point-placement' | 'outline-subpoint-placement' | 'thought-board-repair' | 'group-flow-step-placement' | 'council-topic-placement' | 'analysis-frame' | 'study-note-references' | 'document-tags' }>,
       onCaptured?: (receipt: DocumentWriteReceipt) => void) => {
-      const timed = typeof action === 'string' || action?.kind === 'exegetical-point' || action?.kind === 'thought-placement' || action?.kind === 'sermon-preparation-check' || action?.kind === 'account-preference' || action?.kind === 'group-flow-step-placement' || action?.kind === 'council-topic-placement';
+      const timed = typeof action === 'string' || action?.kind === 'exegetical-point' || action?.kind === 'thought-placement' || action?.kind === 'thought-board-repair' || action?.kind === 'sermon-preparation-check' || action?.kind === 'account-preference' || action?.kind === 'group-flow-step-placement' || action?.kind === 'council-topic-placement';
       const time = owner && timed ? actionClock.capture(owner) : undefined;
       const checkpoint = current?.state.checkpoint;
       const shown = checkpoint && { confirmed: checkpoint.confirmed, draft: checkpoint.draft, editGeneration: checkpoint.editGeneration };
-      const capture = typeof action === 'object' ? (action.kind === 'thought-placement' || action.kind === 'exegetical-point' ? { ...action, time: time ?? null, shown }
+      const capture = typeof action === 'object' ? (action.kind === 'thought-placement' || action.kind === 'thought-board-repair' || action.kind === 'exegetical-point' ? { ...action, time: time ?? null, shown }
         : action.kind === 'sermon-preparation-check' || action.kind === 'account-preference' ? { ...action, time: time ?? null }
           : action.kind === 'group-flow-step-placement' ? { ...action, move: { ...action.move, placement: { ...action.move.placement, time: time ?? null } } }
             : action.kind === 'council-topic-placement' ? { ...action, move: { ...action.move, placement: { ...action.move.placement, time: time ?? null } } } : action)
@@ -1868,7 +1877,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         }
         if (onCaptured) return editor.commit(updater, capture, receipt => { if (isCurrent()) onCaptured(receipt); });
         return capture ? editor.commit(updater, capture) : editor.commit(updater);
-      });
+      }, capture?.kind === 'thought-board-repair' ? { allowClosedReceipt: true, reportsOwnRefusal: true } : undefined);
     },
     retainPlanCellAlternative: async (nodeId: string, text: string) =>
       startPlanCellAlternative(nodeId, text)?.retained ?? false,

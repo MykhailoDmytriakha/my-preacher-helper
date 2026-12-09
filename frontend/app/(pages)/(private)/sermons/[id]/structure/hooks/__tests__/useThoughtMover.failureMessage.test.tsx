@@ -65,7 +65,7 @@ it.each([
   const stand = makeStand(reorder, failure);
   await act(async () => { await expect(stand.drop()).rejects.toBe(failure); });
   expect(stand.writer.updateStructure).toHaveBeenCalledTimes(1);
-  expect(stand.writer.updateThought).toHaveBeenCalledTimes(1);
+  expect(stand.writer.updateThought).not.toHaveBeenCalled();
   expect(toast.error).toHaveBeenCalledTimes(1);
   expect(toast.error).toHaveBeenCalledWith(expectedFailure);
 });
