@@ -354,6 +354,13 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // Such a move stands on the board before the document holds it. Until the document has kept it (on this device,
   // within a moment) the board waits, so an older copy of the document cannot repaint the move away and back.
   const [handWrites, setHandWrites] = useState(0);
+  const [openSketchEditors, setOpenSketchEditors] = useState(0);
+  const holdBoardForSketch = useCallback(() => {
+    setOpenSketchEditors(count => count + 1);
+    return () => setOpenSketchEditors(count => count - 1);
+  }, []);
+  const holdingBoardForAction = carriedThoughtId !== null || carriedPlanNode !== null || carryingSketch || handWrites > 0
+    || openSketchEditors > 0 || recordingPoints.size > 0;
 
   // AI sorting diff hook
   const {
@@ -376,6 +383,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     sermon,
     capturedSermon: engine.durable ? engine.sermon : null,
     holdCapturedReview: carriedThoughtId !== null,
+    holdBoardBeforeReview: holdingBoardForAction,
     pendingThoughtPlacements,
     projectBoard,
     setSermon,
@@ -406,14 +414,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     await refreshAiUsage();
   }, [handleAiSort, refreshAiUsage]);
 
-  const [openSketchEditors, setOpenSketchEditors] = useState(0);
-  const holdBoardForSketch = useCallback(() => {
-    setOpenSketchEditors(count => count + 1);
-    return () => setOpenSketchEditors(count => count - 1);
-  }, []);
   // A gesture, open sketch or AI review owns the board; the engine's rebuild waits and then catches up.
-  const holdingBoard = carriedThoughtId !== null || carriedPlanNode !== null || carryingSketch || handWrites > 0
-    || openSketchEditors > 0 || isDiffModeActive || recordingPoints.size > 0;
+  const holdingBoard = holdingBoardForAction || isDiffModeActive;
   holdingRef.current = holdingBoard;
   useEffect(() => {
     if (!holdingBoard) syncFromEngine();

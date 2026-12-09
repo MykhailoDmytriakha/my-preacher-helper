@@ -13801,3 +13801,11 @@ On the mobile Scratch board, Undo for a group waits for the receipt from each or
 Hidden Chrome on local emulators reproduced the old refusal message while one of two cards had already returned. The corrected build showed “Returned 1 of 2 scratch notes.” The newer position of the other card was preserved. Both locations remained correct after reopening, and the mobile screen was visually checked. Two regressions went from red to green. The 112 related tests, translation coverage, TypeScript, ESLint and the production build passed. Independent review also checked a larger group and a superseding move. Evidence is under `artifacts/dec09-scratch-group-undo/`.
 
 After authorized deployment, move and undo two disposable sketches on the mobile board to verify the normal path. Replay the deliberate partial result on local emulators.
+
+## BUG-20261209-ai-preview-hides-outside-move-while-sketch-open
+
+In Sermons → open a sermon → Structure → Main Part, a board temporarily held by a sketch editor preserves the last displayed snapshot until AI review begins. The preview then includes an independently saved thought placement. If another placement arrives during an active review, it updates the affected card and leaves the remaining suggestions available.
+
+The original behavior was reproduced on local emulators with two hidden Chrome sessions for one account. The fixed build showed the moved thought after closing the sketch editor, alongside the three requested thoughts. Accepting or rejecting the suggestions preserved that thought and the sketch text after reopening. Visually checked both decisions. The model response came from the fixture and the document writes went through the local engine. The two integration cases, 140 related tests, TypeScript, scoped ESLint, production build and independent review passed. Evidence is under `artifacts/dec09-ai-held-sketch/`.
+
+After authorized deployment, check a point sort and a sketch editor in one disposable sermon. Use the isolated emulator for the deliberate order of events across two sessions.

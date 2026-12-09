@@ -36,6 +36,7 @@ interface UseAiSortingDiffProps {
   sermon: Sermon | null;
   capturedSermon?: Sermon | null;
   holdCapturedReview?: boolean;
+  holdBoardBeforeReview?: boolean;
   pendingThoughtPlacements?: ReadonlySet<Promise<unknown>>;
   projectBoard?: (sermon: Sermon) => Record<string, Item[]>;
   setSermon?: React.Dispatch<React.SetStateAction<Sermon | null>>;
@@ -274,6 +275,7 @@ export const useAiSortingDiff = ({
   sermon,
   capturedSermon,
   holdCapturedReview,
+  holdBoardBeforeReview,
   pendingThoughtPlacements,
   projectBoard,
   setSermon,
@@ -422,6 +424,8 @@ export const useAiSortingDiff = ({
   const lastCaptured = useRef<Sermon | null>(null);
   useEffect(() => {
     if (holdCapturedReview || !capturedSermon || !projectBoard) return;
+    // A held board has not shown new captures yet. Replay them when the preview starts.
+    if (holdBoardBeforeReview && !isDiffModeActive) return;
     const previous = lastCaptured.current;
     lastCaptured.current = capturedSermon;
     if (!isDiffModeActive || !previous || previous === capturedSermon) return;
@@ -443,7 +447,7 @@ export const useAiSortingDiff = ({
         setPreSortState(null);
       }
     }
-  }, [capturedSermon, holdCapturedReview, projectBoard, isDiffModeActive, highlightedItems, setContainers, setSermon]);
+  }, [capturedSermon, holdCapturedReview, holdBoardBeforeReview, projectBoard, isDiffModeActive, highlightedItems, setContainers, setSermon]);
 
   const handlePlacementCaptured = useCallback((itemId: string, board: Record<string, Item[]>) => {
     setPreSortState(previous => previous ? advanceReviewBaseline(previous, board, [itemId]) : previous);

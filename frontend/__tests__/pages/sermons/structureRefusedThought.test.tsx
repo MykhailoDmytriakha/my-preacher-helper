@@ -133,6 +133,70 @@ it.each(['edit', 'create'])('shows a captured manual %s while the board still di
   expect(harness.server.value?.thoughts).toContainEqual(expect.objectContaining({ text: 'Manually revised thought' }));
 });
 
+it.each(['before', 'after'] as const)('shows a saved move arriving %s AI suggestions while the sketch editor is open', async timing => {
+  mockFocus = true;
+  const first = { ...thought, outlinePointId: 'point' };
+  const second = { ...first, id: 'second', text: 'Second thought in the request' };
+  const separate = { ...first, id: 'separate', text: 'Thought in another point', outlinePointId: 'other' };
+  const words = 'The sketch still being edited';
+  const sketch = { id: 'sketch', text: words, section: 'main', outlinePointId: 'point', createdAt: '2026-11-07T10:00:00Z' };
+  const placement = { ...structure, main: [first.id, second.id, separate.id] };
+  const harness = documentEngineHarness({
+    resource,
+    metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false },
+    value: { userId: 'owner', title: 'Test sermon', verse: '', date: '2026-11-07', thoughts: [first, second, separate],
+      structure: placement, thoughtsBySection: placement, scratch: [sketch],
+      outline: { introduction: [], main: [{ id: 'point', text: 'Main point' }, { id: 'other', text: 'Other point' }], conclusion: [] } },
+  });
+  let releaseSort!: () => void;
+  const heldSort = new Promise<void>(resolve => { releaseSort = resolve; });
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({ withCollections: true }));
+  jest.mocked(sortItemsWithAI).mockImplementationOnce(async (_section, items) => {
+    await heldSort;
+    return [...items].reverse();
+  });
+  render(<TestProviders><DataEngineProvider><StructurePage /></DataEngineProvider></TestProviders>);
+  await screen.findByText(original);
+  fireEvent.click(screen.getByTestId('outline-point-ai-sort-point'));
+  await waitFor(() => expect(sortItemsWithAI).toHaveBeenCalledTimes(1));
+  if (timing === 'after') {
+    await act(async () => { releaseSort(); });
+    await waitFor(() => expect(screen.getAllByTitle('structure.keepChanges')).toHaveLength(2));
+  }
+  fireEvent.click(screen.getByText(words));
+  const field = screen.getByPlaceholderText('planEditor.note.placeholder');
+  expect(field).toHaveValue(words);
+  const lane = () => {
+    const current = screen.getByText(original).closest<HTMLElement>('[data-mover-container]');
+    if (!current) throw new Error('The thought is not in the target lane');
+    return within(current);
+  };
+
+  if (timing === 'before') {
+    await act(async () => harness.remote({ thoughts: [first, second, { ...separate, outlinePointId: 'point' }] }));
+    expect(lane().queryByText(separate.text)).not.toBeInTheDocument();
+    await act(async () => { releaseSort(); });
+    await waitFor(() => expect(screen.getAllByTitle('structure.keepChanges')).toHaveLength(2));
+    expect(field).toBeInTheDocument();
+    fireEvent.keyDown(field, { key: 'Escape' });
+
+    await waitFor(() => expect(lane().getByText(separate.text)).toBeVisible());
+    fireEvent.click(screen.getByRole('button', { name: 'structure.rejectAllChanges' }));
+    await waitFor(() => expect(screen.queryByTitle('structure.keepChanges')).not.toBeInTheDocument());
+    expect(lane().getByText(separate.text)).toBeVisible();
+    expect(harness.transport.send).not.toHaveBeenCalled();
+  } else {
+    await act(async () => harness.remote({ thoughts: [first, { ...second, outlinePointId: 'other' }, separate] }));
+    await waitFor(() => expect(lane().queryByText(second.text)).not.toBeInTheDocument());
+    expect(field).toBeInTheDocument();
+    expect(screen.getAllByTitle('structure.keepChanges')).toHaveLength(1);
+    fireEvent.keyDown(field, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'structure.acceptAllChanges' }));
+    await waitFor(() => expect(screen.queryByTitle('structure.keepChanges')).not.toBeInTheDocument());
+    expect(harness.server.value?.thoughts).toContainEqual(expect.objectContaining({ id: second.id, outlinePointId: 'other' }));
+  }
+});
+
 it('retries the same admitted thought edit when the board is reopened after a lost acknowledgement', async () => {
   const harness = documentEngineHarness({
     resource,
