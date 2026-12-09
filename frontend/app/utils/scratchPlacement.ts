@@ -160,7 +160,19 @@ function wordsHash(text: string): string {
  * devices turning the same reminder into a note write the same row instead of two (one person, devices
  * one after another, but an offline device catches up later); different words make a different note.
  */
-export const materializedNoteId = (target: OutlineNoteTarget, text: string) => `from-outline:${target.kind}:${target.id}:${wordsHash(text.trim())}`;
+const MATERIALIZED_NOTE_ID = 'from-outline:';
+const materializedNotePrefix = (target: OutlineNoteTarget) => `${MATERIALIZED_NOTE_ID}${target.kind}:${target.id}:`;
+export const materializedNoteId = (target: OutlineNoteTarget, text: string) => materializedNotePrefix(target) + wordsHash(text.trim());
+
+/** Converted cards retain the digest of the original words even after their text is edited. */
+export function materializedNoteAddress(id: string) {
+  if (!id.startsWith(MATERIALIZED_NOTE_ID)) return;
+  const separator = id.lastIndexOf(':');
+  const target = outlineNoteTargetOf(OUTLINE_NOTE_ID + id.slice(MATERIALIZED_NOTE_ID.length, separator));
+  const digest = id.slice(separator + 1);
+  if (!target || !/^(?:0|[1-9a-z][0-9a-z]{0,6})$/.test(digest) || Number.parseInt(digest, 36) > 0xffffffff) return;
+  return { target, alternateId: materializedNotePrefix(alternateOutlineNoteTarget(target)) + digest };
+}
 
 /**
  * When an old reminder was written is not known; its note gets one fixed time, the same on every device,

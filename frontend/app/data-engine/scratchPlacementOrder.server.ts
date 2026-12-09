@@ -3,7 +3,7 @@ import { sameScratchPlace, scratchAfterOutlineChange, scratchPlaceOf } from '@/u
 import { boundedActionTime, boundedProvisionalActionTime, compareActionTime } from './actionClock';
 import { documentProofHeadroom } from './documentProofBudget.server';
 import { commandFingerprint, equalValues, object, readField } from './fieldValues';
-import { projectScratchPlacement, scratchOutline, scratchPlacementOpening, scratchRelocatedReminder, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
+import { projectScratchPlacement, resolveScratchReminderIds, scratchOutline, scratchPlacementOpening, scratchRelocatedReminder, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
 import { sketchRows } from './sermonScratchFrame';
 
 import type { ActionTime } from './actionClock';
@@ -73,14 +73,15 @@ function decideUntrackedConversion(value: DocumentData, action: ScratchPlacement
   return equalValues(orderInLanes(before, outline, retained), orderInLanes(after, outline, retained)) ? { kind: 'ignore' } : { kind: 'compare' };
 }
 
-function untrackedConversions(value: DocumentData, action: ScratchPlacementAction, tracked: ReadonlyMap<string, Proof>, revision: number) {
+function untrackedConversions(value: DocumentData, action: ScratchPlacementAction, requested: ScratchPlacementAction,
+  tracked: ReadonlyMap<string, Proof>, revision: number) {
   const decisions = new Map<string, MoveDecision>();
-  if (!action.reminders) return decisions;
+  if (!action.reminders && action === requested) return decisions;
   const existing = new Set(sketchRows(value)?.map(identity));
-  const reminders = new Set(action.reminders.map(reminder => reminder.id));
-  for (const shown of action.notes) {
+  const reminders = new Set(action.reminders?.map(reminder => reminder.id));
+  for (const [index, shown] of action.notes.entries()) {
     const id = keyOf(shown.id, shown.createdAt);
-    if (!reminders.has(shown.id) || !existing.has(id) || tracked.has(id)) continue;
+    if ((!reminders.has(shown.id) && shown.id === requested.notes[index].id) || !existing.has(id) || tracked.has(id)) continue;
     const decision = decideUntrackedConversion(value, action, shown, revision);
     if (decision) decisions.set(id, decision);
   }
@@ -97,26 +98,43 @@ function orderedScratchChanges(changes: readonly FieldChange[], before: Document
   return ordered;
 }
 
+function placementConflict(requested: ScratchPlacementAction, action: ScratchPlacementAction, unresolved: readonly ScratchNote[],
+  independent: ScratchPlacementAction['notes'], outline: SermonOutline | undefined): ConflictDetail[] {
+  if (!unresolved.length) return [];
+  // The conflict still names the submitted request. The live card ID is only needed to project its result.
+  const requestedIds = new Map(action.notes.map((note, index) => [note.id, requested.notes[index].id]));
+  const submittedId = ({ id }: Pick<ScratchNote, 'id'>) => requestedIds.get(id) ?? id;
+  return [{
+    path: ['scratch', 'placement'], code: SCRATCH_PLACEMENT_CONFLICT,
+    base: { exists: false },
+    mine: { exists: true, value: { move: requested, competing: unresolved.map(submittedId),
+      independent: independent.map(submittedId) } satisfies ScratchPlacementComparison as unknown as Json },
+    theirs: { exists: true, value: scratchPlaceOf(unresolved[0], outline) as unknown as Json },
+  }];
+}
+
 export function orderScratchPlacement(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs?: number) {
   const unchanged = { command, conflicts: [] as ConflictDetail[], proofs: [] as Proposed[] };
   if (command.kind !== 'update' || !command.scratchPlacement || !current.value
     || command.generation !== (current.metadata?.generation ?? null)) return unchanged;
-  const action = command.scratchPlacement;
+  const value = current.value;
+  const requested = command.scratchPlacement;
+  const action = resolveScratchReminderIds(value, requested);
   const revision = current.metadata?.revision ?? 0;
   const tracked = readTracking(raw, revision);
-  const opening = scratchPlacementOpening(current.value, action);
+  const opening = scratchPlacementOpening(value, action);
   const notes = sketchRows(opening), outline = scratchOutline(opening);
   if (!notes || outline === null) return {
     ...unchanged, conflicts: [{ path: ['scratch'], base: { exists: false }, mine: { exists: false }, theirs: { exists: false } }],
   };
   const saved = new Map(notes.map(note => [identity(note), note]));
   const previous = new Map(tracked.moves.map(proof => [keyOf(proof.id, proof.born), proof]));
-  const untracked = untrackedConversions(current.value, action, previous, revision);
+  const untracked = untrackedConversions(value, action, requested, previous, revision);
   const placement = commandFingerprint([action.place, action.anchor, action.leftAnchor ?? null]);
   const unresolved: ScratchNote[] = action.notes.flatMap(shown => {
     if (saved.has(keyOf(shown.id, shown.createdAt))) return [];
-    const changed = scratchRelocatedReminder(outline, action, shown.id);
-    return changed ? [changed] : [];
+    const changed = scratchRelocatedReminder(value, shown);
+    return changed ? [changed.note] : [];
   });
   const proofs: Proposed[] = [], moving: ScratchPlacementAction['notes'] = [];
 
@@ -133,19 +151,13 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
         operationId: decision.kind === 'agree' ? null : command.operationId });
     }
   }
-  const projected = moving.length ? projectScratchPlacement(current.value, { ...action, notes: moving }) : current.value;
+  const projected = moving.length ? projectScratchPlacement(value, { ...action, notes: moving }) : value;
   if (!projected) unresolved.push(...moving.flatMap(row => {
     const note = saved.get(keyOf(row.id, row.createdAt));
     return note ? [note] : [];
   }));
-  const conflicts: ConflictDetail[] = unresolved.length ? [{
-    path: ['scratch', 'placement'], code: SCRATCH_PLACEMENT_CONFLICT,
-    base: { exists: false },
-    mine: { exists: true, value: { move: action, competing: unresolved.map(note => note.id),
-      independent: projected ? moving.map(note => note.id) : [] } satisfies ScratchPlacementComparison as unknown as Json },
-    theirs: { exists: true, value: scratchPlaceOf(unresolved[0], outline) as unknown as Json },
-  }] : [];
-  const changes = orderedScratchChanges(command.changes, current.value, projected ?? current.value);
+  const conflicts = placementConflict(requested, action, unresolved, projected ? moving : [], outline);
+  const changes = orderedScratchChanges(command.changes, value, projected ?? value);
   const { scratchPlacement: _placement, ...orderedCommand } = command;
   return { command: { ...orderedCommand, changes }, conflicts, proofs };
 }

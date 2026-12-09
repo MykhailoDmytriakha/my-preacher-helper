@@ -1,5 +1,5 @@
 import { SECTION_KEYS } from '@/utils/outlineDnd';
-import { alternateOutlineNoteTarget, materializeOutlineNotes, OLD_REMINDER_CREATED_AT, outlineNoteTargetOf, placeOfNode, placeScratchNotes, sameScratchPlace, scratchNoteAt, scratchPlaceOf } from '@/utils/scratchPlacement';
+import { alternateOutlineNoteTarget, materializedNoteAddress, materializeOutlineNotes, OLD_REMINDER_CREATED_AT, outlineNoteSketchId, outlineNoteTargetOf, placeOfNode, placeScratchNotes, sameScratchPlace, scratchNoteAt, scratchPlaceOf } from '@/utils/scratchPlacement';
 import { readOutlineNoteText } from '@/utils/sermonNoteText';
 
 import { boundedActionTime } from './actionClock';
@@ -12,11 +12,13 @@ import type { SessionCheckpoint } from './session';
 import type { DocumentData, EngineMetadata, Json } from './types';
 import type { ScratchNote, SermonOutline } from '@/models/models';
 import type { ScratchPlace } from '@/utils/scratchPlacement';
+import type { OutlineNoteTarget } from '@/utils/sermonNoteText';
 
 type Identity = Pick<ScratchNote, 'id' | 'createdAt'>;
 type PlacementTime = { observedRevision: number; time: ActionTime | null };
 type MovingNote = Identity & { predecessorOperationId?: string; original?: PlacementTime };
 type ReminderSource = { id: string; source: string };
+type ScratchReminderPreview = { note: ScratchNote; replaces?: string };
 
 export type ScratchPlacementInput = { ids: readonly string[]; place: ScratchPlace; beforeId: string | null; time: ActionTime | null;
   original?: Record<string, PlacementTime>; capturedReminders?: readonly ReminderSource[] };
@@ -112,6 +114,43 @@ function destination(outline: SermonOutline | undefined, place: ScratchPlace) {
   return placeOfNode(outline, target) ?? placeOfNode(outline, alternateOutlineNoteTarget(target));
 }
 
+function outlineHasUnsettledReminder(outline: SermonOutline | undefined, target: OutlineNoteTarget): boolean {
+  if (!outline) return false;
+  const live = readOutlineNoteText(outline, target);
+  if (live) return Boolean(live.text?.trim());
+  // An existing row that has no unique text reading is ambiguous, even if those rows are empty.
+  return Boolean(placeOfNode(outline, target) || placeOfNode(outline, alternateOutlineNoteTarget(target)));
+}
+
+/** Keep the existing card and its move history when an older device names it by the previous outline role. */
+export function resolveScratchReminderIds(value: DocumentData, move: ScratchPlacementAction): ScratchPlacementAction {
+  const identities = move.notes.concat(move.anchor ? [move.anchor] : [], move.leftAnchor ? [move.leftAnchor] : []);
+  const converted = identities.filter(note => note.createdAt === OLD_REMINDER_CREATED_AT);
+  if (!converted.length) return move;
+  const notes = sketchRows(value), outline = scratchOutline(value);
+  if (!notes || outline === null) return move;
+  const existing = new Map(notes.map(note => [note.id, note]));
+  const addressed = new Set(identities.map(note => note.id));
+  const sources = new Map(move.reminders?.map(({ source, id }) => [id, source]));
+  const aliases = new Map<string, string>();
+  for (const { id } of converted) {
+    if (existing.has(id)) continue;
+    const address = materializedNoteAddress(id);
+    if (!address || addressed.has(address.alternateId) || existing.get(address.alternateId)?.createdAt !== OLD_REMINDER_CREATED_AT) continue;
+    const capturedSource = sources.get(id);
+    if ((capturedSource && capturedSource !== outlineNoteSketchId(address.target)) || outlineHasUnsettledReminder(outline, address.target)) continue;
+    aliases.set(id, address.alternateId);
+    addressed.add(address.alternateId);
+  }
+  if (!aliases.size) return move;
+  const resolve = <T extends { id: string }>(entry: T): T => {
+    const id = aliases.get(entry.id);
+    return id ? { ...entry, id } : entry;
+  };
+  return { ...move, notes: move.notes.map(resolve), anchor: move.anchor && resolve(move.anchor),
+    ...(move.leftAnchor && { leftAnchor: resolve(move.leftAnchor) }), ...(move.reminders && { reminders: move.reminders.map(resolve) }) };
+}
+
 /** Resolve the same card if it is still inline. The submitted action never provides the words to recreate it. */
 export function scratchPlacementOpening(value: DocumentData, move: ScratchPlacementAction): DocumentData {
   if (!move.reminders?.length) return value;
@@ -129,20 +168,32 @@ export function scratchPlacementOpening(value: DocumentData, move: ScratchPlacem
   return withSketchRows({ ...value, outline: converted.outline as unknown as Json }, converted.notes);
 }
 
-/** Preview a live reminder at its new role when the queued action cannot prove it owns those words. */
-export function scratchRelocatedReminder(outline: SermonOutline | undefined, move: ScratchPlacementAction, id: string): ScratchNote | undefined {
-  const source = move.reminders?.find(reminder => reminder.id === id);
-  const target = source && outlineNoteTargetOf(source.source);
-  if (!outline || !target || placeOfNode(outline, target)) return;
+/** Preview a unique reminder in its new role when the queued move cannot prove it refers to those words. */
+export function scratchRelocatedReminder(value: DocumentData, shown: Identity): ScratchReminderPreview | undefined {
+  const { id, createdAt } = shown;
+  if (createdAt !== OLD_REMINDER_CREATED_AT) return;
+  const address = materializedNoteAddress(id), outline = scratchOutline(value);
+  if (!outline || !address || placeOfNode(outline, address.target)) return;
+  const { target } = address;
   const current = alternateOutlineNoteTarget(target);
   const place = placeOfNode(outline, current);
-  const text = place && readOutlineNoteText(outline, current)?.text;
-  if (place && text?.trim()) return scratchNoteAt(place, { id, text, createdAt: OLD_REMINDER_CREATED_AT });
+  const live = place && readOutlineNoteText(outline, current);
+  if (!place || !live) return;
+  if (live.text?.trim()) return { note: scratchNoteAt(place, { id, text: live.text, createdAt }) };
+  const converted = sketchRows(value)?.filter(note => {
+    if (note.createdAt !== createdAt) return false;
+    const other = materializedNoteAddress(note.id)?.target;
+    return other?.kind === current.kind && other.id === current.id;
+  });
+  if (converted?.length === 1 && converted[0].id !== address.alternateId) {
+    return { note: { ...converted[0], id }, replaces: converted[0].id };
+  }
 }
 
 /** Replay a drop against the current cards. Their words and the order of untouched cards are independent. */
-export function projectScratchPlacement(value: DocumentData | null, move: ScratchPlacementAction): DocumentData | null {
+export function projectScratchPlacement(value: DocumentData | null, requested: ScratchPlacementAction): DocumentData | null {
   if (!value) return null;
+  const move = resolveScratchReminderIds(value, requested);
   const opening = scratchPlacementOpening(value, move);
   const outline = scratchOutline(opening), notes = sketchRows(opening);
   if (outline === null || !notes) return null;
@@ -199,7 +250,10 @@ export function readScratchPlacementReview(checkpoint: Pick<SessionCheckpoint, '
   const comparison = conflicts[0]?.mine.value;
   if (!remoteCandidate?.value || !validComparison(comparison)
     || !conflicts.every(conflict => conflict.code === SCRATCH_PLACEMENT_CONFLICT)) return;
-  const { move, competing, independent } = comparison;
+  const move = resolveScratchReminderIds(remoteCandidate.value, comparison.move);
+  const liveIds = new Map(comparison.move.notes.map((note, index) => [note.id, move.notes[index].id]));
+  const liveId = (id: string) => liveIds.get(id) ?? id;
+  const competing = comparison.competing.map(liveId), independent = comparison.independent.map(liveId);
   const current = sketchRows(scratchPlacementOpening(remoteCandidate.value, move));
   const stored = move.notes.filter(note => independent.includes(note.id) && current?.some(row => matches(row, note)));
   const retained = new Set(stored.map(note => note.id));
@@ -212,10 +266,12 @@ export function scratchPlacementReviewVersions(checkpoint: SessionCheckpoint) {
   const review = readScratchPlacementReview(checkpoint);
   if (!review) return;
   const local = projectScratchPlacement(review.stored, { ...review.move, notes: review.local });
-  const describe = (value: DocumentData | null, preview: readonly ScratchNote[] = []) => {
+  const describe = (value: DocumentData | null, preview: readonly ScratchReminderPreview[] = []) => {
     const notes = value && sketchRows(value), outline = value && scratchOutline(value);
     if (!notes || outline === null) return [];
-    const shown = [...preview, ...notes];
+    const replacements = new Map(preview.flatMap(({ note, replaces }) => replaces ? [[replaces, note] as const] : []));
+    const inline = preview.filter(({ replaces }) => !replaces).map(({ note }) => note);
+    const shown = [...inline, ...notes.map(note => replacements.get(note.id) ?? note)];
     return shown.flatMap((note, index) => {
       if (!review.competing.includes(note.id)) return [];
       const place = scratchPlaceOf(note, outline);
@@ -226,14 +282,13 @@ export function scratchPlacementReviewVersions(checkpoint: SessionCheckpoint) {
     });
   };
   const stored = scratchPlacementOpening(review.stored, review.move);
-  const outline = scratchOutline(stored);
   const notes = sketchRows(stored);
-  const changed = outline && review.competing.flatMap(id => {
-    const reminder = !notes?.some(note => note.id === id) && scratchRelocatedReminder(outline, review.move, id);
+  const changed = review.move.notes.flatMap(shown => {
+    const reminder = review.competing.includes(shown.id) && !notes?.some(note => note.id === shown.id) && scratchRelocatedReminder(stored, shown);
     return reminder ? [reminder] : [];
   });
-  return { identity: review.identity, mine: describe(local), stored: describe(stored, changed || []), keepMineDisabled: !local,
-    ...(changed?.length && { sourceChanged: true }) };
+  return { identity: review.identity, mine: describe(local), stored: describe(stored, changed), keepMineDisabled: !local,
+    ...(changed.length && { sourceChanged: true }) };
 }
 
 /** A version choice must reapply the reviewed move only, even if unrelated cards were moved meanwhile. */
@@ -246,9 +301,10 @@ export function resolveScratchPlacementReview(checkpoint: SessionCheckpoint, cap
   const value = notes.length ? projectScratchPlacement(review.stored, { ...review.move, notes }) : review.stored;
   const changed = () => Object.assign(new Error('The compared scratch placement changed'), { code: 'decision-changed' });
   if (!value || !confirmed.value || confirmed.metadata?.generation !== remoteCandidate?.metadata?.generation) throw changed();
-  if (!captured || !equalValues(captured.place, review.move.place) || !equalValues(captured.anchor, review.move.anchor)
-    || !equalValues(captured.leftAnchor ?? null, review.move.leftAnchor ?? null)
-    || !equalValues(captured.notes.map(identityOf), review.move.notes.map(identityOf))) throw changed();
+  const submitted = captured && resolveScratchReminderIds(review.stored, captured);
+  if (!submitted || !equalValues(submitted.place, review.move.place) || !equalValues(submitted.anchor, review.move.anchor)
+    || !equalValues(submitted.leftAnchor ?? null, review.move.leftAnchor ?? null)
+    || !equalValues(submitted.notes.map(identityOf), review.move.notes.map(identityOf))) throw changed();
   const rows = sketchRows(value);
   const outline = scratchOutline(value);
   const place = outline !== null && destination(outline, review.move.place);
