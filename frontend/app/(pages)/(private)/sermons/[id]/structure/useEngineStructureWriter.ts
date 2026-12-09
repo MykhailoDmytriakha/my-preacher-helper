@@ -209,7 +209,9 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       if (!note.text) return Promise.resolve();
       return edit(current => {
         if ((current.scratch ?? []).some(existing => existing.id === note.id)) return { next: current, result: undefined };
-        const place = placeOfNode(current.outline, target);
+        // The editor may have opened before the same node changed level.
+        const place = placeOfNode(current.outline, target)
+          ?? placeOfNode(current.outline, { id: target.id, kind: target.kind === 'point' ? 'subpoint' : 'point' });
         // The point is gone (removed on another device, or not saved yet): say so, so the typed words stay open.
         if (!place) throw new Error('The point for this scratch note is not in the saved plan');
         return { next: { ...current, scratch: [...(current.scratch ?? []), scratchNoteAt(place, note)] }, result: undefined };

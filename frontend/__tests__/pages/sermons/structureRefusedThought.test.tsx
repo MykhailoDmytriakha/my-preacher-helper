@@ -541,13 +541,9 @@ const reminderCases = [
   { kind: 'point', moved: false },
   { kind: 'subpoint', moved: false },
   { kind: 'point', moved: true },
+  { kind: 'subpoint', moved: true },
 ] as const;
-/**
- * `moved`: while the reminder is being typed, the other device makes its point a sub-point. The page redraws the
- * node on its new level and the open field goes with the old card — the typed words are lost without a word
- * (BUG-20261207-reminder-typed-while-node-changes-level-is-lost). The window kept its board as it was opened and
- * saved the words under the moved node; the page must do as much. Marked failing until it does.
- */
+// Changing the level must keep the original field mounted until the same node can take the edit.
 const reminderCase = async ({ kind, moved }: typeof reminderCases[number]) => {
   const opening = 'Note text at the opening';
   const mine = 'Note typed in the editor';
@@ -557,10 +553,11 @@ const reminderCase = async ({ kind, moved }: typeof reminderCases[number]) => {
       subPoints: [{ id: 'child', text: childTitle, position: 1, ...(kind === 'subpoint' && { note: words }) }] },
   ], conclusion: [] });
   const outline = shownOutline(opening, 'Child point');
-  const fresh = moved
-    ? { ...outline, main: [{ id: 'child', text: 'New parent of the original point',
-      subPoints: [{ id: 'point', text: 'Parent point', position: 1, note: opening }] }] }
-    : shownOutline(saved, 'New child title on the second device');
+  const demoted = { ...outline, main: [{ id: 'child', text: 'New parent of the original point',
+    subPoints: [{ id: 'point', text: 'Parent point', position: 1, note: opening }] }] };
+  const promoted = { ...outline, main: [{ id: 'point', text: 'Parent point', subPoints: [] },
+    { id: 'child', text: 'Child point', note: opening, subPoints: [] }] };
+  const fresh = moved ? (kind === 'point' ? demoted : promoted) : shownOutline(saved, 'New child title on the second device');
   const sermon = { id: resource.id, userId: 'owner', title: 'Test sermon', verse: '', date: '2026-11-07', thoughts: [thought], structure, outline } satisfies Sermon;
   const h = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false }, value: sermon });
   jest.mocked(createBrowserDataEngine).mockImplementation(() => h.createBrowser({ withCollections: true }));
@@ -577,12 +574,16 @@ const reminderCase = async ({ kind, moved }: typeof reminderCases[number]) => {
     const note = screen.getByDisplayValue(opening);
     fireEvent.change(note, { target: { value: mine } });
     await act(async () => h.remote({ outline: fresh }));
+    expect(note).toBeInTheDocument();
+    expect(note).toHaveValue(mine);
     fireEvent.keyDown(note, { key: 'Enter' });
     await waitFor(() => expect(note).not.toBeInTheDocument());
     if (moved) {
-      await waitFor(() => expect(h.server.value?.outline).toEqual({ ...fresh, main: [{ ...fresh.main[0],
-        subPoints: [{ ...fresh.main[0].subPoints[0], note: mine }],
-      }] }), { timeout: 1500 });
+      const savedOutline = kind === 'point' ? { ...demoted, main: [{ ...demoted.main[0],
+        subPoints: [{ ...demoted.main[0].subPoints[0], note: mine }],
+      }] } : { ...promoted, main: [promoted.main[0], { ...promoted.main[1], note: mine }] };
+      await waitFor(() => expect(h.server.value?.outline).toEqual(savedOutline), { timeout: 1500 });
+      await screen.findByText(mine);
       expect(screen.queryByRole('region', { name: 'dataSync.versionComparison' })).not.toBeInTheDocument();
       return;
     }
@@ -618,7 +619,35 @@ const reminderCase = async ({ kind, moved }: typeof reminderCases[number]) => {
   }
 };
 it.each(reminderCases.filter(item => !item.moved))('handles a competing $kind reminder on the structure page', reminderCase);
-it.failing('saves a reminder typed while the other device made its point a sub-point', () => reminderCase(reminderCases[2]));
+it.each(reminderCases.filter(item => item.moved))('saves a $kind reminder typed during a remote level change', reminderCase);
+
+it('files a new sketch under the same node after the node becomes a sub-point', async () => {
+  const point = { id: 'point', text: 'Point where the sketch began' };
+  const parent = { id: 'parent', text: 'Destination parent' };
+  const outline = { introduction: [point], main: [parent], conclusion: [] };
+  const h = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false },
+    value: { id: resource.id, userId: 'owner', title: 'Test sermon', verse: '', date: '2026-11-07', thoughts: [thought], structure, outline } });
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => h.createBrowser({ withCollections: true }));
+  const view = render(<TestProviders><DataEngineProvider><StructurePage /></DataEngineProvider></TestProviders>);
+  try {
+    await screen.findByRole('heading', { name: point.text, level: 4 });
+    const [addSketch] = screen.getAllByRole('button', { name: 'scratch.node.label' });
+    fireEvent.click(addSketch);
+    const field = screen.getByPlaceholderText('planEditor.note.placeholder');
+    const words = 'A new sketch that follows the node';
+    fireEvent.change(field, { target: { value: words } });
+    const moved = { ...outline, introduction: [], main: [{ ...parent, subPoints: [{ ...point, position: 1 }] }] };
+    await act(async () => h.remote({ outline: moved }));
+    expect(field).toHaveValue(words);
+    expect(field).toBeInTheDocument();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(h.server.value?.scratch).toEqual([
+      expect.objectContaining({ text: words, section: 'main', outlinePointId: parent.id, subPointId: point.id }),
+    ]));
+    expect(h.server.value?.outline).toEqual(moved);
+    await screen.findByText(words);
+  } finally { view.unmount(); }
+});
 
 it.each([
   { side: 'local', discardEarlier: false },

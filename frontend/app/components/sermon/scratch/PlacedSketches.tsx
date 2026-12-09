@@ -13,18 +13,23 @@ import type { ScratchNote, SermonOutline } from '@/models/models';
 import type { OutlineNoteTarget, SaveSermonNoteText } from '@/utils/sermonNoteText';
 
 const NO_NOTES = new Map<string, ScratchNote[]>();
-const PlacedSketchesContext = createContext<{ byNode: Map<string, ScratchNote[]>; onMoveSketch?: (id: string) => void }>({ byNode: NO_NOTES });
+const PlacedSketchesContext = createContext<{
+  byNode: Map<string, ScratchNote[]>;
+  onMoveSketch?: (id: string) => void;
+  holdWhileEditing?: () => () => void;
+}>({ byNode: NO_NOTES });
 
 /**
  * Lets every point and sub-point below show the scratch notes filed under it. The outline is the one the
  * screen shows, so a point renamed or moved there still finds its notes.
  */
-export function PlacedSketchesProvider({ notes, outline, onMoveSketch, children }: {
+export function PlacedSketchesProvider({ notes, outline, onMoveSketch, holdWhileEditing, children }: {
   notes: readonly ScratchNote[] | undefined; outline: SermonOutline | undefined; children: React.ReactNode;
   onMoveSketch?: (id: string) => void;
+  holdWhileEditing?: () => () => void;
 }) {
   const byNode = useMemo(() => (notes?.length ? scratchByOutlineNode(notes, outline) : NO_NOTES), [notes, outline]);
-  const value = useMemo(() => ({ byNode, onMoveSketch }), [byNode, onMoveSketch]);
+  const value = useMemo(() => ({ byNode, onMoveSketch, holdWhileEditing }), [byNode, onMoveSketch, holdWhileEditing]);
   return <PlacedSketchesContext.Provider value={value}>{children}</PlacedSketchesContext.Provider>;
 }
 
@@ -64,7 +69,7 @@ export function NodeSketches({ node, outlineNote, isReadOnly = false, indentClas
 }) {
   const { t } = useTranslation();
   const writer = useStructureWriter();
-  const { byNode, onMoveSketch } = useContext(PlacedSketchesContext);
+  const { byNode, onMoveSketch, holdWhileEditing } = useContext(PlacedSketchesContext);
   const notes = byNode.get(node.id) ?? [];
   // The row itself offers no command on a read-only list (`PointNote`).
   const move = (id: string) => onMoveSketch ? () => onMoveSketch(id) : undefined;
@@ -87,7 +92,7 @@ export function NodeSketches({ node, outlineNote, isReadOnly = false, indentClas
     ? <MoverGap height={gap.height} className={`${indentClass} mt-1`} /> : null;
   const reminder = reminderId && outlineNote && (
     <PointNote note={outlineNote.text} onChange={outlineNote.onChange} captureSave={outlineNote.captureSave}
-      onMove={move(reminderId)} onEditingChange={onBoard ? setReminderEditing : undefined}
+      onMove={move(reminderId)} onEditingChange={onBoard ? setReminderEditing : undefined} holdWhileEditing={holdWhileEditing}
       isReadOnly={isReadOnly} indentClass={indentClass} addRevealClass={addRevealClass} labels={labels} />
   );
   const rows = (
@@ -102,7 +107,7 @@ export function NodeSketches({ node, outlineNote, isReadOnly = false, indentClas
         <React.Fragment key={note.id}>
           {gapBefore(sketchItemId(note.id))}
           <SketchRow id={note.id} onBoard={onBoard} note={note.text} isReadOnly={!canWrite} indentClass={indentClass}
-            addRevealClass={addRevealClass} labels={labels} onMove={move(note.id)}
+            addRevealClass={addRevealClass} labels={labels} onMove={move(note.id)} holdWhileEditing={holdWhileEditing}
             onChange={(text) => { void (text ? writer.editSketch?.(note, text) : writer.deleteSketch?.(note))?.catch(() => undefined); }}
             captureSave={writer.captureSketchEdit && (() => {
               const save = writer.captureSketchEdit!(note);
@@ -125,7 +130,7 @@ export function NodeSketches({ node, outlineNote, isReadOnly = false, indentClas
       {canWrite && (
         // A refused add keeps the field open with the typed words (the save is awaited, not fired and forgotten).
         <PointNote note={undefined} indentClass={indentClass} addRevealClass={addRevealClass} labels={labels}
-          onChange={() => undefined}
+          onChange={() => undefined} holdWhileEditing={holdWhileEditing}
           captureSave={() => (text) => (text ? writer.addSketch!(node, text).then(() => undefined) : undefined)} />
       )}
     </>

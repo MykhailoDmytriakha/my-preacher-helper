@@ -53,6 +53,8 @@ interface PointNoteProps {
   editActions?: { save: string; cancel: string };
   /** Tells the host when editing opens and closes (it may hide its own buttons meanwhile). */
   onEditingChange?: (editing: boolean) => void;
+  /** Keep the host's view mounted until the edit ends, including a rejected save. */
+  holdWhileEditing?: () => () => void;
   /**
    * Wording overrides for hosts where "reminder note" is the wrong noun. The scratch
    * board edits a *scratch note* with this same editor, and the plan-editor labels
@@ -96,6 +98,7 @@ const PointNote: React.FC<PointNoteProps> = ({
   editSignal = 0,
   editActions,
   onEditingChange,
+  holdWhileEditing,
   labels,
 }) => {
   const body = appearance === 'body';
@@ -156,6 +159,11 @@ const PointNote: React.FC<PointNoteProps> = ({
   const editingChangeRef = useRef(onEditingChange);
   editingChangeRef.current = onEditingChange;
   useEffect(() => { editingChangeRef.current?.(editing); }, [editing]);
+  const holdEditRef = useRef(holdWhileEditing);
+  holdEditRef.current = holdWhileEditing;
+  useLayoutEffect(() => {
+    if (editing) return holdEditRef.current?.();
+  }, [editing]);
 
   const commit = () => {
     if (awaitingCapture.current) return;

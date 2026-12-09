@@ -13437,3 +13437,11 @@ In Series → Edit Series and in the sermon header, a failed “Keep the server 
 Three regressions failed on the previous code and an additional timing case failed on the first candidate. All four passed on the fixed version. The overlapping confirmation control and all 169 related tests passed. Production build, TypeScript, scoped lint and independent review passed. Hidden Chrome reproduced the missed check on the previous exact commit and verified the fixed Series screen with a temporary read error. When the server still matched, the button returned and completed with no further Save. With genuinely different newer server words, ordinary recovery stayed available. Evidence is in `artifacts/dec04-r3-keep-failure/`.
 
 After authorized release, verify an ordinary series description edit and a sermon field edit on disposable data. If a matching recovery appears during normal use, confirm and reload. Keep timing and transport fault scenarios on the isolated emulator.
+
+### BUG-20261207-reminder-typed-while-node-changes-level-is-lost · Keep a structure sketch open when its node changes level
+
+In Sermons → open a sermon → Structure → Sort thoughts, a remote promotion or demotion can arrive while an inline reminder or sketch is being typed. The board waits while the editor is open. After Save, the words follow the same outline node and the board catches up. A newly typed sketch resolves that node at its current level when it saves.
+
+Three regressions went red to green, and 61 related tests passed. TypeScript, production compilation, scoped lint and independent review passed. Hidden Chrome with local emulators proved an edited reminder and a new sketch survived the acknowledged move, saved under the moved node and remained after reload. Evidence is in artifacts/dec08-node-reminder-level-change/README.md.
+
+After authorized release, use one disposable sermon on two devices to move an outline node while a reminder is being edited. Save and confirm the words under the same node in its new location after reopening.

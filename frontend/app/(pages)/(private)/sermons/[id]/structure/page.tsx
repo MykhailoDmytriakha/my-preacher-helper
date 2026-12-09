@@ -385,8 +385,14 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     await refreshAiUsage();
   }, [handleAiSort, refreshAiUsage]);
 
-  // A thing in the hand or an AI review owns the board; the engine's rebuild waits and then catches up.
-  const holdingBoard = carriedThoughtId !== null || carriedPlanNode !== null || carryingSketch || handWrites > 0 || isDiffModeActive;
+  const [openSketchEditors, setOpenSketchEditors] = useState(0);
+  const holdBoardForSketch = useCallback(() => {
+    setOpenSketchEditors(count => count + 1);
+    return () => setOpenSketchEditors(count => count - 1);
+  }, []);
+  // A gesture, open sketch or AI review owns the board; the engine's rebuild waits and then catches up.
+  const holdingBoard = carriedThoughtId !== null || carriedPlanNode !== null || carryingSketch || handWrites > 0
+    || openSketchEditors > 0 || isDiffModeActive;
   holdingRef.current = holdingBoard;
   useEffect(() => {
     if (!holdingBoard) syncFromEngine();
@@ -1205,7 +1211,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   return (
     <ScriptureLinksInWindow writtenIn={sermonLanguage(sermon)} toBible={false}>
     {/* The notes filed on the «Наброски» board show under their points. */}
-    <PlacedSketchesProvider notes={sermon.scratch} outline={sermon.outline} onMoveSketch={showMoveCommands ? setMovingSketchId : undefined}>
+    <PlacedSketchesProvider notes={sermon.scratch} outline={sermon.outline} holdWhileEditing={holdBoardForSketch}
+      onMoveSketch={showMoveCommands ? setMovingSketchId : undefined}>
     <div className="px-4 pb-4">
       {/* `empty:hidden`: a silent status leaves no margin behind. */}
       <div className="mb-4 empty:hidden">{syncStatus}</div>
