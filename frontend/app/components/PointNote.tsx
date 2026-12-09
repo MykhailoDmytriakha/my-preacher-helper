@@ -29,8 +29,8 @@ interface PointNoteProps {
    * so it decides how the affordance reveals.
    */
   addRevealClass?: string;
-  /** Hide the inline × clear button (e.g. when the parent already provides its own delete). */
-  hideClearButton?: boolean;
+  /** The host provides the delete button and asks before deleting, including on an empty edit. */
+  hostHandlesDelete?: boolean;
   /** Open the host's move window for this filled note. */
   onMove?: () => void;
   /**
@@ -65,7 +65,7 @@ interface PointNoteProps {
     clear: string;
     /** Text of the empty "+ note" affordance. */
     add: string;
-    /** Title of the question asked before the × clears the note, said when the question is shown. */
+    /** Title of the question asked before clearing the note, said when the question is shown. */
     deleteConfirm: ConfirmKey;
   };
 }
@@ -84,7 +84,7 @@ const PointNote: React.FC<PointNoteProps> = ({
   isReadOnly = false,
   indentClass = '',
   addRevealClass = 'opacity-100',
-  hideClearButton = false,
+  hostHandlesDelete = false,
   onMove,
   tone = 'note',
   appearance = 'reminder',
@@ -139,7 +139,7 @@ const PointNote: React.FC<PointNoteProps> = ({
   const startEdit = () => {
     if (isReadOnly) return;
     blurSaveRef.current = true;
-    openingText.current = note?.trim() || undefined;
+    openingText.current = note;
     openedSave.current = captureSave?.();
     setText(note ?? '');
     setEditing(true);
@@ -156,44 +156,64 @@ const PointNote: React.FC<PointNoteProps> = ({
     if (editing) return holdEditRef.current?.();
   }, [editing]);
 
-  const commit = () => {
-    if (awaitingCapture.current) return;
-    const next = text.trim() || undefined;
-    // The saved note can refresh while this field still displays the opening text.
-    // One declared signature: a call through `a ?? b` of two function types is typed by reducing a union of
-    // their return types, and TypeScript's incremental check reduced `void | Promise<void>` to `void` with a
-    // cache from an older build, failing the Vercel build of 9a1c075c6 on this very line.
-    const save: SaveSermonNoteText = openedSave.current ?? onChange;
-    const capture = next !== openingText.current && next !== note ? save(next) : undefined;
-    if (!capture) {
-      setEditing(false);
-      return;
-    }
+  const finishCapture = (capture: Promise<void | boolean>) => {
     awaitingCapture.current = true;
     setCapturing(true);
-    void capture.then(() => setEditing(false), () => undefined).finally(() => {
+    void capture.then(close => {
+      if (close !== false) setEditing(false);
+    }, () => undefined).finally(() => {
       awaitingCapture.current = false;
       setCapturing(false);
     });
   };
 
-  const clearAfterAsking = async () => {
-    const ticket = { text: note ?? '', save: captureSave?.() };
+  const clearAfterAsking = async (original: string, save: SaveSermonNoteText | undefined) => {
+    const ticket = { text: original };
     askedRef.current = ticket;
     const confirmed = await confirm({
       title: labels.deleteConfirm,
       description: { said: ticket.text },
       confirmText: { key: 'common.delete' },
     });
-    if (askedRef.current !== ticket) return;
+    if (askedRef.current !== ticket) return false;
     askedRef.current = null;
     const latest = latestRef.current;
     if (!confirmed) {
       clearButtonRef.current?.focus();
+      return false;
+    }
+    if (latest.isReadOnly || latest.note !== ticket.text) return false;
+    await (save ?? latest.onChange)(undefined);
+    return true;
+  };
+
+  const commit = (keepEditorOnDecline: boolean) => {
+    if (awaitingCapture.current) return;
+    const next = text.trim() || undefined;
+    const opening = openingText.current;
+    if (next === (opening?.trim() || undefined) || next === note) {
+      setEditing(false);
       return;
     }
-    if (latest.isReadOnly || latest.note !== ticket.text) return;
-    await Promise.resolve((ticket.save ?? latest.onChange)(undefined)).catch(() => undefined);
+    if (!next && !hostHandlesDelete) {
+      // Erasing the words you opened cannot authorize erasing replacement words.
+      if (!opening || opening !== note || isReadOnly) {
+        setEditing(false);
+        return;
+      }
+      finishCapture(clearAfterAsking(opening, openedSave.current).then(cleared => {
+        if (cleared || !keepEditorOnDecline || latestRef.current.note !== opening || latestRef.current.isReadOnly) return true;
+        // Restore the saved words into the same field so the question can return keyboard focus to it.
+        setText(opening);
+        return false;
+      }));
+      return;
+    }
+    // Keep a single declared signature so incremental TypeScript checks retain the Promise return type.
+    const save: SaveSermonNoteText = openedSave.current ?? onChange;
+    const capture = save(next);
+    if (capture) finishCapture(capture);
+    else setEditing(false);
   };
 
   const cancel = () => {
@@ -207,8 +227,11 @@ const PointNote: React.FC<PointNoteProps> = ({
       blurSaveRef.current = true;
       return;
     }
-    commit();
+    commit(false);
   };
+
+  // A portal's clicks still bubble through React to the note's host.
+  const deleteQuestion = <span className="contents" onClick={(e) => e.stopPropagation()}>{confirmDialog}</span>;
 
   if (editing) {
     return (
@@ -226,7 +249,7 @@ const PointNote: React.FC<PointNoteProps> = ({
               cancel();
             } else if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              commit();
+              commit(true);
             }
           }}
           placeholder={placeholderText}
@@ -240,12 +263,13 @@ const PointNote: React.FC<PointNoteProps> = ({
               className="inline-flex h-9 items-center rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
               {editActions.cancel}
             </button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={commit} disabled={capturing}
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => commit(true)} disabled={capturing}
               className="inline-flex h-9 items-center rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white hover:bg-violet-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-violet-500 dark:hover:bg-violet-400">
               {editActions.save}
             </button>
           </div>
         )}
+        {deleteQuestion}
       </div>
     );
   }
@@ -273,12 +297,12 @@ const PointNote: React.FC<PointNoteProps> = ({
               <ArrowsUpDownIcon className="h-3 w-3" aria-hidden="true" />
             </button>
           )}
-          {!isReadOnly && !hideClearButton && (
+          {!isReadOnly && !hostHandlesDelete && (
             <button type="button"
               ref={clearButtonRef}
               onClick={(e) => {
                 e.stopPropagation();
-                void clearAfterAsking();
+                void clearAfterAsking(note, captureSave?.()).catch(() => undefined);
               }}
               className={`${hoverActions.actions} not-italic flex-shrink-0 rounded p-0.5 text-slate-300 hover:text-red-500 dark:text-gray-600 dark:hover:text-red-400 focus:outline-none focus-visible:ring-1 focus-visible:ring-red-400/50`}
               aria-label={clearText}
@@ -287,12 +311,7 @@ const PointNote: React.FC<PointNoteProps> = ({
             </button>
           )}
         </div>
-        {/* The question is a portal, but React still bubbles its clicks through this tree:
-            stop them here so answering it never reaches a host's click handler. Keys are left
-            alone: Escape must reach the modal layer that closes the topmost window. */}
-        <span className="contents" onClick={(e) => e.stopPropagation()}>
-          {confirmDialog}
-        </span>
+        {deleteQuestion}
       </>
     );
   }

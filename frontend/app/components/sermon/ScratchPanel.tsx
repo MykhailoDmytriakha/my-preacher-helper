@@ -282,7 +282,7 @@ export default function ScratchPanel({
         })}
         isReadOnly={isNoteEditingLocked}
         addRevealClass="opacity-100"
-        hideClearButton
+        hostHandlesDelete
         tone="neutral"
         appearance="body"
         clickToEdit={false}

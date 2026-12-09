@@ -114,15 +114,55 @@ describe('PointNote editing', () => {
     expect(clear.parentElement).toHaveClass('row');
   });
 
-  it('still clears a note when the user removes its text', () => {
+  it('asks before clearing a note when the user removes its text', async () => {
     const onChange = jest.fn();
-    render(<PointNote labels={labels} note="Original note" onChange={onChange} />);
+    const save = jest.fn().mockResolvedValue(undefined);
+    render(<PointNote labels={labels} note="Original note" onChange={onChange} captureSave={() => save} />);
     fireEvent.click(screen.getByText('Original note'));
     const field = screen.getByRole('textbox');
     fireEvent.change(field, { target: { value: '' } });
     fireEvent.keyDown(field, { key: 'Enter' });
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith(undefined);
+    fireEvent.blur(field);
+    expect(save).not.toHaveBeenCalled();
+    const question = await screen.findByRole('dialog', { name: labels.deleteConfirm.key });
+    expect(within(question).getByText('Original note')).toBeInTheDocument();
+    fireEvent.click(within(question).getByText('common.delete'));
+    await waitFor(() => expect(field).not.toBeInTheDocument());
+    expect(save.mock.calls).toEqual([[undefined]]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('keeps replacement words that arrive before deletion (question open: %s)', async questionOpen => {
+    const save = jest.fn();
+    const { rerender } = render(<PointNote labels={labels} note="Original note" onChange={save} />);
+    fireEvent.click(screen.getByText('Original note'));
+    const field = screen.getByRole('textbox');
+    fireEvent.change(field, { target: { value: '' } });
+    if (questionOpen) {
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    }
+    rerender(<PointNote labels={labels} note="Newer words" onChange={save} />);
+    if (!questionOpen) fireEvent.keyDown(field, { key: 'Enter' });
+
+    await waitFor(() => expect(screen.getByText('Newer words')).toBeVisible());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('restores the saved words in the editor when Escape declines a keyboard-initiated deletion', async () => {
+    const onChange = jest.fn();
+    render(<PointNote labels={labels} note="Keep these words" onChange={onChange} />);
+    fireEvent.click(screen.getByText('Keep these words'));
+    const field = screen.getByRole('textbox');
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const question = await screen.findByRole('dialog');
+    fireEvent.keyDown(within(question).getByText('common.cancel'), { key: 'Escape' });
+
+    await waitFor(() => expect(field).toHaveValue('Keep these words'));
+    expect(field).not.toHaveAttribute('readonly');
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('cancels an expanded draft with Escape without persisting it', () => {

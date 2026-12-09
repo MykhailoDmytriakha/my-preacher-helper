@@ -106,20 +106,36 @@ describe('NodeSketches', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it.each([['A revised reminder', 'A revised reminder'], ['   ', undefined]])(
-    'saves %j from a sub-point reminder on blur',
-    (words, expected) => {
-      const onChange = jest.fn();
-      const writer = renderNode({ kind: 'subpoint', id: 's1' }, { text: 'Old reminder', onChange });
-      fireEvent.click(screen.getByText('Old reminder'));
-      const field = screen.getByDisplayValue('Old reminder');
-      fireEvent.change(field, { target: { value: words } });
-      fireEvent.blur(field);
+  it('saves new words from a sub-point reminder on blur', () => {
+    const onChange = jest.fn();
+    const writer = renderNode({ kind: 'subpoint', id: 's1' }, { text: 'Old reminder', onChange });
+    fireEvent.click(screen.getByText('Old reminder'));
+    const field = screen.getByDisplayValue('Old reminder');
+    fireEvent.change(field, { target: { value: 'A revised reminder' } });
+    fireEvent.blur(field);
 
-      expect(onChange).toHaveBeenCalledWith(expected);
-      expect(writer.editSketch).not.toHaveBeenCalled();
-    },
-  );
+    expect(onChange).toHaveBeenCalledWith('A revised reminder');
+    expect(writer.editSketch).not.toHaveBeenCalled();
+  });
+
+  it.each(['Old reminder', 'On the sub-point'])('keeps %s when cancelling a deletion from blank text', async text => {
+    const onChange = jest.fn();
+    const writer = renderNode({ kind: 'subpoint', id: 's1' }, { text: 'Old reminder', onChange });
+    fireEvent.click(screen.getByText(text));
+    const field = screen.getByDisplayValue(text);
+    fireEvent.change(field, { target: { value: '   ' } });
+    fireEvent.blur(field);
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(writer.deleteSketch).not.toHaveBeenCalled();
+    const question = await screen.findByRole('dialog', { name: 'scratch.node.deleteConfirm' });
+    expect(within(question).getByText(text)).toBeInTheDocument();
+    fireEvent.click(within(question).getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(screen.getByText(text)).toBeVisible());
+    expect(field).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(writer.deleteSketch).not.toHaveBeenCalled();
+  });
 
   it('clears only the reminder from the latest outline after confirmation', async () => {
     const node = { kind: 'point', id: 'p1' } as const;
