@@ -182,6 +182,17 @@ describe('useScratchDataDocument', () => {
     expect(s.notes().filter(row => row.id !== moving.id)).toEqual(others);
   });
 
+  it.each(['missing', 'at another point'])('refuses a named neighbour that is already %s at capture', async kind => {
+    const live = [moving, first, ...(kind === 'missing' ? [] : [{ ...note('next'), section: 'introduction' as const, outlinePointId: 'intro' }])];
+    const s = setup({ userId: 'owner', outline: json(moveOutline), scratch: json(live) });
+    const { result } = renderHook(() => useScratchDataDocument('sermon'));
+
+    await act(async () => {
+      await expect(result.current.placeScratchNotes([moving.id], destination, next.id)).rejects.toMatchObject({ code: 'scratch-placement-gap-gone' });
+    });
+    expect(s.notes()).toEqual(live);
+  });
+
   it('materializes both a moved legacy reminder and a legacy gap anchor in one write', async () => {
     const from = { kind: 'point', id: 'intro' } as const;
     const before = { kind: 'subpoint', id: 'end-sub' } as const;

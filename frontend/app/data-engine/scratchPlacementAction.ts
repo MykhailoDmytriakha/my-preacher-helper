@@ -191,6 +191,8 @@ export function projectScratchPlacement(value: DocumentData | null, requested: S
     return note && matches(note, shown) && inLane(note) ? note : undefined;
   };
   const right = sameAnchor(anchor), left = right ? undefined : sameAnchor(move.leftAnchor);
+  // A named gap can follow a surviving neighbour. Only an explicit end-of-lane drop can omit both.
+  if (anchor && !right && !left) return null;
   const moving = new Set(move.notes.map(note => note.id));
   const before = right ?? (left && notes.slice(notes.indexOf(left) + 1).find(note => !moving.has(note.id) && inLane(note)));
   return withSketchRows(opening, placeScratchNotes(notes, move.notes.map(note => note.id), place, before?.id));
@@ -215,8 +217,10 @@ export function captureScratchPlacement(before: DocumentData | null, after: Docu
   });
   const beforeId = input.beforeId && (converted?.ids.get(input.beforeId) ?? input.beforeId);
   const neighbour = beforeId && notes.find(note => note.id === beforeId);
+  const place = resolveScratchDestination(outline, input.place);
+  if (!place || (beforeId && (!neighbour || !sameScratchPlace(scratchPlaceOf(neighbour, outline), place)))) return;
   const left = neighbour && notes.slice(0, notes.indexOf(neighbour)).findLast(note => !ids.includes(note.id)
-    && sameScratchPlace(scratchPlaceOf(note, outline), input.place));
+    && sameScratchPlace(scratchPlaceOf(note, outline), place));
   const reminders = converted && Array.from(converted.ids, ([source, id]) => ({ id, source }));
   const action = { notes: selected, place: input.place, anchor: neighbour ? identityOf(neighbour) : null,
     ...(left && { leftAnchor: identityOf(left) }), ...(reminders?.length && { reminders }), time: input.time, observedRevision: metadata?.revision ?? 0 };

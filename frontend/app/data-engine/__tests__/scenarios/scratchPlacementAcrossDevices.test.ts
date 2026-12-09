@@ -609,6 +609,49 @@ describe('moving scratch notes from two devices signed into the same account', (
     expect(await world.questions()).toEqual([]);
   });
 
+  it.each(['removed', 'moved'])('keeps the card at its saved place when its only gap neighbour was %s', async changed => {
+    const anchored = ['right', 'last'].map(id => ({
+      ...notes[0], id, outlinePointId: 'opening', section: 'introduction' as const,
+    }));
+    const { phone, desk, phoneEditor, deskEditor } = await openPair([...notes, ...anchored]);
+    await move(phone, phoneEditor, 'first', opening, 'right');
+    if (changed === 'moved') await move(desk, deskEditor, 'right', body);
+    else await desk.save(sermonRef, value => ({ ...value, scratch: scratchValue(scratchOf(value).filter(card => card.id !== 'right')) }));
+    await world.settle();
+    await phone.goOnline();
+
+    const stored = scratchOf((await world.snapshot(sermonRef)).value);
+    expect(stored.filter(card => card.outlinePointId === 'opening').map(card => card.id)).toEqual(['last']);
+    expect(stored.find(card => card.id === 'first')).toEqual(notes[0]);
+    expect(stored.find(card => card.id === 'right')?.outlinePointId).toBe(changed === 'moved' ? 'body' : undefined);
+    expect(await world.questions()).toEqual([expect.objectContaining({ device: 'phone' })]);
+    expect(scratchPlacementReviewVersions(phoneEditor.getState().checkpoint)).toMatchObject({ keepMineDisabled: true });
+    await phone.run(() => phoneEditor.acceptRemote());
+    await world.settle();
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('keeps the typed placement review when an earlier offline save acknowledges the missing neighbour', async () => {
+    const anchored = ['right', 'last'].map(id => ({
+      ...notes[0], id, outlinePointId: 'opening', section: 'introduction' as const,
+    }));
+    const { phone, desk, phoneEditor } = await openPair([...notes, ...anchored]);
+    await phone.saveField(sermonRef, 'title', 'The title saved before the move');
+    await move(phone, phoneEditor, 'first', opening, 'right');
+    await desk.save(sermonRef, value => ({ ...value, scratch: scratchValue(scratchOf(value).filter(card => card.id !== 'right')) }));
+    await world.settle();
+    await phone.goOnline();
+
+    const saved = (await world.snapshot(sermonRef)).value;
+    expect(saved?.title).toBe('The title saved before the move');
+    expect(scratchOf(saved)).toEqual([...notes, anchored[1]]);
+    expect(scratchPlacementReviewVersions(phoneEditor.getState().checkpoint)).toMatchObject({ keepMineDisabled: true });
+    await phone.run(() => phoneEditor.acceptRemote());
+    await world.settle();
+    expect((await world.snapshot(sermonRef)).value).toEqual(saved);
+    expect(await world.questions()).toEqual([]);
+  });
+
   it('retains a later move through removal and restoration of the same card', async () => {
     const { phone, desk, phoneEditor, deskEditor } = await openPair();
     await move(phone, phoneEditor, 'first', opening);

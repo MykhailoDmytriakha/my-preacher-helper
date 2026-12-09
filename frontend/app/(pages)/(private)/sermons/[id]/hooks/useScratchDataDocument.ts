@@ -3,7 +3,7 @@ import { newClientId } from '@/utils/clientId';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { moveNoteTo } from '@/utils/scratchOrder';
 import {
-  materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteTargetOf, scratchNoteAt, scratchPlaceOf, outlineOrEmpty, outlineWithPoint, outlineWithSubPoint, outlineWithoutPoint, outlineWithoutSubPoint,
+  materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketches, outlineNoteTargetOf, resolveScratchDestination, sameScratchPlace, scratchNoteAt, scratchPlaceOf, outlineOrEmpty, outlineWithPoint, outlineWithSubPoint, outlineWithoutPoint, outlineWithoutSubPoint,
   placeScratchNotes, placeScratchNotesWithReminders, type ScratchPlace,
 } from '@/utils/scratchPlacement';
 import { readOutlineNoteText, withOutlineNoteText, withOutlineTitleText, type OutlineNoteTarget } from '@/utils/sermonNoteText';
@@ -204,7 +204,14 @@ export function useScratchDataDocument(sermonId: string | null) {
     placeScratchNotes: (noteIds: string[], place: ScratchPlace, beforeId?: string) => {
       const apply = (sermon: DocumentData) => {
         const outline = outlineOf(sermon);
-        const placed = placeScratchNotesWithReminders(outline, notesOf(sermon), noteIds, place, beforeId);
+        const notes = notesOf(sermon);
+        const destination = resolveScratchDestination(outline, place);
+        const neighbour = beforeId && (notes.find(note => note.id === beforeId)
+          ?? outlineNoteSketches(outline).find(note => note.id === beforeId));
+        if (!destination || (beforeId && (!neighbour || !sameScratchPlace(scratchPlaceOf(neighbour, outline), destination)))) {
+          throw Object.assign(new Error('The shown scratch placement is no longer available'), { code: 'scratch-placement-gap-gone' });
+        }
+        const placed = placeScratchNotesWithReminders(outline, notes, noteIds, destination, beforeId);
         return withNotes(placed.outline && placed.outline !== outline ? withOutline(sermon, placed.outline) : sermon, placed.notes);
       };
       const move = { ids: noteIds, place, beforeId: beforeId ?? null, time: actions.captureActionTime() ?? null };

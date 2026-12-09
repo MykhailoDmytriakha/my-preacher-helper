@@ -52,6 +52,7 @@ const KNOWN = new Map<string, string>([
   ['reopen-council-to-recover', 'dataSync.failure.reopenCouncilToRecover'],
   ['resolve-version-first', 'dataSync.failure.resolveVersionFirst'],
   ['comment-kind-place-changed', 'comment.kindPlaceChanged'],
+  ['scratch-placement-gap-gone', 'scratch.sort.placementGapGone'],
   ['decision-required', 'dataSync.failure.decisionRequired'],
   ['group-step-placement-needs-review', 'dataSync.failure.decisionRequired'],
   ['council-topic-placement-needs-review', 'dataSync.failure.decisionRequired'],

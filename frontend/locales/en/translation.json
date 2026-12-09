@@ -3466,6 +3466,8 @@
       "placementTitle": "Scratch note placement",
       "placementQuestion": "The same scratch note was moved on two devices. Choose where to keep it.",
       "placementSourceChanged": "The reminder changed before the move reached the server. Keep the saved version, then move the reminder again if needed.",
+      "placementUnavailable": "The chosen move no longer fits the saved layout. Keep the saved version, then choose a new spot if needed.",
+      "placementGapGone": "That spot is no longer available. Choose a new spot for the scratch note.",
       "placementBefore": "Before “{{text}}”",
       "placementAtEnd": "At the end",
       "moveShort": "Move",

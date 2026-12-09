@@ -235,8 +235,11 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     }
     if (record.scratchPlacement && snapshot.value) {
       const generation = record.baseline.metadata?.generation;
-      const intended = (!generation || generation === snapshot.metadata?.generation)
-        ? projectScratchPlacement(snapshot.value, record.scratchPlacement) : null;
+      const sameGeneration = !generation || generation === snapshot.metadata?.generation;
+      // Let the server classify an unavailable named gap using the captured placement and its latest snapshot.
+      // Keep the acknowledged scratch list as the field basis, without projecting a stale copy over it.
+      const intended = sameGeneration ? (projectScratchPlacement(snapshot.value, record.scratchPlacement)
+        ?? (record.scratchPlacement.anchor ? snapshot.value : null)) : null;
       return intended ? { ...record, initialized: true, working: snapshot, intended }
         : { ...record, initialized: true, state: 'refused',
           result: { kind: 'refused', operationId: record.id, code: 'decision-changed' } };
