@@ -15,7 +15,8 @@ import { resolveNoteSlot, type Point } from '@/utils/boardDnd';
 import { newClientId } from '@/utils/clientId';
 import { deviceChoice } from '@/utils/deviceChoice';
 import { SECTION_KEYS, type SectionKey } from '@/utils/outlineDnd';
-import { materializedNoteId, OLD_REMINDER_CREATED_AT, outlineNoteSketches, outlineNoteTargetOf, POOL_PLACE, resolveScratchDestination, resolveStoredScratchCard, sameScratchPlace, sortScratch, type ScratchEditLocation, type ScratchNoteIdentity, type ScratchPlace } from '@/utils/scratchPlacement';
+import { scratchIdentityAfterMove, scratchLandingAnchor, scratchLandingCardReader, type ScratchLanding } from '@/utils/scratchMoveUndo';
+import { outlineNoteSketches, POOL_PLACE, resolveScratchDestination, sameScratchPlace, sortScratch, type ScratchEditLocation, type ScratchNoteIdentity, type ScratchPlace } from '@/utils/scratchPlacement';
 import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
@@ -114,8 +115,6 @@ export const resetPoolPanelForTests = () => poolPanelChoice.resetForTests();
 type Sheet = { kind: 'move' | 'group'; ids: string[] } | null;
 type GroupSubmission = { pointId: string; payload: string };
 type ScratchUndoGap = { notes: ScratchNoteIdentity[]; place: ScratchPlace; beforeId?: string };
-type LandingAnchor = ScratchNoteIdentity & { inlineId?: string };
-type ScratchLanding = { place: ScratchPlace; before?: LandingAnchor; after?: LandingAnchor };
 interface LastMove { words: string; back: ScratchUndoGap[]; landing?: ScratchLanding }
 
 /** Restore each run before the first card that stayed in its original place. */
@@ -140,15 +139,7 @@ function resolveScratchUndo(gaps: readonly ScratchUndoGap[], landing: ScratchLan
   if (!placedAt) return;
   const order = orderByPlace.get(placeKey(placedAt)) ?? [];
   const existing = new Map(notes.map(note => [note.id, note]));
-  const anchorIndex = (anchor?: LandingAnchor) => {
-    if (!anchor) return -1;
-    const inline = anchor.inlineId ? order.indexOf(anchor.inlineId) : -1;
-    if (inline >= 0) return inline;
-    const card = resolveStoredScratchCard(outline, existing, anchor);
-    return card ? order.indexOf(card.id) : -1;
-  };
-  const left = anchorIndex(landing.after);
-  const right = anchorIndex(landing.before);
+  const findCard = scratchLandingCardReader(landing, outline, existing, order);
   const addressed = new Set(gaps.flatMap(gap => [...gap.notes.map(note => note.id), ...(gap.beforeId ? [gap.beforeId] : [])]));
   const resolved: { ids: string[]; place: ScratchPlace; beforeId?: string }[] = [];
   for (const { notes: moving, beforeId, place: original } of gaps) {
@@ -157,11 +148,8 @@ function resolveScratchUndo(gaps: readonly ScratchUndoGap[], landing: ScratchLan
     if (!place || (beforeId && (!neighbour || !sameScratchPlace(neighbour, place)))) return;
     const ids: string[] = [];
     for (const wanted of moving) {
-      const card = resolveStoredScratchCard(outline, existing, wanted);
+      const card = findCard(wanted);
       if (!card || (card.id !== wanted.id && addressed.has(card.id))) return;
-      const position = order.indexOf(card.id);
-      // An unrelated insertion is fine. Crossing a surviving neighbour means this is a different landing.
-      if (position <= left || (right >= 0 && position >= right)) return;
       addressed.add(card.id);
       ids.push(card.id);
     }
@@ -363,10 +351,8 @@ export default function ScratchSortingBoard({
   const shownNotes = useMemo(() => [...outlineNoteSketches(outline), ...notes], [notes, outline]);
   /** The identity a note has after a move: an old reminder becomes an ordinary note. */
   const identityAfterMove = useCallback((id: string): ScratchNoteIdentity | undefined => {
-    const target = outlineNoteTargetOf(id);
     const shown = shownNotes.find((note) => note.id === id);
-    if (shown) return target ? { id: materializedNoteId(target, shown.text), createdAt: OLD_REMINDER_CREATED_AT }
-      : { id: shown.id, createdAt: shown.createdAt };
+    return shown && scratchIdentityAfterMove(shown);
   }, [shownNotes]);
 
   // Ticks and the open panel follow the notes: a note that left or vanished is no longer picked.
@@ -427,10 +413,9 @@ export default function ScratchSortingBoard({
     const back = [...origins].flatMap(([key, from]) => scratchUndoGaps(orderByPlace.get(key) ?? [], moved, from));
     const targetOrder = (orderByPlace.get(placeKey(place)) ?? []).filter(id => !moving.includes(id));
     const slot = beforeId ? targetOrder.indexOf(beforeId) : targetOrder.length;
-    const anchorOf = (id?: string): LandingAnchor | undefined => {
-      if (!id) return;
-      const identity = identityAfterMove(id);
-      return identity && (outlineNoteTargetOf(id) ? { ...identity, inlineId: id } : identity);
+    const anchorOf = (id?: string) => {
+      const note = shownNotes.find(item => item.id === id);
+      return note && scratchLandingAnchor(note);
     };
     const landing = { place, before: anchorOf(beforeId), after: anchorOf(targetOrder[slot - 1]) };
     const attempt = ++placementAttempt.current;
@@ -443,7 +428,7 @@ export default function ScratchSortingBoard({
       setJustPlaced([...moved.values()].map(note => note.id));
       setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back, landing });
     }).catch(() => undefined);
-  }, [changesNothing, identityAfterMove, isReadOnly, onPlace, orderByPlace, placeById, t, targetLabel]);
+  }, [changesNothing, identityAfterMove, isReadOnly, onPlace, orderByPlace, placeById, shownNotes, t, targetLabel]);
   const undoLastMove = () => {
     if (isReadOnly || !lastMove?.landing) return;
     const back = resolveScratchUndo(lastMove.back, lastMove.landing, notes, outline, placeById, orderByPlace);

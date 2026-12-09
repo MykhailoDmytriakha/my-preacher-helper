@@ -42,6 +42,7 @@ import { readPlanText } from '@/utils/planTextStorage';
 import {
   awaitWriteOperation,
 } from "@/utils/recoverableWrite";
+import { captureOutlineSketchLanding, resolveOutlineSketchLanding, scratchMoveKey } from '@/utils/scratchMoveUndo';
 import { outlineOrEmpty, outlineWithoutPoint, placeScratchNotesWithReminders, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { normalizeVisualSectionKey } from '@/utils/sermonVisualOrder';
@@ -684,7 +685,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   const sayRecordingKeepsPoint = () => { toast.info(t('structure.moveAfterRecording')); };
   // The nodes with plan text written under them: removing a point says that its text leaves with it.
   const writtenPlanNodeIds = useMemo(() => new Set(Object.entries(readPlanText(sermon)).filter(([, text]) => text.trim()).map(([id]) => id)), [sermon]);
-  const saveFailed = () => { if (boardOpen.current) toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })); };
+  const showSaveFailure = () => boardOpen.current
+    ? toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })) : undefined;
+  const saveFailed = () => { showSaveFailure(); };
   /**
    * Puts a point into a gap of the plan the board shows; `undoable` offers the way back.
    *
@@ -805,6 +808,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   };
 
   const [movingSketchId, setMovingSketchId] = useState<string | null>(null);
+  const sketchMoveAttempts = useRef(new Map<string, symbol>());
   const { placeScratchNotes } = useScratchDataDocument(sermonId);
   const writeSketchMove = (sketchId: string, chosen: OutlineSketchGap, mode: 'command' | 'undo' | 'hand') => {
     const byHand = mode === 'hand';
@@ -833,19 +837,41 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
       setHandWrites(count => count + 1);
     }
 
-    // The scratch writer publishes the new order through the shared document.
-    void placeScratchNotes([sketchId], gap.place, gap.beforeId).then(() => {
+    const key = scratchMoveKey(movedId);
+    const attempt = Symbol();
+    sketchMoveAttempts.current.set(key, attempt);
+    const landing = mode === 'command' ? captureOutlineSketchLanding(current.scratch ?? [], outline, sketchId, gap) : undefined;
+    let captured = false;
+    let refusalToast: ReturnType<typeof toast.error> | undefined;
+    const onPlaced = () => {
+      if (captured) return;
+      captured = true;
       if (!boardOpen.current) return;
-      if (byHand) { settleHandMove(true); return; }
+      if (refusalToast !== undefined) toast.dismiss(refusalToast);
+      if (sketchMoveAttempts.current.get(key) !== attempt) return;
       if (mode === 'undo') { toast.success(t('structure.moveSketchUndone')); return; }
       const place = outlinePointText(outline, gap.place.subPointId ?? gap.place.pointId);
-      offerUndo(toast.success(t('structure.moveSketchMoved', { place }), {
-        duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writeSketchMove(movedId, opening, 'undo') },
-      }));
+      if (!landing) { toast.success(t('structure.moveSketchMoved', { place })); return; }
+      offerUndo(toast.success(t('structure.moveSketchMoved', { place }), { duration: UNDO_OFFER_MS, action: {
+        label: t('structure.undo'), onClick: () => {
+          if (!boardOpen.current || heldByReview()) return;
+          const live = shownSermon.current;
+          const currentAttempt = sketchMoveAttempts.current.get(key) === attempt;
+          const id = currentAttempt && live?.outline && resolveOutlineSketchLanding(live.scratch ?? [], live.outline, landing);
+          if (id) writeSketchMove(id, opening, 'undo');
+          else toast.info(t('structure.moveSketchNoWayBack'));
+        },
+      } }));
+    };
+    // Command feedback follows local capture of this exact move, including a header Retry.
+    const writing = byHand ? placeScratchNotes([sketchId], gap.place, gap.beforeId)
+      : placeScratchNotes([sketchId], gap.place, gap.beforeId, onPlaced);
+    void writing.then(() => {
+      if (boardOpen.current && byHand) settleHandMove(true);
     }, () => {
-      if (!boardOpen.current) return;
+      if (!boardOpen.current || captured) return;
       if (byHand) settleHandMove(false);
-      saveFailed();
+      refusalToast = showSaveFailure();
     });
   };
   const moveSketch = (gap: OutlineSketchGap) => {

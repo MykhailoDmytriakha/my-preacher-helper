@@ -101,6 +101,11 @@ export function sameScratchPlace(a: ScratchPlace, b: ScratchPlace): boolean {
   return a.section === b.section && a.pointId === b.pointId && a.subPointId === b.subPointId;
 }
 
+export function scratchNotesAtPlace(notes: readonly ScratchNote[], outline: SermonOutline | undefined, place: ScratchPlace): ScratchNote[] {
+  const index = indexOutline(outline);
+  return notes.filter(note => sameScratchPlace(resolve(note, index), place));
+}
+
 /** A chosen node can move to a different part or change role before the placement is written. */
 export function resolveScratchDestination(outline: SermonOutline | undefined, place: ScratchPlace): ScratchPlace | null {
   const id = place.subPointId ?? place.pointId;
