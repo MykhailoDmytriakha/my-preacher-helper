@@ -28,16 +28,6 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('@hello-pangea/dnd', () => ({
-  DragDropContext: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Droppable: ({ children }: { children: any }) =>
-    children({ innerRef: jest.fn(), droppableProps: {}, placeholder: null }),
-  Draggable: ({ children }: { children: any }) =>
-    children(
-      { innerRef: jest.fn(), draggableProps: {}, dragHandleProps: {} },
-      { isDragging: false, isDropAnimating: false, draggingOver: null }
-    ),
-}));
 
 jest.mock('@/utils/themeColors', () => ({
   ...jest.requireActual('@/utils/themeColors'),

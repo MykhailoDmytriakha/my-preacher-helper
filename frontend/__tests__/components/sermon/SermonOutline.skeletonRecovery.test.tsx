@@ -31,11 +31,6 @@ jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }))
 jest.mock('@/providers/ConnectionProvider', () => ({
   useConnection: () => ({ isOnline: true, isMagicAvailable: true, checkConnection: jest.fn() }),
 }));
-jest.mock('@hello-pangea/dnd', () => ({
-  DragDropContext: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Droppable: ({ children }: { children: any }) => children({ innerRef: jest.fn(), droppableProps: {}, placeholder: null }),
-  Draggable: ({ children }: { children: any }) => children({ innerRef: jest.fn(), draggableProps: {}, dragHandleProps: {} }, { isDragging: false }),
-}));
 
 const opening = (): Sermon => ({
   id: 'outline-recovery-sermon', userId: mockOwner, title: 'Sermon', verse: '', date: '2026-11-01', thoughts: [],

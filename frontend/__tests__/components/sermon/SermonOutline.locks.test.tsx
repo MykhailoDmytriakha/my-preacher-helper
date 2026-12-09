@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 
 import SermonOutline from '@/components/sermon/SermonOutline';
@@ -14,18 +14,6 @@ import '@testing-library/jest-dom';
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/providers/ConnectionProvider', () => ({ useConnection: () => ({ isOnline: true }) }));
 
-const dragDisabled: Record<string, boolean | undefined> = {};
-type Drop = { draggableId: string; source: { droppableId: string; index: number }; destination: { droppableId: string; index: number } | null };
-let endDrag: ((result: Drop, provided: { announce: (words: string) => void }) => void) | undefined;
-jest.mock('@hello-pangea/dnd', () => ({
-  DragDropContext: ({ children, onDragEnd }: { children: React.ReactNode; onDragEnd: typeof endDrag }) => { endDrag = onDragEnd; return <div>{children}</div>; },
-  Droppable: ({ children }: { children: (provided: unknown) => React.ReactNode }) => children({ innerRef: jest.fn(), droppableProps: {}, placeholder: null }),
-  Draggable: ({ children, draggableId, isDragDisabled }: { children: (provided: unknown, snapshot: unknown) => React.ReactNode; draggableId: string; isDragDisabled?: boolean }) => {
-    dragDisabled[draggableId] = isDragDisabled;
-    return children({ innerRef: jest.fn(), draggableProps: {}, dragHandleProps: {} }, { isDragging: false, isDropAnimating: false, draggingOver: null });
-  },
-}));
-
 const thought = (id: string, outlinePointId: string, isLocked: boolean): Thought => ({ id, text: id, tags: [], date: '2026-12-07', outlinePointId, isLocked });
 const sermon = {
   id: 'sermon', userId: 'owner', title: 'Sermon', verse: 'Ephesians 2:8', date: '2026-12-07',
@@ -39,22 +27,23 @@ const writer = { updateSermonOutline, outlinePlacementVersion: () => ({ generati
 const show = () => render(<StructureWriterContext.Provider value={writer}><SermonOutline sermon={sermon} /></StructureWriterContext.Provider>);
 const deleteButtonOf = (title: string) => screen.getByText(title).closest('li')!.querySelector<HTMLButtonElement>('button[aria-label="common.delete"]')!;
 
-beforeEach(() => { jest.clearAllMocks(); for (const id of Object.keys(dragDisabled)) delete dragDisabled[id]; });
+beforeEach(() => { jest.clearAllMocks(); });
+
+const grip = (id: string) => screen.getByTestId(`point-grip-${id}`);
 
 it('does not let a locked point be picked up, and leaves the unlocked ones free', () => {
   show();
-  expect(dragDisabled).toEqual({ grace: true, faith: false, works: false });
+  expect(grip('grace')).not.toHaveAttribute('data-gesture-ignore');
+  expect(grip('grace').closest('[data-mover-item]')).toHaveAttribute('data-mover-held');
+  expect(grip('faith')).toHaveAttribute('data-gesture-ignore');
+  expect(grip('works')).toHaveAttribute('data-gesture-ignore');
 });
 
-it('writes nothing when a locked point is dropped elsewhere, and writes the move of an unlocked one', () => {
+it('offers no «Переместить…» for a locked point', () => {
   show();
-  const drop = (result: Drop) => act(() => endDrag!(result, { announce: jest.fn() }));
-  drop({ draggableId: 'grace', source: { droppableId: 'mainPart', index: 0 }, destination: { droppableId: 'mainPart', index: 2 } });
-  expect(updateSermonOutline).not.toHaveBeenCalled();
-
-  drop({ draggableId: 'works', source: { droppableId: 'mainPart', index: 2 }, destination: { droppableId: 'mainPart', index: 0 } });
-  expect(updateSermonOutline).toHaveBeenCalledTimes(1);
-  expect((updateSermonOutline.mock.calls[0] as unknown[])[1]).toMatchObject({ main: [{ id: 'works' }, { id: 'grace' }, { id: 'faith' }] });
+  const moveOf = (title: string) => screen.getByText(title).closest('li')!.querySelector('button[aria-label="structure.movePoint"]');
+  expect(moveOf('Grace')).toBeNull();
+  expect(moveOf('Works')).not.toBeNull();
 });
 
 it('offers no deletion of a locked point and says why', () => {

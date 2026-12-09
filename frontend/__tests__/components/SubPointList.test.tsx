@@ -2,35 +2,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import { MoverBoard, moverContainerProps, useMoverItem } from '@/mover/react';
 
-jest.mock('@hello-pangea/dnd', () => {
-  const React = require('react');
-
-  return {
-    DragDropContext: ({ children }: any) => <div data-testid="subpoint-dnd-context">{children}</div>,
-    Droppable: ({ children }: any) => (
-      <div data-testid="subpoint-droppable">
-        {children({
-          innerRef: jest.fn(),
-          droppableProps: {},
-          placeholder: null,
-        })}
-      </div>
-    ),
-    Draggable: ({ children }: any) => (
-      <div data-testid="subpoint-draggable">
-        {children(
-          {
-            innerRef: jest.fn(),
-            draggableProps: { style: {} },
-            dragHandleProps: { 'data-testid': 'subpoint-drag-handle' },
-          },
-          { isDragging: false }
-        )}
-      </div>
-    ),
-  };
-});
-
 import { SubPointList } from '@/components/column/SubPointList';
 import { ScriptureLinks } from '@/components/bible/ScriptureLinks';
 
@@ -60,29 +31,6 @@ describe('SubPointList', () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ book: 'Ruth', chapter: 1, fromVerse: 2 }));
     expect(onEdit).not.toHaveBeenCalled();
     expect(screen.queryByDisplayValue('Read Ruth 1:2')).not.toBeInTheDocument();
-  });
-
-  // A drag placeholder takes part in the list's sibling spacing, so a drop at the end landed a few
-  // pixels off (BUG-20260927-outline-dnd-spacing-late-snap). The gap belongs to each row.
-  it('carries the gap on each reorderable row, not on the list around them', () => {
-    render(
-      <SubPointList
-        subPoints={[{ id: 'sub-1', text: 'First', position: 1000 }, { id: 'sub-2', text: 'Second', position: 2000 }]}
-        outlinePointId="point-1"
-        isPointLocked={false}
-        onAdd={jest.fn()}
-        onEdit={jest.fn()}
-        onDelete={jest.fn()}
-        onReorder={jest.fn()}
-        t={t}
-      />
-    );
-
-    const list = screen.getByTestId('subpoint-droppable').firstElementChild as HTMLElement;
-    expect(list.className).not.toMatch(/space-y-/);
-    const rows = screen.getAllByTestId('subpoint-draggable').map((wrapper) => wrapper.firstElementChild as HTMLElement);
-    expect(rows).toHaveLength(2);
-    rows.forEach((row) => expect(row).toHaveClass('mb-0.5'));
   });
 
   it('uses readable dark-mode styling for sub-point labels on colored focus backgrounds', () => {
@@ -296,31 +244,6 @@ describe('SubPointList', () => {
     expect(handleEdit).toHaveBeenCalledWith('point-1', 'sub-1', 'Бодрствуйте', 'Saul');
   });
 
-  it('keeps the drag handle mounted while editing a reorderable sub-point', () => {
-    render(
-      <SubPointList
-        subPoints={[
-          { id: 'sub-1', text: 'Saul', position: 1000 },
-          { id: 'sub-2', text: 'Barnabas', position: 2000 },
-        ]}
-        outlinePointId="point-1"
-        isPointLocked={false}
-        onAdd={jest.fn()}
-        onEdit={jest.fn()}
-        onDelete={jest.fn()}
-        onReorder={jest.fn()}
-        t={t}
-      />
-    );
-
-    expect(screen.getAllByTestId('subpoint-drag-handle')).toHaveLength(2);
-
-    fireEvent.doubleClick(screen.getByText('Saul'));
-
-    expect(screen.getByDisplayValue('Saul')).toBeInTheDocument();
-    expect(screen.getAllByTestId('subpoint-drag-handle')).toHaveLength(2);
-  });
-
   it('ignores sub-point double-click editing when the point is locked', () => {
     render(
       <SubPointList
@@ -406,7 +329,7 @@ describe('SubPointList', () => {
 
 
 
-// The structure page carries sub-points by the project's own mover; the classic outline keeps the library.
+// Both boards of the plan — «Разложить мысли» and the plan beside the sermon — carry sub-points by the project's own mover.
 describe('SubPointList carried by the mover', () => {
   const rect = (left: number, top: number, width: number, height: number) =>
     ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
@@ -439,7 +362,6 @@ describe('SubPointList carried by the mover', () => {
     expect(['Saul', 'Barnabas', 'Silas'].every(text => gripOf(text) !== null)).toBe(true);
     expect(row('Saul')).toHaveClass('mb-0.5');
     expect(row('Saul').getAttribute('data-mover-copy-class')).toContain('bg-blue-900');
-    expect(screen.queryByTestId('subpoint-droppable')).not.toBeInTheDocument();
   });
 
   it('opens the gap among the rows where the hand is, as tall as the row in the hand', () => {
@@ -551,15 +473,28 @@ describe('SubPointList carried by the mover', () => {
     expect(onMove).toHaveBeenCalledWith('sub-2');
   });
 
-  it('keeps the library for a list carried without the mover', () => {
+  it('lifts nothing and offers no command without a board to carry on', () => {
     render(
-      <SubPointList subPoints={three} outlinePointId="point-1" isPointLocked={false} onAdd={jest.fn()} onEdit={jest.fn()} onDelete={jest.fn()}
-        onReorder={jest.fn()} t={t} />,
+      <SubPointList subPoints={three} outlinePointId="point-1" isPointLocked={false} onAdd={jest.fn()} onEdit={jest.fn()} onDelete={jest.fn()} t={t} />,
     );
-    expect(screen.getAllByTestId('subpoint-draggable')).toHaveLength(3);
-    expect(screen.getAllByTestId('subpoint-drag-handle')).toHaveLength(3);
-    expect(document.querySelector('[data-mover-container], [data-mover-item]')).toBeNull();
+    expect(screen.getByText('Saul')).toBeInTheDocument();
+    expect(document.querySelector('[data-mover-container], [data-mover-item], [data-gesture-ignore]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'structure.movePoint' })).not.toBeInTheDocument();
+  });
+
+  // The plan beside the sermon composes the point's header and keeps an empty list out of sight: at rest a point
+  // without sub-points is one row, as it was before the mover; the list comes into sight only around the gap.
+  it('keeps an empty list that composes its header out of sight while nothing is carried over it', () => {
+    render(
+      <MoverBoard onPlace={jest.fn()}>
+        <div {...moverContainerProps('subpoints/point-1', 'point subpoint')}>
+          <SubPointList subPoints={[]} outlinePointId="point-1" isPointLocked={false} onAdd={jest.fn()} onEdit={jest.fn()} onDelete={jest.fn()}
+            carry={{ ...carry, inPointRow: true }} t={t} renderHeader={(button) => <header data-testid="header">{button}</header>} />
+        </div>
+      </MoverBoard>,
+    );
+    expect(screen.getByTestId('header').nextElementSibling).toBeNull();
+    expect(within(screen.getByTestId('header')).getByRole('button', { name: 'Add sub-point' })).toBeInTheDocument();
   });
 });
 

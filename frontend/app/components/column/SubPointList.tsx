@@ -1,15 +1,6 @@
 "use client";
 
 
-import {
-  DragDropContext,
-  Draggable,
-  Droppable,
-  type DraggableProvided,
-  type DraggableRubric,
-  type DraggableStateSnapshot,
-  type DropResult,
-} from "@hello-pangea/dnd";
 import { PlusIcon, PencilIcon, CheckIcon, XMarkIcon, TrashIcon, Bars2Icon, ArrowsUpDownIcon } from "@heroicons/react/24/outline";
 import React from "react";
 
@@ -18,7 +9,6 @@ import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { noteAddOnHoverClass } from '@/components/PointNote';
 import { NodeSketches } from "@/components/sermon/scratch/PlacedSketches";
 import hoverActions from "@/components/ui/HoverActions.module.css";
-import { usePangeaAnnouncements } from '@/hooks/useDragAnnouncements';
 import { MoverGripItem, moverContainerProps } from '@/mover/react';
 import { sortSubPointsByPosition } from "@/utils/subPoints";
 
@@ -38,14 +28,14 @@ interface SubPointListProps {
   onEdit: (outlinePointId: string, subPointId: string, newText: string, openingText: string, version?: OutlineTitleVersion) => Promise<unknown> | void;
   onTitleDraftChange?: (outlinePointId: string, active: boolean) => void;
   onDelete: (outlinePointId: string, subPointId: string) => void;
-  onReorder?: (outlinePointId: string, sourceIndex: number, destinationIndex: number) => void;
   /**
    * The rows are carried by the project's own mover (`frontend/app/mover/`) instead of the library: the list is the
    * container that takes outline nodes, each row lifts by its grip, and the board the list stands on
    * turns the place of a release into a move. `held`: nothing is lifted or taken in now (an AI review owns the
-   * board, a form holds the order). The sermon structure page passes it; the classic outline keeps `onReorder`.
+   * board, a form holds the order). `inPointRow`: the row of the point around the list is the container (the list
+   * draws only its rows); `laneInset`: how far the rows stand from that row's left edge, when not the side panel's.
    */
-  carry?: { outline: SermonOutline; held?: boolean; inPointRow?: boolean };
+  carry?: { outline: SermonOutline; held?: boolean; inPointRow?: boolean; laneInset?: string };
   /** Opens «Переместить…» for a sub-point: its place without carrying. */
   onMove?: (subPointId: string) => void;
   onEditNote?: (outlinePointId: string, subPointId: string, note?: string) => void;
@@ -73,7 +63,6 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   onEdit,
   onTitleDraftChange,
   onDelete,
-  onReorder,
   carry,
   onMove,
   onEditNote,
@@ -84,8 +73,6 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   renderHeader,
   hideList = false,
 }) => {
-  // The drag hint and announcements in the interface language (BUG-20261006-library-screen-reader-words-english).
-  const dragWords = usePangeaAnnouncements();
   const actions = useSubPointActions({
     subPoints, outlinePointId, isPointLocked, onAdd, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
   }, !hideList);
@@ -98,15 +85,10 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   const setIsAdding = (open: boolean) => (open ? actions.startAdding() : cancelAdd());
   const setConfirmDeleteId = (id: null) => { if (id === null) actions.cancelDelete(); };
 
-  const handleDragEnd = (result: DropResult) => {
-    if (!result.destination || result.source.index === result.destination.index) return;
-    onReorder?.(outlinePointId, result.source.index, result.destination.index);
-  };
-
   const sorted = sortSubPointsByPosition(subPoints);
 
-  // A singleton can leave its parent on this board. The classic list only reorders siblings.
-  const canReorder = !isPointLocked && (carry ? !carry.held : Boolean(onReorder) && sorted.length > 1);
+  // Rows are carried only on a board (the mover); elsewhere the list only shows them.
+  const canReorder = !isPointLocked && Boolean(carry) && !carry?.held;
   const listId = subPointListId(outlinePointId);
   const drop = useOutlineInsideDrop(listId, carry?.outline, !canReorder || isAdding || editingId !== null);
   const gapBefore = drop && insideDropPreview(drop, drop.id, [], sorted.map(sub => sub.id))?.before;
@@ -210,33 +192,19 @@ export const SubPointList: React.FC<SubPointListProps> = ({
     );
   };
 
-  // Clone renderer for drag preview — renders at body level, avoids clipping
-  const renderClone = (provided: DraggableProvided, _snapshot: DraggableStateSnapshot, rubric: DraggableRubric) => {
-    const sp = sorted[rubric.source.index];
-    return (
-      <div
-        ref={provided.innerRef}
-        {...provided.draggableProps}
-        {...provided.dragHandleProps}
-        className={styles.cloneItemClass}
-        style={provided.draggableProps.style}
-      >
-        <Bars2Icon className={`${styles.dragHandleClass} flex-shrink-0`} />
-        <span className={styles.labelColorClass}>{sp.text}</span>
-      </div>
-    );
-  };
-
   const showWrapper = sorted.length > 0 || isAdding || confirmDeleteId !== null;
+  // A list that composes its parent's header keeps an empty list out of sight; on a board it comes into sight while the
+  // hand opens a gap in it (the parent's row is the container), and only then.
+  const showDrop = Boolean(carry && drop);
   const containerClass = isSidebar
     ? "ml-7 mt-1 space-y-1 border-l border-white/35 pl-3 dark:border-blue-100/35"
-    : (showWrapper
+    : (showWrapper || showDrop
         ? "ml-7 mr-4 mt-2 mb-2 max-w-[calc(100%-2.75rem)] rounded-lg border-l border-slate-300/80 bg-white/30 py-1.5 pl-3 pr-2 dark:border-blue-100/35 dark:bg-white/[0.07] transition-all duration-150"
         : "ml-7 mr-4");
 
   const ListTag = isSidebar ? "ul" : "div";
   // The sidebar lane starts after the point row padding, list margin, list border and list padding.
-  const gapLaneInset = carry?.inPointRow ? '(3rem + 1px)' : undefined;
+  const gapLaneInset = carry?.laneInset ?? (carry?.inPointRow ? '(3rem + 1px)' : undefined);
 
   const renderFirstAddButton = () => {
     if (hideList || showWrapper || isPointLocked) return null;
@@ -252,7 +220,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
       </button>
     );
   };
-  const shouldShowList = () => !hideList && (showWrapper || !renderHeader || Boolean(carry))
+  const shouldShowList = () => !hideList && (showWrapper || (carry ? !renderHeader || showDrop : !renderHeader))
     && !(sorted.length === 0 && isPointLocked);
 
   const list = shouldShowList() ? (
@@ -265,7 +233,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
             {sorted.map((sp) => (
               <React.Fragment key={sp.id}>
                 {drop && gapBefore === sp.id && <OutlineInsideGap height={drop.height} movesChildren={drop.movesChildren} className="mb-0.5" laneInset={gapLaneInset} t={t} />}
-                <MoverGripItem id={sp.id} kind={SUBPOINT_KIND} disabled={!canReorder || isAdding || editingId === sp.id}
+                <MoverGripItem id={sp.id} kind={SUBPOINT_KIND} disabled={!canReorder || isAdding || editingId === sp.id || confirmDeleteId === sp.id}
                   className="mb-0.5" data-mover-copy-class={styles.carriedCopyClass}>
                   {(gripProps) => renderSubPointItem(sp, gripProps)}
                 </MoverGripItem>
@@ -273,34 +241,6 @@ export const SubPointList: React.FC<SubPointListProps> = ({
             ))}
             {drop && gapBefore === null && <OutlineInsideGap height={drop.height} movesChildren={drop.movesChildren} className="mb-0.5" laneInset={gapLaneInset} t={t} />}
           </div>
-        ) : canReorder ? (
-          <DragDropContext dragHandleUsageInstructions={dragWords.dragHandleUsageInstructions}
-            onDragStart={dragWords.announceStart} onDragUpdate={dragWords.announceUpdate}
-            onDragEnd={(result, provided) => { dragWords.announceEnd(result, provided); handleDragEnd(result); }}>
-            <Droppable droppableId={`subpoints-${outlinePointId}`} renderClone={renderClone}>
-              {(provided) => (
-                // No sibling spacing here: the drag placeholder takes part in it and the drop lands
-                // a few pixels off. Each row carries its own gap instead (.howto/drag-and-drop.md).
-                <div ref={provided.innerRef} {...provided.droppableProps}>
-                  {sorted.map((sp, index) => (
-                    <Draggable key={sp.id} draggableId={`sp-drag-${sp.id}`} index={index}>
-                      {(draggableProvided) => (
-                        <div
-                          ref={draggableProvided.innerRef}
-                          {...draggableProvided.draggableProps}
-                          className="mb-0.5"
-                          style={draggableProvided.draggableProps.style}
-                        >
-                          {renderSubPointItem(sp, draggableProvided.dragHandleProps as unknown as React.HTMLAttributes<HTMLElement>)}
-                        </div>
-                      )}
-                    </Draggable>
-                  ))}
-                  {provided.placeholder}
-                </div>
-              )}
-            </Droppable>
-          </DragDropContext>
         ) : (
           <div className="space-y-0.5">
             {sorted.map((sp) => (
@@ -340,7 +280,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
         </div>
       )}
 
-      {!isPointLocked && (
+      {!isPointLocked && (showWrapper || !renderHeader) && (
         <div className={sorted.length > 0 ? "mt-0.5" : "py-0.5"}>
           {isAdding ? (
             <div className="flex items-center gap-1 pl-1.5">

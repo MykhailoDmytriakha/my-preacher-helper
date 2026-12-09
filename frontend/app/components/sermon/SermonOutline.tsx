@@ -1,23 +1,25 @@
-import { DragDropContext, Draggable, DraggableProvided, DraggableStateSnapshot, DropResult, Droppable, DroppableProvided } from '@hello-pangea/dnd';
 import { ChevronDownIcon, PlusIcon } from '@heroicons/react/20/solid';
-import { Bars3Icon, CheckIcon, PencilIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowsUpDownIcon, Bars3Icon, CheckIcon, PencilIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
+import { OUTLINE_ACCEPTS, OUTLINE_KINDS, OUTLINE_RIGHT_BAND, POINT_KIND, isOutlineKind, pointListId, subPointListId } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
 import { SubPointList } from '@/components/column/SubPointList';
 import { OutlineTitleDraftNotices, outlineTitleDraftResource, OutlineTitleDraftScope, useNewOutlineTitleDraft, useOutlineTitleDraft } from '@/components/plan-editor/OutlineTitleDrafts';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
+import { useOutlineMoves } from '@/components/sermon/useOutlineMoves';
 import planActions from '@/components/ui/HoverActions.module.css';
 import { useConfirm } from '@/hooks/useConfirm';
-import { usePangeaAnnouncements } from '@/hooks/useDragAnnouncements';
+import { MoverBoard, MoverGap, MoverGripItem, moverContainerProps, useMoverCarried, useMoverList, type MoverCarried } from '@/mover/react';
 import { useAuth } from '@/providers/AuthProvider';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { newClientId } from '@/utils/clientId';
 import { OutlineCapture } from '@/utils/outlineCapture';
 import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { capitalizeFirstLetter, changedCapitalizedTitle, normalizeCapitalizedTitle } from '@/utils/textNormalization';
-import { NEUTRAL_CAPTION, getSectionStyling } from '@/utils/themeColors';
+import { getSectionStyling } from '@/utils/themeColors';
 import { getPreachOrderedThoughtsBySection } from '@/utils/thoughtOrdering';
 import { getFocusModeUrl } from '@/utils/urlUtils';
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
@@ -26,6 +28,7 @@ import { useTranslation } from '@locales/useTranslation';
 
 import type { OutlinePointMove } from '@/components/sermon/structureWriter';
 import type { Sermon, SermonOutline, SermonPoint, SubPoint } from '@/models/models';
+import type { SectionKey } from '@/utils/outlineDnd';
 import type { OutlineTitleOpening, OutlineTitleVersion } from '@/utils/sermonNoteText';
 
 interface SermonOutlineProps {
@@ -43,11 +46,17 @@ type SectionType = 'introduction' | 'mainPart' | 'conclusion';
 const DISABLED_ACTION_CLASSES = 'opacity-50 cursor-not-allowed';
 const COMMON_COLLAPSE_KEY = 'common.collapse';
 const COMMON_EXPAND_KEY = 'common.expand';
-const SECTION_TO_SERMON_KEY: Record<SectionType, 'introduction' | 'main' | 'conclusion'> = {
+const SECTION_TO_SERMON_KEY: Record<SectionType, SectionKey> = {
   introduction: 'introduction',
   mainPart: 'main',
   conclusion: 'conclusion',
 };
+
+// The sub-point rows stand after the point row's list margin, border and padding: the narrow gap of «inside a point»
+// starts where the band does (`OutlineInsideGap`).
+const SUB_POINT_LANE_INSET = '(2.5rem + 1px)';
+// The shell's sticky bar: the page starts rolling below it.
+const SHELL_BAR_HEIGHT = 64;
 
 const mapOutline = (outline?: SermonOutline): Record<SectionType, SermonPoint[]> => ({
   introduction: outline?.introduction ?? [],
@@ -63,6 +72,39 @@ const expandedOutline = (outline?: SermonOutline): Record<SectionType, boolean> 
     conclusion: !isMobile && Boolean(outline?.conclusion?.length),
   };
 };
+
+const CARRIED_POINT_CLASS = 'bg-white dark:bg-gray-800 shadow-lg ring-1 ring-gray-300 dark:ring-gray-600';
+
+/**
+ * A section's list of points on the mover: the place a carried point is put into. Draws the gap where the hand has
+ * opened it. An empty list gets room while a node is carried — taken back from below, so nothing moves under the hand —
+ * until the gap stands in it.
+ */
+function SectionPointList({ section, points, held, renderPoint }: {
+  section: SectionKey;
+  points: SermonPoint[];
+  held: boolean;
+  renderPoint: (point: SermonPoint) => React.ReactNode;
+}) {
+  const listId = pointListId(section);
+  const list = useMoverList(listId, OUTLINE_KINDS, points.map(point => point.id));
+  const carried = useMoverCarried();
+  const gap = held ? null : list.gap;
+  const room = !held && points.length === 0 && carried && isOutlineKind(carried.kind) ? (gap ? 'min-h-8' : 'min-h-8 -mb-8') : '';
+  const gapRow = (height: number) => <li role="presentation" className="mb-2"><MoverGap height={height} /></li>;
+  // No sibling spacing on the list: each point carries its own `mb-2`, and so does the gap.
+  return (
+    <ul {...(held ? {} : moverContainerProps(listId, OUTLINE_ACCEPTS))} className={room}>
+      {points.map(point => (
+        <React.Fragment key={point.id}>
+          {gap?.before === point.id && gapRow(gap.height)}
+          {renderPoint(point)}
+        </React.Fragment>
+      ))}
+      {gap && gap.before === null && gapRow(gap.height)}
+    </ul>
+  );
+}
 
 const SermonOutline: React.FC<SermonOutlineProps> = (props) => {
   const { user } = useAuth();
@@ -83,16 +125,9 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   isReadOnly = false,
 }) => {
   const { t } = useTranslation();
-  // The drag hint and announcements in the interface language (BUG-20261006-library-screen-reader-words-english).
-  // A point moved to another section is said with that section's name, as the library's own sentence did.
-  const sectionListName = React.useCallback((droppableId: string) => (
-    droppableId === 'introduction' || droppableId === 'mainPart' || droppableId === 'conclusion' ? getSectionLabel(t, droppableId) : undefined
-  ), [t]);
-  const dragWords = usePangeaAnnouncements(sectionListName);
   const { confirm, confirmDialog } = useConfirm();
   const writer = useStructureWriter();
   const outlineCapture = useMemo(() => new OutlineCapture(writer, sermon.id, 'preferMine'), [writer, sermon.id]);
-  const placementVersion = useRef(writer.outlinePlacementVersion?.());
   // A lock pins the place (`utils/outlineLocks`): a point whose thoughts are all locked is neither carried nor deleted here.
   const lockedPoints = useMemo(() => lockedOutlinePointIds(sermon.thoughts ?? []), [sermon.thoughts]);
   const parentOutlineRef = useRef<SermonOutline | null>(sermon.outline ?? null);
@@ -114,12 +149,21 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     conclusion: '',
   });
   const [collapsedPoints, setCollapsedPoints] = useState<Record<string, boolean>>({});
+  // A point or a sub-point is in the hand: the list stands still under it, whatever the document does meanwhile.
+  const [carrying, setCarrying] = useState(false);
+  // The list as it stands now, for a change decided after a question (the plan may have moved while it was asked).
+  const sectionPointsRef = useRef(sectionPoints);
+  sectionPointsRef.current = sectionPoints;
   const activeSubPointDrafts = useRef(new Set<string>());
-  const [hasSubPointDraft, setHasSubPointDraft] = useState(false);
+  // The points whose sub-point title is being typed, as state: each new one redraws the rows (its point stays put).
+  const [subPointDraftPoints, setSubPointDraftPoints] = useState<ReadonlySet<string>>(() => new Set());
+  const hasSubPointDraft = subPointDraftPoints.size > 0;
   const [acceptedOutline, setAcceptedOutline] = useState<{
     parent: SermonOutline | null;
     value: SermonOutline | null;
   } | null>(null);
+  const acceptedRef = useRef(acceptedOutline);
+  acceptedRef.current = acceptedOutline;
   const hasPointDraft = editingPointId !== null || addingNewToSection !== null;
   const hasPointDraftRef = useRef(false);
   useLayoutEffect(() => { hasPointDraftRef.current = hasPointDraft; }, [hasPointDraft]);
@@ -128,7 +172,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     const drafts = activeSubPointDrafts.current;
     if (active) drafts.add(pointId);
     else drafts.delete(pointId);
-    setHasSubPointDraft(drafts.size > 0);
+    setSubPointDraftPoints(new Set(drafts));
   }, []);
 
   // --- All useRef hooks after useState ---
@@ -174,7 +218,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   // An engine writer lays each change over the document's current copy, so the document
   // stays the only store: follow it whenever no save of this panel is on its way.
   useEffect(() => {
-    if (hasPointDraft || hasSubPointDraft || activeSubPointDrafts.current.size > 0) return;
+    if (carrying || hasPointDraft || hasSubPointDraft || activeSubPointDrafts.current.size > 0) return;
     if (settledGenerationRef.current !== saveGenerationRef.current) return;
     const parent = sermon.outline ?? null;
     // A locally accepted edit may be visible before its parent catches up. Once the parent
@@ -182,7 +226,6 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     const visible = acceptedOutline?.parent === parent ? acceptedOutline.value : parent;
     setSectionPoints(mapOutline(visible ?? undefined));
     baseOutlineRef.current = visible;
-    placementVersion.current = writer.outlinePlacementVersion?.();
     if (saveGenerationRef.current === 0) {
       setExpandedSections(previous => {
         const next = expandedOutline(sermon.outline);
@@ -190,13 +233,60 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
         return next;
       });
     }
-  }, [sermon.outline, acceptedOutline, hasPointDraft, hasSubPointDraft, writer]);
+  }, [sermon.outline, acceptedOutline, hasPointDraft, hasSubPointDraft, carrying]);
 
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  /*
+   * Moves of a point or a sub-point — by hand and by «Переместить…» — go through the plan's one place for them
+   * (`useOutlineMoves`), the same as on «Разложить мысли». This list is the board it draws on, and its queue of saves
+   * is how they are written: a move is one more edit of this panel, after the edits before it and before the edits
+   * after it, merged against the same base — as the library's drop was. The plan shown after a move by hand is the very
+   * plan the move left, so the moves know the board is ahead of the saved copy and do not sign the next move with a
+   * version that never showed it.
+   */
+  const handShownOutline = useRef<SermonOutline | null>(null);
+  const shownOutline = useMemo<SermonOutline>(() => {
+    const hand = handShownOutline.current;
+    if (hand && hand.introduction === sectionPoints.introduction && hand.main === sectionPoints.mainPart
+      && hand.conclusion === sectionPoints.conclusion) return hand;
+    return { introduction: sectionPoints.introduction, main: sectionPoints.mainPart, conclusion: sectionPoints.conclusion };
+  }, [sectionPoints]);
+  const shownSermon = useMemo(() => ({ ...sermon, outline: shownOutline }), [sermon, shownOutline]);
+  const liveSermon = useRef(sermon);
+  liveSermon.current = sermon;
+  const moves = useOutlineMoves({
+    sermonId: sermon.id,
+    sermon: shownSermon,
+    live: () => liveSermon.current,
+    held: () => false,
+    isSectionVisible: () => true,
+    lockEdits: () => 0,
+    showHand: (_current, after) => {
+      handShownOutline.current = after;
+      setSectionPoints(mapOutline(after));
+    },
+    // The queue of this panel's saves settles the view (`stored` / `failed` in `directlySaveOutlineChanges`).
+    settleHand: () => undefined,
+    write: change => {
+      handShownOutline.current = change.after;
+      setSectionPoints(mapOutline(change.after));
+      // A change of level is written as an ordinary edit of this queue, merged against its base — as its command is
+      // on «Разложить мысли». Re-projecting it on the live document would skip the queue's record of accepted input,
+      // and the next edit (a removal, «Отменить») would be compared with the plan before the change.
+      const writing = directlySaveOutlineChanges(mapOutline(change.after), undefined, {
+        ...(change.kind === 'point' && change.pointMove && { pointMove: change.pointMove }),
+        ...(change.kind === 'subpoint' && change.subPointMove && { subPointMove: change.subPointMove }),
+      });
+      return writing ?? Promise.reject(new Error('The plan is read only'));
+    },
+  });
+  const liftCarried = (carried: MoverCarried) => { if (isOutlineKind(carried.kind)) setCarrying(true); };
+  const endCarried = (carried: MoverCarried) => { if (isOutlineKind(carried.kind)) setCarrying(false); };
 
   // Handlers for managing points
   const addPoint = async (section: SectionType) => {
@@ -243,7 +333,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   // Local ownership begins with the accepted edit; the engine schedules delivery.
-  const directlySaveOutlineChanges = (pointsToSave: Record<SectionType, SermonPoint[]>, pointMove?: OutlinePointMove, titleOpening?: OutlineTitleOpening) => {
+  const directlySaveOutlineChanges = (pointsToSave: Record<SectionType, SermonPoint[]>, titleOpening?: OutlineTitleOpening,
+    move?: { pointMove?: OutlinePointMove; subPointMove?: OutlinePointMove }) => {
     if (isReadOnly) return;
     saveGenerationRef.current += 1;
     const generationAtRequest = saveGenerationRef.current;
@@ -253,7 +344,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       conclusion: pointsToSave.conclusion,
     };
     setError(null);
-    return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, pointMove, titleOpening, begin: () => ({
+    return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, titleOpening,
+      ...(move?.pointMove && { pointMove: move.pointMove }), ...(move?.subPointMove && { subPointMove: move.subPointMove }), begin: () => ({
       stored: (saved, sameView) => {
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;
         const parent = parentOutlineRef.current;
@@ -266,6 +358,19 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       failed: err => {
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;
         settledGenerationRef.current = generationAtRequest;
+        // A refused move says so in a note of its own (`useOutlineMoves`), and the list follows the document at once,
+        // by the rule it always follows (the effect above): the document, unless it has not changed since this panel's
+        // last accepted save, which it may not show yet — even while a title is being typed (its words are kept apart
+        // from the list). Left on the screen, the refused move would be written again by the next edit of this panel;
+        // the list as it stood before the move may be older than the document (another device's change arrived while
+        // the point was in the hand).
+        if (move) {
+          const parent = parentOutlineRef.current;
+          const visible = acceptedRef.current?.parent === parent ? acceptedRef.current.value : parent;
+          setSectionPoints(mapOutline(visible ?? undefined));
+          baseOutlineRef.current = visible;
+          return;
+        }
         console.error('Error saving sermon outline:', err);
         setError({ key: writeFailureTranslationKey(err, 'errors.saveOutlineError') });
       },
@@ -336,7 +441,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
 
     setSectionPoints(updatedPoints);
     closeEdit();
-    titleDraft.handoff(directlySaveOutlineChanges(updatedPoints, undefined, opening));
+    titleDraft.handoff(directlySaveOutlineChanges(updatedPoints, opening));
   };
 
   const handleDeletePoint = async (pointToDelete: SermonPoint) => {
@@ -345,8 +450,15 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       title: { key: 'structure.deletePointConfirm', values: { text: pointToDelete.text } },
       confirmText: { key: 'common.delete' },
     });
+    // A lock that arrived while the question was open is honoured: the point stays.
+    if (confirmed && lockedOutlinePointIds(liveSermon.current.thoughts ?? []).has(pointToDelete.id)) {
+      toast.info(t('structure.pointLocked'));
+      return;
+    }
     if (confirmed) {
-      const updatedPoints = Object.entries(sectionPoints).reduce((acc, [section, points]) => {
+      // Read the list as it is now, not as it was when the question opened: a point that arrived meanwhile from
+      // another device, or a move that came back, would otherwise be written as removed too.
+      const updatedPoints = Object.entries(sectionPointsRef.current).reduce((acc, [section, points]) => {
         acc[section as SectionType] = points.filter(p => p.id !== pointToDelete.id);
         return acc;
       }, {} as Record<SectionType, SermonPoint[]>);
@@ -371,39 +483,6 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       ...newPointTexts,
       [section]: '',
     });
-  };
-
-  const onDragEnd = (result: DropResult) => {
-    // A lock pins the place: a locked point is not carried, whatever started the drag.
-    if (isReadOnly || lockedPoints.has(result.draggableId)) return;
-    const { source, destination } = result;
-
-    if (!destination) return;
-
-    const sourceSection = source.droppableId as SectionType;
-    const destSection = destination.droppableId as SectionType;
-
-    const updatedPoints = { ...sectionPoints };
-
-    if (sourceSection === destSection) {
-      const sectionItems = Array.from(updatedPoints[sourceSection]);
-      const [removed] = sectionItems.splice(source.index, 1);
-      sectionItems.splice(destination.index, 0, removed);
-      updatedPoints[sourceSection] = sectionItems;
-    } else {
-      const sourceItems = Array.from(updatedPoints[sourceSection]);
-      const destItems = Array.from(updatedPoints[destSection]);
-      const [removed] = sourceItems.splice(source.index, 1);
-      destItems.splice(destination.index, 0, removed);
-      updatedPoints[sourceSection] = sourceItems;
-      updatedPoints[destSection] = destItems;
-    }
-
-    setSectionPoints(updatedPoints);
-    const version = placementVersion.current;
-    const before = { introduction: sectionPoints.introduction, main: sectionPoints.mainPart, conclusion: sectionPoints.conclusion };
-    const moved = sourceSection !== destSection || source.index !== destination.index;
-    directlySaveOutlineChanges(updatedPoints, moved && version ? { pointId: result.draggableId, before, version } : undefined);
   };
 
   // --- Sub-point operations ---
@@ -435,15 +514,22 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       return acc;
     }, {} as Record<SectionType, SermonPoint[]>);
     setSectionPoints(updatedPoints);
-    return directlySaveOutlineChanges(updatedPoints, undefined, { target: { kind: 'subpoint', id: subPointId }, text: openingText,
+    return directlySaveOutlineChanges(updatedPoints, { target: { kind: 'subpoint', id: subPointId }, text: openingText,
       ...(version && { version }) });
   };
 
   const handleDeleteSubPoint = (outlinePointId: string, subPointId: string) => {
     if (isReadOnly) return;
-    const updatedPoints = Object.entries(sectionPoints).reduce((acc, [section, points]) => {
-      acc[section as SectionType] = points.map((p) => {
-        if (p.id !== outlinePointId || !p.subPoints) return p;
+    // The sub-point is removed wherever it stands now: it may have been put under another point, or made a point of
+    // its own by «Переместить…», while its question was open. Made a point that a lock pins, it stays.
+    if (Object.values(sectionPointsRef.current).some(points => points.some(point => point.id === subPointId))
+      && lockedOutlinePointIds(liveSermon.current.thoughts ?? []).has(subPointId)) {
+      toast.info(t('structure.pointLocked'));
+      return;
+    }
+    const updatedPoints = Object.entries(sectionPointsRef.current).reduce((acc, [section, points]) => {
+      acc[section as SectionType] = points.filter(p => p.id !== subPointId).map((p) => {
+        if (!p.subPoints?.some(sp => sp.id === subPointId)) return p;
         return { ...p, subPoints: p.subPoints.filter((sp) => sp.id !== subPointId) };
       });
       return acc;
@@ -451,22 +537,6 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     setSectionPoints(updatedPoints);
     directlySaveOutlineChanges(updatedPoints);
     onSubPointDeleted?.(outlinePointId, subPointId);
-  };
-
-  const handleReorderSubPoints = (outlinePointId: string, sourceIndex: number, destinationIndex: number) => {
-    if (isReadOnly || sourceIndex === destinationIndex) return;
-    const updatedPoints = Object.entries(sectionPoints).reduce((acc, [section, points]) => {
-      acc[section as SectionType] = points.map((p) => {
-        if (p.id !== outlinePointId || !p.subPoints) return p;
-        const reordered = Array.from(p.subPoints);
-        const [removed] = reordered.splice(sourceIndex, 1);
-        reordered.splice(destinationIndex, 0, removed);
-        return { ...p, subPoints: reordered.map((sp, idx) => ({ ...sp, position: (idx + 1) * 1000 })) };
-      });
-      return acc;
-    }, {} as Record<SectionType, SermonPoint[]>);
-    setSectionPoints(updatedPoints);
-    directlySaveOutlineChanges(updatedPoints);
   };
 
   // Main component return
@@ -565,6 +635,15 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
         </div>
         <div className={`flex items-center space-x-1 max-lg:opacity-100 max-lg:pointer-events-auto ${planActions.actions}`}>
           {addSubPointButton}
+          {/* Another place or another section without carrying: the way to move a point for a keyboard and a screen reader. */}
+          {/* Not while a title of its sub-point is typed: carried to another section, the open field would be drawn anew. */}
+          {!isReadOnly && !lockedPoints.has(point.id) && (
+            <button aria-label={t('structure.movePoint')} title={t('structure.movePoint')} onClick={() => moves.openMovePoint(point.id)}
+              disabled={subPointDraftPoints.has(point.id)}
+              className={`p-1 text-gray-500 hover:text-indigo-600 dark:text-gray-400 dark:hover:text-indigo-400 ${subPointDraftPoints.has(point.id) ? DISABLED_ACTION_CLASSES : ''}`}>
+              <ArrowsUpDownIcon className="h-4 w-4" />
+            </button>
+          )}
           <button aria-label={t('common.edit')} onClick={() => handleStartEdit(point)} disabled={isReadOnly} className={`p-1 text-gray-500 hover:text-indigo-600 dark:text-gray-400 dark:hover:text-indigo-400 ${isReadOnly ? DISABLED_ACTION_CLASSES : ''}`}>
             <PencilIcon className="h-4 w-4" />
           </button>
@@ -589,6 +668,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     const isExpanded = expandedSections[sectionType];
     const colors = sectionColors[sectionType];
     const totalThoughts = getTotalThoughtsForSection(sectionType);
+    // While the form of a new point is open in a section, its points stay put and the section takes no point.
+    const sectionHeld = isReadOnly || addingNewToSection === sectionType;
 
     return (
       <div key={sectionType} data-testid={`outline-section-${sectionType}`} className={`mb-4 bg-white dark:bg-gray-800 rounded-lg shadow-sm border ${colors.border}`}>
@@ -633,95 +714,56 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
         {/* Section Content (Collapsible) */}
         {isExpanded && (
           <div className="p-4 border-t border-gray-200 dark:border-gray-700">
-            <Droppable
-              droppableId={sectionType}
-              key={sectionType}
-              renderClone={(providedDraggable, _snapshot, rubric) => {
-                const point = points[rubric.source.index];
-                const sortedSubs = [...(point.subPoints ?? [])].sort((a, b) => a.position - b.position);
+            <SectionPointList section={SECTION_TO_SERMON_KEY[sectionType]} points={points} held={sectionHeld}
+              renderPoint={(point) => {
+                // The hand that types is not the hand that carries: a point whose title or a sub-point's title is being
+                // typed stays put (carried to another section, its row would be drawn anew and the open field lost).
+                const staysPut = sectionHeld || lockedPoints.has(point.id) || editingPointId === point.id
+                  || subPointDraftPoints.has(point.id);
+                const closed = editingPointId === point.id || Boolean(collapsedPoints[point.id]);
                 return (
-                  <li
-                    ref={providedDraggable.innerRef}
-                    {...providedDraggable.draggableProps}
-                    {...providedDraggable.dragHandleProps}
-                    className="rounded bg-white dark:bg-gray-800 shadow-lg ring-1 ring-gray-300 dark:ring-gray-600"
-                    style={providedDraggable.draggableProps.style}
-                  >
-                    <div className="flex items-center p-2">
-                      <div className="cursor-grab mr-2 text-gray-400">
-                        <Bars3Icon className="h-5 w-5" />
-                      </div>
-                      <span className="text-sm text-gray-800 dark:text-gray-200 flex-grow mr-2">{point.text}</span>
-                      {getThoughtCount(point.id) > 0 && (
-                        <span className={`${countBadgeBaseClass} mr-2 bg-gray-200 text-gray-500 dark:bg-gray-600 dark:text-gray-400`}>
-                          {getThoughtCount(point.id)}
-                        </span>
-                      )}
-                    </div>
-                    {sortedSubs.length > 0 && (
-                      <div className="ml-9 mb-2 border-l border-gray-200 dark:border-gray-600 pl-3 space-y-0.5">
-                        {sortedSubs.map(sp => (
-                          <div key={sp.id} className={`flex items-center gap-1.5 text-xs ${NEUTRAL_CAPTION}`}>
-                            <span className="w-1 h-1 rounded-full bg-gray-300 dark:bg-gray-500" />
-                            {sp.text}
+                  // The row is a card of the section's list (lifted by its grip) and the place its sub-points are put
+                  // into: a hand more than 56 px right of its left edge puts a carried point inside it, as on «Разложить мысли».
+                  <MoverGripItem as="li" id={point.id} kind={POINT_KIND} disabled={staysPut}
+                    {...moverContainerProps(subPointListId(point.id), sectionHeld || closed ? '' : OUTLINE_ACCEPTS, 'list', OUTLINE_RIGHT_BAND)}
+                    data-mover-copy-class={CARRIED_POINT_CLASS}
+                    className="group mb-2 rounded">
+                    {(gripProps) => (
+                      <SubPointList
+                        subPoints={point.subPoints ?? []}
+                        outlinePointId={point.id}
+                        isPointLocked={isReadOnly}
+                        onAdd={handleAddSubPoint}
+                        onEdit={handleEditSubPoint}
+                        onTitleDraftChange={handleSubPointDraftChange}
+                        onDelete={handleDeleteSubPoint}
+                        carry={{ outline: shownOutline, inPointRow: true, held: staysPut, laneInset: SUB_POINT_LANE_INSET }}
+                        onMove={isReadOnly || lockedPoints.has(point.id) ? undefined : moves.openMoveSubPoint}
+                        getAffectedThoughtCount={(spId) => sermon.thoughts.filter((th) => th.subPointId === spId).length}
+                        t={t}
+                        hideList={closed}
+                        renderHeader={(addSubPointButton) => (
+                          <div className={`flex items-center group p-2 rounded ${planActions.row} hover:bg-gray-50 dark:hover:bg-gray-700`}>
+                            {/* The grip: the one part of the row that lifts it */}
+                            <div
+                              {...(gripProps ?? {})}
+                              data-testid={`point-grip-${point.id}`}
+                              title={lockedPoints.has(point.id) ? t('structure.pointLocked') : gripProps ? t('common.dragToReorder', { defaultValue: 'Drag to reorder' }) : undefined}
+                              className={`mr-2 text-gray-400 dark:text-gray-500 ${gripProps
+                                ? 'cursor-grab hover:text-gray-600 dark:hover:text-gray-300'
+                                : 'cursor-not-allowed opacity-50'
+                                }`}
+                            >
+                              <Bars3Icon className="h-5 w-5" />
+                            </div>
+                            {editingPointId === point.id ? renderPointEditMode() : renderPointViewMode(point, addSubPointButton)}
                           </div>
-                        ))}
-                      </div>
+                        )}
+                      />
                     )}
-                  </li>
+                  </MoverGripItem>
                 );
-              }}
-            >
-              {(provided: DroppableProvided) => (
-                // No sibling spacing on the list: the drag placeholder copies the margins of the slot it
-                // was lifted from, and the drop lands off by the gap. Each point carries its own `mb-2`.
-                <ul {...provided.droppableProps} ref={provided.innerRef}>
-                  {points.map((point, index) => (
-                    <Draggable key={point.id} draggableId={point.id} index={index} isDragDisabled={isReadOnly || lockedPoints.has(point.id)}>
-                      {(providedDraggable: DraggableProvided, snapshot: DraggableStateSnapshot) => (
-                        <li
-                          ref={providedDraggable.innerRef}
-                          {...providedDraggable.draggableProps}
-                          className={`group mb-2 rounded transition-colors ${snapshot.isDragging ? 'opacity-50' : ''}`}
-                          style={providedDraggable.draggableProps.style}
-                        >
-                          <SubPointList
-                            subPoints={point.subPoints ?? []}
-                            outlinePointId={point.id}
-                            isPointLocked={isReadOnly}
-                            onAdd={handleAddSubPoint}
-                            onEdit={handleEditSubPoint}
-                            onTitleDraftChange={handleSubPointDraftChange}
-                            onDelete={handleDeleteSubPoint}
-                            onReorder={handleReorderSubPoints}
-                            getAffectedThoughtCount={(spId) => sermon.thoughts.filter((th) => th.subPointId === spId).length}
-                            t={t}
-                            hideList={editingPointId === point.id || Boolean(collapsedPoints[point.id])}
-                            renderHeader={(addSubPointButton) => (
-                              <div className={`flex items-center group p-2 rounded ${planActions.row} ${!snapshot.isDragging ? 'hover:bg-gray-50 dark:hover:bg-gray-700' : ''}`}>
-                                {/* Drag Handle */}
-                                <div
-                                  {...providedDraggable.dragHandleProps}
-                                  title={lockedPoints.has(point.id) ? t('structure.pointLocked') : undefined}
-                                  className={`mr-2 text-gray-400 dark:text-gray-500 ${isReadOnly || lockedPoints.has(point.id)
-                                    ? 'cursor-not-allowed opacity-50'
-                                    : 'cursor-grab hover:text-gray-600 dark:hover:text-gray-300'
-                                    }`}
-                                >
-                                  <Bars3Icon className="h-5 w-5" />
-                                </div>
-                                {editingPointId === point.id ? renderPointEditMode() : renderPointViewMode(point, addSubPointButton)}
-                              </div>
-                            )}
-                          />
-                        </li>
-                      )}
-                    </Draggable>
-                  ))}
-                  {provided.placeholder}
-                </ul>
-              )}
-            </Droppable>
+              }} />
 
             {/* Add New Point Section */}
             <div className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-700">
@@ -780,16 +822,16 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   return (
-    <DragDropContext dragHandleUsageInstructions={dragWords.dragHandleUsageInstructions}
-      onDragStart={dragWords.announceStart} onDragUpdate={dragWords.announceUpdate}
-      onDragEnd={(result, provided) => { dragWords.announceEnd(result, provided); onDragEnd(result); }}>
+    <MoverBoard onPlace={moves.placeCarriedNode} onLift={liftCarried} onEnd={endCarried}
+      requireGapFor={OUTLINE_KINDS} heldKinds={isReadOnly ? OUTLINE_KINDS : undefined} topInset={SHELL_BAR_HEIGHT}>
       <div className="mt-4">
         {renderSection('introduction')}
         {renderSection('mainPart')}
         {renderSection('conclusion')}
       </div>
       {confirmDialog}
-    </DragDropContext>
+      {moves.dialogs}
+    </MoverBoard>
   );
 };
 

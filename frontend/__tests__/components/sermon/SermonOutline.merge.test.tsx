@@ -67,16 +67,6 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('@hello-pangea/dnd', () => ({
-  DragDropContext: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Droppable: ({ children }: { children: any }) =>
-    children({ innerRef: jest.fn(), droppableProps: {}, placeholder: null }),
-  Draggable: ({ children }: { children: any }) =>
-    children(
-      { innerRef: jest.fn(), draggableProps: {}, dragHandleProps: {} },
-      { isDragging: false, isDropAnimating: false, draggingOver: null }
-    ),
-}));
 
 // Keep the real module underneath: this fake overrides only the tokens the test
 // cares about, and everything else the tree reads — the chip palette included —
