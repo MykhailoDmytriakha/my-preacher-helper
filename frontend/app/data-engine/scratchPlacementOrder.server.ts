@@ -3,7 +3,7 @@ import { sameScratchPlace, scratchAfterOutlineChange, scratchPlaceOf } from '@/u
 import { boundedActionTime, boundedProvisionalActionTime, compareActionTime } from './actionClock';
 import { documentProofHeadroom } from './documentProofBudget.server';
 import { commandFingerprint, equalValues, object, readField } from './fieldValues';
-import { projectScratchPlacement, scratchOutline, scratchPlacementOpening, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
+import { projectScratchPlacement, scratchOutline, scratchPlacementOpening, scratchRelocatedReminder, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
 import { sketchRows } from './sermonScratchFrame';
 
 import type { ActionTime } from './actionClock';
@@ -113,7 +113,12 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
   const previous = new Map(tracked.moves.map(proof => [keyOf(proof.id, proof.born), proof]));
   const untracked = untrackedConversions(current.value, action, previous, revision);
   const placement = commandFingerprint([action.place, action.anchor, action.leftAnchor ?? null]);
-  const unresolved: ScratchNote[] = [], proofs: Proposed[] = [], moving: ScratchPlacementAction['notes'] = [];
+  const unresolved: ScratchNote[] = action.notes.flatMap(shown => {
+    if (saved.has(keyOf(shown.id, shown.createdAt))) return [];
+    const changed = scratchRelocatedReminder(outline, action, shown.id);
+    return changed ? [changed] : [];
+  });
+  const proofs: Proposed[] = [], moving: ScratchPlacementAction['notes'] = [];
 
   for (const shown of action.notes) {
     const id = keyOf(shown.id, shown.createdAt);

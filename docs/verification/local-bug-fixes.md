@@ -13613,3 +13613,11 @@ In Heart Matters → Brothers’ council, an offline council reopens with its la
 Two regressions went red to green, with 579 related tests, 17 snapshots, TypeScript, scoped ESLint, the local production build and independent review. Hidden Chrome on isolated emulators compared the screen immediately after the creation acknowledgement. All seven commands arrived and the final title was unchanged. A separate run injected one refused response and displayed the retained edits. Evidence is in artifacts/dec09-council-creation-recovery/README.md.
 
 After authorized release, use one browser tab and a disposable council. Create it offline, add a section, change its title and reload before reconnecting. Check that the latest title remains visible during delivery and after a reopen. Keep forced refusals and old-storage fixtures on the emulator.
+
+### BUG-20261209-inline-reminder-kind-change-loses-placement · Preserve a reminder’s move when its outline node changes role
+
+In Sermons → Scratch, a queued move can follow the same reminder when its source becomes a point or a subpoint in Structure. The move uses the existing card identity and clears the original inline text only after it can verify the source. If the reminder’s words changed, the current words and location appear in the comparison and the saved version remains available. A choice about another card does not cancel an independent, verified reminder move.
+
+The original delivery, changed-source comparison and both choice retries went red to green. All 553 related tests passed, plus a separate focused rerun with the changed-role placement gap. TypeScript, the local production build, scoped ESLint, locale coverage and independent review passed. Hidden Chrome on local emulators checked promotion, nesting and changed words. Evidence is in artifacts/dec09-inline-reminder-kind/README.md. A reminder already converted to a card in its new role is tracked under `BUG-20261209-converted-reminder-other-role-id-loses-later-move`.
+
+After authorized release, use a disposable sermon with an old inline reminder. Move it offline in Scratch, turn its source into a subpoint from another session, reconnect and reopen. Check that the original words appear in one card at the chosen place.

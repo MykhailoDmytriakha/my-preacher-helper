@@ -124,6 +124,10 @@ export function outlineNoteTargetOf(id: string): OutlineNoteTarget | null {
   return colon > 0 && nodeId && (kind === 'point' || kind === 'subpoint') ? { kind, id: nodeId } : null;
 }
 
+export function alternateOutlineNoteTarget(target: OutlineNoteTarget): OutlineNoteTarget {
+  return { ...target, kind: target.kind === 'point' ? 'subpoint' : 'point' };
+}
+
 /** Each non-empty old reminder as a note of its point or sub-point, in outline order. */
 export function outlineNoteSketches(outline: SermonOutline | undefined): ScratchNote[] {
   const sketches: ScratchNote[] = [];
@@ -171,19 +175,26 @@ export const OLD_REMINDER_CREATED_AT = '1970-01-01T00:00:00.000Z';
  * (another device did it first) is not added twice. Returns the ids the reminders now have.
  */
 export function materializeOutlineNotes(outline: SermonOutline | undefined, notes: readonly ScratchNote[],
-  sketchIds: readonly string[]): { outline: SermonOutline; notes: ScratchNote[]; ids: Map<string, string> } {
+  sketchIds: readonly string[], matchesCapturedReminder?: (source: string, id: string, place: ScratchPlace) => boolean): {
+    outline: SermonOutline; notes: ScratchNote[]; ids: Map<string, string>;
+  } {
   let nextOutline = outlineOrEmpty(outline);
   const made: ScratchNote[] = [];
   const ids = new Map<string, string>();
   for (const sketchId of new Set(sketchIds)) {
     const target = outlineNoteTargetOf(sketchId);
     const text = target ? readOutlineNoteText(nextOutline, target)?.text : undefined;
-    const place = target ? placeOfNode(nextOutline, target) : null;
-    if (!target || !text?.trim() || !place) continue;
+    if (!target || !text?.trim()) continue;
+    const id = materializedNoteId(target, text);
+    const original = placeOfNode(nextOutline, target);
+    const otherRole = alternateOutlineNoteTarget(target);
+    // A replay has the captured card ID. The unique live node can change role without changing the card.
+    const place = original ?? (matchesCapturedReminder ? placeOfNode(nextOutline, otherRole) : null);
+    if (!place || (matchesCapturedReminder && !matchesCapturedReminder(sketchId, id, place))) continue;
+    if (!original && notes.some(note => note.id === materializedNoteId(otherRole, text))) continue;
     const cleared = withOutlineNoteText(nextOutline, target, undefined);
     if (!cleared) continue;
     nextOutline = cleared;
-    const id = materializedNoteId(target, text);
     ids.set(sketchId, id);
     if (!notes.some((note) => note.id === id) && !made.some((note) => note.id === id)) made.push(scratchNoteAt(place, { id, text, createdAt: OLD_REMINDER_CREATED_AT }));
   }

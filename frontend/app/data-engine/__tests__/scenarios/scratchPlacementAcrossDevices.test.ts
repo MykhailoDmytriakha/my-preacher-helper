@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { DeviceWorld, sermonRef, sermonValue } from '@test-utils/deviceWorld';
 
+import { nestPointUnderPoint, outdentSubPoint } from '@/utils/outlineDnd';
 import { materializedNoteId, outlineNoteSketchId, placeScratchNotes, placeScratchNotesWithReminders, type ScratchPlace } from '@/utils/scratchPlacement';
 
 import { scratchPlacementReviewVersions } from '../../scratchPlacementAction';
@@ -60,12 +61,14 @@ describe('moving scratch notes from two devices signed into the same account', (
     return { phone, desk, phoneEditor, deskEditor };
   }
 
-  async function openReminderPair() {
+  async function openReminderPair(kind: 'point' | 'subpoint' = 'point') {
     world = new DeviceWorld();
-    await world.seed(sermonRef, { ...sermonValue(), scratch: scratchValue(notes), outline: {
+    const initial = {
       ...outline, introduction: [{ ...outline.introduction[0], note: reminderWords }],
       conclusion: [{ id: 'closing', text: 'Closing' }],
-    } });
+    };
+    const seeded = kind === 'point' ? initial : nestPointUnderPoint(initial, 'opening', 'body');
+    await world.seed(sermonRef, { ...sermonValue(), scratch: scratchValue(notes), outline: seeded as unknown as Json });
     const phone = await world.device('phone'), desk = await world.device('desk');
     const phoneEditor = await phone.open(sermonRef), deskEditor = await desk.open(sermonRef);
     phone.goOffline();
@@ -121,6 +124,95 @@ describe('moving scratch notes from two devices signed into the same account', (
     expect(scratchOf(value).filter(note => note.text !== reminderWords)).toEqual(notes);
     expect((value!.outline as unknown as SermonOutline).introduction[0].note).toBeUndefined();
     expect(scratchOf(phone.shown(sermonRef).draft)).toEqual(scratchOf(value));
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it.each(['point', 'subpoint'] as const)('applies a queued reminder move after its source changes from %s', async kind => {
+    const { phone, desk, phoneEditor } = await openReminderPair(kind);
+    const source = { ...reminder, kind };
+    await moveWithReminder(phone, phoneEditor, [outlineNoteSketchId(source)], closing);
+    await world.advance(7000);
+    await desk.save(sermonRef, value => {
+      const stored = value.outline as unknown as SermonOutline;
+      const next = kind === 'point' ? nestPointUnderPoint(stored, 'opening', 'body') : outdentSubPoint(stored, 'opening', 'introduction', 0);
+      return { ...value, outline: next as unknown as Json };
+    });
+    await world.settle();
+    await phone.goOnline();
+
+    const { value } = await world.snapshot(sermonRef);
+    const savedOutline = value!.outline as unknown as SermonOutline;
+    expect(scratchOf(value).filter(note => note.text === reminderWords)).toEqual([
+      expect.objectContaining({ id: materializedNoteId(source, reminderWords), outlinePointId: 'closing' }),
+    ]);
+    const changedNode = kind === 'point' ? savedOutline.main[0].subPoints?.[0] : savedOutline.introduction[0];
+    expect(changedNode).toMatchObject({ id: 'opening', text: 'Opening' });
+    expect(changedNode?.note).toBeUndefined();
+    expect(scratchOf(value).filter(note => note.text !== reminderWords)).toEqual(notes);
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('keeps the changed reminder words and shows where they are after the source changes role', async () => {
+    const { phone, desk, phoneEditor } = await openReminderPair();
+    const changed = 'Words added to the reminder on the desk';
+    await moveWithReminder(phone, phoneEditor, [outlineNoteSketchId(reminder), 'second'], closing);
+    await world.advance(7000);
+    await desk.save(sermonRef, value => {
+      const stored = value.outline as unknown as SermonOutline;
+      const moved = nestPointUnderPoint(stored, 'opening', 'body');
+      moved.main[0].subPoints![0] = { ...moved.main[0].subPoints![0], note: changed };
+      return { ...value, outline: moved as unknown as Json };
+    });
+    await world.settle();
+    await phone.goOnline();
+
+    const comparison = scratchPlacementReviewVersions(phoneEditor.getState().checkpoint);
+    expect(comparison).toMatchObject({ sourceChanged: true, keepMineDisabled: true, stored: [{ text: changed,
+      place: { ...body, subPointId: 'opening' } }] });
+    await phone.run(() => phoneEditor.acceptRemote());
+    await world.settle();
+    const { value } = await world.snapshot(sermonRef);
+    expect((value!.outline as unknown as SermonOutline).main[0].subPoints?.[0].note).toBe(changed);
+    expect(scratchOf(value).find(note => note.id === 'second')?.outlinePointId).toBe('closing');
+    expect(scratchOf(value).some(note => note.text === reminderWords || note.text === changed)).toBe(false);
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it.each(['local', 'remote'] as const)('carries the verified reminder through a %s choice about another card', async side => {
+    const { phone, desk, phoneEditor, deskEditor } = await openReminderPair();
+    await moveWithReminder(phone, phoneEditor, [outlineNoteSketchId(reminder), 'first'], closing, null, false);
+    await desk.save(sermonRef, value => ({
+      ...value, outline: nestPointUnderPoint(value.outline as unknown as SermonOutline, 'opening', 'body') as unknown as Json,
+    }));
+    await move(desk, deskEditor, 'first', body, null, false);
+    await world.settle();
+    await phone.goOnline();
+    expect(scratchPlacementReviewVersions(phoneEditor.getState().checkpoint)).toMatchObject({ keepMineDisabled: false });
+
+    await phone.run(() => side === 'local' ? phoneEditor.keepLocal() : phoneEditor.acceptRemote());
+    await world.settle();
+
+    const { value } = await world.snapshot(sermonRef);
+    expect(scratchOf(value).filter(note => note.text === reminderWords)).toEqual([
+      expect.objectContaining({ id: materializedNoteId(reminder, reminderWords), outlinePointId: 'closing' }),
+    ]);
+    expect(scratchOf(value).find(note => note.id === 'first')?.outlinePointId).toBe(side === 'local' ? 'closing' : 'body');
+    expect((value!.outline as unknown as SermonOutline).main[0].subPoints?.[0].note).toBeUndefined();
+    expect(await world.questions()).toEqual([]);
+  });
+
+  it('keeps the captured gap when both its destination and inline neighbour follow the same node into a subpoint', async () => {
+    const { phone, desk, phoneEditor } = await openReminderPair();
+    await moveWithReminder(phone, phoneEditor, ['first'], opening, outlineNoteSketchId(reminder));
+    await desk.save(sermonRef, value => ({
+      ...value, outline: nestPointUnderPoint(value.outline as unknown as SermonOutline, 'opening', 'body') as unknown as Json,
+    }));
+    await world.settle();
+    await phone.goOnline();
+
+    const { value } = await world.snapshot(sermonRef);
+    expect(scratchOf(value).filter(note => note.outlinePointId === 'body' && note.subPointId === 'opening').map(note => note.id))
+      .toEqual(['first', materializedNoteId(reminder, reminderWords)]);
     expect(await world.questions()).toEqual([]);
   });
 

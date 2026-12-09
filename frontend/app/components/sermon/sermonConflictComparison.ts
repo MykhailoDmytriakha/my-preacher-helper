@@ -25,7 +25,7 @@ export function sermonConflictComparison(checkpoint: SessionCheckpoint, t: TFunc
       return [text, lane, next ? t('scratch.sort.placementBefore', { text: next }) : t('scratch.sort.placementAtEnd')].join('\n');
     }).join('\n\n') || t('planEditor.pointPlacement.unavailable');
     return { identity: sketchPlacement.identity, title: t('scratch.sort.placementTitle'),
-      description: t('scratch.sort.placementQuestion'), valueKind: 'field', scopedChoice: true,
+      description: t(sketchPlacement.sourceChanged ? 'scratch.sort.placementSourceChanged' : 'scratch.sort.placementQuestion'), valueKind: 'field', scopedChoice: true,
       mine: words(sketchPlacement.mine), stored: words(sketchPlacement.stored), keepMineDisabled: sketchPlacement.keepMineDisabled };
   }
   const scratchRemoval = pendingScratchRemoval(checkpoint) ?? (checkpoint.remoteCandidate && !Object.keys(checkpoint.pending).length

@@ -3465,6 +3465,7 @@
       "moveTo": "Move to…",
       "placementTitle": "Scratch note placement",
       "placementQuestion": "The same scratch note was moved on two devices. Choose where to keep it.",
+      "placementSourceChanged": "The reminder changed before the move reached the server. Keep the saved version, then move the reminder again if needed.",
       "placementBefore": "Before “{{text}}”",
       "placementAtEnd": "At the end",
       "moveShort": "Move",
