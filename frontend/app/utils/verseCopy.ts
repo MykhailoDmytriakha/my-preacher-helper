@@ -1,6 +1,8 @@
 import { verseWords } from '@/utils/bibleText';
 import { formatPassageNumbers } from '@/utils/scriptureReference';
+import { chapterCount, verseCount } from '@/utils/versification';
 
+import type { BibleId } from '@/utils/bibles';
 import type { Passage } from '@/utils/scriptureReferenceNumbering';
 
 /*
@@ -103,8 +105,12 @@ function markedPlace(place: string, names: CopyNames): string {
 }
 
 /** One contiguous passage, including whole chapters, for fields that will read the citation back. */
-export function copiedPassageLine(passage: CopiedPassage, names: CopyNames): string {
-  const numbers = formatPassageNumbers(passage).replace(/(\d)-(?=\d)/g, '$1–');
+export function copiedPassageLine(passage: CopiedPassage, names: CopyNames, bible: BibleId, book: string): string {
+  // In a one-chapter book, a bare number names a verse. Write the bounds of a whole chapter explicitly.
+  const singleChapter = passage.chapter === 1 && passage.toChapter === 1 && passage.fromVerse === undefined
+    && chapterCount(bible, book) === 1;
+  const reference = singleChapter ? { ...passage, fromVerse: 1, toVerse: verseCount(bible, book, 1) } : passage;
+  const numbers = formatPassageNumbers(reference).replace(/(\d)-(?=\d)/g, '$1–');
   return markedPlace(`${names.book} ${numbers}`, names);
 }
 

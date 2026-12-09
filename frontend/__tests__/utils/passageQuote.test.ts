@@ -1,3 +1,6 @@
+import { verseReferences } from '@/utils/bibleLink';
+import { getLocalizedAbbrev } from '@/utils/bibleBooks';
+import { BIBLES } from '@/utils/bibles';
 import { namesVerses, passageLine, placeAsWritten, quotePassage, quoteWrittenPlace } from '@/utils/passageQuote';
 
 import type { BookText } from '@/utils/bibleText';
@@ -62,6 +65,36 @@ describe('passageQuote', () => {
   it('keeps a typed place as typed when its words are not at hand, and says it was a place', async () => {
     const quote = await quoteWrittenPlace('Рим 8:28', options);
     expect(quote).toEqual({ text: 'Рим 8:28', quoted: false, place: 'Рим 8:28' });
+  });
+});
+
+describe('whole chapters of single-chapter books', () => {
+  it.each([
+    ['Obadiah', 'rst', 21], ['Philemon', 'kjv', 25], ['2 John', 'ubio', 13],
+    ['3 John', 'kjv', 14], ['3 John', 'rst', 15], ['Jude', 'rst', 25],
+  ] as const)('opens all the verses of %s in %s from a quote or an address alone', async (book, bible, last) => {
+    const locale = BIBLES[bible].language;
+    const ref = { book, chapter: 1, bible };
+    const copyNames = { book: getLocalizedAbbrev(book, locale) };
+    const words = Array.from({ length: last }, (_, index) => `Verse ${index + 1}.`);
+    const complete = async (): Promise<BookText> => ({ id: book, chapters: [words] } as unknown as BookText);
+    const address = passageLine(ref, bible, copyNames)!;
+    const quote = await quotePassage(ref, bible, copyNames, { fetchText: complete });
+    const offline = await quotePassage(ref, bible, copyNames, { fetchText });
+
+    expect(quote).toEqual({ text: `${address}: "${words.join(' ')}"`, quoted: true });
+    expect(offline).toEqual({ text: address, quoted: false });
+    for (const text of [address, quote!.text, offline!.text]) {
+      const [link, ...others] = verseReferences(text, { locale });
+      expect(others).toEqual([]);
+      expect(link.reference).toMatchObject({ book, bible, chapter: 1, fromVerse: 1, toVerse: last });
+      expect(new URLSearchParams(link.href.split('?')[1]).get('to')).toBe(String(last));
+    }
+  });
+
+  it('leaves typed shorthand for an individual verse and a picked chapter of a longer book intact', () => {
+    expect(verseReferences('Иуд 3', { locale: 'ru' })[0]?.reference).toMatchObject({ book: 'Jude', chapter: 1, fromVerse: 3 });
+    expect(passageLine({ book: 'Jonah', chapter: 1, bible: 'rst' }, 'rst', { book: 'Ион' })).toBe('Ион 1');
   });
 });
 

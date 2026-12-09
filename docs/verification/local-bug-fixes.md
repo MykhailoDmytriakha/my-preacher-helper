@@ -13559,3 +13559,11 @@ A translation label beside a copied quotation determines its book and the Bible 
 The wrong book was reproduced in Chrome and in Jest. All 460 related tests passed, along with TypeScript, scoped ESLint, the production build and independent review. Hidden Chrome on isolated emulators confirmed the highlighted verse from the sermon header with both label spellings, from the plan header and from formatted plan text. Each stored quote kept its original revision. Evidence is in artifacts/dec09-marked-quote-link/README.md. Selection of a full chapter in a one-chapter book is tracked separately as `BUG-20261209-copied-one-chapter-reference-highlights-first-verse`.
 
 After authorized release, save a disposable sermon with Russian prose and a quotation from 1 Kings 3:5 in Ohienko. Click the citation in the header, then Open in Bible. The verse window and the reader should both show the Ohienko text and highlight 3:5. Opening the Bible from its own menu afterward should still use the usual reading translation.
+
+### BUG-20261209-copied-one-chapter-reference-highlights-first-verse · Keep the range when choosing a whole chapter
+
+In Sermons → New sermon → Choose from Bible, choosing the book of Obadiah writes `Авд 1:1–21`. Choosing its whole chapter from a study note writes the same address. The endpoint comes from the selected translation, and the address works on its own when the words cannot be loaded. Existing shorthand such as `Иуд 3` still opens the third verse.
+
+Six regression cases went red to green. A total of 416 distinct related tests passed, together with TypeScript, scoped ESLint and the local production build. In hidden Chrome on isolated emulators, both the saved full quote and the saved address alone highlighted all 21 verses in the verse window and the full reader. The study-note dialog displayed the same address and the source note stayed at its original revision. Evidence is in artifacts/dec09-single-chapter-copy/README.md.
+
+After authorized release, search for the book of Obadiah in the Bible picker of a disposable new sermon. Save it, follow its citation in the header and select Open in Bible. Check that both screens highlight the range through verse 21. Keep fault injection for unavailable Bible text on the emulator.

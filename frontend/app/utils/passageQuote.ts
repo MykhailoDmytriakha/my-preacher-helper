@@ -52,7 +52,7 @@ export function placeAsWritten<R extends ScriptureRefShape>(ref: R): R {
 /** The place alone, as «Копировать» names it in the Bible `bible` read: «Деян 19:21». Null when it names no chapter. */
 export function passageLine(ref: ScriptureRefShape, bible: BibleId, names: CopyNames): string | null {
   const passages = passagesIn(ref, bible);
-  return passages.length ? passages.map((passage) => copiedPassageLine(passage, names)).join('; ') : null;
+  return passages.length ? passages.map((passage) => copiedPassageLine(passage, names, bible, ref.book)).join('; ') : null;
 }
 
 /** Several places of one verse, one to a line, as a sermon's verse lists them («Евр 9:27: "…";\n1Кор 15:53: "…"»). */
@@ -73,7 +73,7 @@ export async function quotePassage(
   // every part is quoted, none dropped.
   const passages = passagesIn(ref, bible);
   if (!passages.length) return null;
-  const lines = passages.map((passage) => copiedPassageLine(passage, names));
+  const lines = passages.map((passage) => copiedPassageLine(passage, names, bible, ref.book));
   const bookText = await fetchText(ref.book, bible).catch(() => null);
   const verses = versesHeldIn(ref, bible);
   const complete = bookText && verses.length > 0
