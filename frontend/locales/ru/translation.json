@@ -4480,6 +4480,7 @@
         "hintTyped": "Из списка не выбрано — в проповедь ляжет набранное; место — полным текстом.",
         "hintFromNote": "Из заметки · «{{section}}»",
         "hintFromNoteNoSection": "Из заметки",
+        "hintChapterReference": "В проповеди будет ссылка на выбранное место.",
         "hintLong": "{{verses}}: в поле видно начало, в проповедь ляжет весь отрывок",
         "verses_one": "{{count}} стих",
         "verses_few": "{{count}} стиха",

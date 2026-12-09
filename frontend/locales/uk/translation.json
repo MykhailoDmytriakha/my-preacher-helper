@@ -4480,6 +4480,7 @@
         "hintTyped": "Зі списку не вибрано — у проповідь ляже набране; місце — повним текстом.",
         "hintFromNote": "Із замітки · «{{section}}»",
         "hintFromNoteNoSection": "Із замітки",
+        "hintChapterReference": "До проповіді буде додано посилання на вибране місце.",
         "hintLong": "{{verses}}: у полі видно початок, у проповідь ляже весь уривок",
         "verses_one": "{{count}} вірш",
         "verses_few": "{{count}} вірші",

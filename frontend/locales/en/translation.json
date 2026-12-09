@@ -4415,6 +4415,7 @@
         "hintTyped": "Nothing picked from the list — the sermon gets what you typed; a passage, in full.",
         "hintFromNote": "From the note · \"{{section}}\"",
         "hintFromNoteNoSection": "From the note",
+        "hintChapterReference": "The sermon will include a link to this passage.",
         "hintLong": "{{verses}}: the field shows the start, the sermon gets the whole passage",
         "verses_one": "{{count}} verse",
         "verses_other": "{{count}} verses",

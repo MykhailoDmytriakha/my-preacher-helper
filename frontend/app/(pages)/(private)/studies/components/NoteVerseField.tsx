@@ -36,6 +36,7 @@ type Option =
   | { key: string; kind: 'written'; ref: ScriptureRefShape; name: string };
 
 type Shown = { heading: string | null; unwritten: boolean; options: Option[] };
+type ChosenNotePlace = { key: string; heading: string | null; quotedVerses?: number };
 
 /**
  * A paste longer than a search, or one that quotes, is a verse's words, not a search: the field turns into
@@ -88,7 +89,7 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
   const [focusTick, setFocusTick] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
   const [texts, setTexts] = useState<Record<string, BookText | null>>({});
-  const [chosen, setChosen] = useState<{ key: string; heading: string | null; verses: number } | null>(null);
+  const [chosen, setChosen] = useState<ChosenNotePlace | null>(null);
   const picking = useRef<symbol | null>(null);
   const requested = useRef(new Set<string>());
   const alive = useRef(true);
@@ -190,7 +191,8 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
     picking.current = request;
     onPendingChange?.(true);
     const names = copyNamesOf(bible, option.ref.book, language, t);
-    const quote = namesVerses(option.ref)
+    const namesAQuote = namesVerses(option.ref);
+    const quote = namesAQuote
       ? await quotePassage(option.ref, bible, names)
       : { text: passageLine(option.ref, bible, names) ?? option.name, quoted: true };
     if (picking.current !== request || !alive.current) return;
@@ -200,7 +202,10 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
     refocus();
     // Words not at hand: the place stays typed, so «Создать» asks the Bible for them again.
     onChange(quote.text, quote.quoted ? 'place' : 'search');
-    setChosen(option.kind === 'note' ? { key: option.key, heading: option.heading, verses: versesHeldIn(option.ref, bible).length } : null);
+    setChosen(option.kind === 'note' ? {
+      key: option.key, heading: option.heading,
+      quotedVerses: namesAQuote ? versesHeldIn(option.ref, bible).length : undefined,
+    } : null);
     setOpen(false);
     setPanelQuery('');
     if (!quote.quoted) toast.info(t('addSermon.referenceOnly'));
@@ -411,7 +416,7 @@ function stepThrough(options: readonly Option[], from: Option | undefined, step:
 function verseHint(
   source: VerseSource,
   open: boolean,
-  chosen: { heading: string | null; verses: number } | null,
+  chosen: ChosenNotePlace | null,
   t: (key: string, options?: Record<string, unknown>) => string,
 ): string | null {
   const key = 'studiesWorkspace.createSermon.verseField';
@@ -420,8 +425,9 @@ function verseHint(
   if (source === 'typed') return t(`${key}.hintEdited`);
   if (!chosen) return null;
   const from = chosen.heading ? t(`${key}.hintFromNote`, { section: chosen.heading }) : t(`${key}.hintFromNoteNoSection`);
-  if (chosen.verses < 8) return from;
-  return `${from} · ${t(`${key}.hintLong`, { verses: t(`${key}.verses`, { count: chosen.verses }) })}`;
+  if (chosen.quotedVerses === undefined) return `${from} · ${t(`${key}.hintChapterReference`)}`;
+  if (chosen.quotedVerses < 8) return from;
+  return `${from} · ${t(`${key}.hintLong`, { verses: t(`${key}.verses`, { count: chosen.quotedVerses }) })}`;
 }
 
 function PlaceRow({ option, id, active, chosen, onPick }: {

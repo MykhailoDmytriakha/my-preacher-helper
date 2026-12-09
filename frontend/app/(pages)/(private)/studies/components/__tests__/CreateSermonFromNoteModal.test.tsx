@@ -332,6 +332,23 @@ describe('CreateSermonFromNoteModal', () => {
     expect(verseInput().value).toMatch(/^1 ?Chr\w* 4:12: "…?verse 12\."$/u);
   });
 
+  it.each([
+    [{ chapter: 4 }, /^1 ?Chr\w* 4$/u, 'hintChapterReference'],
+    [{ chapter: 4, fromVerse: 9, toVerse: 16 }, /^1 ?Chr\w* 4:9–16: "And Jabez/u, 'hintLong'],
+  ] as const)('describes what the sermon receives from the selected note reference %j', async (place, verse, hint) => {
+    const user = userEvent.setup();
+    renderModal({ scriptureRefs: [{ id: 'chosen', book: '1 Chronicles', bible: 'kjv', ...place }] });
+
+    await user.click(verseInput());
+    await user.click(within(screen.getByRole('listbox')).getByRole('option'));
+
+    expect(verseInput().value).toMatch(verse);
+    expect(screen.getByTestId('note-verse-hint')).toHaveTextContent(`studiesWorkspace.createSermon.verseField.${hint}`);
+    await user.click(createButton());
+    await waitFor(() => expect(screen.getByTestId('create-sermon-done')).toBeInTheDocument());
+    expect(mockCreate.mock.calls[0][0]).toEqual(expect.objectContaining({ verse: expect.stringMatching(verse) }));
+  });
+
   it('walks the places with the arrows, takes one with Enter, and Escape closes the list but not the dialog', async () => {
     const user = userEvent.setup();
     const { onClose } = renderModal({ noteContent: SECTIONED_NOTE });

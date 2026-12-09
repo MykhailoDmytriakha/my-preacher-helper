@@ -13567,3 +13567,11 @@ In Sermons → New sermon → Choose from Bible, choosing the book of Obadiah wr
 Six regression cases went red to green. A total of 416 distinct related tests passed, together with TypeScript, scoped ESLint and the local production build. In hidden Chrome on isolated emulators, both the saved full quote and the saved address alone highlighted all 21 verses in the verse window and the full reader. The study-note dialog displayed the same address and the source note stayed at its original revision. Evidence is in artifacts/dec09-single-chapter-copy/README.md.
 
 After authorized release, search for the book of Obadiah in the Bible picker of a disposable new sermon. Save it, follow its citation in the header and select Open in Bible. Check that both screens highlight the range through verse 21. Keep fault injection for unavailable Bible text on the emulator.
+
+### BUG-20261209-note-whole-chapter-hint-promises-quote · Describe the chapter link accurately
+
+In Studies → open a note → Create sermon → Note's passages, the hint under a whole-chapter selection now says the sermon includes a link to the passage. Choosing named verses still shows the quotation hint. The wording follows the same selection that fills the field.
+
+The chapter test went red to green and the long-quote control passed. All 81 related tests and 10 translation checks passed with TypeScript, scoped ESLint and a local production build. Hidden Chrome confirmed both hints in Russian, English and Ukrainian, including a Russian phone-width view. A local save with a synthetic cut response recorded the exact chapter address and preserved the source note. Evidence is in artifacts/dec09-note-chapter-hint/README.md. The long quote's initial scroll position remains tracked in `BUG-20261209-note-picked-quote-scrolls-to-end`.
+
+After authorized release, open the creation dialog for a disposable note with a whole chapter and a multi-verse citation. Choose each in turn and check the hint before creating the sermon. This production check needs no model call.
