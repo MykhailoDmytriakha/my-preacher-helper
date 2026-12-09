@@ -13471,3 +13471,11 @@ The independent-move regression went red to green. A second red test caught a ve
 An existing inline reminder still converts to a separate card through its own write path. A separate reproducer for competing moves of that same reminder is tracked in `BUG-20261209-inline-reminder-conversion-loses-later-placement`.
 
 After authorized release, open a disposable sermon as the same test owner on two devices. Move two different ordinary cards, reconnect the offline device, reopen both screens and verify both places. Run controlled clock changes and queue stress on the emulator.
+
+### BUG-20261205-outline-reorder-during-remote-change-moves-wrong-point · Keep the selected point under the hand
+
+In Sermons → open a sermon → Classic, the sidebar keeps the list and the picked-up point stable until the drag ends. The drop saves the point by identity and its intended position by the neighbouring points. When a newer order closes that gap, the sidebar shows the saved order and asks the person to choose the position again.
+
+Three regressions went red to green. TypeScript, production compilation, scoped lint and independent review passed, along with 94 tests in seven suites. Hidden Chrome on local emulators kept the same cloned point during a verified remote update. Both independent moves survived, an invalidated gap showed a single placement message without submitting a write, and Escape let the sidebar adopt the saved order. All three results survived reopening both screens. Evidence is in artifacts/dec09-sidebar-point-drag/README.md.
+
+After authorized release, use a disposable sermon with four points to move one of them in Classic, then reopen it to confirm the position. Keep the controlled delivery race and cancellation checks on the emulator.

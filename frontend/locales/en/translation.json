@@ -2521,6 +2521,7 @@
     "movePointMoved": "The point is now in “{{section}}”",
     "movePointMovedHere": "The point is moved",
     "movePointNoWayBack": "The place it came from is gone: a neighbouring point was removed",
+    "movePointPlaceChanged": "The order changed while you were moving this point. Choose its place again.",
     "movePointNestUnder": "Make a sub-point under “{{point}}”",
     "movePointNestChildren": "Its sub-points will sit next to it.",
     "movePointNested": "The point is now a sub-point under “{{point}}”",

@@ -15,6 +15,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { newClientId } from '@/utils/clientId';
 import { OutlineCapture } from '@/utils/outlineCapture';
+import { hasOutlinePointOrder, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
 import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { capitalizeFirstLetter, changedCapitalizedTitle, normalizeCapitalizedTitle } from '@/utils/textNormalization';
 import { NEUTRAL_CAPTION, getSectionStyling } from '@/utils/themeColors';
@@ -24,9 +25,10 @@ import { writeFailureTranslationKey } from '@/utils/writeRecovery';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
 
-import type { OutlinePointMove } from '@/components/sermon/structureWriter';
+import type { OutlinePlacementVersion, OutlinePointMove } from '@/components/sermon/structureWriter';
 import type { Sermon, SermonOutline, SermonPoint, SubPoint } from '@/models/models';
 import type { OutlineTitleOpening, OutlineTitleVersion } from '@/utils/sermonNoteText';
+import type { BeforeCapture } from '@hello-pangea/dnd';
 
 interface SermonOutlineProps {
   sermon: Sermon;
@@ -53,6 +55,11 @@ const mapOutline = (outline?: SermonOutline): Record<SectionType, SermonPoint[]>
   introduction: outline?.introduction ?? [],
   mainPart: outline?.main ?? [],
   conclusion: outline?.conclusion ?? [],
+});
+const asOutline = (points: Record<SectionType, SermonPoint[]>): SermonOutline => ({
+  introduction: points.introduction,
+  main: points.mainPart,
+  conclusion: points.conclusion,
 });
 
 const expandedOutline = (outline?: SermonOutline): Record<SectionType, boolean> => {
@@ -102,8 +109,9 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   }, [outlineCapture, sermon.outline]);
 
   // --- All useState hooks at the top ---
-  const [error, setError] = useState<FailureWords | null>(null);
+  const [error, setError] = useState<(FailureWords & { placement?: true }) | null>(null);
   const [sectionPoints, setSectionPoints] = useState(() => mapOutline(sermon.outline));
+  const [carryingPoint, setCarryingPoint] = useState(false);
   const [expandedSections, setExpandedSections] = useState(() => expandedOutline(sermon.outline));
   const [editingPointId, setEditingPointId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState<string>("");
@@ -145,6 +153,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
    * the server with itself and agree every time.
    */
   const baseOutlineRef = useRef<SermonOutline | null>(sermon.outline ?? null);
+  const heldPoint = useRef<{ id: string; opening: SermonOutline; parent: SermonOutline | null; version?: OutlinePlacementVersion } | null>(null);
   // A section's fold choice belongs to this view, independently of edits and delivery.
   const chosenSectionsRef = useRef(new Set<SectionType>());
   // Only submitted edits own a generation. An open title protects its own draft separately.
@@ -174,7 +183,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   // An engine writer lays each change over the document's current copy, so the document
   // stays the only store: follow it whenever no save of this panel is on its way.
   useEffect(() => {
-    if (hasPointDraft || hasSubPointDraft || activeSubPointDrafts.current.size > 0) return;
+    if (heldPoint.current || hasPointDraft || hasSubPointDraft || activeSubPointDrafts.current.size > 0) return;
     if (settledGenerationRef.current !== saveGenerationRef.current) return;
     const parent = sermon.outline ?? null;
     // A locally accepted edit may be visible before its parent catches up. Once the parent
@@ -190,7 +199,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
         return next;
       });
     }
-  }, [sermon.outline, acceptedOutline, hasPointDraft, hasSubPointDraft, writer]);
+  }, [sermon.outline, acceptedOutline, carryingPoint, hasPointDraft, hasSubPointDraft, writer]);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -247,11 +256,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     if (isReadOnly) return;
     saveGenerationRef.current += 1;
     const generationAtRequest = saveGenerationRef.current;
-    const outlineToSave: SermonOutline = {
-      introduction: pointsToSave.introduction,
-      main: pointsToSave.mainPart,
-      conclusion: pointsToSave.conclusion,
-    };
+    const outlineToSave = asOutline(pointsToSave);
     setError(null);
     return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, pointMove, titleOpening, begin: () => ({
       stored: (saved, sameView) => {
@@ -266,8 +271,14 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       failed: err => {
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;
         settledGenerationRef.current = generationAtRequest;
+        if (pointMove) {
+          const parent = parentOutlineRef.current;
+          setAcceptedOutline({ parent, value: parent });
+        }
         console.error('Error saving sermon outline:', err);
-        setError({ key: writeFailureTranslationKey(err, 'errors.saveOutlineError') });
+        const placeChanged = pointMove && (err as { code?: unknown } | null)?.code === 'decision-changed';
+        const key = placeChanged ? 'structure.movePointPlaceChanged' : writeFailureTranslationKey(err, 'errors.saveOutlineError');
+        setError({ key, placement: pointMove ? true : undefined });
       },
     }) });
   };
@@ -373,37 +384,42 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     });
   };
 
-  const onDragEnd = (result: DropResult) => {
-    // A lock pins the place: a locked point is not carried, whatever started the drag.
-    if (isReadOnly || lockedPoints.has(result.draggableId)) return;
-    const { source, destination } = result;
+  const capturePointDrag = ({ draggableId }: BeforeCapture) => {
+    // The library measures numeric slots once. Keep that displayed order until it releases the point.
+    heldPoint.current = { id: draggableId, opening: asOutline(sectionPoints),
+      parent: parentOutlineRef.current, version: placementVersion.current };
+    setCarryingPoint(true);
+  };
 
-    if (!destination) return;
-
-    const sourceSection = source.droppableId as SectionType;
-    const destSection = destination.droppableId as SectionType;
-
-    const updatedPoints = { ...sectionPoints };
-
-    if (sourceSection === destSection) {
-      const sectionItems = Array.from(updatedPoints[sourceSection]);
-      const [removed] = sectionItems.splice(source.index, 1);
-      sectionItems.splice(destination.index, 0, removed);
-      updatedPoints[sourceSection] = sectionItems;
-    } else {
-      const sourceItems = Array.from(updatedPoints[sourceSection]);
-      const destItems = Array.from(updatedPoints[destSection]);
-      const [removed] = sourceItems.splice(source.index, 1);
-      destItems.splice(destination.index, 0, removed);
-      updatedPoints[sourceSection] = sourceItems;
-      updatedPoints[destSection] = destItems;
+  const onDragEnd = ({ draggableId, destination }: DropResult) => {
+    const held = heldPoint.current;
+    heldPoint.current = null;
+    setCarryingPoint(false);
+    if (!destination || isReadOnly || lockedPoints.has(draggableId) || (held && held.id !== draggableId)) return;
+    if (!Object.hasOwn(SECTION_TO_SERMON_KEY, destination.droppableId)) return;
+    const before = held?.opening ?? asOutline(sectionPoints);
+    const section = SECTION_TO_SERMON_KEY[destination.droppableId as SectionType];
+    const siblings = before[section].filter(point => point.id !== draggableId);
+    const index = destination.index;
+    if (!Number.isInteger(index) || index < 0 || index > siblings.length) return;
+    const gap = {
+      section, previous: siblings[index - 1]?.id ?? null, next: siblings[index]?.id ?? null,
+    };
+    const positioned = projectOutlinePoint(before, draggableId, gap);
+    if (!positioned || positioned === before) return;
+    const version = held ? held.version : placementVersion.current;
+    const latest = parentOutlineRef.current;
+    const heldParent = held?.parent;
+    // A gap created by a pending local move may be absent from both parent snapshots.
+    const gapClosed = heldParent && latest !== heldParent && !hasOutlinePointOrder(latest, outlinePointOrder(heldParent))
+      && projectOutlinePoint(heldParent, draggableId, gap) && (!latest || !projectOutlinePoint(latest, draggableId, gap));
+    if (gapClosed || (!version && !hasOutlinePointOrder(latest, outlinePointOrder(before)))) {
+      setError({ key: 'structure.movePointPlaceChanged', placement: true });
+      return;
     }
-
-    setSectionPoints(updatedPoints);
-    const version = placementVersion.current;
-    const before = { introduction: sectionPoints.introduction, main: sectionPoints.mainPart, conclusion: sectionPoints.conclusion };
-    const moved = sourceSection !== destSection || source.index !== destination.index;
-    directlySaveOutlineChanges(updatedPoints, moved && version ? { pointId: result.draggableId, before, version } : undefined);
+    const updated = mapOutline(positioned);
+    setSectionPoints(updated);
+    directlySaveOutlineChanges(updated, version ? { pointId: draggableId, before, version } : undefined);
   };
 
   // --- Sub-point operations ---
@@ -470,7 +486,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   // Main component return
-  if (error) {
+  if (error && !error.placement) {
     return <div className="text-center p-4 text-red-500">{sayFailure(error, t)}</div>;
   }
 
@@ -637,7 +653,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
               droppableId={sectionType}
               key={sectionType}
               renderClone={(providedDraggable, _snapshot, rubric) => {
-                const point = points[rubric.source.index];
+                const point = points.find(item => item.id === rubric.draggableId);
+                if (!point) return <li ref={providedDraggable.innerRef} {...providedDraggable.draggableProps} aria-hidden="true" />;
                 const sortedSubs = [...(point.subPoints ?? [])].sort((a, b) => a.position - b.position);
                 return (
                   <li
@@ -780,10 +797,11 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   };
 
   return (
-    <DragDropContext dragHandleUsageInstructions={dragWords.dragHandleUsageInstructions}
+    <DragDropContext dragHandleUsageInstructions={dragWords.dragHandleUsageInstructions} onBeforeCapture={capturePointDrag}
       onDragStart={dragWords.announceStart} onDragUpdate={dragWords.announceUpdate}
       onDragEnd={(result, provided) => { dragWords.announceEnd(result, provided); onDragEnd(result); }}>
       <div className="mt-4">
+        {error && <p role="alert" className="mb-2 text-sm text-red-600 dark:text-red-400">{sayFailure(error, t)}</p>}
         {renderSection('introduction')}
         {renderSection('mainPart')}
         {renderSection('conclusion')}
