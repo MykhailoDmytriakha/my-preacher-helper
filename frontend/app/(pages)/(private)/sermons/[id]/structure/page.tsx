@@ -39,9 +39,7 @@ import { findPointSection, findSubPointParent, hasOutlinePointOrder, outlinePoin
 import { canMoveOutlinePoint, canMoveOutlineSketch, canMoveOutlineSubPoint, canNestOutlinePoint, canPromoteOutlineSubPoint, canTakeOutlineSubPointBack, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
 import { readPlanText } from '@/utils/planTextStorage';
-import {
-  awaitWriteOperation,
-} from "@/utils/recoverableWrite";
+import { awaitWriteOperation, type WriteOperation } from "@/utils/recoverableWrite";
 import { captureOutlineSketchLanding, resolveOutlineSketchLanding, scratchMoveKey, type ScratchMoveReceipt } from '@/utils/scratchMoveUndo';
 import { outlineOrEmpty, outlineWithoutPoint, placeScratchNotesWithReminders, resolveOutlineSketchMove, type OutlineSketchGap } from '@/utils/scratchPlacement';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
@@ -400,11 +398,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     handleCloseEdit,
     handleAddThoughtToSection,
     handleDeleteThought,
-    handleMoveToAmbiguous,
   } = useSermonActions({
     sermon,
     setSermon,
-    containers,
     setContainers,
     containersRef,
     pendingThoughtPlacements,
@@ -1212,13 +1208,16 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     }
   };
 
-  const placeCarriedThought = (carried: MoverCarried, place: MoverPlace) => {
-    const operation = thoughtMover.onPlace(carried, place, isDiffModeActive);
+  const finishThoughtPlacement = (thoughtId: string, operation: WriteOperation) => {
     // The move owns rollback/refusal. The AI review changes only after its actual capture succeeds.
     void awaitWriteOperation(operation, () => undefined).then(acceptance => {
-      if (acceptance?.kind !== 'skipped') handlePlacementCaptured(carried.id, containersRef.current);
+      if (acceptance?.kind !== 'skipped') handlePlacementCaptured(thoughtId, containersRef.current);
     }).catch(() => undefined);
   };
+  const placeCarriedThought = (carried: MoverCarried, place: MoverPlace) =>
+    finishThoughtPlacement(carried.id, thoughtMover.onPlace(carried, place, isDiffModeActive));
+  const handleMoveToAmbiguous = (id: string, source: string) =>
+    finishThoughtPlacement(id, thoughtMover.moveToAmbiguous(id, source, isDiffModeActive));
 
   /**
    * A thing was let go at another place. A point and a sub-point go where the «Переместить…» commands would put

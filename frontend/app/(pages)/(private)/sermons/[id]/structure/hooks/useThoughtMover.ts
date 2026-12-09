@@ -7,11 +7,13 @@ import { skippedWrite, type WriteOperation } from '@/utils/recoverableWrite';
 import { captureThoughtBoardRepair, placeThought, thoughtPlaceOf, type ThoughtPlacement } from '@/utils/thoughtPlace';
 import { useTranslation } from '@locales/useTranslation';
 
-import { THOUGHT_KIND, thoughtPlaceFromMover } from '../thoughtMover';
+import { THOUGHT_KIND, thoughtLaneId, thoughtPlaceFromMover } from '../thoughtMover';
 import { buildStructureFromContainers, isStructureChanged, trackThoughtPlacement } from '../utils/structure';
 
 import type { Item, Sermon, ThoughtsBySection } from '@/models/models';
 import type { MoverCarried, MoverPlace } from '@/mover/react';
+
+const AMBIGUOUS_LANE = thoughtLaneId({ section: 'ambiguous', pointId: null, subPointId: null });
 
 /** Remove only this gesture's projection, leaving any later board edits in place. */
 function restoreMovedThought(move: ThoughtMoveProjection, placed: ThoughtPlacement<Item>, live: Record<string, Item[]>) {
@@ -73,25 +75,25 @@ export function useThoughtMover({ setContainers, containersRef, pendingThoughtPl
   }, []);
 
   /**
-   * The thought was let go at another place. The board changes here, synchronously — the card must stand where the
-   * gap was when this returns. Assignment and section order enter the writer together.
+   * Move to the named gap, including the end of a lane chosen by a button. Assignment and section order enter the
+   * writer together. The mover reads the board immediately after this returns.
    */
-  const onPlace = useCallback((carried: MoverCarried, place: MoverPlace, duringAiReview = false): WriteOperation => {
-    if (carried.kind !== THOUGHT_KIND || !sermon) return skippedWrite();
+  const moveThought = useCallback((thoughtId: string, place: MoverPlace, duringAiReview: boolean): WriteOperation => {
+    if (!sermon) return skippedWrite();
     const previousBoard = containersRef.current;
-    const target = thoughtPlaceFromMover(previousBoard, sermon.outline, place, carried.id);
+    const target = thoughtPlaceFromMover(previousBoard, sermon.outline, place, thoughtId);
     if (!target) return skippedWrite();
-    const placed = placeThought(previousBoard, sermon.outline, carried.id, target);
+    const placed = placeThought(previousBoard, sermon.outline, thoughtId, target);
     // The place is where the thought already stands, or it is gone from the board: nothing to draw, nothing to store.
     if (!placed) return skippedWrite();
 
-    const openingCard = Object.values(previousBoard).flat().find(card => card.id === carried.id);
+    const openingCard = Object.values(previousBoard).flat().find(card => card.id === thoughtId);
     const move = { before: previousBoard, previous: openingCard && projections.current.get(openingCard), refused: false };
     projections.current.set(placed.thought, move);
     containersRef.current = placed.board;
     setContainers(placed.board);
 
-    const stored = sermon.thoughts.find((thought) => thought.id === carried.id);
+    const stored = sermon.thoughts.find(thought => thought.id === thoughtId);
     // Include the position key even when a move clears the old number.
     const thought = stored && {
       ...stored,
@@ -105,10 +107,10 @@ export function useThoughtMover({ setContainers, containersRef, pendingThoughtPl
     const orderChanged = isStructureChanged(sermon.structure || {}, structure)
       || isStructureChanged(buildStructureFromContainers(previousBoard), structure);
     // An AI preview has its own proposed neighbours. Its unreviewed order is not a saved anchor for a hand move.
-    const source = duringAiReview ? undefined : thoughtPlaceOf(previousBoard, sermon.outline, carried.id);
-    const thoughtBoardRepair = duringAiReview ? undefined : captureThoughtBoardRepair(sermon, carried.id, target);
+    const source = duringAiReview ? undefined : thoughtPlaceOf(previousBoard, sermon.outline, thoughtId);
+    const thoughtBoardRepair = duringAiReview ? undefined : captureThoughtBoardRepair(sermon, thoughtId, target);
     const onCaptured = (written: Sermon) => {
-      const saved = written.thoughts.find(row => row.id === carried.id);
+      const saved = written.thoughts.find(row => row.id === thoughtId);
       // The engine already publishes its merged result whenever the document has moved on.
       setSermon(previous => previous === sermon ? {
         ...previous, structure: written.structure, thoughtsBySection: written.thoughtsBySection,
@@ -117,7 +119,7 @@ export function useThoughtMover({ setContainers, containersRef, pendingThoughtPl
     };
     const request = orderChanged || thought
       ? writer.updateStructure(sermon.id, structure, sermon.structure, {
-        thoughtIds: [carried.id],
+        thoughtIds: [thoughtId],
         handMove: { orderChanged, source, onCaptured },
         ...(stored && thought && { thoughtUpdates: [{ thought, baseThought: stored }] }),
         ...(duringAiReview ? {} : { thoughtPlace: target, ...(thoughtBoardRepair && { thoughtBoardRepair }) }),
@@ -141,5 +143,14 @@ export function useThoughtMover({ setContainers, containersRef, pendingThoughtPl
     return persistence;
   }, [sermon, containersRef, pendingThoughtPlacements, setContainers, setSermon, writer, t]);
 
-  return { carriedThoughtId, onLift, onEnd, onPlace };
+  const onPlace = useCallback((carried: MoverCarried, place: MoverPlace, duringAiReview = false): WriteOperation =>
+    carried.kind === THOUGHT_KIND ? moveThought(carried.id, place, duringAiReview) : skippedWrite(), [moveThought]);
+
+  const moveToAmbiguous = useCallback((id: string, source: string, duringAiReview = false): WriteOperation => {
+    if (!['introduction', 'main', 'conclusion'].includes(source) || !containersRef.current[source]?.some(card => card.id === id)
+      || !sermon?.thoughts.some(thought => thought.id === id)) return skippedWrite();
+    return moveThought(id, { container: AMBIGUOUS_LANE, previous: null, next: null }, duringAiReview);
+  }, [containersRef, moveThought, sermon]);
+
+  return { carriedThoughtId, onLift, onEnd, onPlace, moveToAmbiguous };
 }

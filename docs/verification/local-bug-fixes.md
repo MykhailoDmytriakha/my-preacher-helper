@@ -13855,3 +13855,11 @@ Three regressions cover a refused second write following an accepted deletion, a
 Four hidden Chrome scenarios passed on the exact local production build. Cancel sent no update. Accepted deletion removed the card and both memberships in one update. An injected local refusal showed one warning and kept the original card. Another thought saved through the same page, and reopening showed both. Offline deletion sent one update after reconnecting and held after reopening. Visually inspected the dialog, the refusal, and the resulting boards. Evidence is in `artifacts/dec09-thought-delete-refusal/`. Production verification is pending.
 
 The final gates passed with 138 related tests in seven suites, TypeScript and the production build. Scoped ESLint reported zero errors and 40 warnings. All seven temporary ports closed.
+
+### Send a thought to Under Consideration
+
+In Structure, the card's Send to Under Consideration button uses the same placement, durable save and scoped rollback as dragging. A successful click puts the thought after the cards already in the lane, clears the point and sub-point links, and keeps its custom tags. A refusal restores its place and leaves newer cards visible. When an AI review is open, changing one card preserves the unreviewed order of the other cards.
+
+The original unit regression lost a later card when storage refused the click. The original build also showed the refused thought at the destination while the saved sermon remained at revision 1. On the exact fixed local production build, three hidden Chrome scenarios passed using disposable emulators. An ordinary move sent one timed update and kept its order after reopening. With a controlled storage refusal, the card stayed in Main and a later thought entered through the same page was the only update sent. An offline move sent one update after reconnecting and kept its order after reopening. The primary agent inspected the saved, refused and offline boards.
+
+All 225 tests in ten related suites passed, including the page's AI review callback and the shared mover. TypeScript, the production build and independent review passed. Scoped ESLint reported zero errors and eight warnings. All seven test ports closed. Evidence is under `artifacts/dec09-ambiguous-button/`. Production verification is pending.

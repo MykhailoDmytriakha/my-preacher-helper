@@ -3,7 +3,6 @@ import React from 'react';
 import { useSermonActions } from '../useSermonActions';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
 import { Sermon, Item } from '@/models/models';
-import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
 
 jest.mock('sonner');
 jest.mock('react-i18next', () => ({
@@ -96,77 +95,9 @@ describe('useSermonActions', () => {
         expect(result.current.addingThoughtToSection).toBe('introduction');
     });
 
-    describe('handleMoveToAmbiguous', () => {
-        it('moves item and clears outline placement in one scoped writer operation', async () => {
-            const customTag = { name: 'custom-kept', color: '#123456' };
-            const sermon = {
-                ...mockSermon,
-                thoughts: [{
-                    ...mockSermon.thoughts[0],
-                    tags: ['custom-kept'],
-                    outlinePointId: 'point-1',
-                    subPointId: 'subpoint-1',
-                }],
-                structure: { introduction: ['thought-1'], main: [], conclusion: [], ambiguous: [] },
-            };
-            const item = {
-                ...mockItem,
-                customTagNames: [customTag],
-                outlinePointId: 'point-1',
-                subPointId: 'subpoint-1',
-            };
-            const props = {
-                ...defaultProps,
-                sermon,
-                containers: { introduction: [item], main: [], conclusion: [], ambiguous: [] },
-                containersRef: { current: { introduction: [item], main: [], conclusion: [], ambiguous: [] } },
-            };
-            mockUpdateStructure.mockResolvedValue({});
-            const { result } = renderHook(() => useSermonActions(props));
-            let operation!: WriteOperation;
-
-            act(() => {
-                operation = result.current.handleMoveToAmbiguous('thought-1', 'introduction');
-            });
-            await act(async () => {
-                await awaitWriteOperation(operation, () => undefined);
-            });
-
-            expect(props.setContainers).toHaveBeenCalled();
-            expect(mockUpdateStructure).toHaveBeenCalledWith(
-                'sermon-1',
-                { introduction: [], main: [], conclusion: [], ambiguous: ['thought-1'] },
-                sermon.structure,
-                {
-                    thoughtIds: ['thought-1'],
-                    thoughtUpdates: [{
-                        thought: expect.objectContaining({
-                            id: 'thought-1',
-                            tags: ['custom-kept'],
-                            outlinePointId: null,
-                            subPointId: null,
-                        }),
-                        baseThought: sermon.thoughts[0],
-                    }],
-                },
-            );
-        });
-
-        it('ignores if source section is not structural', () => {
-            const { result } = renderHook(() => useSermonActions(defaultProps));
-
-            act(() => {
-                result.current.handleMoveToAmbiguous('thought-1', 'ambiguous');
-            });
-
-            expect(defaultProps.setContainers).not.toHaveBeenCalled();
-        });
-    });
-
     describe('handleDeleteThought', () => {
         it('deletes an existing thought', async () => {
             mockDeleteThought.mockResolvedValue(undefined as never);
-            mockUpdateStructure.mockResolvedValue({});
 
             const { result } = renderHook(() => useSermonActions(defaultProps));
 

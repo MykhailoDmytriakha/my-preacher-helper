@@ -12,6 +12,7 @@ import { runScenarios } from '@test-utils/scenarioRunner';
 
 import { useAiSortingDiff } from '../useAiSortingDiff';
 import { useSermonActions } from '../useSermonActions';
+import { useThoughtMover } from '../useThoughtMover';
 
 // Mock services
 jest.mock('@/services/sortAI.service');
@@ -429,16 +430,17 @@ describe('useAiSortingDiff', () => {
         const options = { ...pendingPlacements, containers, setContainers, containersRef, sermon, setSermon };
         const review = useAiSortingDiff({ ...defaultProps, ...options });
         const actions = useSermonActions({ ...options, onPlacementCaptured: review.handlePlacementCaptured });
-        return { containers, review, actions };
+        const mover = useThoughtMover(options);
+        return { containers, review, actions, mover };
       });
       let pending!: Promise<void>;
       act(() => {
         pending = hook.result.current.review.handleAiSort({ columnId: 'introduction', outlinePointId: 'intro-1' });
       });
       act(() => {
-        const { actions } = hook.result.current;
+        const { actions, mover } = hook.result.current;
         const operation = action === 'move'
-          ? actions.handleMoveToAmbiguous(outside.id, 'introduction')
+          ? mover.moveToAmbiguous(outside.id, 'introduction')
           : actions.handleDeleteThought(mockSermon.id, mockSermon.thoughts.find(thought => thought.id === outside.id)!);
         void awaitWriteOperation(operation, () => undefined).catch(() => undefined);
       });

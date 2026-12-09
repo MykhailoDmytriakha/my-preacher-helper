@@ -8,6 +8,7 @@ import type { Item, Sermon, ThoughtsBySection } from '@/models/models';
 import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
 
 import { useSermonActions } from '../useSermonActions';
+import { useThoughtMover } from '../useThoughtMover';
 
 jest.mock('sonner');
 jest.mock('@locales/useTranslation', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -43,14 +44,10 @@ function setup() {
       introduction: [], main: previewItems, conclusion: [], ambiguous: [],
     });
     const containersRef = useRef(containers);
-    const actions = useSermonActions({
-      sermon,
-      setSermon,
-      containers,
-      setContainers,
-      containersRef,
-    });
-    return { ...actions, containers };
+    const props = { sermon, setSermon, setContainers, containersRef };
+    const actions = useSermonActions(props);
+    const mover = useThoughtMover(props);
+    return { ...actions, mover, containers };
   }, {
     wrapper: ({ children }) => <StructureWriterContext.Provider value={writer}>{children}</StructureWriterContext.Provider>,
   });
@@ -72,7 +69,7 @@ describe('useSermonActions while an AI order is awaiting review', () => {
   it('moves one thought to ambiguous without saving the unreviewed order of the remaining thoughts', async () => {
     const hook = setup();
     let submission!: WriteOperation;
-    act(() => { submission = hook.result.current.handleMoveToAmbiguous('a', 'main'); });
+    act(() => { submission = hook.result.current.mover.moveToAmbiguous('a', 'main', true); });
     await act(async () => { await awaitWriteOperation(submission, () => undefined); });
 
     expect(hook.saved().structure?.main).toEqual(['b', 'c', 'd']);

@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import React, { useRef, useState } from 'react';
 
 import { useSermonActions } from '@/(pages)/(private)/sermons/[id]/structure/hooks/useSermonActions';
+import { useThoughtMover } from '@/(pages)/(private)/sermons/[id]/structure/hooks/useThoughtMover';
 import { createEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
 import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
@@ -31,7 +32,7 @@ it('removes the card and both memberships only after the deletion is captured', 
   const setSermon = jest.fn();
   const containers = { introduction: [], main: [item], conclusion: [], ambiguous: [] };
   const { result } = renderHook(() => useSermonActions({
-    sermon: initial, setSermon, containers, setContainers: jest.fn(), containersRef: { current: containers },
+    sermon: initial, setSermon, setContainers: jest.fn(), containersRef: { current: containers },
   }), { wrapper: ({ children }) => <StructureWriterContext.Provider value={writer}>{children}</StructureWriterContext.Provider> });
   let deletion!: WriteOperation;
   act(() => { deletion = result.current.handleDeleteThought(initial.id, thought); });
@@ -47,15 +48,17 @@ it('removes the card and both memberships only after the deletion is captured', 
   expect(updated?.thoughtsBySection).toEqual(updated?.structure);
 });
 
-function board(writer: StructureWriter) {
-  const lists = { introduction: [], main: [], conclusion: [], ambiguous: [item] };
-  const shown = { ...initial, structure: { introduction: [], main: [], conclusion: [], ambiguous: [thought.id] } };
+function board(writer: StructureWriter, section: 'ambiguous' | 'main' = 'ambiguous') {
+  const lists = { introduction: [], main: [], conclusion: [], ambiguous: [], [section]: [item] };
+  const shown = { ...initial, structure: { introduction: [], main: [], conclusion: [], ambiguous: [], [section]: [thought.id] } };
   return renderHook(() => {
     const [sermon, setSermon] = useState<Sermon | null>(shown);
     const [containers, setContainers] = useState<Record<string, Item[]>>(lists);
     const containersRef = useRef(containers);
-    const actions = useSermonActions({ sermon, setSermon, containers, setContainers, containersRef });
-    return { actions, sermon, containers, containersRef, setSermon, setContainers };
+    const props = { sermon, setSermon, setContainers, containersRef };
+    const actions = useSermonActions(props);
+    const mover = useThoughtMover(props);
+    return { actions, mover, sermon, containers, containersRef, setSermon, setContainers };
   }, { wrapper: ({ children }) => <StructureWriterContext.Provider value={writer}>{children}</StructureWriterContext.Provider> });
 }
 
@@ -100,4 +103,25 @@ it('keeps later words and cards when the device refuses to delete a thought', as
   expect(result.current.containers.ambiguous).toEqual([item]);
   expect(result.current.containers.main).toEqual([laterCard]);
   expect(result.current.sermon?.thoughts).toEqual([thought, laterThought]);
+});
+
+it('keeps the later card when the move button is refused', async () => {
+  const storage = deferred<void>();
+  const writer = createEngineStructureWriter({ update: () => storage.promise }, initial.userId);
+  const { result } = board(writer, 'main');
+  let operation!: WriteOperation;
+  act(() => { operation = result.current.mover.moveToAmbiguous(thought.id, 'main'); });
+  const later = { ...item, id: 'newer', content: 'Thought saved while placement waits' };
+  act(() => {
+    const live = result.current.containersRef.current;
+    const next = { ...live, main: [...live.main, later] };
+    result.current.containersRef.current = next;
+    result.current.setContainers(next);
+  });
+  await act(async () => {
+    storage.reject(new Error('Device could not store the move'));
+    await expect(awaitWriteOperation(operation, () => undefined)).rejects.toThrow('could not store the move');
+  });
+  expect(result.current.containers.ambiguous).toEqual([]);
+  expect(result.current.containers.main).toEqual([item, later]);
 });

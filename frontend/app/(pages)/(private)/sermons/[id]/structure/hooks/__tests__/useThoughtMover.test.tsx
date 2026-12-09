@@ -389,13 +389,28 @@ describe('a release at another place: what the board shows and what is stored', 
     expect(ids(result.current.containers).main).toEqual(['thought-1', 'thought-2']);
   });
 
-  it('puts a thought into the ambiguous section: no point, custom tags only', async () => {
-    const board = sections({ introduction: [item('thought-1', { customTagNames: [CUSTOM_TAG], outlinePointId: 'intro-1' })] });
-    const { drop, settle } = setup(board, sermonOf(board, { thoughts: [thought('thought-1', { tags: ['intro'], outlinePointId: 'intro-1' })] }));
-    await settle(drop('thought-1', at(lane('ambiguous'), null, null)));
-    expect(writtenThought()).toEqual(expect.objectContaining({ id: 'thought-1', outlinePointId: null, tags: [CUSTOM_TAG.name] }));
-    expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: [], main: [], conclusion: [], ambiguous: ['thought-1'] },
+  it.each(['drop', 'button'])('puts a thought at the end of the ambiguous section by %s', async method => {
+    const board = sections({ introduction: [item('thought-1', { customTagNames: [CUSTOM_TAG], outlinePointId: 'intro-1', subPointId: 'sub-1' })],
+      ambiguous: [item('already-there')] });
+    const opening = sermonOf(board, { thoughts: [thought('thought-1', { tags: ['intro'], outlinePointId: 'intro-1', subPointId: 'sub-1' }), thought('already-there')] });
+    const { result, drop, settle } = setup(board, opening);
+    let operation!: WriteOperation;
+    if (method === 'drop') operation = drop('thought-1', at(lane('ambiguous'), null, null));
+    else act(() => { operation = result.current.mover.moveToAmbiguous('thought-1', 'introduction'); });
+    await settle(operation);
+    expect(ids(result.current.containers).ambiguous).toEqual(['already-there', 'thought-1']);
+    expect(writtenThought()).toEqual(expect.objectContaining({ id: 'thought-1', outlinePointId: null, subPointId: null, tags: [CUSTOM_TAG.name] }));
+    expect(updateStructure).toHaveBeenCalledWith('sermon-1', { introduction: [], main: [], conclusion: [], ambiguous: ['already-there', 'thought-1'] },
       expect.anything(), expect.objectContaining({ thoughtIds: ['thought-1'] }));
+  });
+
+  it('leaves an already ambiguous thought alone when a stale button is invoked', async () => {
+    const { result, settle } = setup(sections({ ambiguous: [item('thought-1')] }));
+    let operation!: WriteOperation;
+    act(() => { operation = result.current.mover.moveToAmbiguous('thought-1', 'ambiguous'); });
+    await settle(operation);
+    expect(updateStructure).not.toHaveBeenCalled();
+    expect(ids(result.current.containers).ambiguous).toEqual(['thought-1']);
   });
 
   it('puts a thought dropped on a collapsed point after the point\'s last thought', async () => {

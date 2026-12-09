@@ -3,7 +3,7 @@ import React from 'react';
 
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
 import { useSermonActions } from '@/(pages)/(private)/sermons/[id]/structure/hooks/useSermonActions';
-import { createMockSermon, createMockItem, createMockThought } from '../../test-utils/structure-test-utils';
+import { createMockSermon, createMockItem } from '../../test-utils/structure-test-utils';
 
 jest.mock('sonner');
 jest.mock('react-i18next', () => ({
@@ -60,28 +60,6 @@ describe('useSermonActions', () => {
 
     act(() => { result.current.handleCloseEdit(); });
     expect(result.current.editingItem).toBeNull();
-  });
-
-  it('handleMoveToAmbiguous moves item to ambiguous container', async () => {
-    const itemToMove = createMockItem({ id: 't1', content: 'hello' });
-    defaultProps.sermon = createMockSermon({ id: 'sermon-1', thoughts: [createMockThought({ id: 't1' })] });
-    defaultProps.containers.main = [itemToMove];
-
-    const { result } = renderHook(() => useSermonActions(defaultProps));
-
-    await act(async () => { await result.current.handleMoveToAmbiguous('t1', 'main'); });
-
-    expect(mockSetContainers).toHaveBeenCalledWith(expect.objectContaining({
-      main: [],
-      ambiguous: [expect.objectContaining({ id: 't1', outlinePointId: null })]
-    }));
-    expect(mockWriter.updateStructure).toHaveBeenCalledWith(
-      'sermon-1', expect.objectContaining({ main: [], ambiguous: ['t1'] }), defaultProps.sermon.structure,
-      expect.objectContaining({ thoughtIds: ['t1'], thoughtUpdates: [expect.objectContaining({
-        thought: expect.objectContaining({ id: 't1', outlinePointId: null, subPointId: null }),
-        baseThought: expect.objectContaining({ id: 't1' }),
-      })] }),
-    );
   });
 
 });

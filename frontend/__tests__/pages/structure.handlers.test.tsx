@@ -95,6 +95,7 @@ let deletedPointHandler: ((pointId: string, columnId: string) => void) | undefin
 let mockAiReviewPending = true;
 const mockPlacementCaptured = jest.fn();
 const mockThoughtPlace = jest.fn((): Promise<void> | ReturnType<typeof skippedWrite> => Promise.resolve());
+const mockAmbiguousPlace = jest.fn((): Promise<void> | ReturnType<typeof skippedWrite> => Promise.resolve());
 
 // The thought the board reports in the hand; `null` — nothing is carried (the tests of points carried by hand).
 let mockCarriedThoughtId: string | null = 't1';
@@ -191,17 +192,14 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useSermonActions', (
     handleEdit: jest.fn(),
     handleCloseEdit: jest.fn(),
     handleAddThoughtToSection: jest.fn(),
-    handleDeleteThought: jest.fn(async (id) => {
-      await mockEngineWriter.deleteThought('sermon-1', { id });
-      await mockEngineWriter.updateStructure('sermon-1', {});
-    }),
-    handleMoveToAmbiguous: jest.fn(),
+    handleDeleteThought: mockEngineWriter.deleteThought,
   }),
 }));
 
 // A thought is in the hand: the board holds still, as while a card was dragged before.
 jest.mock('@/(pages)/(private)/sermons/[id]/structure/hooks/useThoughtMover', () => ({
-  useThoughtMover: () => ({ carriedThoughtId: mockCarriedThoughtId, onLift: jest.fn(), onEnd: jest.fn(), onPlace: mockThoughtPlace }),
+  useThoughtMover: () => ({ carriedThoughtId: mockCarriedThoughtId, onLift: jest.fn(), onEnd: jest.fn(), onPlace: mockThoughtPlace,
+    moveToAmbiguous: mockAmbiguousPlace }),
 }));
 
 jest.mock('@/components/SortableItem', () => ({
@@ -384,7 +382,7 @@ describe('StructurePage handlers', () => {
 
     await waitFor(() => {
       expect(pushSpy).toHaveBeenCalled();
-      expect(deleteThought).toHaveBeenCalled();
+      expect(deleteThought).toHaveBeenCalledWith('sermon-1', expect.objectContaining({ id: 'amb-1', text: 'Ambiguous' }));
       expect(setThoughtLocks).toHaveBeenCalled();
       expect(updateSermonOutline).toHaveBeenCalled();
       expect(updateStructure).toHaveBeenCalled();
@@ -395,9 +393,11 @@ describe('StructurePage handlers', () => {
     await waitFor(() => expect(mockPlacementCaptured).toHaveBeenCalledWith('t1', expect.any(Object)));
   });
 
-  it('tells the AI review nothing of a release that stored nothing', async () => {
+  it.each(['drop', 'button'])('tells the AI review nothing of a skipped %s', async input => {
     suppressAutomaticColumnHandlers = true;
-    mockThoughtPlace.mockReturnValueOnce(skippedWrite());
+    mockAutoPlaceThought = input === 'drop';
+    const placement = input === 'drop' ? mockThoughtPlace : mockAmbiguousPlace;
+    placement.mockReturnValueOnce(skippedWrite());
     const sermon = createMockSermon({ id: 'sermon-1', thoughts: [createMockThought({ id: 't1', text: 'Intro', tags: ['Introduction'] })],
       structure: { introduction: ['t1'], main: [], conclusion: [], ambiguous: [] } });
     (useSermonStructureData as jest.Mock).mockReturnValue({
@@ -409,7 +409,11 @@ describe('StructurePage handlers', () => {
 
     render(<StructurePage />);
 
-    await waitFor(() => expect(mockThoughtPlace).toHaveBeenCalledTimes(1));
+    if (input === 'button') {
+      act(() => mockColumnProps.introduction.onMoveToAmbiguous('t1', 'introduction'));
+      expect(placement).toHaveBeenCalledWith('t1', 'introduction', true);
+    }
+    await waitFor(() => expect(placement).toHaveBeenCalledTimes(1));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(mockPlacementCaptured).not.toHaveBeenCalled();
   });
