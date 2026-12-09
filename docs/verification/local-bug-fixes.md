@@ -13751,3 +13751,11 @@ In Sermons → open a sermon → Structure or Scratch, Undo refers to the placem
 On the baseline, two Chrome sessions for the same user showed the old Undo returning a sketch after a newer move within the same gap. On the corrected build, both Structure and the mobile Scratch layout kept the later order and explained that the return was unavailable. Structure also confirmed an ordinary return after a different sketch entered the gap. Verified the visible order after the server response and reviewed the screenshots. The 183 focused tests cover the stale Undo, the same-device offline sequence and confirmation when the right neighbor disappears. TypeScript, the production build, scoped ESLint and independent review passed. Evidence is under `artifacts/dec09-scratch-undo-crossed/`.
 
 After authorized deployment, move a sketch in a disposable sermon and press Undo once. Reopen to verify its previous place. Use two isolated emulator sessions for the controlled cross-device cases.
+
+## BUG-20261206-structure-changes-under-carried-thought-and-subpoint-order (case 3)
+
+In Sermons → open a sermon → Classic → outline sidebar, dragging a sub-point reads the same order as the displayed list. The saved order follows the selected card even when an older record lists its sub-points in a different array order.
+
+The engine writer regression reproduced moving the wrong card. In hidden Chrome on isolated emulators, a keyboard drag moved the first displayed sub-point to second place on both legacy and ordinarily ordered fixtures. Reopening showed the expected order and the linked thought under the original sub-point. Visually checked the Classic sidebar. The 72 related tests, TypeScript, production build and scoped ESLint passed. Evidence is under `artifacts/dec09-sidebar-subpoint-order/`.
+
+After authorized deployment, reorder two sub-points in the Classic sidebar of a disposable sermon and reopen it. Check the order and the linked thought. Use an isolated emulator to seed the legacy array order.

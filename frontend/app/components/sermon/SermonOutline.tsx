@@ -18,6 +18,7 @@ import { newClientId } from '@/utils/clientId';
 import { OutlineCapture } from '@/utils/outlineCapture';
 import { hasOutlinePointOrder, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
 import { lockedOutlinePointIds } from '@/utils/outlineLocks';
+import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { capitalizeFirstLetter, changedCapitalizedTitle, normalizeCapitalizedTitle } from '@/utils/textNormalization';
 import { NEUTRAL_CAPTION, getSectionStyling } from '@/utils/themeColors';
 import { getPreachOrderedThoughtsBySection } from '@/utils/thoughtOrdering';
@@ -517,7 +518,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     const updatedPoints = Object.entries(sectionPoints).reduce((acc, [section, points]) => {
       acc[section as SectionType] = points.map((p) => {
         if (p.id !== outlinePointId || !p.subPoints) return p;
-        const reordered = Array.from(p.subPoints);
+        const reordered = sortSubPointsByPosition(p.subPoints);
         const [removed] = reordered.splice(sourceIndex, 1);
         reordered.splice(destinationIndex, 0, removed);
         return { ...p, subPoints: reordered.map((sp, idx) => ({ ...sp, position: (idx + 1) * 1000 })) };
@@ -692,7 +693,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
               renderClone={(providedDraggable, _snapshot, rubric) => {
                 const point = points.find(item => item.id === rubric.draggableId);
                 if (!point) return <li ref={providedDraggable.innerRef} {...providedDraggable.draggableProps} aria-hidden="true" />;
-                const sortedSubs = [...(point.subPoints ?? [])].sort((a, b) => a.position - b.position);
+                const sortedSubs = sortSubPointsByPosition(point.subPoints);
                 return (
                   <li
                     ref={providedDraggable.innerRef}
