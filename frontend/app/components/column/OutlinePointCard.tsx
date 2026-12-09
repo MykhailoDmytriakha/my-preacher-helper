@@ -78,6 +78,7 @@ export const OutlinePointCard: React.FC<{
   onDeleteSubPoint?: (outlinePointId: string, subPointId: string) => void;
   /** Told when the block starts and stops recording or sending a take (its own microphone or a sub-point's). */
   onRecordingChange?: (pointId: string, busy: boolean) => void;
+  onRecordingFailure?: (pointId: string) => void;
   onTitleDraftChange?: (pointId: string, active: boolean) => void;
   handOutline?: SermonOutline;
   carryHeld?: boolean;
@@ -117,6 +118,7 @@ export const OutlinePointCard: React.FC<{
   onSetSubPointNote,
   onDeleteSubPoint,
   onRecordingChange,
+  onRecordingFailure,
   onTitleDraftChange,
   handOutline,
   carryHeld,
@@ -146,8 +148,6 @@ export const OutlinePointCard: React.FC<{
   const carried = useMoverCarried();
   const isShellTarget = isCollapsed && carried?.kind === THOUGHT_KIND && shellGap !== null;
 
-  // Local state for audio recording (per outline point)
-  const [isRecordingAudio, setIsRecordingAudio] = React.useState<boolean>(false);
   // The microphones that are on in this block: the point's own ('') and each sub-point's. A block put into another
   // section is drawn anew there, and a take in progress would be lost with the old one — so the block is not lifted,
   // and not sent away by «Переместить…», while it records or sends a take.
@@ -160,20 +160,25 @@ export const OutlinePointCard: React.FC<{
       return next;
     });
   }, []);
-  const [subPointProcessingTarget, setSubPointProcessingTarget] = React.useState<string | null>(null);
+  const sending = React.useRef(new Set<string>());
+  const [submittingRecordings, setSubmittingRecordings] = React.useState<ReadonlySet<string>>(() => new Set());
   const [subPointAudioErrors, setSubPointAudioErrors] = React.useState<Record<string, FailureWords>>({});
 
-  const createSubPointProcessingSetter = React.useCallback((subPointId: string): React.Dispatch<React.SetStateAction<boolean>> => {
-    return (value) => {
-      setSubPointProcessingTarget((current) => {
-        const next = value instanceof Function ? value(current === subPointId) : value;
-        if (next) return subPointId;
-        return current === subPointId ? null : current;
-      });
+  const sendRecording = (slot: string, input: Omit<Parameters<typeof recordAudioThought>[0], 'setIsRecordingAudio'>) => {
+    if (sending.current.has(slot)) return;
+    // The recorder can release the microphone before the durable audio claim answers.
+    sending.current.add(slot);
+    setSubmittingRecordings(new Set(sending.current));
+    const finish = (kept: boolean) => {
+      sending.current.delete(slot);
+      if (!recordingOwner.isCurrent()) return;
+      if (!kept) onRecordingFailure?.(point.id);
+      setSubmittingRecordings(new Set(sending.current));
     };
-  }, []);
+    void recordAudioThought({ ...input, setIsRecordingAudio: () => undefined }).then(thought => finish(Boolean(thought)), () => finish(false));
+  };
 
-  const isRecordingBusy = openMicrophones.size > 0 || isRecordingAudio || subPointProcessingTarget !== null;
+  const isRecordingBusy = openMicrophones.size > 0 || submittingRecordings.size > 0;
   React.useLayoutEffect(() => {
     onRecordingChange?.(point.id, isRecordingBusy);
   }, [onRecordingChange, point.id, isRecordingBusy]);
@@ -250,7 +255,7 @@ export const OutlinePointCard: React.FC<{
         onRecordingComplete={(audioBlob) => {
           if (transcriptionBlocked) return;
           if (!sermonId) return;
-          void recordAudioThought({
+          sendRecording(subPoint.id, {
             audioBlob,
             sectionId: containerId,
             sermonId,
@@ -259,18 +264,17 @@ export const OutlinePointCard: React.FC<{
                 onDraftCaptured: draftId => recordingOwner.remember('sub:' + subPoint.id, draftId),
             pointId: point.id,
             subPointId: subPoint.id,
-            setIsRecordingAudio: createSubPointProcessingSetter(subPoint.id),
             setAudioError: (error) => setSubPointAudioError(subPoint.id, error),
             onAudioThoughtCreated,
             t,
             errorContext: "Error recording audio for sub-point:",
           });
         }}
-        isProcessing={subPointProcessingTarget === subPoint.id}
+        isProcessing={submittingRecordings.has(subPoint.id)}
         onRecordingStateChange={(on) => reportMicrophone(subPoint.id, on)}
         onError={(error) => {
+          onRecordingFailure?.(point.id);
           setSubPointAudioError(subPoint.id, error);
-          setSubPointProcessingTarget((current) => current === subPoint.id ? null : current);
         }}
       />
     )
@@ -336,6 +340,7 @@ export const OutlinePointCard: React.FC<{
               e.stopPropagation();
               setIsCollapsed(prev => !prev);
             }}
+            disabled={isRecordingBusy}
             className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors flex-shrink-0"
             title={isCollapsed ? t('common.expand') : t('common.collapse')}
             aria-label={isCollapsed ? t('common.expand') : t('common.collapse')}
@@ -525,7 +530,7 @@ export const OutlinePointCard: React.FC<{
                         onRecordingComplete={(audioBlob) => {
                           if (transcriptionBlocked) return;
                           if (!sermonId) return;
-                          void recordAudioThought({
+                          sendRecording('', {
                             audioBlob,
                             sectionId: containerId,
                             sermonId,
@@ -533,17 +538,16 @@ export const OutlinePointCard: React.FC<{
                     isCurrent: recordingOwner.isCurrent,
                     onDraftCaptured: draftId => recordingOwner.remember('point', draftId),
                             pointId: point.id,
-                            setIsRecordingAudio,
                             setAudioError,
                             onAudioThoughtCreated,
                             t,
                             errorContext: "Error recording audio for outline point:",
                           });
                         }}
-                        isProcessing={isRecordingAudio}
-                        onError={(err) => {
-                          setAudioError(err);
-                          setIsRecordingAudio(false);
+                        isProcessing={submittingRecordings.has('')}
+                        onError={(error) => {
+                          onRecordingFailure?.(point.id);
+                          setAudioError(error);
                         }}
                       />
                     </>

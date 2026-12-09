@@ -34,7 +34,7 @@ import "@locales/i18n";
 import { newClientId } from "@/utils/clientId";
 import { sermonLanguage } from '@/utils/documentLanguage';
 import { getExportContent } from "@/utils/exportContent";
-import { findPointSection, findSubPointParent, hasOutlinePointOrder, outlinePointGap, outlinePointOrder, outlinePointText, outlineSubpointGap, placeNestedPoint, placeOutlineSubpoint, placePromotedSubpoint, projectOutlinePoint,
+import { findPointSection, findSubPointParent, hasOutlinePointOrder, outlinePointGap, outlinePointOrder, outlinePointText, outlineSubpointGap, placeNestedPoint, placeOutlineSubpoint, placePromotedSubpoint, projectOutlinePoint, projectOutlineSubpoint,
   type OutlinePointGap, type OutlineSubpointGap } from '@/utils/outlineDnd';
 import { canMoveOutlinePoint, canMoveOutlineSketch, canMoveOutlineSubPoint, canNestOutlinePoint, canPromoteOutlineSubPoint, canTakeOutlineSubPointBack, lockedOutlinePointIds, lockedThoughtsMark } from '@/utils/outlineLocks';
 import { captureOutlinePointRemoval, type RemovedOutlinePoint } from '@/utils/outlinePointRemoval';
@@ -60,6 +60,7 @@ import { SectionVisibilityPills } from "./components/SectionVisibilityPills";
 import { StructureReadOnlyBoard } from "./components/StructureReadOnlyBoard";
 import { useAiSortingDiff } from "./hooks/useAiSortingDiff";
 import { useFocusMode } from "./hooks/useFocusMode";
+import { useOutlineRecording } from './hooks/useOutlineRecording';
 import { useOutlineStats } from "./hooks/useOutlineStats";
 import { useSermonActions } from "./hooks/useSermonActions";
 import { useThoughtMover } from "./hooks/useThoughtMover";
@@ -309,6 +310,15 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     ambiguous: getSectionLabel(t, 'ambiguous'),
   }), [t]);
 
+  const { active: activeRecordings, recordingPoints, reportPointRecording: setPointRecording, deferUndo, cancelUndoForPoint, runNextUndo } = useOutlineRecording();
+  const reportPointRecording = useCallback((pointId: string, busy: boolean) => {
+    if (busy) holdingRef.current = true;
+    setPointRecording(pointId, busy);
+  }, [holdingRef, setPointRecording]);
+  const reportPointRecordingFailure = useCallback((pointId: string) => {
+    if (cancelUndoForPoint(pointId)) toast.info(t('structure.undoStoppedByFailedRecording'));
+  }, [cancelUndoForPoint, t]);
+
   // Section visibility (subsumes focus mode: 1 visible = focus, 2 = pair, 3 = all)
   const {
     focusedColumn,
@@ -318,7 +328,11 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     toggleSection,
     handleToggleFocusMode,
     navigateToSection,
-  } = useFocusMode({ searchParams, sermonId });
+  } = useFocusMode({ searchParams, sermonId, holdView: recordingPoints.size > 0 });
+  const changeBoardView = (change: () => void) => {
+    if (activeRecordings.current.size) toast.info(t('structure.changeViewAfterRecording'));
+    else change();
+  };
 
   // SermonOutline stats hook
   const { thoughtsPerSermonPoint } = useOutlineStats({ sermon, containers });
@@ -392,11 +406,14 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   }, []);
   // A gesture, open sketch or AI review owns the board; the engine's rebuild waits and then catches up.
   const holdingBoard = carriedThoughtId !== null || carriedPlanNode !== null || carryingSketch || handWrites > 0
-    || openSketchEditors > 0 || isDiffModeActive;
+    || openSketchEditors > 0 || isDiffModeActive || recordingPoints.size > 0;
   holdingRef.current = holdingBoard;
   useEffect(() => {
     if (!holdingBoard) syncFromEngine();
   }, [holdingBoard, syncFromEngine]);
+  useEffect(() => {
+    if (!holdingBoard) runNextUndo(() => !engine.sermon || sermon === engine.sermon || equalValues(sermon, engine.sermon));
+  }, [holdingBoard, runNextUndo, sermon, engine.sermon]);
 
   // Handle a newly created audio thought: append to data model and UI, and persist structure
   const handleAudioThoughtCreated = useCallback(async (thought: Thought, sectionId: 'introduction' | 'main' | 'conclusion') => {
@@ -659,6 +676,12 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     return true;
   };
   const offerUndo = (id: string | number) => { undoOffers.current.add(id); };
+  const waitToUndo = (id: string, pointIds: Parameters<typeof deferUndo>[1], undo: Parameters<typeof deferUndo>[2]) => {
+    deferUndo(id, pointIds, undo);
+    toast.info(t('structure.undoAfterRecording'));
+  };
+  const recordingKeepsPoint = (...pointIds: string[]) => pointIds.some(id => activeRecordings.current.has(id));
+  const sayRecordingKeepsPoint = () => { toast.info(t('structure.moveAfterRecording')); };
   // The nodes with plan text written under them: removing a point says that its text leaves with it.
   const writtenPlanNodeIds = useMemo(() => new Set(Object.entries(readPlanText(sermon)).filter(([, text]) => text.trim()).map(([id]) => id)), [sermon]);
   const saveFailed = () => { if (boardOpen.current) toast.error(t(TRANSLATION_KEYS.ERRORS.SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })); };
@@ -669,8 +692,8 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
    * reads the page right after the release — and says nothing when the write went well; a refused write returns the
    * board to the document.
    */
-  const writePointMove = (pointId: string, gap: OutlinePointGap, undoable: boolean, byHand = false) => {
-    if (heldByReview()) return;
+  const writePointMove = (pointId: string, gap: OutlinePointGap, undoable: boolean, byHand = false): Promise<void> | undefined => {
+    if (!boardOpen.current || heldByReview()) return;
     const current = shownSermon.current, before = current?.outline;
     if (!current || !before) return;
     // A lock that arrived in the meantime is honoured, and said.
@@ -680,18 +703,30 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     // The way back of an earlier move may be gone: a neighbour it named was removed since.
     if (!after && !undoable && !byHand) toast.info(t('structure.movePointNoWayBack'));
     if (!opening || !after || after === before) return;
+    if (recordingKeepsPoint(pointId)) {
+      if (undoable || byHand) sayRecordingKeepsPoint();
+      else waitToUndo(`point:${pointId}`, [pointId], () => {
+        const recent = shownSermon.current?.outline;
+        if (!recent || projectOutlinePoint(recent, pointId, opening) !== recent) {
+          toast.info(t('structure.movePointNoWayBack'));
+          return;
+        }
+        return writePointMove(pointId, gap, false);
+      });
+      return;
+    }
     // One write carries the point and, with it, its thoughts and sketches to the new section (`replaceSermonOutline`).
     // After a command the board follows the document, so it redraws from the answer.
     if (byHand) showHandMove(current, after);
     const version = versionSeenBy(before);
-    void structureWriter.updateSermonOutline(sermonId, after, before, undefined, undefined, version ? { pointId, before, version } : undefined)
+    return structureWriter.updateSermonOutline(sermonId, after, before, undefined, undefined, version ? { pointId, before, version } : undefined)
       .then(() => {
         if (byHand) settleHandMove(true);
         if (!boardOpen.current || byHand) return;
         // The point may have left for a column that is not on the screen (one section in focus): say where it went.
         const words = opening.section !== gap.section ? t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }) : t('structure.movePointMovedHere');
         // The way back is the same command to the gap the point left.
-        const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writePointMove(pointId, opening, false) } } : undefined);
+        const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => { void writePointMove(pointId, opening, false); } } } : undefined);
         if (undoable) offerUndo(offered);
       }, () => { saveFailed(); if (byHand) settleHandMove(false); });
   };
@@ -713,9 +748,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
    * height the sub-point had among the point's own thoughts (it returns there, not merely between the same two)
    * and which thoughts were locked when it was moved. Without `back` the move offers its own way back.
    */
-  const writeSubPointMove = (subPointId: string, gap: OutlineSubpointGap, back?: { position: number; locks: string; lockEdits: number }, byHand = false) => {
+  const writeSubPointMove = (subPointId: string, gap: OutlineSubpointGap, back?: { position: number; locks: string; lockEdits: number }, byHand = false): Promise<void> | undefined => {
     const undoable = !back;
-    if (heldByReview()) return;
+    if (!boardOpen.current || heldByReview()) return;
     const current = shownSermon.current, before = current?.outline && outlineOrEmpty(current.outline);
     const home = before && findSubPointParent(before, subPointId);
     if (!current || !before) return;
@@ -733,6 +768,18 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     const here = { position: home.point.subPoints![home.index].position, locks: lockedThoughtsMark(current.thoughts), lockEdits: lockEdits.current };
     if (!after && !undoable) toast.info(t('structure.moveSubPointNoWayBack'));
     if (!opening || !after || after === before) return;
+    if (recordingKeepsPoint(home.point.id, gap.parentId)) {
+      if (!back) sayRecordingKeepsPoint();
+      else waitToUndo(`subpoint:${subPointId}`, [home.point.id, gap.parentId], () => {
+        const recent = shownSermon.current?.outline;
+        if (!recent || projectOutlineSubpoint(recent, subPointId, opening) !== recent) {
+          toast.info(t('structure.moveSubPointNoWayBack'));
+          return;
+        }
+        return writeSubPointMove(subPointId, gap, back);
+      });
+      return;
+    }
     // One write carries the sub-point and, with it, its thoughts and sketches to the new point (`replaceSermonOutline`).
     // It names the sub-point, the plan it left and the version the board drew: a move the server can order.
     // Carried by hand, it stands on the board at once and says nothing when the write went well (see `writePointMove`).
@@ -740,14 +787,14 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     // A sub-point's move is always signed with the version the board last drew: for a chain of the person's own
     // moves the engine itself names the answer of the earlier one (`atomicCommits.ts`, `outlineSubpointSeen`).
     const version = shownPlacementVersion.current;
-    void structureWriter.updateSermonOutline(sermonId, after, before, undefined,
+    return structureWriter.updateSermonOutline(sermonId, after, before, undefined,
       { apply: (base, _input, edit) => edit(base), ...(version && { subPointMove: { pointId: subPointId, before, version } }) })
       .then(() => {
         if (byHand) settleHandMove(true);
         if (!boardOpen.current || byHand) return;
         // The sub-point may have left for a column that is not on the screen: say under which point it stands now.
         const words = home.point.id !== gap.parentId ? t('structure.moveSubPointMoved', { point: outlinePointText(after, gap.parentId) }) : t('structure.moveSubPointMovedHere');
-        const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => writeSubPointMove(subPointId, opening, here) } } : undefined);
+        const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => { void writeSubPointMove(subPointId, opening, here); } } } : undefined);
         if (undoable) offerUndo(offered);
       }, () => { saveFailed(); if (byHand) settleHandMove(false); });
   };
@@ -807,7 +854,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   };
 
   const undoLevelChange = (before: SermonOutline, after: SermonOutline,
-    locksAtChange: { mark: string; edits: number }, canGoBack: (locked: ReadonlySet<string>) => boolean) => {
+    locksAtChange: { mark: string; edits: number }, canGoBack: (locked: ReadonlySet<string>) => boolean): Promise<void> | undefined => {
     if (heldByReview() || !boardOpen.current) return;
     const current = shownSermon.current, shown = current?.outline;
     // The whole plan goes back, so every part must still be as the command left it.
@@ -816,7 +863,12 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     // locks explicitly changed since the command are checked against the reverse move.
     const locksChanged = lockEdits.current !== locksAtChange.edits || lockedThoughtsMark(current.thoughts) !== locksAtChange.mark;
     if (locksChanged && !canGoBack(lockedOutlinePointIds(current.thoughts))) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
-    void structureWriter.updateSermonOutline(sermonId, before, shown).then(() => {
+    if (activeRecordings.current.size) {
+      // Undo replaces the outline and can affect a recording that starts after this request.
+      waitToUndo('level', null, () => undoLevelChange(before, after, locksAtChange, canGoBack));
+      return;
+    }
+    return structureWriter.updateSermonOutline(sermonId, before, shown).then(() => {
       if (boardOpen.current) toast.success(t('structure.levelChangeUndone'));
     }, saveFailed);
   };
@@ -827,6 +879,10 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     if (heldByReview() || !boardOpen.current) return;
     const current = shownSermon.current, before = current?.outline;
     if (!current || !before) return;
+    const recordingBlocks = 'pointId' in change
+      ? recordingKeepsPoint(change.pointId, change.gap.parentId)
+      : recordingKeepsPoint(findSubPointParent(before, change.subPointId)?.point.id ?? '');
+    if (recordingBlocks) { sayRecordingKeepsPoint(); return; }
     if (hand) {
       // A change of level made by hand says what it did and offers the way back, as its command does (a move on
       // the same level stays silent). A hand that comes to rest a little too far right nests a point without meaning
@@ -847,7 +903,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
         settleHandMove(true);
         if (!boardOpen.current) return;
         offerUndo(toast.success(said.words, { duration: UNDO_OFFER_MS,
-          action: { label: t('structure.undo'), onClick: () => undoLevelChange(before, after, locksAtHandChange, said.canGoBack) } }));
+          action: { label: t('structure.undo'), onClick: () => { void undoLevelChange(before, after, locksAtHandChange, said.canGoBack); } } }));
       }, () => { saveFailed(); settleHandMove(false); });
       return;
     }
@@ -875,7 +931,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     void structureWriter.updateSermonOutline(sermonId, after, before).then(() => {
       if (!boardOpen.current) return;
       offerUndo(toast.success(words, { duration: UNDO_OFFER_MS,
-        action: { label: t('structure.undo'), onClick: () => undoLevelChange(before, after, locksAtChange, canGoBack) } }));
+        action: { label: t('structure.undo'), onClick: () => { void undoLevelChange(before, after, locksAtChange, canGoBack); } } }));
     }, saveFailed);
   };
   const nestPoint = (gap: OutlineSubpointGap) => {
@@ -1235,7 +1291,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
           </div>
 
           <div className="flex items-center gap-2">
-            <SectionVisibilityPills visibleSections={visibleSections} onToggle={toggleSection} />
+            <SectionVisibilityPills visibleSections={visibleSections} onToggle={section => changeBoardView(() => toggleSection(section))} />
             {/* Layout toggle (vertical/horizontal) — for 2+ columns (a pair can stack too); hidden on mobile */}
             {showLayoutToggle(visibleSections.length) && (
               <>
@@ -1307,7 +1363,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 handOutline={handOutline}
                 showFocusButton={true}
                 isFocusMode={isFocusMode}
-                onToggleFocusMode={handleToggleFocusMode}
+                onToggleFocusMode={section => changeBoardView(() => handleToggleFocusMode(section))}
                 onAiSortPoint={(outlinePointId) => requestAiSortForOutlinePoint("introduction", outlinePointId)}
                 isLoading={isSorting}
                 sortingOutlinePointId={sortingTarget?.columnId === "introduction" ? sortingTarget.outlinePointId ?? null : null}
@@ -1328,7 +1384,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onTogglePointLock={submitPointLockToggle}
                 onToggleThoughtLock={submitThoughtLockToggle}
                 onSwitchPage={handleSwitchToPlan}
-                onNavigateToSection={navigateToSection}
+                onNavigateToSection={section => changeBoardView(() => navigateToSection(section))}
+                onPointRecordingChange={reportPointRecording}
+                onPointRecordingFailure={reportPointRecordingFailure}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={showMoveCommands ? openMovePoint : undefined}
@@ -1353,7 +1411,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 handOutline={handOutline}
                 showFocusButton={true}
                 isFocusMode={isFocusMode}
-                onToggleFocusMode={handleToggleFocusMode}
+                onToggleFocusMode={section => changeBoardView(() => handleToggleFocusMode(section))}
                 onAiSortPoint={(outlinePointId) => requestAiSortForOutlinePoint("main", outlinePointId)}
                 isLoading={isSorting}
                 sortingOutlinePointId={sortingTarget?.columnId === "main" ? sortingTarget.outlinePointId ?? null : null}
@@ -1374,7 +1432,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onTogglePointLock={submitPointLockToggle}
                 onToggleThoughtLock={submitThoughtLockToggle}
                 onSwitchPage={handleSwitchToPlan}
-                onNavigateToSection={navigateToSection}
+                onNavigateToSection={section => changeBoardView(() => navigateToSection(section))}
+                onPointRecordingChange={reportPointRecording}
+                onPointRecordingFailure={reportPointRecordingFailure}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={showMoveCommands ? openMovePoint : undefined}
@@ -1397,7 +1457,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 handOutline={handOutline}
                 showFocusButton={true}
                 isFocusMode={isFocusMode}
-                onToggleFocusMode={handleToggleFocusMode}
+                onToggleFocusMode={section => changeBoardView(() => handleToggleFocusMode(section))}
                 onAiSortPoint={(outlinePointId) => requestAiSortForOutlinePoint("conclusion", outlinePointId)}
                 isLoading={isSorting}
                 sortingOutlinePointId={sortingTarget?.columnId === "conclusion" ? sortingTarget.outlinePointId ?? null : null}
@@ -1418,7 +1478,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
                 onTogglePointLock={submitPointLockToggle}
                 onToggleThoughtLock={submitThoughtLockToggle}
                 onSwitchPage={handleSwitchToPlan}
-                onNavigateToSection={navigateToSection}
+                onNavigateToSection={section => changeBoardView(() => navigateToSection(section))}
+                onPointRecordingChange={reportPointRecording}
+                onPointRecordingFailure={reportPointRecordingFailure}
                 planData={planData}
                 onOutlinePointDeleted={handleOutlinePointDeleted}
                 onMovePoint={showMoveCommands ? openMovePoint : undefined}

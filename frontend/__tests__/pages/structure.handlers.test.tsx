@@ -799,6 +799,47 @@ describe('StructurePage handlers', () => {
       expect((toast.success as jest.Mock).mock.calls[1][1]).toBeUndefined();
     });
 
+    it.each(['finished', 'failed', 'moved again', 'new neighbour'])('waits for the point recording before undoing its move to another section (%s)', async (result) => {
+      mockCarriedThoughtId = null;
+      const page = openPage();
+      await waitFor(() => expect(movePointHandler).toBeDefined());
+      act(() => movePointHandler!('welcome'));
+      fireEvent.click(pointPlacesInMain()[1]);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMoved', expect.anything()));
+      const offer = (toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
+      const moved = updateSermonOutline.mock.calls[0][1];
+      draw(moved);
+      page.rerender(<StructurePage />);
+
+      act(() => mockColumnProps.main.onPointRecordingChange?.('welcome', true));
+      act(() => offer.action.onClick());
+
+      expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+      expect(toast.info).toHaveBeenCalledWith('structure.undoAfterRecording');
+
+      if (result === 'failed') act(() => mockColumnProps.main.onPointRecordingFailure?.('welcome'));
+      if (result === 'moved again') {
+        draw({ ...moved, main: moved.main.filter((node: { id: string }) => node.id !== 'welcome'), conclusion: [outline.introduction[0]] });
+        page.rerender(<StructurePage />);
+      }
+      const newNeighbour = createMockSermonPoint({ id: 'new', text: 'New point' });
+      const withNeighbour = { ...moved, main: [moved.main[0], newNeighbour, ...moved.main.slice(1)] };
+      if (result === 'new neighbour') {
+        draw(withNeighbour);
+        page.rerender(<StructurePage />);
+      }
+      act(() => mockColumnProps.main.onPointRecordingChange?.('welcome', false));
+      if (result === 'failed' || result === 'moved again') {
+        await waitFor(() => expect(toast.info).toHaveBeenCalledWith(result === 'failed'
+          ? 'structure.undoStoppedByFailedRecording' : 'structure.movePointNoWayBack'));
+        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+      } else {
+        await waitFor(() => expect(updateSermonOutline).toHaveBeenCalledTimes(2));
+        const restored = result === 'finished' ? outline : { ...outline, main: [outline.main[0], newNeighbour, outline.main[1]] };
+        expect(updateSermonOutline.mock.calls[1].slice(0, 3)).toEqual(['sermon-1', restored, result === 'finished' ? moved : withNeighbour]);
+      }
+    });
+
     it('names the version the board last drew, not a newer saved one it has not shown yet', async () => {
       openPage();
       await waitFor(() => expect(movePointHandler).toBeDefined());
@@ -1060,6 +1101,29 @@ describe('StructurePage handlers', () => {
           undo();
           expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan], ['sermon-1', plan, promoted]]);
           await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
+        });
+
+        it('stops a waiting level Undo if another recording starts and fails before the outline can return', async () => {
+          mockCarriedThoughtId = null;
+          const page = openLevelChange();
+          promoteQuestion();
+          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          draw(updateSermonOutline.mock.calls[0][1]);
+          page.rerender(<StructurePage />);
+          act(() => mockColumnProps.main.onPointRecordingChange('faith', true));
+          undo();
+
+          expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+          expect(toast.info).toHaveBeenCalledWith('structure.undoAfterRecording');
+          act(() => {
+            mockColumnProps.main.onPointRecordingChange('question', true);
+            mockColumnProps.main.onPointRecordingFailure('question');
+            mockColumnProps.main.onPointRecordingChange('question', false);
+            mockColumnProps.main.onPointRecordingChange('faith', false);
+          });
+
+          await waitFor(() => expect(toast.info).toHaveBeenCalledWith('structure.undoStoppedByFailedRecording'));
+          expect(updateSermonOutline).toHaveBeenCalledTimes(1);
         });
 
         it('shows the children before nesting, offers no locked or self destination, and undoes the nest', async () => {

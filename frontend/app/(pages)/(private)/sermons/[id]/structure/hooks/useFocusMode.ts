@@ -32,9 +32,10 @@ const parseVisible = (
 interface UseFocusModeProps {
   searchParams: URLSearchParams | null;
   sermonId: string | null;
+  holdView?: boolean;
 }
 
-export const useFocusMode = ({ searchParams }: UseFocusModeProps) => {
+export const useFocusMode = ({ searchParams, holdView = false }: UseFocusModeProps) => {
   const router = useRouter();
   const pathname = usePathname();
 
@@ -48,8 +49,8 @@ export const useFocusMode = ({ searchParams }: UseFocusModeProps) => {
 
   // Re-sync when the URL changes (browser back/forward, external deep-link).
   useEffect(() => {
-    setVisibleSections(parseVisible(sectionsParam, modeParam, sectionParam));
-  }, [sectionsParam, modeParam, sectionParam]);
+    if (!holdView) setVisibleSections(parseVisible(sectionsParam, modeParam, sectionParam));
+  }, [sectionsParam, modeParam, sectionParam, holdView]);
 
   const buildUrl = useCallback((next: SectionId[]) => {
     const params = new URLSearchParams(searchParams?.toString() || '');

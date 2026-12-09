@@ -13511,3 +13511,11 @@ In Sermons → open a sermon → Structure → Sort thoughts, a legacy thought w
 Both view regressions went red to green. All 207 related tests, TypeScript, the production build, scoped ESLint with zero errors and independent review passed. Hidden Chrome confirmed the unassigned lane and count in both editable views. Its disposable fixture replayed the older link in actual local read responses because current writes reject that link. The emulator document stayed at its original revision. Evidence is in artifacts/dec09-missing-outline-thought/README.md.
 
 After authorized release, check assigned and unassigned cards in the full board and focus view of a disposable sermon. Keep the stale-link fixture on the local emulator.
+
+### BUG-20261208-undo-of-a-move-during-recording-loses-the-take · Keep a voice take alive through Undo
+
+In Sermons → open a sermon → Structure → Sort thoughts, Undo after moving a point waits for recording and transcription. During the wait, the point and the recorder stay on screen. The board also waits for incoming layout changes before redrawing. Once the take is saved, Undo applies only if the move still has a valid way back. If the take fails, the queued Undo stops so the person can retry the same recording where it started.
+
+The page regression went red to green. All 251 related tests in eight suites passed, along with TypeScript, the production build, scoped ESLint with zero errors and independent review. Hidden Chrome recorded from an artificial input. On the isolated emulator, a deliberately held upload left the point in place, then its transcript and the deferred Undo survived reload. A deliberately refused upload left the point and Retry available. Retrying saved the thought in the same point while its location stayed unchanged. Evidence is in artifacts/dec09-outline-recording-undo/README.md.
+
+After authorized release, use a disposable sermon to move a point, briefly record into it, choose Undo while recording, then finish the take. Reopen the sermon and confirm both the point and its new thought. Keep controlled upload delays and failures on the local emulator.

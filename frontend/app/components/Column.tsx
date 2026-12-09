@@ -112,6 +112,8 @@ export default function Column({
   onToggleReviewed,
   onSwitchPage,
   onNavigateToSection,
+  onPointRecordingChange,
+  onPointRecordingFailure,
   planData,
   onOutlinePointDeleted,
   onMovePoint,
@@ -277,13 +279,14 @@ export default function Column({
   // «Переместить…» — is drawn anew there, and the take would be lost with the old one: such a point stays put.
   const [recordingPoints, setRecordingPoints] = useState<ReadonlySet<string>>(() => new Set());
   const reportPointRecording = useCallback((pointId: string, busy: boolean) => {
+    onPointRecordingChange?.(pointId, busy);
     setRecordingPoints(current => {
       if (current.has(pointId) === busy) return current;
       const next = new Set(current);
       if (busy) next.add(pointId); else next.delete(pointId);
       return next;
     });
-  }, []);
+  }, [onPointRecordingChange]);
   // The focus row and its detail pane can each have a draft. Closing one must not release the other's hold.
   const [titleDrafts, setTitleDrafts] = useState<ReadonlyMap<string, number>>(() => new Map());
   const reportTitleDraft = useCallback((pointId: string, active: boolean) => {
@@ -361,6 +364,7 @@ export default function Column({
       onSetSubPointNote={handleSetSubPointNote}
       onDeleteSubPoint={handleDeleteSubPoint}
       onRecordingChange={reportPointRecording}
+      onRecordingFailure={onPointRecordingFailure}
       onTitleDraftChange={reportTitleDraft}
       handOutline={planForHand}
       carryHeld={pointStaysPut(point.id)}
