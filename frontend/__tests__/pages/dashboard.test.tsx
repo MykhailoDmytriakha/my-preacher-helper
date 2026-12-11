@@ -583,6 +583,19 @@ describe('Sermons Page', () => {
       expect(await screen.findByDisplayValue('Alphabetical')).toBeInTheDocument();
     });
 
+    it('on «Preached» the saved order is switched off: no pill, no count, the select off with its reason in words', async () => {
+      localStorageMock.setItem('sermons:sort', 'alphabetical');
+      mockUseSearchParams.mockReturnValue(new URLSearchParams('tab=preached'));
+      render(<SermonsPage />);
+      expect(screen.queryByText(/Alphabetical/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /common.filters/i }));
+      const sortSelect = await screen.findByDisplayValue('Alphabetical');
+      expect(sortSelect).toBeDisabled();
+      expect(screen.getByText('dashboard.sortByPreachDay')).toBeInTheDocument();
+      // The saved choice still stands for «Active» and «All».
+      expect(localStorageMock.getItem('sermons:sort')).toBe('alphabetical');
+    });
+
     it('persists series filter to localStorage and shows pill', async () => {
       render(<SermonsPage />);
       fireEvent.click(screen.getByRole('button', { name: /common.filters/i }));

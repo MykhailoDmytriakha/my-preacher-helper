@@ -1229,7 +1229,9 @@
       "totalThoughts": "Total Thoughts",
       "withOutlines": "With Structure",
       "latestSermon": "Latest Sermon"
-    }
+    },
+    "preachedUndated": "Preached, day not set",
+    "sortByPreachDay": "By month — each month by its preaching days"
   },
   "dashboardHome": {
     "title": "Dashboard",

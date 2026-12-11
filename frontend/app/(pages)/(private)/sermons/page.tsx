@@ -48,6 +48,9 @@ const TAB_INACTIVE_CLASSES =
 const BADGE_INACTIVE_CLASSES = "bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-300";
 const CHECKBOX_CLASSES = "w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 dark:bg-gray-900 dark:border-gray-600 transition-colors cursor-pointer";
 
+/** How many filters differ from their defaults — the number on the filters button. */
+const countChangedFilters = (changed: boolean[]): number => changed.filter(Boolean).length;
+
 export default function SermonsPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -93,20 +96,15 @@ export default function SermonsPage() {
   useEffect(() => { try { localStorage.setItem(LS_IN_THOUGHTS, String(searchInThoughts)); } catch { } }, [searchInThoughts]);
   useEffect(() => { try { localStorage.setItem(LS_IN_TAGS, String(searchInTags)); } catch { } }, [searchInTags]);
 
-  const hasFilterChanges =
-    sortOption !== DEFAULT_SORT_OPTION ||
-    seriesFilter !== "all" ||
-    !searchInThoughts ||
-    !searchInTags;
+  // «Preached» stands by month, each month by its preaching days: the saved order is not used, counted or shown there.
+  const sortApplies = activeTab !== 'preached';
+  const sortChanged = sortApplies && sortOption !== DEFAULT_SORT_OPTION;
 
-  const activeFilterCount =
-    (sortOption !== DEFAULT_SORT_OPTION ? 1 : 0) +
-    (seriesFilter !== "all" ? 1 : 0) +
-    (!searchInThoughts ? 1 : 0) +
-    (!searchInTags ? 1 : 0);
+  const activeFilterCount = countChangedFilters([sortChanged, seriesFilter !== "all", !searchInThoughts, !searchInTags]);
+  const hasFilterChanges = activeFilterCount > 0;
 
   const handleResetFilters = () => {
-    setSortOption(DEFAULT_SORT_OPTION);
+    if (sortApplies) setSortOption(DEFAULT_SORT_OPTION);
     setSeriesFilter("all");
     setSearchInThoughts(true);
     setSearchInTags(true);
@@ -377,12 +375,17 @@ export default function SermonsPage() {
                             value={sortOption}
                             onChange={(e) => setSortOption(e.target.value as typeof sortOption)}
                             aria-label={t(SORT_ORDER_KEY)}
+                            // «Preached» stands by month, each month by its preaching days: no order to choose there.
+                            disabled={!sortApplies}
                           >
                             <option value="newest">{t('dashboard.newest')}</option>
                             <option value="oldest">{t('dashboard.oldest')}</option>
                             <option value="alphabetical">{t('dashboard.alphabetical')}</option>
                             <option value="recentlyUpdated">{t('dashboard.recentlyUpdated')}</option>
                           </Select>
+                          {!sortApplies && (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">{t('dashboard.sortByPreachDay')}</p>
+                          )}
                         </div>
 
                         {/* Series Filter */}
@@ -428,7 +431,7 @@ export default function SermonsPage() {
         {/* Active Filter Pills (Chips) */}
         {hasFilterChanges && (
           <div className="flex flex-wrap items-center gap-2 px-1">
-            {sortOption !== DEFAULT_SORT_OPTION && (
+            {sortChanged && (
               <Chip
                 tone="blue"
                 onRemove={() => setSortOption(DEFAULT_SORT_OPTION)}
@@ -483,6 +486,7 @@ export default function SermonsPage() {
 
       {/* Content Area */}
       <DashboardContent
+        activeTab={activeTab}
         canDescribe={resultsRead === 'ready'}
         loading={loading}
         sermons={sermons}

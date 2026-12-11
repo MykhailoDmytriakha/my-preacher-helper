@@ -1255,7 +1255,9 @@
       "totalThoughts": "Всього думок",
       "withOutlines": "Зі структурою",
       "latestSermon": "Остання проповідь"
-    }
+    },
+    "preachedUndated": "Проповідано, день не вказано",
+    "sortByPreachDay": "За місяцями — у місяці за днями проповіді"
   },
   "dashboardHome": {
     "title": "Панель",

@@ -1255,7 +1255,9 @@
       "totalThoughts": "Всего мыслей",
       "withOutlines": "Со структурой",
       "latestSermon": "Последняя проповедь"
-    }
+    },
+    "preachedUndated": "Проповедано, день не указан",
+    "sortByPreachDay": "По месяцам — внутри месяца по дням проповеди"
   },
   "dashboardHome": {
     "title": "Панель",
