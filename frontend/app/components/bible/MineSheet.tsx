@@ -41,7 +41,7 @@ type MineSheetProps = {
 /** Under a row's kind and place: a comment's words, an analysis's structure, or a title and its excerpt. */
 function EntryBody({ entry, comment }: { entry: BookUsageEntry; comment: string | null }) {
   const { t } = useTranslation();
-  if (comment !== null) return <span className="mt-0.5 line-clamp-5 block break-words text-[15px] leading-relaxed text-gray-800 dark:text-gray-200">{comment}</span>;
+  if (comment !== null) return <span className="mt-0.5 line-clamp-5 break-words text-[15px] leading-relaxed text-gray-800 dark:text-gray-200">{comment}</span>;
   // Its title only repeats the kind and the place above it; its structure stands under the row.
   if (entry.kind === 'analysis' && entry.body) return null;
   return (
