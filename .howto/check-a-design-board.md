@@ -35,7 +35,7 @@ A live board with variants (switch, type, search) can be drawn with the app's ow
 1. Write the boards with `<link rel="stylesheet" href="/_blob/CSSID">` after the `support.js` line.
 2. Compile only what the boards use, with the app's config: from `frontend/`, `npx tailwindcss -c tailwind.config.ts --content '<folder>/*.dc.html' -i input.css -o boards.css --minify` (`input.css` = the three `@tailwind` lines; 24 KB for six boards).
 3. Upload `boards.css` as an asset, put its id in place of `CSSID`, publish. A new class means a new upload and a new id in every board: write all boards first, upload once.
-4. The owner reads in the dark theme: draw with the dark classes themselves (`text-gray-100`, not `dark:text-gray-100`) on a `#111827` page.
+4. The owner reads in the dark theme: draw with the dark classes themselves (`text-gray-100`, not `dark:text-gray-100`) on a `#111827` page. A board with a theme switch (light and dark, asked 2026-12-10) writes every colour as a pair (`bg-white dark:bg-gray-900`) and puts `dark` on a WRAPPER: the app's Tailwind uses `darkMode: "class"`, which matches only descendants of `.dark`, so the element carrying `dark` keeps its light colours (the board header went white-on-white).
 5. Large data (the whole Synodal text, 6 MB) goes up once as a `.json` asset and is read with `fetch('/_blob/<id>')`; the local stand serves `/_blob/<id>` with its type (`board/tools/serve.py` of that case): a stylesheet served as `octet-stream` is refused by the browser.
 6. Role matters for the walk: a tab is `role="tab"`, so `getByRole('button')` does not find it — press it by `[role=tab]:has-text(…)`.
 
