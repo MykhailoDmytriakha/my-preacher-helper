@@ -1432,7 +1432,11 @@
     "markAsPreached": "Mark as Preached",
     "markAsNotPreached": "Mark as Not Preached",
     "copySuccess": "Sermon copied to clipboard!",
-    "copyError": "Failed to copy sermon. Please try again."
+    "copyError": "Failed to copy sermon. Please try again.",
+    "missedDayTrigger": "Sermon menu — {{day}} has passed, mark it",
+    "wasItPreached": "Did you preach it?",
+    "yesPreached": "Yes, I preached",
+    "notPreached": "It didn't happen"
   },
   "editSermon": {
     "editSermon": "Edit Sermon",
@@ -6254,5 +6258,13 @@
       "discardDescription": "They are kept only on this device; once deleted they cannot be brought back.",
       "goneWhileEditing": "This question was deleted — here or on another device. Your words are still in the fields below: copy them."
     }
+  },
+  "sermonCard": {
+    "open": "Open the sermon «{{title}}»",
+    "preached": "Preached {{date}}",
+    "upcoming": "Planned for {{date}}",
+    "missed": "{{date}} has passed and is not marked",
+    "thoughts": "Thoughts",
+    "planned": "Planned"
   }
 }

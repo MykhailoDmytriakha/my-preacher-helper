@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 import PlanPageHeader from '@/(pages)/(private)/sermons/[id]/plan/PlanPageHeader';
@@ -31,7 +31,6 @@ jest.mock('@components/ExportButtons', () => ({
 jest.mock('@/components/plan/ViewPlanMenu', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/sermon/SourceNoteChips', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/(pages)/(private)/sermons/[id]/plan/PlanModeSwitch', () => ({ PlanModeSwitch: () => null }));
-jest.mock('@/components/dashboard/QuickPlanAccessButton', () => ({ QuickPlanAccessButton: () => null }));
 jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
 
 const sermon = { id: 's1', title: 'A sermon', verse: 'Am 3:3', date: '2026-01-01', thoughts: [] } as unknown as Sermon;
@@ -42,9 +41,15 @@ beforeEach(() => {
 });
 
 it('lets the sermon card export the plan when «Plan» is chosen', async () => {
-  render(<SermonCard sermon={sermon} />);
-  await captured.build!('plain', { includeTags: false, type: 'plan' });
-  expect(getExportContent).toHaveBeenCalledWith(sermon, undefined, expect.objectContaining({ format: 'plain', type: 'plan' }));
+  // The whole road a person takes: «⋯» → «Export as Text» → «Plan» in the real window.
+  const withPlan = { ...sermon, plan: { introduction: { outline: 'Intro' }, main: { outline: 'Main' }, conclusion: { outline: 'End' } } } as unknown as Sermon;
+  render(<SermonCard sermon={withPlan} />);
+  fireEvent.click(screen.getByRole('button', { name: 'optionMenu.options' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Export as Text' }));
+  const planChoice = await screen.findByRole('button', { name: 'export.planOption' });
+  await waitFor(() => expect(planChoice).toBeEnabled());
+  fireEvent.click(planChoice);
+  await waitFor(() => expect(getExportContent).toHaveBeenCalledWith(withPlan, undefined, expect.objectContaining({ format: 'plain', type: 'plan' })));
 });
 
 it('lets the hand-written plan page export the thoughts when «Thoughts» is chosen', async () => {

@@ -3,8 +3,11 @@ import {
   getEffectiveIsPreached,
   getEffectivePreachDateStatus,
   getLatestPreachedDate,
+  getMissedPlannedDate,
   getNextPlannedDate,
   getPreferredDateToMarkAsPreached,
+  getSermonHeadlineDay,
+  getUpcomingPlannedDate,
   isPreachDatePlanned,
   isPreachDatePreached,
 } from '@/utils/preachDateStatus';
@@ -242,5 +245,37 @@ describe('preachDateStatus utils', () => {
       ],
     });
     expect(getLatestPreachedDate(sermon)).toBeNull();
+  });
+});
+
+describe('the day a sermon card names', () => {
+  const church = { id: 'c-1', name: 'Church' };
+  const day = (id: string, date: string, status: 'planned' | 'preached') => ({ id, date, status, church, createdAt: '2026-01-01T00:00:00Z' });
+  const today = new Date('2026-12-10T12:00:00');
+
+  it('names a planned day that has passed as missed, the latest of them when there are two', () => {
+    const sermon = buildSermon({ preachDates: [day('a', '2026-11-29', 'planned'), day('b', '2026-12-06', 'planned'), day('c', '2026-12-13', 'planned')] });
+    expect(getMissedPlannedDate(sermon, today)?.id).toBe('b');
+  });
+
+  it('does not count today as passed, nor a day already marked preached, nor an unassigned day', () => {
+    const sermon = buildSermon({ preachDates: [day('t', '2026-12-10', 'planned'), day('p', '2026-12-06', 'preached'), day('u', '', 'planned')] });
+    expect(getMissedPlannedDate(sermon, today)).toBeNull();
+  });
+
+  it('names the nearest day ahead, today included, and never a passed one', () => {
+    const sermon = buildSermon({ preachDates: [day('old', '2026-12-06', 'planned'), day('far', '2026-12-27', 'planned'), day('near', '2026-12-10', 'planned')] });
+    expect(getUpcomingPlannedDate(sermon, today)?.id).toBe('near');
+    expect(getUpcomingPlannedDate(buildSermon({ preachDates: [day('old', '2026-12-06', 'planned')] }), today)).toBeNull();
+  });
+
+  it('puts a missed day before a day ahead, and a day ahead before the day it was preached', () => {
+    const missedAndAhead = buildSermon({ preachDates: [day('done', '2026-10-27', 'preached'), day('ahead', '2026-12-20', 'planned'), day('missed', '2026-12-06', 'planned')] });
+    expect(getSermonHeadlineDay(missedAndAhead, today)).toMatchObject({ kind: 'missed', date: { id: 'missed' } });
+    const aheadAndDone = buildSermon({ preachDates: [day('done', '2026-10-27', 'preached'), day('ahead', '2026-12-20', 'planned')] });
+    expect(getSermonHeadlineDay(aheadAndDone, today)).toMatchObject({ kind: 'upcoming', date: { id: 'ahead' } });
+    const done = buildSermon({ preachDates: [day('first', '2026-09-01', 'preached'), day('last', '2026-11-22', 'preached')] });
+    expect(getSermonHeadlineDay(done, today)).toMatchObject({ kind: 'preached', date: { id: 'last' } });
+    expect(getSermonHeadlineDay(buildSermon(), today)).toBeNull();
   });
 });

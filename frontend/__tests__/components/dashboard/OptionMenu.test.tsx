@@ -251,15 +251,16 @@ describe('OptionMenu Component', () => {
 
       fireEvent.click(screen.getByText('Outside click target'));
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-      expect(remove).toHaveBeenCalledWith('click', clickListeners[0][1]);
+      // Captured: a press elsewhere closes the menu even when that control stops its own click from bubbling.
+      expect(remove).toHaveBeenCalledWith('click', clickListeners[0][1], true);
 
       fireEvent.click(second);
       expect(screen.getByRole('menu')).toBeInTheDocument();
       const reopenedListeners = add.mock.calls.filter(([type]) => type === 'click');
       expect(reopenedListeners).toHaveLength(2);
-      expect(remove).not.toHaveBeenCalledWith('click', reopenedListeners[1][1]);
+      expect(remove).not.toHaveBeenCalledWith('click', reopenedListeners[1][1], true);
       view.unmount();
-      expect(remove).toHaveBeenCalledWith('click', reopenedListeners[1][1]);
+      expect(remove).toHaveBeenCalledWith('click', reopenedListeners[1][1], true);
     } finally {
       add.mockRestore();
       remove.mockRestore();

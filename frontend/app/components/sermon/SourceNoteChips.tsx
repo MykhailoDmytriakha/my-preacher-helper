@@ -41,9 +41,15 @@ interface SourceNoteChipsProps {
    * walking out of it to read the study would cost the person the text they were typing.
    */
   openInNewTab?: boolean;
+  /**
+   * The sermon card's form: no «На основе» prefix (the owner, 09.12: «там вот это на основе мне не
+   * понравилось» — the studies icon already says it), a narrower chip, and raised above the card's
+   * whole-card link so a tap on it opens the note, not the sermon.
+   */
+  compact?: boolean;
 }
 
-const SourceNoteChips: React.FC<SourceNoteChipsProps> = ({ sermon, openInNewTab = false }) => {
+const SourceNoteChips: React.FC<SourceNoteChipsProps> = ({ sermon, openInNewTab = false, compact = false }) => {
   const { t, language } = useTranslation();
   const pathname = usePathname();
   const locale = resolveAppLocale(language);
@@ -69,7 +75,7 @@ const SourceNoteChips: React.FC<SourceNoteChipsProps> = ({ sermon, openInNewTab 
             data-kind={analysis ? 'analysis' : 'note'}
             title={t(analysis ? 'sermon.sourceNotes.analysisChipTitle' : 'sermon.sourceNotes.chipTitle', { title })}
             aria-label={t(analysis ? 'sermon.sourceNotes.openAnalysis' : 'sermon.sourceNotes.openNote', { title })}
-            className={`${buildChipClasses({ tone: 'custom', size: 'sm' })} max-w-[15rem] gap-1.5 whitespace-nowrap border transition-colors ${analysis ? `${analysisLook.badge.capsule} hover:brightness-95` : theme.pill}`}
+            className={`${buildChipClasses({ tone: 'custom', size: 'sm' })} ${compact ? 'relative z-10 min-h-8 max-w-[12rem]' : 'max-w-[15rem]'} gap-1.5 whitespace-nowrap border transition-colors ${analysis ? `${analysisLook.badge.capsule} hover:brightness-95` : theme.pill}`}
           >
             {analysis ? (
               <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${analysisLook.badge.circle}`}>
@@ -84,7 +90,7 @@ const SourceNoteChips: React.FC<SourceNoteChipsProps> = ({ sermon, openInNewTab 
                 broken over two lines it made the chip taller than the badge beside it, so a long
                 TITLE truncates instead. The accessible name below still names both, for every
                 chip, because a screen reader has no row to look along. */}
-            {index === 0 && (
+            {index === 0 && !compact && (
               <span className="shrink-0 font-normal opacity-70">{t('sermon.sourceNotes.label')}</span>
             )}
             <span className="truncate">{title}</span>

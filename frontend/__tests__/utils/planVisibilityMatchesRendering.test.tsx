@@ -1,8 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import React from 'react';
 
 import '@testing-library/jest-dom';
-import { QuickPlanAccessButton } from '@/components/dashboard/QuickPlanAccessButton';
+import SermonCard from '@/components/dashboard/SermonCard';
 import { renderPlanExport } from '@/utils/exportContentRenderer';
 import { hasWrittenPlan, renderPlanFromSermon, writtenSections } from '@/utils/planText';
 import { getSermonAccessType, getSermonPlanData, isSermonReadyForPreaching } from '@/utils/sermonPlanAccess';
@@ -18,9 +18,10 @@ import type { Sermon } from '@/models/models';
  * BUG-20261002-sermon-read-only-copy-bare-page): a cleared plan stayed "ready" and exported headings.
  */
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+// The card's «⋯» reads the data engine; this test is about «Preach» alone.
+jest.mock('@/components/dashboard/OptionMenu', () => () => null);
 afterEach(cleanup);
 
-const t = ((key: string) => key) as unknown as React.ComponentProps<typeof QuickPlanAccessButton>['t'];
 const outline = { introduction: [{ id: 'p1', text: 'Opening' }], main: [{ id: 'p2', text: 'Body' }], conclusion: [{ id: 'p3', text: 'Closing' }] };
 const clearedMainAndConclusion = {
   id: 's1', userId: 'u1', title: 'Sermon', verse: 'Verse', date: '2026-01-01', thoughts: [], outline,
@@ -43,10 +44,12 @@ it('counts only the sections the plan shows', () => {
 
 it('takes Preach away as the last sections are cleared', () => {
   const filled = { ...clearedMainAndConclusion, planText: { p1: 'Current introduction', p2: 'Current main', p3: 'Current conclusion' } } as unknown as Sermon;
-  const view = render(<QuickPlanAccessButton sermon={filled} t={t} />);
-  expect(screen.getByRole('button', { name: 'plan.preachButton' })).toBeInTheDocument();
-  view.rerender(<QuickPlanAccessButton sermon={clearedMainAndConclusion} t={t} />);
-  expect(screen.queryByRole('button', { name: 'plan.preachButton' })).toBeNull();
+  // «Preach» lives on the sermon card: a link straight into preaching mode.
+  const preach = (container: HTMLElement) => container.querySelector('a[href="/sermons/s1/plan?planView=preaching"]');
+  const view = render(<SermonCard sermon={filled} />);
+  expect(preach(view.container)).not.toBeNull();
+  view.rerender(<SermonCard sermon={clearedMainAndConclusion} />);
+  expect(preach(view.container)).toBeNull();
 });
 
 it('offers no plan route or export when every cell was cleared over an old draft', () => {

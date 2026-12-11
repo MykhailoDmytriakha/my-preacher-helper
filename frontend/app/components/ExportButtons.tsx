@@ -10,6 +10,7 @@ import { debugLog } from "@/utils/debugMode";
 
 import { ExportButtonsLayout } from "./export-buttons/ExportButtonsLayout";
 import { ExportPdfModal } from "./export-buttons/ExportPdfModal";
+import { exportPlanToWord } from "./export-buttons/exportPlanToWord";
 import { ExportTxtModal } from "./export-buttons/ExportTxtModal";
 import { TooltipStyles } from "./export-buttons/TooltipStyles";
 
@@ -107,12 +108,7 @@ export default function ExportButtons({
     wordExportPending.current = true;
     setIsWordExporting(true);
     try {
-      const { exportToWord } = await import('../../utils/wordExport');
-      await exportToWord({
-        data: planData,
-        filename: `sermon-plan-${sermonTitle.replace(/[^a-zA-Zа-яА-Я0-9]/g, "-").toLowerCase()}.docx`,
-        focusedSection,
-      });
+      await exportPlanToWord({ planData, sermonTitle, focusedSection });
     } catch (error) {
       console.error("Error exporting to Word:", error);
     } finally {

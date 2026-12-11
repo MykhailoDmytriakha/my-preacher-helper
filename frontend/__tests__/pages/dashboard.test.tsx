@@ -7,7 +7,6 @@ import { runScenarios } from '@test-utils/scenarioRunner';
 
 // Mock child components for structural testing
 jest.mock('@/components/navigation/DashboardNav', () => () => <div data-testid="dashboard-nav">Mocked Nav</div>);
-jest.mock('@/components/dashboard/DashboardStats', () => ({ sermons }: { sermons: any[] }) => <div data-testid="dashboard-stats">Mocked Stats ({sermons.length})</div>);
 jest.mock('@/components/AddSermonModal', () => ({ allowPlannedDate }: { allowPlannedDate?: boolean }) => (
   <div data-testid="add-sermon-modal" data-allow-planned-date={String(Boolean(allowPlannedDate))}>Mocked Add Sermon</div>
 ));
@@ -195,13 +194,15 @@ describe('Sermons Page', () => {
       await runScenarios(
         [
           {
-            name: 'shows heading and stats',
+            // The four counters over the list were taken away (the owner, 10.12.2026: «как будто она уже устарела
+            // и не нужно»): the page opens on its title and the sermons.
+            name: 'shows the heading and no counters',
             run: async () => {
               render(<SermonsPage />);
               await waitFor(() => {
                 expect(screen.getByRole('heading', { name: /My Sermons/i })).toBeInTheDocument();
-                expect(screen.getByTestId('dashboard-stats')).toHaveTextContent('Mocked Stats (3)');
               });
+              expect(screen.queryByTestId('dashboard-stats')).not.toBeInTheDocument();
             }
           },
           {
@@ -391,7 +392,7 @@ describe('Sermons Page', () => {
       });
 
       render(<SermonsPage />);
-      expect(screen.getByTestId('dashboard-stats-skeleton')).toBeInTheDocument();
+      expect(screen.queryByTestId('dashboard-stats-skeleton')).not.toBeInTheDocument();
       expect(screen.getAllByTestId('sermon-card-skeleton').length).toBeGreaterThan(0);
     });
   });

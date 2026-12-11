@@ -1,6 +1,7 @@
 
 import SermonCard from "@/components/dashboard/SermonCard";
 import { SermonCardSkeleton } from "@/components/skeletons/SermonCardSkeleton";
+import { useLocalDayKey } from "@/hooks/useLocalDayKey";
 import { Sermon, Series } from "@/models/models";
 import { ThoughtSnippet } from "@/utils/sermonSearch";
 import { useTranslation } from "@locales/useTranslation";
@@ -27,6 +28,8 @@ export default function DashboardContent({
     setSearchQuery,
 }: DashboardContentProps) {
     const { t } = useTranslation();
+    // The cards name «a day that passed» against today: re-render them when the device's day changes.
+    useLocalDayKey();
 
     if (loading && sermons.length === 0) {
         return (

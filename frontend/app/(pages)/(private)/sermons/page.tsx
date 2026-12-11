@@ -6,9 +6,7 @@ import { useQueryState } from 'nuqs';
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import DashboardContent from "@/components/dashboard/DashboardContent";
-import DashboardStats from "@/components/dashboard/DashboardStats";
 import { ListReadFeedback } from '@/components/ListReadFeedback';
-import { DashboardStatsSkeleton } from "@/components/skeletons/DashboardStatsSkeleton";
 import { Chip } from "@/components/ui/Chip";
 import Select from "@/components/ui/Select";
 import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
@@ -147,7 +145,7 @@ export default function SermonsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4 min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold leading-tight bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+          <h1 className="text-3xl font-bold leading-tight text-gray-900 dark:text-gray-50">
             {t('dashboard.mySermons')}
           </h1>
         </div>
@@ -159,13 +157,6 @@ export default function SermonsPage() {
 
       <DataCollectionStatus state={sermonState} />
       <ListReadFeedback state={resultsRead} showIncomplete={readState === 'ready' && seriesFilter !== 'all'} />
-      {/* Stats Section */}
-      <div className="overflow-x-auto sm:overflow-visible -mx-4 sm:mx-0">
-        <div className="px-4 sm:px-0">
-          {loading && <DashboardStatsSkeleton />}
-          {readState === 'ready' && <DashboardStats sermons={sermons} />}
-        </div>
-      </div>
 
       {/* Search & Filters Toolbar */}
       <div className="flex flex-col gap-4 mb-3 relative z-40">

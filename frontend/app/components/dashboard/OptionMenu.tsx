@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback, type ReactNode, type RefObject } from "react";
 
 import { EnginePreachDateModal } from '@/components/calendar/EnginePreachDateModal';
 import { SeriesMembershipDialog } from '@/components/series/SeriesMembershipDialog';
@@ -13,7 +13,7 @@ import {
   useSourceNoteLink,
   type SourceNoteOpeningContext,
 } from "@/hooks/useSermonNoteLinks";
-import { Sermon, Series } from "@/models/models";
+import { PreachDate, Sermon, Series } from "@/models/models";
 import { getEffectiveIsPreached } from "@/utils/preachDateStatus";
 import { getSeriesForRef } from "@/utils/seriesMembership";
 import { DotsVerticalIcon } from "@components/Icons";
@@ -32,6 +32,30 @@ interface OptionMenuProps {
   series?: Series[];
   /** A repeated card reveals its own closed menu with the shared action style. */
   revealOnCardHover?: boolean;
+  /**
+   * A PLANNED DAY THAT PASSED UNMARKED (the sermon card). The trigger carries a red dot and stays in
+   * sight even where the card hides its actions until pointed at, and the menu asks about THAT day
+   * first: «Yes» marks it preached, «It didn't happen» opens it to move or remove — never a guess at
+   * which day, because without its id the window would pick the next planned one.
+   */
+  missedDate?: PreachDate | null;
+  /** The missed day in words, «Воскресенье, 6 декабря». */
+  missedDateLabel?: string;
+  /** Quiet facts at the top of the menu — what the card no longer shows (created, updated, thoughts, days). */
+  facts?: { key: string; icon: ReactNode; label: string; value: string }[];
+  /** Items the card adds before «Delete», after a rule — the card's export. */
+  extraItems?: { key: string; label: string; onSelect: () => void; disabled?: boolean; title?: string }[];
+  /**
+   * Open from outside: the card's day opens this same menu (the owner, 10.12: a tap on the red day
+   * opened the sermon, «должно было быть открыться это самое» — the question). Left out, the menu
+   * keeps its own state, as on the sermon page.
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Opened by a key from outside: move focus to the first item, as a menu button does. */
+  focusFirstItem?: boolean;
+  /** Where Escape returns focus when the menu was opened from outside (the card's day). */
+  returnFocusTo?: RefObject<HTMLElement | null>;
 }
 
 
@@ -41,9 +65,22 @@ export default function OptionMenu({
   onUpdate,
   series,
   revealOnCardHover = false,
+  missedDate = null,
+  missedDateLabel = '',
+  facts,
+  extraItems,
+  open: openFromOutside,
+  onOpenChange,
+  focusFirstItem = false,
+  returnFocusTo,
 }: OptionMenuProps) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openFromOutside ?? ownOpen;
+  const setOpen = useCallback((next: boolean) => {
+    if (openFromOutside === undefined) setOwnOpen(next);
+    onOpenChange?.(next);
+  }, [openFromOutside, onOpenChange]);
   const [engineDateAction, setEngineDateAction] = useState<PreachDateAction | null>(null);
   const documentActions = useDocumentActions();
   const [showEditModal, setShowEditModal] = useState(false);
@@ -96,11 +133,26 @@ export default function OptionMenu({
         setOpen(false);
       }
     };
-    document.addEventListener("click", handleClickOutside);
-    return () => {
-      document.removeEventListener("click", handleClickOutside);
+    // Escape closes the menu wherever focus is: opened from the card's day, focus stays on the day.
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      returnFocusTo?.current?.focus();
     };
-  }, [open]);
+    // Capture: a press elsewhere closes this menu even when that control stops its own click from bubbling
+    // (another card's day, its «⋯») — otherwise two menus stay open over each other.
+    document.addEventListener("click", handleClickOutside, true);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("click", handleClickOutside, true);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [open, setOpen, returnFocusTo]);
+
+  useEffect(() => {
+    if (!open || !focusFirstItem) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
+  }, [open, focusFirstItem]);
 
   const handleToggle = (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
     e.preventDefault();
@@ -151,6 +203,15 @@ export default function OptionMenu({
     event.stopPropagation();
     closeMenu();
     triggerRef.current?.focus();
+  };
+
+  /** The missed day's answer goes through the same date window as every other preach-date change. */
+  const answerMissedDate = (kind: 'mark' | 'edit') => (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!missedDate) return;
+    setEngineDateAction({ kind, dateId: missedDate.id });
+    closeMenu();
   };
 
   const handleTogglePreached = (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
@@ -204,27 +265,69 @@ export default function OptionMenu({
         ref={triggerRef}
         onClick={handleToggle}
         onKeyDown={handleMenuKeyDown}
-        className={`p-1.5 focus:outline-none hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors duration-200 ${revealOnCardHover && !open ? hoverActions.actions : ''}`}
-        aria-label={t('optionMenu.options')}
+        className={`relative flex h-9 w-9 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors duration-200 ${revealOnCardHover && !open && !missedDate ? hoverActions.actions : ''}`}
+        aria-label={missedDate ? t('optionMenu.missedDayTrigger', { day: missedDateLabel }) : t('optionMenu.options')}
         aria-expanded={open}
         aria-haspopup="menu"
       >
         <DotsVerticalIcon className="w-5 h-5" />
+        {missedDate && (
+          <span
+            data-testid="missed-day-dot"
+            aria-hidden="true"
+            className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white dark:ring-gray-800"
+          />
+        )}
       </button>
 
       {open && (
-        <div className={`absolute right-0 mt-1 w-48 rounded-md shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 z-50`}>
+        <div className={`absolute right-0 mt-1 ${facts || missedDate || extraItems ? 'w-72 max-w-[calc(100vw-2rem)]' : 'w-48'} rounded-xl bg-white py-0.5 shadow-2xl ring-1 ring-gray-900/15 dark:bg-gray-700 dark:ring-white/15 dark:shadow-black/60 z-50`}>
           <div className="py-1" role="menu" aria-orientation="vertical" aria-label={t('optionMenu.options')} onKeyDown={handleMenuKeyDown}>
+            {missedDate && (
+              <div className="border-b border-gray-200 px-4 pb-3 pt-2 dark:border-gray-600" data-testid="missed-day-question">
+                <p className="text-xs text-gray-500 dark:text-gray-300">{missedDateLabel}</p>
+                <p className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">{t('optionMenu.wasItPreached')}</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={answerMissedDate('mark')}
+                    className="min-h-10 flex-1 whitespace-nowrap rounded-md bg-green-600 px-3 text-sm font-semibold text-white hover:bg-green-700"
+                  >
+                    {t('optionMenu.yesPreached')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={answerMissedDate('edit')}
+                    className="min-h-10 whitespace-nowrap rounded-md border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-100 dark:border-gray-500 dark:text-gray-100 dark:hover:bg-gray-600"
+                  >
+                    {t('optionMenu.notPreached')}
+                  </button>
+                </div>
+              </div>
+            )}
+            {facts && facts.length > 0 && (
+              <dl className="flex flex-col gap-1 border-b border-gray-200 px-4 pb-2 pt-1.5 text-xs dark:border-gray-600" data-testid="sermon-facts">
+                {facts.map((fact) => (
+                  <div key={fact.key} className="flex items-center gap-2 text-gray-500 dark:text-gray-300">
+                    <span className="inline-flex shrink-0" aria-hidden="true">{fact.icon}</span>
+                    <dt>{fact.label}</dt>
+                    <dd className="ml-auto tabular-nums text-gray-700 dark:text-gray-50">{fact.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <button
               onClick={handleEdit}
-              className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between items-center"
+              className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-600 flex justify-between items-center"
               role="menuitem"
                   >
               <span>{t('optionMenu.edit')}</span>
             </button>
             <button
               onClick={handleTogglePreached}
-              className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between items-center"
+              className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-600 flex justify-between items-center"
               role="menuitem"
                   >
               <span>
@@ -238,14 +341,14 @@ export default function OptionMenu({
                 <>
                   <button
                     onClick={handleChangeSeries}
-                    className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between items-center"
+                    className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-600 flex justify-between items-center"
                     role="menuitem"
                               >
                     <span>{t('workspaces.series.actions.moveToDifferentSeries')}</span>
                   </button>
                   <button
                     onClick={handleRemoveFromSeries}
-                    className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between items-center"
+                    className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-600 flex justify-between items-center"
                     role="menuitem"
                               >
                     <span>{t('workspaces.series.actions.removeFromSeries')}</span>
@@ -254,7 +357,7 @@ export default function OptionMenu({
               ) : (
                 <button
                   onClick={handleAddToSeries}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between items-center"
+                  className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-600 flex justify-between items-center"
                   role="menuitem"
                           >
                   <span>{t('workspaces.series.actions.addToSeries')}</span>
@@ -265,7 +368,7 @@ export default function OptionMenu({
                 the label says which of the two things the click will do. */}
             <button
               onClick={handleEditSourceNotes}
-              className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between items-center"
+              className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-600 flex justify-between items-center"
               role="menuitem"
                   >
               <span>
@@ -274,9 +377,32 @@ export default function OptionMenu({
                   : t('sermon.sourceNotes.menuAdd')}
               </span>
             </button>
+            {extraItems && extraItems.length > 0 && (
+              <div className="border-t border-gray-200 dark:border-gray-600">
+                {extraItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="menuitem"
+                    disabled={item.disabled}
+                    title={item.title}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (item.disabled) return;
+                      closeMenu();
+                      item.onSelect();
+                    }}
+                    className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-600 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               onClick={handleDelete}
-              className="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between items-center"
+              className="w-full text-left px-4 py-2 text-sm text-red-600 dark:text-red-300 hover:bg-gray-100 dark:hover:bg-gray-600 flex justify-between items-center"
               role="menuitem"
                   >
               <span>{t('optionMenu.delete')}</span>
