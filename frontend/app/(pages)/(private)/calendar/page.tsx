@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import AgendaView from "@/components/calendar/AgendaView";
 import AnalyticsSection from "@/components/calendar/AnalyticsSection";
+import { sermonsByPreachDate } from "@/components/calendar/calendarAnalytics";
 import CalendarHeader from "@/components/calendar/CalendarHeader";
 import { CalendarKindFilters } from "@/components/calendar/CalendarKindFilters";
 import { allKindsShown, CALENDAR_KIND_STYLE } from "@/components/calendar/calendarKinds";
@@ -104,30 +105,7 @@ export default function CalendarPage() {
     const summaryKinds = readyKinds.filter(kind => kind !== 'sermon' && monthCounts[kind] > 0);
 
     /** Kept for the analytics view and the month summary, which count preach dates, not entries. */
-    const normalizedSermonsByDate = useMemo(
-        () => sermons.reduce((acc, sermon) => {
-            (sermon.preachDates || []).forEach((preachDate) => {
-                const dateKey = toDateOnlyKey(preachDate.date);
-                if (!dateKey) {
-                    return;
-                }
-
-                if (!acc[dateKey]) {
-                    acc[dateKey] = [];
-                }
-
-                acc[dateKey].push({
-                    ...sermon,
-                    currentPreachDate: {
-                        ...preachDate,
-                        date: dateKey
-                    }
-                });
-            });
-            return acc;
-        }, {} as Record<string, (Sermon & { currentPreachDate?: PreachDate })[]>),
-        [sermons]
-    );
+    const normalizedSermonsByDate = useMemo(() => sermonsByPreachDate(sermons), [sermons]);
 
     const sermonStatusByDate = sermons.reduce((acc, sermon) => {
         (sermon.preachDates || []).forEach((preachDate) => {

@@ -32,6 +32,34 @@ export type AnalyticsStats = {
 
 export type MonthlyPreachEntry = { sermon: Sermon; preachDate: PreachDate };
 
+/**
+ * THE CALENDAR'S DAY → SERMONS MAP: every dated preach day of every sermon under its date-only key, the sermon
+ * carrying that day as `currentPreachDate`. The calendar's analytics and month summary read it, and so do the
+ * sermon list's months — one reading of «which day was this preached», not one per screen.
+ */
+export const sermonsByPreachDate = (sermons: Sermon[]): Record<string, (Sermon & { currentPreachDate?: PreachDate })[]> =>
+    sermons.reduce((acc, sermon) => {
+        (sermon.preachDates || []).forEach((preachDate) => {
+            const dateKey = toDateOnlyKey(preachDate.date);
+            if (!dateKey) {
+                return;
+            }
+
+            if (!acc[dateKey]) {
+                acc[dateKey] = [];
+            }
+
+            acc[dateKey].push({
+                ...sermon,
+                currentPreachDate: {
+                    ...preachDate,
+                    date: dateKey
+                }
+            });
+        });
+        return acc;
+    }, {} as Record<string, (Sermon & { currentPreachDate?: PreachDate })[]>);
+
 export const parseDateInfo = (dateStr: string): { year: number; monthKey: string; monthOnly: string } => {
     let year = 0;
     let monthNum = 0;
