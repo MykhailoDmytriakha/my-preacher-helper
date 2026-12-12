@@ -40,10 +40,10 @@ type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDoc
   outlineTitleVersion?: StructureWriter['outlineTitleVersion'];
   admitOutlineTitle?: (opening: OutlineTitleOpening, title: string, storeBeforeShowing?: boolean) => Promise<SermonOutline | null> | undefined;
   storeOutlineAddition?: (update: DocumentUpdater) => Promise<void>;
-  commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove, onCaptured?: (receipt: DocumentWriteReceipt) => void) => Promise<void>;
+  commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove, onCaptured?: (receipt: DocumentWriteReceipt) => void, storeBeforeShowing?: true) => Promise<void>;
   commitThoughtBoardRepair?: (fn: DocumentUpdater, repair: ThoughtBoardRepairCapture) => Promise<void>;
   outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
-  commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture) => Promise<void>;
+  commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture, storeBeforeShowing?: true) => Promise<void>;
   captureActionTime?: () => ActionTime | undefined;
   captureReview?: (selected: readonly string[], updater: DocumentUpdater) => Promise<void>;
 };
@@ -220,7 +220,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
         return finish(editEngineSermon({ update: fn => document.commitThoughtBoardRepair!(fn, repair) }, owner, apply));
       }
       if (options?.handMove) {
-        return finish(editEngineSermon(document, owner, apply, { storeThoughtChange: true,
+        return finish(editEngineSermon(document, owner, apply, { storeStructureChange: true,
           ...(options.thoughtIds?.length && { action: { kind: 'thought-placement', rowIds: options.thoughtIds } }),
         }));
       }
@@ -252,7 +252,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       const live = current.thoughts.find(thought => thought.id === shown.id);
       if (live && live.date !== shown.date) throw unavailable();
       return { next: live ? deleteSermonThought(current, live.id) : current, result: undefined };
-    }, { storeThoughtChange: true }),
+    }, { storeStructureChange: true }),
     outlineTitleVersion: document.outlineTitleVersion,
     outlinePlacementVersion: document.outlinePlacementVersion,
     storeOutlineAddition: document.storeOutlineAddition && ((addition, shown) => editEngineSermon({ update: document.storeOutlineAddition! }, owner, current => {
@@ -305,6 +305,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
     captureSketchEdit: captureSermonNoteText
       && (note => captureSermonNoteText({ kind: 'scratch', id: note.id, createdAt: note.createdAt }, note.text)),
     updateSermonOutline: async (_sermonId, outline, baseOutline, onCollision, inputSequence, pointMove) => {
+      const storeBeforeShowing = inputSequence?.storeBeforeShowing;
       if (pointMove && document.commitOutlineMove) {
         const { pointId, before } = pointMove;
         const observed = document.outlinePlacementVersion?.(before);
@@ -316,7 +317,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
           placement: { pointId, opening, destination, observedRevision: version.observedRevision,
             time: document.captureActionTime?.() ?? null },
         };
-        return editEngineSermon({ update: fn => document.commitOutlineMove!(fn, move) }, owner, current => {
+        return editEngineSermon({ update: fn => document.commitOutlineMove!(fn, move, storeBeforeShowing) }, owner, current => {
           const apply = () => {
             const positioned = current.outline && projectOutlinePoint(current.outline, pointId, destination);
             if (!positioned) throw Object.assign(unavailable(), { code: 'decision-changed' });
@@ -337,7 +338,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
         gesture.pointId, (seen ?? version).observedRevision, document.captureActionTime?.() ?? null);
       const opening = gesture && outlineSubpointGap(gesture.before, gesture.pointId);
       const destination = gesture && outlineSubpointGap(outline, gesture.pointId);
-      const target = move ? { update: (fn: DocumentUpdater) => document.commitSubpointMove!(fn, move, gesture?.onCaptured) } : document;
+      const target = move ? { update: (fn: DocumentUpdater) => document.commitSubpointMove!(fn, move, gesture?.onCaptured, storeBeforeShowing) } : document;
       const titleOpening = inputSequence?.titleOpening;
       if (titleOpening && !inputSequence?.titleChoice && !move) {
         const title = readOutlineTitleText(outline, titleOpening.target);
@@ -389,6 +390,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
           };
           return inputSequence ? inputSequence.apply(baseOutline ?? null, outline, apply) : apply(baseOutline ?? null);
         }, {
+          ...(storeBeforeShowing && { storeStructureChange: true }),
           handlesRefusal: failure => failure === placeChanged || isOutlineCollisionError(failure),
           ...(titleOpening && { action: { kind: 'outline-title', opening: titleOpening } }),
           ...(!titleOpening && !inputSequence?.titleChoice && !move && {
@@ -455,8 +457,10 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
     storeOutlineAddition: update => opening.document.update(update, { storeOutlineAddition: true }),
     outlinePlacementVersion: (shown, level) => savedPlacementVersion(opening.document.confirmed, shown, level),
     captureActionTime: () => opening.captureActionTime(),
-    commitOutlineMove: (fn, move) => opening.document.commit(fn, { kind: 'outline-point-placement', move }),
-    commitSubpointMove: (fn, move, onCaptured) => opening.document.commit(fn, { kind: 'outline-subpoint-placement', move }, onCaptured),
+    commitOutlineMove: (fn, move, storeBeforeShowing) => opening.document.commit(fn,
+      { kind: 'outline-point-placement', move, ...(storeBeforeShowing && { storeBeforeShowing }) }),
+    commitSubpointMove: (fn, move, onCaptured, storeBeforeShowing) => opening.document.commit(fn,
+      { kind: 'outline-subpoint-placement', move, ...(storeBeforeShowing && { storeBeforeShowing }) }, onCaptured),
     commitThoughtBoardRepair: (fn, repair) => opening.document.commit(fn, { kind: 'thought-board-repair', repair }),
     captureReview: (selected, fn) => captureAiReview(opening.document, opening.captureActionTime(), selected, fn),
     commitPlanUndo: (fn, undoWords) => opening.document.commit(fn, { kind: 'sermon-plan-text', openings: {}, undoWords }),

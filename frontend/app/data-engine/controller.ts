@@ -77,6 +77,7 @@ import { canReplaceSnapshot } from './snapshotFreshness';
 import { legacySourceNoteChange } from './sourceNoteLinkAction';
 import { readSourceNoteLinkComparison, reviewedSourceNoteLinks, sourceNoteChoiceTail } from './sourceNoteLinkChoice';
 import { isStableResourceReplacement } from './stableResourceReplacement';
+import { afterEarlierGesture, includeStoredPositions, storedBoardPosition, type PendingBoardPosition, type StagedBoardAction } from './structureAction';
 import { COMMENT_TEXT_REVIEW } from './studyNoteContentCapture';
 import { keepUncontestedLegacyComment, type LegacyStudyNoteImport } from './studyNoteLegacyDraft';
 import { readStudyNoteReferenceComparison, reviewedReferenceEvidence } from './studyNoteReferenceChoice';
@@ -293,6 +294,8 @@ export class EditorController {
   private queuedPlanCellStages = 0;
   private planCellStage?: { superseded: Set<string>; stored: Promise<StagedPlanCells> };
   private outlineStage?: Promise<DocumentData | null>;
+  private boardStage?: Promise<DocumentData | null>;
+  private readonly boardPositions = new Set<PendingBoardPosition>();
   private finishingOutlineEditsOnClose = false;
   private storedOutlineGeneration = 0;
   private error: string | null = null;
@@ -756,31 +759,36 @@ export class EditorController {
   }
 
   storeOutlineAddition(update: (current: DocumentData | null) => DocumentData | null): Promise<void> {
-    return this.storeStructureEdit(update, undefined, undefined, true);
+    return this.storeStructureEdit(update, undefined, undefined, 'addition');
   }
 
   storeStructureEdit(update: (current: DocumentData | null) => DocumentData | null, shown?: ShownCopy,
-    stamp?: AutosaveFieldStamp, reportFailure = false): Promise<void> {
+    stamp?: AutosaveFieldStamp, input: 'gesture' | 'addition' = 'gesture'): Promise<void> {
     this.assertCurrent();
     return this.stageOutlineEdit((session, generation) => {
       session.edit(update(session.checkpoint().draft), shown, stamp, generation);
-    }, (_before, current) => current.draft !== null, { reportFailure }).then(() => undefined);
+    }, (_before, current) => current.draft !== null, { gesture: input === 'gesture' }).then(() => undefined);
   }
 
-  storeThoughtBoardRepair(update: (draft: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null,
-    action: Extract<EditorCommitAction, { kind: 'thought-board-repair' }>, onCaptured?: (receipt: DocumentWriteReceipt) => void): Promise<void> {
+  storeBoardAction(update: (draft: DocumentData | null, confirmed: ResourceSnapshot) => DocumentData | null,
+    action: StagedBoardAction, onCaptured?: (receipt: DocumentWriteReceipt) => void): Promise<void> {
     this.assertCurrent();
     const commits = this.options.commits;
-    if (!commits) return Promise.reject(new Error('A thought board repair requires the commit queue'));
-    const stamp = action.time === undefined ? undefined
+    if (!commits) return Promise.reject(new Error('A board gesture requires the commit queue'));
+    const stamp = action.kind !== 'thought-board-repair' || action.time === undefined ? undefined
       : { field: 'thought-placement' as const, rowId: action.repair.movedId, time: action.time };
-    const capture = async (record: EditorRecord) => {
+    const shown = action.kind === 'thought-board-repair' ? action.shown : undefined;
+    const followsGesture = Boolean(this.boardStage);
+    const earlierSaves = this.pendingCaptures.boundary();
+    const position: PendingBoardPosition = {};
+    if (action.kind !== 'thought-board-repair') this.boardPositions.add(position);
+    const capture = async (record: EditorRecord, gesture?: StagedBoardAction) => {
       const { checkpoint, editorId } = record;
       this.assertNoPlanCellStaging();
       if (checkpoint.remoteCandidate || checkpoint.conflicts.length || blocksIndependentActionDuringScratchRecovery(checkpoint, action)) {
         throw Object.assign(new Error('Resolve the conflict before saving'), { code: 'resolve-version-first' });
       }
-      const options = { ...captureSaveOptions(checkpoint, Object.entries(checkpoint.pending)), action,
+      const options = { ...captureSaveOptions(checkpoint, Object.entries(checkpoint.pending)), action: gesture,
         rowTextReceipts: this.session.getRowTextReceipts(), knowsRowTextRequest: this.knowsRowTextRequest,
         checkpoint: (request: CommitRequest) => {
           const saved = DataSession.restore(checkpoint);
@@ -788,28 +796,56 @@ export class EditorController {
           return { ...record, checkpoint: saved.checkpoint() };
         },
       };
-      if (!onCaptured) return commits.save(editorId, checkpoint, options);
+      if (!gesture || !onCaptured) return commits.save(editorId, checkpoint, options);
       const { request, receipt } = await commits.saveWithReceipt(editorId, checkpoint, options);
       onCaptured(receipt);
       return request;
     };
+    // The queue can still be storing a preceding edit. Check for unclaimed words at our turn,
+    // including during close, before projecting the exact move that only owns its position.
+    const prepare = async () => {
+      if (this.choices) throw Object.assign(
+        new Error('Finish the earlier Save first'), { code: PENDING_DELIVERY_FIRST });
+      // The disk may already be working again. Only retry Saves made before this move.
+      // A later Save must remain behind it in the queue.
+      if (this.pendingCaptures.failed) await this.pendingCaptures.retry(earlierSaves);
+      const record = this.record();
+      const { checkpoint } = record;
+      if (action.kind !== 'outline-point-placement' || !checkpoint.dirty
+        || Object.values(checkpoint.pending).some(prior => prior.generation === checkpoint.editGeneration)) return;
+      const words = await capture(record);
+      if (words) this.session.applyCommit(words);
+    };
     return this.stageOutlineEdit((session, generation) => {
       const { draft, confirmed } = session.checkpoint();
-      session.edit(update(draft, confirmed), action.shown, stamp, generation);
-    }, (_before, current) => current.draft !== null, { capture, reportFailure: false }).then(() => undefined);
+      session.edit(update(draft, confirmed), shown, stamp, generation);
+    }, (_before, current) => current.draft !== null, {
+      gesture: true, prepare,
+      capture: async (record, source) => {
+        const gesture = followsGesture ? afterEarlierGesture(action, source.draft, record.checkpoint.draft) : action;
+        const request = await capture(record, gesture);
+        if (request) position.stored = storedBoardPosition(gesture, record.checkpoint.draft);
+        return request;
+      },
+    }).finally(() => this.boardPositions.delete(position)).then(() => undefined);
   }
 
   /** Publish the structure edit only after its checkpoint transaction has succeeded. */
   private stageOutlineEdit(apply: (session: DataSession, generation?: number) => void,
     canPublishOver: (before: SessionCheckpoint, current: SessionCheckpoint) => boolean,
-    { capture, reportFailure = true }: { capture?: (record: EditorRecord) => Promise<CommitRequest | null>; reportFailure?: boolean } = {}) {
+    { capture, prepare, gesture = false }: {
+      capture?: (record: EditorRecord, source: SessionCheckpoint) => Promise<CommitRequest | null>;
+      prepare?: () => Promise<void>;
+      gesture?: boolean;
+    } = {}) {
     const storing = this.enqueue(async () => {
+      if (prepare) await prepare();
       const source = this.session.checkpoint();
       const projected = DataSession.restore(source);
       apply(projected, this.session.reserveEditGeneration());
       const checkpoint = projected.checkpoint();
       const record = { ...this.record(), checkpoint };
-      const request = capture ? await capture(record) : null;
+      const request = capture ? await capture(record, source) : null;
       if (!capture || !request) await this.options.store.put(record);
       const live = this.session.checkpoint();
       const laterTyping = live.editGeneration !== source.editGeneration;
@@ -830,12 +866,25 @@ export class EditorController {
       this.errorCode = null;
       this.emit();
       return checkpoint.draft;
-    }, () => this.finishingOutlineEditsOnClose, reportFailure);
+    }, () => this.finishingOutlineEditsOnClose, !gesture);
     const staged = storing.finally(() => {
       if (this.outlineStage === staged) this.outlineStage = undefined;
+      if (this.boardStage === staged) this.boardStage = undefined;
     });
     this.outlineStage = staged;
+    if (gesture) this.boardStage = staged;
     return staged;
+  }
+
+  /** A timer that fires during a gesture must save the words with the order the device kept.
+   * A rejected gesture has its own notice. The preceding words still need their ordinary Save. */
+  async saveCurrentDraft(): Promise<void> {
+    while (this.boardStage) {
+      await this.boardStage.catch(() => undefined);
+      if (this.disposed) return; // Close takes the settled draft through closingOutlineStage.
+      this.assertCurrent();
+    }
+    return this.save();
   }
 
   save(capturedIntent?: SessionCheckpoint & { planCellSaveIds?: readonly string[]; serviceOrderInput?: ServiceOrderInput; serviceOrderComparison?: ServiceOrderInputComparison; scratchRemovalValue?: DocumentData }, selection?: readonly ManualPath[], onCaptured?: (receipt: DocumentWriteReceipt) => void, captureScope?: string,
@@ -862,10 +911,14 @@ export class EditorController {
     // The command owns only the reviewed scratch operation. The native checkpoint retains later edits.
     const scopedScratch = scratchRemovalValue ?? guardedScratchTextSubmission(captured);
     if (captured.guardedScratchText && !scopedScratch) return Promise.reject(Object.assign(new Error('The saved sketch changed'), { code: 'decision-changed' }));
-    const submission = scopedScratch ? { ...captured, draft: scopedScratch, conflicts: [], remoteCandidate: null } : captured;
+    const frozen = scopedScratch ? { ...captured, draft: scopedScratch, conflicts: [], remoteCandidate: null } : captured;
+    // Any command with a frozen document (including addition or deletion) can otherwise
+    // send the old plan between two accepted writes. Only include drops already underway.
+    const preceding = this.boardPositions.size ? [...this.boardPositions] : undefined;
     this.assertManualResolution(selection, captured);
     this.preparations += 1;
     const capture = async (captureComplete: () => void) => {
+      const submission = preceding ? { ...frozen, draft: includeStoredPositions(frozen.draft, preceding) } : frozen;
       if (this.options.commits) {
         // Earlier saves may have registered after this intent was captured.
         // An adopted manual save can share this generation; it is still our predecessor.
@@ -2381,7 +2434,9 @@ export class EditorController {
         throw error;
       }
     });
-    this.queue = next;
+    // A board reports its own refusal and has already discarded the private edit.
+    // Reject the caller, but do not poison every subsequent settled() or background retry.
+    this.queue = reportFailure ? next : next.catch(() => undefined);
     return next;
   }
 

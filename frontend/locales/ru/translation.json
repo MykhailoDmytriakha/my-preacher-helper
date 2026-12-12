@@ -2566,6 +2566,7 @@
     "changeViewAfterRecording": "Завершите запись, чтобы переключить вид",
     "undoStoppedByFailedRecording": "Запись не завершилась. Пункт остался на месте.",
     "movePointNoWayBack": "Прежнего места уже нет: соседний пункт удалён",
+    "moveNotSavedAfterLeaving": "Не удалось сохранить перенос в плане проповеди. Откройте проповедь и повторите перенос.",
     "movePointPlaceChanged": "Порядок пунктов изменился во время переноса. Выберите место ещё раз.",
     "movePointNestUnder": "Сделать подпунктом пункта «{{point}}»",
     "movePointNestChildren": "Его подпункты встанут рядом с ним.",

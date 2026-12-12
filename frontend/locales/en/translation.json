@@ -2532,6 +2532,7 @@
     "changeViewAfterRecording": "Finish the recording before changing the view",
     "undoStoppedByFailedRecording": "The recording did not finish. The point stayed where it was.",
     "movePointNoWayBack": "The place it came from is gone: a neighbouring point was removed",
+    "moveNotSavedAfterLeaving": "The move in the sermon outline could not be saved. Reopen the sermon and try the move again.",
     "movePointPlaceChanged": "The order changed while you were moving this point. Choose its place again.",
     "movePointNestUnder": "Make a sub-point under “{{point}}”",
     "movePointNestChildren": "Its sub-points will sit next to it.",

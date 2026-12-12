@@ -1,6 +1,24 @@
 import { CaptureContinuations } from '../captureContinuations';
 
 describe('Explicit Save capture continuations', () => {
+  it('retries only the words that were already waiting when a gesture was made', async () => {
+    const captures = new CaptureContinuations(), seen: string[] = [];
+    const earlier = captures.register(async captured => {
+      seen.push('before');
+      if (seen.length === 1) throw new Error('disk full');
+      captured();
+    });
+    await expect(earlier()).rejects.toThrow('disk full');
+    const gesture = captures.boundary();
+    const later = captures.register(async captured => { seen.push('after'); captured(); });
+    await captures.retry(gesture);
+    expect(seen).toEqual(['before', 'before']);
+    expect(captures.pending).toBe(true);
+    await later();
+    expect(seen).toEqual(['before', 'before', 'after']);
+    expect(captures.pending).toBe(false);
+  });
+
   it('finishes an earlier failed Save before a later registered Save', async () => {
     const captures = new CaptureContinuations(), seen: string[] = []; let blocked = true;
     const first = captures.register(async captured => { seen.push('first'); if (blocked) throw new Error('disk full'); captured(); return 'first captured'; });

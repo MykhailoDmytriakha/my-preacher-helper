@@ -96,6 +96,7 @@ import { canReplaceSnapshot, coversCommittedEffect, storesNewCopy } from './snap
 import { snapshotBelongsToOwner } from './snapshotIdentity';
 import { matchesSourceNoteOpening, sourceNoteLinkOpening, type SourceNoteLinkOpening } from './sourceNoteLinkCapture';
 import { isStableResourceReplacement } from './stableResourceReplacement';
+import { isStagedBoardAction } from './structureAction';
 import { hasStudyNoteReferenceReview } from './studyNoteReferenceMerge';
 import { redeliveryDelay } from './unanswered';
 import { canSaveReviewedThoughtRows, hasUnreadablePreparationCheck, hasUnreadableSermonChurch, hasUnreadableSermonText } from './unreadableDraftProof';
@@ -3622,8 +3623,10 @@ export class DataEngine {
           new Error('Resolve the conflict before saving'), { code: 'resolve-version-first' });
         if (checkpoint.groupTextReview) throw Object.assign(
           new Error('Finish comparing the group fields before saving another action'), { code: 'resolve-version-first' });
-        if (action?.kind === 'thought-board-repair') {
-          return controller.storeThoughtBoardRepair(updater, action, onCaptured).then(() => {
+        if (isStagedBoardAction(action)) {
+          // A point can have captured independent words just before its own transaction failed.
+          // Deliver what reached the queue even on refusal. The rejected gesture is never in it.
+          return controller.storeBoardAction(updater, action, onCaptured).finally(() => {
             if (this.current(owner, generation)) { this.backgroundDrain(); this.prepareCommitsInBackground(); }
           });
         }
@@ -4154,7 +4157,7 @@ export class DataEngine {
         commit: (updater, action, onCaptured) => commit(updater, onCaptured, undefined, action),
         commitWithReceipt: (updater, options) => withReceipt(captured => commit(updater, captured, options?.captureScope, options?.action, options?.noteContent)),
         removeWithReceipt: options => withReceipt(captured => remove(captured, options?.captureScope)),
-        save: async () => { active(); await controller.save(); active(); this.backgroundDrain(); this.prepareCommitsInBackground(); active(); },
+        save: async () => { active(); await controller.saveCurrentDraft(); active(); this.backgroundDrain(); this.prepareCommitsInBackground(); active(); },
         savePlanCells: async (nodeIds, staged) => {
           active();
           const checkpoint = staged ?? controller.captureFieldSave();

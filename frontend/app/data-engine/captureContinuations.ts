@@ -47,8 +47,10 @@ export class CaptureContinuations {
     return run;
   }
 
-  async retry(): Promise<void> {
-    for (const attempt of [...this.attempts]) await attempt.run();
+  async retry(boundary?: ReadonlySet<object>): Promise<void> {
+    for (const attempt of [...this.attempts]) {
+      if (!boundary || boundary.has(attempt)) await attempt.run();
+    }
   }
 
   /** Capture this boundary before an asynchronous explicit choice, preserving later Saves. */

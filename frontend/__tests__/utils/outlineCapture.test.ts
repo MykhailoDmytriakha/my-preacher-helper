@@ -127,6 +127,71 @@ describe('immediate outline capture through the current engine draft', () => {
 });
 
 
+/** A gesture reaches the draft once this device has stored it; refused, it is nowhere (`storeBeforeShowing`). */
+describe('a gesture stored before it is shown', () => {
+  const plan = (main: string[], introduction: string[] = []): SermonOutline => ({
+    introduction: introduction.map(id => ({ id, text: id })), main: main.map(id => ({ id, text: id })), conclusion: [],
+  });
+  const ids = (value: SermonOutline) => [value.introduction, value.main].map(points => points.map(point => point.id).join(' '));
+
+  /** The engine's order for a gesture: apply it to a copy, store that copy, then apply it to the live draft. */
+  function stagedFixture(opened: SermonOutline) {
+    let current = { userId: 'owner', thoughts: [], outline: opened } as unknown as DocumentData;
+    let refusal: 'disk' | 'place' | null = null, applied = 0;
+    let queue: Promise<unknown> = Promise.resolve();
+    const writer = createEngineStructureWriter({ update: change => {
+      const writing = queue.catch(() => undefined).then(() => {
+        const refused = refusal;
+        refusal = null;
+        if (refused === 'place') throw new Error('The place is gone');
+        applied += 1; change(current);
+        if (refused === 'disk') throw new Error('Disk full');
+        applied += 1; current = change(current)!;
+      });
+      queue = writing;
+      return writing;
+    } }, 'owner');
+    const capture = new OutlineCapture(writer, 'sermon');
+    return { capture, stored: () => current.outline as unknown as SermonOutline, applied: () => applied, refuse: (by: 'disk' | 'place') => { refusal = by; },
+      gesture: (outline: SermonOutline, base = opened) => { void capture.schedule({ outline, base, storeBeforeShowing: true,
+        begin: () => ({ stored: () => undefined, failed: () => undefined }) }).catch(() => undefined); } };
+  }
+
+  it('makes the same change however many times the engine applies it', async () => {
+    const opened = plan(['one', 'two', 'three']);
+    const state = stagedFixture(opened);
+    state.gesture(plan(['two', 'three', 'one']));
+    await state.capture.flush();
+    expect(state.applied()).toBe(2);
+    expect(ids(state.stored())).toEqual(['', 'two three one']);
+  });
+
+  it.each(['disk', 'place'] as const)('leaves a gesture refused by the %s out of the gesture made while it was still on the screen', async by => {
+    const opened = plan(['one', 'two', 'three']);
+    const state = stagedFixture(opened);
+    state.refuse(by);
+    state.gesture(plan(['two', 'three'], ['one']));
+    state.gesture(plan(['three', 'two'], ['one']));
+    await state.capture.flush();
+    expect(ids(state.stored())).toEqual(['', expect.stringContaining('three two')]);
+    expect(ids(state.stored())[1]).toContain('one');
+  });
+
+  it('stores a refused gesture made again after the view returned to its document, though the document is the very same object', async () => {
+    const opened = plan(['one', 'two', 'three']);
+    const state = stagedFixture(opened);
+    state.refuse('disk');
+    state.gesture(plan(['two', 'three'], ['one']));
+    await state.capture.flush();
+    expect(ids(state.stored())).toEqual(['', 'one two three']);
+    state.capture.startFromDocument();
+    state.gesture(plan(['two', 'three'], ['one']));
+    await state.capture.flush();
+    expect(ids(state.stored())).toEqual(['one', 'two three']);
+  });
+});
+
+
 describe('outline capture presentation ownership', () => {
   it.each([
     ['the same parent is observed again', false, false, true],

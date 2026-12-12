@@ -95,14 +95,14 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   const lockEdits = { get current() { return board.lockEdits(); } };
   const boardHeld = { get current() { return board.held(); } };
   const write = board.write ?? ((change: OutlinePlanWrite): Promise<SermonOutline | null> => {
-    switch (change.kind) {
-      case 'point': return structureWriter.updateSermonOutline(sermonId, change.after, change.before, undefined, undefined, change.pointMove);
-      case 'subpoint': return structureWriter.updateSermonOutline(sermonId, change.after, change.before, undefined,
-        { apply: (base, _input, edit) => edit(base), ...(change.subPointMove && { subPointMove: change.subPointMove }) });
-      case 'level': return structureWriter.updateSermonOutline(sermonId, change.after, change.before, undefined,
-        { apply: (base, _input, edit) => edit(base), projectLive: change.projectLive });
-      case 'plan': return structureWriter.updateSermonOutline(sermonId, change.after, change.before);
-    }
+    const input: OutlineInputSequence = {
+      apply: (base, _input, edit) => edit(base),
+      storeBeforeShowing: true,
+      ...(change.kind === 'subpoint' && change.subPointMove && { subPointMove: change.subPointMove }),
+      ...(change.kind === 'level' && { projectLive: change.projectLive }),
+    };
+    return structureWriter.updateSermonOutline(sermonId, change.after, change.before, undefined, input,
+      ...(change.kind === 'point' ? [change.pointMove] as const : []));
   });
 
   // «Переместить…»: the window stands on the page, because a point may leave its column for another section.
@@ -158,7 +158,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   shownSermon.current = sermon;
   // The offers to undo belong to this open board: they leave the screen with it.
   const undoOffers = useRef(new Set<string | number>());
-  // …and none appears after it: a write that settles once the board is left says nothing on the next screen.
+  // Success and Undo belong to this board. A failed gesture must still be reported after navigation.
   const boardOpen = useRef(true);
   useEffect(() => {
     boardOpen.current = true;
@@ -175,6 +175,10 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   const showSaveFailure = () => boardOpen.current
     ? toast.error(t(SAVE_OUTLINE_ERROR, { defaultValue: 'Failed to save the outline' })) : undefined;
   const saveFailed = () => { showSaveFailure(); };
+  const moveFailed = () => {
+    if (boardOpen.current) saveFailed();
+    else toast.error(t('structure.moveNotSavedAfterLeaving'));
+  };
   const waitToUndo = (...args: Parameters<NonNullable<OutlineMovesBoard['recording']>['deferUndo']>) => {
     board.recording?.deferUndo(...args);
     toast.info(t('structure.undoAfterRecording'));
@@ -237,7 +241,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
       }, error => {
         // The queue restores rows only for its latest request. An older rejection must not reset a newer move.
         if (boardOpen.current && board.placeChanged && error?.code === 'decision-changed') toast.error(t('structure.movePointPlaceChanged'));
-        else saveFailed();
+        else moveFailed();
         if (byHand) settleHandMove(false, after);
       });
   };
@@ -329,7 +333,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
         if (byHand) settleHandMove(true, after, stored);
         if (!captured) notice?.show();
       }, () => {
-        if (!captured) { notice?.dismiss(); saveFailed(); }
+        if (!captured) { notice?.dismiss(); moveFailed(); }
         if (byHand) settleHandMove(false, after);
       });
   };
@@ -356,7 +360,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     }
     return write({ kind: 'plan', after: before, before: shown }).then(() => {
       if (boardOpen.current) toast.success(t('structure.levelChangeUndone'));
-    }, saveFailed);
+    }, moveFailed);
   };
   const writeLevelChange = (
     change: { pointId: string; gap: OutlineSubpointGap } | { subPointId: string; gap: OutlinePointGap },
@@ -389,7 +393,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
         if (!boardOpen.current) return;
         offerUndo(toast.success(said.words, { duration: UNDO_OFFER_MS,
           action: { label: t('structure.undo'), onClick: () => { void undoLevelChange(before, after, locksAtHandChange, said.canGoBack); } } }));
-      }, () => { saveFailed(); settleHandMove(false, after); });
+      }, () => { moveFailed(); settleHandMove(false, after); });
       return;
     }
     const locked = lockedOutlinePointIds(current.thoughts);
@@ -417,7 +421,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
       if (!boardOpen.current) return;
       offerUndo(toast.success(words, { duration: UNDO_OFFER_MS,
         action: { label: t('structure.undo'), onClick: () => { void undoLevelChange(before, after, locksAtChange, canGoBack); } } }));
-    }, saveFailed);
+    }, moveFailed);
   };
   const nestPoint = (gap: OutlineSubpointGap) => {
     setMovingPointId(null);

@@ -110,8 +110,8 @@ export type EditorCommitAction =
   | { kind: 'thought-board-repair'; repair: ThoughtBoardRepairCapture; time?: ActionTime | null; shown?: ShownCopy }
   | { kind: 'service-order-placement'; move: ServiceOrderPlacementCapture }
   | { kind: 'service-order-step-placement'; move: ServiceOrderStepPlacementCapture }
-  | { kind: 'outline-point-placement'; move: OutlinePointPlacementCapture }
-  | { kind: 'outline-subpoint-placement'; move: OutlineSubpointMove }
+  | { kind: 'outline-point-placement'; move: OutlinePointPlacementCapture; storeBeforeShowing?: true }
+  | { kind: 'outline-subpoint-placement'; move: OutlineSubpointMove; storeBeforeShowing?: true }
   | { kind: 'group-flow-step-placement'; move: GroupFlowStepPlacementCapture }
   | { kind: 'council-topic-placement'; move: CouncilTopicPlacementCapture }
   | { kind: 'service-order-title'; title: ServiceOrderTitleCapture }

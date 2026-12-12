@@ -14,6 +14,11 @@ export interface OutlineInputSequence {
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
   storeTitleBeforeShowing?: boolean;
+  /**
+   * The input is a gesture on the plan: the document takes it only once this device has stored it. Refused by the
+   * device, it lives nowhere — the view shows the document again, and no later save carries it.
+   */
+  storeBeforeShowing?: true;
   subPointMove?: OutlineSubPointMove;
   /** A level gesture rechecks its seam in the draft it actually changes. */
   projectLive?: (current: Sermon) => SermonOutline | undefined;
@@ -33,28 +38,61 @@ interface OutlineInput {
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
   storeTitleBeforeShowing?: boolean;
+  storeBeforeShowing?: true;
   begin: () => OutlineHandlers;
+}
+
+/** One input of this view and the input it was made on top of. */
+interface InputStep {
+  base: SermonOutline | null;
+  input: SermonOutline;
+  previous?: InputStep;
+  /** The next input is made on top of this one: its words reached the draft, or it is a gesture the view showed. */
+  continues: boolean;
 }
 
 /** Hand each accepted input to the engine now; the engine owns persistence and delivery. */
 export class OutlineCapture {
   private latest: OutlineInput | null = null;
   private readonly pending = new Set<Promise<void>>();
-  private readonly sequence: OutlineInputSequence;
+  /** The last input made on the plan this view shows now. */
+  private lastStep: InputStep | undefined;
   private viewIdentity: unknown;
   private viewGeneration = 0;
 
   constructor(private readonly writer: Pick<StructureWriter, 'updateSermonOutline' | 'storeOutlineAddition'>,
-    private readonly id: string, private readonly collision?: 'refuse' | 'preferMine') {
-    let previous: { base: SermonOutline | null; input: SermonOutline } | undefined;
-    this.sequence = { apply: (base, input, edit) => {
-      // Until the screen adopts a returned base, its next edit continues its own last input.
-      // Advance only when the canonical updater accepted the merge, never on a refusal.
-      const result = edit(previous && previous.base === base ? previous.input : base);
-      previous = { base, input };
+    private readonly id: string, private readonly collision?: 'refuse' | 'preferMine') {}
+
+  /**
+   * What an input changes is the difference from the plan it was made on. Until the view adopts a returned base, that
+   * is this view's own last input; the link is made here, when the input is made, and stays the same however many times
+   * the engine applies it (a gesture is applied to a copy, stored, and then applied to the live draft).
+   *
+   * A refused input splits by its kind. Refused WORDS stay on the screen and are offered again by the next input, so
+   * the next input does not continue from them. A refused GESTURE leaves the screen (`startFromDocument`); an input
+   * made while it was still shown continues from it, so its own difference does not bring the refused gesture along.
+   */
+  private follow(input: OutlineInput): OutlineInputSequence['apply'] {
+    const step: InputStep = { base: input.base, input: input.outline, continues: Boolean(input.storeBeforeShowing),
+      ...(this.lastStep?.base === input.base && { previous: this.lastStep }) };
+    this.lastStep = step;
+    let origin: { plan: SermonOutline | null } | undefined;
+    return (base, _input, edit) => {
+      if (!origin) {
+        let earlier = step.previous;
+        while (earlier && !earlier.continues) earlier = earlier.previous;
+        origin = { plan: earlier ? earlier.input : base };
+      }
+      const result = edit(origin.plan);
+      // A later input stops here, so the plans before this one are no longer held.
+      step.continues = true;
+      step.previous = undefined;
       return result;
-    } };
+    };
   }
+
+  /** The view shows its document again: the next input is made on that plan, whatever inputs came before. */
+  startFromDocument(): void { this.lastStep = undefined; }
 
   /** Track committed parent-view changes separately from captured write evidence. */
   observeView(identity: unknown): void {
@@ -63,19 +101,24 @@ export class OutlineCapture {
     this.viewGeneration += 1;
   }
 
+  private sequence(input: OutlineInput): OutlineInputSequence {
+    return { apply: this.follow(input),
+      ...((input.titleOpening || input.titleChoice || input.subPointMove) && { titleOpening: input.titleOpening, titleChoice: input.titleChoice }),
+      ...(input.storeTitleBeforeShowing && input.titleOpening && { storeTitleBeforeShowing: true }),
+      ...(input.storeBeforeShowing && { storeBeforeShowing: true }),
+      ...(input.subPointMove && { subPointMove: input.subPointMove }) };
+  }
+
   schedule(input: OutlineInput): Promise<SermonOutline | null> {
     this.latest = input;
     const handlers = input.begin();
     const viewAtRequest = this.viewGeneration;
     let writing: Promise<SermonOutline | null>;
-    const sequence = input.titleOpening || input.titleChoice || input.subPointMove
-      ? { ...this.sequence, titleOpening: input.titleOpening, titleChoice: input.titleChoice,
-        ...(input.storeTitleBeforeShowing && { storeTitleBeforeShowing: true }), ...(input.subPointMove && { subPointMove: input.subPointMove }) }
-      : this.sequence;
     try {
+      // An addition is not on the screen until it is stored: no input is made on top of it.
       writing = input.pointAddition && this.writer.storeOutlineAddition
         ? this.writer.storeOutlineAddition(input.pointAddition, input.base)
-        : this.writer.updateSermonOutline(this.id, input.outline, input.base, this.collision, sequence,
+        : this.writer.updateSermonOutline(this.id, input.outline, input.base, this.collision, this.sequence(input),
           ...(input.pointMove ? [input.pointMove] as const : []));
     } catch (error) { writing = Promise.reject(error); }
     const settled = writing.then(stored => {

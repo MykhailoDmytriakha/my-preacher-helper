@@ -646,7 +646,8 @@ describe('DataEngine composition', () => {
     });
   });
 
-  it.each(['open', 'close', 'retry'])('durably queues unsaved point words before two rapid exact outline moves (%s)', async mode => {
+  it.each(['open', 'close', 'retry', 'board', 'board-close'])('durably queues unsaved point words before two rapid exact outline moves (%s)', async mode => {
+    const staged = mode.startsWith('board');
     const s = setup({ online: false, nativeChoice: true });
     try {
       const resource = { collection: 'sermons', id: 'qa-outline-rapid-moves' };
@@ -665,13 +666,13 @@ describe('DataEngine composition', () => {
       const second = movePoint(first, point.id, 'conclusion', 0);
       await editor.edit({ ...baseline.value!, outline: written as unknown as DocumentData });
       const move = (before: SermonOutline, after: SermonOutline, at: number) =>
-        editor.commit(value => ({ ...value, outline: after as unknown as DocumentData }), { kind: 'outline-point-placement',
+        editor.commit(value => ({ ...value, outline: after as unknown as DocumentData }), { kind: 'outline-point-placement', ...(staged && { storeBeforeShowing: true as const }),
           move: { generation: 'sermon-generation', before: outlinePointOrder(before), after: outlinePointOrder(after),
             placement: { pointId: point.id, opening: outlinePointGap(before, point.id)!, destination: outlinePointGap(after, point.id)!,
               observedRevision: 1, time: { earliestMs: at, latestMs: at + 1 } } },
         });
       let held = false;
-      if (mode === 'close') s.storage!.holdCompletionAfterCommit = (rows, mode) => {
+      if (mode === 'close' || mode === 'board-close') s.storage!.holdCompletionAfterCommit = (rows, mode) => {
         if (held || mode !== 'readwrite') return false;
         held = [...rows.values()].some(row => {
           const saved = row as { id?: string; editorId?: string; editGeneration?: number };
@@ -681,14 +682,14 @@ describe('DataEngine composition', () => {
       };
       if (mode === 'retry') s.storage!.writeFailure = true;
       const saves = Promise.allSettled([move(written, first, 100), move(first, second, 200)]);
-      if (mode === 'close') {
+      if (mode === 'close' || mode === 'board-close') {
         await drainMicrotasks();
         expect(held).toBe(true);
         editor.close({ flush: true });
         s.storage!.finishCompletion();
       }
       const settled = await saves;
-      if (mode === 'open') expect(settled.map(result => result.status)).toEqual(['fulfilled', 'fulfilled']);
+      if (mode === 'open' || staged) expect(settled.map(result => result.status === 'fulfilled' ? result.status : result.reason)).toEqual(['fulfilled', 'fulfilled']);
       if (mode === 'retry') {
         expect(settled.map(result => result.status)).toEqual(['rejected', 'rejected']);
         expect(await s.commits.list('owner')).toEqual([]);
@@ -704,6 +705,90 @@ describe('DataEngine composition', () => {
       expect(records[2]).toMatchObject({ predecessor: records[1].id, value: { outline: second },
         outlinePointPlacement: { placement: { predecessorOperationId: records[1].id, time: { earliestMs: 200 } } } });
     } finally { s.engine.dispose(); }
+  });
+
+  it.each(['add a sketch', 'remove a sketch', 'remove a thought'])('keeps the stored drop in the next command to %s', async step => {
+    const s = setup({ online: false, nativeChoice: true });
+    const resource = { collection: 'sermons', id: 'during-board-drop' };
+    const point = { id: 'start', text: 'Opening' };
+    const before: SermonOutline = { introduction: [point], main: [], conclusion: [] };
+    const after = movePoint(before, point.id, 'main', 0);
+    const existing = { id: 'sketch', text: 'Before', createdAt: '2026-12-07T00:00:00.000Z' };
+    const value = { userId: 'owner', title: 'Sermon', thoughts: [{ id: 'a', text: 'A thought', tags: [], date: '2026-12-07' }],
+      scratch: [existing], outline: before as unknown as DocumentData };
+    const snapshot = { ...initial(), resource, value };
+    s.cache.set(keyOf('owner', resource), snapshot);
+    s.server.set(keyOf('owner', resource), snapshot);
+    const editor = await s.engine.openEditor(resource, 'outline-writer');
+    const change: DocumentData = step === 'remove a thought' ? { thoughts: [] }
+      : { scratch: step === 'remove a sketch' ? [] : [existing, { ...existing, id: 'new', text: 'Added' }] };
+    try {
+      let held = false;
+      s.storage!.holdCompletionAfterCommit = (rows, mode) => {
+        if (held || mode !== 'readwrite') return false;
+        held = [...rows.keys()].some(key => JSON.parse(key)[0] === 'request');
+        return held;
+      };
+      const moving = editor.commit(current => ({ ...current, outline: after as unknown as DocumentData }),
+        { kind: 'outline-point-placement', storeBeforeShowing: true,
+          move: { generation: snapshot.metadata!.generation, before: outlinePointOrder(before), after: outlinePointOrder(after),
+            placement: { pointId: point.id, opening: outlinePointGap(before, point.id)!, destination: outlinePointGap(after, point.id)!,
+              observedRevision: snapshot.metadata!.revision, time: null } } });
+      await drainMicrotasks();
+      expect(held).toBe(true);
+      const saving = editor.commit(current => ({ ...current, ...change }), step === 'add a sketch' ? { kind: 'sermon-scratch-add' } : undefined);
+      s.storage!.finishCompletion();
+      await Promise.all([moving, saving]);
+      const records = await s.commits.list('owner');
+      expect(records).toHaveLength(2);
+      expect(records[1]).toMatchObject({ predecessor: records[0].id, value: { ...value, ...change, outline: after } });
+    } finally { s.storage!.finishCompletion(); s.engine.dispose(); }
+  });
+
+  it('keeps a refused board gesture out of the editor and out of the next save', async () => {
+    const s = setup({ online: false, nativeChoice: true });
+    const resource = { collection: 'sermons', id: 'refused-board-point-move' };
+    const point = { id: 'point', text: 'Point moved by hand' };
+    const before: SermonOutline = { introduction: [point], main: [], conclusion: [] };
+    const after = movePoint(before, point.id, 'main', 0);
+    const value = { userId: 'owner', title: 'Sermon', thoughts: [], outline: before as unknown as DocumentData };
+    const snapshot = { ...initial(), resource, value };
+    s.cache.set(keyOf('owner', resource), snapshot);
+    s.server.set(keyOf('owner', resource), snapshot);
+    const editor = await s.engine.openEditor(resource, 'outline-writer');
+    const gesture = { kind: 'outline-point-placement' as const, storeBeforeShowing: true as const,
+      move: { generation: snapshot.metadata!.generation, before: outlinePointOrder(before), after: outlinePointOrder(after),
+        placement: { pointId: point.id, opening: outlinePointGap(before, point.id)!, destination: outlinePointGap(after, point.id)!,
+          observedRevision: snapshot.metadata!.revision, time: null } },
+    };
+    const move = () => editor.commit(current => ({ ...current, outline: after as unknown as DocumentData }), gesture);
+    let refused = false;
+    try {
+      s.storage!.writeFailureFor = (key, record) => {
+        if (refused || !Array.isArray(key) || key[0] !== 'request' || !JSON.stringify(record)?.includes('outlinePointPlacement')) return false;
+        refused = true;
+        return true;
+      };
+      await expect(move()).rejects.toThrow('disk full');
+      expect(refused).toBe(true);
+      expect(editor.getState().checkpoint.draft?.outline).toEqual(before);
+      expect(await s.commits.list('owner')).toEqual([]);
+
+      await s.engine.retry();
+      expect(await s.commits.list('owner')).toEqual([]);
+
+      await editor.edit({ ...editor.getState().checkpoint.draft, title: 'Independent words' });
+      await editor.save();
+      expect(await s.commits.list('owner')).toEqual([expect.objectContaining({ value: { ...value, title: 'Independent words' } })]);
+
+      await move();
+      const requests = await s.commits.list('owner');
+      expect(requests[1]).toMatchObject({ predecessor: requests[0].id, outlinePointPlacement: gesture.move,
+        value: { ...value, title: 'Independent words', outline: after } });
+    } finally {
+      s.storage!.writeFailureFor = undefined;
+      s.engine.dispose();
+    }
   });
 
   it.each([

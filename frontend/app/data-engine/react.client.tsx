@@ -101,6 +101,7 @@ import { captureSourceNoteChoices, projectSourceNoteChoices, sourceNoteLinkOpeni
 import { readSourceNoteLinkComparison as sourceNoteLinkComparison } from './sourceNoteLinkChoice';
 import { hasStableResourceAddress, isStableResourceReplacement } from './stableResourceReplacement';
 import { describeManualSync, describeSync, type SyncStatus } from './status';
+import { isStagedBoardAction } from './structureAction';
 import { readStudyNoteReferenceComparison as studyNoteReferenceComparison } from './studyNoteReferenceChoice';
 import { captureStudyNoteReferenceChange, hasStudyNoteReferenceReview } from './studyNoteReferenceMerge';
 import { readStudyNoteFieldsComparison as studyNoteFieldsComparison } from './studyNoteTypeChoice';
@@ -1357,7 +1358,7 @@ export interface DocumentUpdateOptions {
   handlesRefusal?: (failure: unknown) => boolean;
   retainSermonOutlineReview?: (failure: unknown) => SermonOutlineReviewInput | undefined;
   storeOutlineAddition?: true;
-  storeThoughtChange?: true;
+  storeStructureChange?: true;
   /** A blank creation may be dropped while it still has no captured request. */
   blankBeforeCreation?: (draft: DocumentData) => boolean;
   action?: 'group-title' | 'group-status' | 'group-description' | 'council-title' | 'council-date'
@@ -1702,11 +1703,24 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         || action === 'group-title' || action === 'group-description');
       let refused: { error: unknown } | null = null;
       return run(editor => {
-        if (options?.storeThoughtChange) {
+        const handleRefusal = (error: unknown) => {
+          const review = options?.retainSermonOutlineReview?.(error);
+          const retaining = review && editor.retainSermonOutlineReview?.(review);
+          if (retaining) {
+            if (retaining.location === 'active') cancelScheduledSave();
+            return retaining.durable.then(() => {
+              if (retaining.location === 'deferred' && isCurrent()) setOutlineReviewVersion(version => version + 1);
+            });
+          }
+          if (!options?.handlesRefusal?.(error)) throw error;
+          refused = { error };
+          return Promise.resolve();
+        };
+        if (options?.storeStructureChange) {
           if (!editor.storeStructureEdit) throw new Error(EDITOR_CHANGED);
           const stamp = typeof action === 'object' && action.kind === 'thought-placement' && 'rowIds' in action
             ? { field: action.kind, rowIds: action.rowIds, time: time ?? null } : undefined;
-          return editor.storeStructureEdit(updater, current?.state.checkpoint, stamp);
+          return editor.storeStructureEdit(updater, current?.state.checkpoint, stamp).catch(handleRefusal);
         }
         if (options?.storeOutlineAddition) {
           if (!editor.storeOutlineAddition) throw new Error(EDITOR_CHANGED);
@@ -1721,19 +1735,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
           if (next && !confirmed.value && !confirmed.metadata && !state.preparing && !Object.keys(pending).length
             && options?.blankBeforeCreation?.(next)) next = null;
         }
-        catch (error) {
-          const review = options?.retainSermonOutlineReview?.(error);
-          const retaining = review && editor.retainSermonOutlineReview?.(review);
-          if (retaining) {
-            if (retaining.location === 'active') cancelScheduledSave();
-            return retaining.durable.then(() => {
-              if (retaining.location === 'deferred' && isCurrent()) setOutlineReviewVersion(version => version + 1);
-            });
-          }
-          if (!options?.handlesRefusal?.(error)) throw error;
-          refused = { error };
-          return Promise.resolve();
-        }
+        catch (error) { return handleRefusal(error); }
         // An expected question changed no draft and must not cancel an earlier save.
         cancelScheduledSave();
         if (owner && typeof action === 'object') {
@@ -1768,8 +1770,8 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
           return editor.edit(next, shown, { field: action.kind, ...rows, time: time ?? null });
         }
         return time || observeWithoutClock ? editor.edit(next, shown, { field, time: time ?? null }) : editor.edit(next, shown);
-      }, (options?.retainSermonOutlineReview || options?.storeOutlineAddition || options?.storeThoughtChange) && {
-        allowClosedReceipt: true, ...(options?.storeThoughtChange && { reportsOwnRefusal: true }),
+      }, (options?.retainSermonOutlineReview || options?.storeOutlineAddition || options?.storeStructureChange) && {
+        allowClosedReceipt: true, ...(options?.storeStructureChange && { reportsOwnRefusal: true }),
       }).then(() => {
         if (refused) throw refused.error;
       }, error => {
@@ -1868,7 +1870,10 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         : action === 'council-lifecycle' ? { kind: action, time: time ?? null } as const
           : time ? { kind: 'bible-mark-stroke', time } as const
             : !action && collection === 'users' && owner ? { kind: 'account-preference', time: actionClock.capture(owner) ?? null } as const : undefined;
-      cancelScheduledSave();
+      // A staged gesture can be refused without publishing any new draft. The existing timer
+      // still owns the words typed before it. A successful capture invalidates that timer by generation.
+      const staged = isStagedBoardAction(capture);
+      if (!staged) cancelScheduledSave();
       return run(editor => {
         // A gesture from the previous view cannot update a different record under the same address.
         if (checkpoint && hasStableResourceAddress(checkpoint.confirmed.resource)
@@ -1877,7 +1882,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         }
         if (onCaptured) return editor.commit(updater, capture, receipt => { if (isCurrent()) onCaptured(receipt); });
         return capture ? editor.commit(updater, capture) : editor.commit(updater);
-      }, capture?.kind === 'thought-board-repair' ? { allowClosedReceipt: true, reportsOwnRefusal: true } : undefined);
+      }, staged ? { allowClosedReceipt: true, reportsOwnRefusal: true } : undefined);
     },
     retainPlanCellAlternative: async (nodeId: string, text: string) =>
       startPlanCellAlternative(nodeId, text)?.retained ?? false,

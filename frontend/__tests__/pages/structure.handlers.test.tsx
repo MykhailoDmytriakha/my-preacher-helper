@@ -299,6 +299,7 @@ const savedCopy = (outline: unknown, revision: number) => {
 };
 
 describe('StructurePage handlers', () => {
+  const boardInput = { apply: expect.any(Function), storeBeforeShowing: true };
   beforeEach(() => {
     jest.clearAllMocks();
     mockReadOnly = false;
@@ -775,7 +776,7 @@ describe('StructurePage handlers', () => {
 
       const between = { ...outline, introduction: [], main: [outline.main[0], outline.introduction[0], outline.main[1]] };
       expect(updateSermonOutline).toHaveBeenCalledTimes(1);
-      expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', between, outline, undefined, undefined, { pointId: 'welcome', before: outline, version });
+      expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', between, outline, undefined, boardInput, { pointId: 'welcome', before: outline, version });
       expect(screen.queryByRole('region', { name: 'structure.mainPart' })).not.toBeInTheDocument();
       // The point left its column: the page says where it went, and offers the way back.
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMoved', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.undo' }) })));
@@ -1111,14 +1112,14 @@ describe('StructurePage handlers', () => {
             ...plan, introduction: [{ ...plan.introduction[0], subPoints: [sub('hook', 'Hook', 1000)] }],
             main: [plan.main[0], { id: 'question', text: 'Question' }, faithWithChildren],
           };
-          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan]]);
+          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan, undefined, boardInput]]);
           await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.moveSubPointPromoted: structure.mainPart', expect.anything()));
           expect(undoOffer()).toMatchObject({ duration: 10_000, action: { label: 'structure.undo' } });
           // An equivalent document redrawn from the engine has new objects.
           draw(JSON.parse(JSON.stringify(promoted)));
           page.rerender(<StructurePage />);
           undo();
-          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan], ['sermon-1', plan, promoted]]);
+          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan, undefined, boardInput], ['sermon-1', plan, promoted, undefined, boardInput]]);
           await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
         });
 
@@ -1162,13 +1163,13 @@ describe('StructurePage handlers', () => {
             sub('first', 'First', 1000), sub('welcome', 'Welcome', 1750), sub('hook', 'Hook', 2500),
             sub('question', 'Question', 3250), sub('last', 'Last', 4000),
           ] }] };
-          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', moved, plan]]);
+          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', moved, plan, undefined, boardInput]]);
           await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointNested: Faith', expect.anything()));
           expect(undoOffer()).toMatchObject({ duration: 10_000, action: { label: 'structure.undo' } });
           draw(moved);
           page.rerender(<StructurePage />);
           undo();
-          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', moved, plan], ['sermon-1', plan, moved]]);
+          expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', moved, plan, undefined, boardInput], ['sermon-1', plan, moved, undefined, boardInput]]);
           await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
         });
 
@@ -1218,7 +1219,7 @@ describe('StructurePage handlers', () => {
             expect(toast.info).toHaveBeenCalledWith('structure.pointLocked');
             expect(updateSermonOutline).toHaveBeenCalledTimes(1);
           } else {
-            expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', plan, moved]);
+            expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', plan, moved, undefined, boardInput]);
             await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
           }
         });
@@ -1642,7 +1643,7 @@ describe('StructurePage handlers', () => {
 
         const after = { ...plan, main: [faith, grace] };
         expect(updateSermonOutline).toHaveBeenCalledTimes(1);
-        expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', after, plan, undefined, undefined, { pointId: 'faith', before: plan, version });
+        expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', after, plan, undefined, boardInput, { pointId: 'faith', before: plan, version });
         expect(shown().main).toEqual(['faith', 'grace']);
         await write.resolve();
         expect(shown().main).toEqual(['faith', 'grace']);
@@ -1714,7 +1715,7 @@ describe('StructurePage handlers', () => {
         holdWrite();
         carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
         expect(updateSermonOutline).toHaveBeenCalledTimes(1);
-        expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', { ...plan, main: [faith, grace] }, plan, undefined, undefined, undefined);
+        expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', { ...plan, main: [faith, grace] }, plan, undefined, boardInput, undefined);
         expect(shown().main).toEqual(['faith', 'grace']);
       });
 
@@ -1733,7 +1734,7 @@ describe('StructurePage handlers', () => {
         const second = { ...first, introduction: [], main: [faith, grace, welcome] };
         expect(updateSermonOutline).toHaveBeenCalledTimes(2);
         expect(updateSermonOutline.mock.calls[0][5]).toEqual({ pointId: 'faith', before: plan, version });
-        expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', second, first, undefined, undefined, undefined]);
+        expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', second, first, undefined, boardInput, undefined]);
         expect(shown()).toEqual({ introduction: [], main: ['faith', 'grace', 'welcome'], conclusion: [] });
       });
 
@@ -1955,7 +1956,7 @@ describe('StructurePage handlers', () => {
         const [id, after, before, collision, sequence] = call;
         expect([id, before, collision]).toEqual(['sermon-1', plan, undefined]);
         expect(sortSubPointsByPosition(after.introduction[0].subPoints).map((sub: { id: string }) => sub.id)).toEqual(['question', 'hook']);
-        expect(sequence).toEqual({ apply: expect.any(Function), subPointMove: { pointId: 'question', before: plan, version } });
+        expect(sequence).toEqual({ ...boardInput, subPointMove: { pointId: 'question', before: plan, version } });
         expect(subPointsShown('introduction', 'welcome')).toEqual(['question', 'hook']);
 
         await write.resolve();
@@ -2027,7 +2028,7 @@ describe('StructurePage handlers', () => {
         expect(updateSermonOutline).toHaveBeenCalledTimes(1);
         const [, , before, collision, sequence] = updateSermonOutline.mock.calls[0];
         expect([before, collision]).toEqual([plan, undefined]);
-        expect(sequence).toEqual({ apply: expect.any(Function), subPointMove: { pointId: 'question', before: plan, version: undefined } });
+        expect(sequence).toEqual({ ...boardInput, subPointMove: { pointId: 'question', before: plan, version: undefined } });
         expect(subPointsShown('introduction', 'welcome')).toEqual(['question', 'hook']);
       });
     });
@@ -2043,7 +2044,7 @@ describe('StructurePage handlers', () => {
         carry(carried('welcome'), intoFaith);
         const [, after, before, collision, sequence, stamp] = updateSermonOutline.mock.calls[0];
         expect([before, collision, stamp]).toEqual([plan, undefined, undefined]);
-        expect(sequence).toEqual({ apply: expect.any(Function), projectLive: expect.any(Function) });
+        expect(sequence).toEqual({ ...boardInput, projectLive: expect.any(Function) });
         expect(shown().introduction).toEqual([]);
         expect(subPointsShown('main', 'faith')).toEqual(['welcome', 'hook', 'question']);
         expect(itemsOf('main')).toContain('t1');

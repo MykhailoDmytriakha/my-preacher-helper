@@ -209,6 +209,12 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   const settledGenerationRef = useRef(0);
   const addInputRef = useRef<HTMLInputElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
+  /** The list returns to the document's plan: the next edit is made on it, not on an earlier edit the list no longer shows. */
+  const showDocumentPlan = useCallback((plan: SermonOutline | null) => {
+    setSectionPoints(mapOutline(plan ?? undefined));
+    baseOutlineRef.current = plan;
+    outlineCapture.startFromDocument();
+  }, [outlineCapture]);
   const canRestorePointForm = (opening: number) => pointFormOpening.current === opening
     && activeSubPointDrafts.current.size === 0 && heldParent.current === undefined;
   const captureSubPointAddRecovery = () => {
@@ -243,8 +249,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     // A locally accepted edit may be visible before its parent catches up. Once the parent
     // has changed, follow that new document rather than reapplying an older accepted copy.
     const visible = acceptedOutline?.parent === parent ? acceptedOutline.value : parent;
-    setSectionPoints(mapOutline(visible ?? undefined));
-    baseOutlineRef.current = visible;
+    showDocumentPlan(visible);
     if (saveGenerationRef.current === 0) {
       setExpandedSections(previous => {
         const next = expandedOutline(sermon.outline);
@@ -252,7 +257,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
         return next;
       });
     }
-  }, [sermon.outline, acceptedOutline, hasPointDraft, hasSubPointDraft, carrying]);
+  }, [sermon.outline, acceptedOutline, hasPointDraft, hasSubPointDraft, carrying, showDocumentPlan]);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -289,9 +294,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     placeChanged: () => {
       // An open title keeps its own words while the rows return to the latest accepted order.
       const parent = parentOutlineRef.current;
-      const visible = acceptedRef.current?.parent === parent ? acceptedRef.current.value : parent;
-      setSectionPoints(mapOutline(visible ?? undefined));
-      baseOutlineRef.current = visible;
+      showDocumentPlan(acceptedRef.current?.parent === parent ? acceptedRef.current.value : parent);
     },
     showHand: (_current, after) => {
       handShownOutline.current = after;
@@ -387,6 +390,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     const outlineToSave = asOutline(pointsToSave);
     setError(null);
     return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, titleOpening, pointAddition, storeTitleBeforeShowing: Boolean(titleOpening),
+      // A move lives in the document only once this device has stored it: refused, no later edit brings it along.
+      ...(move && { storeBeforeShowing: true }),
       ...(move?.pointMove && { pointMove: move.pointMove }), ...(move?.subPointMove && { subPointMove: move.subPointMove }), begin: () => ({
       stored: (saved, sameView) => {
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;
@@ -402,14 +407,10 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
         settledGenerationRef.current = generationAtRequest;
         const parent = parentOutlineRef.current;
         const visible = acceptedRef.current?.parent === parent ? acceptedRef.current.value : parent;
-        const shown = mapOutline(visible ?? undefined);
         setAcceptedOutline({ parent, value: visible });
-        if (heldParent.current === undefined) {
-          setSectionPoints(shown);
-          baseOutlineRef.current = visible;
-        }
+        if (heldParent.current === undefined) showDocumentPlan(visible);
         if (move) return; // useOutlineMoves owns the notice.
-        if (!isOutlineCollisionError(err)) restorePointForm?.(shown);
+        if (!isOutlineCollisionError(err)) restorePointForm?.(mapOutline(visible ?? undefined));
         console.error('Error saving sermon outline:', err);
         const key = writeFailureTranslationKey(err, 'errors.saveOutlineError');
         setError({ key });
