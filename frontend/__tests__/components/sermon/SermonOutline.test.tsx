@@ -13,11 +13,6 @@ jest.mock('react-i18next', () => ({
 }));
 
 // Mock DND
-jest.mock('@hello-pangea/dnd', () => ({
-  DragDropContext: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  Droppable: ({ children }: { children: any }) => children({ innerRef: jest.fn(), droppableProps: {}, placeholder: null }),
-  Draggable: ({ children }: { children: any }) => children({ innerRef: jest.fn(), draggableProps: {}, dragHandleProps: {} }, { isDragging: false, isDropAnimating: false, draggingOver: null })
-}));
 
 // Mock themeColors
 // Keep the real module underneath: this fake overrides only the tokens the test

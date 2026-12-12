@@ -178,6 +178,16 @@ it('does not mistake normalized legacy sibling statuses for the marked target', 
   expect(preachDateTarget(initial as never, value as never, { kind: 'mark' }, 'new')).toBe('first');
 });
 
+it('refuses to mark a named day that was removed elsewhere, instead of adding it back as a new row', async () => {
+  // «Проповедовали? — Да» on the sermon card names the passed day by its id; if another device removed that day
+  // meanwhile, marking must not invent a preached row with it (Codex review of the card, 10.12.2026).
+  const { preparePreachDate } = await import('@/components/calendar/preachDateForm');
+  const initial = { ...original.value!, preachDates: [second] };
+  expect(() => preparePreachDate(initial, { kind: 'mark', dateId: 'first' }, first as PreachDate)).toThrow(expect.objectContaining({ code: 'preach-date-gone' }));
+  // Marking with no named day still adds the day being written.
+  expect((preparePreachDate(initial, { kind: 'mark' }, first as PreachDate) as unknown as { preachDates: PreachDate[] }).preachDates.map(date => date.id)).toEqual(['second', 'first']);
+});
+
 it('keeps the sermon when its last preached date is deleted and clears the preached flag', async () => {
   const snapshot = { ...original, value: { ...original.value!, isPreached: true, preachDates: [{ ...first, status: 'preached' }] } };
   const { harness, view } = setup({ kind: 'delete', dateId: 'first' }, snapshot);

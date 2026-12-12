@@ -393,7 +393,7 @@ function SectionList({
               <StateMark topic={item} index={itemIndex} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
-                  <span className="block text-sm font-bold leading-snug text-gray-900 line-clamp-2 dark:text-gray-100">{item.title}</span>
+                  <span className="text-sm font-bold leading-snug text-gray-900 line-clamp-2 dark:text-gray-100">{item.title}</span>
                   {item.forAssembly && (
                     <Landmark className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-300" strokeWidth={2.25} aria-label={t('council.conduct.assemblyBanner')} />
                   )}

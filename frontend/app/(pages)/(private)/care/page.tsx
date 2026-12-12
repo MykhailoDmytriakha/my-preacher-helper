@@ -229,7 +229,7 @@ function SectionRow({
         >
           {t(`care.sections.${section.key}.title`)}
         </span>
-        <span className="block line-clamp-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+        <span className="line-clamp-2 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
           {t(`care.sections.${section.key}.hint`)}
         </span>
       </span>

@@ -143,3 +143,47 @@ export const getPreferredDateToMarkAsPreached = (
 
 export const countPreachDatesByStatus = (sermon: Sermon, status: PreachDateStatus): number =>
   getPreachDatesByStatus(sermon, status).length;
+
+/** Planned days with a calendar day, as date-only keys; an unassigned day ("") has none. */
+const plannedDaysWithKeys = (sermon: Sermon): { preachDate: PreachDate; dateKey: string }[] =>
+  getPreachDatesByStatus(sermon, PLANNED_STATUS)
+    .map((preachDate) => ({ preachDate, dateKey: toDateOnlyKey(preachDate.date) }))
+    .filter((entry): entry is { preachDate: PreachDate; dateKey: string } => Boolean(entry.dateKey));
+
+/**
+ * A PLANNED DAY THAT HAS PASSED AND WAS NEVER MARKED — the latest of them.
+ *
+ * Today is not passed: the sermon may still be preached tonight. A day already marked preached
+ * and a day with no date are not asked about. When two passed days wait, the latest is named
+ * first; once it is answered, the next one surfaces.
+ */
+export const getMissedPlannedDate = (sermon: Sermon, referenceDate = new Date()): PreachDate | null => {
+  const todayKey = getTodayDateOnlyKey(referenceDate);
+  const missed = plannedDaysWithKeys(sermon).filter((entry) => entry.dateKey < todayKey);
+  if (missed.length === 0) return null;
+  return missed.reduce((latest, entry) => (entry.dateKey > latest.dateKey ? entry : latest)).preachDate;
+};
+
+/** The nearest planned day still ahead, today included — never a passed one (unlike `getNextPlannedDate`). */
+export const getUpcomingPlannedDate = (sermon: Sermon, referenceDate = new Date()): PreachDate | null => {
+  const todayKey = getTodayDateOnlyKey(referenceDate);
+  const ahead = plannedDaysWithKeys(sermon).filter((entry) => entry.dateKey >= todayKey);
+  if (ahead.length === 0) return null;
+  return ahead.reduce((nearest, entry) => (entry.dateKey < nearest.dateKey ? entry : nearest)).preachDate;
+};
+
+export type SermonHeadlineDay = { kind: 'missed' | 'upcoming' | 'preached'; date: PreachDate };
+
+/**
+ * THE ONE DAY A SERMON CARD NAMES, by what asks for the preacher first: a passed day waiting
+ * for an answer, then the day ahead, then the day it was last preached. The card's menu lists
+ * every day; this picks the one the card shows.
+ */
+export const getSermonHeadlineDay = (sermon: Sermon, referenceDate = new Date()): SermonHeadlineDay | null => {
+  const missed = getMissedPlannedDate(sermon, referenceDate);
+  if (missed) return { kind: 'missed', date: missed };
+  const upcoming = getUpcomingPlannedDate(sermon, referenceDate);
+  if (upcoming) return { kind: 'upcoming', date: upcoming };
+  const preached = getLatestPreachedDate(sermon);
+  return preached ? { kind: 'preached', date: preached } : null;
+};

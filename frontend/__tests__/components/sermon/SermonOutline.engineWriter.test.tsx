@@ -1,4 +1,3 @@
-import type { DropResult, ResponderProvided } from '@hello-pangea/dnd';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
@@ -29,22 +28,6 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-let mockSubpointDrop: ((result: DropResult, provided: ResponderProvided) => void) | undefined;
-jest.mock('@hello-pangea/dnd', () => ({
-  DragDropContext: ({ children, onDragEnd }: { children: React.ReactNode; onDragEnd: typeof mockSubpointDrop }) => {
-    if (React.isValidElement<{ droppableId?: string }>(children) && children.props.droppableId?.startsWith('subpoints-')) {
-      mockSubpointDrop = onDragEnd;
-    }
-    return <div>{children}</div>;
-  },
-  Droppable: ({ children }: { children: any }) =>
-    children({ innerRef: jest.fn(), droppableProps: {}, placeholder: null }),
-  Draggable: ({ children }: { children: any }) =>
-    children(
-      { innerRef: jest.fn(), draggableProps: {}, dragHandleProps: {} },
-      { isDragging: false, isDropAnimating: false, draggingOver: null }
-    ),
-}));
 
 jest.mock('@/utils/themeColors', () => ({
   ...jest.requireActual('@/utils/themeColors'),
@@ -88,33 +71,11 @@ const introSection = () => screen.getByText('structure.introduction').closest('d
 describe('the sermon page outline on an engine document', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSubpointDrop = undefined;
     documentCopy = {
       id: 's1', title: 'Sermon', verse: '', date: '', userId: OWNER,
       outline: { introduction: [{ id: 'p1', text: 'First impression' }], main: [], conclusion: [] },
       thoughts: [{ id: 't1', text: 'Thought', tags: ['intro'], date: '', outlinePointId: 'p1' }],
     } as unknown as Sermon;
-  });
-
-  it('moves the sub-point shown at the picked position when the saved array is out of order', async () => {
-    const first = { id: 'first', text: 'First visible sub-point', position: 1000 };
-    const second = { id: 'second', text: 'Second visible sub-point', position: 2000 };
-    const third = { id: 'third', text: 'Third visible sub-point', position: 3000 };
-    const visible = documentCopy.outline!;
-    documentCopy = { ...documentCopy, outline: { ...visible,
-      introduction: [{ ...visible.introduction[0], subPoints: [third, first, second] }],
-    } };
-    renderPanel(documentCopy);
-    expect(mockSubpointDrop).toBeDefined();
-
-    await act(async () => {
-      mockSubpointDrop!({ type: 'DEFAULT', draggableId: 'sp-drag-first', mode: 'SNAP', reason: 'DROP', combine: null,
-        source: { droppableId: 'subpoints-p1', index: 0 }, destination: { droppableId: 'subpoints-p1', index: 1 } }, { announce: jest.fn() });
-    });
-
-    expect(documentCopy.outline!.introduction[0].subPoints).toEqual([
-      { ...second, position: 1000 }, { ...first, position: 2000 }, third,
-    ]);
   });
 
   it('counts a legacy tag mismatch only in the saved section', () => {

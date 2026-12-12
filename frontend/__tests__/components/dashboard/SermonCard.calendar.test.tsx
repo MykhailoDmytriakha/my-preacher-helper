@@ -27,10 +27,6 @@ jest.mock('react-i18next', () => ({
 
 // Mock components
 jest.mock('@/components/dashboard/OptionMenu', () => () => <div data-testid="option-menu" />);
-jest.mock('@components/ExportButtons', () => () => <div data-testid="export-buttons" />);
-jest.mock('@/components/dashboard/QuickPlanAccessButton', () => ({
-    QuickPlanAccessButton: () => <div data-testid="quick-plan-button" />
-}));
 
 describe('SermonCard Calendar Integration', () => {
     const baseSermon: Sermon = {

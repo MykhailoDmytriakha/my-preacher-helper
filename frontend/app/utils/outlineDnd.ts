@@ -1,3 +1,5 @@
+import { sortSubPointsByPosition } from '@/utils/subPoints';
+
 import type { OutlinePoint, SermonOutline, SubPoint } from '@/models/models';
 
 /**
@@ -144,11 +146,27 @@ export function hasOutlinePointOrder(value: unknown, expected: OutlinePointOrder
   });
 }
 
+/** Read the same neighbours the rows displayed. Leave unrelated points and the original plan untouched. */
+function inDisplayedOrder(outline: SermonOutline, ...parents: string[]): SermonOutline {
+  let result = outline;
+  for (const section of SECTION_KEYS) {
+    const points = listOf(outline, section);
+    const needsSort = (point: OutlinePoint) => parents.includes(point.id)
+      && point.subPoints?.some((sub, i, all) => i > 0 && sub.position < all[i - 1].position);
+    if (points.some(needsSort)) {
+      result = withList(result, section, points.map(point => needsSort(point)
+        ? { ...point, subPoints: sortSubPointsByPosition(point.subPoints) } : point));
+    }
+  }
+  return result;
+}
+
 export function outlineSubpointGap(outline: SermonOutline, subPointId: string): OutlineSubpointGap | undefined {
   const home = findSubPointParent(outline, subPointId);
   if (!home) return undefined;
-  const siblings = home.point.subPoints ?? [];
-  return { parentId: home.point.id, previous: siblings[home.index - 1]?.id ?? null, next: siblings[home.index + 1]?.id ?? null };
+  const siblings = sortSubPointsByPosition(home.point.subPoints);
+  const index = siblings.findIndex(sub => sub.id === subPointId);
+  return { parentId: home.point.id, previous: siblings[index - 1]?.id ?? null, next: siblings[index + 1]?.id ?? null };
 }
 
 function outlineGapBounds(rows: readonly { id: string }[], gap: { previous: string | null; next: string | null }) {
@@ -163,11 +181,15 @@ export function projectOutlineSubpoint(outline: SermonOutline, subPointId: strin
   const home = findSubPointParent(outline, subPointId);
   const section = findPointSection(outline, gap.parentId);
   if (!home || !section || gap.previous === subPointId || gap.next === subPointId) return undefined;
-  const siblings = listOf(outline, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
+  const ordered = inDisplayedOrder(outline, home.point.id, gap.parentId);
+  const siblings = listOf(ordered, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
   const bounds = outlineGapBounds(siblings, gap);
   if (!bounds) return undefined;
-  if (home.point.id === gap.parentId && home.index > bounds.previous && home.index < bounds.next) return outline;
-  return moveSubPoint(outline, subPointId, gap.parentId, bounds.insertAt);
+  if (home.point.id === gap.parentId) {
+    const index = siblings.findIndex(sub => sub.id === subPointId);
+    if (index > bounds.previous && index < bounds.next) return outline;
+  }
+  return moveSubPoint(ordered, subPointId, gap.parentId, bounds.insertAt);
 }
 
 /** The section and adjacent points visible when the person placed this point. */
@@ -209,7 +231,7 @@ function subpointPlaces(outline: SermonOutline, source: { subPointId: string; no
   return SECTION_KEYS.flatMap(section => listOf(outline, section)
     .filter(point => point.id !== arrivingPoint?.id)
     .map(point => {
-      const others = (point.subPoints ?? []).filter(sub => !('subPointId' in source) || sub.id !== source.subPointId);
+      const others = sortSubPointsByPosition(point.subPoints).filter(sub => !('subPointId' in source) || sub.id !== source.subPointId);
       const places = Array.from({ length: others.length + 1 }, (_, index): OutlineSubpointPlace => {
         const previous = others[index - 1], next = others[index];
         const gap = { parentId: point.id, previous: previous?.id ?? null, next: next?.id ?? null };
@@ -434,12 +456,13 @@ export function placePromotedSubpoint(outline: SermonOutline, subPointId: string
 export function placeNestedPoint(outline: SermonOutline, pointId: string, gap: OutlineSubpointGap): SermonOutline | undefined {
   const section = findPointSection(outline, gap.parentId);
   if (!section) return undefined;
-  const siblings = listOf(outline, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
+  const ordered = inDisplayedOrder(outline, pointId, gap.parentId);
+  const siblings = listOf(ordered, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
   const bounds = outlineGapBounds(siblings, gap);
   if (!bounds) return undefined;
   const { insertAt } = bounds;
-  const nested = nestPointUnderPointAt(outline, pointId, gap.parentId, insertAt);
-  if (nested === outline) return undefined;
+  const nested = nestPointUnderPointAt(ordered, pointId, gap.parentId, insertAt);
+  if (nested === ordered) return undefined;
   const nestedSiblings = listOf(nested, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
   const count = nestedSiblings.length - siblings.length;
   const positions = subpointInsertionPositions(siblings, insertAt, count);

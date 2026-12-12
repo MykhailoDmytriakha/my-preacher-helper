@@ -269,6 +269,22 @@ describe('outlineSubpointPlaces and placeOutlineSubpoint', () => {
     expect(outlineSubpointPlaces(plan, 'gone')).toEqual([]);
   });
 
+  it('shares the order on screen between the menu, the hand and signed placement replay', () => {
+    const [source, target] = plan.main;
+    const shuffled = { ...plan, main: [
+      { ...source, subPoints: [...source.subPoints!].reverse() },
+      { ...target, subPoints: [...target.subPoints!].reverse() },
+    ] };
+    expect(outlineSubpointGap(shuffled, 'b')).toEqual(outlineSubpointGap(plan, 'b'));
+    expect(outlineSubpointPlaces(shuffled, 'b').map(p => p.places)).toEqual(outlineSubpointPlaces(plan, 'b').map(p => p.places));
+    const gap = { parentId: 'faith', previous: null, next: 'x' };
+    const placed = placeOutlineSubpoint(shuffled, 'b', gap)!;
+    expect(positions(placed, 'faith')).toEqual([['b', 500], ['x', 1000], ['y', 4000]]);
+    expect(positions(placed, 'grace')).toEqual([['a', 1000], ['c', 3000]]);
+    expect(projectOutlineSubpoint(shuffled, 'b', outlineSubpointGap(plan, 'b')!)).toBe(shuffled);
+    expect(projectOutlineSubpoint(placed, 'b', gap)).toBe(placed);
+  });
+
   it('names places the sub-point is really taken to, under any point of any section', () => {
     for (const entry of outlineSubpointPlaces(plan, 'b')) for (const place of entry.places) {
       const moved = placeOutlineSubpoint(plan, 'b', place.gap);
@@ -365,6 +381,13 @@ describe('changing the level of an outline node', () => {
     ] }, grace], conclusion: [] });
     expect(placeNestedPoint(plan, 'welcome', { parentId: 'grace', previous: null, next: null })?.main[1].subPoints?.map(item => item.position))
       .toEqual([1000, 2000, 3000]);
+  });
+
+  it('nests the visible block between the visible neighbours even when both arrays were stored backwards', () => {
+    const shuffled = { ...plan, introduction: [{ ...welcome, subPoints: [question, hook] }],
+      main: [{ ...faith, subPoints: [right, left] }, grace] };
+    const gap = { parentId: 'faith', previous: 'left', next: 'right' };
+    expect(placeNestedPoint(shuffled, 'welcome', gap)).toEqual(placeNestedPoint(plan, 'welcome', gap));
   });
 
   it('leaves impossible places unresolved, including a gap with no room for the arrivals', () => {

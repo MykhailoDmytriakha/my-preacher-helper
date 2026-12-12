@@ -7,7 +7,6 @@ import { runScenarios } from '@test-utils/scenarioRunner';
 
 // Mock child components for structural testing
 jest.mock('@/components/navigation/DashboardNav', () => () => <div data-testid="dashboard-nav">Mocked Nav</div>);
-jest.mock('@/components/dashboard/DashboardStats', () => ({ sermons }: { sermons: any[] }) => <div data-testid="dashboard-stats">Mocked Stats ({sermons.length})</div>);
 jest.mock('@/components/AddSermonModal', () => ({ allowPlannedDate }: { allowPlannedDate?: boolean }) => (
   <div data-testid="add-sermon-modal" data-allow-planned-date={String(Boolean(allowPlannedDate))}>Mocked Add Sermon</div>
 ));
@@ -195,13 +194,15 @@ describe('Sermons Page', () => {
       await runScenarios(
         [
           {
-            name: 'shows heading and stats',
+            // The four counters over the list were taken away (the owner, 10.12.2026: «как будто она уже устарела
+            // и не нужно»): the page opens on its title and the sermons.
+            name: 'shows the heading and no counters',
             run: async () => {
               render(<SermonsPage />);
               await waitFor(() => {
                 expect(screen.getByRole('heading', { name: /My Sermons/i })).toBeInTheDocument();
-                expect(screen.getByTestId('dashboard-stats')).toHaveTextContent('Mocked Stats (3)');
               });
+              expect(screen.queryByTestId('dashboard-stats')).not.toBeInTheDocument();
             }
           },
           {
@@ -391,7 +392,7 @@ describe('Sermons Page', () => {
       });
 
       render(<SermonsPage />);
-      expect(screen.getByTestId('dashboard-stats-skeleton')).toBeInTheDocument();
+      expect(screen.queryByTestId('dashboard-stats-skeleton')).not.toBeInTheDocument();
       expect(screen.getAllByTestId('sermon-card-skeleton').length).toBeGreaterThan(0);
     });
   });
@@ -580,6 +581,19 @@ describe('Sermons Page', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /common.filters/i }));
       expect(await screen.findByDisplayValue('Alphabetical')).toBeInTheDocument();
+    });
+
+    it('on «Preached» the saved order is switched off: no pill, no count, the select off with its reason in words', async () => {
+      localStorageMock.setItem('sermons:sort', 'alphabetical');
+      mockUseSearchParams.mockReturnValue(new URLSearchParams('tab=preached'));
+      render(<SermonsPage />);
+      expect(screen.queryByText(/Alphabetical/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /common.filters/i }));
+      const sortSelect = await screen.findByDisplayValue('Alphabetical');
+      expect(sortSelect).toBeDisabled();
+      expect(screen.getByText('dashboard.sortByPreachDay')).toBeInTheDocument();
+      // The saved choice still stands for «Active» and «All».
+      expect(localStorageMock.getItem('sermons:sort')).toBe('alphabetical');
     });
 
     it('persists series filter to localStorage and shows pill', async () => {

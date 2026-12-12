@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react';
 
 import SermonRouteLoading from '@/(pages)/(private)/sermons/[id]/loading';
-import { DashboardStatsSkeleton } from '@/components/skeletons/DashboardStatsSkeleton';
 import { SermonCardSkeleton } from '@/components/skeletons/SermonCardSkeleton';
 import { SermonDetailSkeleton } from '@/components/skeletons/SermonDetailSkeleton';
 
@@ -24,8 +23,8 @@ describe('whole-page loading declaration', () => {
     expect(view.container.querySelector('[data-page-loading]')).toBeNull();
   });
 
-  it('keeps inline cards and statistics from claiming the whole page', () => {
-    const view = render(<main><h1>My sermons</h1><DashboardStatsSkeleton /><SermonCardSkeleton /></main>);
+  it('keeps inline cards from claiming the whole page', () => {
+    const view = render(<main><h1>My sermons</h1><SermonCardSkeleton /></main>);
     expect(screen.getByRole('heading', { name: 'My sermons' })).toBeVisible();
     expect(view.container.querySelector('[data-page-loading]')).toBeNull();
   });

@@ -4,7 +4,7 @@ import { resolveAppLocale, type AppLocale } from "@/utils/appLocale";
 import { BIBLE_BOOKS_DATA, BookInfo, getBookByName, getBookByWrittenName, withoutApostrophe } from "@/utils/bibleBooks";
 import { referencesInText } from "@/utils/bibleLink";
 import { digitsForNumberWords } from "@/utils/bibleSearch/numberWords";
-import { toDateOnlyKey } from "@/utils/dateOnly";
+import { isDateOnlyKey, toDateOnlyKey } from "@/utils/dateOnly";
 import { isPreachDatePreached } from "@/utils/preachDateStatus";
 import { exactBook } from "@/utils/scriptureReferenceParser";
 
@@ -31,6 +31,34 @@ export type AnalyticsStats = {
 };
 
 export type MonthlyPreachEntry = { sermon: Sermon; preachDate: PreachDate };
+
+/**
+ * THE CALENDAR'S DAY → SERMONS MAP: every dated preach day of every sermon under its date-only key, the sermon
+ * carrying that day as `currentPreachDate`. The calendar's analytics and month summary read it, and so do the
+ * sermon list's months — one reading of «which day was this preached», not one per screen.
+ */
+export const sermonsByPreachDate = (sermons: Sermon[]): Record<string, (Sermon & { currentPreachDate?: PreachDate })[]> =>
+    sermons.reduce((acc, sermon) => {
+        (sermon.preachDates || []).forEach((preachDate) => {
+            const dateKey = toDateOnlyKey(preachDate.date);
+            if (!dateKey) {
+                return;
+            }
+
+            if (!acc[dateKey]) {
+                acc[dateKey] = [];
+            }
+
+            acc[dateKey].push({
+                ...sermon,
+                currentPreachDate: {
+                    ...preachDate,
+                    date: dateKey
+                }
+            });
+        });
+        return acc;
+    }, {} as Record<string, (Sermon & { currentPreachDate?: PreachDate })[]>);
 
 export const parseDateInfo = (dateStr: string): { year: number; monthKey: string; monthOnly: string } => {
     let year = 0;
@@ -608,6 +636,29 @@ export const buildBookPreachEntries = ({
     });
 
     return entriesByBook;
+};
+
+/**
+ * THE SERMON LIST'S «PREACHED» BY MONTH — the calendar's own rule (`buildMonthlyPreachEntries` over
+ * `sermonsByPreachDate`): a sermon stands in the month of each day it was preached, latest month first,
+ * latest day first inside it. A sermon marked preached with no preached day (an old record) has no month;
+ * it is kept in `undated` so the list never loses it.
+ */
+export const preachedSermonsByMonth = (sermons: Sermon[]): { months: { monthKey: string; entries: MonthlyPreachEntry[] }[]; undated: Sermon[] } => {
+    const byMonth = buildMonthlyPreachEntries({ sermonsByDate: sermonsByPreachDate(sermons), selectedYear: 'all' });
+    // A day the calendar does not have («2026-02-31» in an old record) makes no month; the sermon falls to «undated».
+    // Same-day sermons and the undated keep one order by title, whatever sort the other tabs use.
+    const byTitle = (a: Sermon, b: Sermon) => a.title.localeCompare(b.title);
+    const months = Object.keys(byMonth).sort((a, b) => b.localeCompare(a))
+        .map(monthKey => ({
+            monthKey,
+            entries: byMonth[monthKey]
+                .filter(entry => isDateOnlyKey(entry.preachDate.date))
+                .sort((a, b) => b.preachDate.date.localeCompare(a.preachDate.date) || byTitle(a.sermon, b.sermon)),
+        }))
+        .filter(month => month.entries.length > 0);
+    const placed = new Set(months.flatMap(month => month.entries.map(entry => entry.sermon.id)));
+    return { months, undated: sermons.filter(sermon => !placed.has(sermon.id)).sort(byTitle) };
 };
 
 export const buildMonthlyPreachEntries = ({

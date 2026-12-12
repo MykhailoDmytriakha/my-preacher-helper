@@ -101,7 +101,9 @@ export function preparePreachDate(current: DocumentData, action: PreachDateActio
   const sermon = current as unknown as Sermon, dates = sermon.preachDates ?? [];
   if (action.kind === 'unmark') return writeDates(sermon, dates.map(date => ({ ...date, status: 'planned' })));
   const existing = dates.find(date => date.id === row.id);
-  if ((action.kind === 'edit' || action.kind === 'delete') && !existing) throw preachDateGone();
+  // A NAMED day that is gone is refused for every action, marking included: «Да» on a card names the passed day by
+  // its id, and adding it back as a new preached row would record a sermon on a day the person removed.
+  if ((action.kind === 'edit' || action.kind === 'delete' || (action.kind === 'mark' && action.dateId)) && !existing) throw preachDateGone();
   if (action.kind === 'delete') return writeDates(sermon, dates.filter(date => date.id !== row.id));
   const church = !isUnspecifiedChurch(existing?.church) ? existing!.church
     : !isUnspecifiedChurch(sermon.church) ? sermon.church! : { id: '', name: '', city: '' };
