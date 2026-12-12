@@ -42,9 +42,10 @@ export function scratchOutline(value: DocumentData): SermonOutline | undefined |
   const outline = value.outline;
   if (outline == null) return undefined;
   if (!object(outline) || SECTION_KEYS.some(section => {
+    // An old plan can store an empty list as null: every reader of the plan takes it for no rows.
     const lane = outline[section];
-    return lane !== undefined && (!Array.isArray(lane) || lane.some(point =>
-      !validOutlineRow(point) || (point.subPoints !== undefined
+    return lane != null && (!Array.isArray(lane) || lane.some(point =>
+      !validOutlineRow(point) || (point.subPoints != null
         && (!Array.isArray(point.subPoints) || !point.subPoints.every(validOutlineRow)))));
   })) return null;
   return outline as unknown as SermonOutline;

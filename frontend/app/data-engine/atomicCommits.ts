@@ -240,7 +240,7 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       // Keep the acknowledged scratch list as the field basis, without projecting a stale copy over it.
       const intended = sameGeneration ? (projectScratchPlacement(snapshot.value, record.scratchPlacement)
         ?? (record.scratchPlacement.anchor ? snapshot.value : null)) : null;
-      return intended ? { ...record, initialized: true, working: snapshot, intended }
+      return intended ? { ...record, initialized: true, working: snapshot, ...legacyLineage, intended }
         : { ...record, initialized: true, state: 'refused',
           result: { kind: 'refused', operationId: record.id, code: 'decision-changed' } };
     }

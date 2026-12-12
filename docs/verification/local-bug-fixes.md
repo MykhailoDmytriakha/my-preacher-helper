@@ -13893,3 +13893,9 @@ The 20 hidden Chrome scenarios used a local production build with disposable Aut
 In Structure, the desktop placed B first. A delayed phone command inserted A between two other rows. The merge temporarily mixed row numbers from different boards. Sorting those numbers sent B to the end, even though the merged list already had the correct neighbours. The server now applies the destination to that merged list. The screen still uses the displayed order for an old outline saved out of sequence.
 
 Both numbering schemes failed before the change and passed afterwards in `subpointForeignFront.test.ts`. With disposable Auth and Firestore, the same two commands kept B first in revision 3 and in hidden Chrome after reopening Structure. The earlier build showed B last in both places. See `artifacts/dec12-late-subpoint` in case `2026-10-15-lokalnoe-ispravlenie-vseh-bagov`.
+
+### Moving sketches in sermons written before the data engine
+
+A sketch move must retain the history of earlier offline edits to the same sermon. Empty lists stored as null in an old plan are allowed. Other malformed lists are still refused. In `scratchPlacementOldSermon.test.ts` the title, sketch and point sequence and three old list shapes failed before the change. All seven cases passed afterwards.
+
+In hidden Chrome, two disposable sermons started without engine metadata. The sketch moved into a point with a null list of children. In the other sermon I added words, moved a sketch and moved a point offline. On reconnect, revision 3 contained all three changes. Structure showed them after a reload without asking which copy to keep. See `artifacts/dec12-old-sermon` in the same case.
