@@ -177,11 +177,12 @@ function outlineGapBounds(rows: readonly { id: string }[], gap: { previous: stri
 }
 
 /** A missing anchor or parent leaves the gesture unresolved. */
-export function projectOutlineSubpoint(outline: SermonOutline, subPointId: string, gap: OutlineSubpointGap): SermonOutline | undefined {
+export function projectOutlineSubpoint(outline: SermonOutline, subPointId: string, gap: OutlineSubpointGap,
+  order: 'displayed' | 'merged' = 'displayed'): SermonOutline | undefined {
   const home = findSubPointParent(outline, subPointId);
   const section = findPointSection(outline, gap.parentId);
   if (!home || !section || gap.previous === subPointId || gap.next === subPointId) return undefined;
-  const ordered = inDisplayedOrder(outline, home.point.id, gap.parentId);
+  const ordered = order === 'merged' ? outline : inDisplayedOrder(outline, home.point.id, gap.parentId);
   const siblings = listOf(ordered, section).find(point => point.id === gap.parentId)?.subPoints ?? [];
   const bounds = outlineGapBounds(siblings, gap);
   if (!bounds) return undefined;

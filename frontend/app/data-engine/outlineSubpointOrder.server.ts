@@ -169,7 +169,10 @@ export function orderOutlineSubpoints(command: DataCommand, current: ResourceSna
   const winning = new Set(destinations.map(move => move.subPointId));
   for (const move of command.outlineSubpointMoves) {
     if (!winning.has(move.subPointId)) continue;
-    const next = projectOutlineSubpoint(result, move.subPointId, move.destination);
+    // The merge has already reconciled the sibling lists. Their temporary positions
+    // come from different devices (e.g. 500 beside 0, 1, 2). Sorting them here would
+    // move an independent insertion before the drop can renumber the list.
+    const next = projectOutlineSubpoint(result, move.subPointId, move.destination, 'merged');
     if (!next) return comparison([move.subPointId]);
     result = next;
   }
