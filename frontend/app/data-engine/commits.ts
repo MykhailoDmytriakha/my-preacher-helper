@@ -805,6 +805,11 @@ export class CommitQueue {
     return records;
   }
 
+  /** Only observe the current owner's delivery. Reading progress never starts or extends a pass. */
+  get deliveryInProgress(): Promise<void> | null {
+    return this.deliveryRequested && this.runningGeneration === this.generation ? this.running : null;
+  }
+
   /** Collection presentation can use its own snapshot of native request rows. */
   async listForCollection(collection: string): Promise<CommitRequest[]> {
     const owner = this.owner, generation = this.generation;

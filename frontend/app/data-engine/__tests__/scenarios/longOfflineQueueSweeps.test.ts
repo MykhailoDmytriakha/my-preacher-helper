@@ -108,13 +108,21 @@ it.each([false, true])('sweeps at most once for offline thought dialogs and deli
     await mac.leave(ref);
     await mac.reload();
     await world.advance(1000);
+    await mac.open(ref);
     const sent = jest.spyOn(mac.transport, 'send');
+    // The workspace notice listens to both journal delivery and the eventual durable answer.
+    const notices: Promise<unknown>[] = [];
+    const stop = mac.engine.subscribeSavedWork(() => {
+      notices.push(mac.run(() => mac.engine.readWorkspaceRecovery()));
+    }, { workspaceNotice: true });
     let betweenSends = 0;
     mac.storage.onFullRead = (kind, _mode, size) => {
       // Measure the inner loop only. Opening the queue and retiring the last answers need full reads.
       if (kind === 'request' && size && sent.mock.calls.length > 0 && sent.mock.calls.length < count) betweenSends++;
     };
-    await mac.goOnline();
+    try { await mac.goOnline(); } finally { stop(); }
+    await Promise.all(notices);
+    expect(notices.length).toBeGreaterThan(0);
     expect(sent).toHaveBeenCalledTimes(count);
     if (place) {
       expect(sent.mock.calls.map(([command]) => command.operationId)).toEqual(rows.slice(0, count).map(row =>

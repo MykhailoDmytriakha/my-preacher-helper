@@ -3219,10 +3219,52 @@ export class DataEngine {
   }
 
   /** Recovery and whole-action delivery depend on both journal rows and durable request answers. */
-  subscribeSavedWork(listener: () => void): () => void {
+  subscribeSavedWork(listener: () => void, options?: { workspaceNotice: true }): () => void {
+    if (options?.workspaceNotice) return this.subscribeWorkspaceNotice(listener);
     const stopPending = this.subscribePending(listener);
     const stopCommits = this.subscribeCommitViewChanges(listener);
     return () => { stopPending(); stopCommits(); };
+  }
+
+  /** The workspace notice reads all recoverable copies. During an ordinary delivery pass,
+   * read them once at the end. Choices and their withdrawal still refresh immediately,
+   * even if a previous read or the next network request hasn't returned yet. */
+  private subscribeWorkspaceNotice(listener: () => void): () => void {
+    let scheduled: Promise<void> | null = null;
+    const progress = () => {
+      const pass = this.commits.deliveryInProgress;
+      if (!pass) return listener();
+      if (scheduled === pass) return;
+      scheduled = pass;
+      const generation = this.generation;
+      const finish = () => {
+        if (scheduled !== pass) return;
+        scheduled = null;
+        if (generation !== this.generation || this.disposed) return;
+        try { listener(); } catch { /* Rendering never changes delivery state. */ }
+      };
+      void pass.then(finish, finish);
+    };
+    const problems = () => this.pending.filter(journalNeedsRecovery).map(entry => [entry.command.operationId, entry.state]);
+    let previous = problems();
+    const stopPending = this.subscribePending(() => {
+      const next = problems();
+      const changed = !equalValues(previous, next);
+      previous = next;
+      if (changed) listener(); else progress();
+    });
+    // The journal saves one document's answer before publishing the whole batch.
+    // Another document may still be waiting for the network. Ignore replayed answers.
+    const stopResult = this.options.runtime.subscribe(event => {
+      if (event.kind !== 'result' || event.owner !== this.owner
+        || !['conflict', 'refused', 'deleted'].includes(event.result.kind)) return;
+      const [previous] = this.pendingByOperation.forOperations([event.result.operationId]);
+      if (previous?.state !== 'conflict' && previous?.state !== 'refused') listener();
+    });
+    const decision = (request: CommitRequest) => ['conflict', 'refused', 'cancelled'].includes(request.state);
+    const stopDecision = this.subscribeCommitViewChanges(listener, decision);
+    const stopProgress = this.subscribeCommitViewChanges(progress, request => !decision(request));
+    return () => { scheduled = null; stopPending(); stopResult(); stopDecision(); stopProgress(); };
   }
 
   /** Durable answers and reported delivery problems can change which local copies to show. */

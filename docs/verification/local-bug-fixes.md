@@ -14505,3 +14505,7 @@ The check that retires an already saved preparation text now covers the thesis c
 ### 2026-12-13 — Guard the capture of a series change (BUG-20261202-settled-series-removal-still-offered)
 
 A series change is captured under a stage that an older tab does not know, as document creation already was. It can neither collect the request early nor capture it again. Existing stages keep their keys.
+
+### 2026-12-13 — Refresh the workspace notice once per delivery pass (BUG-20261213-long-offline-queue-reread-on-every-write)
+
+The notice read every recoverable copy after each delivered save. During an ordinary pass it now reads them once at the end. A question, a refusal or its withdrawal still refreshes at once, even while another request hangs.

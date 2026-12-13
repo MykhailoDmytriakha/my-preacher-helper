@@ -545,7 +545,7 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
     void refresh();
     if (!browser) return undefined;
     // A request answer can follow its journal result; both local streams refresh the shown choice.
-    const stop = browser.engine.subscribeSavedWork(() => { void refresh(); });
+    const stop = browser.engine.subscribeSavedWork(() => { void refresh(); }, { workspaceNotice: true });
     // Another tab can also update device storage. The visible-page fallback reads this device's
     // IndexedDB only, without database reads.
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(); }, pollMs);

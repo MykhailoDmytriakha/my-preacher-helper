@@ -598,6 +598,45 @@ describe('a late conflict on a document no screen has open', () => {
     expect(harness.server.value?.content).toBe('Written on the phone');
   });
 
+  it.each(['conflict', 'refused'] as const)('shows a %s before an older workspace check and the final request write finish', async answer => {
+    const h = setup(60_000);
+    await waitFor(() => expect(actions?.ready).toBe(true));
+    const earlier = await h.engine.readWorkspaceRecovery();
+    const before = deferred(), publish = deferred();
+    const check = jest.spyOn(h.engine, 'readWorkspaceRecovery').mockImplementationOnce(async () => {
+      await before.promise;
+      return earlier;
+    });
+    const persist = h.commits.compareAndSet.bind(h.commits);
+    let held = false;
+    const write = jest.spyOn(h.commits, 'compareAndSet').mockImplementation(async (previous, next) => {
+      if (next.state === answer) { held = true; await publish.promise; }
+      return persist(previous, next);
+    });
+    try {
+      if (answer === 'refused') jest.mocked(h.transport.send).mockImplementationOnce(async command =>
+        ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+      else h.silentRemote({ content: 'Words on the phone' });
+      await act(async () => {
+        h.engine.setOnline(false);
+        await actions!.commit(resource, current => ({ ...current!, content: 'Words on this device' }));
+        await settleEngine();
+      });
+      expect(check).toHaveBeenCalled();
+      await act(async () => { h.engine.setOnline(true); await settleEngine(); });
+      const message = answer === 'refused' ? 'dataSync.phase.refused' : 'freshness.conflictTitle';
+      await screen.findByText(message);
+      expect(held).toBe(true);
+      await act(async () => { before.resolve(); await settleEngine(); });
+      expect(screen.getByText(message)).toBeInTheDocument();
+      await act(async () => { publish.resolve(); await h.engine.retry(); await settleEngine(); });
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(screen.getByText(/Words on this device/)).toBeInTheDocument();
+    } finally {
+      before.resolve(); publish.resolve(); check.mockRestore(); write.mockRestore();
+    }
+  });
+
   it('withdraws acceptance when the same checkpoint has newer draft words at the final storage read', async () => {
     const harness = setup();
     await conflict(harness);
@@ -1501,6 +1540,81 @@ describe('one-shot answers on their answering document screen', () => {
         onKeepLocal={document.keepLocal} onAcceptRemote={document.acceptRemote} onRetry={document.retry} />
     </section>;
   }
+
+  function twoNotes() {
+    const first = { ...resource, id: 'a-stalled' };
+    const initial = { resource, value: stored, metadata: { protocol: 1 as const, generation: 'g1', revision: 1, deleted: false } };
+    const h = documentEngineHarness(initial, { readInitial: ref => ({ ...initial, resource: ref }) });
+    jest.mocked(createBrowserDataEngine).mockImplementation(h.createBrowser);
+    const tree = (open: boolean) => <DataEngineProvider><Actions />{open && <AnsweringNote />}<EngineConflictBanner pollMs={60_000} /></DataEngineProvider>;
+    const view = render(tree(false));
+    const gate = deferred();
+    const send = jest.mocked(h.transport.send).getMockImplementation()!;
+    return { h, first, tree, view, gate, send };
+  }
+
+  it('opens a previously saved draft while a different note is still sending', async () => {
+    const { h, first, tree, view, gate, send } = twoNotes();
+    try {
+      await waitFor(() => expect(actions?.ready).toBe(true));
+      const sending = await h.engine.openEditor(first, editorIdentity('tab', first, 'default', 'earlier'));
+      const reading = await h.engine.openEditor(resource, editorIdentity('tab', resource, 'default', 'later'));
+      await act(async () => {
+        h.engine.setOnline(false);
+        await sending.edit({ ...stored, content: 'Work in another note' }); await sending.save();
+        // Each document can send its first request independently. The second edit
+        // still belongs to the local copy while the first pass waits for the other note.
+        await reading.edit({ ...stored, content: 'Earlier saved words' }); await reading.save();
+        await reading.edit({ ...stored, content: 'Words kept on this device' }); await reading.save();
+        sending.close({ flush: false }); reading.close({ flush: false });
+        await settleEngine();
+      });
+      jest.mocked(h.transport.send).mockImplementation(async command => {
+        if (command.resource.id === first.id) await gate.promise;
+        return send(command);
+      });
+      await act(async () => { h.engine.setOnline(true); await settleEngine(); });
+      await waitFor(() => expect(h.transport.send).toHaveBeenCalledWith(expect.objectContaining({ resource: first })));
+      await waitFor(() => expect(h.server.value?.content).toBe('Earlier saved words'));
+      mockPathname = '/studies/note-1';
+      view.rerender(tree(true));
+      await screen.findByRole('heading', { name: 'Words kept on this device' });
+      expect(h.server.value?.content).toBe('Earlier saved words');
+      expect(h.transport.send).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => { gate.resolve(); await h.engine.retry(); await settleEngine(); });
+      view.unmount();
+    }
+    expect(h.server.value?.content).toBe('Words kept on this device');
+  });
+
+  it.each(['conflict', 'refused'] as const)('shows the %s answer while a different note is still sending', async answer => {
+    const { h, first, view, gate, send } = twoNotes();
+    try {
+      await waitFor(() => expect(actions?.ready).toBe(true));
+      const sending = await h.engine.openEditor(first, editorIdentity('tab', first, 'default', 'earlier'));
+      await act(async () => {
+        h.engine.setOnline(false);
+        await sending.edit({ ...stored, content: 'Work in another note' }); await sending.save();
+        await actions!.commit(resource, current => ({ ...current!, content: 'The words I sent' }));
+        sending.close({ flush: false });
+        await settleEngine();
+      });
+      if (answer === 'conflict') h.silentRemote({ content: 'The phone words' });
+      jest.mocked(h.transport.send).mockImplementation(async command => {
+        if (command.resource.id === first.id) await gate.promise;
+        else if (answer === 'refused') return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
+        return send(command);
+      });
+      await act(async () => { h.engine.setOnline(true); await settleEngine(); });
+      await waitFor(async () => expect((await h.engine.listPending()).map(entry => entry.state)).toEqual(expect.arrayContaining(['sending', answer])));
+      await screen.findByText(answer === 'refused' ? 'dataSync.phase.refused' : 'freshness.conflictTitle');
+      expect(screen.getByText(/The words I sent/)).toBeInTheDocument();
+    } finally {
+      await act(async () => { gate.resolve(); await h.engine.retry(); await settleEngine(); });
+      view.unmount();
+    }
+  });
 
   async function waitingAction(beforeCapture?: (h: ReturnType<typeof documentEngineHarness>) => Promise<void>) {
     const h = documentEngineHarness({ resource, value: stored, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false } });
