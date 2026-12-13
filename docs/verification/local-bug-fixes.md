@@ -14109,3 +14109,11 @@ One notice per node tracks the pending operation on the active board. A signed m
 Four failing page cases, then 135 focused checks passed. Combined testing caught an assertion that treated transport start as the moment React had displayed the moved row. Now the delayed test also checks the visible destination, available Undo and exactly one later success. Immediate response cases cover both outcomes. Both affected suites passed on rerun (1,225 tests).
 
 In hidden Chrome on local emulators, the old page announced all four moves before delivery. Rechecked point, nesting, promotion and sketch operations on the candidate. Four confirmations came after acknowledgement, four early undos restored the original data across reopening, and four injected refusals left the server at revision one without announcing success. Inspected the waiting, delivered, refused and restored screens. Evidence in dec12-queue-series/notices.
+
+### Text captured next to an ordered move
+
+2026-12-12 · BUG-20261113-placement-after-predecessor-drops-sibling-words.
+
+The current engine already projects the placement and rebases the words captured alongside it. Five kinds of lists, with no previous save, with a queued predecessor and with a neighbouring row removed then restored, passed all 15 checks. Verified the draft's actual row text as well as the title. Only allow a remaining question when the words are still present and the draft is not marked clean. An isolated mutation replacing the merge with placement alone failed exactly four cases, for sermon points and service steps.
+
+No runtime change. No ordinary screen combines this precise synthetic request. The existing editor and service list reload checks are recorded [here](#bug-20261113-placement-after-predecessor-drops-sibling-words--verify-the-whole-service-card-after-a-preceding-save). Timing of a comparison when the predecessor itself returns different words is unchanged. Local evidence in dec12-queue-series/proof.
