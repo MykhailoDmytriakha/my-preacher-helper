@@ -7,7 +7,7 @@ import { equalValues } from './fieldValues';
 import { examineRecoveryCheckpoints, isResumableStudyNoteReturn, recoveryCheckpointId, recoveryCheckpointEditorId, unreadableCheckpointDraft, validateRecoveryRecord } from './recovery.client';
 import { discardRecoveryRecord } from './recoveryDiscard.client';
 import { pinRecoveryVersion } from './recoverySource.client';
-import { checkpointCommitReferences, collectCommitRows, commitProjectionKey, deferCollection, readCommitRows } from './retention.client';
+import { checkpointCommitReferences, collectCommitRows, commitProjectionKey, readCommitRows, type CommitCollector } from './retention.client';
 import { scratchAdditionEditor } from './scratchAdditionDraft';
 import { createEngineStorageTransaction, engineOwnerRange, readMatchingStoreEntries } from './storage.client';
 
@@ -18,13 +18,14 @@ import type { ResourceRef } from './types';
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** Checkpoint projection and request reference release are one durable transaction. */
-export function createIndexedDbCheckpoints(collect = collectCommitRows): CheckpointRecoveryStore {
+export function createIndexedDbCheckpoints(collect: CommitCollector = collectCommitRows): CheckpointRecoveryStore {
   const transaction = createEngineStorageTransaction();
   const write = (record: EditorRecord, creating: boolean, origin?: RecoveryOrigin) => {
     const address = editorResourceFromIdentity(record.editorId);
     const frozen = validateRecoveryRecord(record, record.owner, record.editorId, address);
     return transaction<void>('readwrite', (store, read, done) => {
-      const persist = () => writeCheckpointRecord(store, read, frozen, creating, () => done(undefined), creating ? collect : deferCollection);
+      const persist = () => writeCheckpointRecord(store, read, frozen, creating, () => done(undefined), collect,
+        creating ? (origin ? 'collect' : 'quiet') : 'defer');
       if (!origin) { persist(); return; }
       const source = recoveryCheckpointEditorId(frozen.owner, origin.id);
       if (!source || source === frozen.editorId) throw new Error('Invalid checkpoint recovery identity');
@@ -97,7 +98,7 @@ export function createIndexedDbCheckpoints(collect = collectCommitRows): Checkpo
             store.delete(studyNoteReturnKey(owner, resource.id, expected.editorId));
             deleteCheckpointRecord(store, owner, expected.editorId);
             done(undefined);
-          }, deferCollection);
+          }, collect, 'defer');
         });
       });
     }),
@@ -138,7 +139,7 @@ export function createIndexedDbCheckpoints(collect = collectCommitRows): Checkpo
       return transaction<boolean>('readwrite', (store, read, done) => {
         read(store.get(checkpointKey(owner, editorId)), raw => {
           if (!raw || !equalValues(validateRecoveryRecord(raw, owner, editorId, resource), expected)) { done(false); return; }
-          writeCheckpointRecord(store, read, frozen, false, () => done(true), deferCollection);
+          writeCheckpointRecord(store, read, frozen, false, () => done(true), collect, 'defer');
         });
       });
     },
@@ -147,7 +148,7 @@ export function createIndexedDbCheckpoints(collect = collectCommitRows): Checkpo
       const frozen = validateRecoveryRecord(next, owner, editorId, checkpoint.confirmed.resource);
       return transaction<void>('readwrite', (store, read, done) => {
         readCommitRows(store, read, owner, requests => withClosedActionComparison(store, read, shown, requests, () => {
-          writeCheckpointRecord(store, read, frozen, false, () => done(undefined), deferCollection);
+          writeCheckpointRecord(store, read, frozen, false, () => done(undefined), collect, 'defer');
         }));
       });
     },

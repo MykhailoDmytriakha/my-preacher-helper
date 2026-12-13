@@ -24,7 +24,7 @@ import { readOrdinaryEditorLease } from './ordinaryEditorLeases.client';
 import { MAX_RELATION_RESOURCES } from './protocol';
 import { isOnlySubmittedCopy, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
 import { versionRecoveryRecord } from './recoverySource.client';
-import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, isolateHardQuestionEvidence, manualStorageKey, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
+import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, type CommitCollector, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, isolateHardQuestionEvidence, manualStorageKey, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
 import { scratchAdditionEditor, scratchDraftNotes, scratchGeneration } from './scratchAdditionDraft';
 import { sketchRows, withSketchRows } from './sermonScratchFrame';
 import { projectServiceOrderInput, serviceOrderInputKey } from './serviceOrderInput';
@@ -190,7 +190,7 @@ function createStoredRecord(store: IDBObjectStore, read: StorageRead, frozen: Co
 }
 
 /** Each request has its own row; a participant batch shares one IndexedDB transaction. */
-export function createIndexedDbCommitStore(collect = collectCommitRows, leases?: Pick<OrdinaryEditorLeases, 'acquire' | 'runExclusive'> & Partial<Pick<OrdinaryEditorLeases, 'runIfFree'>>): CommitStore {
+export function createIndexedDbCommitStore(collect: CommitCollector = collectCommitRows, leases?: Pick<OrdinaryEditorLeases, 'acquire' | 'runExclusive'> & Partial<Pick<OrdinaryEditorLeases, 'runIfFree'>>): CommitStore {
   const heldLeases = new Map<string, OrdinaryEditorLease>();
   const atomicAdmissions = new Map<string, { owner: string; kind: LeasedAtomicAction }>();
   const scopedAdmissions = new Map<string, Promise<unknown>>();
@@ -271,6 +271,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
     }
     return transaction('readwrite', (store, read, done) => {
       const result: CommitRequest[] = []; let remaining = frozen.length;
+      let mayRelease = false;
       const write = (before: readonly CommitRequest[] = []) => frozen.forEach(({ previous, next }, index) => {
         read(store.get(commitRowKey(previous)), (raw: CommitRequest | undefined) => {
           const current = readDraftActionTimes(raw, 'commit');
@@ -280,6 +281,11 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
           assertCommitCapture(current, next);
           const saved = { ...next, revision: previous.revision + 1 };
           if (!equalValues(commitRowKey(current), commitRowKey(saved))) throw new Error('Saved generation cannot change its ownership format');
+          // Initializing an offline successor drops its dependency even before its own answer.
+          // A rank command can similarly stop holding the opening requests that it replaces.
+          if ((saved.state !== 'queued' && saved.state !== 'prepared')
+            || (current.predecessor && !current.initialized && saved.initialized)
+            || (current.atomic?.kind === HARD_QUESTION_REORDER && !current.command && saved.command)) mayRelease = true;
           retainPredecessor(store, saved);
           if (saved.state === 'acknowledged' && saved.result?.kind === 'acknowledged') {
             store.put({ commitReferences: [saved.id] }, commitSnapshotKey(saved.owner, saved.id));
@@ -293,7 +299,7 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             const finish = () => {
               const complete = () => done([...result, ...captured]);
               if (checkpoints.length) writeChoiceCheckpoints(store, read, previous.owner, checkpoints, complete, collect);
-              else collect(store, read, saved.owner, complete);
+              else (mayRelease ? collect : collect.quiet ?? collect)(store, read, saved.owner, complete);
             };
             const writeRecoveries = () => {
               if ('manualRecoveries' in projection && projection.manualRecoveries.length) {
@@ -474,8 +480,8 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
       const version = options?.resumeVersion;
       return transaction('readwrite', (store, read, done) => {
         const capture = (admission: CaptureAdmission) => createRecord(store, read, frozen, saved => {
-          const settle = () => writeCheckpointRecord(store, read, project(clone(saved)), false, () => done(saved),
-            options?.deferRetention ? deferCollection : collect);
+          const settle = () => writeCheckpointRecord(store, read, project(clone(saved)), false, () => done(saved), collect,
+            options?.deferRetention ? 'defer' : 'quiet');
           if (admission === 'resume' && isRetirableOrdinaryEditor(frozen.editorId)) {
             store.delete(activeOrdinaryEditorKey(frozen.owner, frozen.editorId));
             retireCleanManualScopes(store, read, frozen.owner, frozen.editorId, settle);

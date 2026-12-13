@@ -14319,3 +14319,9 @@ These checks establish the recovery behaviour. The original one-off network fail
 
 - Added screen coverage for taking the latest saved value or keeping the current one after successive edits. The service order path previously failed twelve of eighteen examples. Thought lock cases are controls.
 - Count the pending saves in the editor checkpoint. The journal can already have combined them into one operation. Both screen suites passed all 20 checks, and together with the returned-field tests the candidate passed 32 of 32. This commit changes only tests and the shared test harness.
+
+### 2026-12-13 — Avoid repeated collection of offline saves (BUG-20261213-long-offline-queue-reread-on-every-write)
+
+Reproduced four failing queue checks, then 13/13 green. Checking a predecessor's key passed 31 tests after a red check for reading entire documents. Closing the next thought also used to scan the queue even when a dependent save already held the previous request. The linked-form test failed with four scans in five edits. Reference transfers now stay inside their write transaction. The collector checks again after rollback, releases, an owner switch and at a bounded interval. An active predecessor still needs its cancellation state.
+
+In headless Chrome with local Auth and Firestore, a 40-thought sermon with 12 offline edits and a separate unresolved comparison went from 12 complete request scans during writes to zero. Local values read during those edits fell from 2,231 to 1,589. The second run, with every thought already assigned, also had zero such scans. All 12 edits arrived once in each run and the previous question remained. The screen and stored order agreed after restart. These are IndexedDB counts. Delivery still read 2,179 values versus 2,180 before. A separate nine-save note also retained every word. The remaining cost stays in BUGS.md. Local evidence in the October 15 case under `artifacts/dec13-offline-and-plan/queue`.

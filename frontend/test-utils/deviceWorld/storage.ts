@@ -9,6 +9,7 @@ type Range = { lower: unknown[] | string; upper: unknown[] | string; lowerOpen?:
 export class DeviceStorage {
   readonly databases = new Map<string, Map<string, unknown>>();
   counts: StorageCounts = { transactions: 0, getAll: 0, rowsReturned: 0 };
+  onFullRead?: (kind: unknown, mode: IDBTransactionMode, count: number) => void;
   activity = 0;
   pending = 0;
   private tail: Promise<unknown> = Promise.resolve();
@@ -58,9 +59,15 @@ export class DeviceStorage {
         const store = {
           transaction: tx,
           get: (key: unknown) => read(draft.get(JSON.stringify(key))),
+          getKey: (key: unknown) => read(draft.has(JSON.stringify(key)) ? key : undefined),
           put: (value: unknown, key: unknown) => { draft.set(JSON.stringify(key), clone(value)); },
           delete: (key: unknown) => { draft.delete(JSON.stringify(key)); },
-          getAll: (range?: Range) => { const rows = rangeRows(range).map(([, value]) => value); this.counts.getAll++; this.counts.rowsReturned += rows.length; return read(rows); },
+          getAll: (range?: Range) => {
+            const rows = rangeRows(range).map(([, value]) => value);
+            this.counts.getAll++; this.counts.rowsReturned += rows.length;
+            this.onFullRead?.(range?.lower[0], mode, rows.length);
+            return read(rows);
+          },
           getAllKeys: (range?: Range) => read(rangeRows(range).map(([key]) => JSON.parse(key))),
         } as unknown as IDBObjectStore;
         const result = action(store);

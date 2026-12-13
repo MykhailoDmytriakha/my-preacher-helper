@@ -264,22 +264,46 @@ export function collectCommitRows(store: IDBObjectStore, read: StorageRead, owne
 
 // Give consecutive writes one sweep while keeping released payloads out of later queue reads.
 const COLLECTION_BATCH_SIZE = 32;
+// A second tab can release a payload without notifying this page.
+const QUIET_PASSES_PER_SWEEP = 128;
 
-/** Release exact references immediately. Batch their collection during delivery and sweep at its end.
- * A stopped page leaves the original durable rows behind. The next delivery pass collects those too.
- */
+/** Ordinary callers keep eager collection. A batched collector can postpone work that only adds to the queue. */
+export type CommitCollector = typeof collectCommitRows & {
+  quiet?: typeof collectCommitRows;
+  released?: (owner: string) => void;
+};
+
+/** Release references in the original transaction. Only postpone the scan for removable payloads. */
 export function createCommitCollectionWindow(leases?: Pick<OrdinaryEditorLeases, 'runIfFree'>,
   collectActionAdmissions?: (owner: string) => Promise<void>) {
   const transaction = createEngineStorageTransaction();
   const passes = new Map<string, { count: number; writes: number }>();
-  const collect: typeof collectCommitRows = (store, read, owner, done) => {
+  // One scheduling hint for the current owner. Never reuse a request, an answer or a reference
+  // across transactions. Switching accounts or reopening the page always starts with a sweep.
+  let sweptOwner: string | undefined;
+  let quietPasses = 0;
+  const canSkip = (owner: string) => sweptOwner === owner && ++quietPasses < QUIET_PASSES_PER_SWEEP;
+  const invalidate = (owner: string) => { if (sweptOwner === owner) sweptOwner = undefined; };
+  const sweep: typeof collectCommitRows = (store, read, owner, done) => {
+    sweptOwner = owner;
+    quietPasses = 0;
+    // A failed watermark write rolls the entire sweep back. The next transaction must retry.
+    store.transaction.addEventListener('abort', () => invalidate(owner), { once: true });
+    collectCommitRows(store, read, owner, done);
+  };
+  const collect: CommitCollector = (store, read, owner, done) => {
     const pass = passes.get(owner);
     if (pass) {
       pass.writes += 1;
-      if (pass.writes < COLLECTION_BATCH_SIZE) { done(); return; }
+      if (pass.writes < COLLECTION_BATCH_SIZE) { invalidate(owner); done(); return; }
       pass.writes = 0;
     }
-    collectCommitRows(store, read, owner, done);
+    sweep(store, read, owner, done);
+  };
+  collect.released = invalidate;
+  collect.quiet = (store, read, owner, done) => {
+    if (canSkip(owner)) { done(); return; }
+    collect(store, read, owner, done);
   };
   const begin = (owner: string) => {
     const pass = passes.get(owner) ?? { count: 0, writes: 0 };
@@ -290,7 +314,10 @@ export function createCommitCollectionWindow(leases?: Pick<OrdinaryEditorLeases,
       if (pass.count) return;
       passes.delete(owner);
       await transaction<void>('readwrite', (store, read, done) => {
-        const compact = () => collectCommitRows(store, read, owner, () => done(undefined));
+        const compact = () => {
+          if (canSkip(owner)) done(undefined);
+          else sweep(store, read, owner, () => done(undefined));
+        };
         // An older page may have swept a request after its editor retired.
         const scans = [['generation', RETIRABLE_EDITOR_PREFIX], ['generation', RETIRABLE_MANUAL_SCOPE_PREFIX],
           ['manual', RETIRABLE_MANUAL_SCOPE_PREFIX]] as const;

@@ -67,16 +67,24 @@ export function validateCommitReferences(store: IDBObjectStore, read: StorageRea
   const references = [...new Set(ids)];
   if (!references.length) { proceed(); return; }
   let remaining = references.length;
+  const changed = () => Object.assign(new Error('Saved request reference changed'), { code: 'commit-reference-changed' });
+  const checked = () => { if (!--remaining) proceed(); };
   for (const id of references) {
     read(store.get(['identity', owner, id]), (key: IDBValidKey | undefined) => {
-      if (!key) throw Object.assign(new Error('Saved request reference changed'), { code: 'commit-reference-changed' });
-      read(store.get(key), (value: { state?: string } | undefined) => {
-        if (!value || (id === activePredecessor && value.state === 'cancelled')) {
-          throw Object.assign(new Error('Saved request reference changed'), { code: 'commit-reference-changed' });
-        }
-        remaining -= 1;
-        if (!remaining) proceed();
-      });
+      if (!key) throw changed();
+      // A new Save must never continue a cancelled predecessor. Every other reference only
+      // needs its row to exist in this transaction, without copying the whole document.
+      if (id === activePredecessor) {
+        read(store.get(key), (value: { state?: string } | undefined) => {
+          if (!value || value.state === 'cancelled') throw changed();
+          checked();
+        });
+      } else {
+        read(store.getKey(key), found => {
+          if (found === undefined) throw changed();
+          checked();
+        });
+      }
     });
   }
 }

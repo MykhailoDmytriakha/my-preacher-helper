@@ -9,7 +9,7 @@ import { ManualScope, reconcileManualCaptures, retainedManualScopeRecord, sameMa
 import { equalValues } from './protocol';
 import { changedRecoveryChoice, discardRecoveryRecord } from './recoveryDiscard.client';
 import { pinRecoveryVersion, versionRecoveryRecord } from './recoverySource.client';
-import { activeOrdinaryEditorKey, collectCommitRows, manualStorageKey as key, readCommitRows, removeRetiredManualScope } from './retention.client';
+import { activeOrdinaryEditorKey, collectCommitRows, commitDependencyKey, manualStorageKey as key, readCommitRows, removeRetiredManualScope, type CommitCollector } from './retention.client';
 import { createEngineStorageTransaction, engineOwnerRange, readMatchingStoreEntries, validateCommitReferences, type StorageRead } from './storage.client';
 import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 
@@ -188,7 +188,7 @@ function persistManualWatermark(store: IDBObjectStore, read: StorageRead, waterm
 }
 
 /** Shares the commit database so a saved form cannot race collection of its predecessor. */
-export function createIndexedDbManualScopes(collect = collectCommitRows): ManualScopeStore {
+export function createIndexedDbManualScopes(collect: CommitCollector = collectCommitRows): ManualScopeStore {
   const transaction = createEngineStorageTransaction();
   const write = async (value: StoredManualScope, create: boolean, origin?: RecoveryOrigin) => {
     const frozen = validate(value) as StoredManualScope;
@@ -205,15 +205,28 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
         validateCommitReferences(store, read, frozen.owner, frozen.commitReferences, () => {
           const previous = existing?.record ? validate(existing) as StoredManualScope : null;
           // Active meeting stages can protect a request even before recording its explicit reference.
-          const keepsReferences = previous?.record.active && frozen.record.active
-            && !previous.record.autosaveGroupMeeting && !frozen.record.autosaveGroupMeeting
-            && !previous.record.recoverySavedRequestId
-            && previous.commitReferences.every(id => frozen.commitReferences.includes(id));
+          const plainUpdate = previous?.record.active && !previous.record.autosaveGroupMeeting && !frozen.record.autosaveGroupMeeting
+            && !previous.record.recoverySavedRequestId && !frozen.record.recoverySavedRequestId;
           const writeTarget = () => {
             store.put(storeDraftActionTimes(versionRecoveryRecord(frozen), 'manual'), key(frozen.owner, frozen.scopeId));
-            // An opening or an active update that only adds references has nothing to collect.
-            if ((create || keepsReferences) && !frozen.record.recoverySavedRequestId) { done(undefined); return; }
-            retireManualRecoverySources(store, read, frozen, validate, () => collect(store, read, frozen.owner, done));
+            if (create && !frozen.record.recoverySavedRequestId) { done(undefined); return; }
+            const sweep = () => collect(store, read, frozen.owner, done);
+            const saved = frozen.record.predecessor;
+            if (plainUpdate && (frozen.record.active || (collect.quiet && saved))) {
+              // Closing a dialog without dropping its predecessor still protects the same Save.
+              if (previous.commitReferences.every(id => frozen.commitReferences.includes(id))) { done(undefined); return; }
+              // A linked Save takes over the reference while it waits. Verify the actual dependency in
+              // this transaction. Initializing or cancelling the successor triggers collection.
+              const prior = previous.record.predecessor?.id;
+              if (collect.quiet && prior && saved?.predecessorId === prior) {
+                read(store.get(commitDependencyKey(frozen.owner, saved.id)), (held: { commitReferences?: string[] } | undefined) => {
+                  if (held?.commitReferences?.includes(prior)) done(undefined);
+                  else sweep();
+                });
+                return;
+              }
+            }
+            retireManualRecoverySources(store, read, frozen, validate, sweep);
           };
           // A follow/restart may drop an acknowledged predecessor. Settle its existing proof
           // before replacing that row and releasing the reference that proves the ACK.
@@ -321,7 +334,13 @@ export function createIndexedDbManualScopes(collect = collectCommitRows): Manual
           if (!record.predecessor) { finish(); return; }
           read(store.get(['identity', owner, record.predecessor.id]), (requestKey: IDBValidKey | undefined) => {
             if (!requestKey) { sweep(); return; }
-            read(store.get(requestKey), (request: { state: string } | undefined) => { if (request && ['acknowledged', 'cancelled'].includes(request.state)) finish(); else sweep(); });
+            read(store.get(requestKey), (request: { state: string } | undefined) => {
+              if (request && ['acknowledged', 'cancelled'].includes(request.state)) { finish(); return; }
+              // A pending Save stays referenced. No source or receipt can retire for a plain closed form.
+              if (request && !record.recoverySavedRequestId && !record.autosaveGroupMeeting && collect.quiet) {
+                collect.quiet(store, read, owner, done);
+              } else sweep();
+            });
           });
         });
       });

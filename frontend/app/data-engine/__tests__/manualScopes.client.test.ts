@@ -1,6 +1,7 @@
 import { createIndexedDbManualScopes } from '../manualScopes.client';
 import { createIndexedDbCommitStore } from '../commits.client';
 import { editorIdentity, manualScopeIdentity, retirableEditorIdentity } from '../editorIdentity';
+import { createCommitCollectionWindow } from '../retention.client';
 import { installStorageHarness } from './storageHarness';
 
 import type { StoredManualScope } from '../manualScopes.client';
@@ -197,6 +198,28 @@ describe('durable manual stages', () => {
     await stages.put(updated);
     expect((await stages.read('owner', updated.scopeId))?.record).toEqual(updated.record);
     expect(await commits.readByIds!('owner', [queued.id])).toEqual([]);
+  });
+
+  it('collects the old Save when the next form still names it but has already initialized', async () => {
+    const { collect } = createCommitCollectionWindow();
+    const stages = createIndexedDbManualScopes(collect), commits = createIndexedDbCommitStore(collect);
+    const first = await commits.create(request());
+    const stage = (saved: CommitRequest): StoredManualScope => {
+      const value = envelope();
+      value.record.predecessor = { id: saved.id, owner: value.owner, resource, value: saved.value!, predecessorId: saved.predecessor };
+      value.record.generation = saved.editGeneration;
+      value.record.savedGeneration = saved.editGeneration;
+      value.record.savedSelection = value.record.stage;
+      value.commitReferences = [saved.id];
+      return value;
+    };
+    await stages.create(stage(first));
+    await commits.compareAndSet(first, accepted(first));
+    await commits.releaseProjection!('owner', [first.id]);
+    const next = await commits.create({ ...request(), id: 'next', editGeneration: 2, predecessor: first.id, initialized: true });
+    expect(await commits.readByIds!('owner', [first.id])).toHaveLength(1);
+    await stages.put(stage(next));
+    expect(await commits.readByIds!('owner', [first.id, next.id])).toEqual([next]);
   });
 
   it('removes a terminal manual scope and its generation only after its parent closes', async () => {

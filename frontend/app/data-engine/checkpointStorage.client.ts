@@ -9,7 +9,7 @@ import { isResumableStudyNoteReturn, reconcileRecoveryRecord, recoveryCheckpoint
 import { recoveryChoiceFingerprint } from './recoveryChoice';
 import { recoveryOrigins } from './recoverySource';
 import { retireRecoveryVersions, versionRecoveryRecord } from './recoverySource.client';
-import { activeOrdinaryEditorKey, checkpointCommitReferences, collectCommitRows, commitProjectionKey, commitSnapshotKey } from './retention.client';
+import { activeOrdinaryEditorKey, checkpointCommitReferences, collectCommitRows, commitProjectionKey, commitSnapshotKey, type CommitCollector } from './retention.client';
 import { validateCommitReferences, type StorageRead } from './storage.client';
 import { storeDraftActionTimes } from './storedActionTimes';
 
@@ -36,8 +36,17 @@ function deviceCheckpointRecord(record: EditorRecord) {
 
 /** Reuse the same validation and retention rules inside an existing native transaction. */
 export function writeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record: EditorRecord,
-  creating: boolean, done: () => void, collect = collectCommitRows): void {
-  placeCheckpointRecord(store, read, record, creating, versionRecoveryRecord, () => collect(store, read, record.owner, done));
+  creating: boolean, done: () => void, collect: CommitCollector = collectCommitRows, mode: 'collect' | 'defer' | 'quiet' = 'collect'): void {
+  placeCheckpointRecord(store, read, record, creating, versionRecoveryRecord, released => {
+    // A letter remains a local write. If it dropped the last reference, the next maintenance pass must know.
+    if (mode === 'defer') {
+      if (released) collect.released?.(record.owner);
+      done();
+      return;
+    }
+    const run = !released && mode === 'quiet' ? collect.quiet ?? collect : collect;
+    run(store, read, record.owner, done);
+  });
 }
 
 /** Store the deciding copy and any later work it leaves for recovery in the same transaction. */
@@ -136,7 +145,7 @@ function whenAcceptedCopiesReleased(store: IDBObjectStore, read: StorageRead, ow
 
 /** The editor's rule for its own copy — kept while it holds the person's work, otherwise removed — without collecting rows. */
 function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record: EditorRecord,
-  creating: boolean, version: (record: EditorRecord) => EditorRecord, done: () => void): void {
+  creating: boolean, version: (record: EditorRecord) => EditorRecord, done: (released: boolean) => void): void {
   const frozen = validateRecoveryRecord(record, record.owner, record.editorId);
   read(store.get(checkpointKey(record.owner, record.editorId)), current => {
     if (creating && current !== undefined) throw new Error('Recovery target already exists');
@@ -151,6 +160,9 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
         }
       }
       const keeps = shouldRetainCheckpoint(frozen);
+      const retained = new Set(references);
+      const released = Boolean(frozen.completedCommits?.length) || (!keeps && Boolean(frozen.recoveryOrigins?.length))
+        || checkpointCommitReferences(current).some(id => !retained.has(id));
       if (keeps) {
         store.put(storeDraftActionTimes(deviceCheckpointRecord(version(frozen)), 'checkpoint'), checkpointKey(record.owner, record.editorId));
         // An older tab can deliver a request without being able to read the protected checkpoint.
@@ -166,7 +178,7 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
         if (editorId === null || editorId === frozen.editorId) return null;
         return { key: checkpointKey(frozen.owner, editorId), remove: () => deleteCheckpointRecord(store, frozen.owner, editorId), owns: value => Boolean(validateRecoveryRecord(value,
           frozen.owner, editorId, frozen.checkpoint.confirmed.resource)) };
-      }, done);
+      }, () => done(released));
     });
   });
 }

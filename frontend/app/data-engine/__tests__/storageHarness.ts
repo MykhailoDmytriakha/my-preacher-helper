@@ -10,6 +10,7 @@ export function installStorageHarness(indexes: Record<string, (value: unknown) =
   const completionCallbacks: Array<() => void> = [];
   const harness = { counts: freshCounts(), resetCounts: () => { harness.counts = freshCounts(); }, rows: new Map<string, unknown>(), holdCommit: false, finishCommit: undefined as (() => void) | undefined,
     readFailure: false, writeFailure: false,
+    onGet: undefined as ((key: unknown, keyOnly: boolean) => void) | undefined,
     onEnumeration: undefined as ((keys: boolean, count: number, wholeStore: boolean) => void) | undefined,
     writeFailureFor: undefined as ((key: unknown, value: unknown) => boolean) | undefined,
     onFullRead: undefined as ((kind: unknown, mode: IDBTransactionMode, count: number) => void) | undefined,
@@ -88,8 +89,8 @@ export function installStorageHarness(indexes: Record<string, (value: unknown) =
           };
           return { getAll: (range: KeyRange) => scan(range, false), getAllKeys: (range: KeyRange) => scan(range, true) };
         },
-        get: (key: unknown) => { harness.counts.gets += 1; return read(draft.get(JSON.stringify(key))); },
-        getKey: (key: unknown) => { harness.counts.gets += 1; return read(draft.has(JSON.stringify(key)) ? key : undefined); },
+        get: (key: unknown) => { harness.counts.gets += 1; harness.onGet?.(key, false); return read(draft.get(JSON.stringify(key))); },
+        getKey: (key: unknown) => { harness.counts.gets += 1; harness.onGet?.(key, true); return read(draft.has(JSON.stringify(key)) ? key : undefined); },
         put: (value: unknown, key: unknown) => {
           harness.counts.puts += 1;
           if (harness.writeFailure || harness.writeFailureFor?.(key, value)) throw new Error('disk full');
