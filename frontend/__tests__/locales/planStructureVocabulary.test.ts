@@ -29,6 +29,12 @@ const read = (bundle: Bag, dotted: string): string | undefined => {
 const locales: Array<[string, Bag]> = [['en', en as Bag], ['ru', ru as Bag], ['uk', uk as Bag]];
 
 describe('plan / structure vocabulary', () => {
+  it.each(locales)('keeps the in-progress move notice short beside Undo in %s', (_name, bundle) => {
+    const pending = read(bundle, 'structure.movePending');
+    expect(pending).toMatch(/^\S.*…$/u);
+    expect(pending).not.toBe(read(bundle, 'structure.movePoint'));
+  });
+
   /** Keys naming the SKELETON. None of them may call it a plan in any language. */
   const structureKeys = [
     'sermon.outline.title',
