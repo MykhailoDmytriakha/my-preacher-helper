@@ -60,7 +60,10 @@ it('asks once about a title conflict while the header and the scratch workspace 
   await act(async () => { await core!.titleBinding.save('Mine').catch(() => undefined); await settleEngine(); });
 
   await waitFor(() => expect(screen.getAllByRole('button', { name: 'freshness.conflictKeepMine' })).toHaveLength(1));
-  expect(screen.getAllByRole('button', { name: 'freshness.conflictTakeTheirs' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: 'dataSync.useStoredVersion' })).toHaveLength(1);
+  // Both titles stand next to the buttons that choose between them.
+  expect(screen.getByLabelText('dataSync.yourFieldVersion')).toHaveTextContent('Mine');
+  expect(screen.getByLabelText('dataSync.storedFieldVersion')).toHaveTextContent('Theirs');
 });
 
 

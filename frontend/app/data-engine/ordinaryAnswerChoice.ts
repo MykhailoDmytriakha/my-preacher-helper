@@ -3,6 +3,7 @@ import { cancellationScope } from './atomicCommits';
 import { commentPlaceTextTail } from './commentPlaceChoice';
 import { orderCommitRequests } from './commits';
 import { isDocumentEditor, isResourceActionEditor, readManualScopeIdentity } from './editorIdentity';
+import { keepsOwnReview, latestOwnWords } from './latestOwnWords';
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { projectSavedChoiceDependents } from './manualChoice';
 import { storedManualContinuation } from './manualReturnSources';
@@ -214,35 +215,31 @@ export function ordinaryChoiceCheckpoint(choice: OrdinaryAnswerChoice, source: S
   return { ...source, confirmed, draft: first.initialized ? first.intended : first.value, remoteCandidate };
 }
 
-/** A gesture or a separately reviewed text keeps its own comparison and its own copy. */
-const keepsOwnReview = (request: CommitRequest) => Boolean(request.groupFlowStepPlacement || request.councilTopicPlacement || request.outlinePointPlacement
-  || request.outlineSubpointMoves?.length || request.serviceOrderPlacement || request.serviceOrderStepPlacement || request.scratchPlacement
-  || request.hardQuestionPlacement || request.homileticMoveActions || request.thoughtBoardRepair || request.sourceNoteLink || request.sermonNoteText
-  || request.commentPlaceAction || request.commentTextOpening || request.councilTopicTextActions?.length);
+/** One line of this editor's own Saves about ordinary fields: no form, no second branch, no gesture with a review of its own. */
+export const answersPlainFields = (choice: OrdinaryAnswerChoice) => !choice.branched && !choice.manual.length && !choice.scope.some(keepsOwnReview);
 
-/**
- * «Mine» is what the person sees. The answered Save may be followed by their later words, and one person works in turn, so
- * the latest wording of every compared field is the one to keep, even when it returns to the opening words. A later edit that
- * meets another device's change nobody has compared yet stays out: it goes to the retained copies with its own question.
- */
+/** «Mine» is what the person sees: the latest wording of every compared field, see `latestOwnWords`. */
 export function withLatestOwnWords(choice: OrdinaryAnswerChoice, source: SessionCheckpoint, answered: SessionCheckpoint): SessionCheckpoint {
   const { confirmed, draft: submitted, conflicts } = answered;
-  const stored = answered.remoteCandidate?.value, opening = confirmed.value;
-  if (choice.branched || choice.manual.length || choice.scope.some(keepsOwnReview)
-    || !source.draft || !submitted || !opening || !stored || !conflicts.length) return answered;
-  const compared = conflicts.map(({ path }) => path);
-  const isCompared = (path: readonly string[]) => compared.some(item => equalValues(item, path));
-  const unseen = mergeDocumentFields(opening, source.draft, stored).conflicts.map(({ path }) => path).filter(path => !isCompared(path));
-  const draft = projectManualSelection(source.draft, submitted, unseen.map(manualConflictPath));
-  // The answered Save is what the later words continue. With it as the opening, a return to the first words is still an edit.
-  const base = projectManualSelection(opening, submitted, compared.filter(path => sameManualSelection(opening, draft, manualConflictPath(path))).map(manualConflictPath));
-  const questions = mergeDocumentFields(base, draft, stored).conflicts;
-  if (questions.some(({ path }) => !isCompared(path))) return answered;
-  return { ...answered, draft, confirmed: { ...confirmed, value: base },
-    conflicts: conflicts.map(conflict => {
-      const latest = questions.find(({ path }) => equalValues(path, conflict.path));
-      return latest ? { ...conflict, base: latest.base, mine: latest.mine } : { ...conflict, mine: conflict.theirs };
-    }) };
+  if (!answersPlainFields(choice)) return answered;
+  const words = latestOwnWords({ opening: confirmed.value, submitted, latest: source.draft, stored: answered.remoteCandidate?.value ?? null, conflicts });
+  return words ? { ...answered, draft: words.draft, confirmed: { ...confirmed, value: words.opening }, conflicts: words.conflicts } : answered;
+}
+
+/**
+ * The same for a draft that still carries its answered Save: a field typed back to its opening words looks untouched in the
+ * merge with the stored version, and «Keep mine» would hand over the other device's words. `saved` is the Save it continues.
+ */
+export function withReturnedWords(source: SessionCheckpoint, saved: CommitRequest | undefined): SessionCheckpoint {
+  const { confirmed, draft, remoteCandidate, conflicts } = source;
+  const submitted = saved && !keepsOwnReview(saved) ? source.pending[saved.id]?.value : undefined;
+  if (!submitted || !draft || !confirmed.value) return source;
+  const returned = conflicts.some(({ path }) => {
+    const at = manualConflictPath(path);
+    return sameManualSelection(confirmed.value, draft, at) && !sameManualSelection(confirmed.value, submitted, at);
+  });
+  const words = returned && latestOwnWords({ opening: confirmed.value, submitted, latest: draft, stored: remoteCandidate?.value ?? null, conflicts });
+  return words ? { ...source, draft: words.draft, confirmed: { ...confirmed, value: words.opening }, conflicts: words.conflicts } : source;
 }
 
 /** Keep a later form Save in its own form, separate from the editor's retained copies. */

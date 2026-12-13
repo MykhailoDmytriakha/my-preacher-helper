@@ -31,7 +31,7 @@ import type { ConflictDetail, DocumentData, FieldValue, Json, ResourceSnapshot }
 import type { Sermon, ThoughtsBySection } from '@/models/models';
 
 export function comparableSermonField(path: readonly string[]): boolean {
-  return (path.length === 1 && (path[0] === 'verse' || path[0] === 'planMode'))
+  return (path.length === 1 && (path[0] === 'title' || path[0] === 'verse' || path[0] === 'planMode'))
     || isPlanCellPath(path) || sermonNoteConflictTarget(path) !== undefined || outlineTitleConflictTarget(path) !== undefined
     || preparationConfirmationField(path) !== undefined || preparationTextField(path) !== undefined
     || preparationThesisField(path) !== undefined || exegeticalPointConflictId(path) !== undefined

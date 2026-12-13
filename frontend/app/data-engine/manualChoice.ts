@@ -17,8 +17,9 @@ import { hardQuestionBasisConflict, readBasisReferenceVersions, writeBasisRefere
 import { hardQuestionFieldTargets, hardQuestionReviewFrames, hardQuestionField, hardQuestionListVersion, readHardQuestionListVersions, type HardQuestionFieldReview } from './hardQuestionFieldAction';
 import { keepsBasisScripture } from './hardQuestionThemeLists';
 import { projectHomileticReview, reviewedHomileticList } from './homileticPlanChoice';
+import { keepsOwnReview, latestOwnWords } from './latestOwnWords';
 import { chooseLocalPlacement } from './localPlacementChoice';
-import { projectManualSelection, type ManualPath } from './manualScope';
+import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
 import { projectResourceOutlinePoint } from './outlinePointPlacement';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
@@ -117,8 +118,22 @@ export function exactManualRequest(stage: ManualStage | undefined, checkpoint: S
   return undefined;
 }
 
-export function exactManualWords(stage: ManualStage, request: CommitRequest): DocumentData {
-  return stage.record.predecessor?.id === request.id ? stage.value : request.value!;
+/** Whether the form's last Save continues the answered one. */
+function continuesSave(stage: ManualStage, request: CommitRequest, requests: ReadonlyMap<string, CommitRequest>): boolean {
+  const visited = new Set<string>();
+  let id = stage.record.predecessor?.id;
+  while (id && id !== request.id && !visited.has(id)) { visited.add(id); id = requests.get(id)?.predecessor ?? undefined; }
+  return id === request.id;
+}
+
+/** The form's own words for the answered Save: what the form shows, also when the person saved it again since. */
+export function exactManualWords(stage: ManualStage, request: CommitRequest, requests: ReadonlyMap<string, CommitRequest>,
+  stored: ResourceSnapshot): DocumentData {
+  if (stage.record.predecessor?.id === request.id) return stage.value;
+  const submitted = request.value!, { result } = request;
+  if (result?.kind !== 'conflict' || keepsOwnReview(request) || !continuesSave(stage, request, requests)) return submitted;
+  return latestOwnWords({ opening: request.baseline.value, submitted, stored: stored.value, conflicts: result.conflicts,
+    latest: projectManualSelection(submitted, stage.value, stage.record.selection) })?.draft ?? submitted;
 }
 
 export interface ExactManualChoice {
@@ -142,9 +157,14 @@ function afterChoice(confirmed: ResourceSnapshot, draft: DocumentData | null, ge
 
 export function manualChoiceFrames(request: CommitRequest, value: DocumentData, stored: ResourceSnapshot) {
   const prepared = request.initialized && request.command;
-  const basis = prepared ? request.working : request.baseline;
+  const opening = prepared ? request.working : request.baseline;
   const reviewed = prepared ? replaySavedChoiceDelta(stored.resource, request.value, value, request.intended) : value;
   const conflicts = request.result?.kind === 'conflict' ? request.result.conflicts : [];
+  // A compared field typed back to its opening words is still the person's edit: it continues the answered Save.
+  const submitted = prepared ? request.intended : request.value;
+  const returned = keepsOwnReview(request) || !opening.value || !submitted ? [] : conflicts.map(({ path }) => manualConflictPath(path))
+    .filter(path => sameManualSelection(opening.value, reviewed, path) && !sameManualSelection(opening.value, submitted, path));
+  const basis = returned.length ? { ...opening, value: projectManualSelection(opening.value!, submitted!, returned) } : opening;
   const ordered = conflicts.filter(isOrderedSermonMetadata);
   if (ordered.length) return { ...sermonHeaderReviewFrames(basis, reviewed, stored, ordered, request.sermonChurchFill),
     conflicts: conflicts.filter(conflict => !isOrderedSermonMetadata(conflict)) };
@@ -419,7 +439,7 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
     const basis = projected.get(privateStage.predecessorId);
     if (basis === undefined) throw Object.assign(new Error('The shown saved copy changed'), { code: 'decision-changed' });
     const value = replaySavedChoiceDelta(stored.resource, privateStage.base, privateStage.value, basis);
-    later.push(retain(JSON.stringify(['stage', privateStage.scopeId, privateStage.generation]), value));
+    if (!equalValues(value, draft)) later.push(retain(JSON.stringify(['stage', privateStage.scopeId, privateStage.generation]), value));
   }
   return [...unsignedPlacementFields(owner, chosen, stored, decidingEditorId), ...later];
 }

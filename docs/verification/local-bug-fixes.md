@@ -14175,3 +14175,10 @@ No runtime change. No ordinary screen combines this precise synthetic request. T
 
 - The same notice now says “Moving…” in English and uses the corresponding verb in the other two languages. It still waits for acceptance before announcing a completed move.
 - The real translation bundles failed the three new checks before the change and passed all 14 vocabulary checks afterwards. On the structure board in hidden Chrome, the pending notice and its enabled Undo button were both visible before the delayed response. Clicking it before the reply produced two acknowledgements and restored the original three points in order, on the server and after reloading the page. Local emulator captures in `dec12-queue-series/after-j/green-pendingUndo-next-e3ca7108`.
+
+### 2026-12-13 — Keep the words shown on the sermon page (BUG-20261204-keep-mine-writes-older-own-words)
+
+- Open a sermon, save its title or one thought twice offline, change it on a second device, then reconnect. Compare the last local wording and the saved version. A fresh edit on the phone while the dialog is open must supersede its previous offer. A later change outside the compared field must survive either choice.
+- On dd9707c21 the six focused suites failed 29 of 246 checks with the new tests alone. All 246 passed with the fix. They include returning to the opening words before and after the phone edit, a second Save and both answers. The tests check delivery when the device copy has already been retired.
+- In a 390 px Chromium viewport against local Auth and Firestore emulators, reviewed the title and thought comparisons in both themes. A second phone correction changed the comparison. Confirmed the last selected wording in the served document and after reload, including a fresh draft typed during the comparison. The studies note path has a separate follow-up.
+- For a release check, use a disposable test sermon, make two offline saves and edit the same field from the other device before reconnecting. Check the exact text on both devices after the answer. No production user data was read in this local run.

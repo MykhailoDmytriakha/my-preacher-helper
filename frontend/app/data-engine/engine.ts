@@ -4720,7 +4720,7 @@ export class DataEngine {
             ...(choice === 'remote' && { confirmedLists: comparison.hardQuestionListItems }),
           },
         } : undefined;
-        await controller.resolveExactManualChoice({ choice, titles, request, stored, value: exactManualWords(shown, request), selection, privateStage,
+        await controller.resolveExactManualChoice({ choice, titles, request, stored, value: exactManualWords(shown, request, this.commitRecords, stored), selection, privateStage,
           hardQuestionReview,
           choiceTime: action?.kind === 'document-metadata' ? action.time : undefined }, () => {
           active(); assertComparison();

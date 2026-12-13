@@ -68,6 +68,27 @@ describe('«Keep my changes» after several own edits', () => {
     return { mac, phone, editor, other, choose };
   }
 
+  // Nothing can be saved while the question is open. Words typed meanwhile must neither block the answer nor be lost by it.
+  const typedBeside: Record<string, DocumentData> = { sermons: { verse: 'John 3:16' }, groups: { description: 'Typed beside' },
+    councils: { title: 'Typed beside' }, studyNotes: { tags: ['beside'] } };
+  it.each(fields.flatMap(field => [1, 2].flatMap(saves => (['local', 'remote'] as const).map(choice => ({ field, name: field.name, saves, choice })))))(
+    '$name, own saves waiting: $saves, answered $choice: what was typed in another field meanwhile stays', async ({ field, saves, choice }) => {
+      const { mac, phone, editor, other, choose } = await start(field);
+      for (let i = 1; i <= saves; i += 1) await type(mac, editor, field, `My words ${i}`);
+      await type(phone, other, field, 'Words of the phone');
+      await mac.goOnline();
+      await world.settle();
+      const beside = typedBeside[field.ref.collection];
+      await mac.run(async () => { const { checkpoint } = editor.getState(); await editor.edit({ ...checkpoint.draft, ...beside }, checkpoint); });
+      const { shown, stored, questions } = await choose(choice);
+      const kept = choice === 'local' ? `My words ${saves}` : 'Words of the phone';
+      expect([read(field, shown), read(field, stored)]).toEqual([kept, kept]);
+      expect(shown).toMatchObject(beside);
+      expect(stored).toMatchObject(beside);
+      // The later own Save that lost to the stored words may still be offered among the unsent copies. Nothing is asked again.
+      expect(questions.filter(({ kind }) => choice === 'local' || kind !== 'recovery')).toEqual([]);
+    });
+
   it.each(fields)('$name: returning to the original words is the last local edit', async field => {
     const { mac, phone, editor, other, choose } = await start(field);
     await type(mac, editor, field, 'Older laptop text');

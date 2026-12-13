@@ -858,9 +858,12 @@ it.each(['remote', 'local', 'racing capture', 'private words'] as const)('settle
     expect(inB.getState().savedIntentReplaceable).toBe(true);
     if (choice === 'private words') {
       await inB.edit({ ...inB.getState().checkpoint.draft!, description: 'Private words typed in B' });
-      await expect(inB.acceptRemote()).rejects.toMatchObject({ code: 'other-changes-first' });
-      expect(inB.getState().checkpoint.draft?.description).toBe('Private words typed in B');
-      expect((await h.commits.list('owner')).map(request => request.state)).toEqual(['conflict', 'queued']);
+      // Words typed meanwhile cannot be saved before the answer, so they must not block it. Another device changed the
+      // description too and nobody has compared that yet, so they wait as a copy of their own instead of replacing it.
+      await inB.acceptRemote();
+      expect(inB.getState().checkpoint).toMatchObject({ draft: { title: stored, description: 'Independent server field' }, conflicts: [] });
+      expect((await b.listRecoverable(resource)).map(item => item.record.checkpoint.draft?.description)).toContain('Private words typed in B');
+      expect(h.server.value).toMatchObject({ title: stored, description: 'Independent server field' });
       return;
     }
     await waitFor(async () => {
@@ -1399,7 +1402,8 @@ it.each([
     await waitFor(() => expect(editor.getState().result?.kind).toBe('conflict'));
     await form.recover(first.editorId);
     expect(form.getState()?.exactChoice).toBe(true);
-    expect(form.getState()?.comparison).toMatchObject({ requestId: first.id, mine: { title: 'Earlier Save in A' } });
+    // The same form saved twice: its latest wording is the one compared.
+    expect(form.getState()?.comparison).toMatchObject({ requestId: first.id, mine: { title: twice ? 'Second Save in A' : 'Earlier Save in A' } });
     if (variant === 'document must not decide') {
       await expect(editor.acceptRemote()).rejects.toMatchObject({ code: 'pending-delivery-first' });
     }
@@ -1442,7 +1446,7 @@ it.each([
 });
 
 it.each(['private text above the answer', 'original editor must use the form', 'generation mismatch'] as const)(
-  'protects the exact manual answer, %s', async variant => {
+  'keeps exactly the manual answer the form shows, %s', async variant => {
   const { h, a, b, inA, inB } = await setup();
   const c = h.createBrowser().engine;
   try {
@@ -1491,19 +1495,16 @@ it.each(['private text above the answer', 'original editor must use the form', '
       return;
     }
     await form.update(value => ({ ...value, title: 'Private words typed after A2' }));
+    // «Mine» is what the form shows, the words just typed included, and the button keeps exactly that.
+    expect(form.getState()?.comparison).toMatchObject({ mine: { title: 'Private words typed after A2' } });
     await form.resolve('local');
     c.setOnline(true); await c.retry();
-    await waitFor(() => expect(h.server).toMatchObject({ value: { title: 'Earlier Save in A' }, metadata: { revision: 3 } }));
+    await waitFor(() => expect(h.server).toMatchObject({ value: { title: 'Private words typed after A2' }, metadata: { revision: 3 } }));
     editor.dispose();
     const reopened = await c.openEditor(resource, editorIdentity('tab-C', resource, 'group', 'reopened-C'));
     const drafts = await c.listRecoveryChoices(resource, true);
-    const privateDraft = drafts.find(copy => copy.record.checkpoint.draft?.title === 'Private words typed after A2');
-    expect(privateDraft).toBeDefined();
-    expect(drafts.some(copy => copy.record.checkpoint.draft?.title === 'Later Save in B')).toBe(true);
+    expect(drafts.map(copy => copy.record.checkpoint.draft?.title)).toEqual(['Later Save in B']);
     reopened.dispose();
-    const restored = await c.recoverEditor(resource, editorIdentity('tab-C', resource, 'group', 'restore-private'), privateDraft!.id);
-    expect(restored.getState().checkpoint).toMatchObject({ dirty: true, draft: { title: 'Private words typed after A2' } });
-    expect(h.server.value?.title).toBe('Earlier Save in A');
   } finally { a.dispose(); b.dispose(); c.dispose(); }
 });
 

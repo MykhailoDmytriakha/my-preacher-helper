@@ -203,8 +203,9 @@ it.each(['local', 'remote'] as const)('keeps later typing across native commit a
     await settleEngine();
 
     expect(s.editor.getState().checkpoint.draft).toMatchObject({ title: 'later typed words', scratch: remoteSibling });
+    // Once the question is answered nothing holds these words back: they wait on the device or are already delivered.
     const disk = await s.h.checkpoints.read(owner, s.editorId);
-    expect(disk?.checkpoint.draft).toMatchObject({ title: 'later typed words', scratch: remoteSibling });
+    expect(disk ? disk.checkpoint.draft : s.h.server.value).toMatchObject({ title: 'later typed words', scratch: remoteSibling });
   } finally {
     s.h.storage.holdCompletionAfterCommit = undefined;
     if (held) s.h.storage.finishCompletion();
@@ -238,8 +239,9 @@ it.each(['local', 'remote'] as const)('retains typing entered after the %s choic
     await settleEngine();
 
     expect(s.editor.getState().checkpoint.draft).toMatchObject({ title: 'typed after choice click', scratch: remoteSibling });
+    // Once the question is answered nothing holds these words back: they wait on the device or are already delivered.
     const disk = await s.h.checkpoints.read(owner, s.editorId);
-    expect(disk?.checkpoint.draft).toMatchObject({ title: 'typed after choice click', scratch: remoteSibling });
+    expect(disk ? disk.checkpoint.draft : s.h.server.value).toMatchObject({ title: 'typed after choice click', scratch: remoteSibling });
   } finally {
     release();
     projectionSpy.mockRestore();

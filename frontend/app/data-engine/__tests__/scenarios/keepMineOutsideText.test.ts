@@ -37,7 +37,7 @@ async function start(collection: string, initial: DocumentData) {
     }
     return { saved: (await world.snapshot(ref)).value!, shown: shown.draft!, compared, questions: await world.questions() };
   };
-  const change = async (device: WorldDevice, view: ManagedEditor, value: DocumentData, field: 'thought-lock' | 'outline-title' | 'group-block-status' | 'group-step-duration' | 'title', rowId: string) => device.run(async () => {
+  const change = async (device: WorldDevice, view: ManagedEditor, value: DocumentData, field: 'thought-lock' | 'outline-title' | 'group-block-status' | 'group-block-title' | 'group-step-duration' | 'title', rowId: string) => device.run(async () => {
     const shown = view.getState().checkpoint;
     await view.edit({ ...shown.draft, ...value }, shown, field === 'title' ? { field, time: null } : { field, rowId, time: null });
     await view.save();
@@ -58,6 +58,31 @@ it.each([true, false])('a group minute goes 5 → 10 → 5, keep local %s', asyn
   expect(row(saved, 'flow').durationMin).toBe(local ? 5 : 15);
   expect(row(saved, 'templates').status).toBe('filled');
   expect(compared).toMatchObject({ mine: 5, stored: 15 });
+});
+
+it('taking the saved minute leaves a block title typed later in place', async () => {
+  const { mac, phone, editor, other, change } = await start('groups', group);
+  const ref = { collection: 'groups', id: 'mine' };
+  const duration = (n: number) => ({ flow: [{ ...group.flow[0], durationMin: n }] });
+  await change(mac, editor, duration(10), 'group-step-duration', 'step');
+  await change(mac, editor, duration(12), 'group-step-duration', 'step');
+  await change(phone, other, duration(15), 'group-step-duration', 'step');
+  await mac.goOnline();
+  await world.settle();
+  // Nothing can be saved while the question is open, so the title waits in the field.
+  await mac.run(async () => {
+    const { checkpoint } = editor.getState();
+    await editor.edit({ ...checkpoint.draft, templates: [{ ...block, title: 'A later title' }] }, checkpoint, { field: 'group-block-title', rowId: block.id, time: null });
+  });
+  const shown = editor.getState().checkpoint;
+  await mac.run(() => editor.acceptRemote(undefined, shown));
+  if (mac.shown(ref).status.canSave) await mac.save(ref);
+  await world.settle();
+  const saved = (await world.snapshot(ref)).value!;
+  expect(row(saved, 'flow').durationMin).toBe(15);
+  expect(row(saved, 'templates').title).toBe('A later title');
+  expect(row(editor.getState().checkpoint.draft!, 'templates').title).toBe('A later title');
+  expect((await world.questions()).filter(({ kind }) => kind !== 'recovery')).toEqual([]);
 });
 
 it('the lock goes off → on → off', async () => {

@@ -23,6 +23,7 @@ import { readServiceStepTextChoice } from './serviceOrderStepChoice';
 import { readThoughtLockConflict, thoughtLockConflictId } from './thoughtLockAction';
 import { readThoughtPlacementChoice, thoughtPlacementConflictId } from './thoughtPlacementAction';
 import { readThoughtTagChoice } from './thoughtTagAction';
+import { thoughtTextConflictId } from './thoughtTextAction';
 
 import type { RowFieldTarget, RowValue } from './rowFieldAction';
 import type { SessionCheckpoint } from './session';
@@ -216,8 +217,13 @@ export function readSermonConflict(checkpoint: SessionCheckpoint) {
   const stored = readSermonConflictField(remoteCandidate.value, path);
   const identity = JSON.stringify([path, mine, stored, remoteCandidate.metadata, checkpoint.editGeneration]);
   if (JSON.stringify(mine) === JSON.stringify(stored)) return undefined;
-  if (path.length === 1 && field === 'verse' && typeof mine.value === 'string' && typeof stored.value === 'string') {
-    return { kind: 'verse' as const, identity, mine: mine.value, stored: stored.value };
+  const words = equalValues(path, ['title']) ? 'title' as const : equalValues(path, ['verse']) ? 'verse' as const
+    : thoughtTextConflictId(path) ? 'thought-text' as const : undefined;
+  // The answered Save may say something else than the draft only when the person saved these words again since.
+  const reported = equalValues(mine, conflicts[0].mine) || Object.values(checkpoint.pending)
+    .some(({ value }) => value && equalValues(readSermonConflictField(value, path), conflicts[0].mine));
+  if (words && reported && typeof mine.value === 'string' && typeof stored.value === 'string') {
+    return { kind: words, identity, mine: mine.value, stored: stored.value };
   }
   const confirmation = readSermonPreparationConfirmation(checkpoint);
   if (confirmation) {

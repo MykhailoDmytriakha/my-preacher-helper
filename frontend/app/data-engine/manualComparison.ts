@@ -87,7 +87,7 @@ export function manualComparison(form: ReturnType<ManualScope['getState']>, pare
       const observed = parent.remoteCandidate ?? parent.confirmed;
       if (canReplaceSnapshot(stored, observed)) stored = observed;
       if (!stored.value || stored.metadata?.deleted) return undefined;
-      const authored = exact ? exactManualWords(form, exact) : form.value;
+      const authored = exact ? exactManualWords(form, exact, requests, stored) : form.value;
       const { basis, reviewed, conflicts: reviewedConflicts } = manualChoiceFrames(request, authored, stored);
       const conflicts = preachDateReviewConflicts(basis.value, reviewed, stored.value, reviewedConflicts);
       const listChoices = exact ? readHardQuestionListVersions(conflicts, reviewed, stored.value) : [];

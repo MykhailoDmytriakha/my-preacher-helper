@@ -78,8 +78,10 @@ export function sermonConflictComparison(checkpoint: SessionCheckpoint, t: TFunc
     return { identity, title: t('thought.editorLabel'), valueKind: 'field', scopedChoice: true,
       mine: comparison.mine || t('dataSync.emptyField'), stored: comparison.stored || t('dataSync.emptyField') };
   }
-  if (kind === 'verse') {
-    return { identity, title: t('addSermon.verseLabel'), mine: comparison.mine, stored: comparison.stored, scopedChoice: true };
+  if (kind === 'title' || kind === 'verse') {
+    const words = (value: string) => value || t('dataSync.emptyField');
+    return { identity, title: kind === 'title' ? fieldLabel(t, 'title') : t('addSermon.verseLabel'),
+      mine: words(comparison.mine), stored: words(comparison.stored), scopedChoice: true };
   }
   if (kind === 'recovered-sermon-church') {
     const words = (value: unknown) => churchFieldWords(value) ?? t('calendar.unspecifiedChurch');
