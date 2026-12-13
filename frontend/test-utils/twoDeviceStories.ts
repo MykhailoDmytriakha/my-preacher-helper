@@ -97,11 +97,24 @@ export async function play(field: Field, origin: Origin, steps: readonly Step[])
   }
 }
 
+/**
+ * The story on a document the server has long known depends on the field and the steps alone, so one file plays it once for
+ * every origin that is compared with it (`created`, `known, its row added by a queued Save`, ...). Nothing is left out: the same
+ * result is compared every time, it is only not worked out again. A world is never shared: each play builds and disposes its own.
+ */
+const knownStories = new Map<string, ReturnType<typeof play>>();
+const known = (field: Field, steps: readonly Step[]) => {
+  const key = JSON.stringify([field.collection, field.name, field.path, steps]);
+  let result = knownStories.get(key);
+  if (!result) { result = play(field, 'known', steps); knownStories.set(key, result); }
+  return result;
+};
+
 /** The story ends as it does on a document the server has long known. */
 export async function sameAsKnown(field: Field, origin: Origin, steps: readonly Step[]) {
   const { expected, ...result } = await play(field, origin, steps);
-  const { expected: _known, ...known } = await play(field, 'known', steps);
-  expect(result).toEqual(known);
+  const { expected: _known, ...baseline } = await known(field, steps);
+  expect(result).toEqual(baseline);
   return { ...result, expected };
 }
 

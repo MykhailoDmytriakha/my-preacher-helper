@@ -50,6 +50,13 @@ describe('two different points moved from the same sermon outline', () => {
     expect((await world.snapshot(sermonRef)).value?.outline).toEqual(expected);
   });
 
+  it.each([false, true])('applies both moves without clocks if both orders give the same outline, reverse %s', async reverse => {
+    const afterB = { id: 'a', after: plan('bacde') };
+    expect((await send(reverse ? afterB : crossing, null)).kind).toBe('acknowledged');
+    expect((await send(reverse ? crossing : afterB, null)).kind).toBe('acknowledged');
+    expect((await world.snapshot(sermonRef)).value?.outline).toEqual(plan('cbade'));
+  });
+
   it.each([null, 198])('holds two moves to the beginning without a reliable order (%s)', async offset => {
     expect((await send(first, 200)).kind).toBe('acknowledged');
     expect(await send(other, offset)).toMatchObject({ kind: 'conflict', conflicts: [{ path: ['outline', 'id:e', 'position'],

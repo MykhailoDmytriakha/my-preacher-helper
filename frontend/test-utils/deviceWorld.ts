@@ -61,6 +61,9 @@ interface WorldDevicePorts {
   recoveryPresence?: RecoveryPresencePort;
 }
 
+/** Quiet turns the world waits for, and how often it looks at the queues in between (the counters are looked at every turn). */
+const QUIET = 300, SAMPLE = 10;
+
 export class DeviceWorld {
   get now() { return Date.now(); }
   readonly server = installWorldFirestore(() => this.now);
@@ -110,18 +113,27 @@ export class DeviceWorld {
     await this.settle();
   }
   async settle(bound = 20000) {
-    let previous = '', quiet = 0;
+    let pending = '', counters = '', quiet = 0;
     for (let index = 0; index < bound; index++) {
       await Promise.resolve();
       if (index % 300 === 0) jest.advanceTimersByTime(0);
-      const signature = JSON.stringify([this.server.activity, this.server.pending, ...this.devices.flatMap(device => [device.storage.activity, device.storage.pending, device.engine?.getPending()])]);
-      if (signature === previous && !this.server.pending && this.devices.every(device => !device.storage.pending)) quiet++; else quiet = 0;
-      if (quiet === 300) {
+      // The counters of the server and of every device's storage only ever grow, so any work shows in them at once: they are read
+      // every turn. The queues are a deep copy of every pending entry: they are read every `SAMPLE` turns and whenever a counter
+      // moved. The world is quiet after `QUIET` turns in which nothing moved, as before; a change of a queue alone is noticed at
+      // most `SAMPLE` turns late, which only makes the wait longer.
+      const now = `${this.server.activity},${this.server.pending}|${this.devices.map(device => `${device.storage.activity},${device.storage.pending}`).join('|')}`;
+      let moved = now !== counters;
+      counters = now;
+      if (moved || index % SAMPLE === 0) {
+        const queues = JSON.stringify(this.devices.map(device => device.engine?.getPending()));
+        if (queues !== pending) { moved = true; pending = queues; }
+      }
+      if (!moved && !this.server.pending && this.devices.every(device => !device.storage.pending)) quiet++; else quiet = 0;
+      if (quiet === QUIET) {
         const stuck = this.devices.flatMap(device => device.online ? device.engine.getPending().filter(entry => ['queued', 'sending'].includes(entry.state)) : []);
         if (stuck.length) throw new Error(`World stopped with runnable delivery: ${JSON.stringify(stuck)}`);
         return;
       }
-      previous = signature;
     }
     throw new Error(`World did not settle in ${bound} microtask turns`);
   }
