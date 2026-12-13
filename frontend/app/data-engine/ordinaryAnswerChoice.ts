@@ -33,12 +33,23 @@ export interface OrdinaryAnswerChoice {
   branched: boolean;
 }
 
-function ordinaryUpdate(request: CommitRequest, commentPlaceContinuation = false, behindProvedSave = false): boolean {
+/**
+ * Whether a Save made on a document that this device created without the network stands on the copy that creation produced.
+ * A note's does always. For any other kind it does when the question asked about plain fields of the document itself: that answer is
+ * the field's own and speaks for nothing else, so the later Saves of the chain are proved and kept (`offlineCreatedTakeSaved.test.ts`).
+ * A question about a row of a list (a thought, a step, a section) keeps the answers of its own rows for a creation not yet answered
+ * (`ownChainNewDocument.test.ts`).
+ */
+function createdCopyStands(first: CommitRequest): boolean {
+  if (first.baseline.resource.collection === 'studyNotes') return true;
+  const answer = first.result;
+  return answer?.kind === 'conflict' && answer.conflicts.length > 0 && answer.conflicts.every(({ path }) => path.length === 1);
+}
+
+function ordinaryUpdate(request: CommitRequest, commentPlaceContinuation = false, behindProvedSave = false, created = createdCopyStands(request)): boolean {
   const { baseline, value, command } = request;
   // A Save made on a document that this device created without the network stands on the copy that creation produced, not on the empty baseline:
-  // once initialized it holds that copy, and a later one still waiting carries the copy of the Save it follows.
-  // Only for notes: a document with rows keeps its own answers for a creation that has not been answered yet (`ownChainNewDocument.test.ts`).
-  const created = baseline.resource.collection === 'studyNotes';
+  // once initialized it holds that copy, and a later one still waiting carries the copy of the Save it follows (`createdCopyStands`).
   const standsOnCopy = baseline.value !== null
     || (created && (ordinaryBasis(request).value !== null || (behindProvedSave && request.predecessor !== null && !request.initialized)));
   return !request.atomic && !request.retentionScope && standsOnCopy && value !== null
@@ -87,7 +98,7 @@ function candidateOrdinaryAnswer(first: CommitRequest, requests: readonly Commit
   for (const request of scope.slice(1)) {
     if (!request.predecessor || !proved.has(request.predecessor) || request.state !== 'queued'
       || request.initialized || request.command || !equalValues(request.baseline.resource, first.baseline.resource)) return null;
-    if (!ordinaryUpdate(request, Boolean(first.commentPlaceAction), true)) {
+    if (!ordinaryUpdate(request, Boolean(first.commentPlaceAction), true, createdCopyStands(first))) {
       const identity = readManualScopeIdentity(request.editorId);
       if (!identity || !isDocumentEditor(identity.parentEditorId, first.baseline.resource)
         || !request.baseline.value || !request.value || request.atomic || request.retentionScope
@@ -359,7 +370,7 @@ function equivalentCouncilCopy(checkpoint: SessionCheckpoint, first: CommitReque
 
 /** A form's parent overlays only its selected fields on the ordinary draft it currently holds. */
 function composedManualCoverage(choice: OrdinaryAnswerChoice, sources: ManualChoiceSources): CoveredSavedAnswer[] {
-  const ordinary = choice.scope.filter(request => ordinaryUpdate(request));
+  const ordinary = choice.scope.filter(request => ordinaryUpdate(request, false, false, createdCopyStands(choice.first)));
   const byId = new Map(choice.scope.map(request => [request.id, request]));
   return choice.manual.flatMap(request => {
     const source = sources.get(request.id);

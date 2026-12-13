@@ -14655,3 +14655,7 @@ The proof that the words of a block are the person's own was refused when anothe
 ### 2026-12-13 — Return to earlier words of a prayer or a template (BUG-20261213-prayer-return-sent-with-earlier-time)
 
 Words that a third save wrote again were taken for those of the first one, which the server had already set aside, and an older edit of the phone won. A field written again by a later waiting save is now that save's own, with its own time. Five parts of the correction were switched off in turn, and each turned its story red.
+
+### 2026-12-13 — Answer about a record that was created offline (BUG-20261213-offline-created-record-loses-last-save)
+
+The chain of own saves after an offline creation was recognised for notes alone, and for nine other kinds taking the saved version dropped the last save in silence. One rule now covers every kind whose question is about a plain field of the document. A question about a row keeps the rule of its rows. Nine of eleven stories were red before.
