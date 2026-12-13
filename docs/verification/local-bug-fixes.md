@@ -14369,3 +14369,9 @@ In the local case `dec13-editor-and-actions`, the focused ordering, return and d
 A value that matches the opening may still be the last thing the preacher deliberately typed. Carry that action through an answer about a different field. The original reproductions affected note text and title, council sections and group blocks.
 
 The combined red and green ordering runs are in `dec13-editor-and-actions/runs/f-orders-from-e-*`. In Chrome on local emulators, the laptop changed duration, rewrote the content, titled the step and returned the content to its opening words. The phone changed duration and content. Without a measured order, taking the phone's 78 minutes left a second choice about the words. Each answer survived reload with the independent step title. See `after-aa/groupReturnKeep` and `after-aa/groupReturnSaved`.
+
+### 2026-12-13 — Show both meeting durations when the same save also includes text (BUG-20261016-engine-asks-instead-of-chronology)
+
+The comparison previously disappeared whenever the request changed another field of the group as well. Use the existing single-field conflict and keep independent changes. A fixed example and generated histories exercise mixed saves.
+
+On the emulator the old group page asked for a choice without either number. Hidden Chrome on the new build showed 61 and 78 minutes. Taking 78 kept the laptop's block content after reload. See `dec13-editor-and-actions`, the failing and passing `groupDurationBody` runs on after-x and after-y and the focused tests in `f-orders-from-e-*`.

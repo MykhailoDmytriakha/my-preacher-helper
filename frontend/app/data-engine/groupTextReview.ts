@@ -127,17 +127,7 @@ export function readGroupFlowFieldConflict(checkpoint: SessionCheckpoint) {
       scalar.path, scalar.mine, scalar.stored]) };
   const versions = groupFlowFieldVersions(answeredSave(checkpoint), draft);
   if (!versions || versions.mine === versions.stored || !draft || !confirmed.value || !remoteCandidate) return undefined;
-  const { field, target, id, path, before, mine, stored } = versions;
-  const compared = (value: DocumentData) => {
-    const rows = replaceExistingRowField(value[target.field], id, before, target);
-    const normalized = target.field === 'templates' && Array.isArray(rows) ? rows.map(row => object(row) && row.id === id
-      ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'updatedAt')) : row) : rows;
-    return { ...withoutBookkeeping(value), [target.field]: normalized };
-  };
-  // The answered Save itself must be about this field alone. What the person changed elsewhere after it goes on by itself.
-  const [answered] = Object.values(checkpoint.pending).sort((a, b) => a.generation - b.generation);
-  if (!checkpoint.unreadableRowProofs?.length && field !== 'content' && field !== 'notes'
-    && !equalValues(compared(confirmed.value), compared(answered?.value ?? draft))) return undefined;
+  const { field, path, mine, stored } = versions;
   return { field, mine, stored,
     identity: JSON.stringify([checkpoint.editGeneration, remoteCandidate.metadata?.generation, remoteCandidate.metadata?.revision, path, mine, stored]) };
 }

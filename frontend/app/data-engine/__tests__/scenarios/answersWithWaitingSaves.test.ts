@@ -130,6 +130,8 @@ it.each<[string, History]>([
     { kind: 'council', compared: 'topic', saves: [{ topic: 'S1', question: 'Q1' }, { question: 'Q2' }], phone: 'SP', phoneAlso: { question: 'QP' }, choice: 'keep' }],
   ['the comparison stays when another field was saved later',
     { kind: 'group', compared: 'duration', saves: [{ duration: '61' }, { block: 'B1' }], phone: '63', choice: 'keep' }],
+  ['the comparison stays when the answered Save holds another field too',
+    { kind: 'group', compared: 'duration', saves: [{ duration: '61', content: 'K1' }], phone: '63', choice: 'take' }],
   ['a neighbour saved and then typed on is not asked about, group',
     { kind: 'group', compared: 'content', saves: [{ content: 'K1' }, { duration: '21' }], phone: 'KP', typing: { duration: '23' }, choice: 'take' }],
   ['a neighbour saved and then typed on is not asked about, note',
@@ -153,7 +155,7 @@ it('keeps every promise over random histories', async () => {
   for (let index = 0; index < 40; index += 1) {
     const kind = pick(['note', 'group', 'council'] as const), ids = Object.keys(kinds[kind].fields), first = pick(ids);
     const saves = Array.from({ length: pick([2, 3, 6]) }, (_, step) => Object.fromEntries(
-      (step ? [pick(ids), ...(random() < 0.3 ? [pick(ids)] : [])] : [first]).map(id => [id, word(id)])));
+      [step ? pick(ids) : first, ...(random() < 0.3 ? [pick(ids)] : [])].map(id => [id, word(id)])));
     const history: History = { kind, compared: first, saves, phone: word(first), choice: pick(['keep', 'take'] as const), clocks: random() < 0.3,
       ...(random() < 0.35 && { typing: (id => ({ [id]: word(id) }))(pick(ids)) }) };
     const problems = await broken(history);
