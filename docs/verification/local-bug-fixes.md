@@ -14091,3 +14091,11 @@ Local production build and emulators, simulated microphone and transcription. Re
 No defect reproduced. Added eight checks in both directions, including an additional phone edit to the open field. All 28 checks passed against existing behavior. An isolated mutation that bound an unrelated field to the chosen copy failed all eight new cases.
 
 Local production build and emulators. Simulated the first save refusal. Updated that same field through the emulator as the phone, reopened, edited the other field and kept the saved version of the first. Inspected the still open input and verified that the separate confirmation survived another reload. Ran both title and passage as the first field. No production behavior changed. Evidence in dec12-voice-inline.
+
+### Moving a subpoint after an independent addition or removal
+
+2026-12-12 · BUG-20261207-subpoint-move-command-edges, case 4.
+
+Compare the relative order of surviving unsigned rows. Keep the removal of a row in its own history so its return cannot silently authorize a stale gesture. The partner's focused run had 51 failures in 101 cases before the change and none after. Rechecked both new and adjacent suites in the combined candidate.
+
+Local hidden Chrome with emulated accounts. Offline, moved “A conclusion” to immediately after “Opening picture”. Sent another device's edit through the command endpoint, once adding a separate row and once removing a different row. The previous server asked both times. The new server acknowledged both moves. Inspected both reopened lists and checked stored order, including the added and removed rows. Evidence in dec12-queue-series, before/after otherRows. Older unsigned queues and first-generation saves remain separately deferred.

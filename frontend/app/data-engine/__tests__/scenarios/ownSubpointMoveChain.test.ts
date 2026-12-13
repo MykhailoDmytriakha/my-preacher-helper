@@ -284,14 +284,14 @@ describe('a sub-point moved right after an own change, while another device chan
         { kind: 'outline-subpoint-placement', move: stamp });
       });
       await world.settle();
-      const own = author.startsWith('mine');
-      expect(await world.questions()).toEqual(own ? [] : asked);
-      expect((await places()).grace).toEqual(own ? ['given', 'question', 'received', 'kept'] : ['given', 'received', 'kept']);
-      expect(named().at(-1)).toEqual([own ? revision : 1]);
+      // Nobody else moved this sub-point: a row added on the other device is not a second move.
+      expect(await world.questions()).toEqual([]);
+      expect((await places()).grace).toEqual(['given', 'question', 'received', 'kept']);
+      expect(named().at(-1)).toEqual([author.startsWith('mine') ? revision : 1]);
     },
   );
 
-  it('asks when the other device carried the same sub-point elsewhere, and keeps its place meanwhile', async () => {
+  it('leaves the sub-point where the other device carried it later', async () => {
     const { mac, editor, ipad, other } = await open();
     mac.goOffline();
     await change(mac, editor, withKept);
@@ -301,11 +301,11 @@ describe('a sub-point moved right after an own change, while another device chan
     await world.settle();
     await mac.goOnline();
 
-    expect(await world.questions()).toEqual(asked);
+    expect(await world.questions()).toEqual([]);
     expect(await places()).toEqual({ welcome: ['hook'], grace: ['given', 'received', 'kept'], faith: ['question'] });
   });
 
-  it('asks when the other device carried it away and back: the sub-points stand as the hand saw them, but the chain is not its own', async () => {
+  it('leaves the sub-point where the other device brought it back later', async () => {
     const { mac, editor, ipad, other } = await open();
     mac.goOffline();
     await change(mac, editor, withKept);
@@ -317,11 +317,26 @@ describe('a sub-point moved right after an own change, while another device chan
     await world.settle();
     await mac.goOnline();
 
-    expect(await world.questions()).toEqual(asked);
+    expect(await world.questions()).toEqual([]);
     expect(await places()).toEqual({ welcome: ['hook', 'question'], grace: ['given', 'received', 'kept'], faith: [] });
   });
 
-  it('asks when the other device added a sub-point', async () => {
+  it('asks when the same sub-point was carried on both devices and neither has a clock', async () => {
+    const { mac, editor, ipad, other } = await open();
+    jest.spyOn(mac.clock, 'capture').mockReturnValue(undefined);
+    jest.spyOn(ipad.clock, 'capture').mockReturnValue(undefined);
+    mac.goOffline();
+    await change(mac, editor, withKept);
+    await move(mac, editor, 'question', underGrace);
+    await move(ipad, other, 'question', underFaith);
+    await world.settle();
+    await mac.goOnline();
+
+    expect(await world.questions()).toEqual(asked);
+    expect(await places()).toEqual({ welcome: ['hook'], grace: ['given', 'received', 'kept'], faith: ['question'] });
+  });
+
+  it('moves the sub-point although the other device added another one', async () => {
     const { mac, editor, ipad, other } = await open();
     mac.goOffline();
     await change(mac, editor, withKept);
@@ -330,7 +345,7 @@ describe('a sub-point moved right after an own change, while another device chan
     await world.settle();
     await mac.goOnline();
 
-    expect(await world.questions()).toEqual(asked);
-    expect((await places()).grace).not.toContain('question');
+    expect(await world.questions()).toEqual([]);
+    expect(await places()).toEqual({ welcome: ['hook'], grace: ['given', 'question', 'received', 'kept'], faith: ['trust'] });
   });
 });

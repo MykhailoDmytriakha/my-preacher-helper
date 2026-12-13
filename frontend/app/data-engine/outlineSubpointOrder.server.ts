@@ -84,19 +84,18 @@ function verifiedMoves(opening: SermonOutline, proposed: SermonOutline, gestures
   return moves.length === latest.size ? moves : undefined;
 }
 
-/** A signed move on another device can take one of the two neighbours away.
- * Resolve against the remaining side only when that neighbour itself stayed put. */
+/** A neighbour can leave the chosen gap: a signed move took it to another point, or somebody removed it.
+ * Resolve against the remaining side only when that side stayed put. An edge of the list always does. */
 function remainingNeighbour(move: OutlineSubpointMove, live: SermonOutline, state: Tracking | undefined, since = move.observedRevision): OutlineSubpointMove {
   const { parentId, previous, next } = move.destination;
-  if (!state || since < state.floor || !previous || !next) return move;
-  const left = findSubPointParent(live, previous), right = findSubPointParent(live, next);
-  if (!left || !right || (left.point.id === parentId) === (right.point.id === parentId)) return move;
-  const side = left.point.id === parentId ? 'previous' : 'next';
-  const kept = side === 'previous' ? previous : next;
-  const departed = side === 'previous' ? next : previous;
+  const stays = (id: string | null) => id === null || findSubPointParent(live, id)?.point.id === parentId;
+  if (!state || since < state.floor || stays(previous) === stays(next)) return move;
+  const side = stays(previous) ? 'previous' : 'next';
+  const kept = move.destination[side];
+  const departed = side === 'previous' ? next! : previous!;
   const newer = state.proofs.filter(proof => proof.revision > since);
-  if (newer.some(proof => proof.move.subPointId === kept)
-    || !newer.some(proof => proof.move.subPointId === departed && proof.move.destination.parentId !== parentId)) return move;
+  if (newer.some(proof => proof.move.subPointId === kept) || !newer.some(proof => proof.move.subPointId === departed
+    && (proof.move.destination.parentId !== parentId || !findSubPointParent(live, departed)))) return move;
   const point = outlineSubpointPlaces(live, move.subPointId).find(item => item.point.id === parentId);
   const destination = point?.places.find(place => place.gap[side] === kept)?.gap;
   return destination ? { ...move, destination } : move;
@@ -141,7 +140,8 @@ function decidePlacements(moves: readonly OutlineSubpointMove[], live: SermonOut
       const samePlace = equalValues(saved, move.destination);
       // A later move of a neighbour may have changed the exact gap since this receipt.
       const accepted = remainingNeighbour(previous.move, live, state, previous.revision);
-      if (!equalValues(saved, accepted.destination) || (!order && !samePlace)) {
+      // Rows added beside it since do not take it out of that gap.
+      if (projectOutlineSubpoint(live, subPointId, accepted.destination) !== live || (!order && !samePlace)) {
         disputed.push(subPointId);
         continue;
       }
@@ -263,6 +263,25 @@ export function orderOutlineSubpoints(command: DataCommand, current: ResourceSna
     change === root ? { ...root, before: fieldValue(live), after: fieldValue(result) } : change) } };
 }
 
+const subpointIds = (outline: SermonOutline) => new Set(topology(outline).flatMap(([, children]) => children));
+
+/** Whether a sub-point both plans hold changed its place without a signed move. A row that was only added or removed moved nobody. */
+function movedUnsigned(before: SermonOutline, after: SermonOutline, signed: ReadonlySet<string>) {
+  const earlier = subpointIds(before), later = subpointIds(after);
+  const skip = new Set([...signed, ...[...earlier, ...later].filter(id => !earlier.has(id) || !later.has(id))]);
+  const places = (outline: SermonOutline) => topology(outline, skip).filter(([, children]) => children.length);
+  return !equalValues(places(before), places(after));
+}
+
+/** A removed sub-point can come back. An untimed record keeps a move that never saw the removal from passing in silence. */
+function removals(before: SermonOutline, after: SermonOutline, revision: number): Proof[] {
+  const later = subpointIds(after);
+  return [...subpointIds(before)].filter(id => !later.has(id)).map(subPointId => {
+    const place = outlineSubpointGap(before, subPointId)!;
+    return { move: { subPointId, opening: place, destination: place, observedRevision: revision - 1, time: null }, operationId: null, revision };
+  });
+}
+
 export function metadataAfterOutlineSubpointOrder(snapshot: ResourceSnapshot, raw: Record<string, unknown> | undefined,
   proofs: readonly Omit<Proof, 'revision'>[] = []) {
   const { metadata, resource, value } = snapshot;
@@ -275,10 +294,13 @@ export function metadataAfterOutlineSubpointOrder(snapshot: ResourceSnapshot, ra
   const state = sameGeneration && before ? tracking(prior, before, metadata.revision - 1) : undefined;
   const accepted = proofs.filter(({ move }) => equalValues(outlineSubpointGap(outline, move.subPointId), move.destination));
   const moved = new Set(accepted.map(({ move }) => move.subPointId));
-  const unsigned = !before || !equalValues(topology(before, moved), topology(outline, moved));
+  const unsigned = !before || movedUnsigned(before, outline, moved);
   const brokenHead = object(prior) && prior.outlineSubpointPlacement !== undefined && !state;
   let floor = unsigned || !sameGeneration || brokenHead ? metadata.revision : state?.floor ?? metadata.revision - 1;
-  const retained = (state?.proofs ?? []).filter(proof => proof.revision >= floor && !moved.has(proof.move.subPointId));
+  const removed = before && !unsigned ? removals(before, outline, metadata.revision) : [];
+  const replaced = new Set([...moved, ...removed.map(proof => proof.move.subPointId)]);
+  const retained = (state?.proofs ?? []).filter(proof => proof.revision >= floor && !replaced.has(proof.move.subPointId));
+  retained.push(...removed);
   retained.push(...accepted.map(({ move, operationId }) => {
     const { predecessorOperationId: _predecessorOperationId, ...stamp } = move;
     return { move: stamp, operationId, revision: metadata.revision };

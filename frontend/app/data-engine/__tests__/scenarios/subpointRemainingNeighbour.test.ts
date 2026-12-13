@@ -93,10 +93,9 @@ it.each([false, true])('asks when the other neighbour moved too (returned: %s)',
 
 it('does not project a gesture older than an unsigned change in the outline', async () => {
   const { read, send, submit } = await start();
-  const edited = structuredClone(opening);
-  edited.conclusion[0].subPoints!.push({ id: 'unsigned', text: 'Another section', position: 3000 });
-  expect((await submit('add', opening, edited, 1)).kind).toBe('acknowledged');
-  expect((await send('phone', await read(), 2, 'right', { ...away, next: 'unsigned' }, 1500)).kind).toBe('acknowledged');
+  // An older client moved a sub-point and did not sign it.
+  expect((await submit('unsigned', opening, placeOutlineSubpoint(opening, 'first', { ...away, previous: null, next: 'end' })!, 1)).kind).toBe('acknowledged');
+  expect((await send('phone', await read(), 2, 'right', away, 1500)).kind).toBe('acknowledged');
   const saved = await read();
   expect((await send('laptop', opening, 1, 'moving', chosen, 4000)).kind).toBe('conflict');
   expect(await read()).toEqual(saved);
