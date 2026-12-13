@@ -1,6 +1,7 @@
 import { DeviceWorld, type WorldDevice } from '@test-utils/deviceWorld';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
+import { createIndexedDbCheckpoints } from '@/data-engine/checkpoint.client';
 import { editorIdentity } from '@/data-engine/editorIdentity';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { watchedStore } from '@/utils/deviceStorage';
@@ -74,6 +75,12 @@ export async function startPageStand(options: {
     unmount() { view?.unmount(); view = null; },
     dispose() { view?.unmount(); world.dispose(); jest.restoreAllMocks(); },
   };
+}
+
+/** The delivery journal shows only the first prepared request. Count the Saves still on the actual page instead. */
+export async function waitingPageSaves({ laptop, resource }: PageStand) {
+  const copies = await laptop.run(() => createIndexedDbCheckpoints().listRecoverable('owner', resource));
+  return copies.flatMap(({ record }) => Object.keys(record.checkpoint.pending));
 }
 
 export { fireEvent, screen };

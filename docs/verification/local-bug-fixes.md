@@ -14314,3 +14314,8 @@ These checks establish the recovery behaviour. The original one-off network fail
 - A title question previously erased a later change back to the original body. Retain the last action when it follows a pending edit in the same field, on the same row and document generation, with a different version now on the other device. Do not add the field to a decision about something else.
 - Nine of twelve checks failed, then all twelve passed. The tests exercise both known orders and both answers without trustworthy times for a group block, group title and council summary.
 - In headless Chrome on local emulators I edited title and text offline, changed the phone copy, set the duration to 14 and returned the text to its original words. After the title choice and reload the previous build kept the phone text with no offer. On the fixed build the question showed A first reading alongside Thought on Sunday. I kept the first version and verified the title, text and 14 minutes on the server and on the reopened screen (after-s and after-t/groupTwoReturned).
+
+### 2026-12-13 — Exercise the service order and thought lock screens with real pauses
+
+- Added screen coverage for taking the latest saved value or keeping the current one after successive edits. The service order path previously failed twelve of eighteen examples. Thought lock cases are controls.
+- Count the pending saves in the editor checkpoint. The journal can already have combined them into one operation. Both screen suites passed all 20 checks, and together with the returned-field tests the candidate passed 32 of 32. This commit changes only tests and the shared test harness.
