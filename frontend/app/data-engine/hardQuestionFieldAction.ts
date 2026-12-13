@@ -12,7 +12,7 @@ export const HARD_QUESTION_LIST_PROJECTION = 'hard-question-list-projection';
 
 export type HardQuestionTextField = 'title' | 'intro' | 'short' | 'detail' | 'differ';
 export type HardQuestionListField = 'alternates' | 'scriptureRefs' | 'basisIds';
-export type HardQuestionField = HardQuestionTextField | HardQuestionListField;
+export type HardQuestionField = HardQuestionTextField | HardQuestionListField | 'rank';
 export type HardQuestionReviewStamp = { reviewed?: true; carriedItems?: DocumentFieldStamp & { items: string[] }; basisTheme?: string | null; confirmedItems?: readonly string[] };
 export type HardQuestionFieldStamps = Partial<Record<HardQuestionField, DocumentFieldStamp & HardQuestionReviewStamp>>;
 export type HardQuestionFieldObservations = Partial<Record<HardQuestionField, DocumentFieldObservation<FieldValue> & HardQuestionReviewStamp>>;
@@ -42,7 +42,16 @@ export type HardQuestionListTarget = {
   list: true;
 };
 
-export type HardQuestionFieldTarget = HardQuestionTextTarget | HardQuestionListTarget;
+/** The place of a theme among the themes. A question moves with its theme and group (`hardQuestionPlacement`). */
+export type HardQuestionRankTarget = {
+  field: 'rank';
+  action: 'hardQuestionFieldActions';
+  proof: 'hardQuestion-rank';
+  accepts: (value: unknown) => value is number;
+  causal: true;
+};
+
+export type HardQuestionFieldTarget = HardQuestionTextTarget | HardQuestionListTarget | HardQuestionRankTarget;
 
 function textTarget(field: HardQuestionTextField): HardQuestionTextTarget {
   return {
@@ -60,7 +69,9 @@ function listTarget(field: HardQuestionListField): HardQuestionListTarget {
 const title = textTarget('title');
 const questionTargets = [title, textTarget('short'), textTarget('detail'), textTarget('differ'),
   listTarget('alternates'), listTarget('scriptureRefs'), listTarget('basisIds')];
-const themeTargets = [title, textTarget('intro')];
+const rank: HardQuestionRankTarget = { field: 'rank', action: 'hardQuestionFieldActions', proof: 'hardQuestion-rank', causal: true,
+  accepts: (value): value is number => typeof value === 'number' && Number.isFinite(value) };
+const themeTargets = [title, textTarget('intro'), rank];
 
 export function hardQuestionFieldTargets(collection: string): readonly HardQuestionFieldTarget[] {
   if (collection === 'hardQuestions') return questionTargets;
@@ -70,7 +81,8 @@ export function hardQuestionFieldTargets(collection: string): readonly HardQuest
 
 function fieldTarget(collection: string, path: readonly string[]) {
   if (path.length !== 1) return;
-  return hardQuestionFieldTargets(collection).find(target => target.field === path[0]);
+  // A disputed place is compared as a place, not as one of the fields with words.
+  return hardQuestionFieldTargets(collection).find((target): target is HardQuestionTextTarget | HardQuestionListTarget => target.field !== 'rank' && target.field === path[0]);
 }
 
 export function hardQuestionField(collection: string, path: readonly string[]): HardQuestionField | undefined {

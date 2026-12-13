@@ -28,7 +28,7 @@ import { groupCopySourceIdsForReview, hasHeldGroupCopies, hasUnreviewedGroupCopy
 import { carryAnchoredDraftChronology, groupPlacementMergeFrame, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, restoreGroupPlacementOrder } from './groupStepPlacement';
 import { preserveHardQuestionPlacementComparison, readHardQuestionPlacementConflict } from './hardQuestionPlacement';
 import { chooseLocalPlacement } from './localPlacementChoice';
-import { changedManualPaths, hasManualScalar, projectManualSelection, sameManualSelection } from './manualScope';
+import { changedManualPaths, hasManualScalar, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
 import { keepLocalOccasionPassages } from './occasionPlaceChoice';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
@@ -153,19 +153,57 @@ function returnedPlacementAncestor(request: CommitRequest, base: DocumentData, p
  * A value edited and then returned to the opening one is still the person's latest edit while those Saves wait for delivery.
  * Merged against the opening it would look untouched, and the screen would switch to another device's value before the server orders them.
  */
-function returnedEditsAncestor(ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
+function returnedEditsAncestor(collection: string, ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
   later: readonly { value: DocumentData | null }[], sameSermon: boolean): DocumentData | null {
   if (!ancestor || !draft || !accepted) return ancestor;
+  // The references of a service step are replaced as a whole, like its words.
+  const whole = (path: ManualPath) => (collection === 'serviceOrders' && path.at(-1) === 'scriptureRefs')
+    || (hasManualScalar(ancestor, path) && hasManualScalar(accepted, path));
+  // An unlocked thought can omit isLocked. A queued unlock between two locks still
+  // makes the second lock a later edit, but only on the very same thought.
+  const relocked = (path: ManualPath) => sameSermon && path.length === 3 && path[0] === 'thoughts' && typeof path[1] !== 'string' && path[2] === 'isLocked'
+    && hasManualScalar(ancestor, path) && readThoughtLockConflict(path[1].id, ancestor, draft, accepted)?.mine === true;
   // A removed point leaves a blank plan cell nobody typed. Those cells carry their own record of what was edited.
-  const returned = later.flatMap(({ value }) => changedManualPaths(ancestor, value)).filter(path => {
-    if (path[0] === 'planText' || !sameManualSelection(ancestor, draft, path) || !hasManualScalar(ancestor, path)) return false;
-    if (hasManualScalar(accepted, path)) return true;
-    // An unlocked thought can omit isLocked. A queued unlock between two locks still
-    // makes the second lock a later edit, but only on the very same thought.
-    return sameSermon && path.length === 3 && path[0] === 'thoughts' && typeof path[1] !== 'string' && path[2] === 'isLocked'
-      && readThoughtLockConflict(path[1].id, ancestor, draft, accepted)?.mine === true;
-  });
+  const returned = later.flatMap(({ value }) => changedManualPaths(ancestor, value)).filter(path => path[0] !== 'planText'
+    && sameManualSelection(ancestor, draft, path) && (whole(path) || relocked(path)));
   return returned.length ? projectManualSelection(ancestor, accepted, returned) : ancestor;
+}
+
+const rowIds = (rows: unknown): string[] | undefined => {
+  if (!Array.isArray(rows)) return undefined;
+  const ids = rows.map(row => object(row) ? row.id : row);
+  return ids.every((id): id is string => typeof id === 'string') && new Set(ids).size === ids.length ? ids : undefined;
+};
+
+/** The same for rows carried away and back: the opening order gives way to the other device's one, and the rows themselves stay. */
+function returnedOrder(opening: unknown, draft: unknown, accepted: unknown, later: readonly unknown[]): unknown {
+  if (Array.isArray(opening)) {
+    const [was, mine, theirs] = [opening, draft, accepted].map(rowIds);
+    if (!was || !mine || !theirs) return opening;
+    const everywhere = new Set(was.filter(id => mine.includes(id) && theirs.includes(id)));
+    const kept = (ids: readonly string[] | undefined) => ids?.filter(id => everywhere.has(id));
+    const returned = equalValues(kept(was), kept(mine)) && !equalValues(kept(was), kept(theirs))
+      && later.some(rows => { const between = kept(rowIds(rows)); return between?.length === everywhere.size && !equalValues(between, kept(was)); });
+    const row = (rows: unknown, id: string) => (rows as unknown[])[rowIds(rows)?.indexOf(id) ?? -1];
+    const rows = opening.map((item, index) => object(item) && everywhere.has(was[index])
+      ? returnedOrder(item, row(draft, was[index]), row(accepted, was[index]), later.map(other => Array.isArray(other) ? row(other, was[index]) : undefined)) : item);
+    const next = returned ? kept(theirs)!.map(id => rows[was.indexOf(id)]) : undefined;
+    return next ? rows.map((item, index) => everywhere.has(was[index]) ? next.shift() : item) : rows;
+  }
+  if (!object(opening) || !object(draft) || !object(accepted)) return opening;
+  return Object.fromEntries(Object.entries(opening).map(([key, value]) =>
+    [key, returnedOrder(value, draft[key], accepted[key], later.map(other => object(other) ? other[key] : undefined))]));
+}
+/** The fields whose lists have an order a person chooses. */
+const ORDERED_LISTS: Record<string, readonly string[]> = {
+  sermons: ['structure', 'thoughtsBySection', 'outline', 'preparation'], planTemplates: ['structure'], serviceOrders: ['steps'],
+};
+function returnedOrdersAncestor(collection: string, ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
+  later: readonly { value: DocumentData | null }[]): DocumentData | null {
+  const fields = ORDERED_LISTS[collection];
+  if (!fields || !later.length || !ancestor || !draft || !accepted) return ancestor;
+  return fields.reduce((value, field) => value[field] === undefined ? value : { ...value, [field]: returnedOrder(value[field], draft[field], accepted[field],
+    later.map(pending => pending.value?.[field])) as DocumentData[string] }, ancestor);
 }
 
 /** An active earlier Save owns its words even if the dependent whole action is discarded. */
@@ -960,8 +998,9 @@ export class DataSession {
           return text?.exists && !equalValues(current, text);
         });
       });
-    const acceptedAncestor = returnedEditsAncestor(planAncestor, this.state.draft, accepted.value, later,
-      accepted.resource.collection === 'sermons' && Boolean(accepted.metadata && accepted.metadata.generation === this.state.confirmed.metadata?.generation));
+    const sameSermon = accepted.resource.collection === 'sermons' && Boolean(accepted.metadata && accepted.metadata.generation === this.state.confirmed.metadata?.generation);
+    const acceptedAncestor = returnedOrdersAncestor(accepted.resource.collection,
+      returnedEditsAncestor(accepted.resource.collection, planAncestor, this.state.draft, accepted.value, later, sameSermon), this.state.draft, accepted.value, later);
     const outlineMoves = Object.values(this.state.pending).filter(pending => pending.generation > horizon)
       .sort((a, b) => a.generation - b.generation).flatMap(pending => pending.outlinePointPlacement
         && pending.outlinePointPlacement.generation === (accepted.metadata?.generation ?? null) ? [pending.outlinePointPlacement] : []);
@@ -2025,6 +2064,10 @@ export class DataSession {
     if (reviewed && !hasOutlinePointOrder(value?.outline, reviewed.after)) delete this.state.reviewedSermonOutlineOrder;
     this.state.draft = copy(value);
     retainPlanCellDrafts(this.state, value);
+    // A late edit that gave way leaves with its words: its action describes a title this editor no longer holds.
+    const points = stageExegeticalPoint(this.state, value, undefined, undefined);
+    if (points) this.state.exegeticalPointDrafts = points;
+    else delete this.state.exegeticalPointDrafts;
   }
 
   private clearAutosaveFieldDrafts(): void {

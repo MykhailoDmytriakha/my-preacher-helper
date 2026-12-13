@@ -212,10 +212,13 @@ export function useHardQuestions() {
    */
   const removeTheme = useCallback((themeId: string) => queued(`theme:${themeId}`, () => write(actions.remove(themeRef(themeId)))), [actions, queued, write]);
 
-  const setThemeRank = useCallback((themeId: string, rank: number) => queued(`theme:${themeId}`, () => write(actions.commit(themeRef(themeId), (current: DocumentData | null) => {
-    if (!current) throw new HardQuestionGoneError();
-    return { ...current, rank, updatedAt: now() };
-  }))), [actions, queued, write]);
+  const setThemeRank = useCallback((themeId: string, rank: number) => {
+    const time = actions.captureActionTime() ?? null;
+    return queued(`theme:${themeId}`, () => write(actions.commit(themeRef(themeId), (current: DocumentData | null) => {
+      if (!current) throw new HardQuestionGoneError();
+      return { ...current, rank, updatedAt: now() };
+    }, { kind: 'document-metadata', time })));
+  }, [actions, queued, write]);
 
   const writeRanks = useCallback(async (collection: HardQuestionRankCollection, items: readonly (HardQuestion | HardQuestionTheme)[],
     movedId: string, target: MoveTarget, save: (id: string, rank: number) => Promise<unknown>, scope: HardQuestionRankScope | null = null) => {

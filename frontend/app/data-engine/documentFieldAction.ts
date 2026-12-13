@@ -10,7 +10,7 @@ import { commentPlaceValue, leadingReferenceValue, placeOfCommentChange, replace
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, matchesCouncilLifecycle, withCouncilLifecycle, type CouncilFieldActions, type CouncilFieldTarget } from './councilFieldAction';
 import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
 import { equalValues, object, own, readField, writeField } from './fieldValues';
-import { carriedHardQuestionListItems, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
+import { carriedHardQuestionListItems, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionRankTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
 import { PRAYER_STATUS_FIELDS } from './prayerStatusAction';
 import { PRAYER_TEXT_TARGETS } from './prayerTextAction';
 import { rowConflictValue } from './rowFieldAction';
@@ -246,7 +246,7 @@ export function documentFieldTargets(collection: string): readonly DocumentField
 }
 
 type LongTextDocumentFieldTarget = typeof STUDY_NOTE_CONTENT | typeof GROUP_DESCRIPTION | PrayerTextTarget
-  | Extract<SeriesFieldTarget, { field: 'description' }> | PreparationTextTarget | HardQuestionTextTarget;
+  | Extract<SeriesFieldTarget, { field: 'description' }> | PreparationTextTarget | HardQuestionTextTarget | HardQuestionRankTarget;
 
 export function isLongTextDocumentField(target: DocumentFieldTarget): target is LongTextDocumentFieldTarget {
   return target.action === 'studyNoteContentAction' || target.action === 'groupDescriptionAction' || target.action === 'prayerTextActions'

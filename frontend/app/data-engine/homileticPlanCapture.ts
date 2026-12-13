@@ -12,7 +12,7 @@ import { retainedStepOrderChanged } from './serviceOrderStepPlacement';
 import type { ActionTime } from './actionClock';
 import type { CommitRequest } from './commits';
 import type { HomileticList, HomileticMoveActions, HomileticMoveGesture, HomileticPositionReviews, HomileticTitleActions } from './homileticPlan';
-import type { DocumentData, FieldChange, ResourceSnapshot, ServiceOrderStepGap } from './types';
+import type { ConflictDetail, DocumentData, FieldChange, ResourceSnapshot, ServiceOrderStepGap } from './types';
 
 export function captureHomileticTitles(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined,
   draft: DocumentData | null, captured: ActionTime | null | undefined, records: readonly CommitRequest[]): HomileticTitleActions | undefined {
@@ -100,6 +100,18 @@ export function matchingHomileticMoves(changes: FieldChange[], captured: Homilet
     if (change && actions && matchesHomileticMoveSequence(change.before.value, change.after.value, actions)) result[list] = actions;
   }
   return Object.keys(result).length ? result : undefined;
+}
+
+/** This Save carries the server's own evidence for the disputed words or places of the list. */
+export function isCapturedHomileticConflict({ path, base, mine }: ConflictDetail, record: CommitRequest): boolean {
+  return homileticLists.some(list => {
+    const at = homileticListPath(list);
+    if (!at.every((part, index) => path[index] === part)) return false;
+    if (path.length === at.length) return Boolean(record.homileticMoveActions?.[list]?.length);
+    const [row, leaf, ...deeper] = path.slice(at.length);
+    return leaf === 'title' && !deeper.length && Boolean(record.homileticTitleActions?.[list]?.some(action =>
+      row === 'id:' + action.rowId && equalValues(base.value, action.before) && equalValues(mine.value, action.after)));
+  });
 }
 
 /** A preceding ACK can already look like this Save. Retain the actual opening of its authored rows. */

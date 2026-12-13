@@ -99,8 +99,11 @@ export function orderThoughtPlacement(command: DataCommand, current: ResourceSna
   const rowOrder = orderRowDetails(positioned, current, raw, serverMs, THOUGHT_PLACEMENT_POLICY);
   const order = { ...rowOrder, uncertain: [...rowOrder.uncertain, ...uncertain, ...boardRepair?.conflicts ?? []] };
   const normalized = alignThoughtPlacementRepresentation(withoutDisputedLocations(order.command, order.uncertain), current);
-  const decisions = (order.fields.get('outlineLocation') ?? []).flatMap(({ displaced, stamp, uncertain, rebasedRepair }): Decision[] => {
+  const decisions = (order.fields.get('outlineLocation') ?? []).flatMap(({ displaced, stamp, uncertain, rebasedRepair, supersededSameValue, laterSameValue }): Decision[] => {
     if (rebasedRepair) return [{ rowId: rebasedRepair, incomingWins: true }];
+    // Both moves kept the card under the same node. Only its place among the cards differs, and that follows the later one.
+    if (supersededSameValue) return [{ rowId: supersededSameValue, incomingWins: false }];
+    if (laterSameValue) return [{ rowId: laterSameValue, incomingWins: true }];
     if (displaced) return [{ rowId: displaced.rowId, incomingWins: Boolean(stamp) }];
     const disputed = uncertain && thoughtPlacementConflictId(uncertain.path);
     return disputed ? [{ rowId: disputed, incomingWins: false }] : [];

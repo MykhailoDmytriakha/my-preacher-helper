@@ -70,6 +70,15 @@ describe('useHardQuestions', () => {
     expect(result.current.complete).toBe(true);
   });
 
+  it('moves a theme with the time of the move, so that the later of two moves stays', async () => {
+    mockRows.hardQuestionThemes.push(theme('peace', 3000));
+    const { result } = renderHook(() => useHardQuestions());
+    await act(async () => { await result.current.moveTheme('clothes', 1); });
+    expect(mockCommit).toHaveBeenCalledWith({ collection: 'hardQuestionThemes', id: 'clothes' }, expect.any(Function),
+      { kind: 'document-metadata', time: { earliestMs: 100, latestMs: 110 } });
+    expect(applied(0, { rank: 1000 })).toMatchObject({ rank: 2500 });
+  });
+
   it('creates a question at the end of its group, trimmed, with nothing about who asked', async () => {
     const { result } = renderHook(() => useHardQuestions());
     await act(async () => { await result.current.createQuestion({ title: '  Можно ли шорты?  ', themeId: 'clothes', groupId: 'g1' }); });

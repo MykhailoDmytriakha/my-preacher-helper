@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 
-import { isStandaloneScriptureReference } from '@/utils/bibleLink';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
@@ -190,10 +189,7 @@ function decideUnobservedField(command: Extract<DataCommand, { kind: 'update' }>
       return same ? { command, stamp: null, acknowledgedListChoice: true } : { command, uncertain: [{ path: change.path, base: change.before, mine: change.after, theirs: value }] };
     }
   }
-  const standalone = target.field !== 'verse' || typeof before === 'string' && typeof after === 'string' && typeof stored === 'string'
-    && (before.trim() === '' || isStandaloneScriptureReference(before))
-    && isStandaloneScriptureReference(after) && isStandaloneScriptureReference(stored);
-  const order = standalone && time && action.time ? compareActionTime(action.time, time) : 0;
+  const order = time && action.time ? compareActionTime(action.time, time) : 0;
   if (sameFieldOpening(action.after, value, target)) {
     if (order < 0) return { command, previous };
     return { command, stamp: order > 0 ? action.time : null,

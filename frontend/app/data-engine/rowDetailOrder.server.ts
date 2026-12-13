@@ -51,6 +51,8 @@ type FieldPlan<Field extends string, Value extends RowValue> = {
   timedSameValue?: RowDetailAction<Value>;
   reaffirmedWithoutTime?: string;
   supersededSameValue?: string;
+  /** The same value chosen again, provably after the choice that saved it. */
+  laterSameValue?: string;
   rebasedRepair?: string;
 };
 
@@ -325,7 +327,7 @@ function orderUnobservedRowDetail<Field extends string, Value extends RowValue>(
   const ordered = orderConcurrentRowField(command, action, target, { value, time });
   if (ordered.displaced) return { command: ordered.command, displaced: { ...ordered.displaced, field, rowCreatedAt: action.rowCreatedAt, ...(scope != null && { scope }) },
     ...(ordered.chronology > 0 ? { stamp: action } : {}) };
-  if (ordered.chronology > 0) return { command, stamp: action };
+  if (ordered.chronology > 0) return { command, stamp: action, ...(equalValues(value, action.after) && { laterSameValue: action.rowId }) };
   if (ordered.chronology < 0 && equalValues(value, action.after)) return { command, supersededSameValue: action.rowId };
   if (!ordered.chronology && equalValues(value, action.after)) {
     return { command, sameValueWithoutOrder: action.rowId, timedSameValue: action, ambiguousSameValue: true };

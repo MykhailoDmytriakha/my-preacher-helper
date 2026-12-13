@@ -1,14 +1,31 @@
-import { councilTopicTextId } from '@/data-engine/councilTopicTextAction';
+import { accountPreferencePath, ACCOUNT_PREFERENCE_TARGETS } from '@/data-engine/accountPreference';
+import { captureCouncilTopicPlacement } from '@/data-engine/councilTopicPlacement';
+import { councilTopicTextId, replaceCouncilTopicText } from '@/data-engine/councilTopicTextAction';
+import { makeDocumentTagIntents } from '@/data-engine/documentTagCapture';
 import { editedVersion } from '@/data-engine/editedVersion';
+import { editorIdentity } from '@/data-engine/editorIdentity';
 import { writeField } from '@/data-engine/fieldValues';
+import { captureGroupStepPlacement } from '@/data-engine/groupStepPlacement';
+import { captureOutlinePointPlacement } from '@/data-engine/outlinePointPlacement';
+import { captureOutlineSubpointMove } from '@/data-engine/outlineSubpointMove';
+import { planCellOpening } from '@/data-engine/sermonPlanCellSession';
+import { captureSourceNoteChoices, projectSourceNoteChoices } from '@/data-engine/sourceNoteLinkCapture';
+import { captureStudyNoteReferenceChange } from '@/data-engine/studyNoteReferenceMerge';
+import { stepGap } from '@/utils/serviceOrderStepPlacement';
+import { preparationConfirmationPaths, preparationTextPaths, preparationThesisPaths } from '@/utils/preparationFieldValues';
+import { placeScratchNotes } from '@/utils/scratchPlacement';
+import { withSermonNoteText } from '@/utils/sermonNoteText';
 
 import type { DeviceWorld, WorldDevice } from './deviceWorld';
 import type { ManagedEditor } from '@/data-engine/engine';
 import type { RowFieldStamp } from '@/data-engine/rowFieldAutosave';
-import type { ManualDocumentMetadataSave, ManualPath } from '@/data-engine/manualScope';
+import type { ManualDocumentMetadataSave, ManualFieldInput, ManualPath } from '@/data-engine/manualScope';
+import type { SessionCheckpoint } from '@/data-engine/session';
 import type { ActionTime } from '@/data-engine/actionClock';
 import type { CollectionDocumentView } from '@/data-engine/collectionView';
-import type { DocumentData, EditorCommitAction, ResourceRef } from '@/data-engine/types';
+import type { DocumentData, EditorCommitAction, Json, ResourceRef } from '@/data-engine/types';
+import type { ScratchNote, SermonOutline } from '@/models/models';
+import type { SermonNoteTarget } from '@/utils/sermonNoteText';
 
 /** One document of every kind with one row in each list, and every row field a person can edit in them. */
 const day = '2026-11-12T12:00:00.000Z';
@@ -54,6 +71,23 @@ export interface Field {
   fewValues?: true;
   at(index: number): (value: DocumentData) => DocumentData;
   read(value: DocumentData): unknown;
+  /** The document this field is edited in, when the shared one of its collection is not enough. */
+  opening?: DocumentData;
+  /** The slot of the page's editor, when the engine treats it in a special way. */
+  slot?: string;
+  /** Documents that stand beside it. */
+  beside?: readonly { ref: ResourceRef; value: DocumentData }[];
+  /** Saved through another document, so this one shows the edit only once the server has answered. */
+  apart?: true;
+  /** What a history entry keeps of `value`, when that is not the value itself. */
+  keeps?(entry: DocumentData, value: unknown): boolean;
+  /** The engine call the screen makes, when it is none of the calls above. */
+  write?(edit: FieldWrite): Promise<unknown>;
+}
+/** One edit on one device: the field's value number `index`, at the moment `time`, over what the screen shows. */
+export interface FieldWrite {
+  device: WorldDevice; editor: ManagedEditor; field: Field; index: number; time: ActionTime | null;
+  shown: SessionCheckpoint; draft: DocumentData; version: { generation: string; revision: number };
 }
 
 function rowField(name: string, collection: string, root: string, rowId: string, leaf: string, stamp: RowFieldStamp['field'],
@@ -77,7 +111,8 @@ function pointTitle(name: string, collection: string, root: 'outline' | 'structu
 function dateField(name: string, detail: Detail, leaf: string, value?: (index: number) => DocumentData[string], path = leaf): Field {
   return { ...rowField(name, 'sermons', 'preachDates', 'day', leaf, 'preach-date-notes', value, path), stamp: undefined, detail };
 }
-export const city = dateField('the city of a preaching date', 'churchCity', 'church', index => ({ ...church, city: `City ${index}` }), 'church.city');
+export const city: Field = { ...dateField('the city of a preaching date', 'churchCity', 'church', index => ({ ...church, city: `City ${index}` }), 'church.city'),
+  keeps: (entry, value) => entry.field === 'churchCity' && entry.value === (value as DocumentData).city };
 export const otherChurch = dateField('the church of a preaching date', 'church', 'church', index => ({ id: `church-${index}`, name: `Church ${index}`, city: `City ${index}` }));
 export const fields: Field[] = [
   rowField('the text of a thought', 'sermons', 'thoughts', 'card', 'text', 'thought-text'),
@@ -112,7 +147,7 @@ function sermonField(name: string, path: string[], value: (index: number) => Doc
 }
 export const sermonFields: Field[] = [
   sermonField('the title of a sermon', ['title']),
-  { ...sermonField('the verse of a sermon', ['verse']), ownRule: 'asks' },
+  sermonField('the verse of a sermon', ['verse']),
   sermonField('the church of a sermon', ['church'], index => ({ id: `church-${index}`, name: `Church ${index}`, city: `City ${index}` })),
   sermonField('the goal of a sermon', ['preparation', 'preachingGoal', 'type'], index => ['informative', 'proclamation', 'didactic', 'exhortative'][Math.min(index, 4) - 1]),
   sermonField('the question word of a thesis', ['preparation', 'thesis', 'questionWord']),
@@ -210,6 +245,11 @@ export function displacedWords(world: DeviceWorld, resource: ResourceRef) {
 export function writeEdit(device: WorldDevice, editor: ManagedEditor, field: Field, index: number): Promise<void> {
   return device.run(async () => {
     const time = device.clock.capture('owner') ?? null;
+    if (field.write) {
+      const shown = editor.getState().checkpoint, { generation, revision } = editedVersion(shown)!;
+      await field.write({ device, editor, field, index, time, shown, draft: shown.draft!, version: { generation, revision } });
+      return;
+    }
     if (field.action) {
       const action = await field.action(time, editor, index, device);
       return editor.commit(current => field.at(index)(current!), action);
@@ -224,4 +264,439 @@ export function writeEdit(device: WorldDevice, editor: ManagedEditor, field: Fie
     await editor.edit(field.at(index)(shown.draft!), shown, field.typed ? { field: field.typed, time } : { field: field.stamp!, rowId: field.rowId, time });
     return editor.save();
   });
+}
+
+/**
+ * THE REST OF WHAT A PERSON CAN EDIT. Each row writes through the same engine call as its screen, named beside it. A call that
+ * passes no time is written without one here too: that is how the screen makes it.
+ */
+type Rows = DocumentData[];
+const rowsAt = (document: DocumentData, root: string) => document[root] as Rows;
+const patchRow = (document: DocumentData, root: string, id: string, patch: DocumentData) =>
+  ({ ...document, [root]: rowsAt(document, root).map(row => row.id === id ? { ...row, ...patch } : row) }) as DocumentData;
+const rowOf = (document: DocumentData, root: string, id: string) => rowsAt(document, root).find(row => row.id === id);
+const order = (rows: Rows) => rows.map(row => row.id).join(' ');
+const movedTo = (rows: Rows, id: string, index: number) => {
+  const others = rows.filter(row => row.id !== id);
+  return [...others.slice(0, index), rows.find(row => row.id === id)!, ...others.slice(index)];
+};
+/** Committed at once, the way `useDocumentActions().commit` and `document.commit` do. */
+const committed = (action?: (edit: FieldWrite, after: DocumentData) => EditorCommitAction | undefined) => (edit: FieldWrite) => {
+  const update = edit.field.at(edit.index), capture = action?.(edit, update(edit.draft));
+  return capture ? edit.editor.commit(current => update(current!), capture) : edit.editor.commit(current => update(current!));
+};
+/** Typed into the page: staged with an optional stamp and saved by the autosave. */
+const typedIn = (stamp?: (edit: FieldWrite) => Record<string, unknown>) => async ({ editor, field, index, shown, draft, ...edit }: FieldWrite) => {
+  const fieldStamp = stamp?.({ editor, field, index, shown, draft, ...edit });
+  await (fieldStamp ? editor.edit(field.at(index)(draft), shown, fieldStamp as never) : editor.edit(field.at(index)(draft), shown));
+  await editor.save();
+};
+type FormSave = Parameters<ReturnType<ManagedEditor['form']>['save']>[1];
+/** A window with a Save button. */
+const inForm = (slot: string, selection: readonly ManualPath[], save: (edit: FieldWrite) => FormSave, input?: (edit: FieldWrite) => ManualFieldInput) =>
+  async (edit: FieldWrite) => {
+    const form = edit.editor.form(slot, selection);
+    await form.begin();
+    await form.update(edit.field.at(edit.index), input?.(edit));
+    await form.save(undefined, save(edit));
+  };
+const timed = ({ time }: FieldWrite): FormSave => ({ documentMetadata: { time } });
+/** A place in a list is kept as the neighbours it had. */
+const keepsPlace = (entry: DocumentData) => Boolean(entry.earlier && entry.kept);
+const keepsTag = (entry: DocumentData, value: unknown) => (entry.tag ?? entry.field) === 'grace' && entry.value === (value as string[]).includes('grace');
+
+const sermonBase = { ...common, title: 'Sermon', verse: 'John 1:1', date: '2026-11-12' };
+const cards = ['card', 'second', 'third', 'fourth'];
+const board = { introduction: [], main: cards, conclusion: [], ambiguous: [] };
+const sketch = { id: 'sketch', text: 'Sketch', createdAt: day };
+const planNodes = ['node', 'node-b', 'node-c', 'node-d'].map(id => ({ id, title: id }));
+const subPoints = ['sub-a', 'sub-b', 'sub-c', 'sub-d'].map((id, index) => ({ id, text: id, position: 1000 * (index + 1) }));
+const richSermon: DocumentData = { ...sermonBase, structure: board, thoughtsBySection: board,
+  thoughts: cards.map(id => ({ id, text: id, tags: ['kept'], date: '2026-12-07', outlinePointId: 'point' })),
+  outline: { introduction: [], main: [{ id: 'point', text: 'Point', note: 'Reminder', subPoints }, ...places], conclusion: [] },
+  scratch: [sketch, { ...sketch, id: 'other', text: 'Other' }], planText: { point: 'Plan words' }, planMode: 'manual', sourceNoteIds: ['kept'],
+  preachDates: rowsAt(initial.sermons, 'preachDates'),
+  preparation: { exegeticalPlan: planNodes.map(node => ({ ...node, children: [] })), homileticPlan: { updatedPlan: planNodes, sermonPlan: planNodes } } };
+const linkedNotes = ['kept', 'linked'].map(id => ({ ref: { collection: 'studyNotes', id }, value: { ...initial.studyNotes, title: id } as DocumentData }));
+const inRichSermon = (name: string, path: string, rest: Pick<Field, 'at' | 'read' | 'write'> & Partial<Field>): Field =>
+  ({ name, collection: 'sermons', rowId: '', path, opening: richSermon, beside: linkedNotes, ...rest });
+const outlineOf = (document: DocumentData, root = 'outline') => document[root] as unknown as SermonOutline;
+const noteText = (target: SermonNoteTarget) => committed(({ shown, draft, field }) => ({ kind: 'sermon-note-text', opening: {
+  sermonId: shown.confirmed.resource.id, generation: shown.confirmed.metadata?.generation ?? null, pending: Object.keys(shown.pending),
+  observedRevision: shown.confirmed.metadata?.revision ?? null, target, text: field.read(draft) as string } }));
+const homiletic = (list: 'updatedPlan' | 'sermonPlan', plan: (rows: Rows, index: number) => Rows, read: (rows: Rows) => unknown, moves = false) => {
+  const path = ['preparation', 'homileticPlan', list];
+  const rows = (document: DocumentData) => path.reduce<unknown>((found, key) => (found as DocumentData)[key], document) as Rows;
+  return { at: (index: number) => (document: DocumentData) => writeField(document, path, { exists: true, value: plan(rows(document), index) as unknown as Json }),
+    read: (document: DocumentData) => read(rows(document)), ...(moves && { keeps: keepsPlace }),
+    write: inForm(`prep-${path.slice(1).join('-')}`, [path], timed, moves ? () => ({ homileticMove: { list, rowId: 'node' } }) : undefined) };
+};
+const pointOrder = (root: 'outline' | 'structure', storeBeforeShowing: boolean): Pick<Field, 'at' | 'read' | 'write' | 'keeps'> => ({
+  keeps: keepsPlace,
+  at: index => document => ({ ...document, [root]: { ...(document[root] as DocumentData), main: movedTo(outlineOf(document, root).main as unknown as Rows, 'point', index) } }),
+  read: document => order(outlineOf(document, root).main as unknown as Rows).split(' ').slice(0, 5).join(' '),
+  write: committed(({ draft, version, time }, after) => ({ kind: 'outline-point-placement', ...(storeBeforeShowing && { storeBeforeShowing: true }),
+    move: captureOutlinePointPlacement(outlineOf(draft, root), outlineOf(after, root), 'point', version.generation, version.revision, time)! })) });
+const subPointOrder = (root: 'outline' | 'structure', storeBeforeShowing: boolean): Pick<Field, 'at' | 'read' | 'write' | 'keeps'> => {
+  const children = (document: DocumentData) => outlineOf(document, root).main.find(item => item.id === 'point')!.subPoints as unknown as Rows;
+  return { keeps: keepsPlace,
+    at: index => document => {
+      const moved = movedTo(children(document), 'sub-a', index);
+      const at = moved.findIndex(row => row.id === 'sub-a'), around = [moved[at - 1]?.position, moved[at + 1]?.position] as (number | undefined)[];
+      const position = around[0] === undefined ? around[1]! / 2 : around[1] === undefined ? around[0] + 1000 : (around[0] + around[1]) / 2;
+      return patchOutline(document, root, 'point', { subPoints: moved.map(row => row.id === 'sub-a' ? { ...row, position } : row) });
+    },
+    read: document => order(children(document)),
+    write: committed(({ draft, version, time }, after) => ({ kind: 'outline-subpoint-placement', ...(storeBeforeShowing && { storeBeforeShowing: true }),
+      move: captureOutlineSubpointMove(draft[root], after[root], 'sub-a', version.revision, time)! })) };
+};
+function patchOutline(document: DocumentData, root: string, id: string, patch: DocumentData): DocumentData {
+  const outline = document[root] as DocumentData;
+  return { ...document, [root]: { ...outline, main: (outline.main as Rows).map(row => row.id === id ? { ...row, ...patch } : row) } };
+}
+const scriptureRef = (index: number) => ({ id: 'ref', bible: 'kjv', book: 'John', chapter: index + 1 });
+const preachStatus = (index: number) => index % 2 ? 'preached' : 'planned';
+
+/** `/sermons/[id]` and its structure, plan, scratch and preparation pages. */
+export const moreSermonFields: Field[] = [
+  inRichSermon('the day of a preaching date', 'preachDates.id:day.date', { // EnginePreachDateModal, edit
+    at: index => document => patchRow(document, 'preachDates', 'day', { date: `2026-12-1${index}` }), read: document => rowOf(document, 'preachDates', 'day')?.date,
+    write: inForm('preach-date:edit:day', [['preachDates'], ['isPreached']], ({ time }) => time ? { rowId: 'day', time } : undefined) }),
+  inRichSermon('the planned day in the sermon card', 'preachDates.id:day.date', { // EngineEditSermonModal
+    at: index => document => patchRow(document, 'preachDates', 'day', { date: `2026-12-1${index}` }), read: document => rowOf(document, 'preachDates', 'day')?.date,
+    write: inForm('sermon-metadata', ['title', 'verse', 'church', 'preachDates'].map(field => [field]), ({ time, index }) => ({ documentMetadata: { time,
+      ...(time && { dateAction: { rowId: 'day', after: `2026-12-1${index}`, time } }) } })) }),
+  inRichSermon('the preached mark of a date', 'preachDates.id:day.status', { // EnginePreachDateModal, mark and unmark
+    at: index => document => ({ ...patchRow(document, 'preachDates', 'day', { status: preachStatus(index) }), isPreached: index % 2 === 1 }),
+    read: document => rowOf(document, 'preachDates', 'day')?.status,
+    write: inForm('preach-date:mark:day', [['preachDates'], ['isPreached']], ({ index, time }) => ({ preachStatus: index % 2
+      ? { status: 'preached', rowId: 'day', time } : { status: 'planned', time } })) }),
+  inRichSermon('a tag of a thought', 'thoughts.id:card.tags', { // EngineThoughtModal
+    at: index => document => patchRow(document, 'thoughts', 'card', { tags: index % 2 ? ['kept', 'grace'] : ['kept'] }), read: document => rowOf(document, 'thoughts', 'card')?.tags,
+    write: inForm('thought:card', [['thoughts', { id: 'card' }]], ({ time }) => ({ documentMetadata: { time, thoughtTagId: 'card', thoughtTextId: 'card' } })), keeps: keepsTag }),
+  inRichSermon('the key fragments of a thought', 'thoughts.id:card.keyFragments', { // KeyFragmentsModal -> updateThought
+    at: index => document => patchRow(document, 'thoughts', 'card', { keyFragments: [`Words ${index}`] }), read: document => rowOf(document, 'thoughts', 'card')?.keyFragments, write: typedIn() }),
+  inRichSermon('the order of the thoughts of a point', 'structure.main', { // useThoughtMover -> updateStructure, handMove
+    at: index => document => { const main = movedTo(cards.map(id => ({ id })).sort((a, b) => ((document.structure as DocumentData).main as string[]).indexOf(a.id)
+      - ((document.structure as DocumentData).main as string[]).indexOf(b.id)), 'card', index).map(row => row.id as string);
+    const next = { ...(document.structure as DocumentData), main }; return { ...document, structure: next, thoughtsBySection: next }; },
+    read: document => ((document.structure as DocumentData).main as string[]).join(' '),
+    keeps: keepsPlace, write: async ({ editor, field, index, shown, time }) => {
+      await editor.storeStructureEdit!(current => field.at(index)(current!), shown, { field: 'thought-placement', rowIds: ['card'], time });
+      await editor.save();
+    } }),
+  inRichSermon('the words of a sketch', 'scratch.id:sketch.text', { // captureScratchText -> captureSermonNoteText
+    at: index => document => withSermonNoteText(document, { kind: 'scratch', id: 'sketch', createdAt: day }, `Words ${index}`)!, read: document => rowOf(document, 'scratch', 'sketch')?.text,
+    write: noteText({ kind: 'scratch', id: 'sketch', createdAt: day }) }),
+  inRichSermon('the old reminder of a point', 'outline.main.id:point.note', { // captureNoteEdit -> captureSermonNoteText
+    at: index => document => withSermonNoteText(document, { kind: 'point', id: 'point' }, `Words ${index}`)!, read: document => outlineOf(document).main.find(item => item.id === 'point')?.note,
+    write: noteText({ kind: 'point', id: 'point' }) }),
+  inRichSermon('the old reminder of a sub-point', 'outline.main.id:point.subPoints.id:sub-a.note', {
+    at: index => document => withSermonNoteText(document, { kind: 'subpoint', id: 'sub-a' }, `Words ${index}`)!,
+    read: document => outlineOf(document).main.find(item => item.id === 'point')?.subPoints?.find(item => item.id === 'sub-a')?.note ?? null,
+    write: noteText({ kind: 'subpoint', id: 'sub-a' }) }),
+  inRichSermon('the place of a sketch', 'scratch.id:sketch.outlinePointId', { keeps: keepsPlace, // placeScratchNotes
+    at: index => document => ({ ...document, scratch: placeScratchNotes(document.scratch as unknown as ScratchNote[], ['sketch'],
+      { section: 'main', pointId: `place-${index}`, subPointId: null }) as unknown as Json }), read: document => rowOf(document, 'scratch', 'sketch')?.outlinePointId ?? null,
+    write: committed(({ index, time }) => ({ kind: 'sermon-scratch-placement', move: { ids: ['sketch'], place: { section: 'main', pointId: `place-${index}`, subPointId: null }, beforeId: null, time } })) }),
+  inRichSermon('the order of the points', 'outline.main', pointOrder('outline', true)), // updateSermonOutline, pointMove
+  inRichSermon('the order of the sub-points', 'outline.main.id:point.subPoints', subPointOrder('outline', true)), // updateSermonOutline, subPointMove
+  inRichSermon('the plan text of a point', 'planText.point', { // PlanCellEditor
+    at: index => document => ({ ...document, planText: { ...(document.planText as DocumentData), point: `Words ${index}` } }), read: document => (document.planText as DocumentData).point,
+    write: async ({ editor, index, shown, draft }) => {
+      await editor.editPlanCell(planCellOpening(shown, 'point', (draft.planText as DocumentData).point as string)!, `Words ${index}`);
+      await editor.savePlanCells(['point']);
+    } }),
+  inRichSermon('the way the plan is made', 'planMode', { // preparePlanMode -> sermon-plan-mode
+    at: index => document => ({ ...document, planMode: ['manual', 'ai', 'note'][index % 3] }), read: document => document.planMode,
+    write: committed(({ editor, shown, time }) => ({ kind: 'sermon-plan-mode', mode: { seen: editor.getSermonPlanModeOpening!(shown)!, time } })) }),
+  ...(Object.keys(preparationTextPaths) as (keyof typeof preparationTextPaths)[]).map(key => ({ ...sermonField(`the preparation text "${key}"`, [...preparationTextPaths[key]]), opening: richSermon, beside: linkedNotes })),
+  ...(Object.keys(preparationThesisPaths) as (keyof typeof preparationThesisPaths)[]).map(key => ({ ...sermonField(`the thesis field "${key}"`, [...preparationThesisPaths[key]]), opening: richSermon, beside: linkedNotes })),
+  ...(Object.keys(preparationConfirmationPaths) as (keyof typeof preparationConfirmationPaths)[]).map(key => ({ ...sermonField(`the confirmation "${key}"`, [...preparationConfirmationPaths[key]], index => index % 2 === 1),
+    opening: richSermon, beside: linkedNotes, form: undefined, fewValues: true as const, action: (time: ActionTime | null) => ({ kind: 'sermon-preparation-check' as const, field: key, time }) })),
+  inRichSermon('the words of an exegetical point', 'preparation.exegeticalPlan.id:node.title', { // editPreparation, exegetical-point
+    at: index => document => writeField(document, ['preparation', 'exegeticalPlan'], { exists: true, value: ((document.preparation as DocumentData).exegeticalPlan as Rows)
+      .map(row => row.id === 'node' ? { ...row, title: `Words ${index}` } : row) as unknown as Json }),
+    read: document => rowOf(document.preparation as DocumentData, 'exegeticalPlan', 'node')?.title,
+    write: typedIn(({ time }) => ({ field: 'exegetical-point', nodeId: 'node', intent: 'title', time })) }),
+  ...(['updatedPlan', 'sermonPlan'] as const).flatMap(list => [
+    inRichSermon(`the words of a point in "${list}"`, `preparation.homileticPlan.${list}.id:node.title`, homiletic(list,
+      (rows, index) => rows.map(row => row.id === 'node' ? { ...row, title: `Words ${index}` } : row), rows => rows.find(row => row.id === 'node')?.title)),
+    inRichSermon(`the order of the points in "${list}"`, `preparation.homileticPlan.${list}`, homiletic(list, (rows, index) => movedTo(rows, 'node', index), order, true)),
+  ]),
+  inRichSermon('a linked note of a sermon', 'sourceNoteIds', { // saveSourceNoteLinks
+    at: index => document => ({ ...document, sourceNoteIds: index % 2 ? ['kept', 'linked'] : ['kept'] }), read: document => document.sourceNoteIds,
+    keeps: (entry, value) => entry.noteId === 'linked' && entry.linked === (value as string[]).includes('linked'),
+    write: ({ editor, index, time }) => {
+      const selection = captureSourceNoteChoices(editor.getSourceNoteLinkOpening!(), index % 2 ? ['kept', 'linked'] : ['kept'], ['linked'], time);
+      return editor.commit(current => projectSourceNoteChoices(current!, selection.action.changes), { kind: 'sermon-source-note-links', selection });
+    } }),
+];
+
+const steps = ['step', 'step-b', 'step-c', 'step-d'];
+const meeting = { id: 'meeting', date: '2026-12-20', location: 'Hall', audience: 'All', createdAt: day };
+const richGroup: DocumentData = { ...common, title: 'Group', status: 'draft', meetingDates: [meeting],
+  templates: steps.map(id => ({ id: `block-${id}`, type: 'topic', title: id, status: 'draft', content: '', createdAt: day, updatedAt: day })),
+  flow: steps.map((id, index) => ({ id, templateId: `block-${id}`, order: index + 1 })) };
+const meetingField = (name: string, leaf: 'date' | 'location' | 'audience', value: (index: number) => string): Field => ({ name, collection: 'groups', rowId: 'meeting',
+  path: `meetingDates.id:meeting.${leaf}`, opening: richGroup, at: index => document => patchRow(document, 'meetingDates', 'meeting', { [leaf]: value(index) }),
+  read: document => rowOf(document, 'meetingDates', 'meeting')?.[leaf],
+  write: async ({ device, editor, field, index, time }) => { // useGroupMeetingEditor, autosaved
+    const form = editor.form('group-meeting', [['meetingDates']]);
+    if (!form.getState()?.record.active) await form.begin();
+    await form.update(field.at(index), leaf === 'date' ? { meetingDate: { time } } : { field: leaf, rowId: 'meeting', time }, true);
+    await device.world.advance(1_500);
+  } });
+/** `/groups/[id]`. */
+export const moreGroupFields: Field[] = [
+  { name: 'the order of the steps', collection: 'groups', keeps: keepsPlace, rowId: '', path: 'flow', opening: richGroup, // moveStep
+    at: index => document => ({ ...document, flow: movedTo(rowsAt(document, 'flow'), 'step', index).map((row, at) => ({ ...row, order: at + 1 })) }), read: document => order(rowsAt(document, 'flow')),
+    write: committed(({ draft, version, time }, after) => ({ kind: 'group-flow-step-placement', move: captureGroupStepPlacement(draft.flow, after.flow, 'step', version.generation, version.revision, time)! })) },
+  meetingField('the date of a meeting', 'date', index => `2026-12-1${index}`),
+  meetingField('the place of a meeting', 'location', words),
+  meetingField('the audience of a meeting', 'audience', words),
+];
+
+const topics = ['topic', 'topic-b', 'topic-c', 'topic-d'];
+const richCouncil: DocumentData = { ...common, title: 'Council', status: 'preparing', date: day, topics: topics.map(id => ({ id, title: id, kind: 'decision',
+  questions: [{ id: 'question', question: 'Question', answer: 'Answer' }], options: [{ id: 'option', text: 'Option' }] })) };
+const councilText = (name: string, item: string, leaf: 'question' | 'answer' | 'option'): Field => {
+  const rowId = councilTopicTextId('topic', item, leaf);
+  return { name, collection: 'councils', rowId, path: `topics.id:topic.${leaf === 'option' ? 'options.id:option.text' : `questions.id:question.${leaf}`}`, stamp: 'council-topic-text', opening: richCouncil,
+    at: index => document => ({ ...document, topics: replaceCouncilTopicText(document.topics, rowId, `Words ${index}`)! }),
+    read: document => { const topic = rowOf(document, 'topics', 'topic')!; return leaf === 'option' ? rowOf(topic, 'options', 'option')?.text : rowOf(topic, 'questions', 'question')?.[leaf]; } };
+};
+/** `/care/council/[id]`. */
+export const moreCouncilFields: Field[] = [
+  councilText('a question of a council section', 'question', 'question'), councilText('an answer of a council section', 'question', 'answer'), councilText('an option of a council section', 'option', 'option'),
+  { name: 'the option a council accepted', collection: 'councils', rowId: 'topic', path: 'topics.id:topic.acceptedOptionId', stamp: 'council-topic-outcome', // recordTopicOutcome
+    opening: { ...richCouncil, topics: rowsAt(richCouncil, 'topics').map(topic => ({ ...topic, options: [1, 2, 3].map(id => ({ id: `option-${id}`, text: `Option ${id}` })) })) },
+    at: index => document => patchRow(document, 'topics', 'topic', { acceptedOptionId: `option-${index}` }), read: document => rowOf(document, 'topics', 'topic')?.acceptedOptionId ?? null,
+    keeps: (entry, value) => entry.acceptedOptionId === value },
+  { name: 'the order of the council sections', collection: 'councils', keeps: keepsPlace, rowId: '', path: 'topics', opening: richCouncil, // moveTopic
+    at: index => document => ({ ...document, topics: movedTo(rowsAt(document, 'topics'), 'topic', index) }), read: document => order(rowsAt(document, 'topics')),
+    write: committed(({ draft, version, time }, after) => ({ kind: 'council-topic-placement', move: captureCouncilTopicPlacement(draft.topics, after.topics, 'topic', version.generation, version.revision, time)! })) },
+];
+
+const note: DocumentData = { ...common, title: 'Note', content: 'Words', type: 'note', tags: ['kept'], scriptureRefs: [scriptureRef(0)], isDraft: false };
+const comment: DocumentData = { ...note, type: 'comment', tags: [], paragraph: false };
+const analysis = (index: number) => ({ analysis: { bible: 'kjv', words: 12, cuts: index ? [index + 1] : [], links: {} }, content: `Analysis ${index}` });
+const tagged = (index: number) => index % 2 ? ['kept', 'grace'] : ['kept'];
+const tagMembership = ({ draft, index, time, version }: FieldWrite) => ({ kind: 'document-tags' as const,
+  tagMembership: makeDocumentTagIntents(draft.tags, tagged(index), version, time)! });
+/** `/studies/[id]`, the comment window of the Bible and the analysis of a passage. */
+export const moreNoteFields: Field[] = [
+  { name: 'a tag of a note', collection: 'studyNotes', rowId: '', path: 'tags', opening: note, at: index => document => ({ ...document, tags: tagged(index) }), read: document => document.tags,
+    keeps: keepsTag, write: committed(tagMembership) }, // changeTags
+  { name: 'a Scripture reference of a note', collection: 'studyNotes', rowId: '', path: 'scriptureRefs', opening: note, at: index => document => ({ ...document, scriptureRefs: [scriptureRef(index)] }),
+    read: document => rowsAt(document, 'scriptureRefs')[0]?.chapter, // changeReferences
+    write: committed(({ draft, version, time }, after) => ({ kind: 'study-note-references', referenceEvidence: { shownChange: captureStudyNoteReferenceChange(draft, after)!,
+      observedRevisions: { ref: version.revision }, ...(time && { times: { ref: time } }) } })) },
+  { name: 'the words of a comment', collection: 'studyNotes', rowId: '', path: 'content', typed: 'content', opening: comment, at: index => document => ({ ...document, content: `Words ${index}` }), read: document => document.content },
+  { name: 'the kind of a comment', collection: 'studyNotes', rowId: '', path: 'paragraph', opening: comment, at: index => document => ({ ...document, paragraph: index % 2 === 1 }), read: document => document.paragraph,
+    write: typedIn(({ time }) => ({ field: 'paragraph', time })) },
+  { name: 'the place of a comment', collection: 'studyNotes', rowId: '', path: 'scriptureRefs', opening: comment, at: index => document => ({ ...document, scriptureRefs: [scriptureRef(index)] }),
+    read: document => rowsAt(document, 'scriptureRefs')[0]?.chapter, write: typedIn(({ time }) => ({ field: 'scriptureRefs', time })) },
+  { name: 'the analysis of a passage', collection: 'studyNotes', rowId: '', path: 'analysis', opening: { ...note, type: 'analysis', title: 'John 3:16', tags: [], ...analysis(0) }, // useAnalysisNote.lay
+    at: index => document => ({ ...document, ...analysis(index) }), read: document => document.content, write: committed(({ time }) => ({ kind: 'analysis-frame', time })) },
+];
+
+const series: DocumentData = { ...common, title: 'Series', theme: 'Series', bookOrTopic: 'John', status: 'draft', color: '#000000', description: 'About', sermonIds: [], items: [] };
+const seriesSelection = ['title', 'theme', 'description', 'bookOrTopic', 'status', 'color', 'startDate', 'duration'].map(field => [field]);
+const seriesField = (name: string, path: string, value: (index: number) => DocumentData): Field => ({ name, collection: 'series', rowId: '', path, opening: series,
+  at: index => document => ({ ...document, ...value(index) }), read: document => document[path], write: inForm('series-metadata', seriesSelection, timed) });
+type Membership = Awaited<ReturnType<WorldDevice['engine']['beginMembership']>>;
+const inSeriesDialog = (choose: (scope: Membership, edit: FieldWrite) => Promise<void>) => async (edit: FieldWrite) => { // SeriesMembershipDialog
+  const { engine } = edit.device, scope = await engine.beginMembership();
+  await choose(scope, edit);
+  await scope.save(edit.time);
+  engine.releaseMembership(scope.getState().record.scopeId);
+};
+const members = ['member', 'member-b', 'member-c', 'member-d'].map((id, index) => ({ id, type: 'sermon', refId: `${id}-sermon`, position: index + 1 }));
+const memberSermons = members.map(({ refId }) => ({ ref: { collection: 'sermons', id: refId }, value: { ...initial.sermons, title: refId } as DocumentData }));
+const richSeries: DocumentData = { ...series, sermonIds: members.map(member => member.refId), items: members };
+/** `EngineEditSeriesModal` and `SeriesMembershipDialog`. */
+export const seriesFields: Field[] = [
+  { name: 'the series of a sermon', collection: 'series', rowId: '', path: 'items.refId', apart: true, opening: richSeries,
+    beside: [...memberSermons, { ref: { collection: 'sermons', id: 'guest' }, value: { ...initial.sermons, title: 'Guest' } as DocumentData }],
+    at: index => document => ({ ...document, items: index % 2 ? [...rowsAt(document, 'items'), { id: 'guest', type: 'sermon', refId: 'guest', position: 5 }] : rowsAt(document, 'items') }),
+    read: document => rowsAt(document, 'items').some(row => row.refId === 'guest'), keeps: entry => 'former' in entry && 'current' in entry,
+    write: inSeriesDialog((scope, { index }) => scope.update(index % 2 ? { kind: 'assign', targetId: 'document', refs: [{ type: 'sermon', refId: 'guest' }] }
+      : { kind: 'remove', refs: [{ type: 'sermon', refId: 'guest' }] })) },
+  { name: 'the order of a series', collection: 'series', rowId: '', path: 'items', apart: true, opening: richSeries, beside: memberSermons, keeps: keepsPlace,
+    at: index => document => ({ ...document, items: movedTo(rowsAt(document, 'items'), 'member', index).map((row, at) => ({ ...row, position: at + 1 })) }), read: document => order(rowsAt(document, 'items')),
+    write: inSeriesDialog((scope, { index }) => scope.update({ kind: 'reorder', seriesId: 'document', itemIds: movedTo(members as unknown as Rows, 'member', index).map(row => row.id as string) }, 'member')) },
+  seriesField('the title of a series', 'title', index => ({ title: `Words ${index}`, theme: `Words ${index}` })),
+  seriesField('the book of a series', 'bookOrTopic', index => ({ bookOrTopic: `Words ${index}` })),
+  seriesField('the description of a series', 'description', index => ({ description: `Words ${index}` })),
+  seriesField('the status of a series', 'status', index => ({ status: ['draft', 'active', 'completed'][index % 3] })),
+  seriesField('the colour of a series', 'color', index => ({ color: `#00000${index}` })),
+];
+
+const prayer: DocumentData = { ...common, title: 'Prayer', description: 'About', status: 'answered', answeredAt: day, answerText: 'Answer', tags: ['kept'], updates: [] };
+const prayerField = (name: string, path: 'title' | 'description' | 'answerText'): Field => ({ name, collection: 'prayerRequests', rowId: '', path, opening: prayer,
+  at: index => document => ({ ...document, [path]: `Words ${index}` }), read: document => document[path],
+  write: async edit => { // updatePrayer, setStatus with an answer
+    const { device, draft, time, shown } = edit, value = draft[path] as string;
+    if (path === 'title') {
+      const seen = await shownInList(device, shown.confirmed.resource, row => row.submittedTitle?.title === value ? row.submittedTitle : undefined);
+      return committed(() => ({ kind: 'prayer-title', title: { time, seen: { title: value, ...seen! } } }))(edit);
+    }
+    const seen = await shownInList(device, shown.confirmed.resource, row => row.submittedPrayerText?.[path]?.value.value === value ? row.submittedPrayerText[path] : undefined);
+    return committed(() => ({ kind: 'prayer-text', text: { time, openings: { [path]: { ...seen!, value: { exists: true, value } } } } }))(edit);
+  } });
+/** `/prayers` and `/prayers/[id]`. */
+export const morePrayerFields: Field[] = [
+  prayerField('the title of a prayer', 'title'), prayerField('the description of a prayer', 'description'), prayerField('the answer to a prayer', 'answerText'),
+  { name: 'a tag of a prayer', collection: 'prayerRequests', rowId: '', path: 'tags', opening: prayer, at: index => document => ({ ...document, tags: tagged(index) }), read: document => document.tags, keeps: keepsTag, write: committed(tagMembership) },
+];
+
+const orderSteps = ['step', 'step-b', 'step-c', 'step-d'];
+const service: DocumentData = { ...common, title: 'Service', rank: 500, steps: orderSteps.map(id => ({ id, title: id, body: 'Words', scriptureRefs: ['John 1:1'], flagged: false })) };
+const serviceInput = (name: string, input: 'orderTitle' | 'title' | 'body' | 'scriptureRefs', value: (index: number) => Json): Field => {
+  const leaf = input === 'orderTitle' ? 'title' : input;
+  const read = (document: DocumentData) => input === 'orderTitle' ? document.title : rowOf(document, 'steps', 'step')?.[leaf];
+  return { name, collection: 'serviceOrders', rowId: 'step', path: input === 'orderTitle' ? 'title' : `steps.id:step.${leaf}`, slot: 'service-order-input', opening: service, read,
+    at: index => document => input === 'orderTitle' ? { ...document, title: value(index) } : patchRow(document, 'steps', 'step', { [leaf]: value(index) }),
+    write: async ({ editor, field, index, time, shown, draft, version }) => { // useServiceOrderInputDraft.stage and flush
+      const typed = value(index), scope = { before: read(draft), value: typed, time, version: { generation: version.generation, observedRevision: version.revision },
+        ...(input === 'scriptureRefs' && { raw: (typed as string[]).join(', ') }), ...(input !== 'orderTitle' && { stepId: 'step' }) };
+      await editor.stageServiceOrderInput(field.at(index)(draft), shown, { field: input, ...scope } as never);
+      await editor.flushServiceOrderInputs();
+    } };
+};
+const besideServices = [1000, 2000, 3000].map((rank, index) => ({ ref: { collection: 'serviceOrders', id: `service-${index}` }, value: { ...service, rank } as DocumentData }));
+/** `/care/orders` and `/care/orders/[id]`. */
+export const serviceFields: Field[] = [
+  serviceInput('the name of a service', 'orderTitle', words), serviceInput('the title of a service step', 'title', words), serviceInput('the words of a service step', 'body', words),
+  serviceInput('the Scripture of a service step', 'scriptureRefs', index => [`John 1:${index + 1}`]),
+  { name: 'the reminder mark of a service step', collection: 'serviceOrders', rowId: 'step', path: 'steps.id:step.flagged', opening: service, // setStepFlag
+    at: index => document => patchRow(document, 'steps', 'step', { flagged: index % 2 === 1 }), read: document => rowOf(document, 'steps', 'step')?.flagged ?? false,
+    write: committed(({ draft, index, version, time }) => ({ kind: 'service-order-flag', flag: { rowId: 'step', before: Boolean(rowOf(draft, 'steps', 'step')?.flagged), after: index % 2 === 1,
+      generation: version.generation, observedRevision: version.revision, time } })) },
+  { name: 'the order of the service steps', collection: 'serviceOrders', keeps: keepsPlace, rowId: '', path: 'steps', opening: service, // captureStepPlacement
+    at: index => document => ({ ...document, steps: movedTo(rowsAt(document, 'steps'), 'step', index) }), read: document => order(rowsAt(document, 'steps')),
+    write: async edit => {
+      const { device, shown, draft, version, time } = edit, { documents } = await device.engine.readCollection('serviceOrders');
+      const row = documents?.find(item => item.resource.id === shown.confirmed.resource.id);
+      const prior = row?.submittedServiceOrderStepPlacements?.findLast(pending => pending.move.placement.stepId === 'step');
+      return committed((_edit, after) => ({ kind: 'service-order-step-placement', move: { generation: version.generation, shownIds: rowsAt(draft, 'steps').map(step => step.id as string),
+        placement: { stepId: 'step', opening: stepGap(draft.steps as never, 'step')!, destination: stepGap(after.steps as never, 'step')!, time, observedRevision: version.revision,
+          ...(prior && { predecessorOperationId: prior.requestId }) } } }))(edit);
+    } },
+  { name: 'the order of the services', collection: 'serviceOrders', keeps: keepsPlace, rowId: '', path: 'rank', opening: service, beside: besideServices, // moveOrder
+    // The server may choose another number in the same gap.
+    at: index => document => ({ ...document, rank: index * 1000 + 500 }), read: document => Math.ceil((document.rank as number) / 1000) - 1,
+    write: async edit => {
+      const { device, shown, draft, index, version, time } = edit, { documents, snapshots } = await device.engine.readCollection('serviceOrders');
+      const anchor = (at: number) => { const found = snapshots.find(item => item.resource.id === `service-${at}`);
+        return found ? { id: found.resource.id, generation: found.metadata!.generation } : null; };
+      const gap = (at: number) => ({ previous: anchor(at - 1), next: anchor(at) });
+      const pending = documents?.find(item => item.resource.id === shown.confirmed.resource.id)?.submittedServiceOrderPlacement;
+      return committed(() => ({ kind: 'service-order-placement', move: { generation: version.generation, before: { exists: true, value: draft.rank as number }, rank: index * 1000 + 500, placement: {
+        observedRevision: pending?.move.placement.observedRevision ?? version.revision, time, opening: gap(Math.ceil((draft.rank as number) / 1000) - 1), destination: gap(index),
+        ...(pending && { predecessorOperationId: pending.requestId }) } } }))(edit);
+    } },
+];
+
+const template: DocumentData = { ...common, name: 'Template', structure: { introduction: [], main: [{ id: 'point', text: 'Point', subPoints }, ...places.slice(0, 4)], conclusion: [] } };
+/** The template editor in the settings. */
+export const moreTemplateFields: Field[] = [
+  { name: 'the order of the template points', collection: 'planTemplates', rowId: '', path: 'structure.main', opening: template, ...pointOrder('structure', false) },
+  { name: 'the order of the template sub-points', collection: 'planTemplates', rowId: '', path: 'structure.main.id:point.subPoints', opening: template, ...subPointOrder('structure', false) },
+];
+
+const markColours = ['red', 'green', 'yellow', 'orange'];
+const marked = (layer: 'm' | 'p') => (index: number) => (document: DocumentData): DocumentData => ({ ...document, verses: { ...(document.verses as DocumentData), v3_16: { [layer]: `0-3-${markColours[index]}` } } });
+/** `markStore`: a stroke over the same words. */
+export const markFields: Field[] = (['m', 'p'] as const).map(layer => ({ name: layer === 'm' ? 'a marker stroke in the Bible' : 'a pencil line in the Bible', collection: 'bibleMarks', rowId: '', path: 'verses.v3_16',
+  opening: { ...common, bible: 'kjv', book: 'John', verses: {} }, at: marked(layer), read: document => ((document.verses as DocumentData).v3_16 as DocumentData | undefined)?.[layer] ?? null,
+  keeps: (entry, value) => typeof value === 'string' && entry.colour === value.split('-')[2],
+  write: committed(({ time }) => time ? { kind: 'bible-mark-stroke', time } : undefined) }));
+
+/** `/care/word`: a topic of one's own and the passages put into a topic. Neither screen passes a time. */
+export const occasionFields: Field[] = [
+  { name: 'the name of an own topic', collection: 'occasionTopics', rowId: '', path: 'name', opening: { ...common, name: 'Topic' }, at: index => document => ({ ...document, name: `Words ${index}` }), read: document => document.name, write: committed() },
+  { name: 'the passages of an own place', collection: 'occasionPlaces', rowId: '', path: 'refs', opening: { ...common, occasionId: 'topic', refs: [1, 2].map(chapter => ({ bible: 'kjv', book: 'John', chapter })) },
+    at: index => document => ({ ...document, refs: [1, 2 + index].map(chapter => ({ bible: 'kjv', book: 'John', chapter })) }), read: document => rowsAt(document, 'refs')[1].chapter, write: committed() },
+];
+
+const bases = ['basis', 'basis-b', 'basis-c', 'basis-d'].map(id => ({ id, title: id, text: 'Words', scriptureRefs: ['John 1:1'] }));
+const groups = ['group', 'group-b', 'group-c', 'group-d'].map(id => ({ id, title: id }));
+const theme: DocumentData = { ...common, title: 'Theme', intro: 'About', rank: 500, groups, bases };
+const question: DocumentData = { ...common, title: 'Question', themeId: 'theme', groupId: 'group', rank: 500, short: 'Short', detail: 'Detail', differ: 'Differ', alternates: ['Kept'], scriptureRefs: ['John 1:1'], basisIds: ['basis'] };
+const besideQuestion = [{ ref: { collection: 'hardQuestionThemes', id: 'theme' }, value: theme }];
+const questionForm = ['title', 'alternates', 'short', 'detail', 'differ', 'scriptureRefs', 'basisIds'].map(field => [field]);
+const basisForm = ['title', 'label', 'text', 'scriptureRefs'].map(field => ['bases', { id: 'basis' }, field]);
+const questionField = (name: string, path: string, value: (index: number) => Json): Field => ({ name, collection: 'hardQuestions', rowId: '', path, opening: question, beside: besideQuestion,
+  at: index => document => ({ ...document, [path]: value(index) }), read: document => document[path], write: inForm('question-words', questionForm, timed) });
+const basisField = (name: string, leaf: string, value: (index: number) => Json): Field => ({ name, collection: 'hardQuestionThemes', rowId: 'basis', path: `bases.id:basis.${leaf}`, opening: theme,
+  at: index => document => patchRow(document, 'bases', 'basis', { [leaf]: value(index) }), read: document => rowOf(document, 'bases', 'basis')?.[leaf], write: inForm('basis:basis', basisForm, timed) });
+const themeList = (name: string, root: 'groups' | 'bases', id: string): Field => ({ name, collection: 'hardQuestionThemes', rowId: '', path: root, opening: theme,
+  at: index => document => ({ ...document, [root]: movedTo(rowsAt(document, root), id, index) }), read: document => order(rowsAt(document, root)), write: committed() });
+/** `/care/questions`. Moving a theme, a group or a basis passes no time (`changeTheme`, `setThemeRank`). */
+export const hardQuestionFields: Field[] = [
+  questionField('the words of a question', 'title', words), questionField('the short answer', 'short', words), questionField('the detailed answer', 'detail', words), questionField('where churches differ', 'differ', words),
+  questionField('another wording of a question', 'alternates', index => ['Kept', `Words ${index}`]), questionField('the Scripture of a question', 'scriptureRefs', index => ['John 1:1', `John 1:${index + 1}`]),
+  questionField('what a question rests on', 'basisIds', index => index % 2 ? ['basis', 'basis-b'] : ['basis']),
+  { name: 'the group of a question', collection: 'hardQuestions', rowId: '', path: 'groupId', opening: question, beside: besideQuestion, // placeQuestion
+    at: index => document => ({ ...document, groupId: groups[index].id, rank: 500 + index }), read: document => document.groupId,
+    write: committed(({ draft, version, time }) => ({ kind: 'document-metadata', time, hardQuestionPlacementOpening: { observedRevision: version.revision,
+      place: { themeId: 'theme', groupId: draft.groupId as string, rank: draft.rank as number } } })) },
+  { name: 'the order of the questions', collection: 'hardQuestions', rowId: '', path: 'rank', opening: question, beside: besideQuestion, // moveQuestion -> changeQuestion
+    at: index => document => ({ ...document, rank: index * 1000 + 500 }), read: document => document.rank, write: committed(({ time }) => ({ kind: 'document-metadata', time })) },
+  ...['title', 'intro'].map((path): Field => ({ name: path === 'title' ? 'the title of a theme' : 'the introduction of a theme', collection: 'hardQuestionThemes', rowId: '', path, opening: theme,
+    at: index => document => ({ ...document, [path]: `Words ${index}` }), read: document => document[path], write: inForm('theme-words', [['title'], ['intro']], timed) })),
+  { name: 'the title of a group of questions', collection: 'hardQuestionThemes', rowId: 'group', path: 'groups.id:group.title', opening: theme, // renameGroup
+    at: index => document => patchRow(document, 'groups', 'group', { title: `Words ${index}` }), read: document => rowOf(document, 'groups', 'group')?.title,
+    write: async edit => {
+      const { device, shown, index, time } = edit, { documents } = await device.engine.readCollection('hardQuestionThemes');
+      const opening = documents?.find(item => item.resource.id === shown.confirmed.resource.id)?.groupTitleOpenings?.group;
+      return committed(() => opening && { kind: 'hard-question-group-title', groupTitle: { ...opening, after: `Words ${index}`, time } })(edit);
+    } },
+  basisField('the title of a basis', 'title', words), basisField('the words of a basis', 'text', words), basisField('the Scripture of a basis', 'scriptureRefs', index => ['John 1:1', `John 1:${index + 1}`]),
+  themeList('the order of the groups of a theme', 'groups', 'group'), themeList('the order of the bases of a theme', 'bases', 'basis'),
+  { name: 'the order of the themes', collection: 'hardQuestionThemes', rowId: '', path: 'rank', opening: theme, at: index => document => ({ ...document, rank: index * 1000 + 500 }), read: document => document.rank, write: committed(({ time }) => ({ kind: 'document-metadata', time })) },
+];
+
+const preferenceValue = (field: string, index: number): Json => {
+  if (field === 'firstDayOfWeek') return index % 2 ? 'monday' : 'sunday';
+  if (field === 'language') return ['en', 'ru', 'uk'][index % 3];
+  if (field.startsWith('preferred')) return { providerId: 'openai', modelId: `model-${index}` };
+  if (field.endsWith('.history') || field.endsWith('.recent')) return 10 + index;
+  if (field.endsWith('.mode')) return index % 2 ? 'all' : 'main';
+  if (field.endsWith('.comments')) return index % 2 ? 'badge' : 'text';
+  return index % 2 === 1;
+};
+/** `useUserSettings` and `ReadingSettingsSync`. */
+export const accountFields: Field[] = ACCOUNT_PREFERENCE_TARGETS.map(({ field }): Field => {
+  const path = [...accountPreferencePath(field)];
+  const all = ACCOUNT_PREFERENCE_TARGETS.reduce<DocumentData>((document, target) =>
+    writeField(document, [...target.path], { exists: true, value: preferenceValue(target.field, 0) }), { language: 'en', createdAt: day, updatedAt: day });
+  return { name: `the setting "${field}"`, collection: 'users', rowId: '', path: path.join('.'), opening: all,
+    at: index => document => writeField(document, path, { exists: true, value: preferenceValue(field, index) }),
+    read: document => path.reduce<unknown>((found, key) => (found as DocumentData | undefined)?.[key], document),
+    write: committed(({ time }) => ({ kind: 'account-preference', time, fields: [field] })) };
+});
+
+/** Every field of every collection a person can edit in an existing document. */
+export const everyField: readonly Field[] = [...fields, ...formRowFields, ...sermonFields, ...moreSermonFields, ...moreGroupFields, ...moreCouncilFields, ...switchFields, ...listFields, ...typedFields,
+  ...moreNoteFields, ...seriesFields, ...morePrayerFields, ...serviceFields, ...moreTemplateFields, ...markFields, ...occasionFields, ...hardQuestionFields, ...accountFields];
+
+/** The document an existing field is edited in, and the page of it on one device, as its screen opens them. */
+export const fieldResource = ({ collection }: Field): ResourceRef => ({ collection,
+  id: collection === 'users' ? 'owner' : collection === 'bibleMarks' ? 'owner_kjv_john' : 'document' });
+export async function seedField(world: DeviceWorld, field: Field): Promise<void> {
+  for (const { ref, value } of field.beside ?? []) await world.seed(ref, value);
+  await world.seed(fieldResource(field), field.opening ?? initial[field.collection]);
+}
+export async function openField(world: DeviceWorld, device: WorldDevice, field: Field): Promise<ManagedEditor> {
+  const ref = fieldResource(field);
+  // The account has no list: its document is read by itself.
+  const lists = new Set([ref, ...(field.beside ?? []).map(item => item.ref)].map(({ collection }) => collection).filter(name => name !== 'users'));
+  for (const collection of lists) await device.openList(collection);
+  const editor = field.slot ? await device.run(() => device.engine.openEditor(ref, editorIdentity(device.name, ref, field.slot!, world.id('editor')))) : await device.open(ref);
+  device.editors.set(`${ref.collection}/${ref.id}`, editor);
+  await world.settle();
+  return editor;
 }

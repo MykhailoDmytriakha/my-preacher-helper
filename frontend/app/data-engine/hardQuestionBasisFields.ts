@@ -4,7 +4,7 @@ import { equalValues } from './fieldValues';
 import { carriedHardQuestionListItems, hardQuestionListItemChanges, type HardQuestionReviewStamp } from './hardQuestionFieldAction';
 import { HARD_QUESTION_BASIS_SCRIPTURE } from './hardQuestionThemeLists';
 import { captureRowDetailActions } from './rowDetailCapture';
-import { boundedRowId, existingRowField, existingRowFields, replaceExistingRowField, rowConflictValue } from './rowFieldAction';
+import { boundedRowId, existingRowField, existingRowFields, isCapturedRowConflict, replaceExistingRowField, rowConflictValue } from './rowFieldAction';
 
 import type { ActionTime } from './actionClock';
 import type { CommitRequest } from './commits';
@@ -51,6 +51,12 @@ export function hardQuestionBasisActionsForField(source: HardQuestionBasisEviden
     if (action && boundedRowId(action.rowId)) byRow.set(action.rowId, byRow.has(action.rowId) ? undefined : action);
   }
   return [...byRow.values()].filter(action => action !== undefined);
+}
+
+/** This Save carries the server's own evidence for the disputed field of a basis. */
+export function isCapturedHardQuestionBasisConflict(conflict: ConflictDetail, source: HardQuestionBasisEvidence): boolean {
+  return HARD_QUESTION_BASIS_FIELDS.some(field => hardQuestionBasisActionsForField(source, field)
+    .some(action => isCapturedRowConflict(conflict, action, HARD_QUESTION_BASIS_POLICY.target(field))));
 }
 
 export function hardQuestionBasisField(path: readonly string[]) {

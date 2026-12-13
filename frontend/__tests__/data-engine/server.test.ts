@@ -5841,10 +5841,12 @@ describe('transactional DataEngine server', () => {
     { desk: 'Еф 2:8', phone: 'Рим 8:1–4', offset: 80, expected: 'Рим 8:1–4', archived: 'Еф 2:8' },
     { desk: 'Ephesians 2:8', phone: 'Romans 8:1', offset: 45, expected: 'Ephesians 2:8', archived: null },
     { desk: 'Ephesians 2:8', phone: 'Romans 8:1', offset: null, expected: 'Ephesians 2:8', archived: null },
-    { desk: 'Ephesians 2:8 — Keep this note', phone: 'Romans 8:1', offset: 80, expected: 'Ephesians 2:8 — Keep this note', archived: null },
-    { desk: 'Ephesians 2:8', phone: 'Romans 8:1; John 3:16', offset: 80, expected: 'Ephesians 2:8', archived: null },
-    { desk: 'Ephesians 2:8', phone: 'John 3-2', offset: 80, expected: 'Ephesians 2:8', archived: null },
-  ] as const)('orders a sermon passage only when the exact alternatives are standalone references ($desk / $phone / $offset)',
+    { desk: 'Ephesians 2:8 — Keep this note', phone: 'Romans 8:1', offset: 80, expected: 'Romans 8:1', archived: 'Ephesians 2:8 — Keep this note' },
+    { desk: 'Ephesians 2:8', phone: 'Romans 8:1; John 3:16', offset: 80, expected: 'Romans 8:1; John 3:16', archived: 'Ephesians 2:8' },
+    { desk: 'Ephesians 2:8; John 3:16', phone: 'Romans 8:1', offset: 20, expected: 'Ephesians 2:8; John 3:16', archived: 'Romans 8:1' },
+    { desk: 'Ephesians 2:8', phone: 'John 3-2', offset: 80, expected: 'John 3-2', archived: 'Ephesians 2:8' },
+    { desk: 'Ephesians 2:8; John 3:16', phone: 'Romans 8:1', offset: null, expected: 'Ephesians 2:8; John 3:16', archived: null },
+  ] as const)('orders a sermon passage by the time of its edits, one reference or any other words ($desk / $phone / $offset)',
     async ({ desk, phone, offset, expected, archived }) => {
       const seed = create('sermon-verse-seed') as Extract<DataCommand, { kind: 'create' }>;
       const original = { ...seed.value, title: 'Opening title', verse: 'John 3:16' };
@@ -9267,7 +9269,7 @@ describe('transactional DataEngine server', () => {
     });
   });
 
-  it('retains competing free text after a remote return to the opening passage', async () => {
+  it('orders competing free text after a remote return to the opening passage', async () => {
     const seed = create('sermon-verse-return') as Extract<DataCommand, { kind: 'create' }>;
     const verse = 'John 3:16';
     const quote = 'Ephesians 2:8 — ' + 'A note from preparation. '.repeat(300);
@@ -9283,11 +9285,10 @@ describe('transactional DataEngine server', () => {
     expect(JSON.stringify(metadata)).not.toContain(quote);
     expect((await edit('desk-return', quote, verse, 2, 60)).kind).toBe('acknowledged');
     const phone = 'Romans 8:1 — My other note';
-    expect(await edit('late-phone', verse, phone, 1, 80)).toMatchObject({
-      kind: 'conflict', snapshot: { value: { verse } },
-      conflicts: [{ path: ['verse'], mine: { value: phone }, theirs: { value: verse } }],
-    });
-    expect((await listSermonVerseHistory('owner-1', resource.id, 'sermon-verse-return')).entries).toEqual([]);
+    expect(await edit('late-phone', verse, phone, 1, 50)).toMatchObject({ kind: 'acknowledged', snapshot: { value: { verse } } });
+    expect(await edit('later-phone', verse, phone, 1, 80)).toMatchObject({ kind: 'acknowledged', snapshot: { value: { verse: phone } } });
+    expect((await listSermonVerseHistory('owner-1', resource.id, 'sermon-verse-return')).entries)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ verse, winnerVerse: phone }), expect.objectContaining({ verse: phone, winnerVerse: verse })]));
   });
 
   it.each([

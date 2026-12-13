@@ -1,7 +1,8 @@
 import { isBibleId } from '@/utils/bibles';
 
-import { commandFingerprint, equalValues, object, readField } from './fieldValues';
+import { commandFingerprint, equalValues, object, own, readField } from './fieldValues';
 
+import type { ActionTime } from './actionClock';
 import type { ConflictDetail, DocumentData, FieldChange, FieldValue, StudyNoteReferenceAlias } from './types';
 
 export const studyNoteReferencesPath = ['scriptureRefs'];
@@ -176,6 +177,12 @@ export function reviewedStudyNoteReferences(conflicts: readonly ConflictDetail[]
   }
   return { mine: review.mine, stored: referenceField(stored, storedChoice), rows, accepted: stored,
     authored: review.studyNoteReferenceOpening, fieldConflicts: conflicts.filter(conflict => conflict !== review && !rows.includes(conflict)) };
+}
+
+/** This Save knows when the person changed the disputed reference. */
+export function isTimedStudyNoteReference({ path }: ConflictDetail, times: Readonly<Record<string, ActionTime>> | undefined): boolean {
+  const rowId = referenceRowId(path);
+  return Boolean(rowId && times && own(times, rowId));
 }
 
 export function hasStudyNoteReferenceReview(conflicts: readonly ConflictDetail[]): boolean {

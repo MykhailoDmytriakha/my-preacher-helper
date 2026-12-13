@@ -148,6 +148,19 @@ const shapes: Record<string, z.ZodRawShape> = {
   users: { lastSeenAt: text.optional(), language: text.optional(), email: text.optional(), displayName: text.optional(), firstDayOfWeek: z.enum(['sunday', 'monday']).optional(), enablePrepMode: boolean.optional(), enableAudioGeneration: boolean.optional(), enableStructurePreview: boolean.optional(), enableGroups: boolean.optional(), showAppVersion: boolean.optional(), reading: reading.optional(), preferredProviderId: z.enum(providerIds).optional(), preferredModelId: id.optional(), preferredTranscription: preference.optional(), preferredText: preference.optional(), preferredTts: preference.optional(), createdAt: text.optional(), updatedAt: text.optional() },
 };
 
+/** Every leaf a stored document can hold, by collection: `thoughts.text`, `preparation.mainIdea.textIdea`. A list of plain values is one leaf. */
+export function resourceFields(): Record<string, string[]> {
+  const leaves = (type: z.ZodTypeAny, path: string): string[] => {
+    if (type instanceof z.ZodOptional || type instanceof z.ZodNullable) return leaves(type.unwrap(), path);
+    if (type instanceof z.ZodEffects) return leaves(type.innerType(), path);
+    if (type instanceof z.ZodArray) return type.element instanceof z.ZodArray ? [path] : leaves(type.element, path);
+    if (type instanceof z.ZodObject) return Object.entries(type.shape as z.ZodRawShape).flatMap(([key, child]) => leaves(child, `${path}.${key}`));
+    return [path];
+  };
+  return Object.fromEntries(Object.entries(shapes).map(([collection, shape]) =>
+    [collection, [...new Set(Object.entries(shape).flatMap(([key, child]) => leaves(child, key)))]]));
+}
+
 function invalid(message: string): never {
   throw Object.assign(new Error(message), { code: 'invalid-argument' });
 }

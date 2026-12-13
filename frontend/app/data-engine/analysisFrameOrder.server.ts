@@ -51,7 +51,8 @@ export function orderAnalysisFrame(command: DataCommand, current: ResourceSnapsh
   const changes = ANALYSIS_RESHAPE_FRAME.map(field => command.changes.find(change => change.path.length === 1 && change.path[0] === field));
   if (!changes.every(change => change !== undefined) || changes.every(change => equalValues(change.before, change.after))) return unchanged;
   const currentFrame = frame(current.value), before = changes.map(change => change.before), after = changes.map(change => change.after);
-  if (!equalValues(currentFrame, before)) return unchanged;
+  const changedElsewhere = !equalValues(currentFrame, before);
+  if (changedElsewhere && equalValues(currentFrame, after)) return unchanged;
 
   const observed = command.analysisFrameObservedRevision;
   const known = proof(raw, current);
@@ -63,6 +64,20 @@ export function orderAnalysisFrame(command: DataCommand, current: ResourceSnapsh
   const beyondRetention = known?.through !== undefined && (observed === undefined || observed < known.through);
   const unreadable = object(raw) && raw[PROOF] !== undefined && !known && (observed === undefined || observed !== current.metadata.revision);
   const accepted = time ? { expected: after, time } : undefined;
+  // The whole analysis is one drawing. One changed on another device since this one was opened stays or gives way as a whole.
+  if (changedElsewhere) {
+    const order = time && known?.actionTime && observed !== undefined && known.revision > observed ? compareActionTime(time, known.actionTime) : 0;
+    if (!order || !time || !known?.actionTime) return unchanged;
+    const keeps = (side: 'before' | 'after') => command.changes.map(change => {
+      const index = changes.indexOf(change);
+      return index < 0 ? change : { ...change, before: currentFrame[index], ...(side === 'before' && { after: currentFrame[index] }) };
+    });
+    return order > 0
+      ? { command: { ...command, changes: keeps('after') }, conflicts: [], accepted,
+        displaced: { values: currentFrame, winnerDigest: digest(after), time: known.actionTime, winnerTime: time } }
+      : { command: { ...command, changes: keeps('before') }, conflicts: [],
+        displaced: { values: after, winnerDigest: known.digest, time, winnerTime: known.actionTime } };
+  }
   if (!returned && !beyondRetention && !unreadable) return accepted ? { ...unchanged, accepted } : unchanged;
 
   if (returned && !beyondRetention && known?.actionTime && time) {

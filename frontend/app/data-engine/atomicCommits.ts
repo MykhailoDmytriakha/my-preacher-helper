@@ -2,7 +2,7 @@ import { explicitPreachedFlag } from '@/utils/preachDateStatus';
 import { projectServiceOrderStep } from '@/utils/serviceOrderStepPlacement';
 
 import { addedRowsOf } from './addedRows';
-import { sameAnalysisFrame } from './analysisReshapeFields';
+import { ANALYSIS_RESHAPE_FRAME, sameAnalysisFrame } from './analysisReshapeFields';
 import { rebaseBibleMarkAncestor } from './bibleMarkStroke';
 import { pendingCommitRetirement, retireCommitJournal } from './commitJournal';
 import { COUNCIL_ASSEMBLY } from './councilAssemblyAction';
@@ -21,9 +21,12 @@ import { readField, writeField } from './fieldValues';
 import { groupFlowCopySources, groupFlowRetirementSources } from './groupFlowTopology';
 import { GROUP_MEETING_FIELDS, meetingFieldTarget, replacedMeetingField } from './groupMeetingFieldAction';
 import { mergeGroupFlowRebase, projectGroupStepOnDocument } from './groupStepPlacement';
+import { isCapturedHardQuestionBasisConflict } from './hardQuestionBasisFields';
 import { appendHardQuestionGroup, HARD_QUESTION_GROUP_CREATE } from './hardQuestionGroupCreation';
 import { HARD_QUESTION_GROUP_TITLE } from './hardQuestionGroupTitleAction';
+import { hardQuestionPlacementField } from './hardQuestionPlacement';
 import { hardQuestionRankOpening, HARD_QUESTION_REORDER, type CapturedHardQuestionRankWitness, type HardQuestionRankScope, type HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
+import { isCapturedHomileticConflict } from './homileticPlanCapture';
 import { membershipEditorId, projectCapturedMembership, seriesCommandParticipant } from './membershipIntent';
 import { membershipStageChanged } from './membershipStageKey';
 import { mergeOutlineAfterAcknowledgement } from './outlinePlacementRepair';
@@ -38,11 +41,11 @@ import { captureQueuedCreationRowFields, isCapturedAutosaveRowFieldConflict, ret
 import { projectScratchPlacement } from './scratchPlacementAction';
 import { rebaseSermonChurchFill } from './sermonChurchFill';
 import { planUndoFollowupOpening, SERMON_TEXT_ROOTS, sermonTextLeaves } from './sermonTextOpenings';
-import { SERVICE_ORDER_FLAG_TARGET, SERVICE_ORDER_STEP_BODY_TARGET, SERVICE_ORDER_STEP_TITLE_TARGET } from './serviceOrderStepAction';
+import { SERVICE_ORDER_FLAG_TARGET, SERVICE_ORDER_STEP_BODY_TARGET, SERVICE_ORDER_STEP_SCRIPTURE_LIST, SERVICE_ORDER_STEP_TITLE_TARGET } from './serviceOrderStepAction';
 import { placementSteps } from './serviceOrderStepPlacement';
 import { coversCommittedEffect } from './snapshotFreshness';
 import { sourceNoteQueueRebase } from './sourceNoteLinkCapture';
-import { captureStudyNoteReferenceChange, hasStudyNoteReferenceReview } from './studyNoteReferenceMerge';
+import { captureStudyNoteReferenceChange, hasStudyNoteReferenceReview, isTimedStudyNoteReference } from './studyNoteReferenceMerge';
 
 import type { CommitRequest, CommitStore, ExactMembershipChoice, TrackCommitAnswer } from './commits';
 import type { DataEngineRuntime } from './runtime';
@@ -254,7 +257,10 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       ? planUndoFollowupOpening(projectedAncestor, record, predecessor, snapshot) : undefined;
     const ancestor = record.commentTextOpening && projectedAncestor
       ? writeField(projectedAncestor, ['content'], record.commentTextOpening) : (undoOpening ?? projectedAncestor);
-    if (sameGeneration && record.thoughtBoardRepair && ancestor && record.value && snapshot.value) {
+    // A card moved among the cards of its own point changes the section lists and nothing else.
+    const reordersCards = record.thoughtPlacementActions?.some(action => equalValues(action.before, action.after))
+      && !equalValues(readField(ancestor ?? {}, ['structure']), readField(record.value ?? {}, ['structure']));
+    if (sameGeneration && (record.thoughtBoardRepair || reordersCards) && ancestor && record.value && snapshot.value) {
       // The server needs the original section lists to tell an already repaired companion from the card the person moved.
       return { ...record, initialized: true, working: { ...snapshot, value: ancestor }, intended: record.value };
     }
@@ -324,7 +330,7 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
           ? mergeDocumentAfterAcknowledgement(ancestor, authored, snapshot)
           : mergeDocumentFields(sourceNotes ? sourceNotes.align(ancestor) : ancestor, sourceNotes ? sourceNotes.align(authored) : authored, snapshot.value)));
     const exegetical = !outline && sameGeneration && ordinary.conflicts.some(({ path }) =>
-      path.length === 2 && path[0] === 'preparation' && path[1] === 'exegeticalPlan')
+      path[0] === 'preparation' && path[1] === 'exegeticalPlan')
       ? rebaseQueuedExegeticalPoint(ancestor, authored, snapshot.value, record.exegeticalPlanActions) : undefined;
     const rebased = exegetical?.rebased ?? ordinary;
     const target = datedRowTarget(record.baseline.resource.collection);
@@ -345,6 +351,7 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     const stepFlag = record.serviceOrderFlagActions?.flagged;
     const stepTitle = record.serviceOrderStepTitleActions?.title;
     const stepBody = record.serviceOrderStepBodyActions?.body;
+    const stepScripture = record.serviceOrderStepScriptureActions?.scriptureRefs;
     const assembly = request.councilAssemblyActions?.forAssembly;
     const topicKind = request.councilTopicKindActions?.kind;
     const questionGroupTitle = record.hardQuestionGroupTitleActions?.title;
@@ -354,8 +361,14 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       const action = equalValues(conflict.path, documentFieldPath(target)) && capturedDocumentField(request, target);
       return action && equalValues(conflict.mine, action.after);
     });
+    // The analysis is ordered as a whole, so the server needs the frame this edit was made on and the one it left.
+    const isFrame = ({ path }: typeof rebased.conflicts[number]) => ANALYSIS_RESHAPE_FRAME.some(field => field === path[0]);
+    const frame = sameGeneration && record.analysisFrameActionTime && ancestor && record.value && rebased.conflicts.some(isFrame)
+      ? { before: ancestor, after: record.value } : undefined;
     const canOrder = ordered && rebased.conflicts.every(conflict => isDateConflict(conflict)
+      || (frame && isFrame(conflict))
       || (timedReference && conflict.path[0] === 'scriptureRefs')
+      || isTimedStudyNoteReference(conflict, record.studyNoteReferenceEvidence?.times)
       || canOrderLongText(conflict)
       || (record.groupFirstMeetingChange && conflict.path[0] === 'meetingDates')
       || isCapturedPreachStatusConflict(conflict, record.preachStatusActions)
@@ -366,7 +379,11 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       || (stepBody && isCapturedRowConflict(conflict, stepBody, SERVICE_ORDER_STEP_BODY_TARGET))
       || (assembly && isCapturedRowConflict(conflict, assembly, COUNCIL_ASSEMBLY))
       || (topicKind && isCapturedRowConflict(conflict, topicKind, COUNCIL_TOPIC_KIND))
+      || (stepScripture && isCapturedRowConflict(conflict, stepScripture, SERVICE_ORDER_STEP_SCRIPTURE_LIST))
       || (questionGroupTitle && isCapturedRowConflict(conflict, questionGroupTitle, HARD_QUESTION_GROUP_TITLE))
+      || isCapturedHardQuestionBasisConflict(conflict, request)
+      || (record.hardQuestionPlacement && hardQuestionPlacementField(conflict.path))
+      || isCapturedHomileticConflict(conflict, request)
       || isCapturedAutosaveRowFieldConflict(conflict, request)
       || GROUP_MEETING_FIELDS.some(field => {
         const meeting = record.groupMeetingFieldActions?.[field];
@@ -407,6 +424,12 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     const creationRowOpening = record.baseline.value === null && !record.creationRowOpening && predecessor.owner === record.owner
       && sharesEditorOpening(record.editorId, predecessor.editorId)
       ? captureQueuedCreationRowFields(record.baseline, record.value, predecessor, records) : undefined;
+    if (frame && snapshot.value && intended) {
+      const withFrame = (document: DocumentData, side: DocumentData) =>
+        ANALYSIS_RESHAPE_FRAME.reduce((value, field) => writeField(value, [field], readField(side, [field])), document);
+      return { ...record, initialized: true, working: { ...snapshot, value: withFrame(snapshot.value, frame.before) }, intended: withFrame(intended, frame.after),
+        analysisFrameOpeningMatches: true, analysisFramePredecessorRevision: record.baseline.metadata!.revision };
+    }
     return { ...record, initialized: true, working: snapshot,
       ...(creationRowOpening && Object.keys(creationRowOpening).length && { creationRowOpening }),
       ...(sermonTextPredecessorRevision !== undefined && { sermonTextPredecessorRevision }),
