@@ -14545,3 +14545,7 @@ The page stopped drawing the window and nothing said that the typed words were s
 ### 2026-12-13 — Order list and window edits of a document created offline (BUG-20261016-engine-asks-instead-of-chronology)
 
 A field changed from a list, a window or a switch before the creation of its document was answered lost the version it was made on. It now brings the opening the person saw, also when that opening is a save still waiting in the queue. 4,400 tests of 85 affected suites passed.
+
+### 2026-12-13 — Compare the earliest moment of a place edit with the server (BUG-20261119-merged-reference-lagging-writer-review)
+
+A measured action has a margin, so its latest possible moment lies after its arrival when it is delivered at once. Seventeen rules compare the earliest bound with the server clock; the places of a note compared the latest one and lost the time, and after an offline start this covered everything done in the last thirty seconds. The person was asked although the order was known. One guard was red before the change.

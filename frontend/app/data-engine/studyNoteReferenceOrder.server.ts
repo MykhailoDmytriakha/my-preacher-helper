@@ -91,7 +91,7 @@ export function planStudyNoteReferenceOrder(command: DataCommand, current: Resou
     for (const id of new Set([...observed.keys(), ...requested.keys()])) {
       if (equalValues(observed.get(id), requested.get(id)) || !Object.hasOwn(supplied, id)) continue;
       const time = boundedActionTime(supplied[id]);
-      if (time && time.latestMs <= serverMs + 5) times.set(id, time);
+      if (time && time.earliestMs <= serverMs + 5) times.set(id, time);
     }
   }
   const displaced: StudyNoteReferenceHistoryEntry[] = [];
