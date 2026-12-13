@@ -395,7 +395,9 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
         return meeting && isCapturedRowConflict(conflict, meeting, meetingFieldTarget(field));
       }));
     const deferDate = sameGeneration && rebased.conflicts.some(isDateConflict);
-    if (rebased.conflicts.length && !canOrder) return { ...record, initialized: true, state: 'conflict', result: { kind: 'conflict', operationId: record.id, snapshot, conflicts: rebased.conflicts } };
+    // The question is about the copy this Save was made on: the own Save accepted before it is part of that copy, never another device's change.
+    if (rebased.conflicts.length && !canOrder) return { ...record, initialized: true, state: 'conflict', working: { ...record.working, value: predecessor.value },
+      result: { kind: 'conflict', operationId: record.id, snapshot, conflicts: rebased.conflicts } };
     // The preceding ACK can carry another device's references or date. The server
     // needs the actual opening for the exact field the person touched.
     const studyNoteReferenceChange = sameGeneration && snapshot.resource.collection === 'studyNotes'

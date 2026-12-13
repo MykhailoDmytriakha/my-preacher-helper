@@ -211,6 +211,14 @@ export { broken, kinds };
 export type { History };
 
 it.each<[string, History]>([
+  // Another field saved and accepted first is part of the copy the answered Save was made on. Taken for another device's change, it made the answer fall back to the
+  // FIRST words of the compared field: «Keep mine» saved them, and the latest ones were nowhere.
+  ['theme: another field saved first, «Keep mine» saves the latest title', { kind: 'theme', compared: 'title', saves: [{ basisText: 'B1' }, { basisText: 'B2', title: 'T1' }, { title: 'T2' }], phone: 'TP', choice: 'keep' }],
+  ['prayer: another field saved first, «Keep mine» saves the latest words of an entry', { kind: 'prayer', compared: 'update', saves: [{ description: 'D1' }, { update: 'U1', description: 'D2' }, { update: 'U2' }], phone: 'UP', choice: 'keep' }],
+  ['tag: another field saved first, both latest values reach the server', { kind: 'tag', compared: 'name', saves: [{ color: '#666666' }, { name: 'N1', color: '#999999' }, { color: '#111111' }, { name: 'N2' }], phone: 'NP', choice: 'keep' }],
+  ['council: a title saved before and after the answered summary goes on to the server', { kind: 'councilMore', compared: 'summary', saves: [{ topic: 'A1' }, { summary: 'S1' }, { topic: 'A2' }], phone: 'SP', choice: 'keep' }],
+  ['sermon: a title saved before and after the answered sketch goes on to the server', { kind: 'sermon', compared: 'scratch', saves: [{ title: 'T1' }, { title: 'T2' }, { scratch: 'S1' }, { title: 'T3', prep: 'P1' }], phone: 'SP', choice: 'take' }],
+  ['series: another field saved first, the answer closes the question', { kind: 'series', compared: 'description', saves: [{ theme: 'H1' }, { description: 'D1', theme: 'H2' }, { description: 'D2', theme: 'H3' }], phone: 'DP', choice: 'take', clocks: true }],
   ['service order: a later Save of another field goes on behind the answered body', { kind: 'serviceOrder', compared: 'stepBody', saves: [{ stepBody: 'B1' }, { orderTitle: 'O1' }], phone: 'BP', choice: 'keep' }],
   ['service order: the other device deleted the step, the answer closes the question', { kind: 'serviceOrder', compared: 'stepTitle', saves: [{ stepTitle: 'S1' }], phone: 'SP', choice: 'keep', deleteBy: 'phone' }],
   ['prayer: the other device deleted the update, the answer closes the question', { kind: 'prayer', compared: 'update', saves: [{ update: 'U1' }], phone: 'UP', choice: 'keep', deleteBy: 'phone' }],
@@ -242,7 +250,10 @@ const wordFor = (kind: string, id: string, n: number) => kinds[kind].words?.[id]
   const word = (kind: string, id: string) => wordFor(kind, id, ++count);
   for (let index = 0; index < total; index += 1) {
     const kind = pick(names), ids = Object.keys(kinds[kind].fields), compared = pick(ids);
-    const saves: Words[] = Array.from({ length: pick([2, 3, 6]) }, (_, step) => Object.fromEntries((step ? [pick(ids), ...(random() < 0.3 ? [pick(ids)] : [])] : [compared]).map(id => [id, word(kind, id)])));
+    // Half of the sittings begin with some other field: its Save is accepted before the one that meets the other device's change.
+    const otherFirst = random() < 0.5;
+    const saves: Words[] = Array.from({ length: pick([2, 3, 6]) }, (_, step) => Object.fromEntries((step || otherFirst ? [pick(ids), ...(random() < 0.3 ? [pick(ids)] : [])] : [compared]).map(id => [id, word(kind, id)])));
+    if (!saves.some(save => compared in save)) saves.push({ [compared]: word(kind, compared) });
     const row = kinds[kind].row;
     const events: Events = {
       ...(row && row.fields.includes(compared) && random() < 0.25 && { deleteBy: pick(['person', 'phone'] as const) }),

@@ -1,0 +1,51 @@
+/** @jest-environment node */
+import { DeviceWorld, type WorldDevice } from '@test-utils/deviceWorld';
+
+import type { ManagedEditor } from '@/data-engine/engine';
+import type { DocumentData } from '@/data-engine/types';
+
+const day = '2026-11-12T12:00:00.000Z', ref = { collection: 'studyNotes', id: 'note' };
+const place = (verse: number) => [{ id: 'place', bible: 'kjv', book: 'John', chapter: 3, fromVerse: verse }];
+let world: DeviceWorld;
+afterEach(() => world?.dispose());
+
+/**
+ * The laptop without a connection: tags; then the title together with a place. The phone, later: the title and the same place. After a reload the question is about
+ * the place alone. The answer speaks for nothing else: the phone's later title must not be replaced by the laptop's earlier one, with or without a clock.
+ * The copy that the waiting Save was made on is the laptop's own; taken with the phone's title in it, the laptop's title looked like a fresh edit of that title.
+ */
+it.each([['known times', true], ['no clock', false]] as const)('«Take saved» about a place leaves the later title of the other device, %s', async (_name, clock) => {
+  world = new DeviceWorld();
+  await world.seed(ref, { userId: 'owner', createdAt: day, updatedAt: day, title: 'Opening', content: 'Words', tags: ['a'], scriptureRefs: place(16), isDraft: false });
+  const laptop = await world.device('laptop'), phone = await world.device('phone');
+  const editor = await laptop.open(ref), other = await phone.open(ref);
+  const change = (device: WorldDevice, target: ManagedEditor, words: DocumentData) => device.run(async () => {
+    const shown = target.getState().checkpoint, time = clock ? device.clock.capture('owner') : null;
+    await target.edit({ ...shown.draft!, ...words }, shown, 'title' in words ? { field: 'title', time: time ?? null } : undefined);
+    await target.save();
+  });
+  await world.advance(2000);
+  laptop.goOffline();
+  await change(laptop, editor, { tags: ['a', 'b'] });
+  await world.advance(2000);
+  await change(laptop, editor, { title: 'Earlier, laptop', scriptureRefs: place(17) as unknown as DocumentData[] });
+  await world.advance(10_000);
+  await change(phone, other, { title: 'Later, phone', scriptureRefs: place(18) as unknown as DocumentData[] });
+  await world.settle();
+  await laptop.goOnline();
+  await world.settle();
+  await laptop.leave(ref, true);
+  await laptop.reload();
+  const reopened = await laptop.open(ref);
+  await world.settle();
+  await world.advance(3000);
+  const shown = reopened.getState().checkpoint;
+  expect(shown.conflicts.map(({ path }) => path)).toEqual([['scriptureRefs', 'id:place']]);
+  await laptop.run(() => reopened.acceptRemote(undefined, shown));
+  for (let step = 0; step < 3; step += 1) {
+    await world.settle();
+    await world.advance(5000);
+    if (laptop.shown(ref).status.canSave) await laptop.save(ref);
+  }
+  expect((await world.snapshot(ref)).value).toMatchObject({ title: 'Later, phone', tags: ['a', 'b'] });
+});
