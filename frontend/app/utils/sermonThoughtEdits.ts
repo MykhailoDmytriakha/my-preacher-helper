@@ -11,13 +11,25 @@ import type { Sermon, SermonOutline, Thought } from '@/models/models';
 export type ThoughtFieldPatch = Partial<Omit<Thought, 'id'>>;
 const fields = new Set(['text', 'tags', 'date', 'outlinePointId', 'subPointId', 'position', 'isLocked', 'keyFragments']);
 
+/**
+ * The lists of a sermon name only thoughts it has. A name whose thought is gone is dropped when the lists are written: written
+ * into the second list field (the one the sermon did not have yet) it would be a new defect, and the server refuses the whole
+ * change (`invalid-document`). Healthy lists come back as they are.
+ */
+function withoutMissingThoughts<T extends ReturnType<typeof normalizeStructure>>(lists: T, thoughts: readonly Thought[]): T {
+  const living = new Set(thoughts.map(item => item.id));
+  const keys = Object.keys(lists) as Array<keyof T>;
+  if (keys.every(key => (lists[key] as unknown as string[]).every(id => living.has(id)))) return lists;
+  return Object.fromEntries(keys.map(key => [key, (lists[key] as unknown as string[]).filter(id => living.has(id))])) as unknown as T;
+}
+
 /** Pure domain transforms; persistence, ancestors and conflict resolution belong to DataEngine. */
 const withPlacement = (current: Sermon, thought: Thought, thoughts: Thought[], intended?: SectionKey): Sermon => {
   const section = intended ?? resolveSectionForNewThought({ sermon: current, outlinePointId: thought.outlinePointId, tags: thought.tags });
-  const structure = insertThoughtIdInStructure({
+  const structure = withoutMissingThoughts(insertThoughtIdInStructure({
     structure: current.structure ?? current.thoughtsBySection, section, thoughtId: thought.id,
     outlinePointId: thought.outlinePointId, thoughts, thoughtsById: new Map(thoughts.map(item => [item.id, item])), outline: current.outline,
-  });
+  }), thoughts);
   return { ...current, thoughts, structure, thoughtsBySection: structure };
 };
 /**
@@ -32,7 +44,12 @@ export const addSermonThought = (current: Sermon, thought: Thought, section?: St
   }
   return withPlacement(current, thought, [thought, ...current.thoughts], section);
 };
-export const patchSermonThought = (current: Sermon, id: string, patch: ThoughtFieldPatch): Sermon => {
+/**
+ * `stood` is the part of the point the thought stood under. It decides where a thought that some list names stays when the lists
+ * disagree with its point (a thought named in two lists, or in the list of another part); a thought no list names keeps going by
+ * its tags, or to review.
+ */
+export const patchSermonThought = (current: Sermon, id: string, patch: ThoughtFieldPatch, stood?: SectionKey | null): Sermon => {
   if (Object.keys(patch).some(key => !fields.has(key))) throw new Error('Unsupported thought field');
   const existing = current.thoughts.find(item => item.id === id);
   if (!existing) throw new Error('The thought was deleted');
@@ -40,7 +57,8 @@ export const patchSermonThought = (current: Sermon, id: string, patch: ThoughtFi
   if (Object.prototype.hasOwnProperty.call(patch, 'outlinePointId') && (patch.outlinePointId ?? null) !== (existing.outlinePointId ?? null)
     && !Object.prototype.hasOwnProperty.call(patch, 'subPointId')) next.subPointId = null;
   const thoughts = current.thoughts.map(item => item.id === id ? next : item);
-  const previousSection = findThoughtSectionInStructure(current.structure ?? current.thoughtsBySection, id);
+  const listed = findThoughtSectionInStructure(current.structure ?? current.thoughtsBySection, id);
+  const previousSection = listed && listed !== 'ambiguous' && stood ? stood : listed;
   // The reading order of thoughtOrdering: an outline point names the section, then where the person put
   // it (a board drag stores the column only), then tags. A tag counts only when this edit changed it.
   const tagSection = resolveSectionFromTags(next.tags);
@@ -52,7 +70,7 @@ export const patchSermonThought = (current: Sermon, id: string, patch: ThoughtFi
 };
 export const deleteSermonThought = (current: Sermon, id: string): Sermon => {
   const thoughts = current.thoughts.filter(item => item.id !== id);
-  const structure = removeThoughtIdFromStructure(current.structure ?? current.thoughtsBySection, id);
+  const structure = withoutMissingThoughts(removeThoughtIdFromStructure(current.structure ?? current.thoughtsBySection, id), thoughts);
   return { ...current, thoughts, structure, thoughtsBySection: structure };
 };
 
@@ -132,7 +150,7 @@ export function replaceSermonOutline(current: Sermon, outline: SermonOutline): S
     const previous = before.find(entry => entry.point.id === thought.outlinePointId);
     if (!previous) continue;
     const patch = outlineThoughtPatch(thought, previous, after);
-    if (Object.keys(patch).length) next = patchSermonThought(next, thought.id, patch);
+    if (Object.keys(patch).length) next = patchSermonThought(next, thought.id, patch, previous.section);
   }
   return applyPromotedPlanText(current, carriedInReadingOrder(current, next));
 }

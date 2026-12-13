@@ -31,11 +31,15 @@ const dedupe = (ids: string[]): string[] => {
   return result;
 };
 
+function parseStoredStructure(text: string): ThoughtsBySection | undefined {
+  try { return JSON.parse(text) as ThoughtsBySection; } catch { return undefined; }
+}
+
 export function normalizeStructure(
   structure?: ThoughtsBySection | string | null
 ): ThoughtsBySection {
-  const parsed =
-    typeof structure === "string" ? (JSON.parse(structure) as ThoughtsBySection) : structure;
+  // Lists stored as broken text read as no lists: the thoughts themselves are untouched and are placed by their points and tags.
+  const parsed = typeof structure === "string" ? parseStoredStructure(structure) : structure;
 
   return {
     introduction: dedupe(ensureArray(parsed?.introduction)),

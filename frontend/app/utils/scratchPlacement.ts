@@ -263,10 +263,17 @@ export function scratchAfterOutlineChange(notes: readonly ScratchNote[], before:
   const follow = (place: ScratchPlace): ScratchPlace => {
     if (!place.section || !place.pointId) return place;
     const nodeId = place.subPointId ?? place.pointId;
-    const parent = now.subPointParent.get(nodeId);
-    if (parent) return { section: now.pointSection.get(parent) ?? place.section, pointId: parent, subPointId: nodeId };
-    const asPoint = now.pointSection.get(nodeId);
-    if (asPoint) return { section: asPoint, pointId: nodeId, subPointId: null };
+    // One number can name a point and a sub-point of another point in an old plan: a note asks for the kind it stood at first.
+    const asSubPoint = (): ScratchPlace | undefined => {
+      const parent = now.subPointParent.get(nodeId);
+      return parent ? { section: now.pointSection.get(parent) ?? place.section, pointId: parent, subPointId: nodeId } : undefined;
+    };
+    const asPointPlace = (): ScratchPlace | undefined => {
+      const section = now.pointSection.get(nodeId);
+      return section ? { section, pointId: nodeId, subPointId: null } : undefined;
+    };
+    const found = place.subPointId ? asSubPoint() ?? asPointPlace() : asPointPlace() ?? asSubPoint();
+    if (found) return found;
     // The node is gone: a sub-point's notes go to its point (wherever it is now), a point's stay in its part.
     if (place.subPointId) return follow({ section: place.section, pointId: place.pointId, subPointId: null });
     return { section: place.section, pointId: null, subPointId: null };

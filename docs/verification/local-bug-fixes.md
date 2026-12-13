@@ -14611,3 +14611,7 @@ Rule for this release: 186 attack tests of the three reviews were run on this tr
 ### 2026-12-13 — Move a point that was added a moment ago (BUG-20261205-structure-point-reorder-merge-silent)
 
 A point added offline and moved at once raised a needless question when the other device had reordered the old plan meanwhile: the server did not recognise a node born after the version that the move was signed with, although the birth was the person's own. The move is accepted when the plan it was made in already held the point and the history shows exactly one change to it, its birth. A number born again or moved by another device still asks. Words are never carried by a move.
+
+### 2026-12-13 — Edit a plan whose record is damaged (BUG-20261207-plan-commands-on-damaged-plan-shapes)
+
+Old sermons may hold one number twice, a thought outside its lists or the name of a missing thought. A note no longer moves under a foreign sub-point, a thought stays in the section of its removed point, names of missing thoughts are not written again (the server had refused the whole save), and a broken record of the lists is read as having no lists. Six of the new checks were red before. Such shapes are rare: one thought of the owner's data at the last count.
