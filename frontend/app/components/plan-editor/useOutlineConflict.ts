@@ -29,10 +29,10 @@ export function useOutlineConflict(owner: string, id: string) {
   const [editingIdentity,setEditingIdentity]=useState<string|null>(null);
   const editing=editingIdentity===identity;
   const preserveSelectionOnWake=useCallback(() => (holds.current.get(identity)??0)>0,[identity]);
-  const [record, setRecord, ready, choices] = usePersistedConflict<OutlineConflictPayload>(owner,id,'outlineConflict',validOutlineConflict,preserveSelectionOnWake);
+  const [record, setRecord, ready, choices] = usePersistedConflict<OutlineConflictPayload>(owner,id,'outlineConflict',validOutlineConflict,preserveSelectionOnWake,'review');
   const capture=choices.capture;
   const get=useCallback(() => current.current===identity ? capture()?.value ?? null : null,[identity,capture]);
-  const put=useCallback((next:OutlineConflictRecord | null, options?:PersistedConflictWriteOptions) => {
+  const put=useCallback((next:OutlineConflictRecord | null, options?:PersistedConflictWriteOptions<OutlineConflictPayload>) => {
     const previous=get();
     setRecord(next,id,previous ?? undefined,options);
   },[id,setRecord,get]);
@@ -51,13 +51,18 @@ export function useOutlineConflict(owner: string, id: string) {
     });
     return durable;
   },[id,setRecord,identity]);
+  // These are the copies at the time the answer STARTS. Never sweep up later decisions with the same words.
+  const answerOptions = useCallback((answered: OutlineConflictRecord) => ({
+    preserveSelection: (holds.current.get(identity) ?? 0) > 0,
+    equivalents: choices.copies.map(copy => copy.value).filter(value => value.payload.resolution === 'local' && value !== answered),
+  }), [choices.copies, identity]);
   /**
    * A choice whose write was refused again becomes a question again, in the place of that very copy: the store
    * keeps the answered copy until the new one is durable, and the selection stays where it was.
    */
   const reask=useCallback((answered:OutlineConflictRecord,outline:SermonOutline,base:SermonOutline | null,serverOutline:SermonOutline | null,reviewWhole=false) => {
-    setRecord({payload:{outline,baseOutline:base,serverOutline,...(reviewWhole && {reviewWhole})},actualRevision:0},id,answered);
-  },[id,setRecord]);
+    return setRecord({payload:{outline,baseOutline:base,serverOutline,...(reviewWhole && {reviewWhole})},actualRevision:0},id,answered,answerOptions(answered));
+  },[id,setRecord,answerOptions]);
   const edit=useCallback((outline:SermonOutline) => {
     const previous=get();
     if (previous) put({...previous,payload:{...previous.payload,outline}});
@@ -66,9 +71,9 @@ export function useOutlineConflict(owner: string, id: string) {
     put({payload:{outline,baseOutline:serverOutline,serverOutline,resolution:'local',...(titleChoice && {titleChoice})},actualRevision:0});
   },[put]);
   const clear=useCallback(() => put(null,{preserveSelection:(holds.current.get(identity)??0)>0}),[put,identity]);
-  const retire=useCallback((captured:OutlineConflictRecord | null) => {
-    if (captured?.payload.resolution==='local') setRecord(null,id,captured,{preserveSelection:(holds.current.get(identity)??0)>0});
-  },[id,setRecord,identity]);
+  const retire=useCallback((captured:OutlineConflictRecord | null): void | Promise<void> => {
+    if (captured?.payload.resolution==='local') return setRecord(null,id,captured,answerOptions(captured));
+  },[id,setRecord,answerOptions]);
   const reload=choices.reload;
   const holdSelection=useCallback(() => {
     const heldIdentity=identity;
@@ -87,5 +92,5 @@ export function useOutlineConflict(owner: string, id: string) {
       }
     };
   },[identity,reload]);
-  return {record:ready ? record : null,ready,editing,get,ask,retain,reask,edit,select,clear,retire,holdSelection,choices};
+  return {identity,record:ready ? record : null,ready,editing,get,ask,retain,reask,edit,select,clear,retire,holdSelection,choices};
 }

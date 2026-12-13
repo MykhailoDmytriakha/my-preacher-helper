@@ -2564,6 +2564,12 @@
     "levelChangeNoWayBack": "The outline has changed since then. This change cannot be undone.",
     "levelChangeUndone": "The previous outline was restored",
     "planQuestion": {
+      "cannotRemove": "This choice is settled. The browser could not remove the old copy. Remove it before reloading the page.",
+      "removeCopy": "Remove local copy",
+      "confirmResume": "If no other tab is saving this structure, select “Save”.",
+      "writing": "Saving your choice…",
+      "anotherTab": "Another tab is saving a choice for this structure.",
+      "waiting": "Saving is taking longer than usual. If you choose another version, it will wait its turn.",
       "plan": "Structure",
       "wholeDescription": "These two structures cannot be combined: choose one of them whole. Look at both before you replace the saved one with yours.",
       "afterEngineQuestion": "Another question about this sermon is open on this page. Answer it first: this comparison is kept on this device and can be answered after it.",

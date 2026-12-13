@@ -5,16 +5,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createComparisonCopyStore, discoverLegacyRecovery, type ComparisonCopy, type LegacyRecoverySource } from '@/data-engine/react.client';
 import { serializeContent } from '@/utils/contentFingerprint';
 import { answerWithin } from '@/utils/deviceStorage';
+import { readDraftsStrict } from '@/utils/durableDraft';
 import { validConflictEnvelope } from '@/utils/refusedDraftPayloads';
+
+import { checkRemovals, removalBlocked } from './comparisonRemoval';
 
 export interface PersistedConflict<T> {
   payload: T;
   actualRevision: number;
 }
 
-export type PersistedConflictCopy<T> = ComparisonCopy<PersistedConflict<T>>;
+export type PersistedConflictCopy<T> = ComparisonCopy<PersistedConflict<T>> & { removalBlocked?: boolean };
 
-export interface PersistedConflictWriteOptions {
+export interface PersistedConflictWriteOptions<T = unknown> {
+  /** Candidates shown together before writing. Only exact copies of the same answer are retired. */
+  equivalents?: readonly PersistedConflict<T>[];
   preserveSelection?: boolean;
   /** A physically stored copy that this editor can recover. */
   onDurablyStored?: () => void;
@@ -32,6 +37,8 @@ export interface PersistedConflictChoices<T> {
   nextDocument: (preferred?: string | null) => string | null;
   capture: () => PersistedConflictCopy<T> | null;
   reload: () => void;
+  /** Re-read both stores after taking a browser lock. A stale tab must not replay a retired decision. */
+  recheck: () => Promise<void>;
 }
 
 /** Each physical copy owns a JSON snapshot, even when callers reuse one object. */
@@ -47,7 +54,8 @@ function nextConflictSelection(current: string | undefined, replaced: string | u
 }
 
 /** New refusals are independent. Replacing/resolving a choice names its exact held record. */
-export function usePersistedConflict<T>(uid: string | null | undefined, docId: string | null | undefined, aggregate: string, validate: (value: unknown, documentId: string) => boolean = validConflictEnvelope, preserveSelectionOnWake?: () => boolean) {
+export function usePersistedConflict<T>(uid: string | null | undefined, docId: string | null | undefined, aggregate: string, validate: (value: unknown, documentId: string) => boolean = validConflictEnvelope, preserveSelectionOnWake?: () => boolean,
+  mode: 'editable' | 'review' = 'editable') {
   const session = useMemo(() => ({
     owner: uid, aggregate, validate,
     storageOpened: typeof IDBKeyRange === 'undefined',
@@ -70,16 +78,24 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
     const stored = session.storage?.read(documentId) ?? [];
     const copies = stored.filter(copy => session.validate(copy.value, documentId)).map(copy => {
       const previous = session.records.get(copy.key);
-      if (previous && serializeContent(previous.value) === serializeContent(copy.value)) return previous;
-      const next = { key: copy.key, documentId, value: copy.value };
+      const blocked = mode === 'review' && session.owner && removalBlocked(session.owner, aggregate, copy);
+      if (previous && Boolean(previous.removalBlocked) === Boolean(blocked)
+        && serializeContent(previous.value) === serializeContent(copy.value)) return previous;
+      const next = { key: copy.key, documentId, value: copy.value, ...(blocked && { removalBlocked: true }) };
       session.records.set(copy.key, next); session.bindings.set(next.value, next);
       return next;
     });
     session.transient.forEach(copy => {
       if (copy.documentId === documentId && session.validate(copy.value, documentId) && !copies.some(stored => stored.key === copy.key)) copies.unshift(copy);
     });
+    if (mode === 'review') copies.sort((a, b) => Number(Boolean(a.removalBlocked)) - Number(Boolean(b.removalBlocked)));
+    // In an answer-only review the predecessor is a safety copy, not a second answer to send.
+    if (mode === 'review' && session.predecessors.size) {
+      const covered = new Set(copies.flatMap(copy => session.predecessors.get(copy.key) ?? []));
+      return copies.filter(copy => !covered.has(copy));
+    }
     return copies;
-  }, [session]);
+  }, [session, mode, aggregate]);
   const refresh = useCallback((documentId: string, preferred?: string | null, activate = false, preserveMissing = false, keepSelection = false) => {
     const copies = readCopies(documentId);
     let unreadableSources = session.unreadable.get(documentId) ?? [];
@@ -92,8 +108,10 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
     } catch { unreadableFailed = true; }
     let previous = keepSelection && preferred === null ? null : preferred ?? session.selected.get(documentId);
     const held = previous ? session.records.get(previous) : undefined;
+    // Lost access cannot prove someone removed a copy. Keep its words readable, but recheck before sending.
+    if (mode === 'review' && held && !copies.some(copy => copy.key === held.key) && !readDraftsStrict([held.key])) copies.unshift(held);
     // A passive wake may add choices, but cannot replace words currently being read/edited.
-    if (preserveMissing && held && session.storage && !copies.some(copy => copy.key === held.key)) {
+    if (mode === 'editable' && preserveMissing && held && session.storage && !copies.some(copy => copy.key === held.key)) {
       const retained = { ...held, value: snapshotConflict(held.value), key: session.storage.newKey(documentId) };
       session.records.set(retained.key, retained);
       session.bindings.set(retained.value, retained);
@@ -112,7 +130,7 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
     if (current.current.session === session && current.current.docId === documentId) {
       setView({ session, documentId, copies, selectedKey, activation: session.activation.get(documentId) ?? 0, unreadableSources, unreadableFailed });
     }
-  }, [readCopies, session]);
+  }, [readCopies, session, mode]);
 
   const wakeSelection = useRef(preserveSelectionOnWake);
   wakeSelection.current = preserveSelectionOnWake;
@@ -170,7 +188,7 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
   }, [docId, session]);
 
   /** `expected` distinguishes editing/resolving a shown choice from a new refused attempt. */
-  const setConflict = useCallback((next: PersistedConflict<T> | null, documentOverride?: string, expected?: PersistedConflict<T>, options?: PersistedConflictWriteOptions) => {
+  const setConflict = useCallback((next: PersistedConflict<T> | null, documentOverride?: string, expected?: PersistedConflict<T>, options?: PersistedConflictWriteOptions<T>) => {
     const documentId = documentOverride ?? docId;
     const storage = session.storage;
     if (!storage || !documentId) {
@@ -182,7 +200,12 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
     const held = expected ? session.bindings.get(expected) : selectedRecord;
     const matching = held?.documentId === documentId ? held : undefined;
     if (expected && !matching) return;
-    const lineage = (copy: PersistedConflictCopy<T>) => [copy, ...(session.predecessors.get(copy.key) ?? [])];
+    const lineage = (copy: PersistedConflictCopy<T>) => {
+      const same = (options?.equivalents ?? []).map(value => session.bindings.get(value))
+        .filter((item): item is PersistedConflictCopy<T> => item?.documentId === documentId && item.key !== copy.key
+          && serializeContent(item.value) === serializeContent(copy.value));
+      return [copy, ...same].flatMap(item => [item, ...(session.predecessors.get(item.key) ?? [])]);
+    };
     const forgetTransient = (copy: PersistedConflictCopy<T>) => {
       session.transient.delete(copy.key);
       session.predecessors.delete(copy.key);
@@ -192,15 +215,23 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
       markStorageChange(previous => previous + 1);
       refresh(documentId, undefined, false, false, wakeSelection.current?.() ?? false);
     };
+    const verifyRemoved = (removed: PersistedConflictCopy<T>[], settled?: Promise<void>) => {
+      if (mode !== 'review' || !session.owner || !removed.length) return;
+      const owner = session.owner;
+      const check = () => checkRemovals(owner, session.aggregate, removed, storage.read(documentId));
+      if (settled) void settled.then(check, check);
+      else check();
+    };
     if (!next) {
       if (!matching) return;
       const retired = lineage(matching);
       const settled = storage.retire(documentId, retired);
+      verifyRemoved(retired, settled);
       retired.forEach(forgetTransient);
       const preferred = previousKey === matching.key ? null : previousKey;
       refresh(documentId, preferred, true, false, options?.preserveSelection === true);
       if (settled) void settled.then(publishDeviceChange, publishDeviceChange);
-      return;
+      return mode === 'review' ? settled : undefined;
     }
 
     const key = storage.newKey(documentId);
@@ -216,6 +247,7 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
       session.transient.set(key, copy);
       session.predecessors.set(key, replaced);
     }
+    if (readable && reserved) verifyRemoved(replaced, settled);
     if (readable) replaced.forEach(forgetTransient);
     const preferred = nextConflictSelection(previousKey, expected ? matching?.key : undefined,
       key, options?.preserveSelection === true);
@@ -228,7 +260,8 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
       }
       publishDeviceChange();
     }, publishDeviceChange);
-  }, [docId, refresh, session, showEphemeral]);
+    return mode === 'review' ? settled : undefined;
+  }, [docId, refresh, session, showEphemeral, mode]);
 
   const visible = view?.session === session && view.documentId === docId ? view : null;
   const conflict = visible?.ephemeral ?? visible?.copies.find(copy => copy.key === visible.selectedKey)?.value ?? null;
@@ -249,6 +282,15 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
     // falls back to the first readable copy after the editor releases its hold.
     refresh(docId, undefined, true);
   }, [docId, refresh, session]);
+  const recheck = useCallback(async () => {
+    if (session.storage && typeof IDBKeyRange !== 'undefined') {
+      const result = await answerWithin(session.storage.reload());
+      if (!result.answered) throw new Error('Comparison storage did not answer');
+    }
+    const held = capture();
+    if (held && !readCopies(held.documentId).includes(held) && !readDraftsStrict([held.key])) throw new Error('Cannot verify the stored copy');
+    reload();
+  }, [capture, readCopies, reload, session]);
   /** The owning screen must not rebuild this index from disk and lose transient work. */
   const nextDocument = useCallback((preferred: string | null = null): string | null => {
     if (!session.storage) return null;
@@ -259,7 +301,7 @@ export function usePersistedConflict<T>(uid: string | null | undefined, docId: s
     return ids.find(readable) ?? (preferred && ids.includes(preferred) ? preferred : ids[0]) ?? null;
   }, [readCopies, session]);
   const storageUnconfirmed = visible?.copies.some(copy => session.predecessors.has(copy.key)) ?? false;
-  const choices = useMemo<PersistedConflictChoices<T>>(() => ({ copies: visible?.copies ?? [], selectedKey: visible?.selectedKey ?? null, activation: visible?.activation ?? 0, storageRevision, storageUnconfirmed, unreadableSources: visible?.unreadableSources ?? [], unreadableFailed: visible?.unreadableFailed ?? false, select, nextDocument, capture, reload }), [capture, nextDocument, reload, select, storageUnconfirmed, storageRevision, visible]);
+  const choices = useMemo<PersistedConflictChoices<T>>(() => ({ copies: visible?.copies ?? [], selectedKey: visible?.selectedKey ?? null, activation: visible?.activation ?? 0, storageRevision, storageUnconfirmed, unreadableSources: visible?.unreadableSources ?? [], unreadableFailed: visible?.unreadableFailed ?? false, select, nextDocument, capture, reload, recheck }), [capture, nextDocument, reload, recheck, select, storageUnconfirmed, storageRevision, visible]);
   const ready = !uid || !docId || (Boolean(visible) && session.storageOpened);
   return [conflict, setConflict, ready, choices] as const;
 }

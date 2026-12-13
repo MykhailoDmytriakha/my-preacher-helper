@@ -131,7 +131,10 @@ it('does not bring back a deleted point when it resumes an answer chosen before 
 
   render(<Page />);
 
-  // The kept answer is sent once on load, is refused, and becomes a question again — the point stays deleted,
+  // This browser has no Web Locks. Confirm resuming the answer on this page.
+  await screen.findByRole('button', { name: 'buttons.save' });
+  await press('buttons.save');
+  // The kept answer is sent once, is refused, and becomes a question again — the point stays deleted,
   // and nothing more is written until the person has looked at the two plans and chosen.
   await waitFor(() => expect(screen.getByText('freshness.conflictTitle')).toBeVisible());
   expect(screen.queryByRole('button', { name: 'planEditor.useWholeLocalStructure' })).not.toBeInTheDocument();

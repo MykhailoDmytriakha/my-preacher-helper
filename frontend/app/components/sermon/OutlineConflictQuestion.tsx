@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { DraftStorageNotice } from '@/components/DraftStorageNotice';
 import { outlineWords } from '@/components/plan-editor/OutlineEditReview';
 import SavedDraftCopyPicker from '@/components/SavedDraftCopyPicker';
+import { useOutlineAnswerWork, writeOutlineAnswer } from '@/components/sermon/outlineAnswerWork';
 import { FieldComparison } from '@/data-engine/DataSyncStatus';
 import { isOutlineCollisionError } from '@/services/sermons.client';
 import { serializeContent } from '@/utils/contentFingerprint';
@@ -17,7 +18,7 @@ import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
 import { useTranslation } from '@locales/useTranslation';
 
-import type { OutlineConflictController, OutlineConflictPayload, OutlineConflictRecord } from '@/components/plan-editor/useOutlineConflict';
+import type { OutlineConflictController, OutlineConflictRecord } from '@/components/plan-editor/useOutlineConflict';
 import type { StructureWriter } from '@/components/sermon/structureWriter';
 import type { OutlinePoint, SermonOutline } from '@/models/models';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
@@ -25,19 +26,6 @@ import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 const ALERT = 'mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10';
 const PRIMARY = 'rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-50';
 const SECONDARY = 'rounded-lg border border-amber-300 px-3 py-1.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50 dark:border-amber-500/40 dark:text-amber-200 dark:hover:bg-amber-500/20';
-
-/**
- * WHAT HAS BEEN DONE WITH EACH KEPT ANSWER SINCE THE PAGE LOADED: on its way, or failed for a reason other than a
- * refusal. Kept beside the component and named by the sermon and the answer's own words, not by an object: the
- * question is mounted anew (a quiet screen ending, another page of the same sermon) and a copy is read again from
- * storage, while the answer stays the same answer — it must not be sent twice, nor lose its «retry».
- * One write of a sermon's plan at a time: while one is on its way, nothing else about that sermon is answered or sent.
- */
-const attempts = new Map<string, 'sending' | 'failed'>(), sending = new Map<string, number>(), watchers = new Set<() => void>();
-let version = 0;
-const changed = () => { version += 1; watchers.forEach(watch => watch()); };
-const watch = (onChange: () => void) => { watchers.add(onChange); return () => { watchers.delete(onChange); }; };
-const answerKey = (sermonId: string, payload: OutlineConflictPayload) => `${sermonId}\n${JSON.stringify(payload)}`;
 
 interface OutlineConflictQuestionProps {
   sermonId: string;
@@ -98,13 +86,20 @@ export function wholeOutlineChoice(mine: SermonOutline, base: SermonOutline | nu
 export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQuestionOpen, onAnswering }: OutlineConflictQuestionProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  useSyncExternalStore(watch, () => version, () => version);
-  const busy = (sending.get(sermonId) ?? 0) > 0;
+  const { stage, paused, copies } = useOutlineAnswerWork(recovery);
+  const busy = Boolean(stage);
+  const engineBlocked = useRef(engineQuestionOpen);
+  engineBlocked.current = engineQuestionOpen;
+  const progress = stage && <p role="status" className="mt-2 text-amber-900 dark:text-amber-200">
+    {t(stage === 'waiting' ? 'structure.planQuestion.waiting' : stage === 'anotherTab'
+      ? 'structure.planQuestion.anotherTab' : 'structure.planQuestion.writing')}
+  </p>;
   const { record, ready, choices, holdSelection } = recovery;
-  const payload = record?.payload;
+  const cleanup = record && choices.copies.some(copy => copy.value === record && copy.removalBlocked) ? record : null;
+  const payload = cleanup ? null : record?.payload;
   const question = payload && payload.resolution !== 'local' ? payload : null;
   // Another copy of a question, kept beside the one in hand (another tab, an earlier refusal).
-  const unreviewed = !question ? choices.copies.find(copy => copy.key !== choices.selectedKey && copy.value.payload.resolution !== 'local') : undefined;
+  const unreviewed = !question ? copies.find(copy => copy.key !== choices.selectedKey && copy.value.payload.resolution !== 'local') : undefined;
 
   // While the person is answering, nothing arriving from elsewhere may swap the copy under their eyes. (A write on
   // its way holds the copy by itself — see `write`.)
@@ -128,89 +123,85 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
    * very copy is the one in hand, and the copy leaves only when the write is taken. Each write has its own capture:
    * what comes back for it cannot be silenced by anything started later.
    */
-  const write = (target: OutlineConflictRecord, base: SermonOutline | null) => {
-    const key = answerKey(sermonId, target.payload);
-    if (recovery.get() !== target || attempts.get(key) === 'sending' || (sending.get(sermonId) ?? 0) > 0) return;
-    attempts.set(key, 'sending');
-    sending.set(sermonId, (sending.get(sermonId) ?? 0) + 1);
-    // The copy stays the one in hand until its write is back, whether or not this notice is still on the screen.
-    const release = holdSelection();
-    changed();
-    let settled = false;
-    const settle = (outcome?: 'failed') => {
-      if (settled) return;
-      settled = true;
-      if (outcome) attempts.set(key, outcome); else attempts.delete(key);
-      sending.set(sermonId, Math.max(0, (sending.get(sermonId) ?? 1) - 1));
-      release();
-      changed();
-    };
-    try {
-      void new OutlineCapture(writer, sermonId).schedule({ outline: target.payload.outline, base, titleChoice: target.payload.titleChoice, begin: () => ({
-        // Whatever goes wrong while the outcome is put away, the lock is released and the answer stays in sight.
-        stored: () => { try { recovery.retire(target); settle(); } catch { settle('failed'); } },
-        failed: (error, refused, baseAtRequest) => {
-          if (!isOutlineCollisionError(error)) {
-            toast.error(t(writeFailureTranslationKey(error, 'errors.saveOutlineError')));
-            settle('failed');
-            return;
-          }
-          try {
-            // The plan changed again: the same words become a question again.
-            const local = error.comparison?.local ?? refused, ancestor = error.baseline ? error.baseline.outline : baseAtRequest;
-            // In the place of the answered copy while it is still the one in hand; the store keeps it until the new one is durable.
-            if (recovery.get() === target) recovery.reask(target, local, ancestor, error.serverOutline, error.comparison?.reviewWhole);
-            // Another copy is in hand (another tab took this one away): the new question is kept beside it without
-            // taking its place, and the answered copy goes only once the question is safely stored.
-            else if (recovery.retain(local, ancestor, error.serverOutline, error.comparison?.reviewWhole)) recovery.retire(target);
-            settle();
-          } catch { settle('failed'); }
-        },
-      }) }).catch(() => undefined);
-    } catch {
-      toast.error(t('errors.saveOutlineError'));
-      settle('failed');
-    }
+  const write = (target: OutlineConflictRecord, base: SermonOutline | null, confirmed = true) => {
+    void writeOutlineAnswer(recovery, target, confirmed, async () => {
+      // A question of the engine's own may have opened while we were checking the device copy.
+      if (engineBlocked.current) return;
+      const { outline, titleChoice } = target.payload;
+      try {
+        // This capture has only one input. Its own promise, unlike a shared capture's latest callback, is definitive.
+        await new OutlineCapture(writer, sermonId).schedule({ outline, base, titleChoice,
+          begin: () => ({ stored: () => undefined, failed: () => undefined }) });
+      } catch (error) {
+        if (!isOutlineCollisionError(error)) throw error;
+        // Replace the answered copy even when another one is being read. The predecessor stays linked
+        // until the new question is durable or the person explicitly dismisses it.
+        await recovery.reask(target, error.comparison?.local ?? outline, error.baseline ? error.baseline.outline : base,
+          error.serverOutline, error.comparison?.reviewWhole);
+        return;
+      }
+      await recovery.retire(target);
+    }, error => toast.error(t(writeFailureTranslationKey(error, 'errors.saveOutlineError'))));
   };
   const answer = (outline: SermonOutline, shown: SermonOutline | null, titleChoice?: OutlineTitleOpening) => {
     recovery.select(outline, shown, titleChoice);
     const chosen = recovery.get();
-    if (chosen) write(chosen, shown);
+    // A second choice during a long wait is kept now. Its turn comes only after the first outcome.
+    if (chosen && !busy) write(chosen, shown);
   };
 
   // A choice already made and not yet written is written now — once per page load; after that it is offered below.
   const pendingAnswer = record && payload?.resolution === 'local' ? record : null;
-  const attempt = pendingAnswer ? attempts.get(answerKey(sermonId, pendingAnswer.payload)) : undefined;
   useEffect(() => {
-    if (!ready || engineQuestionOpen || !pendingAnswer || attempt || busy) return;
-    write(pendingAnswer, pendingAnswer.payload.baseOutline ?? null);
+    if (!ready || engineQuestionOpen || !pendingAnswer || paused || busy) return;
+    write(pendingAnswer, pendingAnswer.payload.baseOutline ?? null, false);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the write reads the record of this very render
-  }, [ready, engineQuestionOpen, pendingAnswer, attempt, busy]);
+  }, [ready, engineQuestionOpen, pendingAnswer, paused, busy]);
 
-  const copyPicker = () => <SavedDraftCopyPicker className="mt-3 block" selectedKey={choices.selectedKey} onChange={choices.select} disabled={busy}
-    options={choices.copies.map(copy => ({ key: copy.key, label: SECTION_KEYS.flatMap(section => copy.value.payload.outline[section] ?? [])
+  const copyPicker = () => <SavedDraftCopyPicker className="mt-3 block" selectedKey={choices.selectedKey} onChange={choices.select} disabled={busy && stage !== 'waiting'}
+    options={copies.map(copy => ({ key: copy.key, label: SECTION_KEYS.flatMap(section => copy.value.payload.outline[section] ?? [])
       .map(point => point.text).join(' · ') || t('plan.draftRecoveryEmpty') }))} />;
+  const reviewOther = unreviewed && <button type="button" className={`mt-3 ${PRIMARY}`}
+    onClick={() => choices.select(unreviewed.key)}>{t('freshness.reviewAction')}</button>;
   const heading = (wholeChoiceShown = false) => <>
     <p className="font-medium text-amber-900 dark:text-amber-200">{t('freshness.conflictTitle')}</p>
     <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">
       {wholeChoiceShown ? t('structure.planQuestion.wholeDescription') : t('freshness.conflictDescription', { entity: t('freshness.entitySermon') })}
     </p>
   </>;
+  if (cleanup) return <section role="alert" className={ALERT}>
+    <p className="font-medium text-amber-900 dark:text-amber-200">{t('structure.planQuestion.cannotRemove')}</p>
+    <p className="mt-2 whitespace-pre-wrap break-words">{outlineWords(cleanup.payload.outline, t)}</p>
+    {copyPicker()}
+    <button type="button" className={`mt-3 ${SECONDARY}`} disabled={busy} onClick={() => {
+      choices.reload();
+      if (recovery.get() === cleanup) recovery.clear();
+    }}>{t('structure.planQuestion.removeCopy')}</button>
+  </section>;
+
   if (!question) {
     // A choice that could not be written stays in sight, with a way to try again and a way to the other kept copies.
-    if (pendingAnswer && attempt === 'failed') {
+    if (pendingAnswer && paused) {
+      const confirm = paused === 'confirm';
       return <section role="alert" className={ALERT}>
         <p className="font-medium text-amber-900 dark:text-amber-200">{t('freshness.conflictTitle')}</p>
-        <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">{t('structure.planQuestion.notWritten')}</p>
+        <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">{t(confirm ? 'structure.planQuestion.confirmResume' : 'structure.planQuestion.notWritten')}</p>
+        {confirm && <p className="mt-2 whitespace-pre-wrap break-words">{outlineWords(pendingAnswer.payload.outline, t)}</p>}
         {copyPicker()}
         <button type="button" className={`mt-3 ${PRIMARY}`} disabled={busy || engineQuestionOpen}
-          onClick={() => write(pendingAnswer, pendingAnswer.payload.baseOutline ?? null)}>{t('dataSync.retry')}</button>
+          onClick={() => write(pendingAnswer, pendingAnswer.payload.baseOutline ?? null)}>{t(confirm ? 'buttons.save' : 'dataSync.retry')}</button>
       </section>;
     }
+    if (pendingAnswer && busy) return <section className={ALERT}>
+      {progress}
+      {choices.storageUnconfirmed && <DraftStorageNotice />}
+      {copyPicker()}
+      {reviewOther}
+    </section>;
     if (!unreviewed) return null;
     return <section role="alert" className={ALERT}>
       {heading()}
-      <button type="button" className={`mt-3 ${PRIMARY}`} onClick={() => choices.select(unreviewed.key)}>{t('freshness.reviewAction')}</button>
+      {reviewOther}
     </section>;
   }
 
@@ -230,7 +221,10 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
   // Besides the one disputed text this side changed more: either button writes those changes too, so they are shown.
   const more = Boolean(textChoice) && serializeContent(textChoice!.acceptStored()) !== serializeContent(outlineOrEmpty(server ?? undefined));
   // The copy these buttons were drawn for is still the one in hand.
-  const shown = () => recovery.get() === record;
+  const shown = () => {
+    recovery.choices.reload();
+    return recovery.get() === record;
+  };
 
   const keepMine = () => { if (shown()) answer(mine, server, title); };
   const takeStored = () => {
@@ -239,10 +233,11 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
     // One disputed text: the stored words go into this side's plan, and everything else this side did is written.
     answer(textChoice.acceptStored(), outlineOrEmpty(server ?? undefined), title);
   };
-  const waits = busy || engineQuestionOpen;
+  const waits = (busy && stage !== 'waiting') || engineQuestionOpen;
 
   return <section role="alert" className={ALERT}>
     {heading(open && whole)}
+    {progress}
     {!open ? <button type="button" className={`mt-3 ${PRIMARY}`} onClick={() => setOpen(true)}>{t('freshness.reviewAction')}</button> : <>
       {choices.storageUnconfirmed && <div className="mt-3"><DraftStorageNotice /></div>}
       <div className="mt-3">

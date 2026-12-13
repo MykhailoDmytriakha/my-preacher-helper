@@ -25,9 +25,12 @@ export function holdUntilReleased(name: string): () => Promise<void> {
 }
 
 /** Try to hold the lock now. A missing or unusable API leaves coordination to the caller. */
-export function tryHoldUntilReleased(name: string): Promise<(() => Promise<void>) | null> {
-  const localOnly = () => Promise.resolve();
-  if (!supported()) return Promise.resolve(localOnly);
+export function tryHoldUntilReleased(name: string, unavailable?: () => void): Promise<(() => Promise<void>) | null> {
+  const localOnly = () => {
+    unavailable?.();
+    return () => Promise.resolve();
+  };
+  if (!supported()) return Promise.resolve(localOnly());
   return new Promise(resolve => {
     let release!: () => void;
     const held = new Promise<void>(finish => { release = finish; });
@@ -36,8 +39,8 @@ export function tryHoldUntilReleased(name: string): Promise<(() => Promise<void>
         if (!lock) { resolve(null); return; }
         resolve(() => { release(); return gone; });
         return held;
-      }).then(() => undefined, () => { resolve(localOnly); });
-    } catch { resolve(localOnly); }
+      }).then(() => undefined, () => { resolve(localOnly()); });
+    } catch { resolve(localOnly()); }
   });
 }
 

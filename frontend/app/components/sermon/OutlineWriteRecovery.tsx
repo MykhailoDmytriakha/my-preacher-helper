@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { OutlineEditReviewProvider } from '@/components/plan-editor/OutlineEditReview';
+import { useOutlineAnswerStage } from '@/components/sermon/outlineAnswerWork';
 import { OutlineConflictQuestion } from '@/components/sermon/OutlineConflictQuestion';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
 import { StructureMoveDocument } from '@/components/sermon/useStructureMoveNotices';
@@ -34,6 +35,9 @@ export function OutlineWriteRecovery({ owner, sermonId, document, writer, recove
   // The person has the kept question open on this page: the question itself holds the record (`recovery.editing`),
   // and this says that the hold is its own.
   const [answering, setAnswering] = useState(false);
+  // The answer takes its hold synchronously on a cold opening, before the notice can report it in an effect.
+  const writing = useOutlineAnswerStage(recovery.identity);
+  const showQuestion = !recovery.editing || answering || Boolean(writing);
   const data = document.data as (Sermon & { userId?: string }) | null;
   const canReview = Boolean(owner && !document.readOnly && data && data.userId === owner);
   // A question of the engine's own stands in the document: every later write waits behind it.
@@ -42,9 +46,9 @@ export function OutlineWriteRecovery({ owner, sermonId, document, writer, recove
   return <StructureWriterContext.Provider value={writer}>
     {!quiet && canReview && <UnreadableConflictDrafts owner={owner} sources={recovery.choices.unreadableSources} failed={recovery.choices.unreadableFailed} />}
     {/* The engine's own comparison comes first. */}
-    <OutlineEditReviewProvider document={document} enabled={canReview} showActiveOutline={!recovery.editing || answering}>
+    <OutlineEditReviewProvider document={document} enabled={canReview} showActiveOutline={showQuestion}>
       {/* Over a sermon being preached the question waits; the plan page says it after preaching. */}
-      {!quiet && canReview && (!recovery.editing || answering) && <OutlineConflictQuestion sermonId={sermonId} writer={writer} recovery={recovery}
+      {!quiet && canReview && showQuestion && <OutlineConflictQuestion sermonId={sermonId} writer={writer} recovery={recovery}
         engineQuestionOpen={engineQuestionOpen} onAnswering={setAnswering} />}
       <StructureMoveDocument.Provider value={document}>{children}</StructureMoveDocument.Provider>
     </OutlineEditReviewProvider>
