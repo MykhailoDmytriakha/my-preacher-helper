@@ -6,6 +6,7 @@ import { alignSequences, type DifferenceRun } from '@/utils/alignSequences';
 
 import { retireHistory } from './foreignHistory';
 import { adoptOutsideMarkdownSelection, mapForeignMarkdownSelection, patchUnselectedStructure } from './foreignMarkdownSelection';
+import { SOURCE_META } from './markdownSourceKeeper';
 
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -99,6 +100,9 @@ export function applyForeignContent(editor: Editor, value: string, protectPlace 
   if (protect && !expected) return deferArrival(editor, state, target);
 
   const tr = foreignTransaction(state.tr);
+  // The text that arrived becomes the source of the document, however it is put in place (see markdownSourceKeeper).
+  const given: unknown = replacement.getMeta(SOURCE_META);
+  if (given) tr.setMeta(SOURCE_META, given);
   let patchedStructure = false;
   for (let i = runs.length - 1; i >= 0; i--) {
     const run = runs[i];

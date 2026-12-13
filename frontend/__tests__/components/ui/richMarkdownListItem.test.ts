@@ -139,7 +139,9 @@ it.each([
       found = true;
     });
     expect(found).toBe(true);
-    const reloaded = new Editor({ extensions: richMarkdownExtensions(), content: markdownOf(editor) });
+    // The text was given as HTML, which the editor keeps verbatim; what the serializer writes is what is checked here.
+    const written = (editor.storage as unknown as { markdown: { serializer: { serializeNormalized(doc: unknown): string } } }).markdown.serializer.serializeNormalized(editor.state.doc);
+    const reloaded = new Editor({ extensions: richMarkdownExtensions(), content: written });
     try {
       // Raw inline HTML wrappers can leave empty paragraphs around the list. Markdown
       // intentionally trims those outer blanks; the list content and marks must survive.

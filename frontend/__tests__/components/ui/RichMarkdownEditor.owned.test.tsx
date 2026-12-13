@@ -101,13 +101,14 @@ it.each(['dictation append', 'recovered replacement'] as const)('undoes typing s
   redo(); expect(markdown()).toBe(own + ' Typed after.');
 });
 
-it('preserves raw unsupported source on append until a real editor emission', () => {
+it('preserves raw unsupported source on append and in a later editor emission', () => {
   const unsupported = 'Original\n\n<details open><summary>Extra</summary><p>Details</p></details>';
   const { result } = renderHook(() => useEditorOwnedText(unsupported));
   render(<RichMarkdownEditor ownedBy={result.current.ownedBy} />);
   act(() => result.current.append('Voice'));
   expect(result.current.live()).toBe(unsupported + '\n\nVoice');
-  expect(markdown()).not.toContain('<details');
+  // The editor keeps what it cannot draw (BUG-20261114-editor-drops-unshown-markdown-on-edit).
+  expect(markdown()).toContain('<details open><summary>Extra</summary><p>Details</p></details>');
 });
 
 it('keeps the new registration after a late destroy of the previous editor', () => {

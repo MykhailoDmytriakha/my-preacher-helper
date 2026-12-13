@@ -75,7 +75,8 @@ it('does not convert an authored invalid comment marker into HTML', () => {
   const editor = open('Before <span data-markdown-comment="&gt; extra text"></span> after.');
   try {
     expect(markdown(editor)).not.toContain('<!--');
-    expect(markdown(editor)).toContain('Before after.');
+    // Untouched text comes back as written; the span is not turned into a comment.
+    expect(markdown(editor)).toContain('<span data-markdown-comment="&gt; extra text"></span>');
   } finally {
     editor.destroy();
   }

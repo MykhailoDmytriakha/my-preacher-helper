@@ -839,7 +839,8 @@ it('keeps words typed after applying a note proposal while its Save is still off
 
     act(() => harness.engine.setOnline(false));
     fireEvent.click(apply);
-    await waitFor(() => expect(markdown(editor)).toBe('Requested words.'));
+    // The editor hands back the proposal as it was written until the person changes it.
+    await waitFor(() => expect(markdown(editor)).toBe(proposed));
     typeAtEnd(editor, ' My addition.');
     expect(harness.server.value?.planText).toEqual({ p1: 'Original words.' });
     await act(async () => { harness.engine.setOnline(true); await harness.engine.retry(); });

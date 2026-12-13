@@ -8,6 +8,7 @@ import { MarkdownCodeBlock } from './markdownCodeBlock';
 import { MarkdownListItem } from './markdownListItem';
 import { MarkdownBlockComment, MarkdownImage, MarkdownInlineComment, MarkdownNonTextBoundaries } from './markdownNonText';
 import { MarkdownRangeEnter } from './markdownRangeEnter';
+import { MarkdownSourceKeeper } from './markdownSourceKeeper';
 import { MarkdownTable } from './markdownTable';
 
 /** What the rich Markdown editor is made of, apart from its placeholder — one list for the editor and its tests. */
@@ -33,5 +34,7 @@ export function richMarkdownExtensions() {
         // code block or a source editor also carries a text/html flavour, which makes
         // ProseMirror skip tiptap-markdown entirely — this extension covers that case.
         MarkdownSourcePaste,
+        // Last: it wraps the parser and serializer that `Markdown` creates.
+        MarkdownSourceKeeper,
     ];
 }
