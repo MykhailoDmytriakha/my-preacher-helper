@@ -77,6 +77,7 @@ const storedRowValue = z.union([z.string(), z.number().finite(), z.boolean(), z.
 const storedRowAction = rowValues(storedRowValue);
 const titleAction = rowValues(z.string());
 const nullableTitleAction = rowValues(z.string().nullable());
+const listAction = rowValues(z.array(z.string()));
 const preachDateCityAction = nullableTitleAction.extend({ scope: z.object({ id: z.string(), name: z.string() }) });
 const preachDateChurchAction = rowValues(z.object({ id: z.string(), name: z.string(), city: z.string().optional() }));
 const fieldValueAction = fieldAction.extend({ before: fieldSchema, after: fieldSchema });
@@ -114,7 +115,7 @@ const pendingShape = {
   councilTitleAction: textAction.optional(), councilDateAction: fieldValueAction.optional(), councilLifecycleAction: fieldValueAction.optional(),
   councilOutcomeActions: z.array(storedRowAction).optional(), councilTopicTitleActions: z.array(titleAction).optional(),
   groupBlockTitleActions: z.array(titleAction).optional(), groupStepTitleActions: z.array(nullableTitleAction).optional(),
-  councilTopicSummaryActions: z.array(nullableTitleAction).optional(), councilTopicTextActions: z.array(nullableTitleAction).optional(), thoughtTextActions: z.array(titleAction).optional(),
+  councilTopicSummaryActions: z.array(nullableTitleAction).optional(), councilTopicTextActions: z.array(nullableTitleAction).optional(), thoughtTextActions: z.array(titleAction).optional(), thoughtFragmentActions: z.array(listAction).optional(),
   groupBlockContentActions: z.array(titleAction).optional(), groupStepNotesActions: z.array(nullableTitleAction).optional(),
   groupBlockStatusActions: z.array(titleAction).optional(), groupStepDurationActions: z.array(storedRowAction).optional(),
   thoughtLockActions: z.array(storedRowAction).optional(), thoughtPlacementActions: z.array(storedRowAction).optional(),
@@ -182,7 +183,7 @@ const recordSchema = z.object({
     unreadableAutosaveOpening: z.object({ generation: id, revision: observedRevision }).optional(),
     unreadableScalarProof: z.array(z.string()).min(1).max(Math.max(ACCOUNT_PREFERENCE_TARGETS.length, SERMON_TEXT_RECOVERY_FIELDS.length)).optional(),
     unreadableRowProofs: z.array(z.object({ field: z.enum(['councilOutcomeDrafts', 'councilTopicTitleDrafts', 'councilTopicSummaryDrafts', 'councilTopicTextDrafts', 'groupBlockTitleDrafts',
-      'groupStepTitleDrafts', 'groupBlockContentDrafts', 'groupStepNotesDrafts', 'groupBlockStatusDrafts', 'groupStepDurationDrafts', 'thoughtLockDrafts', 'thoughtPlacementDrafts', 'thoughtTextDrafts', 'outlineTitleDrafts', 'scratchTextDrafts', 'outlineNoteDrafts', 'preachDateNotesDrafts',
+      'groupStepTitleDrafts', 'groupBlockContentDrafts', 'groupStepNotesDrafts', 'groupBlockStatusDrafts', 'groupStepDurationDrafts', 'thoughtLockDrafts', 'thoughtPlacementDrafts', 'thoughtTextDrafts', 'thoughtFragmentDrafts', 'outlineTitleDrafts', 'scratchTextDrafts', 'outlineNoteDrafts', 'preachDateNotesDrafts',
       'preachDateAudienceDrafts', 'preachDateCityDrafts', 'preachDateChurchDrafts', 'thoughtRemoval', 'scratchRemoval']),
       rowId: z.string().min(1), birth: z.string(), generation: id, returnedToOpening: z.literal(true).optional(), unproven: z.literal(true).optional(), verifiedRevision: observedRevision.optional(),
       scratchRemovalReceipts: z.array(z.object({ operationId: id, editGeneration: observedRevision,
@@ -240,7 +241,7 @@ const recordSchema = z.object({
     groupBlockTitleDrafts: rowDrafts(titleAction).optional(), groupBlockStatusDrafts: rowDrafts(titleAction).optional(),
     groupStepTitleDrafts: rowDrafts(nullableTitleAction).optional(),
     groupBlockContentDrafts: rowDrafts(titleAction).optional(), groupStepNotesDrafts: rowDrafts(nullableTitleAction).optional(), groupStepDurationDrafts: rowDrafts(storedRowAction).optional(),
-    thoughtTextDrafts: rowDrafts(titleAction).optional(), thoughtLockDrafts: rowDrafts(storedRowAction).optional(), thoughtPlacementDrafts: rowDrafts(storedRowAction).optional(),
+    thoughtTextDrafts: rowDrafts(titleAction).optional(), thoughtFragmentDrafts: rowDrafts(listAction).optional(), thoughtLockDrafts: rowDrafts(storedRowAction).optional(), thoughtPlacementDrafts: rowDrafts(storedRowAction).optional(),
     outlineTitleDrafts: rowDrafts(titleAction).optional(), scratchTextDrafts: rowDrafts(titleAction).optional(), outlineNoteDrafts: rowDrafts(nullableTitleAction).optional(), preachDateNotesDrafts: rowDrafts(nullableTitleAction).optional(),
     preachDateAudienceDrafts: rowDrafts(nullableTitleAction).optional(), preachDateCityDrafts: rowDrafts(preachDateCityAction).optional(),
     preachDateChurchDrafts: rowDrafts(preachDateChurchAction).optional(),

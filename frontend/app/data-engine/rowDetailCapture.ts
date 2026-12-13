@@ -1,4 +1,5 @@
 import { boundedCapturedActionTime } from './actionClock';
+import { isAuthoredStringList } from './authoredStringList';
 import { provesStandaloneCreation } from './deletionOrdering';
 import { equalValues, object } from './fieldValues';
 import { matchesRowDetailBirth } from './rowDetailAction';
@@ -7,7 +8,7 @@ import { boundedRowId, existingRowField, matchesRowAction, proofRevision } from 
 import type { ActionTime } from './actionClock';
 import type { CommitRequest } from './commits';
 import type { RowDetailActions, RowDetailObservation, RowDetailPolicy } from './rowDetailAction';
-import type { RowValue } from './rowFieldAction';
+import type { RowFieldTarget, RowValue } from './rowFieldAction';
 import type { DocumentData, FieldChange, ResourceSnapshot } from './types';
 
 export type RowDetailCaptures<Field extends string, Value extends RowValue, Time extends ActionTime | null = ActionTime> = Partial<Record<Field, {
@@ -101,6 +102,17 @@ export function matchingRowDetailActions<Field extends string, Value extends Row
   return matching.length ? Object.fromEntries(matching) as RowDetailActions<Field, Value, Time> : undefined;
 }
 
+/**
+ * The rebased copy still carries this edit. A list of items can hold more than the person left in it: another device added beside them.
+ */
+function keepsEdit<Value extends RowValue>(value: Value | undefined, action: RowDetailObservation<Value>, target: RowFieldTarget<Value>): boolean {
+  const { before, after } = action;
+  if (!target.items || !isAuthoredStringList(value) || !isAuthoredStringList(before) || !isAuthoredStringList(after)) {
+    return equalValues(value, after);
+  }
+  return after.every(item => before.includes(item) || value.includes(item)) && before.every(item => after.includes(item) || !value.includes(item));
+}
+
 export function pendingRowDetailRebases<Field extends string, Value extends RowValue>(record: CommitRequest,
   actions: Partial<Record<Field, RowDetailObservation<Value>>> | undefined, policy: RowDetailPolicy<Field, Value>) {
   if (record.sequence !== 0 || !actions || !record.working.value
@@ -111,7 +123,7 @@ export function pendingRowDetailRebases<Field extends string, Value extends RowV
     return action && existingRowField(current, action.rowId, target) !== undefined
       && existingRowField(current, action.rowId, policy.birth) === action.rowCreatedAt
       && existingRowField(intended, action.rowId, policy.birth) === action.rowCreatedAt
-      && equalValues(existingRowField(intended, action.rowId, target), action.after)
+      && keepsEdit(existingRowField(intended, action.rowId, target), action, target)
       && equalValues(policy.scopes?.(current, field)?.get(action.rowId), policy.scopes?.(intended, field)?.get(action.rowId))
       ? [{ action, target }] : [];
   });

@@ -82,29 +82,73 @@ it.each(notes.flatMap(([name]) => (['keepLocal', 'acceptRemote'] as const).map(a
 });
 
 /** The fragments marked in one thought: each device starts from `opening` and leaves the list it names, in the order of `turns`. */
-async function mark(opening: string[] | undefined, turns: ['mac' | 'phone', string[]][]) {
+type Marks = ['mac' | 'phone', string[] | 'another field'][];
+async function mark(opening: string[] | undefined, turns: Marks, { clocks = true, page = (command: DataCommand) => command } = {}) {
   world = new DeviceWorld();
   await world.seed(sermonRef, { ...sermonValue(), thoughts: [{ id: 'card', text: 'Thought', tags: [], date: '2026-11-12', ...(opening && { keyFragments: opening }) }] });
   const devices = { mac: await world.device('mac'), phone: await world.device('phone') };
-  for (const device of Object.values(devices)) await device.open(sermonRef);
+  const editors = { mac: await devices.mac.open(sermonRef), phone: await devices.phone.open(sermonRef) };
+  if (!clocks) for (const device of Object.values(devices)) jest.spyOn(device.clock, 'capture').mockReturnValue(undefined);
+  const send = devices.mac.transport.send.bind(devices.mac.transport);
+  devices.mac.transport.send = command => send(page(command));
   devices.mac.goOffline();
+  let verse = 0;
   for (const [name, fragments] of turns) {
-    await devices[name].save(sermonRef, current => ({ ...current!, thoughts: (current!.thoughts as DocumentData[]).map(row => ({ ...row, keyFragments: fragments })) }));
+    const device = devices[name], editor = editors[name];
+    if (fragments === 'another field') {
+      await device.run(() => editor.commit(draft => ({ ...draft!, verse: `John 3:${++verse}` }), { kind: 'document-metadata', time: device.clock.capture('owner') ?? null }));
+      await world.advance(65_000);
+      continue;
+    }
+    await device.run(async () => {
+      const shown = editor.getState().checkpoint;
+      await editor.edit({ ...shown.draft!, thoughts: (shown.draft!.thoughts as DocumentData[]).map(row => ({ ...row, keyFragments: fragments })) }, shown,
+        { field: 'thought-fragments', rowId: 'card', time: device.clock.capture('owner') ?? null });
+      await editor.save();
+    });
     await world.advance(65_000);
   }
   await devices.mac.goOnline();
   await world.settle();
-  const stored = (await world.snapshot(sermonRef)).value!.thoughts as DocumentData[];
-  return { fragments: stored[0].keyFragments, questions: (await world.questions()).length };
+  for (const device of Object.values(devices)) await device.refresh(sermonRef);
+  const read = (value: DocumentData | null) => [...((value!.thoughts as DocumentData[])[0].keyFragments ?? []) as string[]].sort();
+  const stored = read((await world.snapshot(sermonRef)).value);
+  for (const device of Object.values(devices)) expect(read(device.shown(sermonRef).draft)).toEqual(stored);
+  expect(await world.questions()).toEqual([]);
+  return stored;
 }
 
-it.each<[string, string[] | undefined, ['mac' | 'phone', string[]][], string[]]>([
+it.each<[string, string[] | undefined, Marks, string[]]>([
   ['the first fragment of each device stays', undefined, [['mac', ['a']], ['phone', ['b']]], ['a', 'b']],
   ['a fragment removed later does not come back with an older list', ['a', 'b'], [['mac', ['a', 'b', 'c']], ['phone', ['b']]], ['b', 'c']],
   ['a removal that arrives late still removes', ['a', 'b'], [['phone', ['a', 'b', 'c']], ['mac', ['b']]], ['b', 'c']],
   ['the last fragment removed stays removed', ['a'], [['mac', ['a', 'c']], ['phone', []]], ['c']],
   ['removed on both devices', ['a', 'b'], [['mac', ['a']], ['phone', ['b']]], []],
-])('key fragments: %s', async (_name, opening, turns, fragments) => {
-  const result = await mark(opening, turns);
-  expect({ ...result, fragments: [...result.fragments as string[]].sort() }).toEqual({ fragments, questions: 0 });
+  ['removed, then marked again later on the other device', ['a', 'b'], [['mac', ['b']], ['phone', ['b']], ['phone', ['b', 'a']]], ['a', 'b']],
+  ['the only fragment, removed and marked again later on the other device', ['a'], [['mac', []], ['phone', []], ['phone', ['a']]], ['a']],
+  ['marked again, then removed later on the other device', ['a', 'b'], [['phone', ['b']], ['phone', ['b', 'a']], ['mac', ['b']]], ['b']],
+  ['marked, removed and marked again in one queue, with a fragment of the other device between', ['a'], [['mac', []], ['phone', ['a', 'b']], ['mac', ['a']]], ['a', 'b']],
+  ['a fragment of the other device, marked here too and removed in the same queue', undefined, [['mac', ['a']], ['phone', ['c']], ['mac', ['a', 'c']], ['mac', ['a']], ['mac', ['b']]], ['b']],
+  ['the same two fragments marked in another order', undefined, [['phone', ['a']], ['phone', ['a', 'c']], ['mac', ['c']], ['phone', ['a', 'c', 'b']]], ['a', 'b', 'c']],
+  ['a removal while other fields were edited on the other device', ['a', 'b'], [['mac', ['b']], ['phone', 'another field'], ['phone', 'another field']], ['b']],
+  ['a removal while other fields and another fragment were edited there', ['a', 'b'], [['mac', ['b']], ['phone', 'another field'], ['phone', 'another field'], ['phone', ['a', 'b', 'c']]], ['b', 'c']],
+  ['an older mark of a fragment removed later', undefined, [['mac', ['a']], ['phone', ['a']], ['phone', []]], []],
+])('key fragments: %s', async (_name, opening, turns, fragments) => { expect(await mark(opening, turns)).toEqual(fragments); });
+
+const again: Marks = [['mac', ['b']], ['phone', ['b']], ['phone', ['b', 'a']]];
+it('key fragments: without known times a fragment marked again stays', async () => { expect(await mark(['a', 'b'], again, { clocks: false })).toEqual(['a', 'b']); });
+it('key fragments: without known times a fragment marked on both devices outlives a removal that did not see the other mark', async () => {
+  expect(await mark(undefined, [['mac', ['c']], ['mac', []], ['mac', ['b']], ['phone', ['b']], ['phone', ['b', 'c']]], { clocks: false })).toEqual(['b', 'c']);
+});
+it('key fragments: without known times a removal stands when nobody touched the fragment', async () => {
+  expect(await mark(['a', 'b'], [['mac', ['b']], ['phone', 'another field'], ['phone', 'another field'], ['phone', ['a', 'b', 'c']]], { clocks: false })).toEqual(['b', 'c']);
+});
+it('key fragments: without known times a device still removes what it marked itself', async () => {
+  expect(await mark(undefined, [['mac', ['b']], ['mac', ['b', 'a']], ['mac', ['b', 'a', 'c']], ['mac', ['a', 'c']]], { clocks: false })).toEqual(['a', 'c']);
+});
+it('key fragments: the removal of an older page does not take a fragment marked again', async () => {
+  const page = (command: DataCommand) => Object.fromEntries(Object.entries(command).filter(([key]) => key !== 'thoughtFragmentActions')) as DataCommand;
+  expect(await mark(['a', 'b'], again, { page })).toEqual(['a', 'b']);
+  world.dispose();
+  expect(await mark(['a', 'b'], [['mac', ['b']], ['phone', ['a', 'b', 'c']]], { page })).toEqual(['b', 'c']);
 });

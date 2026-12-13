@@ -42,7 +42,7 @@ import { readPrivateDocumentReview } from './privateDocumentReview';
 import { privateFieldDecision, type PrivateFieldDecision } from './privateFieldReview';
 import { diffFields, equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
 import { compactRowTextStamps } from './rowDetailAction';
-import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, markBorrowedRowText, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, rowProofKeys, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
+import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, followMergedRowItems, hasUncapturedAutosaveRowField, markBorrowedRowText, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, rowItemsAfterReceipt, rowProofKeys, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
 import { keepReselectedRowFields } from './rowReselectionChoice';
 import { resolveScratchPlacementReview } from './scratchPlacementAction';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
@@ -997,6 +997,7 @@ export class DataSession {
       ? returnedPlacementAncestor(request, rowAncestor, this.state.confirmed.value, this.state.draft, accepted.value) : rowAncestor;
     const horizon = newerSubmitted ? newerSubmitted.generation : submitted.generation;
     const later = Object.values(this.state.pending).filter(pending => pending.generation > horizon);
+    const withRowItems = rowItemsAfterReceipt(this.state, submitted, accepted.value, later);
     const planAncestor = newerSubmitted ? placementAncestor
       : planUndoAcknowledgementAncestor(placementAncestor, this.state.draft, accepted, request, path => {
         if (this.state.planCellDrafts?.[path[1]]) return true;
@@ -1050,7 +1051,7 @@ export class DataSession {
     const effect = result.committed ?? result.snapshot.metadata;
     const ownReceipt = effect?.operationId === (request?.command?.operationId ?? result.operationId) && equalValues(effect, accepted.metadata);
     rebased.conflicts = carryDividedPlanCellDrafts(this.state, outlineAncestor, accepted, mergedDraft, rebased.conflicts, ownReceipt);
-    const nextDraft = retainReplacedThoughtPlacementReturns(this.state, accepted, mergedDraft);
+    const nextDraft = withRowItems(retainReplacedThoughtPlacementReturns(this.state, accepted, mergedDraft));
     const canReviewAppendedSketch = accepted.resource.collection === 'sermons'
       && rebased.conflicts.some(({ path }) => path[0] === 'scratch')
       && !this.state.guardedScratchText && !Object.keys(this.state.pending).length
@@ -1059,6 +1060,7 @@ export class DataSession {
       ? guardAppendedScratchWordsAfterReceipt(ancestor, this.state.draft, accepted, nextDraft, rebased.conflicts) : undefined;
     if (scratchWords) this.state.guardedScratchText = scratchWords.opening;
     this.replaceDraft(groupMoves.length ? restoreGroupPlacementOrder(nextDraft) : scratchWords?.draft ?? nextDraft);
+    followMergedRowItems(this.state);
     const placementConflicts = preserveHardQuestionPlacementComparison(this.state, scratchWords?.conflicts ?? rebased.conflicts, accepted);
     const textConflicts = submitted.borrowedManualScope
       ? preserveBorrowedTextComparison(this.state, placementConflicts, accepted, submitted.borrowedManualScope) : placementConflicts;
@@ -1200,6 +1202,7 @@ export class DataSession {
   private adoptUnsentObservation(snapshot: ResourceSnapshot, draft: DocumentData): void {
     this.state.confirmed = copy(snapshot);
     this.replaceDraft(draft);
+    followMergedRowItems(this.state);
     retireObservedAutosaveFields(this.state);
     retireObservedAutosaveRowFields(this.state);
     this.state.remoteCandidate = null;

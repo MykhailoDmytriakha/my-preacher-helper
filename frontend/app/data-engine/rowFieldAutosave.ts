@@ -1,4 +1,5 @@
 import { boundedCapturedActionTime } from './actionClock';
+import { isAuthoredStringList } from './authoredStringList';
 import { COUNCIL_OUTCOME, COUNCIL_OUTCOME_POLICY, councilOutcomeRow } from './councilOutcomeAction';
 import { COUNCIL_TOPIC_KIND, councilTopicKindRow } from './councilTopicKindAction';
 import { COUNCIL_TOPIC_TEXT_POLICY } from './councilTopicTextAction';
@@ -17,6 +18,7 @@ import { boundedRowId, existingRowField, existingRowFields, isCapturedRowConflic
 import { OUTLINE_NOTE_POLICY, outlineNoteId, outlineNotePath, SCRATCH_TEXT_POLICY } from './sermonNoteTextAction';
 import { matchesThoughtLockDraft } from './sermonThoughtLockRecovery';
 import { matchesThoughtPlacementDraft } from './sermonThoughtPlacementRecovery';
+import { THOUGHT_FRAGMENTS_POLICY } from './thoughtFragmentAction';
 import { THOUGHT_LOCK_POLICY } from './thoughtLockAction';
 import { isThoughtLocation, isThoughtPlacementPart, THOUGHT_PLACEMENT_POLICY } from './thoughtPlacementAction';
 import { THOUGHT_TEXT_POLICY } from './thoughtTextAction';
@@ -30,12 +32,12 @@ import type { ConflictDetail, DocumentData, EngineMetadata, FieldChange, Resourc
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 
-type Value = string | number | boolean | null | DocumentData;
+type Value = string | number | boolean | null | DocumentData | string[];
 type Action = RowDetailObservation<Value> & { scope?: DocumentData };
 type Draft = { generation: string; action: Action; reviewed?: true; unseenSuccessor?: true };
-type DraftKey = 'councilOutcomeDrafts' | 'councilTopicTitleDrafts' | 'councilTopicSummaryDrafts' | 'councilTopicTextDrafts' | 'groupBlockTitleDrafts' | 'groupStepTitleDrafts' | 'groupBlockContentDrafts' | 'groupStepNotesDrafts' | 'groupBlockStatusDrafts' | 'groupStepDurationDrafts' | 'thoughtLockDrafts' | 'thoughtTextDrafts' | 'thoughtPlacementDrafts' | 'outlineTitleDrafts' | 'scratchTextDrafts' | 'outlineNoteDrafts' | 'preachDateNotesDrafts' | 'preachDateAudienceDrafts' | 'preachDateCityDrafts' | 'preachDateChurchDrafts';
-type ActionKey = 'councilOutcomeActions' | 'councilTopicTitleActions' | 'councilTopicSummaryActions' | 'councilTopicTextActions' | 'groupBlockTitleActions' | 'groupStepTitleActions' | 'groupBlockContentActions' | 'groupStepNotesActions' | 'groupBlockStatusActions' | 'groupStepDurationActions' | 'thoughtLockActions' | 'thoughtTextActions' | 'thoughtPlacementActions' | 'outlineTitleActions' | 'scratchTextActions' | 'outlineNoteActions' | 'preachDateNotesActions' | 'preachDateAudienceActions' | 'preachDateCityActions' | 'preachDateChurchActions';
-export type RowFieldActionKind = 'council-topic-outcome' | 'council-topic-title' | 'council-topic-summary' | 'council-topic-text' | 'group-block-title' | 'group-step-title' | 'group-block-content' | 'group-step-notes' | 'group-block-status' | 'group-step-duration' | 'thought-lock' | 'thought-text' | 'thought-placement' | 'outline-title' | 'scratch-text' | 'outline-note' | 'preach-date-notes' | 'preach-date-audience' | 'preach-date-city' | 'preach-date-church';
+type DraftKey = 'councilOutcomeDrafts' | 'councilTopicTitleDrafts' | 'councilTopicSummaryDrafts' | 'councilTopicTextDrafts' | 'groupBlockTitleDrafts' | 'groupStepTitleDrafts' | 'groupBlockContentDrafts' | 'groupStepNotesDrafts' | 'groupBlockStatusDrafts' | 'groupStepDurationDrafts' | 'thoughtLockDrafts' | 'thoughtTextDrafts' | 'thoughtFragmentDrafts' | 'thoughtPlacementDrafts' | 'outlineTitleDrafts' | 'scratchTextDrafts' | 'outlineNoteDrafts' | 'preachDateNotesDrafts' | 'preachDateAudienceDrafts' | 'preachDateCityDrafts' | 'preachDateChurchDrafts';
+type ActionKey = 'councilOutcomeActions' | 'councilTopicTitleActions' | 'councilTopicSummaryActions' | 'councilTopicTextActions' | 'groupBlockTitleActions' | 'groupStepTitleActions' | 'groupBlockContentActions' | 'groupStepNotesActions' | 'groupBlockStatusActions' | 'groupStepDurationActions' | 'thoughtLockActions' | 'thoughtTextActions' | 'thoughtFragmentActions' | 'thoughtPlacementActions' | 'outlineTitleActions' | 'scratchTextActions' | 'outlineNoteActions' | 'preachDateNotesActions' | 'preachDateAudienceActions' | 'preachDateCityActions' | 'preachDateChurchActions';
+export type RowFieldActionKind = 'council-topic-outcome' | 'council-topic-title' | 'council-topic-summary' | 'council-topic-text' | 'group-block-title' | 'group-step-title' | 'group-block-content' | 'group-step-notes' | 'group-block-status' | 'group-step-duration' | 'thought-lock' | 'thought-text' | 'thought-fragments' | 'thought-placement' | 'outline-title' | 'scratch-text' | 'outline-note' | 'preach-date-notes' | 'preach-date-audience' | 'preach-date-city' | 'preach-date-church';
 /** The words a window was opened with, when they can be older than the page. */
 type RowOpening = { text: string | null; version?: { generation: string | null; observedRevision: number } };
 export type RowFieldStamp = { field: RowFieldActionKind; time: ActionTime | null } & (
@@ -74,6 +76,7 @@ const TARGETS: readonly Target[] = [
   autosaveTarget(GROUP_BLOCK_STATUS_POLICY, 'status', 'group-block-status', 'groupBlockStatusDrafts', 'groupBlockStatusActions'),
   autosaveTarget(GROUP_STEP_DURATION_POLICY, 'durationMin', 'group-step-duration', 'groupStepDurationDrafts', 'groupStepDurationActions'),
   autosaveTarget(THOUGHT_TEXT_POLICY, 'text', 'thought-text', 'thoughtTextDrafts', 'thoughtTextActions'),
+  autosaveTarget(THOUGHT_FRAGMENTS_POLICY, 'keyFragments', 'thought-fragments', 'thoughtFragmentDrafts', 'thoughtFragmentActions'),
   autosaveTarget(THOUGHT_LOCK_POLICY, 'isLocked', 'thought-lock', 'thoughtLockDrafts', 'thoughtLockActions'),
   autosaveTarget(THOUGHT_PLACEMENT_POLICY, 'outlineLocation', 'thought-placement', 'thoughtPlacementDrafts', 'thoughtPlacementActions'),
   autosaveTarget(PREACH_DATE_FIELD_POLICY, 'notes', 'preach-date-notes', 'preachDateNotesDrafts', 'preachDateNotesActions'),
@@ -133,7 +136,8 @@ export const rowProofKeys = (collection: string): readonly string[] => targetsFo
   // A move of a thought, the title of a plan point and the church of a day follow the plan or the calendar, which can change them
   // without a proof of their own: their own frames and fills speak for them.
   // Sketches and reminders written before they carried a time, and those kept after a refusal, name the copy they were seen on instead.
-  .filter(target => !['thought-placement', 'outline-title', 'preach-date-church', 'preach-date-city', 'scratch-text', 'outline-note'].includes(target.stamp)).map(target => target.draft);
+  // A fragment is never asked about: without a time it stays marked.
+  .filter(target => !['thought-placement', 'outline-title', 'preach-date-church', 'preach-date-city', 'scratch-text', 'outline-note', 'thought-fragments'].includes(target.stamp)).map(target => target.draft);
 
 export type UnreadableRowProof = {
   field: DraftKey | 'thoughtRemoval' | 'scratchRemoval';
@@ -541,9 +545,67 @@ export function observedRowFieldsMatch(checkpoint: SessionCheckpoint, incoming: 
       const { action } = draft;
       const sameRow = [incoming, merged].every(value => birthAt(value, action.rowId, target) === action.rowCreatedAt
         && matchesScope(value[target.policy.birth.field], action, target));
-      return sameRow && (equalValues(fieldAt(merged, action.rowId, target), action.after)
+      return sameRow && (equalValues(fieldAt(merged, action.rowId, target), action.after) || target.policy.target(target.field).items
         || (awaitingOrder && ordinaryTimedRowEdit(draft) && rowEditMatches(action, checkpoint.confirmed.value, target)));
     }));
+}
+
+type QueuedRows = { generation: number } & AutosaveRowFieldActions;
+const asItems = (value: Value | undefined) => isAuthoredStringList(value) ? value : undefined;
+
+/**
+ * The lists put together item by item, as the page shows them once the server answered one Save of a queue: the accepted copy with what the Saves still
+ * waiting and the unsent edit take out and put in. An ordinary merge would take an item of the other device, removed later in this queue, for an addition of
+ * this one. A list that is not exactly what the queue made of the earlier copy is left to that merge.
+ */
+export function rowItemsAfterReceipt(checkpoint: SessionCheckpoint, submitted: AutosaveRowFieldActions, accepted: DocumentData | null,
+  later: readonly QueuedRows[]): (draft: DocumentData | null) => DocumentData | null {
+  const shown: { target: Target; id: string; items: string[] }[] = [];
+  const inTurn = (queue: readonly QueuedRows[]) => [...queue].sort((first, second) => first.generation - second.generation);
+  for (const target of targetsFor(checkpoint.confirmed.resource.collection)) {
+    if (!target.policy.target(target.field).items) continue;
+    const own = (queue: readonly AutosaveRowFieldActions[], id: string) => {
+      const unsent = checkpoint[target.draft]?.[id]?.action;
+      const actions = queue.flatMap(save => save[target.action]?.filter(action => action.rowId === id) ?? []);
+      return unsent && !isCaptured(checkpoint, unsent, target) ? [...actions, unsent] : actions;
+    };
+    const apply = (items: string[], actions: readonly Action[]) => actions.reduce((list, action) => {
+      const before = asItems(action.before) ?? [], after = asItems(action.after) ?? [];
+      return [...list.filter(item => after.includes(item) || !before.includes(item)), ...after.filter(item => !before.includes(item) && !list.includes(item))];
+    }, items);
+    for (const [id, birth] of existingRowFields(accepted?.[target.policy.birth.field], target.policy.birth)) {
+      const [earlier, current, next] = [checkpoint.confirmed.value, checkpoint.draft, accepted].map(value =>
+        birthAt(value, id, target) === birth ? asItems(fieldAt(value, id, target)) : undefined);
+      if (!earlier || !current || !next) continue;
+      const expected = apply(earlier, own([submitted, ...inTurn(Object.values(checkpoint.pending))], id));
+      if (expected.length === current.length && expected.every(item => current.includes(item))) shown.push({ target, id, items: apply(next, own(inTurn(later), id)) });
+    }
+  }
+  return draft => shown.reduce((value, { target, id, items }) => {
+    const field = target.policy.target(target.field);
+    if (!value || equalValues(fieldAt(value, id, target), items)) return value;
+    const rows = replaceExistingRowField(value[field.field], id, items, field);
+    return rows === undefined ? value : { ...value, [field.field]: rows };
+  }, draft);
+}
+
+/**
+ * A list whose items are put together can come back from the server longer or shorter than the person left it. A Save already in the queue carries its
+ * own copy of the edit; an edit not yet saved goes on from the list the page shows now, with the moment it was made.
+ */
+export function followMergedRowItems(checkpoint: SessionCheckpoint): void {
+  for (const target of targetsFor(checkpoint.confirmed.resource.collection)) {
+    const drafts = checkpoint[target.draft];
+    if (!drafts || !target.policy.target(target.field).items) continue;
+    const kept = Object.entries(drafts).flatMap(([id, draft]) => {
+      if (rowEditMatches(draft.action, checkpoint.draft, target)) return [[id, draft] as const];
+      const before = fieldAt(checkpoint.confirmed.value, id, target), after = fieldAt(checkpoint.draft, id, target);
+      return isCaptured(checkpoint, draft.action, target) || before === undefined || after === undefined || equalValues(before, after) ? []
+        : [[id, { ...draft, action: { ...draft.action, before, after } }] as const];
+    });
+    if (kept.length) checkpoint[target.draft] = Object.fromEntries(kept);
+    else delete checkpoint[target.draft];
+  }
 }
 
 export function retireObservedAutosaveRowFields(checkpoint: SessionCheckpoint): void {
@@ -905,6 +967,7 @@ export function rowFieldAckAncestor(ancestor: DocumentData | null, accepted: Res
     const field = target.policy.birth.field;
     let rows = rebased[field];
     for (const { action } of created ? creationDrafts(checkpoint, checkpoint.draft, generation, target) : validDrafts(checkpoint, checkpoint.draft, target)) {
+      if (target.policy.target(target.field).items) continue;
       const stored = fieldAt(accepted.value, action.rowId, target), opening = fieldAt(ancestor, action.rowId, target);
       if (stored !== undefined && !equalValues(opening, stored) && (created || equalValues(opening, action.before))
         && birthAt(accepted.value, action.rowId, target) === action.rowCreatedAt

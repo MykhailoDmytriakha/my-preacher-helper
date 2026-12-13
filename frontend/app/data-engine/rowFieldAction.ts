@@ -14,6 +14,8 @@ export type RowFieldTarget<Value extends RowValue> = {
     replace(rows: Json | undefined, id: string, value: Value): Json | undefined;
   };
   missing?: Value;
+  /** A list whose items are ordered one by one: what another device added beside this edit does not make it another edit. */
+  items?: true;
   storeNull?: true;
   projection?: {
     read(row: DocumentData): Value | undefined;

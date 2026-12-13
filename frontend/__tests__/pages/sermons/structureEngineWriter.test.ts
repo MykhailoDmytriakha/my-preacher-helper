@@ -83,6 +83,16 @@ describe('structure writes on an engine document', () => {
     expect(state.current!.thoughts).toStrictEqual([cleared]);
   });
 
+  it('says whose fragments were marked, and whose place was chosen, so that each action keeps its own time', async () => {
+    const stored = thought('b', 'Second', { keyFragments: ['Second'] });
+    const update = jest.fn(async (updater: (current: DocumentData | null) => DocumentData | null, _options?: { action?: unknown }) => { updater({ ...base(), thoughts: [{ ...stored }] } as DocumentData); });
+    const writer = createEngineStructureWriter({ update }, 'owner-1');
+    await writer.updateThought('s1', { ...stored, keyFragments: [] }, stored);
+    await writer.updateThought('s1', { ...stored, outlinePointId: 'point' }, stored);
+    expect(update.mock.calls.map(([, options]) => options?.action)).toEqual([
+      { kind: 'thought-fragments', rowId: 'b' }, { kind: 'thought-placement', rowIds: ['b'] }]);
+  });
+
   it('removes a thought from the document and every section', async () => {
     const { state, writer } = draft(base());
     await writer.deleteThought('s1', thought('a', 'First'));

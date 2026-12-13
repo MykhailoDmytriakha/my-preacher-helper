@@ -14557,3 +14557,7 @@ A prayer, a theme of "Hard questions" or an own topic deleted on another device 
 ### 2026-12-13 — Save the latest own words on Keep mine (BUG-20261213-keep-mine-saves-earlier-own-words)
 
 A waiting save that met another device's change right after the previous save was accepted kept the first version of the document as its basis, without the person's own words accepted a moment before. Every calculation of the answer took them for a foreign change, gave up and used the first words of the compared field: Keep mine saved an earlier title, and the latest one was nowhere. It now keeps the copy the save was written on. Six named histories over six kinds of documents were red. 360 random histories over nine sections fell from 35 broken promises to 18, all of them a reload during an open question or a second tab. 7,830 tests of 291 suites passed.
+
+### 2026-12-13 — Order key fragments by the last action on each (BUG-20261213-fragment-marked-again-is-lost)
+
+Every fragment remembers the time of its last action, with the rule already used by the lists of "Hard questions". A fragment removed and marked again stays marked. Without a known order it stays and nothing is asked.

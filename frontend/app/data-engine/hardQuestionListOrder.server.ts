@@ -2,21 +2,23 @@ import { createHash } from 'node:crypto';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
 import { isAuthoredStringList } from './authoredStringList';
-import { object } from './fieldValues';
+import { equalValues, object } from './fieldValues';
 import { hardQuestionListItemChanges } from './hardQuestionFieldAction';
 import { mergeFields } from './protocol';
 import { proofRevision } from './rowFieldAction';
 
 import type { ActionTime } from './actionClock';
 import type { DocumentFieldObservation, DocumentFieldStamp } from './documentFieldAction';
-import type { ConflictDetail, FieldChange, FieldValue } from './types';
+import type { ConflictDetail, DocumentData, EngineMetadata, FieldChange, FieldValue } from './types';
 
 type Membership = { item: string; revision: number; time: ActionTime | null; operationId?: string; returned?: true };
 export type MembershipConfirmation = Pick<Membership, 'item' | 'time'>;
 type CarriedMembership = MembershipConfirmation & DocumentFieldStamp;
 type ListReview = { carried: readonly CarriedMembership[]; confirmed: readonly string[]; confirmedOpening?: true };
 type Proof = { floor: number; changes: Membership[] };
-type MembershipWrite = { time: ActionTime | null; reaffirmed?: readonly MembershipConfirmation[]; carried?: readonly MembershipConfirmation[] };
+type MembershipWrite = { time: ActionTime | null; reaffirmed?: readonly MembershipConfirmation[]; carried?: readonly MembershipConfirmation[];
+  /** The Save this one was made after on the same device: what that Save knew, this one knows too. */
+  predecessorOperationId?: string };
 type ListPlan = { value: FieldValue; reaffirmed: MembershipConfirmation[] }
   | { review: true; versions?: ConflictDetail['hardQuestionListVersions'] };
 
@@ -50,7 +52,7 @@ function changesBetween(before: string[], after: string[]) {
 }
 
 export function planHardQuestionList(change: FieldChange, stored: FieldValue, raw: unknown, revision: number,
-  action: DocumentFieldObservation<FieldValue> | undefined, review?: ListReview): ListPlan | undefined {
+  action: DocumentFieldObservation<FieldValue> | undefined, review?: ListReview, keepsUnordered = false): ListPlan | undefined {
   const prior = words(change.before), requested = words(change.after), saved = words(stored);
   if (!prior || !requested || !saved || [prior, requested, saved].some(list => new Set(list).size !== list.length)) return;
 
@@ -92,12 +94,21 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
     const order = observed.time && previous?.time ? compareActionTime(observed.time, previous.time) : 0;
     if (!changesSaved) {
       // A later explicit action can agree with today's array and still outrank an earlier pending removal or addition.
-      if (follows || order >= 0) reaffirmed.push({ item: key, time: follows || order > 0 ? observed.time : null });
+      // In a list nobody is asked about, an action of unknown order does not take the item over: its own later removal would drop the other one.
+      if (follows || order > 0 || (!order && !keepsUnordered)) reaffirmed.push({ item: key, time: follows || order > 0 ? observed.time : null });
     } else if (!follows) {
       if (!order) uncertain.push(item);
       else if (order < 0) rejected.add(item);
     }
   }
+  /** The saved list with what this edit took out and put in, each item where the saved list has it. */
+  const intoSaved = (discard: ReadonlySet<string>): FieldValue => {
+    const dropped = new Set(removes.filter(item => !discard.has(item)));
+    const items = [...saved.filter(item => !dropped.has(item)), ...adds.filter(item => !savedItems.has(item) && !discard.has(item))];
+    return items.length ? asField(items) : { exists: false };
+  };
+  // A list nobody is asked about: an item whose last action is not known stays.
+  if (keepsUnordered) return { value: intoSaved(new Set([...rejected, ...uncertain.filter(item => originalItems.has(item))])), reaffirmed } as const;
   if (!action && !uncertain.length) return;
 
   const project = (discard: ReadonlySet<string>): FieldValue | undefined => {
@@ -115,6 +126,34 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
     return { review: true, ...(keep && { versions: { local: value, remote: keep, undecided: uncertain } }) } as const;
   }
   return { value, reaffirmed } as const;
+}
+
+const MAX_ROWS = 24;
+type RowList = { id: string; born?: string; before: FieldValue; after: FieldValue; write?: MembershipWrite };
+
+/**
+ * The lists that rows of a document hold, one record per row. `<key>Since` names the revision from which every change of these lists is on record,
+ * so a row without a record is a row nobody touched since then. Before that, and for a document this server has not written yet, nothing is claimed.
+ */
+export function readRowLists(raw: unknown, key: string, revision: number) {
+  const data = object(raw) ? raw : {}, stored = data[key], since = data[`${key}Since`];
+  const rows: DocumentData[] = Array.isArray(stored) ? stored.slice(0, MAX_ROWS).filter(object) : [];
+  const floor = proofRevision(since) && since <= revision ? since : revision;
+  const known = (id: string, born?: string) => rows.find(row => row.id === id && (born === undefined || row.born === born));
+  return { floor, known, of: (id: string, born?: string): DocumentData => known(id, born) ?? { memberships: { floor, changes: [] } } };
+}
+
+export function nextRowLists(metadata: EngineMetadata, raw: unknown, key: string, previousRevision: number, lists: readonly RowList[]): EngineMetadata {
+  const earlier = readRowLists(raw, key, previousRevision);
+  if (!lists.length && !(object(raw) && raw[`${key}Since`])) return metadata;
+  const rows = lists.flatMap(({ id, born, before, after, write }) => {
+    const prior = earlier.known(id, born), changed = write || !equalValues(before, after);
+    if (!prior && !changed) return [];
+    const memberships = nextHardQuestionListMemberships(earlier.of(id, born), before, after, metadata.revision, previousRevision, metadata.operationId, write ?? { time: null });
+    return memberships ? [{ id, ...(born !== undefined && { born }), memberships, changed: changed ? metadata.revision : Number(prior?.changed ?? previousRevision) }] : [];
+  }).sort((first, second) => second.changed - first.changed);
+  const since = Math.max(earlier.floor, rows[MAX_ROWS]?.changed ?? 0), kept = rows.slice(0, MAX_ROWS);
+  return { ...metadata, ...(kept.length > 0 && { [key]: kept }), [`${key}Since`]: since };
 }
 
 export function hasUnseenQuestionListItems(items: readonly string[], raw: unknown, observedRevision: number, revision: number): boolean {
@@ -150,7 +189,7 @@ export function readCarriedQuestionItems(raw: unknown, change: FieldChange, revi
 }
 
 export function nextHardQuestionListMemberships(raw: unknown, before: FieldValue, after: FieldValue, revision: number,
-  previousRevision: number, operationId: string | undefined, { time, reaffirmed = [], carried = [] }: MembershipWrite) {
+  previousRevision: number, operationId: string | undefined, { time, reaffirmed = [], carried = [], predecessorOperationId }: MembershipWrite) {
   const opening = words(before), saved = words(after);
   if (!opening || !saved) return;
   const previous = readMemberships(raw, previousRevision);
@@ -163,7 +202,8 @@ export function nextHardQuestionListMemberships(raw: unknown, before: FieldValue
     .map(entry => ({ item: entry.item, time: entry.time, revision, ...(operationId && { operationId }),
       ...(earlier.get(entry.item) && (changedKeys.has(entry.item) || earlier.get(entry.item)?.returned) && { returned: true as const }) }));
   const updated = new Set(fresh.map(entry => entry.item));
-  const combined = [...fresh, ...previous.changes.filter(entry => !updated.has(entry.item))];
+  const combined = [...fresh, ...previous.changes.filter(entry => !updated.has(entry.item))
+    .map(entry => operationId && predecessorOperationId && entry.operationId === predecessorOperationId ? { ...entry, operationId } : entry)];
   return { floor: Math.max(previous.floor, combined[MAX_MEMBERSHIPS]?.revision ?? 0),
     changes: combined.slice(0, MAX_MEMBERSHIPS) };
 }

@@ -452,7 +452,7 @@ export const moreSermonFields: Field[] = [
     at: index => document => patchRow(document, 'thoughts', 'card', { tags: index % 2 ? ['kept', 'grace'] : ['kept'] }), read: document => rowOf(document, 'thoughts', 'card')?.tags,
     write: inForm('thought:card', [['thoughts', { id: 'card' }]], ({ time }) => ({ documentMetadata: { time, thoughtTagId: 'card', thoughtTextId: 'card' } })), keeps: keepsTag }),
   inRichSermon('the key fragments of a thought', 'thoughts.id:card.keyFragments', { // KeyFragmentsModal -> updateThought
-    at: index => document => patchRow(document, 'thoughts', 'card', { keyFragments: [`Words ${index}`] }), read: document => rowOf(document, 'thoughts', 'card')?.keyFragments, write: typedIn() }),
+    at: index => document => patchRow(document, 'thoughts', 'card', { keyFragments: [`Words ${index}`] }), read: document => rowOf(document, 'thoughts', 'card')?.keyFragments, write: typedIn(({ time }) => ({ field: 'thought-fragments', rowId: 'card', time })) }),
   inRichSermon('the order of the thoughts of a point', 'structure.main', { // useThoughtMover -> updateStructure, handMove
     at: index => document => { const main = movedTo(cards.map(id => ({ id })).sort((a, b) => ((document.structure as DocumentData).main as string[]).indexOf(a.id)
       - ((document.structure as DocumentData).main as string[]).indexOf(b.id)), 'card', index).map(row => row.id as string);

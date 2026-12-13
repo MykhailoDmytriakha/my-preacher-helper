@@ -235,10 +235,11 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       const assigned = options?.thoughtUpdates?.filter(({ baseThought, thought }) => changesLocation(baseThought, thought)).map(({ thought }) => thought.id);
       return finish(edit(apply, assigned));
     },
-    updateThought: (_sermonId, thought, baseThought) => edit(current => {
+    updateThought: (_sermonId, thought, baseThought) => editEngineSermon(document, owner, current => {
       const next = applyThoughtUpdate(current, thought, baseThought);
       return { next, result: next.thoughts.find(item => item.id === thought.id) ?? thought };
-    }, changesLocation(baseThought, thought) ? [thought.id] : undefined),
+    // The fragments are marked in a window that changes nothing else of the thought.
+    }, { action: changesLocation(baseThought, thought) ? { kind: 'thought-placement', rowIds: [thought.id] } : { kind: 'thought-fragments', rowId: thought.id } }),
     setThoughtPlacement: (shown, location) => edit(current => {
       const point = resolveThoughtOutlineLocation(current.outline, location.outlinePointId, location.subPointId);
       if (!current.thoughts.some(thought => thought.id === shown.id && thought.date === shown.date)

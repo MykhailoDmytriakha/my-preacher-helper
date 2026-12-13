@@ -17,7 +17,7 @@ const checkpointPaths = [
     ...[
       'councilTopicTitle', 'councilTopicSummary', 'councilTopicText', 'councilOutcome',
       'groupBlockTitle', 'groupBlockStatus', 'groupStepTitle', 'groupBlockContent', 'groupStepNotes', 'groupStepDuration',
-      'thoughtText', 'thoughtLock', 'thoughtPlacement', 'outlineTitle', 'scratchText', 'outlineNote', 'preachDateNotes', 'preachDateAudience',
+      'thoughtText', 'thoughtFragment', 'thoughtLock', 'thoughtPlacement', 'outlineTitle', 'scratchText', 'outlineNote', 'preachDateNotes', 'preachDateAudience',
       'preachDateCity', 'preachDateChurch',
     ].map(name => name + 'Drafts.*.action.time'),
     ...['serviceOrderPlacement', 'serviceOrderStepPlacement', 'outlinePointPlacement', 'groupFlowStepPlacement', 'councilTopicPlacement']

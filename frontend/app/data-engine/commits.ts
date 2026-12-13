@@ -1927,6 +1927,11 @@ export class CommitQueue {
     }
     const sourceNoteLink = record.sequence === 0 ? record.sourceNoteLink : undefined;
     let intended = record.intended;
+    for (const { action, target } of rowFields) if (target.items && intended) {
+      // The server puts the items of both devices together, so it has to see what this edit itself took out and put in.
+      const rows = replaceExistingRowField(intended[target.field], action.rowId, action.after, target);
+      if (rows !== undefined) intended = { ...intended, [target.field]: rows };
+    }
     if (questionPlacement && intended) intended = projectHardQuestionPlace(intended, questionPlacement.after);
     if (sourceNoteLink) {
       if (!source.value || !intended || !matchesSourceNoteOpening(source, sourceNoteLink)) {
