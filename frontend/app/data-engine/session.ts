@@ -903,8 +903,10 @@ export class DataSession {
       ? replaceCommentReference(acceptedAncestor.scriptureRefs, commentPlaceValue(incoming)) : undefined;
     const placeAncestor = nextPlaceRefs === undefined || !acceptedAncestor ? acceptedAncestor
       : { ...acceptedAncestor, scriptureRefs: nextPlaceRefs };
-    const templateAncestor = accepted.resource.collection === 'planTemplates' && outlineMoves.length
-      ? alignPendingOutlinePointPlacements('planTemplates', acceptedAncestor, this.state.draft, outlineMoves) : placeAncestor;
+    // Apply the same pending moves to both sides of the receipt. Otherwise the
+    // merge can mistake its own projected order for a second device's change.
+    const outlineAncestor = outlineMoves.length
+      ? alignPendingOutlinePointPlacements(accepted.resource.collection, placeAncestor, this.state.draft, outlineMoves) : placeAncestor;
     const priorConfirmed = accepted.metadata?.generation === this.state.confirmed.metadata?.generation ? this.state.confirmed.value : undefined;
     const rebased = groupMoves.length
       ? mergeDocumentFields(groupPlacementMergeFrame(acceptedAncestor, groupMoves), groupPlacementMergeFrame(this.state.draft, []),
@@ -913,7 +915,7 @@ export class DataSession {
         this.state.draft, councilMoves.reduce(projectCouncilTopicOnDocument, incoming))
       : accepted.resource.collection === 'groups' ? mergeGroupFlowRebase(acceptedAncestor, this.state.draft, incoming)
         : rebaseOptionalPrayerTags(accepted.resource.collection, acceptedAncestor, this.state.draft, incoming,
-          mergeDocumentAfterAcknowledgement(templateAncestor, this.state.draft, { ...accepted, value: incoming }, priorConfirmed));
+          mergeDocumentAfterAcknowledgement(outlineAncestor, this.state.draft, { ...accepted, value: incoming }, priorConfirmed));
     if (wholeAnalysisFrame) keepAnalysisReshapeFrame(ancestor, this.state.draft, accepted.value, rebased);
     adoptFirstPlanCellVersion(this.state, accepted, result.committed ?? result.snapshot.metadata, result.operationId, submitted.value);
     acknowledgeServiceOrderInput(this.state, request);

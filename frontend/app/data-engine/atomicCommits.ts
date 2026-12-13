@@ -315,7 +315,12 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       const ownSince = ownRunAfter(predecessor)?.base;
       const seen = snapshot.metadata && ownSince !== undefined && record.outlineSubpointMoves.every(move => move.observedRevision >= ownSince)
         && showsOutlineSubpoints(snapshot.value[field], predecessor.value?.[field]) ? snapshot.metadata.revision : undefined;
-      return { ...record, initialized: true, working: { ...snapshot, value: ancestor }, intended: record.value,
+      // A move captured during delivery may already show a newer server revision
+      // than its queued predecessor. The gesture owns the rows, never the counters.
+      const revision = readField(snapshot.value, ['rev']);
+      const working = field === 'outline' ? writeField(ancestor, ['rev'], revision) : ancestor;
+      const intended = field === 'outline' ? writeField(record.value, ['rev'], revision) : record.value;
+      return { ...record, initialized: true, working: { ...snapshot, value: working }, intended,
         ...(seen !== undefined && { outlineSubpointSeen: seen }),
         ...(following.length && { outlineSubpointPredecessor: { operationId: predecessorId, childIds: following } }) };
     }

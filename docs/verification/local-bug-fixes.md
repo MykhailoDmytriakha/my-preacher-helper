@@ -13917,3 +13917,9 @@ Release check: verify the published revision. Repeat the offline sequence only w
 The two late-arrival cases, two reversed-storage cases and two winning-placement cases failed before the fixes. All passed in the 1,222-test run. Of 12,000 generated histories, 2,742 ended with an accepted late command and 8,477 with a comparison. No accepted case lost a row or its edited words, reversed unaffected neighbours or placed a winner on the wrong side. Twelve exhausted numeric gaps still shifted heights and were investigated separately.
 
 Headless Chrome on local emulators showed the wrong first row before the fix. The losing move, winning move and mixed storage orders now survive reload with the server and board in agreement. Evidence is in `artifacts/dec12-subpoint-order`. For release, check the published revision and repeat the two-device workflow only in an isolated account.
+
+### One more move while four are being delivered
+
+`BUG-20261212-move-during-delivery`, 2026-12-12. The sermon editor could compare a pending point move against itself. A subpoint gesture could also submit the wrong revision counter and leave the last change on screen only. The session now projects pending moves on both sides of its comparison. The queued subpoint gesture takes its revision counter from the acknowledged snapshot.
+
+Three of six delivery tests failed first. All six then passed, with 611 tests green across the affected suites. Chrome on local emulators reproduced the lost fifth subpoint move. The point failure was reproduced in the engine tests. After the fix both lists received five acknowledgements. The reloaded page, database and a fresh 390-pixel browser profile agreed on the final order. Evidence is in `artifacts/dec12-move-during-delivery`. To verify a release with disposable data, make four moves offline, reconnect, move once more during delivery, then open the same sermon on another device.
