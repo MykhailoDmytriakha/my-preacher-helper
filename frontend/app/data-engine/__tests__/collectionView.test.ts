@@ -52,6 +52,7 @@ it.each([
   { name: 'the title of a note', collection: 'studyNotes', value: { type: 'note', title: 'Note' }, shown: { submittedTitle: { title: 'Note' } } },
   { name: 'the type of a note', collection: 'studyNotes', value: { type: 'question', title: 'Note' }, shown: { submittedNoteType: { type: 'question' } } },
   { name: 'the title of a prayer', collection: 'prayerRequests', value: { title: 'Prayer' }, shown: { submittedTitle: { title: 'Prayer' } } },
+  { name: 'the title of a service order', collection: 'serviceOrders', value: { title: 'Order', rank: 1000, steps: [] }, shown: { submittedTitle: { title: 'Order' } } },
   { name: 'the text of a prayer', collection: 'prayerRequests', value: { title: 'Prayer', description: 'Words' },
     shown: { submittedPrayerText: { description: { value: present('Words'), generation: 'creation', revision: 1 } } } },
   { name: 'the kind of a comment', collection: 'studyNotes', value: { type: 'comment', paragraph: true, scriptureRefs: [passage] },

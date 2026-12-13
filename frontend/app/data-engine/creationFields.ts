@@ -1,6 +1,6 @@
 import { captureCouncilAssembly } from './councilAssemblyAction';
 import { captureCouncilTopicKind } from './councilTopicKindAction';
-import { captureCreationAutosaveFields, captureDocumentMetadataFields, capturePreparationConfirmation } from './documentFieldAction';
+import { captureCreationAutosaveFields, captureDocumentMetadataFields, capturePreparationConfirmation, captureServiceOrderTitle } from './documentFieldAction';
 import { beforeCreation, createdDocument } from './editedVersion';
 import { queuedPreachDateFields } from './rowFieldAutosave';
 import { captureShownFields, type ShownFieldActions } from './shownFields';
@@ -15,7 +15,7 @@ import type { EditorCommitAction, EngineMetadata, ResourceSnapshot, StudyNoteCon
 /** Every Save queued behind a creation names that creation, the identity of the document it makes, and the fields it changed there. */
 export type CreationFieldOpening = { generation: string; actions: AutosaveFieldActions & ShownFieldActions & Pick<CommitRequest, 'sermonTitleAction' | 'sermonVerseAction' | 'sermonChurchAction'
   | 'sermonGoalTypeAction' | 'sermonRepeatedWordsAction' | 'sermonThesisFieldActions' | 'sermonPreparationTextActions' | 'sermonPreparationCheckActions'
-  | 'seriesFieldActions' | 'hardQuestionFieldActions' | 'councilAssemblyActions' | 'councilTopicKindActions'> };
+  | 'seriesFieldActions' | 'hardQuestionFieldActions' | 'councilAssemblyActions' | 'councilTopicKindActions' | 'serviceOrderTitleAction'> };
 
 /**
  * A queue that creates a document speaks about it before the server does. On the document with exactly this identity its
@@ -68,8 +68,10 @@ export function captureCreationFields(baseline: ResourceSnapshot, predecessor: C
   const checks = action?.kind === 'sermon-preparation-check' && capturePreparationConfirmation(created, queue.predecessor, draft, action, queue.records);
   const assembly = action?.kind === 'council-assembly' && captureCouncilAssembly(created, queue.predecessor, draft, action.flag, queue.records);
   const kind = action?.kind === 'council-topic-kind' && captureCouncilTopicKind(created, queue.predecessor, draft, action.topicKind, queue.records);
+  // A service order renamed from the list before its creation is answered: the rename names the version that creation will make.
+  const orderTitle = action?.kind === 'service-order-title' ? captureServiceOrderTitle(created, draft, action.title) : undefined;
   return { generation: creation.id, actions: { ...form, ...(content && { studyNoteContentAction: content }),
     ...captureCreationAutosaveFields(created, queue.predecessor, intent, queue.records), ...(checks && { sermonPreparationCheckActions: checks }),
     ...captureShownFields(created, draft, action, queue, predecessor.owner),
-    ...(assembly && { councilAssemblyActions: assembly }), ...(kind && { councilTopicKindActions: kind }) } };
+    ...(assembly && { councilAssemblyActions: assembly }), ...(kind && { councilTopicKindActions: kind }), ...(orderTitle && { serviceOrderTitleAction: orderTitle }) } };
 }

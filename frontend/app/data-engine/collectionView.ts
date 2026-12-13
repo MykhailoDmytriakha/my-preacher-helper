@@ -128,7 +128,7 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
     const unsettled = documentRequests.filter(request => !['acknowledged', 'cancelled'].includes(request.state));
     const needsAttention = !checkpoint || checkpoint.conflicts.length > 0 || unsettled.some(request => ['conflict', 'refused'].includes(request.state));
     // A field changed in the list before the creation is answered is an edit of the document that creation will make.
-    const edited = checkpoint && collection !== 'serviceOrders' ? { ...checkpoint, confirmed: editedDocument(checkpoint) } : checkpoint;
+    const edited = checkpoint ? { ...checkpoint, confirmed: editedDocument(checkpoint) } : checkpoint;
     const queued = edited === checkpoint ? unsettled : unsettled.map(request => onCreatedDocument(request, edited?.confirmed.metadata));
     const submittedTitle = submittedDocumentTitle(edited, queued, needsAttention);
     const placement = collection === 'serviceOrders'

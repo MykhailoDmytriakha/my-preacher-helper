@@ -3849,11 +3849,12 @@ export class DataEngine {
         }
         if (action?.kind === 'service-order-title') {
           const { seen } = action.title;
-          const predecessor = seen.requestId ? this.commitRecords.get(seen.requestId) : undefined;
+          // A rename made before the creation is answered is an edit of the document that creation will make (`editedDocument`).
+          const predecessor = shownBy(seen.requestId);
           const known = predecessor?.owner === owner && sameResource(predecessor.baseline.resource, frozen)
             && predecessor.baseline.metadata?.generation === seen.generation && predecessor.value?.title === seen.title
             && !['conflict', 'refused', 'cancelled'].includes(predecessor.state);
-          const title = validatedTitleCapture(checkpoint.confirmed, checkpoint.draft, next, action.title, known);
+          const title = validatedTitleCapture(edited, checkpoint.draft, next, action.title, known);
           captured = title ? { kind: 'service-order-title', title } : undefined;
         }
         const prayerTitle = action?.kind === 'prayer-title' || action?.kind === 'prayer-text' ? action.title : undefined;
