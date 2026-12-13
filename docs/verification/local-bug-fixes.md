@@ -13909,3 +13909,11 @@ On `12ab7ddff`, 38 of 136 scenarios failed, plus 8 of 14 additional sermon and t
 In headless Chrome with local Auth and Firestore emulators, create a sermon offline, add a point and rename it twelve times with Enter. The old server stopped at “Welcome 10” and the page asked which version to keep. With the fix, all 13 submitted commands were acknowledged. The server and reloaded structure both showed “Welcome 12”. Local evidence is in `artifacts/dec12-row-creation` in the October 15 bug case.
 
 Release check: verify the published revision. Repeat the offline sequence only with disposable data on an isolated account. A public health check alone cannot verify offline persistence.
+
+### Subpoint placement after an edit on another device
+
+`BUG-20261207-subpoint-move-command-edges`, case 4, 2026-12-12. A delayed move could push a newly added first row to the end, even when the delayed move lost by action time. The server now undoes the gesture in its author's copy, restores the original positions only for matching sibling lists, merges the words, then places winning moves using displayed neighbours. Equal or uncertain action times still use the existing comparison path.
+
+The two late-arrival cases, two reversed-storage cases and two winning-placement cases failed before the fixes. All passed in the 1,222-test run. Of 12,000 generated histories, 2,742 ended with an accepted late command and 8,477 with a comparison. No accepted case lost a row or its edited words, reversed unaffected neighbours or placed a winner on the wrong side. Twelve exhausted numeric gaps still shifted heights and were investigated separately.
+
+Headless Chrome on local emulators showed the wrong first row before the fix. The losing move, winning move and mixed storage orders now survive reload with the server and board in agreement. Evidence is in `artifacts/dec12-subpoint-order`. For release, check the published revision and repeat the two-device workflow only in an isolated account.

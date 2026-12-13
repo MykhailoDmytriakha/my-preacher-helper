@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
-import { outlineSubpointGap, projectOutlineSubpoint } from '@/utils/outlineDnd';
+import { findSubPointParent, outlineSubpointGap, placeOutlineSubpoint, projectOutlineSubpoint, SECTION_KEYS } from '@/utils/outlineDnd';
+import { sortSubPointsByPosition } from '@/utils/subPoints';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
@@ -76,7 +77,7 @@ function decidePlacements(moves: readonly OutlineSubpointMove[], live: SermonOut
   const displaced: Displaced[] = [];
   const destinations: OutlineSubpointMove[] = [];
   const disputed: string[] = [];
-  const align: { subPointId: string; saved: OutlineSubpointGap }[] = [];
+  const align: OutlineSubpointMove[] = [];
   for (const move of moves) {
     const { subPointId, observedRevision } = move;
     const saved = outlineSubpointGap(live, subPointId);
@@ -119,9 +120,29 @@ function decidePlacements(moves: readonly OutlineSubpointMove[], live: SermonOut
       proofs.push({ move: { ...move, time }, operationId });
       destinations.push(move);
     }
-    align.push({ subPointId, saved });
+    align.push(move);
   }
   return { proofs, displaced, destinations, disputed, align };
+}
+
+/**
+ * Aligning a gesture can number one copy's remaining siblings 0, 1, … and leave
+ * the other at 1000, 2000, … . Those are not edits. Otherwise a late losing
+ * move can push a new first row (position 500) behind its older neighbours.
+ * Match the whole displayed list and keep local words for the ordinary merge.
+ */
+function withoutAlignmentNumbers(base: SermonOutline, mine: SermonOutline, parents: Set<string>): SermonOutline {
+  const before = new Map(SECTION_KEYS.flatMap(section => base[section].map(point => [point.id, point.subPoints] as const)));
+  const restore = (point: SermonOutline['main'][number]) => {
+    const prior = before.get(point.id), rows = point.subPoints;
+    if (!parents.has(point.id) || !prior?.length || !rows || prior.length !== rows.length) return point;
+    const opening = sortSubPointsByPosition(prior);
+    const authored = sortSubPointsByPosition(rows);
+    if (authored.some((row, i) => row.id !== opening[i].id || !Number.isFinite(opening[i].position))) return point;
+    const byId = new Map(authored.map(row => [row.id, row]));
+    return { ...point, subPoints: prior.map(row => ({ ...byId.get(row.id)!, position: row.position })) };
+  };
+  return { ...mine, introduction: mine.introduction.map(restore), main: mine.main.map(restore), conclusion: mine.conclusion.map(restore) };
 }
 
 export function orderOutlineSubpoints(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs: number) {
@@ -143,24 +164,29 @@ export function orderOutlineSubpoints(command: DataCommand, current: ResourceSna
     const proofs = moves.map(move => ({ move: { ...move, time: acceptedTime(move.time, serverMs) }, operationId: command.operationId }));
     if (moves.every(move => move.observedRevision === metadata.revision)) return { ...unchanged, proofs };
   }
-  let base = opening, mine = proposed;
+  let mine = proposed;
   const { proofs, displaced, destinations, disputed, align } =
     decidePlacements(moves, live, state, metadata.revision, command.operationId, serverMs);
-  for (const { subPointId, saved } of align) {
-    const alignedBase = projectOutlineSubpoint(base, subPointId, saved);
-    const alignedMine = projectOutlineSubpoint(mine, subPointId, saved);
-    if (!alignedBase || !alignedMine) {
+  // Undo the gesture in the author's copy before merging its words. Its original
+  // gap belongs to that copy. A gap from the other device can name different
+  // neighbours and make a second, unintended change to the list.
+  for (const { subPointId, opening: gap } of align) {
+    const alignedMine = projectOutlineSubpoint(mine, subPointId, gap);
+    if (!alignedMine) {
       disputed.push(subPointId);
       continue;
     }
-    base = alignedBase;
     mine = alignedMine;
   }
   const orderedPositions = displaced.map(({ pointId }) => ({ id: pointId,
     side: destinations.some(move => move.subPointId === pointId) ? 'local' as const : 'remote' as const }));
   const resolvedComparison = (ids: string[]) => comparison([...new Set([...ids, ...orderedPositions.map(item => item.id)])], orderedPositions);
   if (disputed.length) return resolvedComparison(disputed);
-  const merged = mergeFields(fieldValue(base), fieldValue(mine), fieldValue(live), [field]);
+  if (align.length) {
+    const parents = new Set(command.outlineSubpointMoves.flatMap(move => [move.opening.parentId, move.destination.parentId]));
+    mine = withoutAlignmentNumbers(opening, mine, parents);
+  }
+  const merged = mergeFields(fieldValue(opening), fieldValue(mine), fieldValue(live), [field]);
   let result = asOutline(merged.value.value);
   if (merged.conflicts.length || !result) {
     const competingIds = displaced.map(({ pointId }) => pointId);
@@ -169,10 +195,11 @@ export function orderOutlineSubpoints(command: DataCommand, current: ResourceSna
   const winning = new Set(destinations.map(move => move.subPointId));
   for (const move of command.outlineSubpointMoves) {
     if (!winning.has(move.subPointId)) continue;
-    // The merge has already reconciled the sibling lists. Their temporary positions
-    // come from different devices (e.g. 500 beside 0, 1, 2). Sorting them here would
-    // move an independent insertion before the drop can renumber the list.
-    const next = projectOutlineSubpoint(result, move.subPointId, move.destination, 'merged');
+    // Use the displayed order, retaining each sibling's place among the sermon's thoughts.
+    // Honour the authored position only if it still fits between the two neighbours.
+    const home = findSubPointParent(proposed, move.subPointId);
+    const position = home?.point.subPoints?.[home.index].position;
+    const next = placeOutlineSubpoint(result, move.subPointId, move.destination, position);
     if (!next) return comparison([move.subPointId]);
     result = next;
   }
