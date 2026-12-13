@@ -47,7 +47,7 @@ export const UNDO_OFFER_MS = 10_000;
 export type OutlinePlanWrite =
   | { kind: 'point'; after: SermonOutline; before: SermonOutline; pointMove?: OutlinePointMove }
   | { kind: 'subpoint'; after: SermonOutline; before: SermonOutline; subPointMove?: OutlineInputSequence['subPointMove'] }
-  | { kind: 'level'; after: SermonOutline; before: SermonOutline; projectLive: NonNullable<OutlineInputSequence['projectLive']> }
+  | { kind: 'level'; after: SermonOutline; before: SermonOutline; continuesLevel?: true; projectLive: NonNullable<OutlineInputSequence['projectLive']> }
   | { kind: 'plan'; after: SermonOutline; before: SermonOutline };
 
 /** What a board tells the moves about itself. Read at every render; the getters are read at the moment of writing. */
@@ -93,6 +93,7 @@ interface PendingHandOrigin {
   outline: SermonOutline;
   capture: Promise<SermonOutline | null>;
   subPointOpening?: OutlineSubpointGap;
+  queuedLevel?: boolean;
 }
 
 /**
@@ -143,8 +144,9 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   const handShownOutline = useRef<SermonOutline | undefined>(undefined);
   // A hand can lift from a just-shown addition, change of level or sub-point move before the device answers.
   const pendingHandOrigins = useRef(new Map<string, PendingHandOrigin>());
-  const trackHandOrigin = (id: string, outline: SermonOutline, capture: Promise<SermonOutline | null>, subPointOpening?: OutlineSubpointGap) => {
-    const entry = { outline, capture, subPointOpening };
+  const trackHandOrigin = (id: string, outline: SermonOutline, capture: Promise<SermonOutline | null>,
+    detail: Pick<PendingHandOrigin, 'subPointOpening' | 'queuedLevel'> = {}) => {
+    const entry = { outline, capture, ...detail };
     const pending = pendingHandOrigins.current;
     pending.set(id, entry);
     const clear = () => { if (pending.get(id) === entry) pending.delete(id); };
@@ -361,7 +363,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     const projectLive = !back && repeatedSubPointMove(pendingHandOrigins.current.get(subPointId), subPointId, opening, gap);
     const writing = write({ kind: 'subpoint', after, before, subPointMove: { pointId: subPointId, before, version,
       ...(projectLive && { projectLive }), ...(onCaptured && { onCaptured }) } });
-    trackHandOrigin(subPointId, after, writing, opening);
+    trackHandOrigin(subPointId, after, writing, { subPointOpening: opening });
     return writing
       .then(stored => {
         if (byHand) settleHandMove(true, after, stored);
@@ -398,7 +400,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   };
   const writeLevelChange = (
     change: { pointId: string; gap: OutlineSubpointGap } | { subPointId: string; gap: OutlinePointGap },
-    hand?: { after: SermonOutline; projectLive: NonNullable<OutlineInputSequence['projectLive']>; opening?: Promise<SermonOutline | null> },
+    hand?: { after: SermonOutline; projectLive: NonNullable<OutlineInputSequence['projectLive']>; opening?: PendingHandOrigin },
   ) => {
     if (heldByReview() || !boardOpen.current) return;
     const current = shownSermon.current, before = current?.outline;
@@ -419,9 +421,14 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
           canGoBack: (now: ReadonlySet<string>) => Boolean(home) && canNestOutlinePoint(change.subPointId, home!.point.id, now) };
       const locksAtHandChange = { mark: lockedThoughtsMark(current.thoughts), edits: lockEdits.current };
       showHandMove(current, after, 'pointId' in change ? change.pointId : change.subPointId);
-      const capture = () => write({ kind: 'level', after, before, projectLive: hand.projectLive });
-      const writing = hand.opening ? hand.opening.then(capture) : capture();
-      trackHandOrigin('pointId' in change ? change.pointId : change.subPointId, after, writing);
+      // The editor runs level changes in order and finishes queued writes on close. Submit both before
+      // navigation closes the editor. A pending Add still has to supply the node first.
+      const continuesLevel = hand.opening?.queuedLevel;
+      const waitFor = continuesLevel ? undefined : hand.opening?.capture;
+      const capture = () => write({ kind: 'level', after, before, projectLive: hand.projectLive,
+        ...(continuesLevel && { continuesLevel: true }) });
+      const writing = waitFor ? waitFor.then(capture) : capture();
+      trackHandOrigin('pointId' in change ? change.pointId : change.subPointId, after, writing, { queuedLevel: !waitFor });
       void writing.then(stored => {
         settleHandMove(true, after, stored);
         if (!boardOpen.current) return;
@@ -486,7 +493,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     if (!source) return;
     const present = sameSource(now);
     const prior = pendingHandOrigins.current.get(carried.id);
-    const opening = prior && sameSource(prior.outline) ? prior.capture : undefined;
+    const opening = prior && sameSource(prior.outline) ? prior : undefined;
     const pointLocked = () => toast.info(t(POINT_LOCKED));
     const locked = lockedOutlinePointIds(live.thoughts);
     const wide = pointGapFromMover(shown, place, carried.id);

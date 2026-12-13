@@ -8,6 +8,7 @@ import SermonOutline from '@/components/sermon/SermonOutline';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataDocumentProvider, DataEngineProvider, useDataDocument } from '@/data-engine/react.client';
 import { settleEngine } from '@test-utils/documentEngineHarness';
+import { holdPlanWrites } from '@test-utils/holdPlanWrites';
 import { membershipEngineHarness } from '@test-utils/membershipEngineHarness';
 import { TestProviders } from '@test-utils/test-providers';
 
@@ -77,6 +78,10 @@ function lay() {
     box(row('gift'), rect(41, 120, 259, 18));
     box(row('works'), rect(0, 150, 300, 40));
   }
+  if (row('faith')?.contains(row('works'))) {
+    box(row('faith'), rect(0, 100, 300, 80));
+    box(row('works'), rect(41, 130, 259, 18));
+  }
   box(list('points/introduction'), rect(0, 300, 300, 40));
   box(row('welcome'), rect(0, 300, 300, 40));
 }
@@ -123,16 +128,23 @@ function Panel() {
 async function openPanel() {
   const harness = membershipEngineHarness([initial()]);
   jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser());
-  render(<TestProviders><DataEngineProvider>
+  const tree = (open: boolean) => <TestProviders><DataEngineProvider>{open ?
     <DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
       <EngineStructureWriterProvider sermonId="sermon"><Panel /></EngineStructureWriterProvider>
-    </DataDocumentProvider>
-  </DataEngineProvider></TestProviders>);
+    </DataDocumentProvider> : <p>List of sermons</p>}
+  </DataEngineProvider></TestProviders>;
+  const view = render(tree(true));
   await waitFor(() => expect(shownShape()).toEqual(ORIGINAL));
   await act(async () => { await settleEngine(); });
   await waitFor(() => expect(screen.getByTestId('point-grip-works')).toBeInTheDocument());
   const settle = () => act(async () => { await harness.engine.retry(); await settleEngine(); });
   return { harness, settle,
+    leave: async () => { await act(async () => { view.rerender(tree(false)); await settleEngine(); }); },
+    comeBack: async () => {
+      view.rerender(tree(true));
+      await waitFor(() => expect(row('works')).toBeInTheDocument());
+      await act(async () => { await settleEngine(); });
+    },
     saved: () => harness.read(resource).value as unknown as Sermon,
     commands: () => jest.mocked(harness.transport.send).mock.calls.map(([command]) => command as Extract<DataCommand, { kind: 'update' }>),
     /** Everything the person does is delivered: the retry, the pause of the autosave, the retry again. */
@@ -431,4 +443,30 @@ describe('two moves of a sub-point while storage waits', () => {
       })]);
     }
   });
+});
+
+it.each(['neither', 'promotion', 'nesting'])('keeps a second change of level on leaving before the first answer (refused %s)', async refusal => {
+  const nested = [['welcome'], ['grace(gift,free)', 'faith(works)'], []];
+  const promoted = [['welcome', 'works'], ['grace(gift,free)', 'faith'], []];
+  const { harness, saved, finish, settle, leave, comeBack } = await openPanel();
+  const refused = await holdPlanWrites(harness.disk, async () => {
+    await carry('works', [10, 160], [100, 120]);
+    expect(shownShape()).toEqual(nested);
+    await carry('works', [52, 138], [10, 335]);
+    expect(shownShape()).toEqual(promoted);
+    await leave();
+    expect(screen.getByText('List of sermons')).toBeInTheDocument();
+  }, outline => refusal === 'promotion' ? outline.introduction.some(point => point.id === 'works')
+    : refusal === 'nesting' && outline.main.some(point => point.id === 'faith' && point.subPoints?.some(sub => sub.id === 'works')));
+  await settle();
+  await comeBack();
+  await finish();
+  const expected = refusal === 'promotion' ? nested : refusal === 'nesting' ? ORIGINAL : promoted;
+  expect(planShape(saved().outline!)).toEqual(expected);
+  expect(shownShape()).toEqual(expected);
+  if (refusal === 'neither') expect(toast.error).not.toHaveBeenCalled();
+  else {
+    expect(refused()).toBe(true);
+    expect(toast.error).toHaveBeenCalledWith('structure.moveNotSavedAfterLeaving');
+  }
 });

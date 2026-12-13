@@ -8,6 +8,7 @@ import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataEngineProvider } from '@/data-engine/react.client';
 import { settleEngine } from '@test-utils/documentEngineHarness';
+import { holdPlanWrites } from '@test-utils/holdPlanWrites';
 import { membershipEngineHarness } from '@test-utils/membershipEngineHarness';
 import { TestProviders } from '@test-utils/test-providers';
 
@@ -670,5 +671,38 @@ it.each([1, 0, 2])('stores the latest available destination of a sub-point carri
       opening: { parentId: 'grace', previous: null, next: 'free' },
       destination: { parentId: 'works', previous: null, next: null },
     })]);
+  }
+});
+
+it.each(['neither', 'promotion', 'nesting'])('keeps a second change of level on leaving before the first answer (refused %s)', async refusal => {
+  const nested = [['welcome'], ['grace(gift,free)', 'faith(works)'], []];
+  const promoted = [['welcome', 'works'], ['grace(gift,free)', 'faith'], []];
+  const { harness, saved, settle, leave, comeBack } = await openBoard();
+  const refused = await holdPlanWrites(harness.disk, async () => {
+    lay();
+    row('faith').querySelector<HTMLElement>('[data-mover-band-frame]')!.getBoundingClientRect = () => rect(0, 170, 300, 60);
+    await carry(screen.getByTestId('point-grip-works'), [10, 250], [100, 193]);
+    expect(shownShape()).toEqual(nested);
+    lay();
+    place('[data-mover-container="points/introduction"]', rect(0, 425, 300, 100));
+    place('[data-mover-item="welcome"]', rect(0, 425, 300, 75));
+    place('[data-mover-item="works"]', rect(41, 198, 259, 24));
+    await carry(screen.getByTestId('subpoint-grip-works'), [61, 212], [10, 510]);
+    expect(shownShape()).toEqual(promoted);
+    await leave();
+    expect(screen.getByText('List of sermons')).toBeInTheDocument();
+  }, outline => refusal === 'promotion' ? outline.introduction.some(point => point.id === 'works')
+    : refusal === 'nesting' && outline.main.some(point => point.id === 'faith' && point.subPoints?.some(sub => sub.id === 'works')));
+  await settle();
+  await comeBack();
+  await pause(900);
+  await settle();
+  const expected = refusal === 'promotion' ? nested : refusal === 'nesting' ? ORIGINAL : promoted;
+  expect(planShape(saved().outline!)).toEqual(expected);
+  expect(shownShape()).toEqual(expected);
+  if (refusal === 'neither') expect(toast.error).not.toHaveBeenCalled();
+  else {
+    expect(refused()).toBe(true);
+    expect(toast.error).toHaveBeenCalledWith('structure.moveNotSavedAfterLeaving');
   }
 });

@@ -312,10 +312,10 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     write: change => {
       handShownOutline.current = change.after;
       setSectionPoints(mapOutline(change.after));
-      // A change of level is written as an ordinary edit of this queue, merged against its base — as its command is
-      // on «Разложить мысли». Re-projecting it on the live document would skip the queue's record of accepted input,
-      // and the next edit (a removal, «Отменить») would be compared with the plan before the change.
+      // Ordinary changes of level merge against the panel's base. For a second change made before
+      // the first settles, check that its source level actually exists in the queued document.
       const writing = directlySaveOutlineChanges(mapOutline(change.after), undefined, {
+        ...(change.kind === 'level' && change.continuesLevel && { projectLive: change.projectLive }),
         ...(change.kind === 'point' && change.pointMove && { pointMove: change.pointMove }),
         ...(change.kind === 'subpoint' && change.subPointMove && { subPointMove: change.subPointMove }),
       });
@@ -389,7 +389,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
 
   // Local ownership begins with the accepted edit; the engine schedules delivery.
   const directlySaveOutlineChanges = (pointsToSave: OutlineSections, titleOpening?: OutlineTitleOpening,
-    move?: { pointMove?: OutlinePointMove; subPointMove?: OutlineInputSequence['subPointMove'] },
+    move?: { pointMove?: OutlinePointMove; subPointMove?: OutlineInputSequence['subPointMove']; projectLive?: OutlineInputSequence['projectLive'] },
     restorePointForm?: RestorePointForm, pointAddition?: OutlineAddition) => {
     if (isReadOnly) return;
     saveGenerationRef.current += 1;
@@ -398,7 +398,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     setError(null);
     return outlineCapture.schedule({ outline: outlineToSave, base: baseOutlineRef.current, titleOpening, pointAddition, storeTitleBeforeShowing: Boolean(titleOpening),
       // A move lives in the document only once this device has stored it: refused, no later edit brings it along.
-      ...(move && { storeBeforeShowing: true }),
+      ...(move && { storeBeforeShowing: true, projectLive: move.projectLive }),
       ...(move?.pointMove && { pointMove: move.pointMove }), ...(move?.subPointMove && { subPointMove: move.subPointMove }), begin: () => ({
       rememberEarlierMove: saved => {
         // A later move can still be refused. Remember the latest stored one without replacing a pending move.

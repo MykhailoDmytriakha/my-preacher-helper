@@ -14011,3 +14011,9 @@ Three regression checks failed and one control passed. All four passed after the
 `BUG-20261209-hand-move-plan-edges-shared-by-both-boards`, case 6, 2026-12-12. A second gesture can begin on a preview the device has not yet stored. It may continue from the original location or the first destination only when that is where the subpoint still is. The write checks the actual source, locks and destination before recording the second gesture.
 
 All seven new tests failed before and passed after, including the first write refused and both writes refused on the structure page and in the sidebar. In headless Chrome on emulators, drag Gift from Grace to Faith and then to Works before the first write finishes. Before the change it reopened in Faith. Afterwards the server and the reopened sidebar showed Gift in Works. See `artifacts/dec12-repeat-subpoint`. Repeat both drags on an isolated release account. A deletion immediately after two gestures is tracked separately.
+
+### Leaving the sermon after two changes of level
+
+`BUG-20261209-hand-move-plan-edges-shared-by-both-boards`, case 1, 2026-12-12. The second change of level used to wait for the first reply outside the editor and disappear if the page closed during the wait. Both changes now enter the same ordered editor queue while the page is still open. A new point still has to exist before a level change can use it.
+
+Six tests failed and four controls passed before the fix. All ten passed afterwards on the structure page and sidebar, including a refusal of either write. In headless Chrome on emulators, drag Works under Faith, then out to the introduction, and navigate to the sermon list before the first write replies. Before the fix only the nesting survived. Now the server and the reopened page show Works in the introduction. See `artifacts/dec12-level-exit`. Repeat the quick move and navigation on a disposable sermon after release.

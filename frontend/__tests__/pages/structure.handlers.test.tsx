@@ -1525,6 +1525,7 @@ describe('StructurePage handlers', () => {
     afterEach(() => {
       (useSermonStructureData as jest.Mock).mockReset();
       mockEngineDocumentData = null;
+      updateSermonOutline.mockReset().mockResolvedValue(null);
       delete (mockEngineWriter as { outlinePlacementVersion?: unknown }).outlinePlacementVersion;
     });
     /** The points each column shows, by section. */
@@ -2162,26 +2163,27 @@ describe('StructurePage handlers', () => {
         await nest.resolve();
       });
 
-      it.each([true, false])('shows immediate promotion after nesting and follows the first capture result (kept=%s)', async kept => {
+      it.each([true, false])('queues promotion with nesting and checks the source when it runs (kept=%s)', async kept => {
         const page = openBoard();
         await ready();
-        const nest = holdWrite(), promote = kept ? holdWrite() : undefined;
+        const nest = holdWrite(), promote = holdWrite();
         carry(carried('welcome'), intoFaith);
         const nested = updateSermonOutline.mock.calls[0][1];
         carry(carried('welcome', SUBPOINT_KIND), beforeGrace);
         expect(shown().main).toEqual(['welcome', 'grace', 'faith']);
         expect(subPointsShown('main', 'faith')).toEqual(['hook', 'question']);
-        expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+        expect(updateSermonOutline).toHaveBeenCalledTimes(2);
+        const project = updateSermonOutline.mock.calls[1][4].projectLive;
+        expect(project(documentOf(plan))).toBeUndefined();
         if (kept) {
           arrive(page, nested);
           await nest.resolve();
-          expect(updateSermonOutline).toHaveBeenCalledTimes(2);
-          expect(updateSermonOutline.mock.calls[1][4].projectLive(documentOf(nested)).main.map((point: { id: string }) => point.id))
+          expect(project(documentOf(nested)).main.map((point: { id: string }) => point.id))
             .toEqual(['welcome', 'grace', 'faith']);
-          await promote!.resolve();
+          await promote.resolve();
         } else {
           await nest.reject();
-          expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+          await promote.reject();
           expect(shown().introduction).toEqual(['welcome']);
         }
       });

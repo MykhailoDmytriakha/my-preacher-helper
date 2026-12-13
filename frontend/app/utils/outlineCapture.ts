@@ -38,6 +38,7 @@ interface OutlineInput {
   base: SermonOutline | null;
   pointMove?: OutlinePointMove;
   pointAddition?: OutlineAddition;
+  projectLive?: OutlineInputSequence['projectLive'];
   subPointMove?: OutlineSubPointMove;
   titleOpening?: OutlineTitleOpening;
   titleChoice?: OutlineTitleOpening;
@@ -126,6 +127,7 @@ export class OutlineCapture {
 
   private sequence(input: OutlineInput): OutlineInputSequence {
     return { apply: this.follow(input),
+      ...(input.projectLive && { projectLive: input.projectLive }),
       ...((input.titleOpening || input.titleChoice || input.subPointMove) && { titleOpening: input.titleOpening, titleChoice: input.titleChoice }),
       ...(input.storeTitleBeforeShowing && input.titleOpening && { storeTitleBeforeShowing: true }),
       ...(input.storeBeforeShowing && { storeBeforeShowing: true }),
