@@ -119,7 +119,13 @@ it('does not delete a replacement thought under an older open confirmation', asy
   }
 });
 
-it.each(['accepted', 'refused', 'promoted'] as const)('announces a sub-point move only after the server result (%s)', async outcome => {
+it.each([
+  { outcome: 'accepted', immediate: false },
+  { outcome: 'refused', immediate: false },
+  { outcome: 'promoted', immediate: false },
+  { outcome: 'accepted', immediate: true },
+  { outcome: 'refused', immediate: true },
+])('announces a sub-point move only after the server result ($outcome, immediate $immediate)', async ({ outcome, immediate }) => {
   mockFocus = true;
   const parent = { id: 'opening', text: 'Original parent', subPoints: [{ id: 'subpoint', text: 'Moveable sub-point', position: 1000 }] };
   const destination = { id: 'receiving', text: 'Receiving parent' };
@@ -133,7 +139,7 @@ it.each(['accepted', 'refused', 'promoted'] as const)('announces a sub-point mov
       outline: { introduction: [], main: [parent, destination], conclusion: [] } },
   }, { apply: async (command, saved) => {
     if (command.kind === 'update' && command.outlineSubpointMoves?.length) {
-      await held;
+      if (!immediate) await held;
       if (outcome === 'refused') return { kind: 'refused', operationId: command.operationId, code: 'invalid-document' };
     }
     return applyCommand(command, saved);
@@ -154,28 +160,39 @@ it.each(['accepted', 'refused', 'promoted'] as const)('announces a sub-point mov
     const choices = within(screen.getByRole('group', { name: destination.text }));
     fireEvent.click(choices.getByRole('button', { name: 'structure.moveSubPointIntoPoint' }));
     await waitFor(() => expect(harness.transport.send).toHaveBeenCalledTimes(1));
-    expect(success).not.toHaveBeenCalledWith('structure.moveSubPointMoved', expect.anything());
-    expect(pending).toHaveBeenCalledWith('structure.moveSubPointPending', expect.objectContaining({
-      action: expect.objectContaining({ label: 'structure.undo' }),
-    }));
+    if (!immediate) {
+      // Sending can start before React shows the new row. Undo must work as soon as it appears.
+      await waitFor(() => expect(pending).toHaveBeenCalledWith('structure.moveSubPointPending', expect.objectContaining({
+        action: expect.objectContaining({ label: 'structure.undo' }),
+      })));
+      expect(subPointRow().closest('[data-mover-item="receiving"]')).not.toBeNull();
+      expect(success).not.toHaveBeenCalled();
+      expect(harness.server.metadata?.revision).toBe(1);
+    }
 
     if (outcome === 'promoted') {
-      await waitFor(() => expect(subPointRow().closest('[data-mover-item="receiving"]')).not.toBeNull());
       fireEvent.click(within(subPointRow()).getByRole('button', { name: 'structure.movePoint' }));
       const main = within(screen.getByRole('region', { name: 'structure.mainPart' }));
       const promotion = within(main.getByRole('group', { name: 'structure.moveSubPointPromote' }));
       fireEvent.click(promotion.getByRole('button', { name: 'structure.moveSubPointPromoteToStart' }));
-      await waitFor(() => expect(success).toHaveBeenCalledWith('structure.moveSubPointPromoted', expect.anything()));
+      await waitFor(() => expect(pending).toHaveBeenCalledWith('structure.movePending', expect.anything()));
+      expect(success).not.toHaveBeenCalled();
     }
     await act(async () => { release(); });
     if (outcome === 'accepted') {
-      await waitFor(() => expect(success).toHaveBeenCalledWith('structure.moveSubPointMoved', expect.anything()));
+      await waitFor(() => expect(success).toHaveBeenCalledWith('structure.moveSubPointMoved', expect.objectContaining({
+        action: expect.objectContaining({ label: 'structure.undo' }),
+      })));
+      expect(success).toHaveBeenCalledTimes(1);
+      expect(subPointRow().closest('[data-mover-item="receiving"]')).not.toBeNull();
       expect(harness.server.metadata?.revision).toBe(2);
     } else if (outcome === 'promoted') {
       await waitFor(() => expect(harness.server.metadata?.revision).toBe(3));
+      await waitFor(() => expect(success).toHaveBeenCalledWith('structure.moveSubPointPromoted', expect.anything()));
       expect(success).not.toHaveBeenCalledWith('structure.moveSubPointMoved', expect.anything());
     } else {
-      await waitFor(() => expect(dismiss).toHaveBeenCalledWith('pending-subpoint'));
+      expect((await screen.findAllByText('dataSync.phase.refused'))[0]).toBeVisible();
+      if (!immediate || pending.mock.calls.length) await waitFor(() => expect(dismiss).toHaveBeenCalledWith('pending-subpoint'));
       expect(success).not.toHaveBeenCalledWith('structure.moveSubPointMoved', expect.anything());
       expect(harness.server.metadata?.revision).toBe(1);
     }

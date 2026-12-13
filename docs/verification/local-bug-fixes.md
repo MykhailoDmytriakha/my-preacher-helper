@@ -14099,3 +14099,13 @@ Local production build and emulators. Simulated the first save refusal. Updated 
 Compare the relative order of surviving unsigned rows. Keep the removal of a row in its own history so its return cannot silently authorize a stale gesture. The partner's focused run had 51 failures in 101 cases before the change and none after. Rechecked both new and adjacent suites in the combined candidate.
 
 Local hidden Chrome with emulated accounts. Offline, moved “A conclusion” to immediately after “Opening picture”. Sent another device's edit through the command endpoint, once adding a separate row and once removing a different row. The previous server asked both times. The new server acknowledged both moves. Inspected both reopened lists and checked stored order, including the added and removed rows. Evidence in dec12-queue-series, before/after otherRows. Older unsigned queues and first-generation saves remain separately deferred.
+
+### Confirming moves before announcing success
+
+2026-12-12 · BUG-20261209-other-structure-commands-announce-before-save.
+
+One notice per node tracks the pending operation on the active board. A signed move waits for its own receipt. An autosaved change of level waits for a later confirmed revision showing the requested placement. Undo becomes available when the board shows the move. A refusal, a superseding gesture or a context change dismisses the old notice.
+
+Four failing page cases, then 135 focused checks passed. Combined testing caught an assertion that treated transport start as the moment React had displayed the moved row. Now the delayed test also checks the visible destination, available Undo and exactly one later success. Immediate response cases cover both outcomes. Both affected suites passed on rerun (1,225 tests).
+
+In hidden Chrome on local emulators, the old page announced all four moves before delivery. Rechecked point, nesting, promotion and sketch operations on the candidate. Four confirmations came after acknowledgement, four early undos restored the original data across reopening, and four injected refusals left the server at revision one without announcing success. Inspected the waiting, delivered, refused and restored screens. Evidence in dec12-queue-series/notices.

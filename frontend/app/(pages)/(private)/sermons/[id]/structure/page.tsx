@@ -18,6 +18,7 @@ import { PlacedSketchesProvider } from '@/components/sermon/scratch/PlacedSketch
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { useStructureWriter } from "@/components/sermon/structureWriter";
 import { UNDO_OFFER_MS, useOutlineMoves } from '@/components/sermon/useOutlineMoves';
+import { useStructureMoveNotices } from '@/components/sermon/useStructureMoveNotices';
 import { StructurePageSkeleton } from "@/components/skeletons/StructurePageSkeleton";
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import { useThoughtTagComparison } from '@/components/thought/useThoughtTagComparison';
@@ -643,6 +644,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // The nodes with plan text written under them: removing a point says that its text leaves with it.
   const writtenPlanNodeIds = useMemo(() => new Set(Object.entries(readPlanText(sermon)).filter(([, text]) => text.trim()).map(([id]) => id)), [sermon]);
   const [movingSketchId, setMovingSketchId] = useState<string | null>(null);
+  const beginSketchNotice = useStructureMoveNotices(UNDO_OFFER_MS, awaitingChoice);
   const sketchMoveAttempts = useRef(new Map<string, symbol>());
   const { placeScratchNotes } = useScratchDataDocument(sermonId);
   const writeSketchMove = (sketchId: string, chosen: OutlineSketchGap, mode: 'command' | 'undo' | 'hand', undoOf?: string) => {
@@ -673,6 +675,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     }
 
     const key = scratchMoveKey(movedId);
+    beginSketchNotice(key);
     const attempt = Symbol();
     sketchMoveAttempts.current.set(key, attempt);
     const landing = mode === 'command' ? captureOutlineSketchLanding(current.scratch ?? [], outline, sketchId, gap) : undefined;
@@ -692,18 +695,30 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
         });
         return;
       }
-      const place = outlinePointText(outline, gap.place.subPointId ?? gap.place.pointId);
-      if (!landing) { toast.success(t('structure.moveSketchMoved', { place })); return; }
-      offerUndo(toast.success(t('structure.moveSketchMoved', { place }), { duration: UNDO_OFFER_MS, action: {
-        label: t('structure.undo'), onClick: () => {
+      const notice = beginSketchNotice(key, {
+        pending: t('structure.movePending'),
+        shown: () => {
+          const live = shownSermon.current;
+          return Boolean(!landing || (live?.outline && resolveOutlineSketchLanding(live.scratch ?? [], live.outline, landing)));
+        },
+        confirmation: snapshot => {
+          const saved = snapshot.value as unknown as Sermon | null;
+          if (!landing || !saved?.outline || !resolveOutlineSketchLanding(saved.scratch ?? [], saved.outline, landing)) return;
+          const place = outlinePointText(saved.outline, gap.place.subPointId ?? gap.place.pointId);
+          return t('structure.moveSketchMoved', { place });
+        },
+        undo: landing && { label: t('structure.undo'), run: () => {
           if (!boardOpen.current || heldByReview()) return;
           const live = shownSermon.current;
           const currentAttempt = sketchMoveAttempts.current.get(key) === attempt;
           const id = currentAttempt && live?.outline && resolveOutlineSketchLanding(live.scratch ?? [], live.outline, landing);
           if (id) writeSketchMove(id, opening, 'undo', receipt.operationId);
           else toast.info(t('structure.moveSketchNoWayBack'));
-        },
-      } }));
+        }, expired: () => {
+          if (boardOpen.current && sketchMoveAttempts.current.get(key) !== attempt) toast.info(t('structure.moveSketchNoWayBack'));
+        } },
+      });
+      notice?.show(receipt.persistence && { persistence: receipt.persistence });
     };
     // Command feedback follows local capture of this exact move, including a header Retry.
     const undoArguments: [string?] = undoOf ? [undoOf] : [];

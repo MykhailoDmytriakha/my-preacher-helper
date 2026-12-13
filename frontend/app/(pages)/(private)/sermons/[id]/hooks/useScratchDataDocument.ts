@@ -251,7 +251,7 @@ export function useScratchDataDocument(sermonId: string | null) {
       if (receipt.kind !== 'submitted' || !receipt.requestId) return;
       const check = matchesUndo;
       const acceptedUndo = check && receipt.persistence.then(({ value }) => check(value), () => null);
-      onPlaced({ operationId: receipt.requestId, ...(acceptedUndo && { acceptedUndo }) });
+      onPlaced({ operationId: receipt.requestId, persistence: receipt.persistence, ...(acceptedUndo && { acceptedUndo }) });
     }));
     void captured.catch(() => undefined);
     return captured;

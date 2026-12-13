@@ -2579,6 +2579,7 @@
     "moveSubPointLocked": "Пункт заблокирован: подпункты в него не переносятся",
     "moveSubPointMoved": "Подпункт перенесён в пункт «{{point}}»",
     "moveSubPointMovedHere": "Подпункт перемещён",
+    "movePending": "Ждём подтверждения переноса от сервера",
     "moveSubPointPending": "Перенос подпункта ожидает подтверждения",
     "moveSubPointNoWayBack": "Прежнего места уже нет: соседний подпункт или его пункт удалён",
     "moveSubPointPromote": "Сделать пунктом",

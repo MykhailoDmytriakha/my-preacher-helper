@@ -13,10 +13,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { insideDropFromMover, isOutlineKind, outlineHandSource, pointGapFromMover, subPointGapFromMover } from '@/(pages)/(private)/sermons/[id]/structure/outlineMover';
-import { useSubPointMoveNotices } from '@/(pages)/(private)/sermons/[id]/structure/useSubPointMoveNotices';
 import MovePointDialog from '@/components/column/MovePointDialog';
 import MoveSubPointDialog from '@/components/column/MoveSubPointDialog';
 import { useStructureWriter } from '@/components/sermon/structureWriter';
+import { useStructureMoveNotices } from '@/components/sermon/useStructureMoveNotices';
 import { equalValues } from '@/data-engine/react.client';
 import {
   findPointSection, findSubPointParent, hasOutlinePointOrder, outlinePointGap, outlinePointOrder, outlinePointText, outlineSubpointGap,
@@ -222,6 +222,30 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   };
   const recordingKeepsPoint = (...ids: string[]) => ids.some(id => board.recording?.active.current.has(id));
   const sayRecordingKeepsPoint = () => { toast.info(t('structure.moveAfterRecording')); };
+  // Receipt snapshots describe one action. The engine's saved device copy may already contain a later one,
+  // even when the board is held during a drag or a review.
+  const durableOutline = useRef<SermonOutline | null | undefined>(undefined);
+  if (board.durable) durableOutline.current = engine.sermon?.outline ?? null;
+  const beginMoveNotice = useStructureMoveNotices(UNDO_OFFER_MS, board.suspended);
+  const beginPlacement = (id: string, after: SermonOutline, words: string, undo?: () => void) => {
+    const point = outlinePointGap(after, id);
+    const child = outlineSubpointGap(after, id);
+    const matches = (outline?: SermonOutline | null) => outline && (point
+      ? projectOutlinePoint(outline, id, point) === outline
+      : child && projectOutlineSubpoint(outline, id, child) === outline);
+    const prior = durableOutline.current;
+    return beginMoveNotice(id, {
+      pending: t('structure.movePending'),
+      shown: () => Boolean(matches(shownSermon.current?.outline)),
+      undo: undo && { label: t('structure.undo'), run: undo },
+      confirmation: snapshot => {
+        const latest = durableOutline.current;
+        if (latest !== prior && !matches(latest)) return;
+        if (matches(snapshot.value?.outline as unknown as SermonOutline | undefined)) return words;
+      },
+    });
+  };
+
   /**
    * Puts a point into a gap of the plan the board shows; `undoable` offers the way back.
    *
@@ -267,16 +291,16 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     if (byHand) showHandMove(current, after, pointId);
     const followsMove = byHand && pendingHandOrigins.current.has(pointId);
     const version = versionSeenBy(before);
-    return write({ kind: 'point', after, before, ...(version && { pointMove: { pointId, before, version } }) })
+    const words = opening.section !== gap.section ? t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }) : t('structure.movePointMovedHere');
+    const notice = byHand ? beginMoveNotice(pointId) : beginPlacement(pointId, after, words,
+      undoable ? () => { void writePointMove(pointId, opening, false); } : undefined);
+    const pointMove = version && { pointId, before, version, ...(notice && { onCaptured: notice.show }) };
+    return write({ kind: 'point', after, before, ...(pointMove && { pointMove }) })
       .then(stored => {
         if (byHand) settleHandMove(true, after, stored);
-        if (!boardOpen.current || byHand) return;
-        // The point may have left for a column that is not on the screen (one section in focus): say where it went.
-        const words = opening.section !== gap.section ? t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }) : t('structure.movePointMovedHere');
-        // The way back is the same command to the gap the point left.
-        const offered = toast.success(words, undoable ? { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => { void writePointMove(pointId, opening, false); } } } : undefined);
-        if (undoable) offerUndo(offered);
+        else notice?.show();
       }, error => {
+        notice?.dismiss();
         // The queue restores rows only for its latest request. An older rejection must not reset a newer move.
         if (followsMove) followUpFailed(before, pointId, gap);
         else if (boardOpen.current && board.placeChanged && error?.code === 'decision-changed') toast.error(t('structure.movePointPlaceChanged'));
@@ -293,11 +317,6 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   // «Переместить…» for a sub-point: under any point of any section. The window stands on the page for the same
   // reason as the point's. A sub-point has the lock of the point it stands under (`outlineLocks.ts`).
   const [movingSubPointId, setMovingSubPointId] = useState<string | null>(null);
-  const beginSubPointNotice = useSubPointMoveNotices(UNDO_OFFER_MS);
-  // Receipt snapshots describe one action. The engine's saved device copy may already contain a later one,
-  // even when the board is held during a drag or a review.
-  const durableOutline = useRef<SermonOutline | null | undefined>(undefined);
-  if (board.durable) durableOutline.current = engine.sermon?.outline ?? null;
   const openMoveSubPoint = (subPointId: string) => {
     const home = sermon?.outline && findSubPointParent(sermon.outline, subPointId);
     if (sermon && home && canMoveOutlinePoint(home.point.id, sermon.thoughts)) setMovingSubPointId(subPointId);
@@ -347,8 +366,12 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     // moves the engine itself names the answer of the earlier one (`atomicCommits.ts`, `outlineSubpointSeen`).
     const version = shownPlacementVersion.current;
     const durableBeforeMove = durableOutline.current;
-    const notice = beginSubPointNotice(subPointId, byHand ? undefined : {
+    const notice = beginMoveNotice(subPointId, byHand ? undefined : {
       pending: t('structure.moveSubPointPending'),
+      shown: () => {
+        const visible = shownSermon.current?.outline;
+        return Boolean(visible && projectOutlineSubpoint(visible, subPointId, gap) === visible);
+      },
       undo: undoable ? { label: t('structure.undo'), run: () => { void writeSubPointMove(subPointId, opening, here); } } : undefined,
       confirmation: snapshot => {
         const saved = snapshot.value?.outline as unknown as SermonOutline | undefined;
@@ -390,7 +413,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     if (subPointId) writeSubPointMove(subPointId, gap);
   };
 
-  const undoLevelChange = (before: SermonOutline, after: SermonOutline,
+  const undoLevelChange = (id: string, before: SermonOutline, after: SermonOutline,
     locksAtChange: { mark: string; edits: number }, canGoBack: (locked: ReadonlySet<string>) => boolean): Promise<void> | undefined => {
     if (heldByReview() || !boardOpen.current) return;
     const current = shownSermon.current, shown = current?.outline;
@@ -402,12 +425,12 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     if (locksChanged && !canGoBack(lockedOutlinePointIds(current.thoughts))) { toast.info(t(POINT_LOCKED)); return; }
     if (board.recording?.active.current.size) {
       // Undo replaces the outline and can affect a recording that starts after this request.
-      waitToUndo('level', null, () => undoLevelChange(before, after, locksAtChange, canGoBack));
+      waitToUndo('level', null, () => undoLevelChange(id, before, after, locksAtChange, canGoBack));
       return;
     }
-    return write({ kind: 'plan', after: before, before: shown }).then(() => {
-      if (boardOpen.current) toast.success(t('structure.levelChangeUndone'));
-    }, moveFailed);
+    const notice = beginPlacement(id, before, t('structure.levelChangeUndone'));
+    return write({ kind: 'plan', after: before, before: shown }).then(() => notice?.show(),
+      () => { notice?.dismiss(); moveFailed(); });
   };
   const writeLevelChange = (
     change: { pointId: string; gap: OutlineSubpointGap } | { subPointId: string; gap: OutlinePointGap },
@@ -420,6 +443,11 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
       ? recordingKeepsPoint(change.pointId, change.gap.parentId)
       : recordingKeepsPoint(findSubPointParent(before, change.subPointId)?.point.id ?? '');
     if (recordingBlocks) { sayRecordingKeepsPoint(); return; }
+    const id = 'pointId' in change ? change.pointId : change.subPointId;
+    const offer = (after: SermonOutline, words: string, canGoBack: (locked: ReadonlySet<string>) => boolean) => {
+      const locks = { mark: lockedThoughtsMark(current.thoughts), edits: lockEdits.current };
+      return beginPlacement(id, after, words, () => { void undoLevelChange(id, before, after, locks, canGoBack); });
+    };
     if (hand) {
       // A change of level made by hand says what it did and offers the way back, as its command does (a move on
       // the same level stays silent). A hand that comes to rest a little too far right nests a point without meaning
@@ -430,7 +458,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
           canGoBack: (now: ReadonlySet<string>) => canPromoteOutlineSubPoint(change.gap.parentId, now) }
         : { words: t('structure.moveSubPointPromoted', { section: getSectionLabel(t, change.gap.section) }),
           canGoBack: (now: ReadonlySet<string>) => Boolean(home) && canNestOutlinePoint(change.subPointId, home!.point.id, now) };
-      const locksAtHandChange = { mark: lockedThoughtsMark(current.thoughts), edits: lockEdits.current };
+      const notice = offer(after, said.words, said.canGoBack);
       showHandMove(current, after, 'pointId' in change ? change.pointId : change.subPointId);
       // The editor runs level changes in order and finishes queued writes on close. Submit both before
       // navigation closes the editor. A pending Add still has to supply the node first.
@@ -442,10 +470,9 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
       trackHandOrigin('pointId' in change ? change.pointId : change.subPointId, after, writing, { queuedLevel: !waitFor });
       void writing.then(stored => {
         settleHandMove(true, after, stored);
-        if (!boardOpen.current) return;
-        offerUndo(toast.success(said.words, { duration: UNDO_OFFER_MS,
-          action: { label: t('structure.undo'), onClick: () => { void undoLevelChange(before, after, locksAtHandChange, said.canGoBack); } } }));
+        notice?.show();
       }, () => {
+        notice?.dismiss();
         if (hand.opening) followUpFailed(before, 'pointId' in change ? change.pointId : change.subPointId, change.gap);
         else moveFailed();
         settleHandMove(false, after);
@@ -471,13 +498,9 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
       words = t('structure.moveSubPointPromoted', { section: getSectionLabel(t, change.gap.section) });
       canGoBack = locked => canNestOutlinePoint(change.subPointId, home.point.id, locked);
     }
-    const locksAtChange = { mark: lockedThoughtsMark(current.thoughts), edits: lockEdits.current };
-    // An ordinary plan write carries the thoughts and sketches through the shared outline rule.
-    void write({ kind: 'plan', after, before }).then(() => {
-      if (!boardOpen.current) return;
-      offerUndo(toast.success(words, { duration: UNDO_OFFER_MS,
-        action: { label: t('structure.undo'), onClick: () => { void undoLevelChange(before, after, locksAtChange, canGoBack); } } }));
-    }, moveFailed);
+    const notice = offer(after, words, canGoBack);
+    void write({ kind: 'plan', after, before }).then(() => notice?.show(),
+      () => { notice?.dismiss(); moveFailed(); });
   };
   const nestPoint = (gap: OutlineSubpointGap) => {
     setMovingPointId(null);

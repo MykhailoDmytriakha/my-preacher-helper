@@ -21,7 +21,7 @@ jest.mock('@/providers/ConnectionProvider', () => ({
   ConnectionProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(() => 'toast'), info: jest.fn(), error: jest.fn(), message: jest.fn(), dismiss: jest.fn() } }));
-const mockToast = jest.requireMock('sonner').toast as Record<'success' | 'info' | 'error', jest.Mock>;
+const mockToast = jest.requireMock('sonner').toast as Record<'success' | 'message' | 'info' | 'error', jest.Mock>;
 
 const OWNER = 'owner';
 const plan: Plan = {
@@ -183,7 +183,7 @@ describe('the plan beside the sermon: edits made around a move by hand', () => {
     await carry(grip('works'), [10, 160], [100, 120]);
     view.show();
     expect(documentCopy.outline!.main[1].subPoints?.map(sub => sub.id)).toEqual(['works']);
-    const undo = (mockToast.success.mock.calls.find(call => call[0] === 'structure.movePointNested')?.[1] as { action: { onClick: () => void } }).action;
+    const undo = (mockToast.message.mock.calls.find(call => call[0] === 'structure.movePending')?.[1] as { action: { onClick: () => void } }).action;
     await act(async () => { undo.onClick(); });
     expect(ids(documentCopy.outline!.main)).toEqual(['grace', 'faith', 'works']);
   });
@@ -334,7 +334,7 @@ describe('the plan beside the sermon: moves by hand in the document', () => {
     expect(ids(documentCopy.outline!.main)).toEqual(['grace', 'faith']);
     expect(documentCopy.outline!.main[1].subPoints?.map(sub => sub.id)).toEqual(['works']);
     view.show();
-    const undo = (mockToast.success.mock.calls.find(call => call[0] === 'structure.movePointNested')?.[1] as { action: { onClick: () => void } }).action;
+    const undo = (mockToast.message.mock.calls.find(call => call[0] === 'structure.movePending')?.[1] as { action: { onClick: () => void } }).action;
     await act(async () => { undo.onClick(); });
     expect(ids(documentCopy.outline!.main)).toEqual(['grace', 'faith', 'works']);
     expect(documentCopy.outline!.main[1].subPoints ?? []).toEqual([]);

@@ -43,7 +43,8 @@ type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDoc
   commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove, onCaptured?: (receipt: DocumentWriteReceipt) => void, storeBeforeShowing?: true) => Promise<void>;
   commitThoughtBoardRepair?: (fn: DocumentUpdater, repair: ThoughtBoardRepairCapture) => Promise<void>;
   outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
-  commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture, storeBeforeShowing?: true) => Promise<void>;
+  commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture, storeBeforeShowing?: true,
+    onCaptured?: (receipt: DocumentWriteReceipt) => void) => Promise<void>;
   captureActionTime?: () => ActionTime | undefined;
   captureReview?: (selected: readonly string[], updater: DocumentUpdater) => Promise<void>;
 };
@@ -320,7 +321,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
           placement: { pointId, opening, destination, observedRevision: version.observedRevision,
             time: document.captureActionTime?.() ?? null },
         };
-        return editEngineSermon({ update: fn => document.commitOutlineMove!(fn, move, storeBeforeShowing) }, owner, current => {
+        return editEngineSermon({ update: fn => document.commitOutlineMove!(fn, move, storeBeforeShowing, pointMove.onCaptured) }, owner, current => {
           const apply = () => {
             const positioned = current.outline && projectOutlinePoint(current.outline, pointId, destination);
             if (!positioned) throw Object.assign(unavailable(), { code: 'decision-changed' });
@@ -461,8 +462,8 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
     storeOutlineAddition: update => opening.document.update(update, { storeOutlineAddition: true }),
     outlinePlacementVersion: (shown, level) => savedPlacementVersion(opening.document.confirmed, shown, level),
     captureActionTime: () => opening.captureActionTime(),
-    commitOutlineMove: (fn, move, storeBeforeShowing) => opening.document.commit(fn,
-      { kind: 'outline-point-placement', move, ...(storeBeforeShowing && { storeBeforeShowing }) }),
+    commitOutlineMove: (fn, move, storeBeforeShowing, onCaptured) => opening.document.commit(fn,
+      { kind: 'outline-point-placement', move, ...(storeBeforeShowing && { storeBeforeShowing }) }, onCaptured),
     commitSubpointMove: (fn, move, onCaptured, storeBeforeShowing) => opening.document.commit(fn,
       { kind: 'outline-subpoint-placement', move, ...(storeBeforeShowing && { storeBeforeShowing }) }, onCaptured),
     commitThoughtBoardRepair: (fn, repair) => opening.document.commit(fn, { kind: 'thought-board-repair', repair }),

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 
+import type { DocumentWriteReceipt } from '@/data-engine/react.client';
 import type { ScratchNote, Sermon, SermonOutline, Thought, ThoughtsBySection } from '@/models/models';
 import type { OutlineAddition } from '@/utils/outlineAddition';
 import type { OutlineInputSequence } from '@/utils/outlineCapture';
@@ -30,7 +31,12 @@ export interface StructureWriteOptions {
 }
 
 export interface OutlinePlacementVersion { generation: string | null; observedRevision: number }
-export interface OutlinePointMove { pointId: string; before: SermonOutline; version: OutlinePlacementVersion }
+export interface OutlinePointMove {
+  pointId: string;
+  before: SermonOutline;
+  version: OutlinePlacementVersion;
+  onCaptured?: (receipt: DocumentWriteReceipt) => void;
+}
 
 export interface StructureWriter {
   captureNoteEdit?: CaptureOutlineNote;

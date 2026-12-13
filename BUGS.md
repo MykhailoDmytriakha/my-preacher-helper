@@ -373,19 +373,9 @@
 | Место | Вердикт | Условие появления сообщения |
 |---|---|---|
 | `structure/page.tsx` · `writeSubPointMove` | Обработано | Команда ждёт подтверждения выбранного места. Перенос рукой проходит без плашки успеха. |
-| `structure/page.tsx` · `writePointMove`, `writeSketchMove`, `writeLevelChange`, `undoLevelChange` | Отдельная проверка `BUG-20261209-other-structure-commands-announce-before-save` | Успех после локального захвата. Отмена переноса наброска уже ждёт своего ответа через `acceptedUndo`. |
+| `structure/page.tsx` · `writePointMove`, `writeSketchMove`, `writeLevelChange`, `undoLevelChange` | [Подтверждение переноса](docs/verification/local-bug-fixes.md#confirming-moves-before-announcing-success) | Пока приложение ждёт сервер, оно показывает ожидание и даёт отменить перенос. |
 | `ScratchSortingBoard.tsx` · отмена группы | Обработано | Плашка считает подтверждённые сервером возвраты. |
 | `data-engine/commitReceipt.ts` · `CommitReceipts` | Сохраняет оба состояния отдельно | `persistence` ждёт результат именно сохранённой команды и отклоняется при отказе или конфликте. |
-
-### BUG-20261209-other-structure-commands-announce-before-save · «Разложить мысли» может сообщить об успехе до ответа сервера
-
-**P3. Найдено.** 2026-12-09 при ревью переноса подпункта. Условия вызова сообщения видны в коде. Живое воспроизведение каждого из оставшихся случаев впереди.
-
-**Где.** Проповеди → открыть проповедь → «Разложить мысли». Выбрать «Переместить…» у пункта или наброска внутри пункта. Другие входы — «Сделать пунктом», вложение пункта и их отмена.
-
-**Ожидается.** Пока перенос записан на устройстве и ждёт ответа, можно отменить его там, где это доступно сейчас. Успех появляется после подтверждения сервером. Если следующее действие уже переместило тот же элемент, уведомление о старом месте исчезает.
-
-**Якоря.** `frontend/app/(pages)/(private)/sermons/[id]/structure/page.tsx` (`writePointMove`, `writeSketchMove`, `writeLevelChange`, `undoLevelChange`). Контрольный сценарий — `BUG-20261207-subpoint-move-command-edges`, случай 5.
 
 ### BUG-20261207-kept-plan-question-several-copies-tabs-refused-storage · Вопрос о версии структуры на странице: редкие случаи с несколькими копиями вопроса, второй вкладкой и отказом хранилища
 

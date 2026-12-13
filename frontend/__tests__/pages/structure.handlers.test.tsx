@@ -777,10 +777,10 @@ describe('StructurePage handlers', () => {
 
       const between = { ...outline, introduction: [], main: [outline.main[0], outline.introduction[0], outline.main[1]] };
       expect(updateSermonOutline).toHaveBeenCalledTimes(1);
-      expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', between, outline, undefined, boardInput, { pointId: 'welcome', before: outline, version });
+      expect(updateSermonOutline).toHaveBeenCalledWith('sermon-1', between, outline, undefined, boardInput, { pointId: 'welcome', before: outline, version, onCaptured: expect.any(Function) });
       expect(screen.queryByRole('region', { name: 'structure.mainPart' })).not.toBeInTheDocument();
-      // The point left its column: the page says where it went, and offers the way back.
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMoved', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.undo' }) })));
+      // The device captured the move. The person can go back before the server replies.
+      await waitFor(() => expect(toast.message).toHaveBeenCalledWith('structure.movePending', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.undo' }) })));
     });
 
     it('takes the point back to the gap it left when «Отменить» is pressed, and offers no second way back', async () => {
@@ -789,8 +789,8 @@ describe('StructurePage handlers', () => {
       act(() => movePointHandler!('faith'));
       // «faith» to the beginning of the main part; it stood after «grace».
       fireEvent.click(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button')[0]);
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMovedHere', expect.anything()));
-      const offer = (toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
+      await waitFor(() => expect(toast.message).toHaveBeenCalledWith('structure.movePending', expect.anything()));
+      const offer = (toast.message as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
       // The board redraws from the document: «faith» now stands first.
       const moved = { ...outline, main: [outline.main[1], outline.main[0]] };
       draw(moved);
@@ -802,8 +802,8 @@ describe('StructurePage handlers', () => {
       // The way back is the same command, from the plan the board shows now, to the gap the point left.
       expect((updateSermonOutline as jest.Mock).mock.calls[1].slice(0, 3)).toEqual(['sermon-1', outline, moved]);
       expect((updateSermonOutline as jest.Mock).mock.calls[1][5]).toMatchObject({ pointId: 'faith', before: moved });
-      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
-      expect((toast.success as jest.Mock).mock.calls[1][1]).toBeUndefined();
+      await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(2));
+      expect((toast.message as jest.Mock).mock.calls[1][1].action).toBeUndefined();
     });
 
     it.each(['finished', 'failed', 'moved again', 'new neighbour'])('waits for the point recording before undoing its move to another section (%s)', async (result) => {
@@ -812,8 +812,8 @@ describe('StructurePage handlers', () => {
       await waitFor(() => expect(movePointHandler).toBeDefined());
       act(() => movePointHandler!('welcome'));
       fireEvent.click(pointPlacesInMain()[1]);
-      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointMoved', expect.anything()));
-      const offer = (toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
+      await waitFor(() => expect(toast.message).toHaveBeenCalledWith('structure.movePending', expect.anything()));
+      const offer = (toast.message as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
       const moved = updateSermonOutline.mock.calls[0][1];
       draw(moved);
       page.rerender(<StructurePage />);
@@ -1091,7 +1091,7 @@ describe('StructurePage handlers', () => {
         const promotion = (section: string) => within(within(screen.getByRole('region', { name: section }))
           .getByRole('group', { name: 'structure.moveSubPointPromote' }));
         const nesting = (point: string) => within(screen.getByRole('group', { name: `structure.movePointNestUnder: ${point}` }));
-        const undoOffer = () => (toast.success as jest.Mock).mock.calls[0][1] as { duration: number; action: { label: string; onClick: () => void } };
+        const undoOffer = () => (toast.message as jest.Mock).mock.calls[0][1] as { duration: number; action: { label: string; onClick: () => void } };
         const undo = () => act(() => undoOffer().action.onClick());
         const promoteQuestion = () => {
           act(() => moveSubPointHandler!('question'));
@@ -1114,21 +1114,21 @@ describe('StructurePage handlers', () => {
             main: [plan.main[0], { id: 'question', text: 'Question' }, faithWithChildren],
           };
           expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan, undefined, boardInput]]);
-          await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.moveSubPointPromoted: structure.mainPart', expect.anything()));
+          await waitFor(() => expect(toast.message).toHaveBeenCalledWith('structure.movePending', expect.anything()));
           expect(undoOffer()).toMatchObject({ duration: 10_000, action: { label: 'structure.undo' } });
           // An equivalent document redrawn from the engine has new objects.
           draw(JSON.parse(JSON.stringify(promoted)));
           page.rerender(<StructurePage />);
           undo();
           expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', promoted, plan, undefined, boardInput], ['sermon-1', plan, promoted, undefined, boardInput]]);
-          await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
+          await waitFor(() => expect(toast.message).toHaveBeenLastCalledWith('structure.movePending', expect.objectContaining({ action: undefined })));
         });
 
         it('stops a waiting level Undo if another recording starts and fails before the outline can return', async () => {
           mockCarriedThoughtId = null;
           const page = openLevelChange();
           promoteQuestion();
-          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
           draw(updateSermonOutline.mock.calls[0][1]);
           page.rerender(<StructurePage />);
           act(() => mockColumnProps.main.onPointRecordingChange('faith', true));
@@ -1165,19 +1165,19 @@ describe('StructurePage handlers', () => {
             sub('question', 'Question', 3250), sub('last', 'Last', 4000),
           ] }] };
           expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', moved, plan, undefined, boardInput]]);
-          await waitFor(() => expect(toast.success).toHaveBeenCalledWith('structure.movePointNested: Faith', expect.anything()));
+          await waitFor(() => expect(toast.message).toHaveBeenCalledWith('structure.movePending', expect.anything()));
           expect(undoOffer()).toMatchObject({ duration: 10_000, action: { label: 'structure.undo' } });
           draw(moved);
           page.rerender(<StructurePage />);
           undo();
           expect(updateSermonOutline.mock.calls).toEqual([['sermon-1', moved, plan, undefined, boardInput], ['sermon-1', plan, moved, undefined, boardInput]]);
-          await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
+          await waitFor(() => expect(toast.message).toHaveBeenLastCalledWith('structure.movePending', expect.objectContaining({ action: undefined })));
         });
 
         it('refuses Undo when the outline words changed without moving any node', async () => {
           const page = openLevelChange();
           promoteQuestion();
-          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
           const moved = updateSermonOutline.mock.calls[0][1] as typeof plan;
           draw({ ...moved, main: [{ ...moved.main[0], text: 'Edited while the offer was open' }, ...moved.main.slice(1)] });
           page.rerender(<StructurePage />);
@@ -1207,7 +1207,7 @@ describe('StructurePage handlers', () => {
           draw(plan, [...thoughts, pinned]);
           page.rerender(<StructurePage />);
           promoteQuestion();
-          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
           const moved = updateSermonOutline.mock.calls[0][1];
           draw(moved, [...thoughts, { ...pinned, outlinePointId: 'question', subPointId: null }]);
           page.rerender(<StructurePage />);
@@ -1221,7 +1221,7 @@ describe('StructurePage handlers', () => {
             expect(updateSermonOutline).toHaveBeenCalledTimes(1);
           } else {
             expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', plan, moved, undefined, boardInput]);
-            await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('structure.levelChangeUndone'));
+            await waitFor(() => expect(toast.message).toHaveBeenLastCalledWith('structure.movePending', expect.objectContaining({ action: undefined })));
           }
         });
 
@@ -1237,7 +1237,7 @@ describe('StructurePage handlers', () => {
           mockAiReviewPending = false;
           page.rerender(<StructurePage />);
           promoteQuestion();
-          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
           draw(updateSermonOutline.mock.calls[0][1]);
           mockAiReviewPending = true;
           page.rerender(<StructurePage />);
@@ -1278,16 +1278,16 @@ describe('StructurePage handlers', () => {
           updateSermonOutline.mockRejectedValueOnce(new Error('refused'));
           promoteQuestion();
           await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save the outline'));
-          expect(toast.success).not.toHaveBeenCalled();
+          expect(toast.message).not.toHaveBeenCalled();
 
           promoteQuestion();
-          await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+          await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
           draw(updateSermonOutline.mock.calls[1][1]);
           page.rerender(<StructurePage />);
           updateSermonOutline.mockRejectedValueOnce(new Error('refused'));
           undo();
           await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
-          expect(toast.success).toHaveBeenCalledTimes(1);
+          expect(toast.message).toHaveBeenCalledTimes(1);
         });
 
         it('keeps a result that settles after leaving the board from showing an Undo offer', async () => {
@@ -1297,7 +1297,7 @@ describe('StructurePage handlers', () => {
           promoteQuestion();
           page.unmount();
           await act(async () => { resolveWrite(null); });
-          expect(toast.success).not.toHaveBeenCalled();
+          expect(toast.message).not.toHaveBeenCalled();
         });
       });
     });
@@ -1413,8 +1413,8 @@ describe('StructurePage handlers', () => {
       act(() => movePointHandler!('faith'));
       // «faith» stood after «grace»; it goes to the beginning of the main part.
       fireEvent.click(within(screen.getByRole('region', { name: 'structure.mainPart' })).getAllByRole('button')[0]);
-      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
-      const offer = (toast.success as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
+      await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
+      const offer = (toast.message as jest.Mock).mock.calls[0][1] as { action: { onClick: () => void } };
       // Meanwhile «grace», the neighbour that place was named by, left the plan.
       draw({ ...outline, main: [outline.main[1]] });
       page.rerender(<StructurePage />);
@@ -2065,12 +2065,12 @@ describe('StructurePage handlers', () => {
         carry(carried('welcome'), intoFaith);
         const [, after, before] = updateSermonOutline.mock.calls[0];
         // Not before the device has kept it: the words are about what is stored.
-        expect(toast.success).not.toHaveBeenCalled();
+        expect(toast.message).not.toHaveBeenCalled();
         await write.resolve();
-        expect(toast.success).toHaveBeenCalledTimes(1);
-        const [words, options] = (toast.success as jest.Mock).mock.calls[0];
-        // The words name the point the carried one now stands under.
-        expect(words).toBe('structure.movePointNested: Faith');
+        expect(toast.message).toHaveBeenCalledTimes(1);
+        const [words, options] = (toast.message as jest.Mock).mock.calls[0];
+        // The device offers Undo before the server has confirmed the new place.
+        expect(words).toBe('structure.movePending');
         expect(options.action.label).toBe('structure.undo');
 
         // «Отменить» writes the plan as it was before the hand's change — while the board still shows what the hand left.
@@ -2256,8 +2256,8 @@ describe('StructurePage handlers', () => {
         const write = holdWrite();
         carry(carried('question', SUBPOINT_KIND), beforeGrace);
         await write.resolve();
-        expect(toast.success).toHaveBeenCalledTimes(1);
-        expect((toast.success as jest.Mock).mock.calls[0][0]).toBe('structure.moveSubPointPromoted: structure.mainPart');
+        expect(toast.message).toHaveBeenCalledTimes(1);
+        expect((toast.message as jest.Mock).mock.calls[0][0]).toBe('structure.movePending');
       });
 
       it('does not nest a point after an older unsaved change of its level once the hand has moved it on since', async () => {

@@ -4,11 +4,12 @@ import {
   type OutlineSketchGap, type ScratchNoteIdentity, type ScratchPlace,
 } from './scratchPlacement';
 
+import type { DocumentWriteReceipt } from '@/data-engine/react.client';
 import type { ScratchNote, SermonOutline } from '@/models/models';
 
 type LandingAnchor = ScratchNoteIdentity & { inlineId?: string };
 export type ScratchLanding = { place: ScratchPlace; before?: LandingAnchor; after?: LandingAnchor };
-export type ScratchMoveReceipt = { operationId: string; acceptedUndo?: Promise<boolean | null> };
+export type ScratchMoveReceipt = { operationId: string; persistence?: DocumentWriteReceipt['persistence']; acceptedUndo?: Promise<boolean | null> };
 export type PlaceScratchNotes = (ids: string[], place: ScratchPlace, beforeId?: string,
   onPlaced?: (receipt: ScratchMoveReceipt) => void, undoOf?: string) => Promise<void>;
 

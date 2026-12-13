@@ -36,7 +36,7 @@ jest.mock('react-i18next', () => {
   };
   return { useTranslation: () => ({ t }) };
 });
-jest.mock('sonner', () => ({ toast: { success: jest.fn(() => 'move-undo'), error: jest.fn(), info: jest.fn(), dismiss: jest.fn() } }));
+jest.mock('sonner', () => ({ toast: { message: jest.fn(() => 'move-undo'), success: jest.fn(), error: jest.fn(), info: jest.fn(), dismiss: jest.fn() } }));
 jest.mock('@/hooks/useTags', () => {
   const allTags: unknown[] = [];
   return { useTags: () => ({ allTags }) };
@@ -90,7 +90,7 @@ const openMove = (id = 'moving') => fireEvent.click(row(id).getByRole('button', 
 const dialog = () => within(screen.getByRole('dialog', { name: 'structure.moveSketchTitle' }));
 const destinationButton = () => within(dialog().getByRole('group', { name: 'Application' }))
   .getByRole('button', { name: 'structure.moveSketchAfter First application' });
-const undoOffer = () => jest.mocked(toast.success).mock.calls[0][1] as { duration: number; action: { label: string; onClick: () => void } };
+const undoOffer = () => jest.mocked(toast.message).mock.calls[0][1] as { duration: number; action: { label: string; onClick: () => void } };
 const undo = () => act(() => undoOffer().action.onClick());
 const lock = (pointId: string) => createMockThought({ id: `lock-${pointId}`, outlinePointId: pointId, isLocked: true });
 
@@ -107,7 +107,7 @@ function publishMove(page: ReturnType<typeof render>, without?: string) {
 async function moveToApplication() {
   openMove();
   fireEvent.click(destinationButton());
-  await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
 }
 
 beforeEach(() => {
@@ -170,7 +170,7 @@ it('waits for capture, offers ten seconds of Undo and restores the exact gap aft
   expect(screen.getAllByTestId(/node-sketch-/).map(element => element.textContent)).toEqual([
     'Home neighbour', 'Opening sub-point sketch', 'First application', 'Move these words', 'Next application',
   ]);
-  expect(toast.success).toHaveBeenCalledWith('structure.moveSketchMoved Application', expect.anything());
+  expect(toast.message).toHaveBeenCalledWith('structure.movePending', expect.anything());
   expect(undoOffer()).toMatchObject({ duration: 10_000, action: { label: 'structure.undo' } });
 
   undo();
@@ -192,7 +192,7 @@ it.each(['neighbour removed', 'node removed', 'point locked'])('refuses Undo if 
 
   expect(mockPlaceScratchNotes).toHaveBeenCalledTimes(1);
   expect(jest.mocked(toast.info).mock.calls[0][0]).toBe('structure.moveSketchNoWayBack');
-  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.message).toHaveBeenCalledTimes(1);
 });
 
 it('moves nothing when a review began after opening and refuses Undo during a later review', async () => {
@@ -248,7 +248,7 @@ it.each([
     fireEvent.click(within(reminder).getByRole('button', { name: 'structure.movePoint' }));
     fireEvent.click(destinationButton());
     expect(mockPlaceScratchNotes.mock.calls).toEqual([[[reminderId], destination, 'target-next', expect.any(Function)]]);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(toast.message).toHaveBeenCalledTimes(1));
 
     const materialized = materializeOutlineNotes(outline, noteRows, [reminderId]);
     const realId = materializedNoteId(target, text);
@@ -288,7 +288,7 @@ it('offers Undo when the original refused move is captured through Retry', async
 
   publishMove(page);
   act(() => mockPlaceScratchNotes.mock.calls[0][3]?.(moveReceipt));
-  expect(toast.success).toHaveBeenCalledWith('structure.moveSketchMoved Application', expect.anything());
+  expect(toast.message).toHaveBeenCalledWith('structure.movePending', expect.anything());
   expect(toast.dismiss).toHaveBeenCalledWith('move-refusal');
   expect(undoOffer().action.label).toBe('structure.undo');
 });
@@ -326,9 +326,9 @@ it('does not offer an older move again after a newer command for the same sketch
   openMove();
   fireEvent.click(within(dialog().getByRole('group', { name: 'Application' }))
     .getByRole('button', { name: 'structure.moveSketchAfter Next application' }));
-  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.message).toHaveBeenCalledTimes(1);
   act(() => mockPlaceScratchNotes.mock.calls[0][3]?.(moveReceipt));
-  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.message).toHaveBeenCalledTimes(1);
 });
 
 it('keeps Undo for an earlier accepted move after a different sketch is moved', async () => {
@@ -341,7 +341,7 @@ it('keeps Undo for an earlier accepted move after a different sketch is moved', 
   openMove('source-next');
   fireEvent.click(destinationButton());
   act(() => mockPlaceScratchNotes.mock.calls[0][3]?.(moveReceipt));
-  expect(toast.success).toHaveBeenCalledTimes(2);
+  expect(toast.message).toHaveBeenCalledTimes(2);
 });
 
 it('expires an older Undo even when a later move returns the sketch to the same slot', async () => {
@@ -370,7 +370,7 @@ it('announces an Undo that needed a retry only after it reaches storage', async 
   mockPlaceScratchNotes.mockRejectedValueOnce(new Error('Undo refused'));
   undo();
   await waitFor(() => expect(toast.error).toHaveBeenCalled());
-  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.message).toHaveBeenCalledTimes(1);
 
   await act(async () => { mockPlaceScratchNotes.mock.calls[1][3]?.(undoReceipt); });
   expect(toast.success).toHaveBeenLastCalledWith('structure.moveSketchUndone');
@@ -387,12 +387,12 @@ it('waits for the server before reporting whether the original move can still be
   });
 
   undo();
-  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.message).toHaveBeenCalledTimes(1);
   expect(toast.info).not.toHaveBeenCalled();
 
   await act(async () => { report(false); });
   expect(toast.info).toHaveBeenCalledWith('structure.moveSketchNoWayBack');
-  expect(toast.success).toHaveBeenCalledTimes(1);
+  expect(toast.message).toHaveBeenCalledTimes(1);
 });
 
 const list = (id: string) => document.querySelector<HTMLElement>(`[data-mover-container="sketches/${id}"]`);

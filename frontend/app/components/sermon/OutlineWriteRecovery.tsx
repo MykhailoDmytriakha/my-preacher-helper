@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { OutlineEditReviewProvider } from '@/components/plan-editor/OutlineEditReview';
 import { OutlineConflictQuestion } from '@/components/sermon/OutlineConflictQuestion';
 import { StructureWriterContext, type StructureWriter } from '@/components/sermon/structureWriter';
+import { StructureMoveDocument } from '@/components/sermon/useStructureMoveNotices';
 import UnreadableConflictDrafts from '@/components/UnreadableConflictDrafts';
 import { useQuietScreen } from '@/utils/quietScreen';
 
@@ -45,7 +46,7 @@ export function OutlineWriteRecovery({ owner, sermonId, document, writer, recove
       {/* Over a sermon being preached the question waits; the plan page says it after preaching. */}
       {!quiet && canReview && (!recovery.editing || answering) && <OutlineConflictQuestion sermonId={sermonId} writer={writer} recovery={recovery}
         engineQuestionOpen={engineQuestionOpen} onAnswering={setAnswering} />}
-      {children}
+      <StructureMoveDocument.Provider value={document}>{children}</StructureMoveDocument.Provider>
     </OutlineEditReviewProvider>
   </StructureWriterContext.Provider>;
 }

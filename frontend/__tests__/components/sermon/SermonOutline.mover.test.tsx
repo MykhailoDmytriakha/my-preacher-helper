@@ -17,7 +17,7 @@ import '@testing-library/jest-dom';
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/providers/ConnectionProvider', () => ({ useConnection: () => ({ isOnline: true }) }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(() => 'toast'), info: jest.fn(), error: jest.fn(), message: jest.fn(), dismiss: jest.fn() } }));
-const mockToast = jest.requireMock('sonner').toast as Record<'success' | 'info' | 'error', jest.Mock>;
+const mockToast = jest.requireMock('sonner').toast as Record<'success' | 'message' | 'info' | 'error', jest.Mock>;
 
 const plan: Plan = {
   introduction: [{ id: 'welcome', text: 'Welcome' }],
@@ -138,7 +138,7 @@ describe('the plan beside the sermon on the mover', () => {
     const [, after] = updateSermonOutline.mock.calls[0] as unknown as [string, Plan];
     expect(after.main.map(point => point.id)).toEqual(['grace', 'faith']);
     expect(after.main.find(point => point.id === 'faith')?.subPoints?.map(sub => sub.id)).toEqual(['works']);
-    expect(mockToast.success).toHaveBeenCalledWith('structure.movePointNested', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.undo' }) }));
+    expect(mockToast.message).toHaveBeenCalledWith('structure.movePending', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.undo' }) }));
   });
 
   it('keeps the lifted point, the opening revision and the neighbours through an unrelated reorder', async () => {
