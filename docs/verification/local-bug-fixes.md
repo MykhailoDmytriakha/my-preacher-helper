@@ -14421,3 +14421,7 @@ The same place can be written as one passage or a chain. Use one timed field for
 ### 2026-12-13 — Follow sketch words and outline reminders through delayed saves (BUG-20261016-engine-asks-instead-of-chronology)
 
 Record the actual words, the row identity and the moment of the edit for a sketch and both levels of older outline reminders. Keep earlier words in history, and recheck older queued forms without inventing a timestamp. The combined red/green run covers earlier and later arrivals, unknown clocks, an older page and saves behind either answer. In Chrome, editing the sketch in Scratch emitted the timed command. An older edit delivered afterwards was acknowledged and the later words survived reopening. See `dec13-editor-and-actions/proof/after-ac/sketchHand`. Independent fragment changes merge, but a later re-mark of the same fragment still needs its own chronology and is tracked separately.
+
+### 2026-12-13 — Exercise waiting saves across document types (BUG-20261016-engine-asks-instead-of-chronology)
+
+Keep the reproducible answer sequences in the regular suite, including edits after a sketch, a deleted thought and a deleted council section. Additional random exploration and single-history replay are opt-in diagnostics. The fixed examples are in the 99 passing focused cases, with no expected failures. The combined emulator build also exercised the sketch and date recovery screens. See `dec13-editor-and-actions/runs/check-35-36-integration-green.log`.
