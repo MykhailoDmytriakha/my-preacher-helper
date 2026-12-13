@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { outlinePointGap, projectOutlinePoint, SECTION_KEYS } from '@/utils/outlineDnd';
+import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, outlinePointPlaces, projectOutlinePoint, SECTION_KEYS } from '@/utils/outlineDnd';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
@@ -22,6 +22,7 @@ type Proof = {
   pointId: string;
   revision: number;
   operationId: string | null;
+  openingHead?: string;
   destination: OutlinePointGap;
   time: ActionTime | null;
 };
@@ -63,10 +64,59 @@ function readTracking(raw: unknown, outline: SermonOutline, revision: number): T
       || !validOutlinePointGap(proof.destination, proof.pointId)) return [];
     const time = proof.time === null ? null : boundedActionTime(proof.time);
     return time === undefined ? [] : [{ pointId: proof.pointId, revision: proof.revision,
-      operationId: proof.operationId, destination: proof.destination, time }];
+      operationId: proof.operationId, destination: proof.destination, time,
+      ...(typeof proof.openingHead === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(proof.openingHead) && { openingHead: proof.openingHead }) }];
   });
   if (moves.length !== value.moves.length || new Set(moves.map(move => move.pointId)).size !== moves.length) return undefined;
   return { head, floor: value.floor, moves };
+}
+
+type Gesture = Pick<Proof, 'pointId' | 'destination'>;
+
+/** If the first gesture took a neighbor away, the other side of the requested gap stays put.
+ * For the same gap, the later point gets the edge or the named "After" position. */
+function placeSecond(afterFirst: SermonOutline, first: Gesture, second: Gesture) {
+  const { destination: gap, pointId } = second;
+  const side = equalValues(gap, first.destination) ? (gap.next === null ? 'next' : 'previous')
+    : gap.previous === first.pointId ? 'next' : gap.next === first.pointId ? 'previous' : undefined;
+  const destination = side ? outlinePointPlaces(afterFirst, pointId).find(({ gap: target }) =>
+    target.section === gap.section && target[side] === gap[side])?.gap : gap;
+  return destination && projectOutlinePoint(afterFirst, pointId, destination);
+}
+
+/** Replay two gestures only when the first delivery explains the whole current order.
+ * The replay uses IDs alone. Only this command's one point may move on the live document. */
+function placeAlongsideNeighbor(command: Update, live: SermonOutline, moves: readonly Proof[], time: ActionTime | null):
+  { outline?: SermonOutline; choice?: OutlinePointGap } {
+  const move = command.outlinePointPlacement!;
+  const ordinary = { outline: projectOutlinePoint(live, move.pointId, move.destination) };
+  if (command.resource.collection !== 'sermons') return ordinary;
+  const intervening = moves.filter(proof => proof.revision > move.observedRevision);
+  const [prior] = intervening;
+  if (intervening.length !== 1 || prior.pointId === move.pointId || !prior.openingHead
+    || prior.revision !== move.observedRevision + 1) return ordinary;
+  const touches = (gap: OutlinePointGap, id: string) => gap.previous === id || gap.next === id;
+  if (!equalValues(move.destination, prior.destination)
+    && !touches(move.destination, prior.pointId) && !touches(prior.destination, move.pointId)) return ordinary;
+  const change = command.changes[0];
+  const original = storedOutline(change.before.value), proposed = storedOutline(change.after.value);
+  if (!original || placementDigest(original) !== prior.openingHead) return ordinary;
+  const placed = projectOutlinePoint(original, prior.pointId, prior.destination);
+  if (!placed || !proposed || !equalValues(outlinePointGap(placed, prior.pointId), prior.destination)
+    || !hasOutlinePointOrder(live, outlinePointOrder(placed))) return ordinary;
+
+  // Neither original gap still exists after the other gesture. Choosing a side for both is ambiguous.
+  if (!ordinary.outline && prior.destination.section === move.destination.section
+    && !projectOutlinePoint(proposed, prior.pointId, prior.destination)) return ordinary;
+
+  const order = time && prior.time && prior.operationId ? compareActionTime(time, prior.time) : 0;
+  const last = placeSecond(placed, prior, move);
+  const earlier = order <= 0 ? placeSecond(proposed, move, prior) : undefined;
+  const expected = order < 0 ? earlier : last;
+  const destination = expected && outlinePointGap(expected, move.pointId);
+  if (!order && !equalValues(last, earlier)) return { choice: destination };
+  const result = destination && projectOutlinePoint(live, move.pointId, destination);
+  return result && expected && hasOutlinePointOrder(result, outlinePointOrder(expected)) ? { outline: result } : {};
 }
 
 export function planOutlinePointPlacement(command: Update, current: ResourceSnapshot, field: 'outline' | 'structure', raw: unknown, serverMs?: number):
@@ -86,13 +136,23 @@ export function planOutlinePointPlacement(command: Update, current: ResourceSnap
   if (continuityRevision < (state?.floor ?? revision)) return comparison;
   if (continuityRevision < revision && (field === 'structure' || object(raw) && raw.outlineMoveProof !== undefined)) {
     const continuity = outlineMoveProof(raw, thoughtOutlineDestinations(outline), revision);
-    const ids = field === 'structure' ? [move.pointId, move.destination.previous, move.destination.next] : [move.pointId];
-    if (ids.some(id => id !== null && !continuity({ outlinePointId: id, subPointId: null }, continuityRevision))) return comparison;
+    const known = (id: string) => continuity({ outlinePointId: id, subPointId: null }, continuityRevision);
+    if (!known(move.pointId)) return comparison;
+    const anchors = [move.destination.previous, move.destination.next].filter(id => id !== null);
+    const kept = anchors.filter(known);
+    if (kept.length !== anchors.length) {
+      // One original neighbor still pins the exact interior gap. A reused ID alone cannot prove it.
+      const placed = field === 'outline' && kept.length === 1 && projectOutlinePoint(outline, move.pointId, move.destination);
+      if (!placed || !equalValues(outlinePointGap(placed, move.pointId), move.destination)) return comparison;
+    }
   }
 
   const measured = boundedActionTime(move.time);
   const time = measured && serverMs !== undefined && measured.earliestMs <= serverMs + 5 ? measured : null;
-  const proof = { pointId: move.pointId, operationId: command.operationId, destination: move.destination, time };
+  // A queued outline can already contain earlier local moves. Only remember an exact server opening.
+  const opening = field === 'outline' && move.observedRevision === revision && storedOutline(command.changes[0].before.value);
+  const proof = { pointId: move.pointId, operationId: command.operationId, destination: move.destination, time,
+    ...(opening && hasOutlinePointOrder(opening, outlinePointOrder(outline)) && { openingHead: placementDigest(outline) }) };
   const competing = previous && previous.revision > move.observedRevision && !follows;
   const samePlace = equalValues(previous?.destination, move.destination);
   const order = competing && time && previous.time ? compareActionTime(time, previous.time) : 0;
@@ -107,7 +167,8 @@ export function planOutlinePointPlacement(command: Update, current: ResourceSnap
     return { outline, write: { proof: { ...proof, operationId: null, time: latest } } };
   }
   const keepPrevious = order < 0;
-  const projected = keepPrevious ? outline : projectOutlinePoint(outline, move.pointId, move.destination);
+  const { outline: projected, choice } = keepPrevious ? { outline } : placeAlongsideNeighbor(command, outline, state?.moves ?? [], time);
+  if (choice) return { conflict: { ...comparison.conflict, mine: gapField(choice) } };
   if (!projected) return comparison;
   const displaced = competing && !samePlace && time && previous.time ? {
     pointId: move.pointId,
