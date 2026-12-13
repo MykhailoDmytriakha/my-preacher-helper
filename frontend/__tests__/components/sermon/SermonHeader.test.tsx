@@ -88,6 +88,19 @@ describe('SermonHeader canonical editor injection', () => {
     expect(screen.queryByText('freshness.conflictTitle')).not.toBeInTheDocument();
   });
 
+  it('opens the saved thought from its comparison without retrying or resolving it', () => {
+    const canonical = editor();
+    canonical.status = { ...canonical.status!, phase: 'conflict' };
+    canonical.openReviewThought = jest.fn();
+    renderCanonical(canonical);
+    expect(jest.mocked(DataSyncStatus).mock.calls.at(-1)![0].onRetry).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'editThought.editTitle' }));
+    expect(canonical.openReviewThought).toHaveBeenCalledTimes(1);
+    expect(canonical.retry).not.toHaveBeenCalled();
+    expect(canonical.keepLocal).not.toHaveBeenCalled();
+    expect(canonical.acceptRemote).not.toHaveBeenCalled();
+  });
+
   it('retains the open form on a canonical command failure', async () => {
     const canonical = editor(); jest.mocked(canonical.titleForm.save).mockRejectedValueOnce(new Error('Disk unavailable'));
     renderCanonical(canonical);

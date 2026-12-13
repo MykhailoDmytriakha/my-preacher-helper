@@ -300,3 +300,32 @@ describe('useSermonCoreDataDocument', () => {
     expect(s.session.checkpoint().draft?.preparation).toEqual({ spiritual: { readAndPrayedConfirmed: true } });
   });
 });
+
+it('offers a route to the saved thought only for the matching conflict and the same card', () => {
+  const card = { id: 'a', date: 'day', text: 'Laptop words', tags: [] };
+  const draft = { userId: 'owner', title: 'A sermon', thoughts: [card] };
+  const { api, session } = setup(draft);
+  const phone = { ...card, text: 'Phone words' };
+  const metadata = { protocol: 1 as const, generation: 'same', revision: 1, deleted: false };
+  const opening = session.checkpoint();
+  const checkpoint = { ...opening, confirmed: { ...opening.confirmed, metadata },
+    remoteCandidate: { ...opening.confirmed, value: { ...draft, thoughts: [phone] }, metadata: { ...metadata, revision: 2 } },
+    pending: { editing: { generation: 1, value: draft, borrowedManualScope: 'separate' } },
+    conflicts: [{ path: ['thoughts', 'id:a', 'text'], base: { exists: true, value: 'Opening' },
+      mine: { exists: true, value: card.text }, theirs: { exists: true, value: phone.text } }] };
+  api.state = { checkpoint, error: null, durable: true, result: null, borrowedManualAnswers: ['separate'], failedManualSaveSlot: 'thought:a' };
+  api.status = { phase: 'conflict', canKeepLocal: false, canAcceptRemote: false } as NonNullable<typeof api.status>;
+  const { result, rerender } = renderHook(() => useSermonCoreDataDocument('sermon'));
+  expect(result.current.reviewThoughtId).toBe('a');
+  const state = api.state;
+  api.state = { ...state, failedManualSaveSlot: 'thought:b' };
+  rerender(); expect(result.current.reviewThoughtId).toBeUndefined();
+  api.state = { ...state, borrowedManualAnswers: [] };
+  rerender(); expect(result.current.reviewThoughtId).toBeUndefined();
+  api.state = state;
+  api.status = { ...api.status, readFailed: true };
+  rerender(); expect(result.current.reviewThoughtId).toBeUndefined();
+  api.status = { ...api.status, readFailed: false };
+  checkpoint.remoteCandidate.value.thoughts = [{ ...phone, date: 'different' }];
+  rerender(); expect(result.current.reviewThoughtId).toBeUndefined();
+});

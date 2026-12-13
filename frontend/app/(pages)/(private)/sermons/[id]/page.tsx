@@ -220,6 +220,8 @@ function SermonPageContent({ id }: { id: string }) {
   const thoughtCheckpoint = engineThoughts.state?.checkpoint;
   const isOnline = useOnlineStatus();
   const sermon = useMemo(() => core.data ? ({ ...core.data, id, thoughts: core.data.thoughts ?? [] } as unknown as Sermon) : null, [core.data, id]);
+  const reviewThoughtIndex = sermon && core.reviewThoughtId
+    ? sermon.thoughts.findIndex(thought => thought.id === core.reviewThoughtId) : -1;
   const loading = core.loading;
   const awaitingFirstAnswer = core.loading;
   const { user } = useAuth();
@@ -710,6 +712,8 @@ function SermonPageContent({ id }: { id: string }) {
         error: thoughtOwnsDocumentStatus ? null : core.error, errorWords: thoughtOwnsDocumentStatus ? undefined : core.errorWords,
         titleForm: core.titleBinding, verseForm: core.verseBinding, recovery: core.headerRecovery,
         keepLocal: core.keepLocal, acceptRemote: core.acceptRemote, retry: core.retry,
+        openReviewThought: !thoughtOwnsDocumentStatus && reviewThoughtIndex >= 0
+          ? () => handleEditThoughtStart(sermon.thoughts[reviewThoughtIndex], reviewThoughtIndex) : undefined,
       }} dates={<EnginePreachDateChips sermonId={sermon.id} />} />
       {thoughtComparison && <DataSyncStatus subject={engineThoughts.recoveryIdentity} status={engineThoughts.status}
         error={engineThoughts.error} errorWords={engineThoughts.errorWords} comparison={thoughtComparison} onRetry={engineThoughts.retry}

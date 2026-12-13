@@ -4,7 +4,7 @@ import { manualFormDecision } from '@/components/common/manualTextBinding';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
-import { churchFieldWords, equalValues, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, plainPreachDateEditRow, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { churchFieldWords, equalValues, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, plainPreachDateEditRow, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, readThoughtBirth, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { dateFnsLocaleFor, formatDay } from '@/utils/appLocale';
 import { preparationConfirmationPaths, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
@@ -67,6 +67,19 @@ function patchFields(current: DocumentData, patch: Record<string, unknown>, nest
     } else next[key] = value as Json;
   }
   return next;
+}
+
+/** The previous editor owns this answer. Offer its own dialog, never a document-wide retry. */
+function savedThoughtToReview(document: ReturnType<typeof useDataDocument>) {
+  const { status, state } = document;
+  if (!state || document.error || status?.phase !== 'conflict' || status.readFailed || status.canKeepLocal || status.canAcceptRemote
+    || state.borrowedManualAnswers?.length !== 1 || !state.failedManualSaveSlot?.startsWith('thought:')) return;
+  const { confirmed, draft, remoteCandidate, conflicts } = state.checkpoint;
+  const id = state.failedManualSaveSlot.slice('thought:'.length);
+  if (!id || !draft || !confirmed.metadata || !remoteCandidate?.value || confirmed.metadata.generation !== remoteCandidate.metadata?.generation
+    || conflicts.length !== 1 || !equalValues(conflicts[0].path, ['thoughts', 'id:' + id, 'text'])) return;
+  const birth = readThoughtBirth(id, draft);
+  if (birth && birth === readThoughtBirth(id, remoteCandidate.value)) return id;
 }
 
 /** Core and preparation operations share the same durable document contract as scratch. */
@@ -286,6 +299,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       errorWords: undefined, keepLocal: fieldDecision.keepLocal, acceptRemote: fieldDecision.acceptRemote, retry: fieldDecision.retry } : {}),
     ...(comparison && { keepLocal: () => document.keepLocal(checkpoint), acceptRemote: () => document.acceptRemote(checkpoint) }),
     syncComparison: fieldDecision?.comparison ?? comparison,
+    reviewThoughtId: !isReadOnly && comparison ? savedThoughtToReview(document) : undefined,
     headerCopies: recoveryReady ? headerCopies : undefined,
     headerRecovery: recoveryReady ? { recoveryChoices, recoveryLoading: recovery.loading,
       recoveryError: recovery.error, onRecover: recover, onDiscardRecovery: recovery.discard,

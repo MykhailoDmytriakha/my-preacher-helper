@@ -50,6 +50,7 @@ export interface SermonHeaderEditor {
   keepLocal: () => Promise<void>;
   acceptRemote: () => Promise<void>;
   retry: () => Promise<void>;
+  openReviewThought?: () => void;
 }
 
 export interface SermonHeaderProps {
@@ -125,7 +126,9 @@ const SermonHeader: React.FC<SermonHeaderProps> = ({ sermon, series = [], editor
     <div className="flex flex-col gap-4">
       {/* The document's delivery and any choice it needs (keep mine / take theirs) speak here. */}
       <DataSyncStatus subject={editor.subject} status={editor.status} comparison={editor.comparison} error={editor.error} errorWords={editor.errorWords}
-        onKeepLocal={editor.keepLocal} onAcceptRemote={editor.acceptRemote} onRetry={editor.retry} {...editor.recovery} />
+        onKeepLocal={editor.keepLocal} onAcceptRemote={editor.acceptRemote} onRetry={editor.openReviewThought ? undefined : editor.retry} {...editor.recovery} />
+      {editor.openReviewThought && <button type="button" className="self-start rounded-lg border border-current px-3 py-1.5 text-sm"
+        onClick={editor.openReviewThought}>{t('editThought.editTitle')}</button>}
       <div className="grid grid-cols-1 gap-x-4 gap-y-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
       {/* Title and identity share the top row with the actions on wide screens. */}
       <div className="min-w-0">

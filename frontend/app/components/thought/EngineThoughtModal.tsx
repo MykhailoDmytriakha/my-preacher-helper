@@ -134,6 +134,11 @@ export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialO
       preview: recoveryPreview(source.record.stage[0].value, source.record.openingSelection?.[0]?.value ?? source.record.baseline.value?.thoughts),
       discard: () => form.discardRecovery(source) })),
     recover: form.recover });
+  // A reopened page may show a manual answer owned by its previous editor. Only that
+  // exact durable copy can restore the choice. Never preselect it over new typing.
+  const borrowed = thoughtId && form.status?.phase === 'conflict' && !form.dirty && !form.exactChoice
+    && form.borrowedRecoveryIds?.length === 1 ? form.borrowedRecoveryIds[0] : undefined;
+  const reviewRecoveryId = borrowed && recovery.choices.some(choice => choice.id === borrowed) ? borrowed : undefined;
   const save = async () => {
     if (isBusy || dictation.error || readOnly || !form.durable || !form.dirty || !form.status?.canSave || !shown.text.trim()) return;
     const original = (form.initialData as unknown as Sermon | null)?.thoughts.find(item => item.id === shown.id);
@@ -196,9 +201,9 @@ export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialO
         submitLabel={t('buttons.save')} savingLabel={t('buttons.saving')} saving={form.busy} cancelDisabled={isBusy} unsaved={form.dirty}
         submitDisabled={isBusy || Boolean(dictation.error) || readOnly || !form.durable || !form.dirty || !form.status?.canSave || !shown.text.trim()} />}>
     <div className="space-y-5">
-      <DataSyncStatus comparison={comparison} subject={form.recoveryIdentity} status={form.status} error={form.error ?? (missingOpening ? t('dataSync.missingOpeningVersion') : null)} errorWords={form.error ? form.errorWords : undefined} onRetry={form.retry}
+      <DataSyncStatus comparison={comparison} subject={form.recoveryIdentity} status={form.status} error={form.error ?? (missingOpening ? t('dataSync.missingOpeningVersion') : null)} errorWords={form.error ? form.errorWords : undefined} onRetry={reviewRecoveryId && !form.status?.readFailed && !form.error ? undefined : form.retry}
         onKeepLocal={() => resolve('local')} onAcceptRemote={() => resolve('remote')}
-        recoveryChoices={recovery.choices} recoveryLoading={recovery.loading} recoveryError={recovery.error}
+        recoveryChoices={recovery.choices} reviewRecoveryId={reviewRecoveryId} recoveryLoading={recovery.loading} recoveryError={recovery.error}
         onRecover={recovery.recover} onDiscardRecovery={recovery.discard} />
       <ThoughtOutlineField sermonOutline={sermon?.outline} section={outlineSection} outlinePointId={shown.outlinePointId} subPointId={shown.subPointId}
         disabled={readOnly} onSelect={(outlinePointId, subPointId) => change({ outlinePointId, subPointId })} />

@@ -7,6 +7,7 @@ import { useTextDictation } from '@/hooks/useTextDictation';
 
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
+import { editorIdentity } from '@/data-engine/editorIdentity';
 import { DataDocumentProvider, DataEngineProvider, useDataDocument } from '@/data-engine/react.client';
 import { settleEngine } from '../../test-utils/documentEngineHarness';
 import { membershipEngineHarness } from '../../test-utils/membershipEngineHarness';
@@ -499,4 +500,40 @@ it('undoes taking the other device thought locally and saves the visible text on
     expect(visible).toBe('Opening thought Laptop.');
     view.unmount();
   } finally { Date.now = originalNow; mockRealEditor = false; }
+});
+
+it.each(['local', 'remote', 'typing'] as const)('opens the exact saved thought after a page restart and waits for %s', async choice => {
+  const { harness, view, Workspace } = setup('a'); await ready(a.text);
+  fireEvent.change(screen.getByLabelText('Thought'), { target: { value: 'Laptop words' } }); await settle();
+  harness.replace({ ...original, metadata: { ...original.metadata!, revision: 2 },
+    value: { ...original.value!, thoughts: [{ ...a, text: 'Phone words' }, b] } });
+  await deliver(harness); await save(); await deliver(harness);
+  view.unmount();
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => ({ ...harness.createBrowser(),
+    editorId: (ref, slot = 'default') => editorIdentity('restarted', ref, slot, 'new-opening') }));
+  const restarted = render(<Workspace />);
+  try {
+    await ready('Laptop words'); await settle();
+    const review = await screen.findByRole('button', { name: 'dataSync.reviewSavedChange' });
+    expect(screen.queryByRole('button', { name: 'dataSync.retry' })).not.toBeInTheDocument();
+    expect(harness.read(resource).value?.thoughts).toEqual([{ ...a, text: 'Phone words' }, b]);
+    if (choice === 'typing') {
+      fireEvent.change(screen.getByLabelText('Thought'), { target: { value: 'Later unsubmitted words' } });
+      await settle(); await ready('Later unsubmitted words');
+      expect(screen.queryByRole('button', { name: 'dataSync.reviewSavedChange' })).not.toBeInTheDocument();
+      expect(harness.read(resource).value?.thoughts).toEqual([{ ...a, text: 'Phone words' }, b]);
+      return;
+    }
+    fireEvent.click(review);
+    const words = await screen.findByRole('region', { name: 'dataSync.versionComparison' });
+    expect(words).toHaveTextContent('Laptop words');
+    expect(words).toHaveTextContent('Phone words');
+    expect(harness.read(resource).value?.thoughts).toEqual([{ ...a, text: 'Phone words' }, b]);
+    fireEvent.click(within(words).getByRole('button', { name: choice === 'local' ? 'dataSync.useLocalVersion' : 'dataSync.useStoredVersion' }));
+    if (choice === 'remote') fireEvent.click(await screen.findByRole('button', { name: 'dataSync.confirmStoredField.confirm' }));
+    await deliver(harness);
+    const text = choice === 'local' ? 'Laptop words' : 'Phone words';
+    await ready(text);
+    expect(harness.read(resource).value?.thoughts).toEqual([{ ...a, text }, b]);
+  } finally { restarted.unmount(); }
 });
