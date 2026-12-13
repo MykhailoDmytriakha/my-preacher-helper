@@ -88,6 +88,8 @@ export interface StudyNoteReferenceEvidence {
   shownChange?: FieldChange;
   times?: Record<string, ActionTime>;
   observedRevisions?: Record<string, number>;
+  /** Own earlier requests of this queue, newest first: the saved row may be the work of one of them. */
+  ancestors?: string[];
 }
 
 export interface StudyNoteContentCapture {
@@ -292,6 +294,7 @@ export type DataCommand = CommandBase & (
       studyNoteTypeAction?: DocumentFieldStamp;
       studyNoteReferenceTimes?: Record<string, ActionTime>;
       studyNoteReferenceObservedRevisions?: Record<string, number>;
+      studyNoteReferencePredecessors?: string[];
       commentKindAction?: CommentKindStamp;
       commentPlaceAction?: CommentPlaceStamp;
       planTemplateNameAction?: DocumentFieldStamp;

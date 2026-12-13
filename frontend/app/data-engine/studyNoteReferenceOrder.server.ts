@@ -25,8 +25,9 @@ export type StudyNoteReferenceHistoryEntry = {
 const PROOF_FIELD = 'studyNoteReferenceActionTimes';
 const REMOVAL_FIELD = 'studyNoteReferenceRemovals';
 const MAX_REMOVALS = 128;
+const MAX_OPERATION_ID = 128;
 const rowDigest = (row: DocumentData): string => createHash('sha256').update(commandFingerprint(row)).digest('base64url');
-type ReferenceProof = { time: ActionTime | null; digest: string; origin: string; revision: number };
+type ReferenceProof = { time: ActionTime | null; digest: string; origin: string; revision: number; operationId?: string };
 type RemovalProof = { time: ActionTime | null; revision: number };
 
 function authoredDigest(row: DocumentData): string {
@@ -61,7 +62,8 @@ function currentTimes(raw: unknown, current: ResourceSnapshot) {
     const proof = Object.hasOwn(proofs, row.id) ? proofs[row.id] : undefined;
     const digest = rowDigest(row);
     if (object(proof) && proof.digest === digest && typeof proof.origin === 'string' && validRevision(proof.revision, current)) {
-      kept.set(row.id, { time: proofTime(proof.time), digest, origin: proof.origin, revision: proof.revision });
+      kept.set(row.id, { time: proofTime(proof.time), digest, origin: proof.origin, revision: proof.revision,
+        ...(typeof proof.operationId === 'string' && proof.operationId.length <= MAX_OPERATION_ID && { operationId: proof.operationId }) });
     }
   }
   return kept;
@@ -85,6 +87,9 @@ export function planStudyNoteReferenceOrder(command: DataCommand, current: Resou
     const revision = object(observations) && Object.hasOwn(observations, id) ? observations[id] : undefined;
     return validRevision(revision, current) ? revision : 0;
   };
+  // Absent from an older page: such a request is judged as before.
+  const ownRequests = Array.isArray(command.studyNoteReferencePredecessors) && command.studyNoteReferencePredecessors.every(id => typeof id === 'string')
+    ? command.studyNoteReferencePredecessors : undefined;
   const times = new Map<string, ActionTime>();
   const supplied = command.studyNoteReferenceTimes;
   if (Number.isFinite(serverMs) && object(supplied)) {
@@ -111,6 +116,9 @@ export function planStudyNoteReferenceOrder(command: DataCommand, current: Resou
       if (authoredId === stored.id && observedRevision(authoredId) >= (proof?.revision ?? current.metadata!.revision)) return 0;
       const time = times.get(authoredId);
       const when = chronology(time, proof?.time);
+      // The row was changed after this device saw it and no time orders the two: unless the change is the work of this device's own queue, the person decides.
+      if (!when && ownRequests && proof?.operationId && authoredId === stored.id && observedRevision(authoredId) < proof.revision
+        && !ownRequests.some(id => proof.operationId === id || proof.operationId!.startsWith(id + '-'))) return 'review';
       const aliasTarget = aliasTargets.has(stored.id);
       // A normal edit of the row already seen by this device does not displace a competing action.
       if (when && time && proof?.time && (authoredId !== stored.id || aliasTarget || !equalValues(observed.get(authoredId), stored))) {
@@ -230,7 +238,7 @@ export function metadataAfterStudyNoteReferences(metadata: EngineMetadata | null
     const origin = proof?.origin ?? authoredDigest(opening ?? requested);
     if (equalValues(stored, { ...requested, id: canonicalId })) {
       if (!proof || proof.digest !== digest || newAliases.has(id)) {
-        accepted.set(canonicalId, { digest, origin, revision: metadata.revision,
+        accepted.set(canonicalId, { digest, origin, revision: metadata.revision, ...(metadata.operationId && { operationId: metadata.operationId }),
           time: newAliases.has(id) && proof?.digest === digest ? newestTime(proof.time, time) : time });
       }
     } else if (newAliases.has(id) && proof) {

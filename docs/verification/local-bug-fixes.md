@@ -14639,3 +14639,7 @@ Places, other wordings and bases of a hard question did not say which save an ed
 ### 2026-12-13 — Say in the window that the theme is gone (BUG-20261213-question-window-silent-on-deleted-theme)
 
 A window of a new question said nothing when its theme was deleted on another device: the reason stood on the page behind it. The window now says so itself, leaves the deleted theme out of the choice and keeps the words. The question is written without a theme only when the person presses the button.
+
+### 2026-12-13 — Follow the own chain in the places of a note (BUG-20261119-merged-reference-lagging-writer-review)
+
+Without a known clock a place taken out and put back in a row asked the person about his own edits. A save now names the own saves before it, and the server counts them as known. Old pages and old records behave as before. Each of the four parts was switched off in turn and turned its test red.

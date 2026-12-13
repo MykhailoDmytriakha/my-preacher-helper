@@ -748,6 +748,19 @@ function captureSermonPlan(baseline: ResourceSnapshot, draft: DocumentData | nul
   return capturePlanTextEvidence({ before: sermonPlanBasis(baseline, predecessor), after: draft });
 }
 
+const MAX_OWN_ANCESTORS = 64;
+/** The requests of this queue that stand before a new one, newest first; the first one that is gone from the queue is named and ends the list. */
+function ownAncestors(records: readonly CommitRequest[], predecessor: CommitRequest | undefined): string[] {
+  const byId = new Map(records.map(record => [record.id, record]));
+  const ids: string[] = [];
+  for (let cursor = predecessor; cursor && ids.length < MAX_OWN_ANCESTORS;) {
+    ids.push(cursor.id);
+    if (cursor.predecessor && !byId.has(cursor.predecessor)) ids.push(cursor.predecessor);
+    cursor = cursor.predecessor ? byId.get(cursor.predecessor) : undefined;
+  }
+  return ids;
+}
+
 /** Saved intent lives independently of editors. Only this queue prepares its commands. */
 export class CommitQueue {
   private owner: string | null = null;
@@ -1176,7 +1189,7 @@ export class CommitQueue {
       && analysisOpening?.type === 'analysis' && intent.draft?.type === 'analysis' && !sameAnalysisFrame(analysisOpening, intent.draft)
       ? boundedCapturedActionTime(editorAction.time) : undefined;
     const studyNoteReferenceEvidence = baseline.resource.collection === 'studyNotes' && editorAction && 'referenceEvidence' in editorAction
-      ? editorAction.referenceEvidence : undefined;
+      ? { ...editorAction.referenceEvidence, ancestors: ownAncestors(records, predecessor) } : undefined;
     const checkRetry = intent.preparationCheckRetry;
     if (checkRetry && !validPreparationCheckRetry(intent, checkRetry)) {
       throw Object.assign(new Error('The recovered preparation check changed'), { code: 'decision-changed' });
@@ -2003,6 +2016,8 @@ export class CommitQueue {
       const evidence = record.studyNoteReferenceEvidence;
       if (evidence?.times) command.studyNoteReferenceTimes = clone(evidence.times);
       if (evidence?.observedRevisions) command.studyNoteReferenceObservedRevisions = clone(evidence.observedRevisions);
+      // A request that names its own earlier requests, even none, can be told from a request of an older page.
+      if (evidence?.observedRevisions && evidence.ancestors) command.studyNoteReferencePredecessors = [...evidence.ancestors];
     }
     if (firstMeeting && command.kind === 'update') {
       command.changes = command.changes.map(change => change.path[0] === 'meetingDates' ? clone(firstMeeting) : change);
