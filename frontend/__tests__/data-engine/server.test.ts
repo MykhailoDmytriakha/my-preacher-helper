@@ -1049,6 +1049,55 @@ describe('relation scope with unrelated owner documents', () => {
         expect(transactionReadBatches.at(-1)).toHaveLength(sources.length + (destination ? 4 : 3));
       });
 
+    it.each(['first', 'last'])('counts a renamed source only once when checking a removal (source %s)', async order => {
+      const member = { collection: 'sermons', id: 'g' };
+      documents.set('sermons/g', { ...documents.get('sermons/g'), _dataEngine: {
+        protocol: 1, generation: 'known-member', revision: 1, deleted: false,
+      } });
+      const added = await processCommand(owner, alpha(earlier));
+      if (added.kind !== 'acknowledged') throw new Error('Expected the setup assignment to be saved');
+      const generation = added.snapshot.metadata!.generation;
+      expect(await processCommand(owner, { ...alpha(later), operationId: 'remove-before-edits', generation,
+        edits: [{ resource: seriesA, generation, beforeItems: [sermon], afterItems: [],
+          membership: { time: later, observedRevision: added.snapshot.metadata!.revision, added: [], removed: membership(later).added } }] }))
+        .toMatchObject({ kind: 'acknowledged' });
+
+      const others = Array.from({ length: 8 }, (_, i) => 'other-' + i);
+      others.forEach(id => putSeries(id));
+      const catalog = HEADS_COLLECTION + '/' + collectionHeadId(owner, 'series');
+      const read = () => readSeriesRemovalProof(owner, seriesA, member);
+      for (const id of order === 'first' ? [seriesA.id, ...others] : [...others, seriesA.id]) {
+        const current = await readDocument(owner, { collection: 'series', id });
+        const changed = { ...current.value!, title: 'Renamed ' + id };
+        const command = prepareDomainCommand(owner, 'rename-' + id, current, changed).command;
+        expect(await processCommand(owner, command)).toMatchObject({ kind: 'acknowledged' });
+      }
+
+      const before = transactionWrites.length;
+      expect(await read()).toMatchObject({ member, stored: { resource: seriesA, value: { title: 'Renamed alpha', items: [] } } });
+      const paths = transactionReadBatches.at(-1)!;
+      expect(paths).toHaveLength(4 + 8);
+      expect(paths.slice(4).sort()).toEqual(others.map(id => 'series/' + id));
+      expect(paths.filter(path => path === 'series/alpha')).toHaveLength(1);
+
+      const first = documents.get('series/other-0')!;
+      documents.set('series/other-0', { ...first, items: [sermon], sermonIds: ['g'] });
+      expect(await read()).toBeNull();
+      documents.set('series/other-0', first);
+      const head = documents.get(catalog)!;
+      for (const recentSeries of [undefined, { ...head.recentSeries as Raw, digest: 'invalid' }]) {
+        documents.set(catalog, { ...head, recentSeries });
+        expect(await read()).toBeNull();
+        expect(transactionReadBatches.at(-1)).toHaveLength(4);
+      }
+      documents.set(catalog, head);
+      expect(transactionWrites).toHaveLength(before);
+      const newest = { earliestMs: later.earliestMs + 1000, latestMs: later.latestMs + 1000 };
+      expect(await processCommand(owner, beta(newest))).toMatchObject({ kind: 'acknowledged' });
+      expect(await read()).toBeNull();
+      expect(documents.get('series/beta')!.sermonIds).toContain('g');
+    });
+
     it.each([false, true])('proves both members in one read-only catalog snapshot; separate source series = %s', async separate => {
       const second = { ...member('batch-second'), position: 2 };
       const otherSource = { collection: 'series', id: 'gamma' };

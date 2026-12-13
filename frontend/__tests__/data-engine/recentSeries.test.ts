@@ -19,6 +19,12 @@ describe('recent series in a catalog check', () => {
         const actual = seriesChangedSince(owner, after, history.length, recentSeries);
         if (distinct.size > 8) expect(actual).toBeUndefined();
         else expect(actual?.sort()).toEqual([...distinct].sort());
+
+        // A fully read source consumes no extra read, but must not cover anyone else.
+        const remaining = seriesChangedSince(owner, after, history.length, recentSeries, new Set(['first']));
+        distinct.delete('first');
+        if (distinct.size > 8) expect(remaining).toBeUndefined();
+        else expect(remaining?.sort()).toEqual([...distinct].sort());
       }
     }
   });

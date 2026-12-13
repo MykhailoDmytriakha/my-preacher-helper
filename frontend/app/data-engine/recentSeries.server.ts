@@ -8,7 +8,10 @@ import type { DocumentData } from './types';
 // A short check already reads up to four change pointers and four series.
 // For a longer interval spend at most the same eight reads, all on distinct series.
 export const SERIES_POINTER_LIMIT = 4;
-const limit = SERIES_POINTER_LIMIT * 2;
+const readLimit = SERIES_POINTER_LIMIT * 2;
+// The removal source has already been read in the same transaction. Its rename
+// may occupy one history entry without costing another document read.
+const limit = readLimit + 1;
 
 type Entry = { id: string; version: number };
 type RecentSeries = { floor: number; changes: Entry[] };
@@ -46,8 +49,10 @@ export function recordRecentSeries(owner: string, version: number, head: Documen
   return { floor, changes: kept, digest: digest(owner, floor, kept) };
 }
 
-export function seriesChangedSince(owner: string, after: number, version: number, raw: unknown): string[] | undefined {
+export function seriesChangedSince(owner: string, after: number, version: number, raw: unknown,
+  covered?: ReadonlySet<string>): string[] | undefined {
   const recent = read(owner, version, raw);
   if (!recent || after < recent.floor) return;
-  return recent.changes.filter(row => row.version > after).map(row => row.id);
+  const ids = recent.changes.filter(row => row.version > after && !covered?.has(row.id)).map(row => row.id);
+  return ids.length <= readLimit ? ids : undefined;
 }

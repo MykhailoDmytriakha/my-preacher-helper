@@ -1526,9 +1526,9 @@ async function seriesChangesPreserveProof(transaction: Transaction, owner: strin
   const count = version - after;
   const changed = new Set<string>();
   if (count > SERIES_POINTER_LIMIT) {
-    const ids = seriesChangedSince(owner, after, version, recent);
+    const ids = seriesChangedSince(owner, after, version, recent, covered);
     if (!ids) return false;
-    for (const id of ids) if (!covered.has(id)) changed.add(id);
+    for (const id of ids) changed.add(id);
   } else {
     const changes = await transaction.getAll(...Array.from({ length: count }, (_, index) =>
       catalog.collection('changes').doc(sequenceId(after + index + 1))));
