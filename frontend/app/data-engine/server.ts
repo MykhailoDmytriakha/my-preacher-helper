@@ -69,6 +69,7 @@ import { PRAYER_STATUS_QUEUED, PRAYER_STATUS_REVIEW, PRAYER_STATUS_SETTLED } fro
 import { expandPreachDateNotes, PREACH_DATE_DETAIL_QUEUED, PREACH_DATE_DETAIL_SETTLED, PREACH_DATE_FIELD_POLICY, PREACH_DATE_NOTE_QUEUED, PREACH_DATE_NOTE_SETTLED, preachDateFieldTarget, preachDateNoteConflictId, type PreachDateField, type PreachDateFieldHistoryPage, type PreachDateFieldValue } from './preachDateFieldAction';
 import { alignPreachStatusCommand, PREACH_STATUS_POLICY, type PreachStatusHistoryPage, type PreachStatusValue } from './preachStatusAction';
 import { mergeFields, advanceResourceSnapshot, commandFingerprint, getResourcePolicy, isValidIdentifier, MAX_RELATION_RESOURCES, TOMBSTONE_OWNER_FIELD, validateCommand } from './protocol';
+import { SERIES_POINTER_LIMIT, seriesChangedSince } from './recentSeries.server';
 import { validateResourceDocument } from './resourceSchemas';
 import { metadataAfterRowDetails, orderRowDetails, type RowDetailOrder } from './rowDetailOrder.server';
 import { existingRowField, rowConflictPath, rowConflictValue } from './rowFieldAction';
@@ -131,7 +132,6 @@ const MAX_RECEIPT_BYTES = 1_000_000;
 const MAX_EXACT_RECEIPT_PARTS = 20;
 const MAX_EFFECT_BYTES = 8 * 1024 * 1024;
 const MAX_READ_RESPONSE_BYTES = 4 * 1024 * 1024;
-const MAX_SERIES_PROOF_CHANGES = 4;
 const RECEIPTS = '_dataEngineReceipts';
 const INVALID_ARGUMENT = 'invalid-argument';
 const PERMISSION_DENIED = 'permission-denied';
@@ -1521,18 +1521,23 @@ export async function readSeriesCatalogProof(owner: string, sources: readonly Re
 
 /** Verify intervening series changes inside the same catalog snapshot. */
 async function seriesChangesPreserveProof(transaction: Transaction, owner: string, catalog: DocumentReference,
-  after: number, version: number, covered: ReadonlySet<string>, members: ReadonlySet<string>): Promise<boolean> {
+  after: number, version: number, covered: ReadonlySet<string>, members: ReadonlySet<string>, recent: unknown): Promise<boolean> {
   const count = version - after;
-  if (count > MAX_SERIES_PROOF_CHANGES) return false;
-  const changes = await transaction.getAll(...Array.from({ length: count }, (_, index) =>
-    catalog.collection('changes').doc(sequenceId(after + index + 1))));
-  if (changes.length !== count) return false;
   const changed = new Set<string>();
-  for (const [index, document] of changes.entries()) {
-    const raw = document.data();
-    const pointer = raw && parseChangePointer('series', document.id, raw);
-    if (pointer?.version !== after + index + 1) return false;
-    if (!covered.has(pointer.resource.id)) changed.add(pointer.resource.id);
+  if (count > SERIES_POINTER_LIMIT) {
+    const ids = seriesChangedSince(owner, after, version, recent);
+    if (!ids) return false;
+    for (const id of ids) if (!covered.has(id)) changed.add(id);
+  } else {
+    const changes = await transaction.getAll(...Array.from({ length: count }, (_, index) =>
+      catalog.collection('changes').doc(sequenceId(after + index + 1))));
+    if (changes.length !== count) return false;
+    for (const [index, document] of changes.entries()) {
+      const raw = document.data();
+      const pointer = raw && parseChangePointer('series', document.id, raw);
+      if (pointer?.version !== after + index + 1) return false;
+      if (!covered.has(pointer.resource.id)) changed.add(pointer.resource.id);
+    }
   }
   if (!changed.size) return true;
   const snapshots = await transaction.getAll(...[...changed].map(id => adminDb.collection('series').doc(id)));
@@ -1602,7 +1607,7 @@ async function readSeriesCatalogProofAt(transaction: Transaction, owner: string,
   if (checkedThrough < catalogVersion) {
     const covered = new Set(sources.map(resource => resource.id));
     if (destination) covered.add(destination.id);
-    if (!await seriesChangesPreserveProof(transaction, owner, catalog, checkedThrough, catalogVersion, covered, selected)) return null;
+    if (!await seriesChangesPreserveProof(transaction, owner, catalog, checkedThrough, catalogVersion, covered, selected, catalogHead.data()?.recentSeries)) return null;
   }
   return { sources: stored, members, catalogVersion, ...(target && { destination: target }) };
 }

@@ -989,6 +989,61 @@ describe('relation scope with unrelated owner documents', () => {
         expect(await read()).toBeNull();
         expect(transactionReadBatches.at(-1)).toHaveLength(sources.length + (destination ? 4 : 3));
         expect(transactionWrites).toHaveLength(writes);
+
+        // A long sequence of title edits to the same two series should cost at most one read per series.
+        documents.set(catalog, savedHead);
+        const another = { collection: 'series', id: 'another' };
+        putSeries(another.id);
+        for (let n = 1; n <= 9; n++) {
+          const series = n % 2 ? another : independent;
+          const current = await readDocument(owner, series);
+          const changed = { ...current.value!, title: 'Title edit ' + n };
+          const command = prepareDomainCommand(owner, 'unrelated-' + n, current, changed).command;
+          expect(await processCommand(owner, command)).toMatchObject({ kind: 'acknowledged' });
+        }
+        const longHead = documents.get(catalog)!;
+        const afterWrites = transactionWrites.length;
+        expect(await read()).toMatchObject({ catalogVersion: beforeTitle + 10, members: [resource] });
+        const paths = transactionReadBatches.at(-1)!;
+        expect(paths).toHaveLength(sources.length + (destination ? 4 : 3) + 2);
+        expect(paths.slice(-2).sort()).toEqual(['series/another', 'series/independent']);
+
+        // Even one overlapping copy prevents the action from being retired.
+        const neighbor = documents.get('series/another')!;
+        documents.set('series/another', { ...neighbor, items: [sermon], sermonIds: [sermon.refId] });
+        expect(await read()).toBeNull();
+        documents.set('series/another', neighbor);
+        for (const unusable of [undefined, savedHead.recentSeries, { ...longHead.recentSeries as Raw, changes: [] }]) {
+          documents.set(catalog, { ...longHead, recentSeries: unusable });
+          expect(await read()).toBeNull();
+          expect(transactionReadBatches.at(-1)).toHaveLength(sources.length + (destination ? 4 : 3));
+        }
+        expect(transactionWrites).toHaveLength(afterWrites);
+
+        // The ninth distinct series cannot evict one of the checked documents silently.
+        documents.set(catalog, longHead);
+        for (let index = 3; index <= 9; index++) {
+          const next = { collection: 'series', id: 'unrelated-' + index };
+          putSeries(next.id);
+          const current = await readDocument(owner, next);
+          const changed = { ...current.value!, title: 'Other title ' + index };
+          const command = prepareDomainCommand(owner, 'edit-extra-' + index, current, changed).command;
+          expect(await processCommand(owner, command)).toMatchObject({ kind: 'acknowledged' });
+          if (index === 8) {
+            expect(await read()).toMatchObject({ members: [resource] });
+            expect(transactionReadBatches.at(-1)).toHaveLength(sources.length + (destination ? 4 : 3) + 8);
+            const first = documents.get('series/independent')!;
+            for (const invalid of [undefined, { ...first, userId: 'elsewhere' }, { ...first, _dataEngine: undefined },
+              { ...first, items: [], sermonIds: [sermon.refId] }]) {
+              if (invalid) documents.set('series/independent', invalid);
+              else documents.delete('series/independent');
+              expect(await read()).toBeNull();
+            }
+            documents.set('series/independent', first);
+          }
+        }
+        expect(await read()).toBeNull();
+        expect(transactionReadBatches.at(-1)).toHaveLength(sources.length + (destination ? 4 : 3));
       });
 
     it.each([false, true])('proves both members in one read-only catalog snapshot; separate source series = %s', async separate => {

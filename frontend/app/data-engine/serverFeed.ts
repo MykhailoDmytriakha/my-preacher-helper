@@ -1,5 +1,6 @@
 import { collectionHeadRef } from './feed';
 import { isValidIdentifier } from './protocol';
+import { recordRecentSeries } from './recentSeries.server';
 
 import type { CollectionChanges, DocumentData, ResourceSnapshot } from './types';
 
@@ -39,11 +40,13 @@ export function planFeedWrites(owner: string, operationId: string, effects: Reso
     const headId = collectionHeadId(owner, collection);
     let version = readHeadVersion(owner, collection, heads.get(collection));
     if (!Number.isSafeInteger(version + ids.size + 1)) return invalid('change-feed-exhausted');
-    for (const id of [...ids].sort()) {
+    const ordered = [...ids].sort();
+    const recentSeries = collection === 'series' ? recordRecentSeries(owner, version, heads.get(collection), ordered) : undefined;
+    for (const id of ordered) {
       version++;
       writes.push({ path: [HEADS_COLLECTION, headId, 'changes', sequenceId(version)], value: { resource: { collection, id }, version } });
     }
-    writes.push({ path: [HEADS_COLLECTION, headId], value: { userId: owner, collection, version,
+    writes.push({ path: [HEADS_COLLECTION, headId], value: { userId: owner, collection, version, ...(recentSeries && { recentSeries }),
       _dataEngine: { protocol: 1, generation: headId, revision: version + 1, deleted: false, operationId } } });
   }
   return writes;
