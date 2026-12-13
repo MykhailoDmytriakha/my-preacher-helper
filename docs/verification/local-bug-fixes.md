@@ -14240,3 +14240,7 @@ After leaving Sermons → open a sermon before pressing the check mark, the loca
 Three checks failed before the fix. All 60 focused checks passed. In hidden Chrome with local emulators, a delayed local write protected the title through a failed navigation. After returning, the chosen title opened and saved. Reopening Ruth 1:6 while the phone had moved to Ruth 1:9, cancelling and reopening preserved both values. A separate live tab still had Ruth 1:12.
 
 After rollout, leave a disposable sermon while typing a title, return, preview the local copy, cancel once, then open it again and explicitly save. Reload and verify the new title and no stale copy.
+
+### 2026-12-13 — Confirm the cached TypeScript check on the deployed build (BUG-20261119-vercel-typecheck-trusts-previous-build-cache)
+
+The production build includes 445d277d5. The [Vercel log for main a3c8ce9](https://vercel.com/mykhailos-projects-97382f6c/my-preacher-helper/B4XaB61u3GJ95eKrS3owuZhK9HSe) reports a restored build cache at 07:49:07 UTC, one TypeScript validation starting at 07:49:14 and completing in 184.15 seconds at 07:52:19, followed by Ready. The release suite included `scripts/__tests__/build-production.test.js`. The earlier local replay covers the stale-cache retry, a genuine type error and an interrupted compiler. This deployment exercised the normal cached path.
