@@ -231,13 +231,62 @@ describe.each(evictionRoutes)('after eviction by the %s', route => {
     expect(world.history(councilText.resource)).toEqual([]);
   });
 
-  it('still asks on a later clocked edit from an older opening without a reselection', async () => {
+  it('takes a later clocked edit from an older opening only while the time of the other edit is known', async () => {
     const { edit, update, interval } = await councilEdits();
     const otherEdit = await processCommand(owner, edit('other-edit', opening, first, interval(100, 120)));
     expect(otherEdit).toMatchObject({ kind: 'acknowledged' });
     await evictCouncilTextProof(route, update);
-    // The later clock would win against a retained proof (see the control below); without the proof the order is unknown.
-    await expectAskedAfter([], edit('edit-from-old-opening', opening, final, interval(200, 220)), first);
+    const later = edit('edit-from-old-opening', opening, final, interval(200, 220));
+    if (route === 'document proof budget') {
+      await expectAskedAfter([], later, first);
+      return;
+    }
+    // A row that lost its place in the list keeps the time of its last write, and the later clock wins as in the control below.
+    expect(await processCommand(owner, later)).toMatchObject({ kind: 'acknowledged' });
+    expect(councilText.read((await world.snapshot(councilText.resource)).value)).toBe(final);
+    expect(world.history(councilText.resource)).toMatchObject([{ fields: [expect.objectContaining({ value: first })] }]);
+  });
+});
+
+it('gives up the time of an evicted save before its name when the document is very large', async () => {
+  const { edit, update, interval } = await councilEdits();
+  expect((await processCommand(owner, edit('B', opening, first, interval(100, 120)))).kind).toBe('acknowledged');
+  const { resource, proofKey, proofField } = councilText;
+  const grown = diffFields({ title: 'Council' }, { title: 'x'.repeat(720 * 1024) });
+  const result = await processCommand(owner, update('grow-council', grown));
+  expect(result.kind).toBe('acknowledged');
+  await evictCouncilTextProof('row proof limit', update);
+  const metadata = world.server.documents.get(`${resource.collection}/${resource.id}`)!._dataEngine as
+    Record<string, Record<string, { evictions: { rows: object[] } }>>;
+  expect(metadata[proofKey][proofField].evictions.rows).toContainEqual({ rowId: expect.any(String), revision: 2, operationId: 'B' });
+  await expectAskedAfter([], edit('late', opening, final, interval(200, 220)), first);
+});
+
+describe.each(['first', 'second'] as const)('two equal saves in an unknown order, with the %s of them evicted', evicted => {
+  async function equalSaves() {
+    const edits = await councilEdits();
+    const { edit, update, interval } = edits;
+    const evict = () => evictCouncilTextProof('row proof limit', update);
+    expect((await processCommand(owner, edit('B', opening, first, interval(100, 120)))).kind).toBe('acknowledged');
+    if (evicted === 'first') await evict();
+    expect((await processCommand(owner, edit('A', opening, first, interval(110, 250)))).kind).toBe('acknowledged');
+    if (evicted === 'second') await evict();
+    return edits;
+  }
+
+  it.each([
+    ['later than both', 300, final, first], ['earlier than both', 50, first, final],
+  ] as const)('orders an edit %s without a question', async (_label, at, words, displaced) => {
+    const { edit, interval } = await equalSaves();
+    expect((await processCommand(owner, edit('C', opening, final, interval(at, at + 20)))).kind).toBe('acknowledged');
+    expect(councilText.read((await world.snapshot(councilText.resource)).value)).toBe(words);
+    expect(world.history(councilText.resource)).toMatchObject([{ fields: [expect.objectContaining({ value: displaced })] }]);
+  });
+
+  it('asks about an edit inside their interval and about an untimed continuation of either', async () => {
+    const { edit, interval } = await equalSaves();
+    await expectAskedAfter([], edit('C', opening, final, interval(180, 200)), first);
+    for (const own of ['A', 'B']) await expectAskedAfter([], edit(`after-${own}`, first, final, null, 1, own), first);
   });
 });
 

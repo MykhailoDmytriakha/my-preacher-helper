@@ -13,6 +13,8 @@ import type { RowFieldTarget, RowValue } from './rowFieldAction';
 import type { ConflictDetail, DataCommand, ResourceSnapshot } from './types';
 
 const MAX_PROOFS = 32;
+/** Evidence written after this one may need up to 256 KiB, see tagProofStorage. The times of evicted writes yield to it. */
+const EVICTED_TIME_RESERVE = 256 * 1024;
 
 type Update = Extract<DataCommand, { kind: 'update' }>;
 type RepairSource = { digest: string; revision: number };
@@ -78,11 +80,18 @@ function readProofs(raw: unknown, key: string, field: string) {
       ...(Array.isArray(item.priorFrames) && item.priorFrames.length <= MAX_PRIOR_FRAMES && item.priorFrames.every(proofDigest)
         && { priorFrames: item.priorFrames }) }] : [];
   });
-  return { values, floor, evictions: object(stored) ? stored.evictions : undefined };
+  return { values, floor, evicted: rowEvictions(object(stored) ? stored.evictions : undefined, floor) };
 }
+type StoredProofs = ReturnType<typeof readProofs>;
 
-/** The last write of a row whose full proof made room for newer rows. `operationId` names it when its order was known. */
-type Eviction = { revision: number; operationId?: string };
+/**
+ * The last write of a row whose full proof made room for newer rows. `operationId` names it when its order was known. A known
+ * time stays with the digest of the value it left, and they are only evidence together: the time says when this value was
+ * written, and nothing about a value that replaced it without a proof. A time without a name is the `repeatTime` of equal saves.
+ * An untimed choice does not keep its `retainedChoiceTime` here: a late edit of it still asks.
+ */
+type Eviction = { revision: number; operationId?: string; time?: ActionTime; digest?: string };
+type EvictedRow = Eviction & { rowId: string };
 
 /** Old metadata only recorded a field-wide floor. Keep that uncertainty until an opening has seen it. */
 function rowEvictions(value: unknown, floor: number) {
@@ -93,24 +102,41 @@ function rowEvictions(value: unknown, floor: number) {
     if (!object(entry) || !boundedRowId(entry.rowId) || !proofRevision(entry.revision) || entry.revision > floor) {
       return { untracked: floor, rows: new Map<string, Eviction>() };
     }
+    const time = boundedActionTime(entry.time);
     if (entry.revision >= (rows.get(entry.rowId)?.revision ?? 0)) rows.set(entry.rowId, { revision: entry.revision,
-      ...(typeof entry.operationId === 'string' && { operationId: entry.operationId }) });
+      ...(typeof entry.operationId === 'string' && { operationId: entry.operationId }),
+      ...(time && proofDigest(entry.digest) && { time, digest: entry.digest }) });
   }
   return { untracked: value.untracked, rows };
 }
 
-function retainRowEvictions(value: unknown, floor: number, dropped: readonly Proof[], active: readonly Proof[], live: Set<string>) {
-  const { untracked, rows } = rowEvictions(value, floor);
-  for (const { rowId, revision, operationId, time, causal } of dropped) {
-    if (revision >= (rows.get(rowId)?.revision ?? 0)) rows.set(rowId, { revision, ...((time || causal) && { operationId }) });
+function retainRowEvictions(evicted: StoredProofs['evicted'], dropped: readonly Proof[], active: readonly Proof[], live: Set<string>) {
+  const rows = new Map(evicted.rows);
+  for (const { rowId, revision, operationId, time: written, repeatTime, causal, digest: value } of dropped) {
+    const time = written ?? repeatTime;
+    if (revision >= (rows.get(rowId)?.revision ?? 0)) {
+      rows.set(rowId, { revision, ...((written || causal) && { operationId }), ...(time && { time, digest: value }) });
+    }
   }
   for (const { rowId } of active) rows.delete(rowId);
-  return { untracked, rows: [...rows].filter(([id]) => live.has(id)).map(([rowId, eviction]) => ({ rowId, ...eviction })) };
+  return { untracked: evicted.untracked,
+    rows: [...rows].filter(([id]) => live.has(id)).map(([rowId, eviction]): EvictedRow => ({ rowId, ...eviction })) };
 }
 
-function matchingProof(values: Proof[], rowId: string, born: string, value: RowValue, scope: RowValue | undefined, revision: number) {
+const withoutTime = ({ rowId, revision, operationId }: EvictedRow): EvictedRow => ({ rowId, revision, ...(operationId !== undefined && { operationId }) });
+
+/** The proof of the write that put this value here: the full one, or what its eviction kept of it. */
+function matchingProof({ values, evicted }: StoredProofs, rowId: string, born: string, value: RowValue, scope: RowValue | undefined,
+  revision: number): Proof | undefined {
   const key = digest(born, value, scope);
-  return values.find(proof => proof.rowId === rowId && proof.revision <= revision && proof.digest === key);
+  const proof = values.find(item => item.rowId === rowId && item.revision <= revision && item.digest === key);
+  if (proof || values.some(item => item.rowId === rowId)) return proof;
+  const last = evicted.rows.get(rowId);
+  if (!last?.time || last.digest !== key || last.revision > revision) return undefined;
+  const { time, operationId } = last;
+  return { rowId, digest: key, revision: last.revision,
+    // Equal saves in an unknown order have no writer to follow. Only an edit outside their interval is ordered.
+    ...(operationId === undefined ? { time: null, repeatTime: time, operationId: '' } : { time, operationId }) };
 }
 
 type ProofIdentity = Pick<RowDetailPolicy<string, RowValue>, 'proofs' | 'proofRowId'>;
@@ -118,13 +144,13 @@ const proofRowId = (policy: ProofIdentity, rowId: string) => policy.proofRowId?.
 
 export function readRowDetailProofState(raw: unknown, policy: ProofIdentity, field: string,
   rowId: string, born: string, value: RowValue, scope: RowValue | undefined, revision: number) {
-  const { values, floor, evictions } = readProofs(raw, policy.proofs, field);
+  const stored = readProofs(raw, policy.proofs, field);
   const id = proofRowId(policy, rowId);
-  const proof = matchingProof(values, id, born, value, scope, revision);
-  if (!proof && values.some(item => item.rowId === id)) return { proof, floor: Math.min(floor, revision) };
-  const { untracked, rows } = rowEvictions(evictions, floor);
-  const evicted = rows.get(id);
-  return { proof, floor: Math.min(Math.max(untracked, evicted?.revision ?? 0), revision), evictedOperationId: evicted?.operationId };
+  const proof = matchingProof(stored, id, born, value, scope, revision);
+  if (!proof && stored.values.some(item => item.rowId === id)) return { proof, floor: Math.min(stored.floor, revision) };
+  const { untracked, rows } = stored.evicted;
+  const last = rows.get(id);
+  return { proof, floor: Math.min(Math.max(untracked, last?.revision ?? 0), revision), evictedOperationId: last?.operationId };
 }
 
 export function readRowDetailProof(raw: unknown, policy: ProofIdentity, field: string,
@@ -151,10 +177,10 @@ export function continuousRowDetailFrame(proof: Proof | undefined): boolean {
 
 export function needsLegacyRowDetailOpeningReview(raw: unknown, policy: ProofIdentity, field: string,
   rowId: string, born: string, value: RowValue, revision: number): boolean {
-  const { values, floor } = readProofs(raw, policy.proofs, field);
-  const proof = matchingProof(values, proofRowId(policy, rowId), born, value, undefined, revision);
+  const stored = readProofs(raw, policy.proofs, field);
+  const proof = matchingProof(stored, proofRowId(policy, rowId), born, value, undefined, revision);
   // An evicted creation proof alone cannot hide a change back to the opening.
-  return proof ? !continuousRowDetailFrame(proof) : floor > 1;
+  return proof ? !continuousRowDetailFrame(proof) : stored.floor > 1;
 }
 
 function nextPriorFrames(prior: Proof | undefined, hasOpening: boolean, changed: boolean): string[] | undefined {
@@ -367,7 +393,7 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
       if (repair && !time && previousBirths.get(rowId) === born && equalValues(previous.get(rowId), repair.before)
         && equalValues(repair.after, value)) {
         const source = digest(born, repair.before, previousScopes?.get(rowId));
-        const prior = stored.values.find(proof => proof.rowId === proofId && proof.digest === source && proof.revision < metadata.revision);
+        const prior = matchingProof(stored, proofId, born, repair.before, previousScopes?.get(rowId), metadata.revision - 1);
         const repairs = [{ digest: source, revision: metadata.revision }, ...(prior?.repairs ?? []).filter(item => item.digest !== source)]
           .slice(0, MAX_REPAIR_SOURCES);
         return [{
@@ -385,7 +411,7 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
       const retainChoiceTime = !time && !changed && !scopeChanged && reaffirmations.has(rowId);
       const repeated = !time && !changed && !scopeChanged && ambiguousRepeats.has(rowId) ? timedChoices.get(rowId)?.time : undefined;
       const prior = (remembersOpenings || retainChoiceTime || repeated) && oldValue !== undefined
-        ? matchingProof(stored.values, proofId, born, oldValue, oldScope, metadata.revision - 1) : undefined;
+        ? matchingProof(stored, proofId, born, oldValue, oldScope, metadata.revision - 1) : undefined;
       const earlierChoiceTime = retainChoiceTime ? prior?.time ?? prior?.retainedChoiceTime : undefined;
       const acceptedChoice = retainChoiceTime ? timedChoices.get(rowId) : undefined;
       const acceptedChoiceTime = acceptedChoice?.rowCreatedAt === born && equalValues(acceptedChoice.after, value)
@@ -423,13 +449,18 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
     const active = retained.slice(0, MAX_PROOFS);
     const floor = dropped.reduce((revision, proof) => Math.max(revision, proof.revision), stored.floor);
     const evictions = floor > 0
-      ? retainRowEvictions(stored.evictions, stored.floor, dropped, active, new Set(proofIds?.keys() ?? current.keys()))
+      ? retainRowEvictions(stored.evicted, dropped, active, new Set(proofIds?.keys() ?? current.keys()))
       : undefined;
     return retained.length || floor ? [[field, { proofs: active, floor, ...(evictions && { evictions }) }]] : [];
   }));
   if (!Object.keys(proofs).length) return metadata;
   const result = { ...metadata, [policy.proofs]: proofs };
-  if (!Object.values(proofs).some(field => field.evictions) || documentProofHeadroom(snapshot.value, result) >= 0) return result;
+  if (!Object.values(proofs).some(field => field.evictions)) return result;
+  if (documentProofHeadroom(snapshot.value, result) >= EVICTED_TIME_RESERVE) return result;
+  // Under document pressure the times go first, then the rows. Their floor still makes older writes ask.
+  const untimed = { ...metadata, [policy.proofs]: Object.fromEntries(Object.entries(proofs).map(([field, { evictions, ...rest }]) =>
+    [field, { ...rest, ...(evictions && { evictions: { ...evictions, rows: evictions.rows.map(withoutTime) } }) }])) };
+  if (documentProofHeadroom(snapshot.value, untimed) >= 0) return untimed;
   const coarse = Object.fromEntries(Object.entries(proofs).map(([field, { proofs, floor }]) => [field, { proofs, floor }]));
   return { ...metadata, [policy.proofs]: coarse };
 }

@@ -11629,17 +11629,21 @@ describe('deleting an outline node while a thought is linked to it', () => {
     });
   });
 
-  it('keeps the latest deliberate assignment proof even after its point was deleted', async () => {
+  it.each([0, 33])('keeps the latest deliberate assignment proof even after %i thoughts were added and its point was deleted', async added => {
     const f = fixture(true);
     const later = { ...f.move, operationId: 'later-explicit-assignment',
       thoughtPlacementActions: f.move.thoughtPlacementActions.map(action => ({ ...action, time: f.time(85) })) };
     expect(await processCommand(f.owner, f.create)).toMatchObject({ kind: 'acknowledged' });
     expect(await processCommand(f.owner, later)).toMatchObject({ kind: 'acknowledged' });
+    // More new thoughts than the document keeps full placement proofs for.
+    const extra = Array.from({ length: added }, (_, index) => ({ ...f.initial[1], id: `added-${index}`, outlinePointId: 'alternate' }));
+    if (added) expect(await processCommand(f.owner, { ...f.remove, operationId: 'add-thoughts',
+      changes: [f.change('thoughts', [f.expected[0], f.initial[1]], [f.expected[0], f.initial[1], ...extra])] })).toMatchObject({ kind: 'acknowledged' });
     const saved = (await readDocument(f.owner, resource)).value!;
     const detached = { ...f.expected[0], outlinePointId: null, subPointId: null };
     const after = { ...f.outline, main: f.outline.main.filter(point => point.id !== 'destination') };
     const removeChosen = { ...f.remove, operationId: 'delete-later-destination', changes: [
-      f.change('outline', f.outline, after), f.change('thoughts', saved.thoughts, [detached, f.initial[1]]),
+      f.change('outline', f.outline, after), f.change('thoughts', saved.thoughts, [detached, f.initial[1], ...extra]),
     ] };
     expect(await processCommand(f.owner, removeChosen)).toMatchObject({ kind: 'acknowledged' });
     const earlier = { ...f.move, operationId: 'delayed-earlier-assignment',
@@ -11647,7 +11651,7 @@ describe('deleting an outline node while a thought is linked to it', () => {
       thoughtPlacementActions: f.move.thoughtPlacementActions.map(action => ({ ...action, after: { outlinePointId: 'alternate', subPointId: null } })),
     };
     expect(await processCommand(f.owner, earlier)).toMatchObject({ kind: 'acknowledged',
-      snapshot: { value: { outline: after, thoughts: [detached, f.initial[1]] } } });
+      snapshot: { value: { outline: after, thoughts: [detached, f.initial[1], ...extra] } } });
   });
 
   it('does not treat a deliberate clear as an automatic repair when the outline is later edited', async () => {
