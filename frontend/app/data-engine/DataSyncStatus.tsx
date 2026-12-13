@@ -277,6 +277,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
       setBusyFor(new Set(runningFor.current));
     });
   };
+  const rowGone = delivery?.phase === 'conflict' ? delivery.editedRowGone : undefined;
   const keep = delivery?.canKeepLocal && onKeepLocal;
   // "Keep mine" sends what the surrounding form holds, so it asks the form's own checks first, as its
   // Save does — a day typed that is not in the calendar is not sent this way either
@@ -292,7 +293,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
   const accept = delivery?.canAcceptRemote && onAcceptRemote;
   const chooseStored = (callback: () => void | Promise<void>) => askBeforeDiscard(true, callback,
     () => currentSubject.current === subject && currentComparison.current === comparisonIdentity,
-    conflictPresentation?.actions?.confirmStored ?? (comparison?.scopedChoice ? 'dataSync.confirmStoredField' : comparison?.valueKind === 'removed-row' ? 'common.discardChanges' : undefined));
+    rowGone ? 'dataSync.confirmDeletedItem' : conflictPresentation?.actions?.confirmStored ?? (comparison?.scopedChoice ? 'dataSync.confirmStoredField' : comparison?.valueKind === 'removed-row' ? 'common.discardChanges' : undefined));
   const completeReview = comparison?.completeReview && delivery?.phase === 'conflict' && keep;
   const outlineReview = delivery?.phase === 'conflict' && comparison?.outlineReview;
   const fieldChoices = delivery?.phase === 'conflict' && fieldReview;
@@ -333,12 +334,14 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
     {outlineReview && comparison && <OutlineVersionChoices key={comparisonIdentity} comparison={{ ...comparison, outlineReview }} busy={busy}
       localAllowed={Boolean(keep)} remoteAllowed={Boolean(accept)} apply={(placement, titles) => keepChecked(() => outlineReview.apply(placement, titles))} />}
     {comparison && !outlineReview && !completeReview && <FieldComparison comparison={comparison} />}
+    {!comparison && conflictBanner && rowGone?.words.length ? <FieldComparison comparison={{ title: t('dataSync.editedItemWords'), mine: rowGone.words.join('\n'),
+      stored: t('dataSync.editedItemDeletedShort'), valueKind: 'removed-row' }} /> : null}
     {outlineReview ? null : completeReview ? <button type="button" className={buttonClass} disabled={busy}
       onClick={() => keepChecked(completeReview)}>{t(applyReviewLabel)}</button> : conflictBanner ? <SaveConflictBanner heading={comparison?.heading}
-      description={conflictPresentation?.description ?? (comparison ? t('dataSync.fieldVersionChanged') : undefined)}
+      description={conflictPresentation?.description ?? (rowGone ? t('dataSync.editedItemDeleted') : comparison ? t('dataSync.fieldVersionChanged') : undefined)}
       keepMineLabel={conflictPresentation?.actions?.local ?? (comparison?.valueKind ? t(comparison.valueKind === 'removed-row' ? 'dataSync.keepDraft' : 'dataSync.useLocalVersion') : undefined)}
-      keepMineDisabled={comparison?.keepMineDisabled}
-      takeTheirsLabel={conflictPresentation?.actions?.stored ?? (comparison ? t('dataSync.useStoredVersion') : undefined)} onKeepMine={() => keepChecked(keep)} onTakeTheirs={() => run(() => chooseStored(accept))} busy={busy} /> : status && (pendingDeletion || showPhase || showRefusalReason || showFreshness || readTrouble) && <div role="status" aria-live="polite" className="text-gray-600 dark:text-gray-300">
+      keepMineDisabled={comparison?.keepMineDisabled || Boolean(rowGone)}
+      takeTheirsLabel={conflictPresentation?.actions?.stored ?? (comparison || rowGone ? t('dataSync.useStoredVersion') : undefined)} onKeepMine={() => keepChecked(keep)} onTakeTheirs={() => run(() => chooseStored(accept))} busy={busy} /> : status && (pendingDeletion || showPhase || showRefusalReason || showFreshness || readTrouble) && <div role="status" aria-live="polite" className="text-gray-600 dark:text-gray-300">
       {pendingDeletion && <p>{t('recordAvailability.deleting')}</p>}
       {showPhase && !pendingDeletion && <p>{t(deleting ? (status.phase === 'refused' ? 'dataSync.deleteRefusedTitle' : 'dataSync.deleteConflictTitle') : trouble ? `dataSync.phase.${status.phase}` : 'dataSync.unfinishedWork')}</p>}
       {showPhase && deleting && <p>{t(status.phase === 'refused' ? 'dataSync.deleteRefusedBody' : 'dataSync.deleteConflictBody')}</p>}

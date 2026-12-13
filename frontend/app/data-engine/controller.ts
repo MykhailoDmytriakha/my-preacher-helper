@@ -26,6 +26,7 @@ import { fieldDraftsFromOpening, groupStatusOutsideChoice, withQueuedGroupScalar
 import { keepUncontestedDocumentTagFields } from './documentTagChoice';
 import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields, readDocumentTextChoice, retryPrayerTextChoice } from './documentTextChoice';
 import { requiredDomainTargets } from './domainPolicy';
+import { editedRowGone, goneRowsCopy } from './editedRowGone';
 import { areDifferentTabManualParents, editorSlot, manualChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
 import { hasLaterPendingExegeticalTitle } from './exegeticalPointCapture';
 import { readField, writeField } from './fieldValues';
@@ -2380,12 +2381,26 @@ export class EditorController {
           if (replacement) { session.applyCommit(replacement); replacements.push(replacement); }
         }
         projected = { ...record, checkpoint: session.checkpoint(), completedCommits: [...completed] };
-        if (!ordinary) return replacements.length ? { editorRecords: [projected], manualRecoveries: [], replacements }
-          : retainedPlacementTail ? { editorRecords: [projected, retainedPlacementTail], manualRecoveries: [] } : projected;
+        if (!ordinary) {
+          // A manual form's Save has no ordinary answer; taking the saved version still drops a row the other device deleted, and the words wait as a copy.
+          const goneForm = choice === 'remote' && !selection ? editedRowGone(decided) : undefined;
+          const goneFormCopy = goneForm && goneRowsCopy(decided, goneForm);
+          const formCopy = goneFormCopy && retainedAnchoredPlacementDraft(record.owner, record.editorId, Object.keys(decided.pending)[0] ?? record.editorId,
+            'removed-topic', decided, projected.checkpoint.confirmed, goneFormCopy.base, goneFormCopy.value);
+          if (formCopy) return { editorRecords: [projected, ...retainedPlacementTail ? [retainedPlacementTail] : [], formCopy], manualRecoveries: [], replacements };
+          return replacements.length ? { editorRecords: [projected], manualRecoveries: [], replacements }
+            : retainedPlacementTail ? { editorRecords: [projected, retainedPlacementTail], manualRecoveries: [] } : projected;
+        }
         const { confirmed, draft } = projected.checkpoint;
         const recovery = projectOrdinaryChoiceDependents(record.owner, ordinary, confirmed, draft,
           retired, choice === 'local' ? record.editorId : undefined, selection || correction ? [] : settledFields(ordinary, source, decided.conflicts.map(({ path }) => path)));
-        return { ...recovery, editorRecords: [projected, ...recovery.editorRecords, ...retainedPlacementTail ? [retainedPlacementTail] : []], replacements };
+        // Taking the saved version of a row the other device deleted drops the row; the words written in it wait as a copy of their own.
+        const goneRows = choice === 'remote' && !selection && !correction ? editedRowGone(decided) : undefined;
+        const goneCopy = goneRows && goneRowsCopy(decided, goneRows);
+        const removedRowCopy = goneCopy && retainedAnchoredPlacementDraft(record.owner, record.editorId, ordinary.first.id, 'removed-topic',
+          decided, confirmed, goneCopy.base, goneCopy.value);
+        return { ...recovery, editorRecords: [projected, ...recovery.editorRecords, ...retainedPlacementTail ? [retainedPlacementTail] : [],
+          ...removedRowCopy ? [removedRowCopy] : []], replacements };
       }, ordinary ? { roots: [ordinary.first], ...((sourceNoteTail || placeTail) && { retained: new Set<string>() }), ...(savedOrder && { placementChoice: new Map([[ordinary.first.id, savedOrder]]) }), ...(reviewingText && { groupTextReview: true as const }) }
         : selection ? { assertScope: requests => requireDocumentChoiceForBranch(cancelled, requests) } : undefined);
     if (!source || !projected) throw new Error('Choice checkpoint projection was not captured');

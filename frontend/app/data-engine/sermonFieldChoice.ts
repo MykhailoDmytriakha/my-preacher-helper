@@ -235,6 +235,13 @@ function withField(data: DocumentData, field: string, selected: FieldValue): Doc
   return next;
 }
 
+/** The draft with one thought as the saved copy has it: the saved row, or none when the saved copy deleted it. */
+function withSavedThought(draft: DocumentData, id: string, saved: DocumentData): DocumentData | undefined {
+  if (!Array.isArray(draft.thoughts)) return undefined;
+  const savedRow = Array.isArray(saved.thoughts) ? saved.thoughts.find(row => object(row) && row.id === id) : undefined;
+  return { ...draft, thoughts: draft.thoughts.flatMap(row => !object(row) || row.id !== id ? [row] : savedRow === undefined ? [] : [savedRow]) };
+}
+
 function withSelectedField(data: DocumentData, path: string[], selected: FieldValue): DocumentData | undefined {
   if (path.length === 1) return withField(data, path[0], selected);
   if (preparationConfirmationField(path) || preparationTextField(path) || preparationThesisField(path)
@@ -388,8 +395,13 @@ export function keepUncontestedSermonFields(basis: ResourceSnapshot, draft: Docu
     if (path[0] === 'preachDates' && !dateId && !readSermonConflictField(stored.value, path.slice(0, 2)).exists) throw changed();
     const pointId = exegeticalPointConflictId(path);
     const thoughtId = thoughtTextConflictId(path);
-    if (thoughtId && !readThoughtTextConflict(thoughtId, draft, stored.value)) throw changed();
-    if (dateId && !samePreachDateRow(dateId, opening, stored.value)) {
+    // The thought was deleted there, or created again under the same id: the saved side takes the row away from the edit, and the
+    // words stay as a copy of their own (`editedRowGone.ts`). Words typed over a row that is still there cannot be taken this way.
+    const goneThought = Boolean(thoughtId && !readThoughtTextConflict(thoughtId, draft, stored.value));
+    if (goneThought && !withSavedThought(draft, thoughtId!, stored.value)) throw changed();
+    if (goneThought) {
+      corrected = withSavedThought(draft, thoughtId!, stored.value);
+    } else if (dateId && !samePreachDateRow(dateId, opening, stored.value)) {
       // Taking the saved version cannot move edits from the old date onto its replacement.
       opening = withoutPreachDateRow(opening, dateId);
       corrected = withoutPreachDateRow(draft, dateId);

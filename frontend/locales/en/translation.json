@@ -308,6 +308,12 @@
       "confirm": "Keep removed",
       "keep": "Keep reviewing"
     },
+    "confirmDeletedItem": {
+      "title": "Use the saved version?",
+      "description": "Your words will stay in “Unsaved changes”. You can open them there later.",
+      "confirm": "Use saved version",
+      "keep": "Keep reviewing"
+    },
     "confirmStoredField": {
       "title": "Use the saved version?",
       "description": "The saved version replaces the field shown here. Your other changes are kept.",
@@ -316,6 +322,9 @@
     },
     "reviewSavedChange": "Review saved change",
     "useLocalVersion": "Use my version",
+    "editedItemDeleted": "This was deleted on another device while you were editing it here. Your words are shown above. Choose “Use saved version”: the words stay in “Unsaved changes”, and you can bring them back from there.",
+    "editedItemWords": "Your words in the deleted item",
+    "editedItemDeletedShort": "Deleted on the other device",
     "keepDraft": "Keep my draft",
     "yourFieldVersion": "Your text",
     "storedFieldVersion": "Saved text",

@@ -39,6 +39,7 @@ import { isSermonPlanMode as validSermonPlanMode } from './documentFieldAction';
 import { makeDocumentTagIntents, observeDocumentTagBasis, validDocumentTagIntents } from './documentTagCapture';
 import { readDocumentTagComparison as documentTagComparison } from './documentTagChoice';
 import { seriesTextChoiceFields as seriesChoice, readDocumentTextChoice } from './documentTextChoice';
+import { goneRowCopyWords } from './editedRowGone';
 import { editedVersion } from './editedVersion';
 import { ACTION_SLOT, editorSlot, HARD_QUESTION_THEME_REVIEW_SLOT, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, readRetirableActionEditor, tracksActionOpening, type ExistingActionOpening } from './editorIdentity';
 import { needsConnection } from './engine';
@@ -516,6 +517,7 @@ export function sermonChurchDraft(checkpoint: SessionCheckpoint) { return church
 export function readPlacedSketchComparison(checkpoint: SessionCheckpoint) { return placedSketchComparison(checkpoint); }
 export function scratchPlacementReviewVersions(checkpoint: SessionCheckpoint) { return scratchPlacementVersions(checkpoint); }
 export function scratchDraftPreview(record: EditorRecord): string | undefined { return draftCardWords(record); }
+export function deletedThoughtWords(record: EditorRecord): string | undefined { return goneRowCopyWords(record, 'thoughts'); }
 export function sermonSketchRecovery(record: EditorRecord) { return sketchRecovery(record); }
 export function sermonPreparationCheckDraft(checkpoint: SessionCheckpoint) { return preparationCheckDraft(checkpoint); }
 export function recoveredThoughtLock(checkpoint: SessionCheckpoint, saved: ResourceSnapshot) { return thoughtLockRecovery(checkpoint, saved); }

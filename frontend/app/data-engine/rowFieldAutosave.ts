@@ -989,10 +989,22 @@ export function hasAutosaveRowFieldCaptures(record: CommitRequest): boolean {
   return targetsFor(record.baseline.resource.collection).some(({ action }) => Boolean(record[action]?.length));
 }
 
-export function missingAutosaveRowFieldTarget(stored: DocumentData, record: CommitRequest, conflicts: readonly ConflictDetail[] = []): boolean {
+/**
+ * The rows an edit of this request was captured for that the stored copy no longer has: no list, no such id, or the same id with
+ * another birth (deleted there and created again). `words` are the latest the draft holds in the edited field.
+ */
+export function missingAutosaveRowTargets(stored: DocumentData, record: CommitRequest, draft: DocumentData | null = null,
+  conflicts: readonly ConflictDetail[] = []): { list: string; id: string; words?: string }[] {
   const collection = record.baseline.resource.collection;
   const resolved = new Set(conflicts.flatMap(({ code, path }) =>
     code === OUTLINE_TITLE_SETTLED || code === OUTLINE_TITLE_QUEUED ? outlineTitleId(path, collection) ?? [] : []));
-  return targetsFor(collection).some(target => record[target.action]?.some(action =>
-    (target.stamp !== 'outline-title' || !resolved.has(action.rowId)) && birthAt(stored, action.rowId, target) !== action.rowCreatedAt));
+  return targetsFor(collection).flatMap(target => (record[target.action] ?? []).flatMap(action => {
+    if ((target.stamp === 'outline-title' && resolved.has(action.rowId)) || birthAt(stored, action.rowId, target) === action.rowCreatedAt) return [];
+    const words = fieldAt(draft, action.rowId, target);
+    return [{ list: target.policy.birth.field, id: action.rowId, ...(typeof words === 'string' && words ? { words } : {}) }];
+  }));
+}
+
+export function missingAutosaveRowFieldTarget(stored: DocumentData, record: CommitRequest, conflicts: readonly ConflictDetail[] = []): boolean {
+  return missingAutosaveRowTargets(stored, record, null, conflicts).length > 0;
 }
