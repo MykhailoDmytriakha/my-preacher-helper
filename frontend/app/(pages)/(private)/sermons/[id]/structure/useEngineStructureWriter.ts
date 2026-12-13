@@ -355,8 +355,9 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
             if (!live || !opening || !destination || !findPointSection(live, opening.parentId)
               || !findPointSection(live, destination.parentId) || !outlineSubpointGap(live, gesture.pointId)) throw placeChanged;
           }
-          if (inputSequence?.projectLive) {
-            const placed = inputSequence.projectLive(current);
+          const project = inputSequence?.projectLive ?? gesture?.projectLive;
+          if (project) {
+            const placed = project(current);
             if (!placed) throw placeChanged;
             const next = replaceSermonOutline(current, placed);
             return { next, result: next.outline ?? null };

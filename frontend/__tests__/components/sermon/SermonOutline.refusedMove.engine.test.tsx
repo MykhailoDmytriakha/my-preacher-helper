@@ -72,6 +72,11 @@ function lay() {
   box(row('free'), rect(41, 60, 259, 18));
   box(row('faith'), rect(0, 100, 300, 40));
   box(row('works'), rect(0, 140, 300, 40));
+  if (row('faith')?.contains(row('gift'))) {
+    box(row('faith'), rect(0, 100, 300, 50));
+    box(row('gift'), rect(41, 120, 259, 18));
+    box(row('works'), rect(0, 150, 300, 40));
+  }
   box(list('points/introduction'), rect(0, 300, 300, 40));
   box(row('welcome'), rect(0, 300, 300, 40));
 }
@@ -375,5 +380,55 @@ describe('the plan beside the sermon: edits one right after another', () => {
     await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
     await finish();
     expect(introduction(saved())).toEqual(['Welcome', 'Hope']);
+  });
+});
+
+describe('two moves of a sub-point while storage waits', () => {
+  it.each([
+    { hand: true, refusals: 1 },
+    { hand: false, refusals: 1 },
+    { hand: true, refusals: 0 },
+    { hand: true, refusals: 2 },
+  ])('stores the latest available destination (by hand $hand, refusals $refusals)', async ({ hand, refusals }) => {
+    const { harness, saved, finish, commands } = await openPanel();
+    let refused = 0;
+    harness.disk.holdCommit = true;
+    harness.disk.writeFailureFor = () => {
+      if (refused >= refusals) return false;
+      refused += 1;
+      return true;
+    };
+    const latest = ['grace(free)', 'faith', 'works(gift)'];
+    let provisional: string[];
+    try {
+      if (hand) await carry('gift', [52, 46], [100, 120]);
+      else await gestures[2].make();
+      expect(shownShape()).toEqual(gestures[2].moved);
+      if (hand) await carry('gift', [52, 127], [100, 165]);
+      else {
+        const dialog = await moveWindow('gift');
+        await press(within(dialog.getByRole('group', { name: 'Works' })).getAllByRole('button')[0]);
+      }
+      provisional = shownShape()[1];
+      expect(refused).toBe(0);
+    } finally {
+      await act(async () => { harness.disk.holdCommit = false; harness.disk.finishCommit?.(); await settleEngine(); });
+    }
+    harness.disk.writeFailureFor = undefined;
+    await finish();
+    const result = refusals === 2 ? ORIGINAL[1] : latest;
+    expect(provisional).toEqual(latest);
+    expect(planShape(saved().outline!)[1]).toEqual(result);
+    expect(shownShape()[1]).toEqual(result);
+    expect(refused).toBe(refusals);
+    expect(toast.error).toHaveBeenCalledTimes(refusals);
+    if (refusals === 1) {
+      expect(commands()).toHaveLength(1);
+      expect(commands()[0].outlineSubpointMoves).toEqual([expect.objectContaining({
+        subPointId: 'gift', observedRevision: 1,
+        opening: { parentId: 'grace', previous: null, next: 'free' },
+        destination: { parentId: 'works', previous: null, next: null },
+      })]);
+    }
   });
 });

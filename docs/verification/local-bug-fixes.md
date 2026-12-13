@@ -14005,3 +14005,9 @@ Seven tests failed before the change. The client change on its own passed all 17
 `BUG-20261209-hand-move-plan-edges-shared-by-both-boards`, case 4, 2026-12-12. The right column could miss a saved addition while keeping a subpoint title steady. It now projects the addition into the visible rows. A delayed successful nesting remains available if the following move fails, without replacing a newer success.
 
 Three regression checks failed and one control passed. All four passed after the change, with 16 neighbouring checks green. On Chrome with local emulators edit Gift to Generous gift, leave the field open, drag Works inside Faith and add Hope to the introduction. Previously the server stored Hope but the list did not show it. Now the addition, nesting and unfinished title are visible together. Press Enter and reopen to verify all three. See `artifacts/dec12-panel-nesting`. The real queue did not reproduce the separate momentary rollback in case 5.
+
+### Moving the same subpoint twice in quick succession
+
+`BUG-20261209-hand-move-plan-edges-shared-by-both-boards`, case 6, 2026-12-12. A second gesture can begin on a preview the device has not yet stored. It may continue from the original location or the first destination only when that is where the subpoint still is. The write checks the actual source, locks and destination before recording the second gesture.
+
+All seven new tests failed before and passed after, including the first write refused and both writes refused on the structure page and in the sidebar. In headless Chrome on emulators, drag Gift from Grace to Faith and then to Works before the first write finishes. Before the change it reopened in Faith. Afterwards the server and the reopened sidebar showed Gift in Works. See `artifacts/dec12-repeat-subpoint`. Repeat both drags on an isolated release account. A deletion immediately after two gestures is tracked separately.

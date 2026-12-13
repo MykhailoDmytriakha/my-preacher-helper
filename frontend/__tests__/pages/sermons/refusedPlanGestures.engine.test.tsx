@@ -622,3 +622,53 @@ it.each(['rest', 'sketch', 'new thought', 'dictation', 'new point'])('waits for 
   await waitFor(() => expect(sketches(saved())).toEqual([SKETCH]), { timeout: 3500 });
   expect(saved().outline!.main.map(point => point.id)).toEqual(['works', 'grace', 'faith']);
 });
+
+it.each([1, 0, 2])('stores the latest available destination of a sub-point carried twice (refusals %s)', async refusals => {
+  const { harness, saved, settle, commands } = await openBoard();
+  let refused = 0;
+  harness.disk.holdCommit = true;
+  harness.disk.writeFailureFor = () => {
+    if (refused >= refusals) return false;
+    refused += 1;
+    return true;
+  };
+  const placeParents = () => {
+    lay();
+    row('faith').querySelector<HTMLElement>('[data-mover-band-frame]')!.getBoundingClientRect = () => rect(0, 170, 300, 60);
+    row('works').querySelector<HTMLElement>('[data-mover-band-frame]')!.getBoundingClientRect = () => rect(0, 240, 300, 60);
+  };
+  const latest = ['grace(free)', 'faith', 'works(gift)'];
+  let provisional: string[];
+  try {
+    placeParents();
+    place('[data-mover-item="gift"]', rect(41, 52, 259, 31));
+    place('[data-mover-item="free"]', rect(41, 95, 259, 31));
+    await carry(screen.getByTestId('subpoint-grip-gift'), [61, 62], [100, 193]);
+    expect(shownShape()[1]).toEqual(['grace(free)', 'faith(gift)', 'works']);
+    placeParents();
+    place('[data-mover-item="gift"]', rect(41, 198, 259, 24));
+    await carry(screen.getByTestId('subpoint-grip-gift'), [61, 212], [100, 264]);
+    provisional = shownShape()[1];
+    expect(refused).toBe(0);
+  } finally {
+    await act(async () => { harness.disk.holdCommit = false; harness.disk.finishCommit?.(); await settleEngine(); });
+  }
+  harness.disk.writeFailureFor = undefined;
+  await settle();
+  await pause(900);
+  await settle();
+  const result = refusals === 2 ? ORIGINAL[1] : latest;
+  expect(provisional).toEqual(latest);
+  expect(planShape(saved().outline!)[1]).toEqual(result);
+  expect(shownShape()[1]).toEqual(result);
+  expect(refused).toBe(refusals);
+  expect(toast.error).toHaveBeenCalledTimes(refusals);
+  if (refusals === 1) {
+    expect(commands()).toHaveLength(1);
+    expect(commands()[0].outlineSubpointMoves).toEqual([expect.objectContaining({
+      subPointId: 'gift', observedRevision: 1,
+      opening: { parentId: 'grace', previous: null, next: 'free' },
+      destination: { parentId: 'works', previous: null, next: null },
+    })]);
+  }
+});

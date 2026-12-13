@@ -9,6 +9,7 @@ import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 type OutlineSubPointMove = Omit<OutlinePointMove, 'version'> & {
   version?: OutlinePointMove['version'];
   onCaptured?: (receipt: DocumentWriteReceipt) => void;
+  projectLive?: (current: Sermon) => SermonOutline | undefined;
 };
 
 /** Per-screen input ancestry, not a stored draft or evidence of durable capture. */

@@ -89,6 +89,30 @@ export interface OutlineMovesBoard {
   write?: (change: OutlinePlanWrite) => Promise<SermonOutline | null>;
 }
 
+interface PendingHandOrigin {
+  outline: SermonOutline;
+  capture: Promise<SermonOutline | null>;
+  subPointOpening?: OutlineSubpointGap;
+}
+
+/**
+ * Only a second gesture starting at the first gesture's destination can continue it. The document
+ * may still hold the original opening if the device refused the first move. Recheck the source,
+ * locks and exact destination in that document before the engine signs the second move.
+ */
+function repeatedSubPointMove(prior: PendingHandOrigin | undefined, id: string, opening: OutlineSubpointGap, gap: OutlineSubpointGap) {
+  const previous = prior?.subPointOpening;
+  if (!prior || !previous || !equalValues(opening, outlineSubpointGap(prior.outline, id))) return;
+  return (live: Sermon) => {
+    if (!live.outline) return;
+    const source = outlineSubpointGap(live.outline, id);
+    if (!source || (!equalValues(source, opening) && !equalValues(source, previous))
+      || !canMoveOutlineSubPoint(source.parentId, gap.parentId, live.thoughts)) return;
+    const placed = placeOutlineSubpoint(live.outline, id, gap);
+    return placed && equalValues(outlineSubpointGap(placed, id), gap) ? placed : undefined;
+  };
+}
+
 export function useOutlineMoves(board: OutlineMovesBoard) {
   const { t } = useTranslation();
   const structureWriter = useStructureWriter();
@@ -117,10 +141,10 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   // A move made by hand shows a plan the document does not hold yet: the version stays the one of the last plan the
   // board drew from the document, or the move after it would claim to have seen a copy that was never on the screen.
   const handShownOutline = useRef<SermonOutline | undefined>(undefined);
-  // A level gesture can follow an Add or another level gesture before local capture of that exact input.
-  const pendingHandOrigins = useRef(new Map<string, { outline: SermonOutline; capture: Promise<SermonOutline | null> }>());
-  const trackHandOrigin = (id: string, outline: SermonOutline, capture: Promise<SermonOutline | null>) => {
-    const entry = { outline, capture };
+  // A hand can lift from a just-shown addition, change of level or sub-point move before the device answers.
+  const pendingHandOrigins = useRef(new Map<string, PendingHandOrigin>());
+  const trackHandOrigin = (id: string, outline: SermonOutline, capture: Promise<SermonOutline | null>, subPointOpening?: OutlineSubpointGap) => {
+    const entry = { outline, capture, subPointOpening };
     const pending = pendingHandOrigins.current;
     pending.set(id, entry);
     const clear = () => { if (pending.get(id) === entry) pending.delete(id); };
@@ -334,7 +358,11 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
       captured = true;
       notice.show(receipt);
     });
-    return write({ kind: 'subpoint', after, before, subPointMove: { pointId: subPointId, before, version, ...(onCaptured && { onCaptured }) } })
+    const projectLive = !back && repeatedSubPointMove(pendingHandOrigins.current.get(subPointId), subPointId, opening, gap);
+    const writing = write({ kind: 'subpoint', after, before, subPointMove: { pointId: subPointId, before, version,
+      ...(projectLive && { projectLive }), ...(onCaptured && { onCaptured }) } });
+    trackHandOrigin(subPointId, after, writing, opening);
+    return writing
       .then(stored => {
         if (byHand) settleHandMove(true, after, stored);
         if (!captured) notice?.show();
@@ -495,7 +523,8 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     const sameGap = (outline: SermonOutline) => findPointSection(outline, gap.parentId) === section
       && equalValues(gap, subPointGapFromMover(outline, place, carried.id));
     if (!section || !isSectionVisible(section)) return;
-    if (source.parentId && !present) { saveFailed(); return; }
+    if (source.parentId && !present && (!prior?.subPointOpening
+      || !equalValues(outlineSubpointGap(now, carried.id), prior.subPointOpening))) { saveFailed(); return; }
     if (!sameGap(now)) return;
     if (source.parentId) {
       if (!canMoveOutlineSubPoint(source.parentId, gap.parentId, live.thoughts)) { pointLocked(); return; }
