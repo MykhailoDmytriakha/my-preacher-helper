@@ -4160,6 +4160,7 @@
         "more": "Show more"
       },
       "membershipRecovery": "Series changes were not saved",
+      "membershipChangeLabel": "Series change",
       "membershipRecoveryOnServer": "This series change is already on the server",
       "metadataRecovery": "Series details were not saved"
     },

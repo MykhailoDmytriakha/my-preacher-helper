@@ -34,6 +34,7 @@ export interface RecoveryChoice {
   id: string;
   title: string;
   preview?: string;
+  pickerLabel?: string;
   /** The surface can apply the saved copy but has no editor for opening this action. */
   canOpen?: boolean;
   /** Closes over the exact listed copy; only its engine owns removal authority. */
@@ -352,7 +353,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
     </div>}
     {recoveryError && <p role="alert" className="text-rose-700 dark:text-rose-300">{recoveryError}</p>}
     {recoveryChoices.length > 0 && <div className="space-y-2 rounded-lg border border-gray-300 p-3 dark:border-gray-600">
-      {!review && !confirmedOnly && <label className="block"><span>{t('dataSync.recoveryLabel')}</span>
+      {!review && !confirmedOnly && <label className="block"><span>{selected?.pickerLabel ?? t('dataSync.recoveryLabel')}</span>
         <select className="mt-1 block w-full rounded border border-gray-300 bg-transparent px-2 py-1 dark:border-gray-600" value={selected?.id ?? ''} disabled={busy || recoveryLoading} onChange={event => setSelectedId(event.target.value)}>
           <option value="">{t('dataSync.chooseRecovery')}</option>
           {recoveryChoices.map(choice => <option key={choice.id} value={choice.id}>{choice.title}</option>)}

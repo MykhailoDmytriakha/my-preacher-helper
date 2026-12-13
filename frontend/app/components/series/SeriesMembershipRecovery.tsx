@@ -123,7 +123,7 @@ export function SeriesMembershipRecovery() {
     const choice = { id, title, preview, discard };
     const attempt = key && proven?.keys.get(key);
     if (!key || !proven || !attempt || proven.checks.keys.get(key) !== attempt) return choice;
-    return { ...choice, keepServer: async () => {
+    return { ...choice, pickerLabel: t('workspaces.series.membershipChangeLabel'), keepServer: async () => {
       if (!await actions.keepServer(id)) {
         // An earlier press may finish after a new proof for this action.
         setOnServer(previous => previous?.checks === proven.checks && previous.keys.get(key) === attempt

@@ -209,6 +209,8 @@ it.each(['an online opening', 'reconnect without reopening', 'a previous choice 
     const heading = await screen.findByRole('heading', { name: 'workspaces.series.membershipRecoveryOnServer' });
     const panel = within(heading.parentElement!);
     expect(panel.getByText('dataSync.serverAlreadyHolds')).toBeInTheDocument();
+    expect(panel.getByRole('combobox', { name: 'workspaces.series.membershipChangeLabel' })).toHaveDisplayValue('Series');
+    expect(panel.queryByText('dataSync.recoveryLabel')).not.toBeInTheDocument();
     if (scenario === 'a previous choice finishing after reconnect') {
       const oldChoice = deferred<boolean>();
       const keep = jest.spyOn(harness.engine, 'keepServerMembership').mockReturnValueOnce(oldChoice.promise);
@@ -216,6 +218,7 @@ it.each(['an online opening', 'reconnect without reopening', 'a previous choice 
       await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
       act(() => { harness.engine.setOnline(false); reportServerUnreachable(); });
       await screen.findByRole('heading', { name: 'workspaces.series.membershipRecovery' });
+      expect(panel.getByRole('combobox', { name: 'dataSync.recoveryLabel' })).toHaveDisplayValue('Series');
       act(() => { harness.engine.setOnline(true); reportServerReachable(); });
       await screen.findByRole('heading', { name: 'workspaces.series.membershipRecoveryOnServer' });
       await act(async () => { oldChoice.resolve(false); await settleEngine(); });
@@ -290,6 +293,11 @@ it.each(['already pending', 'arrives during an earlier proof'] as const)(
       expect(panel.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
     } else {
       expect(await panel.findByRole('button', { name: 'dataSync.keepServerVersion' })).toBeEnabled();
+      const picker = panel.getByRole('combobox', { name: 'workspaces.series.membershipChangeLabel' });
+      expect(picker).toHaveDisplayValue('Series');
+      fireEvent.change(picker, { target: { value: panel.getByRole('option', { name: 'Other series' }).getAttribute('value') } });
+      expect(panel.getByRole('combobox', { name: 'dataSync.recoveryLabel' })).toHaveDisplayValue('Other series');
+      expect(panel.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument();
     }
     expect(readsWhilePending).toBe(0);
     expect(freshPrimaryReads()).toHaveLength(1);

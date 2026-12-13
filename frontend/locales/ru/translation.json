@@ -4219,6 +4219,7 @@
         "more": "Показать ещё"
       },
       "membershipRecovery": "Изменения в сериях не сохранились",
+      "membershipChangeLabel": "Изменение в серии",
       "membershipRecoveryOnServer": "Правка серии уже есть на сервере",
       "metadataRecovery": "Изменения серии не сохранились"
     },
