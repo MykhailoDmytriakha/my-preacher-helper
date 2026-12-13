@@ -7,6 +7,13 @@ const cases = [
   ['the title of a block', 'the content of a block', 'the title of a step'],
   ['the title of a block', 'the title of a group', 'the title of a step'],
   ['the title of a council section', 'the summary of a council section', 'the title of a council'],
+  // The first answer here is not a review of texts: the answer goes the ordinary way.
+  ['the title of a note', 'the text of a note', 'the type of a note'],
+  ['the text of a note', 'the title of a note', 'the type of a note'],
+  ['the duration of a step', 'the content of a block', 'the title of a step'],
+  ['the status of a block', 'the title of a block', 'the title of a step'],
+  ['the title of a group', 'the content of a block', 'the title of a step'],
+  ['the title of a council', 'the title of a council section', 'the summary of a council section'],
 ].map(([first, second, third]) => ({ title: named(first), neighbour: named(second), intervening: named(third), second }));
 
 describe.each(cases)('returning $second to its opening words while a different field waits', ({ title, neighbour, intervening }) => {

@@ -1728,7 +1728,7 @@ export class EditorController {
         const sameWriter = ordinary && ordinary.scope.every(request => request.editorId === ordinary.first.editorId);
         const returned: string[][] = [];
         if (ordinary && !ordinary.branched) {
-          const track = reviewingText && sameWriter ? returned : undefined;
+          const track = sameWriter ? returned : undefined;
           source = { ...source, ...fieldDraftsFromOpening(source, track), ...rowDraftsFromOpening(source, track) };
         }
         // Words typed while the question is open cannot be saved before it is answered, so they must not hold up the answer either.
@@ -2147,6 +2147,17 @@ export class EditorController {
           // The answer is about the compared field alone. Everything else typed since goes on in its own field.
           preservePlacementTail(ordinary!.first.id, typedOutsideAnswer(typedSince, session.checkpoint().draft, decided.conflicts.map(({ path }) => path)),
             false, decided.conflicts);
+        }
+        // A field taken back to its opening words reads as untouched in every merge above, yet the return is the person's last
+        // action there. It goes on as one, with its own time, so the server orders it against the other device's change.
+        const returnedBeside = answersScreen ? returned.filter(path => !decided.conflicts.some(conflict => equalValues(conflict.path, path))) : [];
+        if (returnedBeside.length) {
+          const { draft } = session.checkpoint();
+          const next = draft && source.draft && outsideAnswer(source.draft, draft, returnedBeside);
+          if (next && !equalValues(next, draft)) {
+            session.edit(next);
+            session.retainUnreviewedAutosaveActions(source, decided.conflicts);
+          }
         }
         if (separateGroupStatus) {
           const { confirmed, draft } = session.checkpoint();
