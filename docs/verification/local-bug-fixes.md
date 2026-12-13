@@ -14631,3 +14631,7 @@ The list did not count a rename made before the creation was answered as an edit
 ### 2026-12-13 — Refresh the notice while another record hangs (BUG-20261213-notice-waits-for-a-slow-neighbour)
 
 The workspace notice heard at once only of a question, a refusal and a deletion. It now also hears when a record has spent its retries and when a record that it was showing is accepted. An ordinary save still waits for the end of the pass: a queue of forty saves refreshes the notice once, as before.
+
+### 2026-12-13 — Follow the own chain in the lists of a question (BUG-20261213-question-lists-ask-about-own-chain)
+
+Places, other wordings and bases of a hard question did not say which save an edit follows, so without a known clock the person was asked about what he had just done himself. All eleven lists now pass the same test. A command of an older page is judged as before.

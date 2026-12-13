@@ -49,6 +49,8 @@ type DocumentFieldOrder = {
   hardQuestionListProjection?: ConflictDetail;
   reaffirmedQuestionItems?: MembershipConfirmation[];
   carriedQuestionItems?: MembershipConfirmation[];
+  /** The Save of this device that the edit follows (a list of a question): the record of its items passes to this edit's operation. */
+  predecessorOperationId?: string;
   displaced?: { value: FieldValue; winnerValue: FieldValue; generation: string; actionTime: ActionTime; winnerActionTime: ActionTime };
   uncertain?: ConflictDetail[];
 };
@@ -251,6 +253,7 @@ function orderDocumentField(command: DataCommand, current: ResourceSnapshot, raw
         return { command: { ...command, changes },
           ...(equalValues(value, stored) && !confirmed.length ? { previous } : { stamp: action.time }),
           carriedQuestionItems: carried, reaffirmedQuestionItems: confirmed,
+          ...(action.predecessorOperationId && { predecessorOperationId: action.predecessorOperationId }),
           ...(!equalValues(change.after, value) && { hardQuestionListProjection: {
             code: HARD_QUESTION_LIST_PROJECTION, path: change.path, base: change.after, mine: value, theirs: stored,
           } }),
@@ -263,7 +266,8 @@ function orderDocumentField(command: DataCommand, current: ResourceSnapshot, raw
   if ('list' in target && reviewCode && action) {
     const carriedQuestionItems = readCarriedQuestionItems(hardQuestionListStamp?.carriedItems, change, current.metadata.revision, serverMs);
     const reaffirmedQuestionItems = confirmQuestionItems(hardQuestionListStamp?.confirmedItems, action.time);
-    return { command, stamp: action.time, carriedQuestionItems, reaffirmedQuestionItems };
+    return { command, stamp: action.time, carriedQuestionItems, reaffirmedQuestionItems,
+      ...(action.predecessorOperationId && { predecessorOperationId: action.predecessorOperationId }) };
   }
   if ('list' in target && !reviewCode) {
     const candidate = planHardQuestionList(change, stored, questionListProof, current.metadata.revision, action);
@@ -278,6 +282,7 @@ function orderDocumentField(command: DataCommand, current: ResourceSnapshot, raw
       const changes = replaceOrderedDocumentField(command.changes, target, stored, value);
       return { command: { ...command, changes }, ...(equalValues(value, stored) && !reaffirmed.length ? { previous } : { stamp: action.time }),
         ...(reaffirmed.length && { reaffirmedQuestionItems: reaffirmed }),
+        ...(action.predecessorOperationId && { predecessorOperationId: action.predecessorOperationId }),
         ...(!equalValues(change.after, value) && { hardQuestionListProjection: {
           code: HARD_QUESTION_LIST_PROJECTION, path: change.path, base: change.after, mine: value, theirs: stored,
         } }),
@@ -568,7 +573,8 @@ export function metadataAfterDocumentFields(snapshot: ResourceSnapshot, raw: Rec
       ? nextHardQuestionListMemberships(haveMembershipOpening ? rawMetadata[target.proof] : undefined,
         haveMembershipOpening ? rawValue ?? { exists: false } : value, value, metadata.revision,
         haveMembershipOpening ? rawMetadata.revision as number : metadata.revision, metadata.operationId,
-        { time: order?.stamp ?? null, reaffirmed: order?.reaffirmedQuestionItems, carried: order?.carriedQuestionItems })
+        { time: order?.stamp ?? null, reaffirmed: order?.reaffirmedQuestionItems, carried: order?.carriedQuestionItems,
+          predecessorOperationId: order?.predecessorOperationId })
       : undefined;
     return [[target.proof, { ...match, revision: proof.revision, time: proof.time,
       ...(memberships && { memberships }),

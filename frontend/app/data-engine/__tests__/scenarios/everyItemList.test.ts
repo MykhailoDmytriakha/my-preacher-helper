@@ -44,7 +44,7 @@ const lists: ItemList[] = [
 type Device = 'mac' | 'phone';
 type Step = { device: Device } & ({ item: string } | { online: boolean } | { beside: string } | { many: string[] }) | { forgets: true };
 
-async function play(list: ItemList, steps: readonly Step[], clocks: boolean, beside?: DocumentData) {
+async function play(list: ItemList, steps: readonly Step[], clocks: boolean, beside?: DocumentData, oldPage = false) {
   const field = everyField.find(({ name }) => name === list.name)!, ref = fieldResource(field), world = new DeviceWorld(), log: string[] = [];
   const items = (document: DocumentData | null): string[] => [...(list.read ?? field.read)(document!) as string[] ?? []];
   try {
@@ -54,6 +54,15 @@ async function play(list: ItemList, steps: readonly Step[], clocks: boolean, bes
     const devices = { mac: await world.device('mac'), phone: await world.device('phone') };
     const editors = { mac: await openField(world, devices.mac, field), phone: await openField(world, devices.phone, field) };
     if (!clocks) for (const device of Object.values(devices)) jest.spyOn(device.clock, 'capture').mockReturnValue(undefined);
+    // An older page does not say which Save an edit follows: its commands arrive without `predecessorOperationId`.
+    if (oldPage) for (const device of Object.values(devices)) {
+      const send = device.transport.send.bind(device.transport);
+      jest.spyOn(device.transport, 'send').mockImplementation((command, ...rest) => {
+        const older = JSON.parse(JSON.stringify(command)) as typeof command & { hardQuestionFieldActions?: Record<string, Record<string, unknown>> };
+        if (older.hardQuestionFieldActions) for (const action of Object.values(older.hardQuestionFieldActions)) delete action.predecessorOperationId;
+        return send(older, ...rest);
+      });
+    }
     const last = new Map(items(field.opening ?? initial[field.collection]).map(item => [item, true]));
     for (const step of steps) {
       if ('forgets' in step) {
@@ -195,12 +204,18 @@ it('the Scripture of a service step: a step whose line is on record keeps it whe
 });
 
 // One person, one device, no network and no clock: what he did to an item and then undid is no question to him.
-// The three lists of a question do not say yet which Save an edit follows (BUG-20261213-question-lists-ask-about-own-chain).
-const followsOwnSave = lists.filter(({ name }) => !/linked note|of a question|question rests/.test(name));
-it.each(followsOwnSave.flatMap(list => [[list.name, true], [list.name, false]] as const))('%s: nobody is asked about his own edits in turn, known clock: %s', async (name, clocks) => {
+it.each(lists.flatMap(list => [[list.name, true], [list.name, false]] as const))('%s: nobody is asked about his own edits in turn, known clock: %s', async (name, clocks) => {
   const [first, second] = named(name).pool.slice(-2);
   const { log, stored, expected, questions } = await play(named(name), [{ device: 'mac', online: false }, ...[first, second, first, first].map(item => ({ device: 'mac', item } as const))], clocks);
   expect({ log, stored, questions }).toEqual({ log, stored: expected, questions: 0 });
+});
+
+// A page from before the fix sends no `predecessorOperationId`: its commands are judged as they always were, and nothing breaks.
+const questionLists = lists.filter(({ name }) => /of a question|question rests/.test(name));
+it.each(questionLists.map(list => [list.name] as const))('%s: a command from an older page, without the Save it follows, is judged as before and is stored whole', async name => {
+  const [first, second] = named(name).pool.slice(-2);
+  const { stored, expected, questions } = await play(named(name), [{ device: 'mac', online: false }, ...[first, second, first, first].map(item => ({ device: 'mac', item } as const))], false, undefined, true);
+  expect({ stored, questions }).toEqual({ stored: expected, questions: 1 });
 });
 
 const bulk = 'x'.repeat(983_500);

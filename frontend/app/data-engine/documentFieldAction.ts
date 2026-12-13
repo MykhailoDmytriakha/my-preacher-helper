@@ -553,7 +553,7 @@ function knownMetadataFieldPredecessor(baseline: ResourceSnapshot, predecessor: 
   for (let request: CommitRequest | undefined = predecessor; request && !visited.has(request.id);
     request = requests.get(request.predecessor ?? '')) {
     if (request.owner !== predecessor.owner || !equalValues(request.baseline.resource, baseline.resource)
-      || request.baseline.metadata?.generation !== baseline.metadata?.generation || !equalValues(target.field === 'scriptureRefs' ? leadingReferenceValue(request.value)
+      || request.baseline.metadata?.generation !== baseline.metadata?.generation || !equalValues(target.action === 'commentPlaceAction' ? leadingReferenceValue(request.value)
         : target.field === 'heldAt' ? councilLifecycleValue(request.value)
         : target.action === 'occasionPassagesAction' ? occasionPassages(request.value)
         : target.action === 'occasionTopicNameAction' || target.field === 'church' || target.field === 'date' || target.field === 'description' || isStudyNoteDraftField(target) || target.field === 'paragraph' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'prayerTextActions' || target.action === 'hardQuestionFieldActions' || 'path' in target ? readField(request.value ?? {}, documentFieldPath(target)) : request.value?.[target.field], value)
