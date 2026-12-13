@@ -104,7 +104,8 @@ describe('blocks that are edited, added or removed', () => {
     try {
       editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 3);
       editor.commands.insertContent('x');
-      expect(read(editor)).toBe('One\n\n- xa\n- b\n\nThree\n\n***\n\nFive');
+      // An edit inside the list keeps the list's own markers.
+      expect(read(editor)).toBe('One\n\n* xa\n* b\n\nThree\n\n***\n\nFive');
     } finally { editor.destroy(); }
   });
 
@@ -192,7 +193,7 @@ describe('a block kept by its source reads the same in its new place', () => {
       editor.commands.setTextSelection(editor.state.doc.content.size - 1);
       editor.commands.insertContent('Q');
       const saved = read(editor);
-      expect(saved).toBe('a &amp; b\r\n\r\nc\r\n\r\n- d\r\n- eQ');
+      expect(saved).toBe('a &amp; b\r\n\r\nc\r\n\r\n* d\r\n* eQ');
       expect(saved.replace(/\r\n/g, '')).not.toContain('\n');
     } finally { editor.destroy(); }
   });
