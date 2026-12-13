@@ -14053,3 +14053,11 @@ Six new checks failed before the change. After it 158 tests passed. In Chrome on
 ### Rechecking a subpoint move after its parent was deleted
 
 `BUG-20261208-subpoint-move-meets-parent-removal-from-another-device`, 2026-12-12. This is the same path as [the December 9 parent-removal fix](#bug-20261209-subpoint-drop-races-parent-removal) in `cfeff85fab`. The earlier red tests and the delayed Chrome delivery are recorded there. A fresh run on `681f24c47` passed 39 checks, including removal of either parent, both delivery orders, signed and ordinary moves, thought links and plan text. No deleted parent came back. Evidence in `artifacts/dec12-parent`. A preset damaged record with duplicate point IDs is a separate open case and was only tested in memory.
+
+### Ordering repeated words and long queues
+
+2026-12-12 · BUG-20261204-equal-words-rule-asks-about-own-later-edit, BUG-20261204-proof-eviction-asks-about-own-words, part of BUG-20261204-equal-value-is-taken-for-the-same-action-outside-row-text.
+
+- Equal text with uncertain order gives neither writer authority over the other. Keep the range of possible latest times so an edit later than both can proceed. Keep a compact last operation identity when a full row proof makes room for others. A stale writer cannot acquire that identity by copying the words. A missing history for a near-limit document still requires review.
+- Red and green checks covered timed and untimed writes, identical repeats, unseen changes and a return to the first of 36 rows. The independent stress run covered 715 histories. Five cases with two devices and more than 32 other thoughts still prompted unnecessarily. They remain tracked. Both hard-question paths have separate checks for stale continuations.
+- Local production build, synthetic Firestore and Auth. On the original server the council queue asked on write 34. With the fix all 36 writes were acknowledged. In two hidden Chrome profiles, both changed the same topic to “Ask the team” at the same injected time, then one edited it to “Call on Monday” 65 seconds later. All three writes were acknowledged. Inspected the reopened topic on both screens. No production account or device used. Evidence in the local case under dec12-row-history and full-board/sameCouncil.

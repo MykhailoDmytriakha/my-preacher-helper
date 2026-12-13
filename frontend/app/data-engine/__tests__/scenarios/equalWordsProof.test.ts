@@ -204,16 +204,20 @@ it.each(evictionRoutes)('F1 asks after an unseen return to First and eviction by
 });
 
 describe.each(evictionRoutes)('after eviction by the %s', route => {
-  it.each(['untimed', 'clocked'] as const)('asks on a single device’s stale edit after reselection (%s)', async clock => {
+  // A row that lost its place in the list is still remembered by its last write; a proof dropped whole for the budget is not.
+  it.each(['untimed', 'clocked'] as const)('a single device edits a row nobody has touched since its opening (%s)', async clock => {
     const { edit, update, interval } = await councilEdits();
     await evictCouncilTextProof(route, update);
-    const reselectionTime = clock === 'clocked' ? interval(100, 120) : null;
-    const editTime = clock === 'clocked' ? interval(200, 220) : null;
-
-    // Sending the edit alone already requires a choice once the opening proof has been evicted.
-    await expectAskedAfter([], edit('edit-alone', opening, final, editTime), opening);
-    await expectAskedAfter([edit('reselect', opening, opening, reselectionTime)],
-      edit('queued-edit', opening, final, editTime, 1, 'reselect'), opening);
+    const reselect = edit('reselect', opening, opening, clock === 'clocked' ? interval(100, 120) : null);
+    const queued = edit('queued-edit', opening, final, clock === 'clocked' ? interval(200, 220) : null, 1, 'reselect');
+    if (route === 'document proof budget') {
+      await expectAskedAfter([], edit('edit-alone', opening, final, clock === 'clocked' ? interval(200, 220) : null), opening);
+      await expectAskedAfter([reselect], queued, opening);
+      return;
+    }
+    for (const command of [reselect, queued]) expect(await processCommand(owner, command)).toMatchObject({ kind: 'acknowledged' });
+    expect(councilText.read((await world.snapshot(councilText.resource)).value)).toBe(final);
+    expect(world.history(councilText.resource)).toEqual([]);
   });
 
   it('acknowledges a reselection and queued edit from the current revision quietly', async () => {
@@ -590,4 +594,50 @@ it.each([['legacy', false], ['stale stamped', true]] as const)('acknowledges a %
     path: conflictPath, mine: { exists: true, value: different }, theirs: { exists: true, value: first },
   })] });
   expect(read((await world.snapshot(resource)).value)).toBe(first);
+});
+
+it.each([true, false].flatMap(clocked => [true, false].map(sawFirst => ({ clocked, sawFirst }))))
+('evicted predecessor cannot outrank a later equal edit (clock $clocked, saw first $sawFirst)', async ({ clocked, sawFirst }) => {
+  const { resource, initial } = councilText;
+  await world.seed(resource, initial);
+  const mac = await world.device('Mac');
+  const phone = await world.device('Phone');
+  const editor = await mac.open(resource);
+  let other = sawFirst ? undefined : await phone.open(resource);
+  const deliveries = watchDeliveries(councilText);
+  if (!clocked) {
+    jest.spyOn(mac.clock, 'capture').mockReturnValue(undefined);
+    jest.spyOn(phone.clock, 'capture').mockReturnValue(undefined);
+  }
+  mac.goOffline();
+  if (!sawFirst) phone.goOffline();
+  await saveWords(mac, editor, councilText, first);
+  await world.advance(1_500);
+  const options = Array.from({ length: 33 }, (_, index) => ({ id: 'item-' + index, text: 'Option ' + index }));
+  await mac.save(resource, value => ({ ...value, topics: (value.topics as DocumentData[]).map(topic => ({ ...topic, options })) }));
+  await world.advance(1_500);
+  const older = await saveWords(mac, editor, councilText, final);
+  const saved = await queue(mac);
+  expect(saved).toHaveLength(3);
+  if (sawFirst) {
+    await pauseAfter(mac, saved[0].id);
+    other = await phone.open(resource);
+    phone.goOffline();
+  }
+  await pauseAfter(mac, saved[1].id);
+  await world.advance(1_500);
+  const newer = await saveWords(phone, other!, councilText, first);
+  if (clocked) expect(older!.latestMs).toBeLessThan(newer!.earliestMs);
+  await phone.goOnline();
+  await world.settle();
+  await mac.goOnline();
+  await world.settle();
+  const questions = await world.questions();
+  const words = councilText.read((await world.snapshot(resource)).value);
+  expect(deliveries).toHaveLength(4);
+  expect(stamp(councilText, deliveries[3])).toMatchObject({ predecessorOperationId: saved[0].id });
+  expect(words).toBe(first);
+  expect(questions.some(item => item.device === 'Mac' && item.kind === 'conflict')
+    || world.history(resource).some(entry => 'fields' in entry && Array.isArray(entry.fields)
+      && entry.fields.some(item => item.rowId === questionId && item.value === final))).toBe(true);
 });

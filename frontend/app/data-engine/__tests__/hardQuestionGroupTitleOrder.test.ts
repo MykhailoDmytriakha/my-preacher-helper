@@ -120,3 +120,27 @@ it('acknowledges the comparison when a different device already saved the exact 
   expect(await rename('earlier', 'Earlier title', time(110), 'Computer title', 2)).toMatchObject({ kind: 'acknowledged' });
   expect((await readDocument(owner, resource)).value?.groups).toEqual(withTitle('Selected title'));
 });
+
+// The same words are not the same action: BUG-20261204-equal-value-is-taken-for-the-same-action-outside-row-text.
+it('asks when a queue without a clock goes on from words another device has saved', async () => {
+  seed();
+  expect(await rename('computer', 'First', time(95))).toMatchObject({ kind: 'acknowledged' });
+  expect(await rename('phone-first', 'First', null)).toMatchObject({ kind: 'acknowledged' });
+  expect(await rename('phone-final', 'Final', null, 'First', 1, 'phone-first')).toMatchObject({ kind: 'conflict', conflicts: [
+    expect.objectContaining({ path: ['groups', 'id:group-a', 'title'], mine: words('Final'), theirs: words('First') }),
+  ] });
+  expect((await readDocument(owner, resource)).value?.groups).toEqual(withTitle('First'));
+});
+
+// Two devices saved the same words in one moment: nobody can say who was first, yet a later or an earlier edit is still known.
+it.each([
+  ['a continuation made after both', 'Final', 150, 'First', 'phone-first', 'acknowledged', 'Final'],
+  ['a delayed edit made before both', 'Older', 40, group.title, undefined, 'acknowledged', 'First'],
+  ['an edit made in the same moment', 'Final', 99, 'First', 'phone-first', 'conflict', 'First'],
+] as const)('orders %s by the shared time of two equal saves', async (_, title, at, before, predecessor, kind, stays) => {
+  seed();
+  expect(await rename('computer', 'First', time(95))).toMatchObject({ kind: 'acknowledged' });
+  expect(await rename('phone-first', 'First', time(97))).toMatchObject({ kind: 'acknowledged' });
+  expect(await rename('next', title, time(at), before, 1, predecessor)).toMatchObject({ kind });
+  expect((await readDocument(owner, resource)).value?.groups).toEqual(withTitle(stays));
+});

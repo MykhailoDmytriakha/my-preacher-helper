@@ -183,8 +183,7 @@ describe('one field of a new document, changed many times without the network', 
   });
 
   // The queue goes A, B, A, B, A. After the first A another device chooses B: the same value is not the same action.
-  // Point titles keep the older server rule: BUG-20261204-equal-value-is-taken-for-the-same-action-outside-row-text.
-  it.each(fields.filter(field => field.stamp !== 'outline-title'))('$name: the queue returns to a value another device has chosen, and its choice is not replaced in silence', async field => {
+  it.each(fields)('$name: the queue returns to a value another device has chosen, and its choice is not replaced in silence', async field => {
     const alternating = { ...field, at: (index: number) => field.at(index % 2) };
     const { stored } = await interrupt(alternating, alternating, 2);
     expect(field.read(await saved(field))).toEqual(stored);

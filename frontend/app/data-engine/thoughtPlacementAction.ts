@@ -70,7 +70,6 @@ export const THOUGHT_PLACEMENT_POLICY: RowDetailPolicy<'outlineLocation', Though
   target: () => LOCATION,
   proofs: 'thoughtPlacementProofs', actions: 'thoughtPlacementActions', history: '_thoughtPlacementHistory',
   repeatedFields: ['outlineLocation'], allowUnclocked: true, allowUnchanged: () => true, atomicChoice: true,
-  trackEvictionsByRow: true,
 };
 
 export function thoughtPlacementConflictId(path: readonly string[]): string | undefined {

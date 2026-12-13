@@ -443,3 +443,16 @@ it('does not restamp a compatible reference after a later removal visible before
     await settleEngine();
   }
 });
+
+// The same words are not the same action: BUG-20261204-equal-value-is-taken-for-the-same-action-outside-row-text.
+it.each(['title', 'label', 'text'] as const)('asks when a queue without a clock goes on from the %s another device has saved', async part => {
+  const db = installWorldFirestore(() => epoch + 300);
+  db.documents.set(`${resource.collection}/${resource.id}`, { ...opening, _dataEngine: metadata });
+  const rows = (value: string) => [{ ...basis, [part]: value }, otherBasis];
+  const change = (from: string, to: string, evidence: object) => ({ [part]: { ...authored(from, to, 90), ...evidence } });
+  expect(await saveBasis('computer', opening.bases, rows('First'), change(basis[part], 'First', {}))).toMatchObject({ kind: 'acknowledged' });
+  expect(await saveBasis('phone-first', opening.bases, rows('First'), change(basis[part], 'First', { time: null }))).toMatchObject({ kind: 'acknowledged' });
+  expect(await saveBasis('phone-final', rows('First'), rows('Final'), change('First', 'Final', { time: null, predecessorOperationId: 'phone-first' })))
+    .toMatchObject({ kind: 'conflict', conflicts: [expect.objectContaining({ path: ['bases', 'id:basis-a', part] })] });
+  expect((await readDocument(owner, resource)).value?.bases).toEqual(rows('First'));
+});
