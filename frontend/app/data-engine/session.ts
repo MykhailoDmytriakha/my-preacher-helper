@@ -67,6 +67,7 @@ import { canceledStudyNoteBody, captureUnsubmittedNoteReturn, matchesUnsubmitted
 import { assertLegacyCommentLocalChoice, projectLegacyStudyComment, projectLegacyStudyNote, reviseLegacyCommentConflicts, type LegacyStudyNoteImport } from './studyNoteLegacyDraft';
 import { chooseStudyNoteReferences } from './studyNoteReferenceChoice';
 import { readStudyNoteReturnComparison, studyNoteBodyAfterStoredChoice } from './studyNoteTypeChoice';
+import { readThoughtLockConflict } from './thoughtLockAction';
 import { localThoughtPlacementChoices } from './thoughtPlacementAction';
 import { UNREADABLE_OUTLINE_POINT_POSITION, UNREADABLE_ROW_PROOF, UNREADABLE_SCALAR_PROOF, UNREADABLE_STEP_POSITION, awaitsRowReturnVersion, hasHeldSetting, hasReviewedThoughtRows, hasTwoPrivateServiceOrderMoves, hasUnreadableDraftProof, hasUnreadablePreparationCheck, hasUnreadableSermonChurch, privateServiceOrderPosition, unreadableScalarPath, waitsForServiceOrderPosition } from './unreadableDraftProof';
 
@@ -151,11 +152,17 @@ function returnedPlacementAncestor(request: CommitRequest, base: DocumentData, p
  * Merged against the opening it would look untouched, and the screen would switch to another device's value before the server orders them.
  */
 function returnedEditsAncestor(ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
-  later: readonly { value: DocumentData | null }[]): DocumentData | null {
+  later: readonly { value: DocumentData | null }[], sameSermon: boolean): DocumentData | null {
   if (!ancestor || !draft || !accepted) return ancestor;
   // A removed point leaves a blank plan cell nobody typed. Those cells carry their own record of what was edited.
-  const returned = later.flatMap(({ value }) => changedManualPaths(ancestor, value)).filter(path => path[0] !== 'planText'
-    && sameManualSelection(ancestor, draft, path) && hasManualScalar(ancestor, path) && hasManualScalar(accepted, path));
+  const returned = later.flatMap(({ value }) => changedManualPaths(ancestor, value)).filter(path => {
+    if (path[0] === 'planText' || !sameManualSelection(ancestor, draft, path) || !hasManualScalar(ancestor, path)) return false;
+    if (hasManualScalar(accepted, path)) return true;
+    // An unlocked thought can omit isLocked. A queued unlock between two locks still
+    // makes the second lock a later edit, but only on the very same thought.
+    return sameSermon && path.length === 3 && path[0] === 'thoughts' && typeof path[1] !== 'string' && path[2] === 'isLocked'
+      && readThoughtLockConflict(path[1].id, ancestor, draft, accepted)?.mine === true;
+  });
   return returned.length ? projectManualSelection(ancestor, accepted, returned) : ancestor;
 }
 
@@ -913,7 +920,8 @@ export class DataSession {
           return text?.exists && !equalValues(current, text);
         });
       });
-    const acceptedAncestor = returnedEditsAncestor(planAncestor, this.state.draft, accepted.value, later);
+    const acceptedAncestor = returnedEditsAncestor(planAncestor, this.state.draft, accepted.value, later,
+      accepted.resource.collection === 'sermons' && Boolean(accepted.metadata && accepted.metadata.generation === this.state.confirmed.metadata?.generation));
     const outlineMoves = Object.values(this.state.pending).filter(pending => pending.generation > horizon)
       .sort((a, b) => a.generation - b.generation).flatMap(pending => pending.outlinePointPlacement
         && pending.outlinePointPlacement.generation === (accepted.metadata?.generation ?? null) ? [pending.outlinePointPlacement] : []);

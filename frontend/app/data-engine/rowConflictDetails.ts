@@ -25,8 +25,8 @@ import { readThoughtPlacementChoice, thoughtPlacementConflictId } from './though
 import { readThoughtTagChoice } from './thoughtTagAction';
 import { thoughtTextConflictId } from './thoughtTextAction';
 
-import type { RowFieldTarget, RowValue } from './rowFieldAction';
 import type { OpenDocumentAnswer } from './openDocumentAnswers';
+import type { RowFieldTarget, RowValue } from './rowFieldAction';
 import type { SessionCheckpoint } from './session';
 import type { DocumentData } from './types';
 
