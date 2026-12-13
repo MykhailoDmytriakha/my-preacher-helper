@@ -141,6 +141,8 @@ async function broken(history: History): Promise<string[]> {
 
     const answers: Record<string, 'keep' | 'take'> = {};
     let staleChecked = false, rowWentAway = false;
+    // The council page has its own comparison of a section's title and switches «Keep mine» off in it.
+    const sectionGone = (id: string) => history.kind === 'councilMore' && history.deleteBy === 'phone' && id === 'topic';
     for (let step = 0; step < 8; step += 1) {
       const { canKeepLocal, canAcceptRemote, canSave, editedRowGone } = laptop.shown(kind.ref).status;
       if (canSave) { await laptop.save(kind.ref); await world.settle(); await world.advance(5000); continue; }
@@ -151,8 +153,9 @@ async function broken(history: History): Promise<string[]> {
       if (!id) { problems.push(`asks about an unknown path ${first.path.join('.')}`); break; }
       if (!(id in contested) && history.deleteBy !== 'phone') problems.push(`asks about ${id}, which the other device never changed`);
       // The screen switches «Keep mine» off for a row that is no longer there: only the saved version can be taken.
-      if (editedRowGone) rowWentAway = true;
-      const choice = editedRowGone ? 'take' : id === history.compared ? history.choice : 'keep';
+      const deleted = editedRowGone || sectionGone(id);
+      if (deleted) rowWentAway = true;
+      const choice = deleted ? 'take' : id === history.compared ? history.choice : 'keep';
       answers[id] = choice;
       let refused: string | undefined;
       if (history.phoneBetween && !staleChecked) {
@@ -172,8 +175,9 @@ async function broken(history: History): Promise<string[]> {
         const id = first && nameOf(kind, first.path, history.compared);
         if (!id) break;
         const { editedRowGone } = laptop.shown(kind.ref).status;
-        if (editedRowGone) rowWentAway = true;
-        const choice = editedRowGone ? 'take' : id === history.compared ? history.choice : 'keep';
+        const deleted = editedRowGone || sectionGone(id);
+        if (deleted) rowWentAway = true;
+        const choice = deleted ? 'take' : id === history.compared ? history.choice : 'keep';
         answers[id] = choice;
         await laptop.run(() => choice === 'keep' ? editor.keepLocal(undefined, checkpoint) : editor.acceptRemote(undefined, checkpoint)).catch(() => undefined);
         await world.settle(); await world.advance(5000);

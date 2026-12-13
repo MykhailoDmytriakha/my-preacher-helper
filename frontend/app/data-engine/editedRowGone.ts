@@ -47,16 +47,23 @@ function wordsAt(checkpoint: SessionCheckpoint, path: readonly string[]): string
  * the engine refuses on purpose (`The edited item is gone`). Whoever shows the question asks this first, so a button that
  * cannot work is never offered as alive and the person can still read his words.
  *
+ * Only the text of a thought is such a question. In the other lists «keep mine» writes the row back with its words (a service step, an
+ * entry of a prayer, a basis of a theme), or they ask it in their own way (a section of a council, a preaching date): nothing is switched
+ * off there.
+ *
  * A row is gone by either evidence, and the one that finds it is enough: the conflict names a row the stored copy does not
  * have (the list may be missing altogether), or a waiting Save was captured for a row whose identity or birth the stored copy
  * does not have (the same id created again is another row). The words are the LATEST in the draft, never those of the first Save.
  */
-export function editedRowGone(checkpoint: SessionCheckpoint): EditedRowGone | undefined {
+export function editedRowGone(checkpoint: SessionCheckpoint, purpose: 'comparison' | 'recovery' = 'comparison'): EditedRowGone | undefined {
   const stored = checkpoint.remoteCandidate?.value;
   if (!stored || checkpoint.remoteCandidate?.metadata?.deleted) return undefined;
   const rows = new Map<string, { list: string; id: string }>();
   const words = new Set<string>();
   const note = (list: string, id: string, ...said: string[]) => {
+    // A working Keep button does not make the other choice safe to discard the person's words.
+    // When accepting the stored version, keep the deleted rows from any list in a separate draft.
+    if (purpose === 'comparison' && (list !== 'thoughts' || !said.length)) return;
     // Outline paths also use id:… for points nested in sections. Only a real row that survives
     // in the local draft can be returned as a separate copy by this comparison.
     if (!rowIn(checkpoint.draft?.[list], id)) return;

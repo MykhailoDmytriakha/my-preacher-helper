@@ -227,11 +227,13 @@ it('keeps the staged text when another device deletes the thought and accepts th
   await deliver(harness); await ready('My retained text'); await save(); await deliver(harness);
   expect(harness.read(resource).value?.thoughts).toEqual([b]);
   fireEvent.click(screen.getByRole('button', { name: 'Open' })); await ready('My retained text');
-  const acceptDeletion = await screen.findByRole('button', { name: 'freshness.conflictTakeTheirs' });
+  // There is no thought left to write into: the window shows the words and says they stay in a copy of their own.
+  expect(screen.getByRole('button', { name: 'freshness.conflictKeepMine' })).toBeDisabled();
+  const acceptDeletion = await screen.findByRole('button', { name: 'dataSync.useStoredVersion' });
   await waitFor(() => expect(acceptDeletion).toBeEnabled());
   fireEvent.click(acceptDeletion);
   expect(screen.getByLabelText('Thought')).toHaveValue('My retained text');
-  fireEvent.click(await screen.findByRole('button', { name: 'common.discardText.confirm' })); await settle();
+  fireEvent.click(await screen.findByRole('button', { name: 'dataSync.confirmDeletedItem.confirm' })); await settle();
   expect(screen.queryByLabelText('Thought')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'buttons.save' })).toBeDisabled();
   expect(harness.read(resource).value?.thoughts).toEqual([b]); view.unmount();

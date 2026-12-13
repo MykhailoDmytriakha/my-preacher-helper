@@ -2389,7 +2389,7 @@ export class EditorController {
         projected = { ...record, checkpoint: session.checkpoint(), completedCommits: [...completed] };
         if (!ordinary) {
           // A manual form's Save has no ordinary answer; taking the saved version still drops a row the other device deleted, and the words wait as a copy.
-          const goneForm = choice === 'remote' && !selection ? editedRowGone(decided) : undefined;
+          const goneForm = choice === 'remote' && !selection ? editedRowGone(decided, 'recovery') : undefined;
           const goneFormCopy = goneForm && goneRowsCopy(decided, goneForm);
           const formCopy = goneFormCopy && retainedAnchoredPlacementDraft(record.owner, record.editorId, Object.keys(decided.pending)[0] ?? record.editorId,
             'removed-topic', decided, projected.checkpoint.confirmed, goneFormCopy.base, goneFormCopy.value);
@@ -2401,7 +2401,7 @@ export class EditorController {
         const recovery = projectOrdinaryChoiceDependents(record.owner, ordinary, confirmed, draft,
           retired, choice === 'local' ? record.editorId : undefined, selection || correction ? [] : settledFields(ordinary, source, decided.conflicts.map(({ path }) => path)));
         // Taking the saved version of a row the other device deleted drops the row; the words written in it wait as a copy of their own.
-        const goneRows = choice === 'remote' && !selection && !correction ? editedRowGone(decided) : undefined;
+        const goneRows = choice === 'remote' && !selection && !correction ? editedRowGone(decided, 'recovery') : undefined;
         const goneCopy = goneRows && goneRowsCopy(decided, goneRows);
         const removedRowCopy = goneCopy && retainedAnchoredPlacementDraft(record.owner, record.editorId, ordinary.first.id, 'removed-topic',
           decided, confirmed, goneCopy.base, goneCopy.value);

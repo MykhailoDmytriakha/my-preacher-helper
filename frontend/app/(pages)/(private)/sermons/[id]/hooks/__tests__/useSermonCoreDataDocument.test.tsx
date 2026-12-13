@@ -57,6 +57,12 @@ function setup(value: DocumentData | null = { userId: 'owner', title: 'Original'
   return { api, session, defer: (promise: Promise<void>) => { durable = promise; } };
 }
 
+/** The preparation fields look for copies of their own after the document does: take the search that belongs to the document. */
+const documentCopies = () => {
+  const { recoveryIdentity } = jest.mocked(useDataDocument).mock.results.at(-1)!.value;
+  return jest.mocked(useRecoveryDiscovery).mock.calls.findLast(([options]) => options.identity === recoveryIdentity)![0];
+};
+
 describe('useSermonCoreDataDocument', () => {
   beforeEach(() => { jest.clearAllMocks(); });
 
@@ -85,7 +91,7 @@ describe('useSermonCoreDataDocument', () => {
     } };
     jest.mocked(api.listRecoverable).mockImplementation(async options => options?.manualChoiceCopies === 'only' ? [] : [source]);
     renderHook(() => useSermonCoreDataDocument('sermon'));
-    const discovery = jest.mocked(useRecoveryDiscovery).mock.calls.at(-1)![0];
+    const discovery = documentCopies();
     await expect(discovery.list()).resolves.toEqual([expect.objectContaining({ id: source.id, preview: 'Fresh words\nCorrected' })]);
   });
 
@@ -114,7 +120,7 @@ describe('useSermonCoreDataDocument', () => {
       options?.manualChoiceCopies === 'only' ? [reviewed] : [ordinary, fork, isolated, scratch, submitted, reviewed]);
 
     renderHook(() => useSermonCoreDataDocument('sermon'));
-    const options = jest.mocked(useRecoveryDiscovery).mock.calls.at(-1)![0];
+    const options = documentCopies();
     const choices = await options.list();
     expect(choices).toEqual([
       expect.objectContaining({ id: ordinary.id, preview: 'Typed point' }),
@@ -146,7 +152,7 @@ describe('useSermonCoreDataDocument', () => {
     } } };
     jest.mocked(api.listRecoverable).mockImplementation(async options => options?.manualChoiceCopies === 'only' ? [] : [source, unrelated]);
     renderHook(() => useSermonCoreDataDocument('sermon'));
-    const discovery = jest.mocked(useRecoveryDiscovery).mock.calls.at(-1)![0];
+    const discovery = documentCopies();
     await expect(discovery.list()).resolves.toEqual([expect.objectContaining({ id: source.id, preview: 'Words typed after Save' })]);
   });
 

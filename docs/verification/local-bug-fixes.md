@@ -14471,3 +14471,9 @@ Chrome reproduced both a false comparison and a silent overwrite of a positions-
 ### 2026-12-13 — Follow a verified chain of dialog saves during delivery (BUG-20261213-long-offline-queue-reread-on-every-write)
 
 Use explicit predecessors from one opening to order saves made in separate dialogs. Reject branches, mixed openings, unverified links and unfinished dependencies. A focused failing delivery test passed after the change, with 16 surrounding tests and five more boundaries. Chrome changed the text and destination of 12 thoughts offline, reopened and reconnected. The 12 commands arrived exactly once in order, preserving both board representations. Full local queue reads during reconnection fell from 116 to 105 (1,392 to 1,260 rows), including 101 to 89 reads between sends. The screen still reads the queue for other purposes. See `dec13-editor-and-actions/proof/queue`.
+
+### 2026-12-13 — Keep the date decision and preserve removed rows (BUG-20261016-engine-asks-instead-of-chronology)
+
+The generic missing-thought decision disabled the calendar's own Keep draft action. Separate the comparison from the copy made when someone accepts the saved document. A service step can be restored or kept separately. Council sections must also remain recoverable. The hook test looks up the document recovery by identity now that the preparation fields have their own lookup.
+
+Two calendar component cases and two mixed-row checks failed before the change. Narrowing both consumers together also lost the last words in three recovery scenarios. All six affected suites passed (129 passed, 2 skipped). Headless Chrome with local Auth and Firestore confirmed the disabled action before and an enabled action after, on edit and when marking preached. Chrome also exposed a separate display problem after Keep. See dec13-editor-and-actions, before-fix-date and after-f1.

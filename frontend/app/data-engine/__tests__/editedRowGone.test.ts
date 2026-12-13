@@ -35,6 +35,27 @@ function stepCheckpoint(stored: DocumentData): SessionCheckpoint {
   };
 }
 
+describe('a preaching date has its own draft decision', () => {
+  const date = (notes: string) => ({ id: 'one', createdAt: born, date: '2026-12-13', status: 'planned', notes });
+  it.each([false, true])('leaves that decision to the calendar and still protects other deleted rows (also a thought %s)', alsoThought => {
+    const copy = thoughtCheckpoint(sermon());
+    const value = (notes: string, text: string) => ({
+      ...sermon(...(alsoThought ? [thought(text)] : [])), preachDates: [date(notes)],
+    });
+    const checkpoint: SessionCheckpoint = {
+      ...copy, confirmed: snapshot('sermons', value('Before', 'Opening')),
+      draft: value('New note', 'Words C'), remoteCandidate: snapshot('sermons', { ...sermon(), preachDates: [] }, 2),
+      pending: {},
+      conflicts: [
+        { path: ['preachDates', 'id:one', 'notes'], base: word('Before'), mine: word('New note'), theirs: { exists: false } },
+        ...(alsoThought ? copy.conflicts : []),
+      ],
+    };
+    expect(editedRowGone(checkpoint)).toEqual(alsoThought
+      ? { words: ['Words C'], rows: [{ list: 'thoughts', id: 'one' }] } : undefined);
+  });
+});
+
 describe('a thought edited here and deleted there', () => {
   it.each([
     ['another thought stays', sermon({ id: 'two', date: born, tags: [], text: 'Other' })],
@@ -111,20 +132,30 @@ describe('a conflict path is not proof that a row disappeared', () => {
   });
 });
 
-describe('a service step edited here and deleted there', () => {
+describe('a question whose «keep mine» still works', () => {
   it.each([
     ['another step stays', order({ id: 'other', title: 'Other', body: 'Other' })],
     ['it was the last step', order()],
     ['the stored order has no list of steps', { title: 'Sunday' }],
-  ])('is found when %s, with the latest words and a copy that holds them', (_name, stored) => {
-    const checkpoint = stepCheckpoint(stored);
-    const gone = editedRowGone(checkpoint);
-    expect(gone).toEqual({ words: ['Words C'], rows: [{ list: 'steps', id: 'step' }] });
-    const copy = goneRowsCopy(checkpoint, gone!);
-    expect((copy?.value.steps as DocumentData[]).find(item => item.id === 'step')).toMatchObject({ body: 'Words C' });
+  ])('a service step deleted there is written back by the answer: %s', (_name, stored) => {
+    expect(editedRowGone(stepCheckpoint(stored))).toBeUndefined();
   });
 
-  it('finds nothing while the step is there', () => {
-    expect(editedRowGone(stepCheckpoint(order(step('Phone words'))))).toBeUndefined();
+  it('so are the tags of a thought: its words did not change here', () => {
+    const tagged = { ...thought('Opening'), tags: ['mine'] };
+    const checkpoint = thoughtCheckpoint(sermon(), [{ path: ['thoughts', 'id:one', 'tags'], base: word([]), mine: word(['mine']), theirs: { exists: false } }]);
+    checkpoint.draft = sermon(tagged);
+    checkpoint.pending = { a: { generation: 1, value: sermon(tagged) } as never };
+    expect(editedRowGone(checkpoint)).toBeUndefined();
+  });
+
+  it('a preaching date that was deleted keeps its own question', () => {
+    const date = { id: 'first', date: '2026-12-13', createdAt: born, status: 'planned', notes: 'Old note' };
+    const checkpoint = thoughtCheckpoint({ title: 'Sermon', thoughts: [], preachDates: [] }, [
+      { path: ['preachDates', 'id:first'], base: word(date), mine: word({ ...date, notes: 'My note' }), theirs: { exists: false } }]);
+    checkpoint.confirmed = snapshot('sermons', { title: 'Sermon', thoughts: [], preachDates: [date] });
+    checkpoint.draft = { title: 'Sermon', thoughts: [], preachDates: [{ ...date, notes: 'My note' }] };
+    checkpoint.pending = {};
+    expect(editedRowGone(checkpoint)).toBeUndefined();
   });
 });

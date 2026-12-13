@@ -17,13 +17,15 @@ const step = (id: string, body: string) => ({ id, title: 'Step ' + id, body });
  * must not be offered as alive, and «Take saved» must leave the latest words as a copy of their own.
  */
 interface Place { name: string; collection: string; initial: DocumentData; words: (draft: DocumentData, words: string) => DocumentData;
-  deleted: (draft: DocumentData, kind: 'removed' | 'recreated') => DocumentData; stamp?: { field: 'thought-text'; rowId: string }; kinds: ('removed' | 'recreated')[] }
+  deleted: (draft: DocumentData, kind: 'removed' | 'recreated') => DocumentData; stamp?: { field: 'thought-text'; rowId: string }; kinds: ('removed' | 'recreated')[];
+  /** «Keep mine» writes the deleted row back here, so nothing is switched off. */
+  keepReturns?: true }
 const places: Place[] = [
   { name: 'thought text', collection: 'sermons', initial: sermon(thought('one', 'Opening'), thought('two', 'Other')), stamp: { field: 'thought-text', rowId: 'one' }, kinds: ['removed', 'recreated'],
     words: (draft, words) => ({ ...draft, thoughts: (draft.thoughts as DocumentData[]).map(item => item.id === 'one' ? { ...item, text: words } : item) }),
     deleted: (draft, kind) => ({ ...draft, thoughts: (draft.thoughts as DocumentData[]).flatMap(item => item.id !== 'one' ? [item]
       : kind === 'removed' ? [] : [thought('one', 'Created again on the phone', '2026-12-01T00:00:00.000Z')]) }) },
-  { name: 'service step body', collection: 'serviceOrders', initial: order(step('step', 'Opening'), step('other', 'Other')), kinds: ['removed'],
+  { name: 'service step body', collection: 'serviceOrders', initial: order(step('step', 'Opening'), step('other', 'Other')), kinds: ['removed'], keepReturns: true,
     words: (draft, words) => ({ ...draft, steps: (draft.steps as DocumentData[]).map(item => item.id === 'step' ? { ...item, body: words } : item) }),
     deleted: draft => ({ ...draft, steps: (draft.steps as DocumentData[]).filter(item => item.id !== 'step') }) },
 ];
@@ -60,7 +62,20 @@ async function reach(place: Place, kind: 'removed' | 'recreated', variant: 'two 
 
 describe.each(places)('$name edited here, deleted there', place => {
   describe.each(place.kinds.flatMap(kind => (['two Saves', 'last row'] as const).map(variant => ({ kind, variant }))))('$kind, $variant', ({ kind, variant }) => {
-    it('says the row is gone with the latest words, and offers no «Keep mine» that cannot work', async () => {
+    if (place.keepReturns) {
+      it('«Keep mine» stays alive and writes the row back with the latest words', async () => {
+        const { ref, mac, editor } = await reach(place, kind, variant);
+        const shown = editor.getState().checkpoint;
+        expect(mac.shown(ref).status).toMatchObject({ phase: 'conflict', canKeepLocal: true });
+        expect(mac.shown(ref).status.editedRowGone).toBeUndefined();
+        await mac.run(() => editor.keepLocal(undefined, shown));
+        await world.settle();
+        if (mac.shown(ref).status.canSave) await mac.save(ref);
+        await world.settle();
+        expect(JSON.stringify((await world.snapshot(ref)).value)).toContain('Words C');
+        expect(await world.questions()).toEqual([]);
+      });
+    } else it('says the row is gone with the latest words, and offers no «Keep mine» that cannot work', async () => {
       const { ref, mac, waiting } = await reach(place, kind, variant);
       expect(waiting).toBeGreaterThanOrEqual(1);
       const status = mac.shown(ref).status;
