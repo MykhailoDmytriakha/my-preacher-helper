@@ -75,6 +75,7 @@ import { forkCheckpoint, isOnlyQueuedCopy, resumesQueuedSaves, type RecoveryChec
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
 import { readPlanTemplateNameConflict, readTagColorConflict } from './rowConflictDetails';
+import { scratchAdditionDraft } from './scratchAdditionDraft';
 import { reviewedSeriesReorder, type SeriesReorderComparison } from './seriesReorder';
 import { readRecoveredSermonChurch } from './sermonChurchRecovery';
 import { comparableSermonFields, earlierSermonDateProof, earlierSermonMetadataProof, readSermonSettingComparison, readSermonThoughtTextReview } from './sermonFieldChoice';
@@ -1852,13 +1853,13 @@ export class DataEngine {
           if (held === false) source.retire();
           continue;
         }
-        if (held === false && store.replaceClosedServiceInput && opening.editGeneration < payload.editGeneration
+        if (held === false && store.replaceClosedDraft && opening.editGeneration < payload.editGeneration
           && !original.prepared && !original.unfinalized.length && !Object.keys(opening.pending).length) {
           const draft = projectServiceOrderInput(opening.draft, payload.input);
           if (draft) {
             const checkpoint = { ...opening, draft, dirty: opening.dirty || !isUnfinishedServiceOrderReference(payload.input), editGeneration: payload.editGeneration,
               serviceOrderInputs: { ...opening.serviceOrderInputs, [address]: payload.input } };
-            const replaced = await store.replaceClosedServiceInput(original, { ...original, checkpoint });
+            const replaced = await store.replaceClosedDraft(original, { ...original, checkpoint });
             this.assertCurrent(owner, generation);
             if (replaced) { source.retire(); continue; }
           }
@@ -2861,6 +2862,12 @@ export class DataEngine {
     const requests = await this.commits.listByIds(scan.waiting);
     this.assertCurrent(owner, generation);
     requests.forEach(request => this.rememberCommit(request));
+  }
+
+  scratchAdditions(sermonId: string, birth: string) {
+    const owner = this.requireOwner(), generation = this.generation;
+    const active = () => this.assertCurrent(owner, generation);
+    return scratchAdditionDraft(owner, sermonId, birth, this.recoveryStore(), active);
   }
 
   private async captureResumedAutosave(owner: string, generation: number, id: string, source: EditorRecord,

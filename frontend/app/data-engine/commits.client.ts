@@ -4,7 +4,7 @@ import { hasAcceptedProjectionCandidates } from './acceptedProjectionIndex';
 import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
 import { isCapturedTransferReplay, planCaptureTransfer } from './captureTransfer';
-import { checkpointKey, withClosedActionComparison, writeCheckpointRecord, writeChoiceCheckpoints } from './checkpointStorage.client';
+import { checkpointKey, deleteCheckpointRecord, withClosedActionComparison, writeCheckpointRecord, writeChoiceCheckpoints } from './checkpointStorage.client';
 import { closedManualSave } from './closedManualSave';
 import { createCollectionCommitReads } from './collectionCommitReads.client';
 import { assertCommitBatch, assertCommitCapture, assertCommitIdentities, orderCommitRequests, type ChoiceCheckpoint, type CommitRequest, type CommitStore } from './commits';
@@ -25,6 +25,8 @@ import { MAX_RELATION_RESOURCES } from './protocol';
 import { isOnlySubmittedCopy, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
 import { versionRecoveryRecord } from './recoverySource.client';
 import { COMMIT_ROW_KINDS, activeOrdinaryEditorKey, collectCommitRows, deferCollection, commitCaptureKey, commitDependencyKey, commitGenerationKey, commitProjectionKey, commitRowKey, commitSnapshotKey, isolateHardQuestionEvidence, manualStorageKey, readCommitIdentities, readCommitRows, retireCleanManualScopes } from './retention.client';
+import { scratchAdditionEditor, scratchDraftNotes, scratchGeneration } from './scratchAdditionDraft';
+import { sketchRows, withSketchRows } from './sermonScratchFrame';
 import { projectServiceOrderInput, serviceOrderInputKey } from './serviceOrderInput';
 import { createEngineStorageTransaction, engineOwnerRange, validateCommitReferences, type StorageRead } from './storage.client';
 import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
@@ -479,6 +481,23 @@ export function createIndexedDbCommitStore(collect = collectCommitRows, leases?:
             retireCleanManualScopes(store, read, frozen.owner, frozen.editorId, settle);
           } else settle();
         }, admission);
+        if (options?.scratchVersion) {
+          const { owner, baseline, value } = frozen;
+          const generation = scratchGeneration(owner, baseline);
+          const before = baseline.value && sketchRows(baseline.value);
+          if (!generation || !before || !baseline.value) throw changed();
+          const editorId = scratchAdditionEditor(baseline.resource.id, generation);
+          read(store.get(checkpointKey(owner, editorId)), raw => {
+            if (raw?.recoveryVersion !== options.scratchVersion) throw changed();
+            const source = validateRecoveryRecord(raw, owner, editorId, baseline.resource);
+            if (Object.keys(source.checkpoint.pending).length || !source.checkpoint.dirty
+              || scratchGeneration(owner, source.checkpoint.confirmed) !== generation
+              || !equalValues(withSketchRows(baseline.value!, [...scratchDraftNotes(source), ...before]), value)) throw changed();
+            deleteCheckpointRecord(store, owner, editorId);
+            capture('ordinary');
+          });
+          return;
+        }
         if (!version) { capture('ordinary'); return; }
         // Capture at the source identity so a later Discard still sees the queued write.
         read(store.get(checkpointKey(frozen.owner, frozen.editorId)), value => {

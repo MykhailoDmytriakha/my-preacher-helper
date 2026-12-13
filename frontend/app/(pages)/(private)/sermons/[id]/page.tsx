@@ -488,7 +488,7 @@ function SermonPageContent({ id }: { id: string }) {
     />
   );
 
-  const renderRawContent = () => <EngineScratchWorkspace sermonId={sermon!.id} isReadOnly={isReadOnly} />;
+  const renderRawContent = () => <EngineScratchWorkspace sermonId={sermon!.id} isReadOnly={isReadOnly} headerCopies={core.headerCopies} />;
 
   const renderPrepContent = () => {
     const {
@@ -673,6 +673,7 @@ function SermonPageContent({ id }: { id: string }) {
       <div className="space-y-4 py-8">
         <DataSyncStatus subject={core.syncSubject ?? core.recoveryIdentity} status={settledDeletion ? null : core.status} error={core.error} errorWords={core.errorWords}
           onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} />
+        {settledDeletion && <EngineScratchWorkspace sermonId={id} isReadOnly recoveryOnly />}
         <div className="p-6 bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 text-center">
           <h2 className="text-xl font-semibold mb-2">
             {isOnline ? t('sermon.notFound') : t('sermon.unavailableOffline')}

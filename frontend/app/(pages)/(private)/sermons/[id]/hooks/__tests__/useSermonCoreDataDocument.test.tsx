@@ -71,6 +71,24 @@ describe('useSermonCoreDataDocument', () => {
     rerender({ id: null }); expect(useDataDocument).toHaveBeenCalledWith(null, { slot: 'core' });
   });
 
+  it('previews only changed cards when a new sketch was added above existing words', async () => {
+    const { api, session } = setup();
+    api.status = { phase: 'saved' } as NonNullable<typeof api.status>;
+    const { confirmed } = session.checkpoint();
+    const old = { id: 'first', text: 'Already stored', createdAt: '2026-09-12' };
+    const next = { ...old, id: 'second', text: 'Another note' };
+    const base = { ...confirmed.value!, scratch: [old, next] };
+    const draft = { ...base, scratch: [{ ...old, id: 'new', text: 'Fresh words' }, old, { ...next, text: 'Corrected' }] };
+    const source: RecoveryCheckpoint = { id: 'earlier', record: {
+      owner: 'owner', editorId: editorIdentity('earlier-tab', confirmed.resource, 'sermon', 'first'), prepared: null, unfinalized: [],
+      checkpoint: { ...session.checkpoint(), confirmed: { ...confirmed, value: base }, draft, dirty: true },
+    } };
+    jest.mocked(api.listRecoverable).mockImplementation(async options => options?.manualChoiceCopies === 'only' ? [] : [source]);
+    renderHook(() => useSermonCoreDataDocument('sermon'));
+    const discovery = jest.mocked(useRecoveryDiscovery).mock.calls.at(-1)![0];
+    await expect(discovery.list()).resolves.toEqual([expect.objectContaining({ id: source.id, preview: 'Fresh words\nCorrected' })]);
+  });
+
   it('offers ordinary core drafts and reopened core forks with the point title, with no offer for scratch drafts', async () => {
     const { api, session } = setup();
     api.status = { phase: 'saved' } as NonNullable<typeof api.status>;

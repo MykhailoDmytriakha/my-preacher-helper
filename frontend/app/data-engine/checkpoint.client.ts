@@ -8,6 +8,7 @@ import { examineRecoveryCheckpoints, isResumableStudyNoteReturn, recoveryCheckpo
 import { discardRecoveryRecord } from './recoveryDiscard.client';
 import { pinRecoveryVersion } from './recoverySource.client';
 import { checkpointCommitReferences, collectCommitRows, commitProjectionKey, deferCollection, readCommitRows } from './retention.client';
+import { scratchAdditionEditor } from './scratchAdditionDraft';
 import { createEngineStorageTransaction, engineOwnerRange, readMatchingStoreEntries } from './storage.client';
 
 import type { CheckpointRecoveryStore, EditorRecord, UnreadableCheckpoint } from './controller';
@@ -125,10 +126,14 @@ export function createIndexedDbCheckpoints(collect = collectCommitRows): Checkpo
         done();
       },
     }),
-    replaceClosedServiceInput: (expected, next) => {
+    replaceClosedDraft: (expected, next) => {
       const { owner, editorId, checkpoint } = expected;
       const resource = checkpoint.confirmed.resource;
-      if (resource.collection !== 'serviceOrders') throw new Error('Expected a service checkpoint');
+      const generation = checkpoint.confirmed.metadata?.generation;
+      if (resource.collection !== 'serviceOrders'
+        && !(resource.collection === 'sermons' && generation && editorId === scratchAdditionEditor(resource.id, generation))) {
+        throw new Error('Unsupported checkpoint');
+      }
       const frozen = validateRecoveryRecord(next, owner, editorId, resource);
       return transaction<boolean>('readwrite', (store, read, done) => {
         read(store.get(checkpointKey(owner, editorId)), raw => {

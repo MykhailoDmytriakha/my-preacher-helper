@@ -9,11 +9,13 @@ import type { DocumentData, EditorCommitAction } from './types';
 import type { SermonOutline } from '@/models/models';
 
 export type StagedBoardAction = Extract<EditorCommitAction, { kind: 'thought-board-repair' }>
+  | { kind: 'sermon-scratch-add'; draftVersion: string }
   | (Extract<EditorCommitAction, { kind: 'outline-point-placement' | 'outline-subpoint-placement' }> & { storeBeforeShowing: true });
 
 /** These boards undo the gesture on device refusal. No other Save should retry it. */
 export function isStagedBoardAction(action?: EditorCommitAction): action is StagedBoardAction {
   return action?.kind === 'thought-board-repair'
+    || (action?.kind === 'sermon-scratch-add' && !!action.draftVersion)
     || ((action?.kind === 'outline-point-placement' || action?.kind === 'outline-subpoint-placement') && !!action.storeBeforeShowing);
 }
 
@@ -21,7 +23,7 @@ export function isStagedBoardAction(action?: EditorCommitAction): action is Stag
  * starts from the document it actually edits. Never advance the observed revision,
  * change the destination chosen on screen or take a later timestamp. */
 export function afterEarlierGesture(action: StagedBoardAction, before: DocumentData | null, after: DocumentData | null): StagedBoardAction {
-  if (action.kind === 'thought-board-repair' || !before?.outline || !after?.outline) return action;
+  if (action.kind === 'thought-board-repair' || action.kind === 'sermon-scratch-add' || !before?.outline || !after?.outline) return action;
   if (action.kind === 'outline-subpoint-placement') {
     const { subPointId, observedRevision, time, destination } = action.move;
     const move = captureOutlineSubpointMove(before.outline, after.outline, subPointId, observedRevision, time);

@@ -13,6 +13,7 @@ import type { Json, ResourceSnapshot } from '@/data-engine/types';
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/data-engine/react.client', () => ({
   useDataEngine: jest.fn(),
+  scratchDraftPreview: jest.requireActual('@/data-engine/react.client').scratchDraftPreview,
   waitsForOutlineParentReview: jest.requireActual('@/data-engine/react.client').waitsForOutlineParentReview,
   useRecoveryDiscovery: jest.requireActual('@/data-engine/useRecoveryDiscovery').useRecoveryDiscovery,
 }));
@@ -147,6 +148,26 @@ describe('EngineScratchWorkspace', () => {
     await act(async () => { await statusProps().onRecover?.('source'); });
     expect(scratch.recover).toHaveBeenCalledWith('source');
     expect(statusProps().recoveryChoices).toEqual([]);
+  });
+
+  it('only offers the waiting words once, with full copyable text when the original sermon is gone', async () => {
+    const text = 'Stored while choosing. '.repeat(50);
+    const source = recovered('waiting');
+    source.record.owner = 'owner';
+    source.record.editorId = JSON.stringify(['unsent', 'sermons', 'sermon', 'scratch-addition', 'generation']);
+    const { confirmed } = source.record.checkpoint;
+    source.record.checkpoint.draft = { ...confirmed.value!, scratch: [{ id: 'new', text, createdAt: '2026-12-12' }, ...(confirmed.value!.scratch as Json[])] };
+    const scratch = setup({ scratchAdditions: { editorId: source.record.editorId } as NonNullable<ReturnType<typeof useScratchDataDocument>['scratchAdditions']> });
+    jest.mocked(scratch.listRecoverable).mockResolvedValue([source]);
+    const view = render(<EngineScratchWorkspace sermonId="sermon" />);
+    await act(async () => {});
+    expect(statusProps().recoveryChoices).toEqual([]);
+    scratch.confirmed = { ...confirmed, value: null, metadata: { ...confirmed.metadata!, deleted: true } };
+    scratch.scratchAdditions = undefined;
+    view.rerender(<EngineScratchWorkspace sermonId="sermon" isReadOnly recoveryOnly />);
+    await act(async () => {});
+    expect(statusProps().recoveryChoices).toEqual([expect.objectContaining({ id: source.id, preview: text, canOpen: false })]);
+    expect(screen.queryByTestId('scratch-panel')).not.toBeInTheDocument();
   });
 
   it('offers direct review for the saved subpoint comparison without hiding another draft', async () => {

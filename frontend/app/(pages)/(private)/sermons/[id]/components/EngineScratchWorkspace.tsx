@@ -4,22 +4,25 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import ScratchPanel from '@/components/sermon/ScratchPanel';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
-import { useDataEngine, useRecoveryDiscovery, waitsForOutlineParentReview } from '@/data-engine/react.client';
+import { equalValues, scratchDraftPreview, useDataEngine, useRecoveryDiscovery, waitsForOutlineParentReview } from '@/data-engine/react.client';
 import { useTranslation } from '@locales/useTranslation';
 
 import { useScratchDataDocument } from '../hooks/useScratchDataDocument';
 
+import type { RecoveryCheckpoint } from '@/data-engine/controller';
 import type { ResourceSnapshot } from '@/data-engine/types';
 import type { Thought } from '@/models/models';
 
 interface EngineScratchWorkspaceProps {
   sermonId: string;
   isReadOnly?: boolean;
+  recoveryOnly?: boolean;
+  headerCopies?: readonly RecoveryCheckpoint[];
   onConfirmed?: (snapshot: ResourceSnapshot) => void;
 }
 
 /** Bind scratch interactions to the shared document lifecycle without another cache or baseline. */
-export function EngineScratchWorkspace({ sermonId, isReadOnly = false, onConfirmed }: EngineScratchWorkspaceProps) {
+export function EngineScratchWorkspace({ sermonId, isReadOnly = false, recoveryOnly = false, headerCopies, onConfirmed }: EngineScratchWorkspaceProps) {
   const { t } = useTranslation();
   const { owner } = useDataEngine();
   const scratch = useScratchDataDocument(sermonId);
@@ -32,18 +35,31 @@ export function EngineScratchWorkspace({ sermonId, isReadOnly = false, onConfirm
   const fallbackTitle = t('freshness.entitySermon');
   const recovery = useRecoveryDiscovery({ identity: scratch.recoveryIdentity,
     enabled: Boolean(owner) && !scratch.loading && scratch.status !== null,
-    version: JSON.stringify([scratch.status?.phase, scratch.confirmed?.metadata?.revision]),
-    list: async () => (await latest.current.listRecoverable({ omitBorrowedSlots: ['title', 'verse'], manualChoiceCopies: 'omit' })).map(source => {
-      const { id, record } = source;
-      const draft = record.checkpoint.draft;
-      const title = draft?.title ?? record.checkpoint.confirmed.value?.title;
-      const notes = Array.isArray(draft?.scratch) ? draft.scratch : [];
-      const preview = notes.flatMap(note => note && typeof note === 'object' && !Array.isArray(note) && typeof note.text === 'string' ? [note.text] : []).join('\n').slice(0, 500);
-      return { id, ...(waitsForOutlineParentReview(record.checkpoint) && { reviewSubpoint: true }), title: typeof title === 'string' && title.trim() ? title : fallbackTitle, ...(preview ? { preview } : {}),
-        discard: () => latest.current.discardRecovery(source) };
-    }),
+    version: JSON.stringify([scratch.status?.phase, scratch.confirmed?.metadata?.revision, scratch.scratchAdditions?.editorId, scratch.discardVersion, recoveryOnly]),
+    list: async () => (await latest.current.listRecoverable({ omitBorrowedSlots: ['title', 'verse'], manualChoiceCopies: 'omit' }))
+      .flatMap(source => {
+        const { id, record } = source;
+        const scratchText = scratchDraftPreview(record);
+        if (scratchText && record.editorId === latest.current.scratchAdditions?.editorId && !recoveryOnly && record.checkpoint.dirty) return [];
+        if (recoveryOnly && !scratchText) return [];
+        const { draft, confirmed } = record.checkpoint;
+        const title = draft?.title ?? confirmed.value?.title;
+        const notes = Array.isArray(draft?.scratch) ? draft.scratch : [];
+        const preview = scratchText ?? notes.flatMap(note => note && typeof note === 'object' && !Array.isArray(note)
+          && typeof note.text === 'string' ? [note.text] : []).join('\n').slice(0, 500);
+        return [{ id, source, ...(waitsForOutlineParentReview(record.checkpoint) && { reviewSubpoint: true }),
+          title: typeof title === 'string' && title.trim() ? title : fallbackTitle, ...(preview && { preview }),
+          ...(scratchText && { canOpen: false }), discard: () => latest.current.discardRecovery(source) }];
+      }),
     recover: id => latest.current.recover(id) });
-  const reviewable = recovery.choices.filter(choice => choice.reviewSubpoint);
+  // A closed editor is sometimes listed by both views. Keep the header's actions only
+  // when the workspace has the exact same copy and no additional action of its own.
+  const choices = useMemo(() => recovery.choices.flatMap(({ source, ...choice }) => {
+    const covered = !choice.reviewSubpoint && choice.canOpen !== false
+      && headerCopies?.some(copy => copy.id === choice.id && equalValues(copy, source));
+    return covered ? [] : [choice];
+  }), [headerCopies, recovery.choices]);
+  const reviewable = choices.filter(choice => choice.reviewSubpoint);
   const reviewRecoveryId = reviewable.length === 1 ? reviewable[0].id : undefined;
   const emitted = useRef<{ identity: object; fingerprint: string } | null>(null);
   const confirmed = scratch.confirmed;
@@ -69,19 +85,20 @@ export function EngineScratchWorkspace({ sermonId, isReadOnly = false, onConfirm
         header, on screen in both modes, already speaks for that document's delivery: its state, its
         failure, the choice in a conflict. This block offers only what is the workspace's own — drafts
         of notes left unfinished. */}
-    <DataSyncStatus subject={scratch.recoveryIdentity} status={null} error={null}
-      recoveryChoices={recovery.choices} reviewRecoveryId={reviewRecoveryId} onRecover={recovery.recover}
+    <DataSyncStatus subject={scratch.recoveryIdentity} status={null}
+      error={scratch.retryScratchAdditions ? t('dataSync.phase.localFailure') : null} onRetry={scratch.retryScratchAdditions}
+      selectSingleChoice={recoveryOnly} recoveryChoices={choices} reviewRecoveryId={reviewRecoveryId} onRecover={recovery.recover}
       recoveryLoading={recovery.loading} recoveryError={recovery.error} onDiscardRecovery={recovery.discard} />
-    {scratch.loading ? <p role="status">{t('common.loading')}</p> : !scratch.data ? <p>{t('common.noData')}</p> : <ScratchPanel
+    {recoveryOnly ? null : scratch.loading ? <p role="status">{t('common.loading')}</p> : !scratch.data ? <p>{t('common.noData')}</p> : <ScratchPanel
       sermonId={sermonId} notes={scratch.notes} outline={scratch.outline}
-      addRecordedScratchNote={scratch.addRecordedScratchNote}
+      addRecordedScratchNote={scratch.addRecordedScratchNote} isScratchDraft={scratch.isScratchDraft}
       addScratchNote={scratch.addScratchNote} isScratchNoteCaptured={scratch.isScratchNoteCaptured} restoreScratchNote={scratch.restoreScratchNote}
       captureScratchText={scratch.captureScratchText} updateScratchNote={scratch.updateScratchNote} deleteScratchNote={scratch.deleteScratchNote}
       placeScratchNotes={scratch.placeScratchNotes} createPointWithScratch={scratch.createPointWithScratch}
       addOutlinePoint={scratch.addOutlinePoint} addOutlineSubPoint={scratch.addOutlineSubPoint} removeOutlinePoint={scratch.removeOutlinePoint}
       renameOutlineTitle={scratch.renameOutlineTitle} removeOutlineSubPoint={scratch.removeOutlineSubPoint}
       pointThoughtCount={pointThoughtCount}
-      isScratchWritePending={scratch.isWritePending} canEditQueuedNotes={canEditQueuedNotes}
+      isReviewing={scratch.isReviewing} isScratchWritePending={scratch.isWritePending} canEditQueuedNotes={canEditQueuedNotes}
       isReadOnly={isReadOnly || deleted || !owner} />}
   </section>;
 }

@@ -70,6 +70,8 @@ interface ScratchSortingBoardProps {
   isReadOnly: boolean;
   /** A note's words cannot be edited or deleted yet (a write not yet kept on the device); moving still can. */
   isNoteLocked?: boolean;
+  isReviewing?: boolean;
+  isScratchDraft?: (id: string) => boolean;
   /** A point a thought hangs on is not removed from here; the structure page owns that. */
   pointThoughtCount: (pointId: string) => number;
   /** The note's words; each new `editSignal` opens them for editing. */
@@ -78,10 +80,10 @@ interface ScratchSortingBoardProps {
   /** Calls onPlaced when this placement is saved on the device, even if it needed a retry. */
   onPlace: PlaceScratchNotes;
   onCreatePoint: (section: SectionKey, title: string, noteIds: readonly string[], pointId: string, retry?: 'same' | 'edited') => Promise<boolean>;
-  onAddPoint: (section: SectionKey, title: string) => void;
-  onAddSubPoint: (pointId: string, title: string) => void;
+  onAddPoint: (section: SectionKey, title: string) => boolean;
+  onAddSubPoint: (pointId: string, title: string) => boolean;
   onRemovePoint: (pointId: string) => void;
-  onRenameTitle: (target: OutlineNoteTarget, title: string) => void;
+  onRenameTitle: (target: OutlineNoteTarget, title: string) => boolean;
   onRemoveSubPoint: (subPointId: string) => void;
   /**
    * After opening the pool from the right rail, start recording or open the manual note field in `capture`.
@@ -162,19 +164,22 @@ function resolveScratchUndo(gaps: readonly ScratchUndoGap[], landing: ScratchLan
 
 
 /** A point's or sub-point's title in place: Enter or «Сохранить» keeps it, Escape or «Отмена» leaves it as it was. */
-function TitleEditor({ initial, label, onSave, onCancel, saveLabel, cancelLabel }: {
-  initial: string; label: string; onSave: (text: string) => void; onCancel: () => void; saveLabel: string; cancelLabel: string;
+function TitleEditor({ initial, locked, label, onSave, onCancel, saveLabel, cancelLabel }: {
+  initial: string; locked: boolean; label: string; onSave: (text: string) => void; onCancel: () => void; saveLabel: string; cancelLabel: string;
 }) {
   const [text, setText] = useState(initial);
-  const save = () => { if (text.trim() && text.trim() !== initial.trim()) onSave(text); else onCancel(); };
+  const save = () => {
+    if (locked) return;
+    if (text.trim() && text.trim() !== initial.trim()) onSave(text); else onCancel();
+  };
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-      <input type="text" aria-label={label} value={text} autoFocus onChange={(event) => setText(event.target.value)}
+      <input type="text" aria-label={label} value={text} readOnly={locked} autoFocus onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); save(); } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
         className={`${INPUT} h-11 min-w-[10rem] md:h-9`} />
       <div className="flex gap-2">
         <button type="button" onClick={onCancel} className={`${SECONDARY} h-11 md:h-9`}>{cancelLabel}</button>
-        <button type="button" onClick={save} disabled={!text.trim()} className={`${PRIMARY} h-11 md:h-9`}>{saveLabel}</button>
+        <button type="button" onClick={save} disabled={locked || !text.trim()} className={`${PRIMARY} h-11 md:h-9`}>{saveLabel}</button>
       </div>
     </div>
   );
@@ -201,12 +206,14 @@ function DropZone({ id, className, activeClass, readyClass = '', children, ariaL
  * point come first. A phone gets two tabs, a bar at the bottom and choices from below.
  */
 export default function ScratchSortingBoard({
-  notes, outline, capture, isReadOnly, isNoteLocked = false, pointThoughtCount, renderText, onDelete,
+  notes, outline, capture, isReadOnly, isNoteLocked = false, isScratchDraft, isReviewing = false, pointThoughtCount, renderText, onDelete,
   onPlace, onCreatePoint, onAddPoint, onAddSubPoint, onRemovePoint, onRenameTitle, onRemoveSubPoint, onRailCapture,
   captureBusy = false, railVoiceUnavailable = null,
 }: ScratchSortingBoardProps) {
   const { t } = useTranslation();
-  const { confirm, confirmDialog } = useConfirm();
+  const placementLocked = isReadOnly || isReviewing;
+  const { confirm, confirmDialog, withdraw } = useConfirm();
+  useEffect(() => { if (placementLocked) withdraw(); }, [placementLocked, withdraw]);
   const previousPlace = t('scratch.sort.previousPlace');
   const [tab, setTab] = useState<'pool' | 'plan'>('pool');
   const [selected, setSelected] = useState<string[]>([]);
@@ -266,9 +273,9 @@ export default function ScratchSortingBoard({
   const [renaming, setRenaming] = useState<OutlineNoteTarget | null>(null);
   const isRenaming = (kind: OutlineNoteTarget['kind'], id: string) => renaming?.kind === kind && renaming.id === id;
   const titleEditor = (target: OutlineNoteTarget, initial: string) => (
-    <TitleEditor initial={initial} label={target.kind === 'point' ? t('scratch.sort.pointTitle') : t('scratch.sort.subPointTitle')}
+    <TitleEditor initial={initial} locked={placementLocked} label={target.kind === 'point' ? t('scratch.sort.pointTitle') : t('scratch.sort.subPointTitle')}
       saveLabel={t('scratch.card.save')} cancelLabel={t('scratch.card.cancel')}
-      onCancel={() => setRenaming(null)} onSave={(text) => { if (!isReadOnly) onRenameTitle(target, text); setRenaming(null); }} />
+      onCancel={() => setRenaming(null)} onSave={(text) => { if (onRenameTitle(target, text)) setRenaming(null); }} />
   );
   const requestEdit = (id: string) => {
     if (retainingEdit && editingNoteId !== id) return;
@@ -400,7 +407,7 @@ export default function ScratchSortingBoard({
   /** `exact`: a drag chose a slot, so the order inside the place counts; the menu only names a place (its end). */
   const move = useCallback((ids: string[], place: ScratchPlace, beforeId?: string, exact = false) => {
     const moving = ids.filter((id) => { const current = placeById.get(id); return current && (exact ? id !== beforeId : !sameScratchPlace(current, place)); });
-    if (!moving.length || isReadOnly) return;
+    if (!moving.length || placementLocked || moving.some(id => isScratchDraft?.(id))) return;
     if (changesNothing(moving, place, beforeId)) return;
     const moved = new Map(moving.flatMap(id => {
       const identity = identityAfterMove(id);
@@ -428,9 +435,9 @@ export default function ScratchSortingBoard({
       setJustPlaced([...moved.values()].map(note => note.id));
       setLastMove({ words: t('scratch.sort.moved', { what: t(NOTE_COUNT_KEY, { count: moving.length }), where: targetLabel(place) }), back, landing, operationId });
     }).catch(() => undefined);
-  }, [changesNothing, identityAfterMove, isReadOnly, onPlace, orderByPlace, placeById, shownNotes, t, targetLabel]);
+  }, [changesNothing, identityAfterMove, placementLocked, isScratchDraft, onPlace, orderByPlace, placeById, shownNotes, t, targetLabel]);
   const undoLastMove = () => {
-    if (isReadOnly || !lastMove?.landing || !lastMove.operationId) return;
+    if (placementLocked || !lastMove?.landing || !lastMove.operationId) return;
     const { operationId } = lastMove;
     const back = resolveScratchUndo(lastMove.back, lastMove.landing, notes, outline, placeById, orderByPlace);
     if (!back) {
@@ -460,7 +467,7 @@ export default function ScratchSortingBoard({
   const toggle = (id: string) => setSelected((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]);
   const collect = async (ids: string[]) => {
     const title = groupTitle.trim();
-    if (!title || !groupSection || !ids.length || isReadOnly || groupSaving) return;
+    if (!title || !groupSection || !ids.length || placementLocked || groupSaving) return;
     const attempt = ++placementAttempt.current;
     const payload = JSON.stringify([groupSection, title, ids]);
     const known = activeGroup.current ?? pendingGroups.current.get(payload);
@@ -505,12 +512,14 @@ export default function ScratchSortingBoard({
     } else setGrouping({});
   };
   const addPoint = (section: SectionKey) => {
-    if (pointDraft.trim() && !isReadOnly) onAddPoint(section, pointDraft);
+    if (placementLocked) return;
+    if (pointDraft.trim() && !onAddPoint(section, pointDraft)) return;
     setAddingPoint(null);
     setPointDraft('');
   };
   const addSubPoint = (pointId: string) => {
-    if (subDraft.trim() && !isReadOnly) onAddSubPoint(pointId, subDraft);
+    if (placementLocked) return;
+    if (subDraft.trim() && !onAddSubPoint(pointId, subDraft)) return;
     setAddingSub(null);
     setSubDraft('');
   };
@@ -522,7 +531,7 @@ export default function ScratchSortingBoard({
       confirmText: { key: 'common.delete' },
       cancelText: { key: 'common.cancel' },
     });
-    if (accepted && !isReadOnly) onRemovePoint(pointId);
+    if (accepted && !placementLocked) onRemovePoint(pointId);
   };
   const removeSubPoint = async (subPointId: string, title: string) => {
     const accepted = await confirm({
@@ -531,7 +540,7 @@ export default function ScratchSortingBoard({
       confirmText: { key: 'common.delete' },
       cancelText: { key: 'common.cancel' },
     });
-    if (accepted && !isReadOnly) onRemoveSubPoint(subPointId);
+    if (accepted && !placementLocked) onRemoveSubPoint(subPointId);
   };
 
   const sensors = useSensors(
@@ -589,6 +598,7 @@ export default function ScratchSortingBoard({
       && current.anchorId === next.anchorId && current.side === next.side ? current : next;
   });
   const onDragStart = (event: DragStartEvent) => {
+    if (placementLocked) return;
     const id = String(event.active.id);
     const start = event.activatorEvent as MouseEvent | TouchEvent;
     const touch = 'touches' in start ? start.touches[0] : undefined;
@@ -626,7 +636,7 @@ export default function ScratchSortingBoard({
   const card = (note: ScratchNote, variant: 'pool' | 'plan', selectable: boolean) => (
     <ScratchSketchCard key={note.id} note={note} variant={variant} isReadOnly={isReadOnly}
       selected={selected.includes(note.id)} onToggleSelect={selectable ? () => toggle(note.id) : undefined}
-      selectionLocked={Boolean(grouping?.submittedIds)}
+      selectionLocked={Boolean(grouping?.submittedIds)} placementLocked={placementLocked}
       expanded={Boolean(expanded[note.id])} onToggleExpanded={() => setExpanded((current) => ({ ...current, [note.id]: !current[note.id] }))}
       text={renderText(note, editRequest?.id === note.id ? editRequest.n : 0,
         (editing) => {
@@ -638,7 +648,7 @@ export default function ScratchSortingBoard({
             setOpenEdit((current) => current?.id === note.id ? null : current);
           }
         })}
-      editing={openEdit?.id === note.id} noteLocked={isNoteLocked} editLocked={retainingEdit && editingNoteId !== note.id}
+      editing={openEdit?.id === note.id} noteLocked={isNoteLocked && !isScratchDraft?.(note.id)} localDraft={isScratchDraft?.(note.id)} editLocked={retainingEdit && editingNoteId !== note.id}
       onEdit={() => requestEdit(note.id)} targets={targets} currentKey={placeKey(placeById.get(note.id) ?? POOL_PLACE)}
       onMove={(place) => move([note.id], place)} onOpenMoveSheet={() => setSheet({ kind: 'move', ids: [note.id] })}
       onDelete={() => onDelete(note.id)}
@@ -667,7 +677,7 @@ export default function ScratchSortingBoard({
       {groupError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{sayFailure(groupError, t)}</p>}
       <div className="flex items-center justify-end gap-2">
         {!inSheet && <button type="button" onClick={() => setGrouping(null)} disabled={groupSaving} className={`${SECONDARY} h-9`}>{t('common.cancel')}</button>}
-        <button type="button" onClick={() => { void collect(ids); }} disabled={groupSaving || !ids.length || !groupTitle.trim() || !groupSection}
+        <button type="button" onClick={() => { void collect(ids); }} disabled={placementLocked || groupSaving || !ids.length || !groupTitle.trim() || !groupSection}
           className={`${PRIMARY} h-11 flex-1 md:h-9 md:flex-none`}>{t(groupSaving ? 'dataSync.phase.savingLocally' : 'scratch.sort.createPoint')}</button>
       </div>
     </div>
@@ -676,6 +686,7 @@ export default function ScratchSortingBoard({
   return (
     <DndContext accessibility={dndAccessibility} sensors={sensors} collisionDetection={innermostZone} onDragStart={onDragStart} onDragOver={onDragOver} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={onDragCancel}>
       <div ref={boardRef} data-testid="scratch-sorting-board">
+        {isReviewing && <p role="status" className="mb-3 text-sm font-medium">{t('structure.answerBeforeEditing')}</p>}
         {/* A phone: the pool and the plan are two tabs. */}
         <div role="tablist" aria-label={t('scratch.title')} className="mb-3 flex gap-1.5 md:hidden">
           {(['pool', 'plan'] as const).map((name) => (
@@ -689,7 +700,7 @@ export default function ScratchSortingBoard({
         {lastMove && (
           <div role="status" className="mb-3 flex items-center gap-2 rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-900 md:hidden dark:bg-violet-950/40 dark:text-violet-100">
             <span className="min-w-0 flex-1">{lastMove.words}</span>
-            {lastMove.back.length > 0 && <button type="button" onClick={undoLastMove} className={`${SECONDARY} h-9 shrink-0`}>{t('scratch.card.undoDelete')}</button>}
+            {lastMove.back.length > 0 && <button type="button" onClick={undoLastMove} disabled={placementLocked} className={`${SECONDARY} h-9 shrink-0`}>{t('scratch.card.undoDelete')}</button>}
           </div>
         )}
 
@@ -734,8 +745,10 @@ export default function ScratchSortingBoard({
                   </PopoverButton>
                   <PopoverPanel anchor="bottom end"
                     className="z-50 w-72 rounded-xl border border-gray-200 bg-white p-3 text-sm leading-snug text-gray-600 shadow-lg [--anchor-gap:6px] [--anchor-padding:16px] focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                    <span className="md:hidden">{t('scratch.sort.poolHintPhone')}</span>
-                    <span className="hidden md:inline">{t('scratch.sort.poolHint')}</span>
+                    {isReviewing ? t('structure.answerBeforeEditing') : <>
+                      <span className="md:hidden">{t('scratch.sort.poolHintPhone')}</span>
+                      <span className="hidden md:inline">{t('scratch.sort.poolHint')}</span>
+                    </>}
                   </PopoverPanel>
                 </Popover>
                 {!poolBusy && <button ref={hidePoolRef} type="button" onClick={() => { focusAfterFold.current = 'show'; foldPool(true); }} aria-expanded
@@ -750,12 +763,12 @@ export default function ScratchSortingBoard({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-violet-800 dark:text-violet-200">{t('scratch.sort.selected', { count: (grouping?.submittedIds ?? selected).length })}</span>
                     <span className="flex-1" />
-                    {!grouping && <button type="button" onClick={() => openGroup(false)} disabled={isReadOnly || groupSaving} className={`${PRIMARY} h-8`}>{t('scratch.sort.collect')}</button>}
+                    {!grouping && <button type="button" onClick={() => openGroup(false)} disabled={placementLocked || groupSaving} className={`${PRIMARY} h-8`}>{t('scratch.sort.collect')}</button>}
                     <button type="button" onClick={() => { setGrouping(null); setSelected([]); }} disabled={groupSaving}
                       aria-label={t('scratch.sort.clearSelection')} title={t('scratch.sort.clearSelection')}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 hover:bg-white dark:hover:bg-gray-800"><XMarkIcon className="h-4 w-4" aria-hidden="true" /></button>
                   </div>
-                  {grouping && <div className="mt-2.5">{groupForm(grouping.submittedIds ?? selected, false)}</div>}
+                  {grouping && !placementLocked && <div className="mt-2.5">{groupForm(grouping.submittedIds ?? selected, false)}</div>}
                 </div>
               )}
             </div>
@@ -792,7 +805,7 @@ export default function ScratchSortingBoard({
                       <h3 className={`text-base font-semibold ${look.title}`}>{getSectionLabel(t, section)}</h3>
                       {count > 0 && <span className="text-sm text-gray-500 dark:text-gray-400">{t(NOTE_COUNT_KEY, { count })}</span>}
                       <span className="flex-1" />
-                      {!isReadOnly && (
+                      {!placementLocked && (
                         <button type="button" onClick={() => { setAddingPoint(addingPoint === section ? null : section); setPointDraft(''); }}
                           className="inline-flex h-11 items-center gap-1 rounded-lg border border-dashed border-gray-300 bg-white px-2.5 text-sm text-gray-600 hover:border-gray-400 hover:text-gray-900 md:h-8 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300">
                           <PlusIcon className="h-4 w-4" aria-hidden="true" />{t('scratch.sort.addPointShort')}
@@ -802,13 +815,13 @@ export default function ScratchSortingBoard({
                     {addingPoint === section && (
                       <div className="mt-2.5 flex gap-2">
                         <label className="sr-only" htmlFor={`scratch-new-point-${section}`}>{t('scratch.sort.pointTitle')}</label>
-                        <input id={`scratch-new-point-${section}`} type="text" value={pointDraft} autoFocus onChange={(event) => setPointDraft(event.target.value)}
+                        <input id={`scratch-new-point-${section}`} type="text" value={pointDraft} readOnly={placementLocked} autoFocus onChange={(event) => setPointDraft(event.target.value)}
                           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addPoint(section); } if (event.key === 'Escape') setAddingPoint(null); }}
                           placeholder={t('scratch.sort.pointTitle')} className={`${INPUT} h-11 md:h-9`} />
-                        <button type="button" onClick={() => addPoint(section)} disabled={!pointDraft.trim()} className={`${PRIMARY} h-11 md:h-9`}>{t('scratch.sort.add')}</button>
+                        <button type="button" onClick={() => addPoint(section)} disabled={placementLocked || !pointDraft.trim()} className={`${PRIMARY} h-11 md:h-9`}>{t('scratch.sort.add')}</button>
                       </div>
                     )}
-                    {empty && addingPoint !== section && (
+                    {empty && !isReviewing && addingPoint !== section && (
                       <p className="mt-2.5 rounded-xl border border-dashed border-gray-300 bg-white px-3 py-3 text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">{t('scratch.sort.partEmpty')}</p>
                     )}
                     {part.loose.length > 0 && (
@@ -835,7 +848,7 @@ export default function ScratchSortingBoard({
                                   <>
                                     <span className="min-w-0 flex-1 text-[15px] font-semibold text-gray-900 dark:text-gray-100">{point.text}</span>
                                     {total > 0 && <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">{t(NOTE_COUNT_KEY, { count: total })}</span>}
-                                    {!isReadOnly && (
+                                    {!placementLocked && (
                                       <div className={`flex shrink-0 items-center gap-1 transition-opacity duration-150 ${addingSub === pointId ? '' : hoverActions.actions}`}>
                                         <button type="button" onClick={() => setRenaming({ kind: 'point', id: pointId })}
                                           aria-label={t('scratch.sort.renamePoint')} title={t('scratch.sort.renamePoint')}
@@ -870,7 +883,7 @@ export default function ScratchSortingBoard({
                                           <span className="min-w-0 flex-1 text-sm font-semibold text-gray-700 dark:text-gray-200">
                                             {subPoint?.text ?? previousPlace}{subPoint && onSub.length > 0 && <span className="ml-1.5 font-normal text-gray-400">{t(NOTE_COUNT_KEY, { count: onSub.length })}</span>}
                                           </span>
-                                          {subPoint && !isReadOnly && (
+                                          {subPoint && !placementLocked && (
                                             <div className={`flex shrink-0 items-center gap-1 transition-opacity duration-150 ${hoverActions.actions}`}>
                                               <button type="button" onClick={() => setRenaming({ kind: 'subpoint', id: subPointId })}
                                                 aria-label={t('scratch.sort.renameSubPoint')} title={t('scratch.sort.renameSubPoint')}
@@ -892,10 +905,10 @@ export default function ScratchSortingBoard({
                                   {showingAddSubPoint && (
                                     <div className="flex gap-2">
                                       <label className="sr-only" htmlFor={`scratch-new-sub-${pointId}`}>{t('scratch.sort.subPointTitle')}</label>
-                                      <input id={`scratch-new-sub-${pointId}`} type="text" value={subDraft} autoFocus onChange={(event) => setSubDraft(event.target.value)}
+                                      <input id={`scratch-new-sub-${pointId}`} type="text" value={subDraft} readOnly={placementLocked} autoFocus onChange={(event) => setSubDraft(event.target.value)}
                                         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addSubPoint(pointId); } if (event.key === 'Escape') setAddingSub(null); }}
                                         placeholder={t('scratch.sort.subPointTitle')} className={`${INPUT} h-11 md:h-9`} />
-                                      <button type="button" onClick={() => addSubPoint(pointId)} disabled={!subDraft.trim()} className={`${PRIMARY} h-11 md:h-9`}>{t('scratch.sort.add')}</button>
+                                      <button type="button" onClick={() => addSubPoint(pointId)} disabled={placementLocked || !subDraft.trim()} className={`${PRIMARY} h-11 md:h-9`}>{t('scratch.sort.add')}</button>
                                     </div>
                                   )}
                                 </div>
@@ -922,14 +935,14 @@ export default function ScratchSortingBoard({
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-500"><XMarkIcon className="h-5 w-5" aria-hidden="true" /></button>
               <span className="whitespace-nowrap text-sm font-semibold text-violet-800 dark:text-violet-200">{t('scratch.sort.selected', { count: selected.length })}</span>
               <span className="flex-1" />
-              <button type="button" onClick={() => openGroup(true)} disabled={isReadOnly || groupSaving} className={`${PRIMARY} h-11`}>{t('scratch.sort.collectShort')}</button>
-              <button type="button" onClick={() => setSheet({ kind: 'move', ids: selected })} disabled={isReadOnly} className={`${SECONDARY} h-11`}>{t('scratch.sort.moveShort')}</button>
+              <button type="button" onClick={() => openGroup(true)} disabled={placementLocked || groupSaving} className={`${PRIMARY} h-11`}>{t('scratch.sort.collectShort')}</button>
+              <button type="button" onClick={() => setSheet({ kind: 'move', ids: selected })} disabled={placementLocked} className={`${SECONDARY} h-11`}>{t('scratch.sort.moveShort')}</button>
             </div>,
               document.body)}
           </>
         )}
 
-        <Dialog open={Boolean(sheet)} onClose={() => { if (sheet?.kind !== 'group' || !groupSaving) setSheet(null); }} className="relative z-50 md:hidden">
+        <Dialog open={Boolean(sheet) && !placementLocked} onClose={() => { if (sheet?.kind !== 'group' || !groupSaving) setSheet(null); }} className="relative z-50 md:hidden">
           <div className="fixed inset-0 bg-gray-900/40" aria-hidden="true" />
           <div className="fixed inset-x-0 bottom-0">
             <DialogPanel className="max-h-[80vh] overflow-y-auto rounded-t-2xl bg-white px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 shadow-2xl dark:bg-gray-900">

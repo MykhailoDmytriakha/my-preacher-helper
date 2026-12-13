@@ -729,6 +729,24 @@ export function isOnlySubmittedCopy(record: EditorRecord, includes: (requestId: 
     && pending.some(([id, intent]) => intent.generation === checkpoint.editGeneration && matchesDraft(intent.value, id));
 }
 
+/** The server may have stamped a new revision on a draft without changing the submitted words. */
+function onlyConfirmedStamps(value: DocumentData, draft: DocumentData, stored: DocumentData): boolean {
+  return diffFields(value, draft).every(({ path, after }) => (path[0] === 'rev' || path[0] === 'updatedAt')
+    && equalValues(after, readField(stored, path)));
+}
+
+/** A returned heading Save already offered by its form has no separate scratch draft to reopen. */
+export function isOnlyBorrowedFormCopy(record: EditorRecord, includes: (requestId: string) => boolean, shown?: SessionCheckpoint) {
+  const { confirmed, draft } = record.checkpoint;
+  return isOnlySubmittedCopy(record, includes, (value, id) => {
+    if (equalValues(value, draft)) return true;
+    return Boolean(value && draft && confirmed.value && confirmed.resource.collection === 'sermons'
+      && !record.retainedManualChoice && !record.recoveryOrigins?.length && !record.recoverySources?.length
+      && shown && confirmed.metadata?.generation && confirmed.metadata.generation === shown.confirmed.metadata?.generation
+      && equalValues(value, shown.pending[id]?.value) && onlyConfirmedStamps(value, draft, confirmed.value));
+  });
+}
+
 /** A submitted creation already followed by Delete contributes no independent draft to reopen. */
 export function isOnlyRemovedCreationCopy(record: EditorRecord, creations: ReadonlySet<string>): boolean {
   const { checkpoint } = record;
@@ -821,8 +839,7 @@ export function isOnlyQueuedCopy(record: EditorRecord, shown: SessionCheckpoint,
     // A creation ACK can add the server revision and update time to the resumed draft.
     const opening = queued.get(id)?.baseline;
     return Boolean(value && checkpoint.draft && opening?.value === null && opening.metadata === null
-      && diffFields(value, checkpoint.draft).every(({ path, after }) => (path[0] === 'rev' || path[0] === 'updatedAt')
-        && equalValues(after, readField(stored, path))));
+      && onlyConfirmedStamps(value, checkpoint.draft, stored));
   });
 }
 

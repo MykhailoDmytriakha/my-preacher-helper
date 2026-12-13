@@ -178,8 +178,8 @@ export interface CheckpointRecoveryStore extends CheckpointStore {
   settleClosed?(owner: string, entries: readonly SettledCheckpoint[]): Promise<void>;
   /** Update the saved side of an exact closed action without consuming its pending request. */
   refreshClosedActionComparison?(shown: EditorRecord, next: EditorRecord): Promise<void>;
-  /** Replace only the expected closed service checkpoint after importing a newer reserve. */
-  replaceClosedServiceInput?(expected: EditorRecord, next: EditorRecord): Promise<boolean>;
+  /** Compare and replace an exact version of a closed draft. A save in between invalidates the change. */
+  replaceClosedDraft?(expected: EditorRecord, next: EditorRecord): Promise<boolean>;
 }
 
 export interface UnreadableCheckpoint {
@@ -782,7 +782,7 @@ export class EditorController {
     const followsGesture = Boolean(this.boardStage);
     const earlierSaves = this.pendingCaptures.boundary();
     const position: PendingBoardPosition = {};
-    if (action.kind !== 'thought-board-repair') this.boardPositions.add(position);
+    if (action.kind !== 'thought-board-repair' && action.kind !== 'sermon-scratch-add') this.boardPositions.add(position);
     const capture = async (record: EditorRecord, gesture?: StagedBoardAction) => {
       const { checkpoint, editorId } = record;
       this.assertNoPlanCellStaging();

@@ -37,7 +37,7 @@ function SermonPageStandIn({ editing }: { editing?: 'title' | 'verse' }) {
       onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} {...core.headerRecovery} />
     {editing === 'title' && <EditableTitle initialTitle={core.coreValues.title} onSave={core.titleBinding.save} manual={core.titleBinding} />}
     {editing === 'verse' && <EditableVerse initialVerse={core.coreValues.verse} onSave={core.verseBinding.save} manual={core.verseBinding} />}
-    <EngineScratchWorkspace sermonId="s1" />
+    <EngineScratchWorkspace sermonId="s1" headerCopies={core.headerCopies} />
   </>;
 }
 
@@ -375,4 +375,98 @@ it.each([false, true])('shows the draft note when its preaching date was deleted
   await screen.findByText('dataSync.failure.preachDateEditsRetained');
   expect(harness.server.value?.preachDates).toEqual([other]);
   expect(core!.state?.checkpoint.draft?.preachDates).toContainEqual(expect.objectContaining({ id: date.id, notes: note }));
+});
+
+it.each(['title', 'verse', 'separate note', 'later action', 'unknown update time'] as const)(
+  'shows only independent drafts after a heading conflict and restart (%s)', async scenario => {
+    const field = scenario === 'verse' ? 'verse' : 'title';
+    const mine = field === 'title' ? 'My title' : 'John 1:4';
+    const remote = field === 'title' ? 'Other title' : 'John 1:5';
+    const initial = { userId: 'owner', title: 'Opening title', verse: 'John 1:1', scratch: [],
+      rev: { core: 1, scratch: 1 }, updatedAt: '2026-12-12T12:00:00Z' };
+    const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false }, value: initial });
+    const prior = harness.createBrowser();
+    prior.engine.setOwner('owner');
+    const editorId = editorIdentity('original-tab', resource, 'sermon', 'source');
+    try {
+      const editor = await prior.engine.openEditor(resource, editorId);
+      const form = editor.form(field, [[field]]);
+      await form.begin();
+      harness.silentRemote({ [field]: remote, updatedAt: '2026-12-12T12:10:00Z', rev: { core: 2, scratch: 1 } });
+      await form.save(value => ({ ...value, [field]: mine }));
+      await waitFor(() => expect(editor.getState().result?.kind).toBe('conflict'));
+    } finally { prior.dispose(); }
+    await settleEngine();
+    // Chrome retains the returned title with the server's new timestamp and revision.
+    // The pending Save still contains the timestamp and revision from the opening.
+    const source = (await harness.checkpoints.read('owner', editorId))!;
+    const checkpoint = source.checkpoint;
+    checkpoint.confirmed = harness.server;
+    checkpoint.draft = { ...harness.server.value!, [field]: mine };
+    if (scenario === 'separate note') checkpoint.draft.scratch = [{ id: 'own', text: 'Independent note', createdAt: initial.updatedAt }];
+    if (scenario === 'later action') checkpoint.editGeneration++;
+    if (scenario === 'unknown update time') checkpoint.draft.updatedAt = '2026-12-12T12:11:00Z';
+    await harness.checkpoints.put(source);
+
+    jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
+    render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+      <SermonPageStandIn />
+    </DataDocumentProvider></DataEngineProvider>);
+    const heading = await screen.findByRole('option', { name: 'Opening title' });
+    const independent = scenario !== 'title' && scenario !== 'verse';
+    if (independent) await waitFor(() => expect(screen.getAllByRole('combobox', { name: 'dataSync.recoveryLabel' })).toHaveLength(2));
+    await act(settleEngine);
+    expect(screen.queryByText('dataSync.documentFailed')).not.toBeInTheDocument();
+    const panels = screen.getAllByRole('combobox', { name: 'dataSync.recoveryLabel' });
+    expect(panels).toHaveLength(independent ? 2 : 1);
+    if (scenario === 'separate note') {
+      const other = panels.find(select => !select.contains(heading))! as HTMLSelectElement;
+      fireEvent.change(other, { target: { value: other.options[1].value } });
+      expect(screen.getByText('Independent note')).toBeVisible();
+    }
+    if (!independent) {
+      fireEvent.change(panels[0], { target: { value: (heading as HTMLOptionElement).value } });
+      expect(within(panels[0].parentElement!.parentElement!).getByText(mine)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'dataSync.recover' }));
+      await screen.findByRole('region', { name: 'dataSync.versionComparison' });
+      await waitFor(() => expect(screen.queryByRole('combobox', { name: 'dataSync.recoveryLabel' })).not.toBeInTheDocument());
+      fireEvent.click(await screen.findByRole('button', { name: 'freshness.conflictKeepMine' }));
+      await waitFor(() => expect(harness.server.value?.[field]).toBe(mine));
+    }
+  },
+);
+
+it.each(['only move', 'another id'] as const)('offers one action per saved scratch copy with the same title (%s)', async scenario => {
+  const old = { id: 'earlier', text: 'The earlier thought', createdAt: '2026-12-13T12:00:00Z' };
+  const initial = { userId: 'owner', title: 'Phone heading', verse: 'John 1:1', scratch: [old] };
+  const confirmed = { resource, metadata: { protocol: 1 as const, generation: 'g', revision: 2, deleted: false }, value: initial };
+  const harness = documentEngineHarness(confirmed);
+  const slots = scenario === 'only move' ? ['sermon'] : ['sermon', 'scratch'];
+  // A rejected gesture in an earlier release changed the editor's draft before its Save failed.
+  for (const slot of slots) {
+    const editorId = editorIdentity('original-tab', resource, slot, 'source');
+    const draft = { ...initial, scratch: [{ ...old, section: 'introduction' }] };
+    await harness.checkpoints.put({ owner: 'owner', editorId, prepared: null, unfinalized: [],
+      checkpoint: { confirmed, draft, dirty: true, editGeneration: 2, remoteCandidate: null, conflicts: [], pending: {} } });
+  }
+  jest.mocked(createBrowserDataEngine).mockImplementation(harness.createBrowser);
+  render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+    <SermonPageStandIn />
+  </DataDocumentProvider></DataEngineProvider>);
+  await waitFor(() => expect(core?.headerRecovery?.recoveryChoices).toHaveLength(1));
+  await act(settleEngine);
+  const options = screen.getAllByRole('option', { name: initial.title }) as HTMLOptionElement[];
+  expect(new Set(options.map(item => item.value)).size).toBe(slots.length);
+  expect(options).toHaveLength(slots.length);
+  const selector = options[0].closest('select')!;
+  fireEvent.change(selector, { target: { value: options[0].value } });
+  const offered = within(selector.parentElement!.parentElement!);
+  expect(offered.getByText(old.text)).toBeVisible();
+  expect(offered.getByRole('button', { name: 'dataSync.recover' })).toBeEnabled();
+  expect(offered.getByRole('button', { name: 'dataSync.discardRecovery' })).toBeEnabled();
+  if (scenario === 'only move') {
+    fireEvent.click(offered.getByRole('button', { name: 'dataSync.recover' }));
+    await waitFor(() => expect(core?.state?.checkpoint.draft?.scratch).toEqual([{ ...old, section: 'introduction' }]));
+    expect(core?.coreValues.title).toBe(initial.title);
+  }
 });

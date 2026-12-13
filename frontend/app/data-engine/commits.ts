@@ -313,7 +313,7 @@ export interface CommitStore {
    * leaves the sweep of retained rows to the next pass, so a page being left writes only what it must keep.
    */
   createWithCheckpoint?(request: CommitRequest, project: (saved: CommitRequest) => EditorRecord,
-    options?: { deferRetention?: true; resumeVersion?: string; resumedServiceInput?: ServiceOrderInput }): Promise<CommitRequest>;
+    options?: { deferRetention?: true; resumeVersion?: string; scratchVersion?: string; resumedServiceInput?: ServiceOrderInput }): Promise<CommitRequest>;
   /** Exact replacement capture and refused-source retirement share one native transaction. */
   createWithMeetingResume?(request: CommitRequest, sourceVersion: string): Promise<CommitRequest>;
   createWithTransfer?(request: CommitRequest, project: (saved: CommitRequest) => EditorRecord,
@@ -888,7 +888,8 @@ export class CommitQueue {
     }
     const capture = async (record: CommitRequest): Promise<CaptureTransferResult> => frozenOptions?.transfer
       ? this.options.store.createWithTransfer!(record, frozenOptions.checkpoint!, frozenOptions.transfer.sources)
-      : { request: await this.captureRequest(record, frozenOptions?.checkpoint, frozenOptions?.deferRetention, frozenOptions?.resumeVersion, frozenOptions?.resumeMeetingVersion, frozenOptions?.serviceOrderInput), retired: [] };
+      : { request: await this.captureRequest(record, frozenOptions?.checkpoint, frozenOptions?.deferRetention, frozenOptions?.resumeVersion, frozenOptions?.resumeMeetingVersion, frozenOptions?.serviceOrderInput,
+        frozenOptions?.action?.kind === 'sermon-scratch-add' ? frozenOptions.action.draftVersion : undefined), retired: [] };
     const { collection } = intent.confirmed.resource;
     const freshResume = frozenOptions && ((collection === 'groups' && frozenOptions.resumeMeetingVersion)
       || (collection === 'serviceOrders' && frozenOptions.resumeVersion && frozenOptions.serviceOrderInput && !frozenOptions.serviceOrderComparison))
@@ -1331,7 +1332,7 @@ export class CommitQueue {
   }
 
   private async captureRequest(record: CommitRequest, checkpoint?: (saved: CommitRequest) => EditorRecord,
-    deferRetention?: true, resumeVersion?: string, resumeMeetingVersion?: string, serviceOrderInput?: ServiceOrderInput): Promise<CommitRequest> {
+    deferRetention?: true, resumeVersion?: string, resumeMeetingVersion?: string, serviceOrderInput?: ServiceOrderInput, scratchVersion?: string): Promise<CommitRequest> {
     if (resumeMeetingVersion) {
       const resume = this.options.store.createWithMeetingResume;
       if (!resume || checkpoint || resumeVersion) throw new Error('Meeting recovery requires its exact stage capture');
@@ -1339,9 +1340,9 @@ export class CommitQueue {
     }
     if (checkpoint && this.options.store.createWithCheckpoint) {
       return this.options.store.createWithCheckpoint(record, checkpoint,
-        ...(deferRetention || resumeVersion ? [{ deferRetention, resumeVersion, resumedServiceInput: resumeVersion ? serviceOrderInput : undefined }] : []));
+        ...(deferRetention || resumeVersion || scratchVersion ? [{ deferRetention, resumeVersion, scratchVersion, resumedServiceInput: resumeVersion ? serviceOrderInput : undefined }] : []));
     }
-    if (resumeVersion) throw new Error('Automatic draft recovery requires exact checkpoint capture');
+    if (resumeVersion || scratchVersion) throw new Error('Automatic draft recovery requires exact checkpoint capture');
     // Custom document-only ports project afterward, without native atomicity.
     return this.options.store.create(record);
   }

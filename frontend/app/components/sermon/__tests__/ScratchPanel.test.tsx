@@ -289,6 +289,29 @@ describe("ScratchPanel", () => {
     expect(card.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
+  it("allows changing only the independent draft during review and never reports a refused deletion as success", async () => {
+    const note = { id: "new", text: "Independent words", createdAt: "2026-07-05" };
+    const before = { ...note, id: "old", text: "Earlier words" };
+    const change = jest.fn();
+    const remove = jest.fn().mockRejectedValue(new Error("The draft changed"));
+    renderScratchPanel({ notes: [note, before], isScratchWritePending: true, isScratchDraft: id => id === note.id,
+      captureScratchText: () => change, deleteScratchNote: remove });
+    const card = within(screen.getByTestId("scratch-sketch-new"));
+    const prior = within(screen.getByTestId("scratch-sketch-old"));
+    expect(prior.getByRole("button", { name: "Edit note" })).toBeDisabled();
+    expect(prior.getByRole("button", { name: "Delete note" })).toBeDisabled();
+    fireEvent.click(card.getByRole("button", { name: "Edit note" }));
+    fireEvent.change(card.getByRole("textbox"), { target: { value: "More words" } });
+    fireEvent.keyDown(card.getByRole("textbox"), { key: "Enter" });
+    expect(change).toHaveBeenCalledWith("More words");
+    fireEvent.click(card.getByRole("button", { name: "Delete note" }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" })); });
+    expect(remove).toHaveBeenCalledWith("new");
+    expect(toastMock().error).toHaveBeenCalled();
+    expect(toastMock().success).not.toHaveBeenCalled();
+    expect(card.getByText("Independent words")).toBeVisible();
+  });
+
   it("keeps an unproven pending note read-only", () => {
     const note = { id: "note-1", text: "Pending local storage", createdAt: "2026-07-05" };
     const props = renderScratchPanel({ notes: [note], isScratchWritePending: true });

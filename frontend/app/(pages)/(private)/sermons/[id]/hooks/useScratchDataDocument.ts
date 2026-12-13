@@ -13,8 +13,12 @@ import {
 import { readOutlineNoteText, readOutlineTitleText, withOutlineNoteText, withOutlineTitleText, type OutlineNoteTarget } from '@/utils/sermonNoteText';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 
+import { useScratchAdditions } from './useScratchAdditions';
+
 import type { DocumentData, Json } from '@/data-engine/types';
 import type { ScratchNote, Sermon, SermonOutline } from '@/models/models';
+
+const chooseFirst = () => Object.assign(new Error('Resolve the conflict before moving notes'), { code: 'resolve-version-first' });
 
 type ScratchPatch = { text?: string; section?: ScratchNote['section'] | null };
 
@@ -33,6 +37,7 @@ function existing(document: DocumentData | null): DocumentData {
 export function useScratchDataDocument(sermonId: string | null) {
   const document = useDataDocument(sermonId ? { collection: 'sermons', id: sermonId } : null, { slot: 'scratch' });
   const actions = useDocumentActions();
+  const additions = useScratchAdditions(document);
   const stagedPointIds = useRef(new Set<string>());
   // useDataDocument publishes failures. Void UI callbacks must not add an unhandled rejection.
   const write = (change: (sermon: DocumentData) => DocumentData) => {
@@ -50,6 +55,7 @@ export function useScratchDataDocument(sermonId: string | null) {
   /** One gesture, one write: a new point and the notes it was made from land together. */
   const createPointWithScratch = async (section: SectionKey, title: string, noteIds: readonly string[], pointId: string,
     retry?: 'same' | 'edited'): Promise<boolean> => {
+    if (additions.reviewingNow()) throw chooseFirst();
     const text = title.trim();
     if (!text) return false;
     let savedAsShown = true;
@@ -92,33 +98,40 @@ export function useScratchDataDocument(sermonId: string | null) {
     stagedPointIds.current.delete(pointId);
     return savedAsShown;
   };
+  // Staging even one unrelated edit here would block either answer to the pending form.
+  const writeOutline = (change: (sermon: DocumentData) => DocumentData) => {
+    if (additions.reviewingNow()) return false;
+    return write(change);
+  };
+  // A title can leave its input once the shared editor takes it. It still owns local write failures.
   const addOutlinePoint = (section: SectionKey, title: string) => {
     const text = title.trim();
-    if (text) write(sermon => withOutline(sermon, outlineWithPoint(outlineOf(sermon), section, { id: newClientId(), text })));
+    return Boolean(text) && writeOutline(sermon => withOutline(sermon, outlineWithPoint(outlineOf(sermon), section, { id: newClientId(), text }))) !== false;
   };
   const addOutlineSubPoint = (pointId: string, title: string) => {
     const text = title.trim();
-    if (text) write(sermon => withOutline(sermon, outlineWithSubPoint(outlineOf(sermon), pointId, { id: newClientId(), text })));
+    return Boolean(text) && writeOutline(sermon => withOutline(sermon, outlineWithSubPoint(outlineOf(sermon), pointId, { id: newClientId(), text }))) !== false;
   };
   /** A point's or sub-point's title, through the same outline rule the structure screens use. */
   const renameOutlineTitle = (target: OutlineNoteTarget, title: string) => {
     const text = title.trim();
-    if (!text) return;
-    write(sermon => {
+    if (!text) return false;
+    return writeOutline(sermon => {
       const outline = withOutlineTitleText(outlineOrEmpty(outlineOf(sermon)), target, text);
       return outline ? withOutline(sermon, outline) : sermon;
-    });
+    }) !== false;
   };
   /** A sub-point goes; its notes, its old reminder and its thoughts stay on the point (the outline rule). */
-  const removeOutlineSubPoint = (subPointId: string) => write(sermon => withOutline(sermon, outlineWithoutSubPoint(outlineOf(sermon), subPointId)));
+  const removeOutlineSubPoint = (subPointId: string) => writeOutline(sermon => withOutline(sermon, outlineWithoutSubPoint(outlineOf(sermon), subPointId)));
   /** A point goes; its notes, its old reminder and its thoughts stay in the part it stands in now (the outline rule). */
-  const removeOutlinePoint = (pointId: string) => write(sermon => withOutline(sermon, outlineWithoutPoint(outlineOf(sermon), pointId)));
+  const removeOutlinePoint = (pointId: string) => writeOutline(sermon => withOutline(sermon, outlineWithoutPoint(outlineOf(sermon), pointId)));
   /** The node's old reminder set to `text` (cleared when undefined), through the same outline rule. */
   const withReminder = (sermon: DocumentData, target: OutlineNoteTarget, text: string | undefined): DocumentData => {
     const outline = withOutlineNoteText(outlineOrEmpty(outlineOf(sermon)), target, text);
     return outline ? withOutline(sermon, outline) : sermon;
   };
   const restoreScratchNote = async (note: ScratchNote): Promise<ScratchNote | null> => {
+    if (additions.restore && (additions.hold || additions.get(note.id))) return additions.restore(note, []);
     if (!note.text.trim()) return null;
     if (!sermonId) throw new Error('The sermon is not available for scratch editing');
     const reminder = outlineNoteTargetOf(note.id);
@@ -152,6 +165,7 @@ export function useScratchDataDocument(sermonId: string | null) {
   };
   const addScratchNote = async (note: ScratchNote, attemptedTexts: readonly string[] = []): Promise<ScratchNote | null> => {
     if (!note.text.trim() || !sermonId) return null;
+    if (additions.hold) return additions.hold(note, attemptedTexts);
     let captured = note;
     await document.commit(current => {
       const sermon = existing(current);
@@ -173,6 +187,7 @@ export function useScratchDataDocument(sermonId: string | null) {
   const addRecordedScratchNote = async (text: string, recordingId: string): Promise<ScratchNote | null> => {
     if (!text.trim() || !recordingId) return null;
     const candidate: ScratchNote = { id: `audio:${recordingId}`, text: text.trim(), createdAt: new Date().toISOString() };
+    if (additions.hold) return additions.hold(candidate, 'voice');
     let accepted: ScratchNote | null = null;
     // The recorder can discard its audio as soon as this resolves. Queue the note before that happens.
     await document.commit(current => {
@@ -185,6 +200,8 @@ export function useScratchDataDocument(sermonId: string | null) {
     return accepted;
   };
   const updateScratchNote = (noteId: string, patch: ScratchPatch) => {
+    const staged = additions.get(noteId);
+    if (staged && typeof patch.text === 'string') return additions.change(staged, patch.text);
     const reminder = outlineNoteTargetOf(noteId);
     if (reminder) {
       if (typeof patch.text === 'string') write(sermon => withReminder(sermon, reminder, patch.text));
@@ -220,6 +237,8 @@ export function useScratchDataDocument(sermonId: string | null) {
   };
 
   const saveScratchPlacement: PlaceScratchNotes = (noteIds, place, beforeId, onPlaced, undoOf) => {
+    // A rejected move must not become part of the draft used to answer an unrelated question.
+    if (additions.reviewingNow()) return Promise.reject(chooseFirst());
     let matchesUndo: ((value: DocumentData | null) => boolean) | undefined;
     const apply = (sermon: DocumentData) => {
       const outline = outlineOf(sermon);
@@ -251,7 +270,7 @@ export function useScratchDataDocument(sermonId: string | null) {
       if (receipt.kind !== 'submitted' || !receipt.requestId) return;
       const check = matchesUndo;
       const acceptedUndo = check && receipt.persistence.then(({ value }) => check(value), () => null);
-      onPlaced({ operationId: receipt.requestId, persistence: receipt.persistence, ...(acceptedUndo && { acceptedUndo }) });
+      onPlaced({ operationId: receipt.requestId, ...(acceptedUndo && { acceptedUndo }) });
     }));
     void captured.catch(() => undefined);
     return captured;
@@ -259,18 +278,24 @@ export function useScratchDataDocument(sermonId: string | null) {
 
   return {
     ...document,
-    notes: document.data ? notesOf(document.data) : [],
+    notes: document.data ? additions.visible(notesOf(document.data)) : [],
+    retryScratchAdditions: additions.retry,
+    isReviewing: additions.reviewing,
+    isScratchDraft: (id: string) => Boolean(additions.get(id)),
     outline: document.data?.outline as unknown as SermonOutline | undefined,
     addScratchNote,
     isScratchNoteCaptured,
     addRecordedScratchNote,
     restoreScratchNote,
     updateScratchNote,
-    captureScratchText: (note: ScratchNote) => document.captureSermonNoteText(
+    captureScratchText: (note: ScratchNote) => additions.get(note.id)
+      ? (text: string) => additions.change(note, text) : document.captureSermonNoteText(
       outlineNoteTargetOf(note.id) ?? { kind: 'scratch', id: note.id, createdAt: note.createdAt }, note.text,
     ),
     /** Resolves once the deletion is submitted; «Undo» waits for it, so it never restores before the delete lands. */
     deleteScratchNote: (noteId: string): Promise<void> => {
+      const staged = additions.get(noteId);
+      if (staged) return additions.change(staged);
       const reminder = outlineNoteTargetOf(noteId);
       return reminder
         ? commitNow(sermon => withReminder(sermon, reminder, undefined))

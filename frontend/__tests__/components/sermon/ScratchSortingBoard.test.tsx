@@ -58,10 +58,10 @@ function boardProps(overrides: Partial<Props> = {}): Props {
       return Promise.resolve();
     }),
     onCreatePoint: jest.fn(() => Promise.resolve(true)),
-    onAddPoint: jest.fn(),
-    onAddSubPoint: jest.fn(),
+    onAddPoint: jest.fn(() => true),
+    onAddSubPoint: jest.fn(() => true),
     onRemovePoint: jest.fn(),
-    onRenameTitle: jest.fn(),
+    onRenameTitle: jest.fn(() => true),
     onRemoveSubPoint: jest.fn(),
     ...overrides,
   };
@@ -113,6 +113,51 @@ describe('ScratchSortingBoard', () => {
     const main = within(plan()).getByLabelText('structure.mainPart', { selector: 'div' });
     expect(within(main).getByTestId('scratch-sketch-n5')).toBeInTheDocument();
     expect(card('n5').compareDocumentPosition(pointZone()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('holds placement while the page asks about another edit, without disabling a new note', async () => {
+    const user = userEvent.setup();
+    const { rerender, props } = renderBoardWithRerender({ isReviewing: true, isNoteLocked: true, isScratchDraft: id => id === 'n2' });
+    expect(screen.getByText('structure.answerBeforeEditing')).toBeVisible();
+    expect(screen.queryAllByText('scratch.sort.partEmpty')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.howTo' }));
+    expect(screen.queryByText('scratch.sort.poolHint')).not.toBeInTheDocument();
+    expect(screen.queryByText('scratch.sort.poolHintPhone')).not.toBeInTheDocument();
+    expect(screen.getAllByText('structure.answerBeforeEditing')).toHaveLength(2);
+    await user.keyboard('{Escape}');
+    for (const id of ['n1', 'n2', 'n3']) {
+      const note = within(card(id));
+      expect(card(id)).not.toHaveClass('cursor-grab');
+      for (const move of note.getAllByRole('button', { name: 'scratch.sort.moveTo' })) expect(move).toBeDisabled();
+      for (const select of note.queryAllByRole('checkbox')) expect(select).toBeDisabled();
+    }
+    const held = within(card('n2'));
+    await user.click(held.getByRole('button', { name: 'scratch.card.edit' }));
+    await user.click(held.getByRole('button', { name: 'scratch.card.delete' }));
+    expect(props.onDelete).toHaveBeenCalledWith('n2');
+    rerender(<ScratchSortingBoard {...props} isReviewing={false} />);
+    expect(screen.queryByText('structure.answerBeforeEditing')).not.toBeInTheDocument();
+    expect(screen.getAllByText('scratch.sort.partEmpty')).toHaveLength(2);
+    await user.click(within(card('n1')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Point one' }));
+    expect(props.onPlace).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not commit a drop or keyboard menu choice that started before the question', async () => {
+    const user = userEvent.setup();
+    const { rerender, props } = renderBoardWithRerender();
+    startDrag();
+    rerender(<ScratchSortingBoard {...props} isReviewing />);
+    endDrag('main:p1:');
+    expect(props.onPlace).not.toHaveBeenCalled();
+    rerender(<ScratchSortingBoard {...props} />);
+    const button = within(card('n1')).getAllByRole('button', { name: 'scratch.sort.moveTo' })[0];
+    button.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('menuitem', { name: 'Point one' })).toBeVisible();
+    rerender(<ScratchSortingBoard {...props} isReviewing />);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(props.onPlace).not.toHaveBeenCalled();
   });
 
   it('moves a note to the point chosen in «Move to…»', async () => {
@@ -490,6 +535,76 @@ describe('ScratchSortingBoard', () => {
 
     expect(onCreatePoint).toHaveBeenCalledWith('conclusion', 'Only note two', ['n2'], expect.any(String), undefined);
   });
+  it('keeps all three names if the pending decision arrives just before Enter', async () => {
+    const user = userEvent.setup();
+    const submit = jest.fn().mockReturnValue(false);
+    renderBoard({ onAddPoint: submit, onAddSubPoint: submit, onRenameTitle: submit });
+    await user.click(screen.getAllByRole('button', { name: 'scratch.sort.addPointShort' })[0]);
+    await user.type(screen.getByRole('textbox', { name: 'scratch.sort.pointTitle' }), 'New point{Enter}');
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.addSubPoint' }));
+    await user.type(screen.getByRole('textbox', { name: 'scratch.sort.subPointTitle' }), 'New child{Enter}');
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.renamePoint' }));
+    await user.type(screen.getByDisplayValue('Point one'), ' extended{Enter}');
+    expect(submit).toHaveBeenCalledTimes(3);
+    submit.mockReturnValue(true);
+    for (const title of ['New point', 'New child', 'Point one extended']) {
+      await user.click(screen.getByDisplayValue(title));
+      await user.keyboard('{Enter}');
+      expect(screen.queryByDisplayValue(title)).toBeNull();
+    }
+    expect(submit).toHaveBeenCalledTimes(6);
+  });
+
+  it('pauses new points and unfinished titles without clearing the text while choosing a version', async () => {
+    const user = userEvent.setup();
+    const { rerender, props } = renderBoardWithRerender();
+    await user.click(screen.getAllByRole('button', { name: 'scratch.sort.addPointShort' })[0]);
+    const opening = screen.getByRole('textbox', { name: 'scratch.sort.pointTitle' });
+    await user.type(opening, 'First scene');
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.addSubPoint' }));
+    const child = screen.getByRole('textbox', { name: 'scratch.sort.subPointTitle' });
+    await user.type(child, 'First detail');
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.renamePoint' }));
+    const title = screen.getByDisplayValue('Point one');
+    await user.type(title, ' extended');
+    rerender(<ScratchSortingBoard {...props} isReviewing />);
+    for (const field of [opening, child, title]) {
+      expect(field).toHaveAttribute('readonly');
+      await user.click(field);
+      await user.keyboard('{Enter}');
+    }
+    expect(props.onAddPoint).not.toHaveBeenCalled();
+    expect(props.onAddSubPoint).not.toHaveBeenCalled();
+    expect(props.onRenameTitle).not.toHaveBeenCalled();
+    for (const key of ['addPointShort', 'renameSubPoint', 'removeSubPoint']) {
+      expect(screen.queryAllByRole('button', { name: 'scratch.sort.' + key })).toHaveLength(0);
+    }
+    expect(screen.getByRole('button', { name: 'scratch.card.save' })).toBeDisabled();
+    rerender(<ScratchSortingBoard {...props} />);
+    for (const field of [title, opening, child]) {
+      await user.click(field);
+      await user.keyboard('{Enter}');
+    }
+    expect(props.onRenameTitle).toHaveBeenCalledWith({ kind: 'point', id: 'p1' }, 'Point one extended');
+    expect(props.onAddPoint).toHaveBeenCalledWith('introduction', 'First scene');
+    expect(props.onAddSubPoint).toHaveBeenCalledWith('p1', 'First detail');
+  });
+
+  it('withdraws an older removal and keeps the outline visible while the version is in question', async () => {
+    const user = userEvent.setup();
+    const { rerender, props } = renderBoardWithRerender();
+    await user.click(screen.getByRole('button', { name: 'scratch.sort.removePoint' }));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    rerender(<ScratchSortingBoard {...props} isReviewing />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Point one')).toBeVisible();
+    expect(screen.getByText('Sub one')).toBeVisible();
+    expect(props.onRemovePoint).not.toHaveBeenCalled();
+    for (const key of ['addPointShort', 'addSubPoint', 'renamePoint', 'renameSubPoint', 'removePoint', 'removeSubPoint']) {
+      expect(screen.queryAllByRole('button', { name: 'scratch.sort.' + key })).toHaveLength(0);
+    }
+  });
+
   it('renames a point and a sub-point in place', async () => {
     const user = userEvent.setup();
     const props = renderBoard();

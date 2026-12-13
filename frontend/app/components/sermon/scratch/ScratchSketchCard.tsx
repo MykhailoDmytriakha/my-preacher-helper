@@ -30,6 +30,8 @@ interface ScratchSketchCardProps {
   /** `pool`: a short card in the rail, two lines until opened. `plan`: the whole text under its place. */
   variant: 'pool' | 'plan';
   isReadOnly: boolean;
+  localDraft?: boolean;
+  placementLocked?: boolean;
   selected?: boolean;
   /** Absent where a note is not picked for a group (notes already on a point). */
   onToggleSelect?: () => void;
@@ -85,12 +87,13 @@ const ICON_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-lg
  * (the same targets, chosen by CSS, never by guessing the width in JS).
  */
 export default function ScratchSketchCard({
-  note, variant, isReadOnly, selected = false, onToggleSelect, selectionLocked = false, expanded = false, onToggleExpanded,
+  note, variant, isReadOnly, localDraft = false, placementLocked = false, selected = false, onToggleSelect, selectionLocked = false, expanded = false, onToggleExpanded,
   text, targets, currentKey, onMove, onOpenMoveSheet, onDelete, onEdit, editing, noteLocked = false, editLocked = false, carried, landing, justPlaced, swallowClick,
 }: ScratchSketchCardProps) {
   const { t } = useTranslation();
-  const drag = useDraggable({ id: note.id, disabled: isReadOnly || editing });
-  const drop = useDroppable({ id: noteDropId(note.id), disabled: isReadOnly || editing || carried });
+  const canMove = !isReadOnly && !localDraft && !placementLocked;
+  const drag = useDraggable({ id: note.id, disabled: !canMove || editing });
+  const drop = useDroppable({ id: noteDropId(note.id), disabled: !canMove || editing || carried });
   const setRef = useCallback((node: HTMLDivElement | null) => { drag.setNodeRef(node); drop.setNodeRef(node); }, [drag, drop]);
   const pool = variant === 'pool';
   const moveTo = t('scratch.sort.moveTo');
@@ -106,14 +109,14 @@ export default function ScratchSketchCard({
       data-testid={`scratch-sketch-${note.id}`}
       onClickCapture={(event) => { if (swallowClick()) { event.preventDefault(); event.stopPropagation(); } }}
       className={`group/card ${hoverActions.row} relative flex items-start gap-1 rounded-xl border py-1.5 pl-1 pr-1 outline-none transition-[background-color,border-color,box-shadow] duration-300 [-webkit-touch-callout:none] [touch-action:manipulation] ${
-        isReadOnly || editing ? '' : 'cursor-grab select-none active:cursor-grabbing'} ${frame} ${
+        !canMove || editing ? '' : 'cursor-grab select-none active:cursor-grabbing'} ${frame} ${
         justPlaced ? 'shadow-[0_0_0_3px_rgba(139,92,246,0.35)]' : ''}`}>
       {/* Where the note in the hand would land: right above this card or right under it. */}
       {landing && !inHand && <span aria-hidden="true" className={`pointer-events-none absolute left-2 right-2 h-[3px] rounded-full bg-violet-500 shadow-[0_0_0_3px_rgba(139,92,246,0.18)] ${landing === 'before' ? '-top-[5px]' : '-bottom-[5px]'}`} />}
       <div className={`flex min-w-0 flex-1 items-start gap-1 ${inHand ? 'opacity-40' : ''}`}>
         {onToggleSelect && (
           <button type="button" role="checkbox" aria-checked={selected} aria-label={t('scratch.sort.select')}
-            onClick={onToggleSelect} disabled={isReadOnly || selectionLocked}
+            onClick={onToggleSelect} disabled={!canMove || selectionLocked}
             className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-40 md:h-9 md:w-9">
             <span className={`inline-flex h-5 w-5 items-center justify-center rounded-md border-[1.5px] transition-colors ${selected
               ? 'border-violet-600 bg-violet-600 text-white' : 'border-gray-400 bg-white dark:border-gray-500 dark:bg-gray-900'}`}>
@@ -125,6 +128,7 @@ export default function ScratchSketchCard({
           {pool && !expanded && !editing
             ? <p className="line-clamp-3 whitespace-pre-wrap break-words text-[15px] leading-snug text-gray-800 md:line-clamp-2 md:text-sm dark:text-gray-100">{note.text}</p>
             : text}
+          {localDraft && <p className="text-xs text-gray-500 dark:text-gray-400">{t('dataSync.phase.draft')}</p>}
           {/* One row under the words (on touch screens): the words keep the whole width of the card. */}
           {!editing && <div className="mt-0.5 flex items-center gap-0.5">
             {pool && onToggleExpanded && (
@@ -138,7 +142,7 @@ export default function ScratchSketchCard({
               <div className={`${TOOLBAR} ${hoverActions.actions}`}>
                 {/* Wide screens: the choice opens beside the arrow and never changes the card's size. */}
                 <Menu as="div" className="hidden md:block">
-                  <MenuButton aria-label={moveTo} title={moveTo} className={`${ICON_BUTTON} h-8 w-8 cursor-pointer`}>
+                  <MenuButton disabled={!canMove} aria-label={moveTo} title={moveTo} className={`${ICON_BUTTON} h-8 w-8 cursor-pointer`}>
                     <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                   </MenuButton>
                   <MenuItems anchor="bottom end" aria-label={moveTo}
@@ -146,7 +150,7 @@ export default function ScratchSketchCard({
                     {targets.map((target) => {
                       const here = target.key === currentKey;
                       return (
-                        <MenuItem key={target.key} disabled={here}>
+                        <MenuItem key={target.key} disabled={!canMove || here}>
                           <button type="button" onClick={() => onMove(target.place)}
                             className={`flex min-h-9 w-full items-center rounded-lg py-1.5 pr-2 text-left text-sm data-[focus]:bg-gray-100 data-[disabled]:cursor-default data-[disabled]:text-gray-400 dark:data-[focus]:bg-gray-700 ${
                               target.depth === 0 ? 'pl-2.5' : target.depth === 1 ? 'pl-6' : 'pl-10'} ${
@@ -160,7 +164,7 @@ export default function ScratchSketchCard({
                   </MenuItems>
                 </Menu>
                 {/* A phone: the same choice from below, with targets a finger can hit. */}
-                <button type="button" onClick={onOpenMoveSheet} aria-label={moveTo} className={`${ICON_BUTTON} h-11 w-11 md:hidden`}>
+                <button type="button" onClick={onOpenMoveSheet} disabled={!canMove} aria-label={moveTo} className={`${ICON_BUTTON} h-11 w-11 md:hidden`}>
                   <ArrowRightIcon className="h-5 w-5" aria-hidden="true" />
                 </button>
                 <button type="button" onClick={onEdit} disabled={noteLocked || editLocked} aria-label={t('scratch.card.edit')} title={t('scratch.card.edit')}

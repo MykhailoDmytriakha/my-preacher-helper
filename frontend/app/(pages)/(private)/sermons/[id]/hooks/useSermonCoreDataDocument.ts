@@ -1,10 +1,10 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 
 import { manualFormDecision } from '@/components/common/manualTextBinding';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
-import { churchFieldWords, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, plainPreachDateEditRow, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { churchFieldWords, equalValues, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, plainPreachDateEditRow, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { dateFnsLocaleFor, formatDay } from '@/utils/appLocale';
 import { preparationConfirmationPaths, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
@@ -27,6 +27,16 @@ const CORE_SLOT = 'core';
 const METADATA_SLOT = 'sermon-metadata';
 export const SERMON_WORKSPACE_SLOT = 'sermon';
 const NOT_EDITABLE = 'The sermon is not available for editing';
+
+function changedSketchWords(draft?: Json, stored?: Json) {
+  if (!Array.isArray(draft)) return;
+  const before = new Map<string, Json>();
+  for (const note of Array.isArray(stored) ? stored : []) {
+    if (note && typeof note === 'object' && !Array.isArray(note) && typeof note.id === 'string') before.set(note.id, note);
+  }
+  return draft.flatMap(note => note && typeof note === 'object' && !Array.isArray(note) && typeof note.text === 'string'
+    && (typeof note.id !== 'string' || !equalValues(note, before.get(note.id))) ? [note.text] : []).join('\n').slice(0, 500) || undefined;
+}
 
 function savedSermonFieldPreview({ path: [field], after, calendarRow }: ClosedManualField, slot: string, t: TFunction, language: string) {
   if (calendarRow?.field === 'church') return [t('calendar.title'), t('calendar.church'), churchFieldWords(after.value)].join(' · ');
@@ -158,7 +168,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
   const recovery = useRecoveryDiscovery({
     identity: document.recoveryIdentity,
     enabled: recoveryReady,
-    version: JSON.stringify([borrowed, recoveringHeader, canOfferCoreDraft, language, document.status?.phase, document.confirmed?.metadata?.revision]),
+    version: JSON.stringify([borrowed, recoveringHeader, canOfferCoreDraft, language, document.status?.phase, document.confirmed?.metadata?.revision, document.discardVersion]),
     list: async () => {
       const preserved = canOfferCoreDraft || canOfferAfterRefusal ? document.listRecoverable() : document.listRecoverable({ manualChoiceCopies: 'only' });
       const forms = recoveringHeader ? Object.values(headerForms).map(async form => {
@@ -196,8 +206,9 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
         const preview = draft?.verse !== confirmed.value?.verse ? String(draft?.verse ?? '')
           : check ? t(check.checked ? 'common.confirmationChecked' : 'common.confirmationUnchecked')
           : locked ? locked.text + ' · ' + t(locked.checked ? 'structure.locked' : 'structure.unlocked')
-          : sketch?.text ?? removal ?? placement ?? recoveredText?.preview ?? exegeticalDraftTitlePreview(record);
-        return [{ id, title, preview,
+          : sketch?.text ?? removal ?? placement ?? recoveredText?.preview
+            ?? (exegeticalDraftTitlePreview(record) || changedSketchWords(draft?.scratch, confirmed.value?.scratch));
+        return [{ id, title, preview, documentCopy: source,
           discard: () => document.discardRecovery(source) }];
       })];
     },
@@ -206,6 +217,10 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       return form ? form.recover(id) : document.recover(id);
     },
   });
+  // These document choices always open and discard through the page's shared editor.
+  // The independent manual forms have their own actions and never cover a note.
+  const headerCopies = useMemo(() => recovery.choices.flatMap(choice => 'documentCopy' in choice && choice.documentCopy
+    ? [choice.documentCopy] : []), [recovery.choices]);
   const headerFormFor = (source: StoredManualScope) => {
     if (source.slot === saveSlot) return metadataForm;
     return source.slot === 'verse' ? verseForm : titleForm;
@@ -249,6 +264,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       errorWords: undefined, keepLocal: fieldDecision.keepLocal, acceptRemote: fieldDecision.acceptRemote, retry: fieldDecision.retry } : {}),
     ...(comparison && { keepLocal: () => document.keepLocal(checkpoint), acceptRemote: () => document.acceptRemote(checkpoint) }),
     syncComparison: fieldDecision?.comparison ?? comparison,
+    headerCopies: recoveryReady ? headerCopies : undefined,
     headerRecovery: recoveryReady ? { recoveryChoices, recoveryLoading: recovery.loading,
       recoveryError: recovery.error, onRecover: recovery.recover, onDiscardRecovery: recovery.discard,
       ...(metadataCovered && { deliveryCovered: true, selectSingleChoice: true }) } : undefined,

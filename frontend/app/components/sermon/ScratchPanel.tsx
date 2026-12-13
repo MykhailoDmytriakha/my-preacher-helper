@@ -29,6 +29,7 @@ import type { PlaceScratchNotes } from '@/utils/scratchMoveUndo';
 import type { OutlineNoteTarget } from '@/utils/sermonNoteText';
 
 const VOICE_ERROR_KEY = "scratch.voice.error";
+const SAVE_ERROR = 'common.saveError';
 const MANUAL_ADD_LABEL_KEY = "scratch.capture.manualAdd";
 const MANUAL_INPUT_LABEL_KEY = "scratch.capture.manualLabel";
 
@@ -46,14 +47,16 @@ interface ScratchPanelProps {
   deleteScratchNote: (noteId: string) => Promise<void> | void;
   placeScratchNotes: PlaceScratchNotes;
   createPointWithScratch: (section: SectionKey, title: string, noteIds: readonly string[], pointId: string, retry?: 'same' | 'edited') => Promise<boolean>;
-  addOutlinePoint: (section: SectionKey, title: string) => void;
-  addOutlineSubPoint: (pointId: string, title: string) => void;
+  addOutlinePoint: (section: SectionKey, title: string) => boolean;
+  addOutlineSubPoint: (pointId: string, title: string) => boolean;
   removeOutlinePoint: (pointId: string) => void;
-  renameOutlineTitle: (target: OutlineNoteTarget, title: string) => void;
+  renameOutlineTitle: (target: OutlineNoteTarget, title: string) => boolean;
   removeOutlineSubPoint: (subPointId: string) => void;
   pointThoughtCount: (pointId: string) => number;
   isScratchWritePending: boolean;
   canEditQueuedNotes?: boolean;
+  isReviewing?: boolean;
+  isScratchDraft?: (id: string) => boolean;
   isReadOnly?: boolean;
 }
 
@@ -85,7 +88,7 @@ export default function ScratchPanel({
   sermonId, notes, outline, addScratchNote, isScratchNoteCaptured, addRecordedScratchNote, restoreScratchNote, updateScratchNote,
   captureScratchText, deleteScratchNote, placeScratchNotes, createPointWithScratch, addOutlinePoint,
   addOutlineSubPoint, removeOutlinePoint, renameOutlineTitle, removeOutlineSubPoint, pointThoughtCount, isScratchWritePending, canEditQueuedNotes = false,
-  isReadOnly = false,
+  isReadOnly = false, isScratchDraft, isReviewing,
 }: ScratchPanelProps) {
   const { t } = useTranslation();
   const noteLabels = useMemo(() => ({
@@ -110,9 +113,11 @@ export default function ScratchPanel({
   const [unconfirmedNote, setUnconfirmedNote] = useState<ScratchNote | null>(null);
   const manualCapture = useRef<{ note: ScratchNote; draft: { text: string }; attemptedTexts: readonly string[]; saving: boolean } | null>(null);
   const [voiceRecoveryUrl, setVoiceRecoveryUrl] = useState<string | null>(null);
-  const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState<string | null>(null);
+  const [pendingDeleteNote, setPendingDeleteNote] = useState<ScratchNote | null>(null);
   const isCaptureLocked = isReadOnly;
   const isNoteEditingLocked = isCaptureLocked || (isScratchWritePending && !canEditQueuedNotes);
+  const noteLocked = useCallback((id: string) => isCaptureLocked || (isNoteEditingLocked && !isScratchDraft?.(id)),
+    [isCaptureLocked, isNoteEditingLocked, isScratchDraft]);
   const lockedRef = useRef(isCaptureLocked);
   lockedRef.current = isCaptureLocked;
   const manualInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -230,11 +235,14 @@ export default function ScratchPanel({
     updateScratchNote(noteId, { text });
   }, [updateScratchNote]);
 
-  const handleDeleteNote = useCallback((noteId: string) => {
+  const handleDeleteNote = useCallback(async (noteId: string) => {
     if (lockedRef.current) return;
     const deletedNote = shownNotes.find((note) => note.id === noteId);
-    const deleted = deleteScratchNote(noteId);
     if (!deletedNote) return;
+    const deleted = deleteScratchNote(noteId);
+    if (isScratchDraft?.(noteId)) {
+      try { await deleted; } catch { toast.error(t(SAVE_ERROR), SCRATCH_TOAST_OPTIONS); return; }
+    }
     showUndoNotice({
       ...SCRATCH_TOAST_OPTIONS,
       kind: "success",
@@ -251,7 +259,7 @@ export default function ScratchPanel({
         return t("common.saveError");
       },
     });
-  }, [deleteScratchNote, shownNotes, restoreScratchNote, t]);
+  }, [deleteScratchNote, isScratchDraft, shownNotes, restoreScratchNote, t]);
 
   /**
    * Deleting a scratch note is one click away from an idea the preacher cannot retype,
@@ -259,16 +267,19 @@ export default function ScratchPanel({
    * Both delete paths funnel here — the trash button and clearing the note text to empty.
    */
   const requestDeleteNote = useCallback((noteId: string) => {
-    if (!lockedRef.current) setPendingDeleteNoteId(noteId);
-  }, []);
-  const cancelDeleteNote = useCallback(() => setPendingDeleteNoteId(null), []);
+    if (!lockedRef.current) setPendingDeleteNote(shownNotes.find(note => note.id === noteId) ?? null);
+  }, [shownNotes]);
+  const cancelDeleteNote = useCallback(() => setPendingDeleteNote(null), []);
   const confirmDeleteNote = useCallback(() => {
-    const noteId = pendingDeleteNoteId;
-    setPendingDeleteNoteId(null);
-    if (!noteId || isNoteEditingLocked) return;
-    handleDeleteNote(noteId);
-  }, [handleDeleteNote, isNoteEditingLocked, pendingDeleteNoteId]);
-  const pendingDeleteNote = pendingDeleteNoteId ? shownNotes.find((note) => note.id === pendingDeleteNoteId) ?? null : null;
+    setPendingDeleteNote(null);
+    if (!pendingDeleteNote) return;
+    const current = shownNotes.find(note => note.id === pendingDeleteNote.id);
+    if (!current || current.createdAt !== pendingDeleteNote.createdAt || current.text !== pendingDeleteNote.text || noteLocked(current.id)) {
+      toast.error(t(SAVE_ERROR), SCRATCH_TOAST_OPTIONS);
+      return;
+    }
+    void handleDeleteNote(current.id);
+  }, [handleDeleteNote, noteLocked, pendingDeleteNote, shownNotes, t]);
 
   /** The note's words, edited in place with the shared note editor; clearing them asks to delete. */
   const renderText = (note: ScratchNote, editSignal: number, onEditingChange: (editing: boolean) => void) => (
@@ -278,9 +289,14 @@ export default function ScratchPanel({
         onChange={(next) => { if (next) handleEditNote(note.id, next); else requestDeleteNote(note.id); }}
         captureSave={captureScratchText && (() => {
           const save = captureScratchText(note);
-          return text => text ? handleEditNote(note.id, text, save) : requestDeleteNote(note.id);
+          return text => {
+            if (!text) return requestDeleteNote(note.id);
+            const pending = handleEditNote(note.id, text, save);
+            if (!isScratchDraft?.(note.id)) return pending;
+            return pending?.catch(error => { toast.error(t(SAVE_ERROR), SCRATCH_TOAST_OPTIONS); throw error; });
+          };
         })}
-        isReadOnly={isNoteEditingLocked}
+        isReadOnly={noteLocked(note.id)}
         addRevealClass="opacity-100"
         hostHandlesDelete
         tone="neutral"
@@ -441,7 +457,7 @@ export default function ScratchPanel({
         captureBusy={isVoiceRecording || isVoiceProcessing || showVoiceRecovery || hasRecordingDraftBanner}
         railVoiceUnavailable={transcriptionBlocked ? transcriptionUnavailableLabel ?? null : null}
         isReadOnly={isReadOnly}
-        isNoteLocked={isNoteEditingLocked}
+        isReviewing={isReviewing} isNoteLocked={isNoteEditingLocked} isScratchDraft={isScratchDraft}
         pointThoughtCount={pointThoughtCount}
         renderText={renderText}
         onDelete={requestDeleteNote}

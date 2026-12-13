@@ -77,10 +77,11 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readChangedPreachDateFieldVersions as changedDateFieldVersions } from './preachDateFieldAction';
 import { mergeFields, rebaseAcceptedStudyNoteReferences as rebaseStudyReferences } from './protocol';
 import { collectionRecordPresence, documentRecordPresence, UNKNOWN_RECORD_PRESENCE, type RecordPresence } from './recordPresence';
-import { isOnlySubmittedCopy, type RecoveryCheck } from './recovery.client';
+import { isOnlyBorrowedFormCopy, isOnlySubmittedCopy, type RecoveryCheck } from './recovery.client';
 import { captureRecoveryChoice as captureChoice, recoveryChoiceFingerprint, type RecoveryChoiceScope } from './recoveryChoice';
 import { validateResourceDocument } from './resourceSchemas';
 import { readServiceOrderTitleConflict as serviceOrderTitleConflict, readCouncilTopicConflict as councilTopicConflict, readGroupFlowFieldConflict as groupFlowFieldConflict, readOutlineNoteConflict as outlineNoteConflict, readPlanTemplateNameConflict as planTemplateNameConflict, readSermonConflict as sermonConflict, readServiceStepConflict as serviceStepConflict, readTagColorConflict as tagColorConflict, readThoughtLockComparison as thoughtLockComparison, readThoughtPlacementComparison as thoughtPlacementComparison, readThoughtTagComparison as thoughtTagComparison } from './rowConflictDetails';
+import { scratchDraftPreview as draftCardWords, scratchGeneration } from './scratchAdditionDraft';
 import { scratchPlacementReviewVersions as scratchPlacementVersions } from './scratchPlacementAction';
 import { readRecoveredSermonChurch, sermonChurchDraft as churchDraft } from './sermonChurchRecovery';
 import { readSermonPlanModeComparison as sermonPlanModeComparison, readSermonSettingComparison } from './sermonFieldChoice';
@@ -511,6 +512,7 @@ export function submittedRecoveryRequestIds(record: EditorRecord): string[] {
 export function sermonChurchDraft(checkpoint: SessionCheckpoint) { return churchDraft(checkpoint); }
 export function readPlacedSketchComparison(checkpoint: SessionCheckpoint) { return placedSketchComparison(checkpoint); }
 export function scratchPlacementReviewVersions(checkpoint: SessionCheckpoint) { return scratchPlacementVersions(checkpoint); }
+export function scratchDraftPreview(record: EditorRecord): string | undefined { return draftCardWords(record); }
 export function sermonSketchRecovery(record: EditorRecord) { return sketchRecovery(record); }
 export function sermonPreparationCheckDraft(checkpoint: SessionCheckpoint) { return preparationCheckDraft(checkpoint); }
 export function recoveredThoughtLock(checkpoint: SessionCheckpoint, saved: ResourceSnapshot) { return thoughtLockRecovery(checkpoint, saved); }
@@ -1425,6 +1427,11 @@ export function useDataDocument(resource: ResourceRef | null, options: DocumentO
   const isolated = useIsolatedDataDocument(matching ? null : resource, options);
   return matching ? shared!.value : isolated;
 }
+function editorSync(editor: ManagedEditor) {
+  const state = editor.getState();
+  return { state, status: describeSync(state, editor.getObservation(), editor.getDelivery()) };
+}
+
 interface OpenEditor {
   identity: object;
   owner: string;
@@ -1458,6 +1465,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
   const [opened, setOpened] = useState<OpenEditor | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [outlineReviewVersion, setOutlineReviewVersion] = useState(0);
+  const [discardVersion, setDiscardVersion] = useState(0);
   const base = useMemo(() => ({ owner, key, browser }), [owner, key, browser]);
   const [selection, setSelection] = useState<RecoveryRequest | null>(null);
   const requestedRecovery = useRef<RecoveryRequest | null>(null);
@@ -1500,8 +1508,8 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
       const publish = () => {
         if (!active) return;
         try {
-          const state = value.getState();
-          setOpened({ identity, owner, key, browser, editor: value, state, presence: value.getPresence?.() ?? UNKNOWN_RECORD_PRESENCE, actions: value.getActions?.() ?? [], status: describeSync(state, value.getObservation(), value.getDelivery()) });
+          setOpened({ identity, owner, key, browser, editor: value, ...editorSync(value),
+            presence: value.getPresence?.() ?? UNKNOWN_RECORD_PRESENCE, actions: value.getActions?.() ?? [] });
         } catch (failure) { setError(failure, 'read'); }
       };
       stop = value.subscribe(publish);
@@ -1537,6 +1545,9 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
 
   // Owner and resource identity gate rendering before effect cleanup can run.
   const current = opened?.identity === identity ? opened : null;
+  const sermonGeneration = scratchGeneration(owner, current?.state.checkpoint.confirmed);
+  const additions = useMemo(() => owner && id && sermonGeneration
+    ? browser?.engine.scratchAdditions?.(id, sermonGeneration) : undefined, [browser, owner, id, sermonGeneration]);
   const backgroundFailure = useBackgroundFailure(browser && owner && collection && id ? identity : null, collection && id ? { collection, id } : null);
 
   /*
@@ -1670,6 +1681,9 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
 
   return {
     getManualForm,
+    ...(additions && { scratchAdditions: additions, discardVersion }),
+    // A gesture may arrive after a decision reached this editor but before React painted it.
+    ...(current && collection === 'sermons' && { readCurrentSync: () => isCurrent() ? editorSync(current.editor) : null }),
     /** Notification metadata; `error` still reports the read failure to data consumers. */
     ...(observedFailure ? { errorWords: observedFailure.words } : {}),
     recoveryIdentity: identity as object,
@@ -1999,7 +2013,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         const preserved = isManualChoiceRecoveryIdentity(record.editorId);
         if (options.manualChoiceCopies === 'only') return preserved;
         if (options.manualChoiceCopies === 'omit' && preserved) return false;
-        return !isOnlySubmittedCopy(record, duplicate);
+        return !isOnlyBorrowedFormCopy(record, duplicate, current?.state.checkpoint);
       });
     },
     discardRecovery: async (source: RecoveryCheckpoint) => {
@@ -2007,6 +2021,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         || source.record.checkpoint.confirmed.resource.collection !== collection || source.record.checkpoint.confirmed.resource.id !== id) throw new Error(EDITOR_CHANGED);
       await browser.engine.discardRecovery(source);
       if (!isCurrent()) throw new Error(EDITOR_CHANGED);
+      if (additions) setDiscardVersion(value => value + 1);
     },
     recover,
     retry: async () => {
