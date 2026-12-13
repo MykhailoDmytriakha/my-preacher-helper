@@ -14417,3 +14417,7 @@ A closed calendar save has to prove the actual row, the submitted status and all
 ### 2026-12-13 — Order single passages and chains as one choice (BUG-20261016-engine-asks-instead-of-chronology)
 
 The same place can be written as one passage or a chain. Use one timed field for either shape. Preserve the observed order of theme groups and bases and keep an unknown order open for review. The combined action checks with sermon notes and queued answers went from 33 failures to 99 passes. Two timed requests against the local app changed a chain to a single passage and to a newer chain. Chrome showed John 1 and John 5 together after the delayed single passage and after reload. See `dec13-editor-and-actions/proof/after-ac/occasionOrder`.
+
+### 2026-12-13 — Follow sketch words and outline reminders through delayed saves (BUG-20261016-engine-asks-instead-of-chronology)
+
+Record the actual words, the row identity and the moment of the edit for a sketch and both levels of older outline reminders. Keep earlier words in history, and recheck older queued forms without inventing a timestamp. The combined red/green run covers earlier and later arrivals, unknown clocks, an older page and saves behind either answer. In Chrome, editing the sketch in Scratch emitted the timed command. An older edit delivered afterwards was acknowledged and the later words survived reopening. See `dec13-editor-and-actions/proof/after-ac/sketchHand`. Independent fragment changes merge, but a later re-mark of the same fragment still needs its own chronology and is tracked separately.

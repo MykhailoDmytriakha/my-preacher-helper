@@ -156,25 +156,20 @@ export function guardedScratchTextSubmission(checkpoint: SessionCheckpoint): Doc
 
 export function pendingGuardedScratchTextReview(checkpoint: SessionCheckpoint) {
   const [request] = Object.entries(checkpoint.pending).sort(([, left], [, right]) => left.generation - right.generation);
-  const { confirmed, remoteCandidate: target, conflicts } = checkpoint;
+  const { confirmed, remoteCandidate: target } = checkpoint;
   if (!request?.[1].value || !confirmed.value || !target || confirmed.resource.collection !== 'sermons') return;
   // A newer observation can supersede the conflict response's details. Its
   // terminal request still owns the question, using the current saved copy.
   const append = request[1].amendedScratchAppend === 'conflict' && exactAmendedScratchAppend(confirmed.value, request[1].value);
   const reviewed = request[1].scratchTextConflict;
   const recorded = reviewed ?? (append ? { id: append.id, createdAt: append.createdAt, words: append.text } : undefined);
-  const captured = recorded ? { field: { kind: 'scratch' as const, id: recorded.id, createdAt: recorded.createdAt }, words: recorded.words }
-    : exactScratchText(confirmed.value, request[1].value);
-  if (!captured) return;
-  const { field, words } = captured;
-  const row = 'id:' + field.id;
-  if (!recorded && !conflicts.some(({ path }) => path[0] === 'scratch' && path[1] === row && (path.length === 2 || path[2] === 'text'))) return;
+  if (!recorded) return;
+  const field = { kind: 'scratch' as const, id: recorded.id, createdAt: recorded.createdAt }, { words } = recorded;
   const sameGeneration = target.metadata?.generation === confirmed.metadata?.generation && !target.metadata?.deleted;
   const stored = sameGeneration ? readSermonNoteText(target.value, field)?.text : undefined;
   const proposed = typeof stored === 'string' ? withSermonNoteText(target.value, field, words) : undefined;
-  if (stored === words && !recorded) return;
   const opening = proposed && typeof stored === 'string' ? guardedOpening(target, field, stored) : undefined;
-  const displayed = stored ?? (recorded && sameGeneration && target.value
+  const displayed = stored ?? (sameGeneration && target.value
     ? sketchRows(target.value)?.find(note => note.id === field.id)?.text : undefined);
   return { requestId: request[0], mine: words, stored: displayed, keepMineDisabled: !proposed || stored === words, proposed, opening,
     identity: JSON.stringify([request[0], target.metadata, field, words, displayed ?? null, checkpoint.editGeneration]) };

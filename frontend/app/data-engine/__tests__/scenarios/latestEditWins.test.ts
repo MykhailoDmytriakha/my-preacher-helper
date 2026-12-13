@@ -21,11 +21,7 @@ const joined = 'both put together';
 const noTime = 'the command of this edit carries no time';
 const reviewed = 'a decision of the council changes only after a look at the recorded one: BUG-20261109-council-outcome-guard-gaps-without-proof';
 const known: Record<string, { verdict: string; because: string }> = {
-  'the words of a sketch': { verdict: asks, because: noTime },
-  'the old reminder of a point': { verdict: asks, because: noTime },
-  'the old reminder of a sub-point': { verdict: asks, because: noTime },
   'the plan text of a point': { verdict: asks, because: noTime },
-  'the key fragments of a thought': { verdict: asks, because: noTime },
   'the name of an own topic': { verdict: asks, because: noTime },
   'the outcome of a council section': { verdict: asks, because: reviewed },
   'the option a council accepted': { verdict: asks, because: reviewed },
@@ -33,6 +29,7 @@ const known: Record<string, { verdict: string; because: string }> = {
   'the place of a sketch': { verdict: forgotten, because: 'no history keeps the place of a sketch' },
   'the group of a question': { verdict: forgotten, because: 'no history keeps the place of a question' },
   'the order of the questions': { verdict: forgotten, because: 'no history keeps the place of a question' },
+  'the key fragments of a thought': { verdict: joined, because: 'a list of fragments keeps what either device marked' },
   'the repeated words': { verdict: joined, because: 'a list of words keeps what either device added' },
   'another wording of a question': { verdict: joined, because: 'a list of wordings keeps what either device added' },
   'the Scripture of a question': { verdict: joined, because: 'a list of references keeps what either device added' },

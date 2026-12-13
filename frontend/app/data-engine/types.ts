@@ -134,7 +134,7 @@ export type EditorCommitAction =
   | { kind: 'comment-place'; commentPlace: CommentPlaceCapture }
   | { kind: 'document-tags'; tagMembership: readonly DocumentTagIntent[] }
   | { kind: 'sermon-source-note-links'; selection: SourceNoteLinkCapture }
-  | { kind: 'sermon-note-text'; opening: SermonNoteOpening }
+  | { kind: 'sermon-note-text'; opening: SermonNoteOpening; time?: ActionTime | null }
   | { kind: 'sermon-scratch-add'; draftVersion?: string }
   | { kind: 'sermon-scratch-placement'; move: ScratchPlacementInput }
   | { kind: 'sermon-plan-text'; openings: SermonTextOpenings; transfer?: PlanSubpointTransfer; undoWords?: Record<string, string>; draftCaptureScope?: string }

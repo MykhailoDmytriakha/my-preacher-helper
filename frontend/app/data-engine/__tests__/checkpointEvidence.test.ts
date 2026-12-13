@@ -83,7 +83,7 @@ const evidence = {
   } },
   sermonTextRetry: { field: 'authorIntent', generation: 'g', action: { before: { exists: true, value: 'Original' },
     after: { exists: true, value: 'Later' }, observedRevision: 1, time } },
-  accountPreferenceRetry: { field: 'language', time: null }, outlineTitleDrafts: rowDrafts, preachDateNotesDrafts: rowDrafts,
+  accountPreferenceRetry: { field: 'language', time: null }, outlineTitleDrafts: rowDrafts, scratchTextDrafts: rowDrafts, outlineNoteDrafts: rowDrafts, preachDateNotesDrafts: rowDrafts,
   preachDateAudienceDrafts: rowDrafts, preachDateCityDrafts: { row: { generation: 'g', action: cityObservation } },
   preachDateChurchDrafts: { row: { generation: 'g', action: churchObservation } },
   groupMeetingReview: { generation: 'g', rowId: row.rowId, rowCreatedAt: row.rowCreatedAt, fields: { location: row } },
@@ -104,7 +104,7 @@ const pendingEvidence = {
   studyNoteTitleAction: noteContentAction, studyNoteTypeAction: noteTypeAction,
   councilOutcomeActions: [row], councilTopicTitleActions: [row], councilTopicSummaryActions: [row], councilTopicTextActions: [row], groupBlockTitleActions: [row], groupStepTitleActions: [row],
   groupBlockContentActions: [row], groupStepNotesActions: [row], groupBlockStatusActions: [row], groupStepDurationActions: [row], thoughtLockActions: [row], thoughtTextActions: [row], thoughtPlacementActions: [row],
-  outlinePointPlacement: outlineRetry, outlineTitleActions: [row], preachDateNotesActions: [row], groupFlowStepPlacement: groupPlacement,
+  outlinePointPlacement: outlineRetry, outlineTitleActions: [row], scratchTextActions: [row], outlineNoteActions: [row], preachDateNotesActions: [row], groupFlowStepPlacement: groupPlacement,
   preachDateAudienceActions: [row], preachDateCityActions: [cityObservation], preachDateChurchActions: [churchObservation],
   councilTopicPlacement: councilPlacement, commentPlaceAction, commentKindAction, amendedScratchAppend: 'conflict', scratchTextConflict: { id: 'note', createdAt: 'date', words: 'Typed words' },
 } satisfies Record<PendingEvidenceKey, unknown>;

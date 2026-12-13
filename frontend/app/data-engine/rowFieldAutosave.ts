@@ -14,6 +14,7 @@ import { changesCityOnly, orderedPreachDateFieldConflict, PREACH_DATE_FIELD_POLI
 import { hasUnseenRowText, matchesRowDetailBirth, sameRowText } from './rowDetailAction';
 import { followsAcknowledgedCreation, knownRowDetailPredecessor, pendingRowDetailRebases } from './rowDetailCapture';
 import { boundedRowId, existingRowField, existingRowFields, isCapturedRowConflict, isRowChange, matchesRowAction, replaceExistingRowField, rowConflictId, rowConflictPath, rowConflictValue } from './rowFieldAction';
+import { OUTLINE_NOTE_POLICY, outlineNoteId, outlineNotePath, SCRATCH_TEXT_POLICY } from './sermonNoteTextAction';
 import { matchesThoughtLockDraft } from './sermonThoughtLockRecovery';
 import { matchesThoughtPlacementDraft } from './sermonThoughtPlacementRecovery';
 import { THOUGHT_LOCK_POLICY } from './thoughtLockAction';
@@ -32,11 +33,13 @@ import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 type Value = string | number | boolean | null | DocumentData;
 type Action = RowDetailObservation<Value> & { scope?: DocumentData };
 type Draft = { generation: string; action: Action; reviewed?: true; unseenSuccessor?: true };
-type DraftKey = 'councilOutcomeDrafts' | 'councilTopicTitleDrafts' | 'councilTopicSummaryDrafts' | 'councilTopicTextDrafts' | 'groupBlockTitleDrafts' | 'groupStepTitleDrafts' | 'groupBlockContentDrafts' | 'groupStepNotesDrafts' | 'groupBlockStatusDrafts' | 'groupStepDurationDrafts' | 'thoughtLockDrafts' | 'thoughtTextDrafts' | 'thoughtPlacementDrafts' | 'outlineTitleDrafts' | 'preachDateNotesDrafts' | 'preachDateAudienceDrafts' | 'preachDateCityDrafts' | 'preachDateChurchDrafts';
-type ActionKey = 'councilOutcomeActions' | 'councilTopicTitleActions' | 'councilTopicSummaryActions' | 'councilTopicTextActions' | 'groupBlockTitleActions' | 'groupStepTitleActions' | 'groupBlockContentActions' | 'groupStepNotesActions' | 'groupBlockStatusActions' | 'groupStepDurationActions' | 'thoughtLockActions' | 'thoughtTextActions' | 'thoughtPlacementActions' | 'outlineTitleActions' | 'preachDateNotesActions' | 'preachDateAudienceActions' | 'preachDateCityActions' | 'preachDateChurchActions';
-export type RowFieldActionKind = 'council-topic-outcome' | 'council-topic-title' | 'council-topic-summary' | 'council-topic-text' | 'group-block-title' | 'group-step-title' | 'group-block-content' | 'group-step-notes' | 'group-block-status' | 'group-step-duration' | 'thought-lock' | 'thought-text' | 'thought-placement' | 'outline-title' | 'preach-date-notes' | 'preach-date-audience' | 'preach-date-city' | 'preach-date-church';
+type DraftKey = 'councilOutcomeDrafts' | 'councilTopicTitleDrafts' | 'councilTopicSummaryDrafts' | 'councilTopicTextDrafts' | 'groupBlockTitleDrafts' | 'groupStepTitleDrafts' | 'groupBlockContentDrafts' | 'groupStepNotesDrafts' | 'groupBlockStatusDrafts' | 'groupStepDurationDrafts' | 'thoughtLockDrafts' | 'thoughtTextDrafts' | 'thoughtPlacementDrafts' | 'outlineTitleDrafts' | 'scratchTextDrafts' | 'outlineNoteDrafts' | 'preachDateNotesDrafts' | 'preachDateAudienceDrafts' | 'preachDateCityDrafts' | 'preachDateChurchDrafts';
+type ActionKey = 'councilOutcomeActions' | 'councilTopicTitleActions' | 'councilTopicSummaryActions' | 'councilTopicTextActions' | 'groupBlockTitleActions' | 'groupStepTitleActions' | 'groupBlockContentActions' | 'groupStepNotesActions' | 'groupBlockStatusActions' | 'groupStepDurationActions' | 'thoughtLockActions' | 'thoughtTextActions' | 'thoughtPlacementActions' | 'outlineTitleActions' | 'scratchTextActions' | 'outlineNoteActions' | 'preachDateNotesActions' | 'preachDateAudienceActions' | 'preachDateCityActions' | 'preachDateChurchActions';
+export type RowFieldActionKind = 'council-topic-outcome' | 'council-topic-title' | 'council-topic-summary' | 'council-topic-text' | 'group-block-title' | 'group-step-title' | 'group-block-content' | 'group-step-notes' | 'group-block-status' | 'group-step-duration' | 'thought-lock' | 'thought-text' | 'thought-placement' | 'outline-title' | 'scratch-text' | 'outline-note' | 'preach-date-notes' | 'preach-date-audience' | 'preach-date-city' | 'preach-date-church';
+/** The words a window was opened with, when they can be older than the page. */
+type RowOpening = { text: string | null; version?: { generation: string | null; observedRevision: number } };
 export type RowFieldStamp = { field: RowFieldActionKind; time: ActionTime | null } & (
-  { rowId: string; titleOpening?: OutlineTitleOpening } | { rowIds: readonly string[] }
+  { rowId: string; titleOpening?: OutlineTitleOpening; noteOpening?: RowOpening } | { rowIds: readonly string[] }
 );
 export type RowFieldDrafts = Partial<Record<DraftKey, Record<string, Draft>>>;
 export type AutosaveRowFieldActions = Partial<Record<ActionKey, Action[]>>;
@@ -47,6 +50,8 @@ export type RowTextReceipts = { base: number; head: EngineMetadata; rows: Partia
 
 type Target = {
   stamp: RowFieldActionKind; draft: DraftKey; action: ActionKey; field: string; keepReselection: boolean;
+  /** Rows inside the outline are compared at the place where their point stands. */
+  nested?: { path: (id: string, rows: unknown) => string[] | undefined; rowId: (path: readonly string[]) => string | undefined };
   policy: Pick<RowDetailPolicy<string, Value>, 'collection' | 'fields' | 'birth' | 'target' | 'acceptsRowId' | 'scopes' | 'proofs' | 'actions' | 'history' | 'compareUnseenText'>;
 };
 
@@ -75,9 +80,15 @@ const TARGETS: readonly Target[] = [
   autosaveTarget(PREACH_DATE_FIELD_POLICY, 'audience', 'preach-date-audience', 'preachDateAudienceDrafts', 'preachDateAudienceActions'),
   autosaveTarget(PREACH_DATE_FIELD_POLICY, 'churchCity', 'preach-date-city', 'preachDateCityDrafts', 'preachDateCityActions'),
   autosaveTarget(PREACH_DATE_FIELD_POLICY, 'church', 'preach-date-church', 'preachDateChurchDrafts', 'preachDateChurchActions'),
-  ...['sermons', 'planTemplates'].map(collection => autosaveTarget(outlineTitlePolicy(collection)!, 'text', 'outline-title',
-    'outlineTitleDrafts', 'outlineTitleActions')),
+  ...['sermons', 'planTemplates'].map(collection => ({ ...autosaveTarget(outlineTitlePolicy(collection)!, 'text', 'outline-title',
+    'outlineTitleDrafts', 'outlineTitleActions'), nested: { path: (id: string, rows: unknown) => outlineTitlePath(outlinePlacementField(collection)!, id, rows),
+    rowId: (path: readonly string[]) => outlineTitleId(path, collection) } })),
+  autosaveTarget(SCRATCH_TEXT_POLICY, 'text', 'scratch-text', 'scratchTextDrafts', 'scratchTextActions'),
+  { ...autosaveTarget(OUTLINE_NOTE_POLICY, 'note', 'outline-note', 'outlineNoteDrafts', 'outlineNoteActions'), nested: { path: outlineNotePath, rowId: outlineNoteId } },
 ];
+
+const pathOfRow = (target: Target, id: string, rows: unknown) => target.nested ? target.nested.path(id, rows) : rowConflictPath(id, target.policy.target(target.field));
+const rowOfPath = (target: Target, path: readonly string[]) => target.nested ? target.nested.rowId(path) : rowConflictId(path, target.policy.target(target.field));
 
 const isPreachDate = (target: Target) => target.policy.birth.field === 'preachDates';
 const targetsFor = (collection: string) => TARGETS.filter(target => target.policy.collection === collection);
@@ -121,7 +132,8 @@ export function hasRowProofTarget(collection: string, key: string): boolean {
 export const rowProofKeys = (collection: string): readonly string[] => targetsFor(collection)
   // A move of a thought, the title of a plan point and the church of a day follow the plan or the calendar, which can change them
   // without a proof of their own: their own frames and fills speak for them.
-  .filter(target => !['thought-placement', 'outline-title', 'preach-date-church', 'preach-date-city'].includes(target.stamp)).map(target => target.draft);
+  // Sketches and reminders written before they carried a time, and those kept after a refusal, name the copy they were seen on instead.
+  .filter(target => !['thought-placement', 'outline-title', 'preach-date-church', 'preach-date-city', 'scratch-text', 'outline-note'].includes(target.stamp)).map(target => target.draft);
 
 export type UnreadableRowProof = {
   field: DraftKey | 'thoughtRemoval' | 'scratchRemoval';
@@ -223,9 +235,7 @@ export function unreadableRowChoice(checkpoint: SessionCheckpoint, address: Unre
   if (!target || !draft || !confirmed.value || address.generation !== confirmed.metadata?.generation) return;
   const { rowId, birth } = address;
   const rowField = target.policy.target(target.field);
-  const path = target.stamp === 'outline-title'
-    ? outlineTitlePath(outlinePlacementField(confirmed.resource.collection)!, rowId, draft[rowField.field])
-    : rowConflictPath(rowId, rowField);
+  const path = pathOfRow(target, rowId, draft[rowField.field]);
   if (!path) return;
   const original = (value: DocumentData | null) => birthAt(value, rowId, target) === birth;
   const opening = original(confirmed.value) ? fieldAt(confirmed.value, rowId, target) : undefined;
@@ -266,7 +276,7 @@ function receivedRowTextRevision(checkpoint: SessionCheckpoint, visible: ShownCo
 }
 
 function observeRowEdit(checkpoint: SessionCheckpoint, value: DocumentData | null, visible: ShownCopy,
-  target: Target, rowId: string, time: ActionTime | null, prior?: Action, opening?: OutlineTitleOpening): Action | undefined {
+  target: Target, rowId: string, time: ActionTime | null, prior?: Action, opening?: RowOpening): Action | undefined {
   if (!(target.policy.acceptsRowId ?? boundedRowId)(rowId)) return;
   const old = fieldAt(checkpoint.draft, rowId, target), after = fieldAt(value, rowId, target);
   const rowCreatedAt = birthAt(checkpoint.draft, rowId, target);
@@ -275,7 +285,7 @@ function observeRowEdit(checkpoint: SessionCheckpoint, value: DocumentData | nul
     || (!opening && visible.draft && birthAt(visible.draft, rowId, target) !== rowCreatedAt)) return;
   const typing = prior && !isCaptured(checkpoint, prior, target);
   const shownValue = fieldAt(visible.draft, rowId, target);
-  const before = typing ? prior.before : opening?.text ?? (shownValue === undefined ? old : shownValue);
+  const before = typing ? prior.before : opening ? opening.text : shownValue === undefined ? old : shownValue;
   const observedRevision = prior?.observedRevision ?? opening?.version?.observedRevision ?? visible.confirmed.metadata!.revision;
   const unseenRevision = prior?.unseenRevision ?? receivedRowTextRevision(checkpoint, visible, target, rowId, rowCreatedAt, shownValue);
   if (unseenRevision || target.keepReselection || (!equalValues(old, after) && !equalValues(before, after))) {
@@ -345,7 +355,7 @@ function stageField(checkpoint: SessionCheckpoint, value: DocumentData | null, s
   if (!metadata || metadata.deleted || stamp?.field !== target.stamp) return staged;
   const time = stamp.time === null ? null : boundedCapturedActionTime(stamp.time);
   if (time === undefined) return staged;
-  const opening = target.stamp === 'outline-title' && 'titleOpening' in stamp ? stamp.titleOpening : undefined;
+  const opening = 'rowIds' in stamp ? undefined : target.stamp === 'outline-title' ? stamp.titleOpening : stamp.noteOpening;
   if (opening && (opening.version?.generation !== metadata.generation || opening.version.observedRevision > metadata.revision)) return staged;
   const rowIds = 'rowIds' in stamp ? stamp.rowIds : [stamp.rowId];
   const priorById = new Map(validDrafts(checkpoint, checkpoint.draft, target).map(item => [item.action.rowId, item]));
@@ -429,7 +439,7 @@ export function stageReviewedRowFields(checkpoint: SessionCheckpoint, paths: rea
   for (const target of targetsFor(confirmed.resource.collection).filter(item => !kinds || kinds.includes(item.stamp))) {
     const field = target.policy.target(target.field);
     for (const path of paths) {
-      const rowId = rowConflictId(path, field);
+      const rowId = rowOfPath(target, path);
       if (!(target.policy.acceptsRowId ?? boundedRowId)(rowId)) continue;
       const before = fieldAt(confirmed.value, rowId, target), after = fieldAt(draft, rowId, target);
       const rowCreatedAt = birthAt(confirmed.value, rowId, target);
@@ -869,10 +879,9 @@ export function carryRowFieldDrafts(source: SessionCheckpoint, target: SessionCh
   for (const field of targetsFor(target.confirmed.resource.collection)) {
     if (!source[field.draft]) continue;
     target[field.draft] = source[field.draft];
-    const outline = field.stamp === 'outline-title' ? outlinePlacementField(field.policy.collection) : undefined;
     const valid = validDrafts(target, target.draft, field)
-      .filter(({ action }) => keep((outline && outlineTitlePath(outline, action.rowId, target.draft?.[outline]))
-        || rowConflictPath(action.rowId, field.policy.target(field.field))));
+      .filter(({ action }) => keep(pathOfRow(field, action.rowId, target.draft?.[field.policy.birth.field])
+        ?? rowConflictPath(action.rowId, field.policy.target(field.field))));
     if (valid.length) target[field.draft] = Object.fromEntries(valid.map(item => [item.action.rowId, item]));
     else delete target[field.draft];
   }
@@ -974,15 +983,13 @@ function capturedPlacementPart(conflict: ConflictDetail, action: Action): boolea
 export function isCapturedAutosaveRowFieldConflict(conflict: ConflictDetail, record: CommitRequest): boolean {
   const collection = record.baseline.resource.collection;
   return targetsFor(collection).some(target => record[target.action]?.some(action =>
-    isCapturedRowConflict(target.stamp === 'outline-title' && outlineTitleId(conflict.path, collection) === action.rowId
+    isCapturedRowConflict(target.nested?.rowId(conflict.path) === action.rowId
       ? { ...conflict, path: rowConflictPath(action.rowId, target.policy.target(target.field)) } : conflict, action, target.policy.target(target.field))
     || (target.stamp === 'thought-placement' && capturedPlacementPart(conflict, action))));
 }
 
 export function isAutosaveRowFieldPath(path: readonly string[] | undefined, collection: string): boolean {
-  if (path && outlineTitleId(path, collection)) return true;
-  return Boolean(path && targetsFor(collection).some(target =>
-    (target.policy.acceptsRowId ?? boundedRowId)(rowConflictId(path, target.policy.target(target.field)))));
+  return Boolean(path && targetsFor(collection).some(target => (target.policy.acceptsRowId ?? boundedRowId)(rowOfPath(target, path))));
 }
 
 export function hasAutosaveRowFieldCaptures(record: CommitRequest): boolean {

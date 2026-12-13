@@ -1879,13 +1879,14 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
           target, text: text ?? null } : undefined;
       return (next: string | undefined) => {
         cancelScheduledSave();
+        const time = owner ? actionClock.capture(owner) ?? null : null;
         return run(editor => {
           if (!captured || !matchesSermonNoteOpening(editor.getState().checkpoint.confirmed, captured)) throw sermonNoteChanged();
           return editor.commit(value => {
             const edited = withSermonNoteText(value, captured.target, next ?? null);
             if (!edited) throw sermonNoteChanged();
             return edited;
-          }, { kind: 'sermon-note-text', opening: captured });
+          }, { kind: 'sermon-note-text', opening: captured, time });
         });
       };
     },

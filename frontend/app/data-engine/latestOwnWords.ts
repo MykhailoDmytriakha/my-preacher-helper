@@ -7,7 +7,9 @@ import type { ConflictDetail, DocumentData } from './types';
 /** A gesture or a separately reviewed text keeps its own comparison and its own copy. */
 export const keepsOwnReview = (request: CommitRequest) => Boolean(request.groupFlowStepPlacement || request.councilTopicPlacement || request.outlinePointPlacement
   || request.outlineSubpointMoves?.length || request.serviceOrderPlacement || request.serviceOrderStepPlacement || request.scratchPlacement
-  || request.hardQuestionPlacement || request.homileticMoveActions || request.thoughtBoardRepair || request.sourceNoteLink || request.sermonNoteText
+  || request.hardQuestionPlacement || request.homileticMoveActions || request.thoughtBoardRepair || request.sourceNoteLink
+  // A sketch or a reminder queued before these words carried their time is answered alone, as the page that wrote it promised.
+  || (request.sermonNoteText && !request.scratchTextActions?.length && !request.outlineNoteActions?.length)
   || request.commentPlaceAction || request.commentTextOpening || request.councilTopicTextActions?.length);
 
 /**

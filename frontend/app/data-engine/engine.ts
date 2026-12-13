@@ -82,6 +82,7 @@ import { reviewedSeriesReorder, type SeriesReorderComparison } from './seriesReo
 import { readRecoveredSermonChurch } from './sermonChurchRecovery';
 import { comparableSermonFields, earlierSermonDateProof, earlierSermonMetadataProof, readSermonSettingComparison, readSermonThoughtTextReview } from './sermonFieldChoice';
 import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
+import { noteTextStamp } from './sermonNoteTextAction';
 import { hasSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { matchesStoredSketchAppend, readPlacedSketchComparison, rebaseRecoveredPlacedSketches } from './sermonPlacedSketchRecovery';
 import { planCellOpening, readPlanCellText, type PlanCellAlternative, type PlanCellEdit, type PlanCellOpening, type StagedPlanCells } from './sermonPlanCellSession';
@@ -3869,7 +3870,7 @@ export class DataEngine {
         const stamp = captured?.kind === 'council-lifecycle' ? { field: 'heldAt' as const, time: captured.time }
           : captured?.kind === 'thought-placement' ? { field: 'thought-placement' as const, rowId: captured.rowId, time: captured.time }
             : captured?.kind === 'exegetical-point' ? { field: 'exegetical-point' as const, nodeId: captured.nodeId, intent: captured.intent, time: captured.time }
-              : undefined;
+              : captured?.kind === 'sermon-note-text' && captured.time !== undefined ? noteTextStamp(captured.opening, captured.time) : undefined;
         // The exact move owns only the position. Queue this opening draft first
         // so any unsaved words or independent fields keep their own durable Save.
         // CaptureContinuations retries earlier attempts before the exact Save.
@@ -3885,7 +3886,7 @@ export class DataEngine {
         const keepOnClose = move || (captured?.kind === 'sermon-plan-text' ? captured : undefined);
         const stagedAction = keepOnClose && controller.getState().checkpoint;
         const scope = captureScope ?? (captured?.kind === 'sermon-plan-text' ? captured.draftCaptureScope : undefined);
-        const saving = controller.save(stagedAction, undefined, onCaptured, scope, stamp ? undefined : captured, undefined, noteContent);
+        const saving = controller.save(stagedAction, undefined, onCaptured, scope, stamp && captured?.kind !== 'sermon-note-text' ? undefined : captured, undefined, noteContent);
         if (keepOnClose && stagedAction) {
           const edit = stagedAction.editGeneration;
           const pending = { checkpoint: stagedAction, action: keepOnClose };

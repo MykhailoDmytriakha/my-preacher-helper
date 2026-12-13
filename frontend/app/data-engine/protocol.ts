@@ -749,6 +749,12 @@ export function mergeFields(base: FieldValue, mine: FieldValue, theirs: FieldVal
       if (merged) return merged;
     }
   }
+  if (path.length === 3 && path[0] === 'thoughts' && path[2] === 'keyFragments') {
+    // A thought without fragments has an empty list of them: the first one marked on each device is kept, and so is a removal of the last one.
+    const lists = [base, mine, theirs].map(side => side.exists ? side : { exists: true, value: [] });
+    const merged = lists.every(list => isAuthoredStringList(list.value)) ? mergeArrayFields(lists[0], lists[1], lists[2], path) : null;
+    if (merged) return merged;
+  }
   if (path.length === 1 && path[0] === 'meetingDates') {
     const initial = mergeFirstGroupMeeting(base, mine, theirs, path, mergeFields);
     if (initial) return initial;

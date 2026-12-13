@@ -321,7 +321,7 @@ const linkedNotes = ['kept', 'linked'].map(id => ({ ref: { collection: 'studyNot
 const inRichSermon = (name: string, path: string, rest: Pick<Field, 'at' | 'read' | 'write'> & Partial<Field>): Field =>
   ({ name, collection: 'sermons', rowId: '', path, opening: richSermon, beside: linkedNotes, ...rest });
 const outlineOf = (document: DocumentData, root = 'outline') => document[root] as unknown as SermonOutline;
-const noteText = (target: SermonNoteTarget) => committed(({ shown, draft, field }) => ({ kind: 'sermon-note-text', opening: {
+const noteText = (target: SermonNoteTarget) => committed(({ shown, draft, field, time }) => ({ kind: 'sermon-note-text', time, opening: {
   sermonId: shown.confirmed.resource.id, generation: shown.confirmed.metadata?.generation ?? null, pending: Object.keys(shown.pending),
   observedRevision: shown.confirmed.metadata?.revision ?? null, target, text: field.read(draft) as string } }));
 const homiletic = (list: 'updatedPlan' | 'sermonPlan', plan: (rows: Rows, index: number) => Rows, read: (rows: Rows) => unknown, moves = false) => {

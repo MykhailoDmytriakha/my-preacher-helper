@@ -60,6 +60,7 @@ export function separateRefusedSermonTail(source: SessionCheckpoint, projected: 
     return (request.sermonNoteText && !scratch?.textActions.has(request.id)) || (request.sermonChurchFill && !equalValues(request.sermonChurchFill, church?.fill)) || hasTimedAncestor({ ...request,
       exegeticalPlanActions: request.exegeticalPlanActions?.filter(action => !pointActions.has(pointActionKey(action.nodeId, action.kind))),
       sermonPreparationTextActions: textActions.length ? Object.fromEntries(textActions) : undefined,
+      scratchTextActions: scratch?.textActions.has(request.id) ? undefined : request.scratchTextActions,
       thoughtLockActions: thoughtEdits ? undefined : request.thoughtLockActions,
       thoughtPlacementActions: thoughtEdits ? undefined : request.thoughtPlacementActions,
       sermonPreparationCheckActions: checkActions.length ? Object.fromEntries(checkActions) : undefined,

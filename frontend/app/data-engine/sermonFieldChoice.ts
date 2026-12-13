@@ -408,7 +408,8 @@ export function keepUncontestedSermonFields(basis: ResourceSnapshot, draft: Docu
     } else if (sermonNoteConflictTarget(path)) {
       const note = sermonNoteConflictText(path, draft, stored.value);
       if (!note) return undefined;
-      if (note.mine !== conflicts[0].mine.value || note.stored !== conflicts[0].theirs.value) throw changed();
+      // Words typed after the question are shown in it as mine; only another stored text is another question.
+      if (note.stored !== conflicts[0].theirs.value) throw changed();
       corrected = withSermonNoteText(draft, note.target, note.stored ?? null);
     } else if (isPlanCellPath(path)) {
       const local = readField(draft, path), saved = readField(stored.value, path);

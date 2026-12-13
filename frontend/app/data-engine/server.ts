@@ -80,6 +80,8 @@ import { metadataAfterScratchPlacement, orderScratchPlacement } from './scratchP
 import { SERIES_METADATA_SETTLED, type SeriesMetadataHistoryPage } from './seriesFieldAction';
 import { metadataAfterSeriesItemPlacement, SERIES_ITEM_PLACEMENT_HISTORY } from './seriesItemPlacement.server';
 import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, seriesLocation, verifiedSeriesLocationVersion, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
+import { OUTLINE_NOTE_POLICY, SCRATCH_TEXT_POLICY } from './sermonNoteTextAction';
+import { boundSermonNoteTextMetadata, metadataAfterSermonNoteTexts, orderSermonNoteTexts, type SermonNoteTextOrder } from './sermonNoteTextOrder.server';
 import { compareReturnedSermonText, metadataAfterSermonText, orderPlanTextRestore, preachingWithReaffirmations, reaffirmedSermonText } from './sermonTextOrder.server';
 import { assembleChangePage, collectionHeadId, HEADS_COLLECTION, parseChangePointer, planFeedWrites, readHeadVersion, sequenceId } from './serverFeed';
 import { planDataCommand, tagNameIsTaken, type RelationReader } from './serverRelations';
@@ -818,7 +820,7 @@ function persistDocumentFieldHistory(transaction: Transaction, command: DataComm
   }
 }
 
-async function persistAcceptedCommand(transaction: Transaction, { owner, command, snapshot: primarySnapshot, effects, rawDocuments, listOrder, dateOrder, meetingOrder, groupFlowOrder, preachingOrder, statusOrder, serviceFlagOrder, serviceStepTitleOrder, serviceStepBodyOrder, serviceStepScriptureOrder, basisOrder, groupTitleOrder, themeRowOrder, questionPlacementOrder, councilTopicTitleOrder, councilTopicSummaryOrder, councilTopicTextOrder, councilAssemblyOrder, councilTopicKindOrder, councilOutcomeOrder, thoughtTextOrder, thoughtLockOrder, thoughtPlacementOrder, scratchPlacementWrites, markOrder, fieldOrder, exegeticalOrder, homileticOrder, outlineTitleOrder, thoughtTagOrder, documentTagOrder, sourceNoteOrder, studyNoteReferenceOrder, analysisFrameOrder, serviceOrderPlacement, serviceOrderStepPlacement, groupFlowStepPlacement, councilTopicPlacement, outlinePointPlacement, outlineSubpointOrder, seriesItemPlacement, seriesMembershipWrites, cachedSeriesHead }: {
+async function persistAcceptedCommand(transaction: Transaction, { owner, command, snapshot: primarySnapshot, effects, rawDocuments, listOrder, dateOrder, meetingOrder, groupFlowOrder, preachingOrder, statusOrder, serviceFlagOrder, serviceStepTitleOrder, serviceStepBodyOrder, serviceStepScriptureOrder, basisOrder, groupTitleOrder, themeRowOrder, questionPlacementOrder, councilTopicTitleOrder, councilTopicSummaryOrder, councilTopicTextOrder, councilAssemblyOrder, councilTopicKindOrder, councilOutcomeOrder, thoughtTextOrder, thoughtLockOrder, thoughtPlacementOrder, scratchPlacementWrites, markOrder, fieldOrder, exegeticalOrder, homileticOrder, outlineTitleOrder, noteTextOrder, thoughtTagOrder, documentTagOrder, sourceNoteOrder, studyNoteReferenceOrder, analysisFrameOrder, serviceOrderPlacement, serviceOrderStepPlacement, groupFlowStepPlacement, councilTopicPlacement, outlinePointPlacement, outlineSubpointOrder, seriesItemPlacement, seriesMembershipWrites, cachedSeriesHead }: {
   questionPlacementOrder?: Awaited<ReturnType<typeof orderHardQuestionPlacement>>;
   owner: string;
   command: DataCommand;
@@ -853,6 +855,7 @@ async function persistAcceptedCommand(transaction: Transaction, { owner, command
   exegeticalOrder?: ReturnType<typeof orderExegeticalPoints>;
   homileticOrder?: ReturnType<typeof orderHomileticPlans>;
   outlineTitleOrder?: ReturnType<typeof orderOutlineTitles>;
+  noteTextOrder?: SermonNoteTextOrder;
   thoughtTagOrder?: ReturnType<typeof orderThoughtTags>;
   documentTagOrder?: ReturnType<typeof orderDocumentTags>;
   sourceNoteOrder?: ReturnType<typeof orderSourceNoteLinks>;
@@ -918,7 +921,8 @@ async function persistAcceptedCommand(transaction: Transaction, { owner, command
     const homiletic = metadataAfterHomileticPlans({ ...snapshot, metadata: exegetical }, raw, primary ? homileticOrder : undefined);
     const titlePolicy = outlineTitleProofPolicy(snapshot.resource.collection);
     const titles = titlePolicy ? metadataAfterRowDetails({ ...snapshot, metadata: homiletic }, raw, titlePolicy, primary ? outlineTitleOrder : undefined) : homiletic;
-    const tags = metadataAfterThoughtTags({ ...snapshot, metadata: titles }, raw, primary ? thoughtTagOrder : undefined);
+    const noteTexts = metadataAfterSermonNoteTexts({ ...snapshot, metadata: titles }, raw, primary ? noteTextOrder : undefined);
+    const tags = metadataAfterThoughtTags({ ...snapshot, metadata: noteTexts }, raw, primary ? thoughtTagOrder : undefined);
     const documentTags = metadataAfterDocumentTags({ ...snapshot, metadata: tags }, raw, primary ? documentTagOrder : undefined);
     const sourceNotes = metadataAfterSourceNoteLinks({ ...snapshot, metadata: documentTags }, raw, primary ? sourceNoteOrder : undefined);
     const outlineMoves = metadataAfterOutlineMoves({ ...snapshot, metadata: sourceNotes }, raw);
@@ -954,7 +958,7 @@ async function persistAcceptedCommand(transaction: Transaction, { owner, command
       ? metadataAfterAnalysisFrame({ ...snapshot, metadata: referenceMetadata ?? snapshot.metadata }, snapshotFromRaw(snapshot.resource, raw), raw?._dataEngine,
         primary ? analysisFrameOrder?.accepted : undefined)
       : referenceMetadata;
-    const withTitles = boundOutlineTitleMetadata(value, analysisMetadata ?? referenceMetadata);
+    const withTitles = boundSermonNoteTextMetadata(value, boundOutlineTitleMetadata(value, analysisMetadata ?? referenceMetadata));
     const sermonMetadata = sermonOpening
       ? metadataAfterSermonText({ ...snapshot, metadata: withTitles ?? snapshot.metadata }, sermonOpening, raw?._dataEngine,
         reaffirmedText, primary ? analysisFrameOrder?.command : undefined)
@@ -1067,6 +1071,8 @@ async function persistAcceptedCommand(transaction: Transaction, { owner, command
   persistRowTextHistory(transaction, command, primarySnapshot, COUNCIL_TOPIC_SUMMARY_POLICY, councilTopicSummaryOrder);
   persistRowTextHistory(transaction, command, primarySnapshot, councilTopicTextOrderPolicy, councilTopicTextOrder);
   persistRowTextHistory(transaction, command, primarySnapshot, THOUGHT_TEXT_POLICY, thoughtTextOrder);
+  persistRowTextHistory(transaction, command, primarySnapshot, SCRATCH_TEXT_POLICY, noteTextOrder?.scratch);
+  persistRowTextHistory(transaction, command, primarySnapshot, OUTLINE_NOTE_POLICY, noteTextOrder?.outline);
   persistRowDetailHistory(transaction, command, primarySnapshot, COUNCIL_ASSEMBLY_POLICY, councilAssemblyOrder);
   persistRowDetailHistory(transaction, command, primarySnapshot, COUNCIL_TOPIC_KIND_POLICY, councilTopicKindOrder);
   persistRowDetailHistory(transaction, command, primarySnapshot, THOUGHT_LOCK_POLICY, thoughtLockOrder);
@@ -1216,6 +1222,7 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
     let exegeticalOrder: ReturnType<typeof orderExegeticalPoints> | undefined;
     let homileticOrder: ReturnType<typeof orderHomileticPlans> | undefined;
     let outlineTitleOrder: ReturnType<typeof orderOutlineTitles>;
+    let noteTextOrder: SermonNoteTextOrder | undefined;
     let thoughtTagOrder: ReturnType<typeof orderThoughtTags> | undefined;
     let documentTagOrder: ReturnType<typeof orderDocumentTags> | undefined;
     let sourceNoteOrder: ReturnType<typeof orderSourceNoteLinks> | undefined;
@@ -1288,7 +1295,8 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
       exegeticalOrder = orderExegeticalPoints(themeRowOrder.command, current, raw?._dataEngine, serverMs);
       homileticOrder = orderHomileticPlans(exegeticalOrder.command, current, raw?._dataEngine, serverMs);
       outlineTitleOrder = orderOutlineTitles(homileticOrder.command, current, raw?._dataEngine, serverMs);
-      analysisFrameOrder = orderAnalysisFrame(outlineTitleOrder?.command ?? homileticOrder.command, current, raw?._dataEngine, serverMs);
+      noteTextOrder = orderSermonNoteTexts(outlineTitleOrder?.command ?? homileticOrder.command, current, raw?._dataEngine, serverMs);
+      analysisFrameOrder = orderAnalysisFrame(noteTextOrder.command, current, raw?._dataEngine, serverMs);
       const scratchOrder = orderScratchPlacement(analysisFrameOrder.command, current, raw?._dataEngine, serverMs);
       scratchPlacementWrites = scratchOrder.proofs;
       const orderedCommand = orderPlanTextRestore(scratchOrder.command, current, raw?._dataEngine);
@@ -1325,10 +1333,10 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
       });
       const uncertain = [...(dateOrder.uncertain ?? []), ...meetingOrder.uncertain, ...groupFlowOrder.block.uncertain, ...groupFlowOrder.step.uncertain, ...groupFlowOrder.blockStatus.uncertain, ...groupFlowOrder.duration.uncertain, ...groupFlowOrder.content.uncertain, ...groupFlowOrder.notes.uncertain, ...preachingOrder.uncertain, ...statusOrder.uncertain, ...serviceFlagOrder.uncertain, ...serviceStepTitleOrder.uncertain, ...serviceStepBodyOrder.uncertain, ...serviceStepScriptureOrder.uncertain, ...councilTopicTitleOrder.uncertain, ...councilTopicSummaryOrder.uncertain, ...councilTopicTextOrder.uncertain, ...councilAssemblyOrder.uncertain, ...councilTopicKindOrder.uncertain, ...councilOutcomeOrder.uncertain, ...thoughtTextOrder.uncertain, ...thoughtLockOrder.uncertain, ...thoughtPlacementOrder.uncertain, ...(markOrder.uncertain ?? []), ...(fieldOrder.uncertain ?? []), ...exegeticalOrder.uncertain, ...thoughtTagOrder.uncertain, ...documentTagOrder.uncertain, ...sourceNoteOrder.uncertain, ...listOrder.uncertain];
       uncertain.push(...questionPlacementOrder.uncertain, ...basisOrder.uncertain, ...groupTitleOrder.uncertain, ...themeRowOrder.uncertain, ...homileticOrder.uncertain, ...outlineSubpointOrder.uncertain, ...(outlineTitleOrder?.uncertain ?? []));
-      const orderedPreachingPaths = new Set([...preachingOrder.fields].flatMap(([field, plans]) =>
-        plans.flatMap(plan => plan.stamp ? [JSON.stringify(rowConflictPath(plan.stamp.rowId, preachDateFieldTarget(field)))] : [])));
+      const orderedTextPaths = new Set([...noteTextOrder.ordered, ...[...preachingOrder.fields].flatMap(([field, plans]) =>
+        plans.flatMap(plan => plan.stamp ? [JSON.stringify(rowConflictPath(plan.stamp.rowId, preachDateFieldTarget(field)))] : []))]);
       uncertain.push(...analysisFrameOrder.conflicts, ...scratchOrder.conflicts,
-        ...compareReturnedSermonText(orderedCommand, current, raw?._dataEngine, orderedPreachingPaths));
+        ...noteTextOrder.uncertain, ...compareReturnedSermonText(orderedCommand, current, raw?._dataEngine, orderedTextPaths));
       const councilTextReview = councilTopicTextOrder.settled.length || councilTopicTextOrder.uncertain.length
         || councilTopicTitleOrder.uncertain.length || councilTopicTitleOrder.displaced.length
         || (command.resource.collection === 'councils' && (fieldOrder.uncertain.some(isCouncilHeaderComparison)
@@ -1390,7 +1398,7 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
       cleanup = { name: command.baseline.name, after: null, completed: !detachedTagName };
     }
     if (result.kind === 'acknowledged') {
-      await persistAcceptedCommand(transaction, { owner, command, snapshot: result.snapshot, effects, rawDocuments, listOrder, dateOrder, meetingOrder, groupFlowOrder, preachingOrder, statusOrder, serviceFlagOrder, serviceStepTitleOrder, serviceStepBodyOrder, serviceStepScriptureOrder, basisOrder, groupTitleOrder, themeRowOrder, questionPlacementOrder, councilTopicTitleOrder, councilTopicSummaryOrder, councilTopicTextOrder, councilAssemblyOrder, councilTopicKindOrder, councilOutcomeOrder, thoughtTextOrder, thoughtLockOrder, thoughtPlacementOrder, scratchPlacementWrites, markOrder, fieldOrder, exegeticalOrder, homileticOrder, outlineTitleOrder, thoughtTagOrder, documentTagOrder, sourceNoteOrder, studyNoteReferenceOrder, analysisFrameOrder, serviceOrderPlacement, serviceOrderStepPlacement, groupFlowStepPlacement, councilTopicPlacement, outlinePointPlacement, outlineSubpointOrder, seriesItemPlacement, seriesMembershipWrites, cachedSeriesHead });
+      await persistAcceptedCommand(transaction, { owner, command, snapshot: result.snapshot, effects, rawDocuments, listOrder, dateOrder, meetingOrder, groupFlowOrder, preachingOrder, statusOrder, serviceFlagOrder, serviceStepTitleOrder, serviceStepBodyOrder, serviceStepScriptureOrder, basisOrder, groupTitleOrder, themeRowOrder, questionPlacementOrder, councilTopicTitleOrder, councilTopicSummaryOrder, councilTopicTextOrder, councilAssemblyOrder, councilTopicKindOrder, councilOutcomeOrder, thoughtTextOrder, thoughtLockOrder, thoughtPlacementOrder, scratchPlacementWrites, markOrder, fieldOrder, exegeticalOrder, homileticOrder, outlineTitleOrder, noteTextOrder, thoughtTagOrder, documentTagOrder, sourceNoteOrder, studyNoteReferenceOrder, analysisFrameOrder, serviceOrderPlacement, serviceOrderStepPlacement, groupFlowStepPlacement, councilTopicPlacement, outlinePointPlacement, outlineSubpointOrder, seriesItemPlacement, seriesMembershipWrites, cachedSeriesHead });
     }
     if (result.kind === 'conflict') {
       const settledMetadata = command.resource.collection === 'series' ? SERIES_METADATA_SETTLED
