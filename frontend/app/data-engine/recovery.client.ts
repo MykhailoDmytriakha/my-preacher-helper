@@ -22,7 +22,7 @@ import { outlinePlacementField } from './outlinePlacementResource';
 import { diffFields, equalValues, getResourcePolicy, isValidIdentifier, matchesOutlinePointPlacement, validServiceOrderPlacementGap, validServiceOrderStepGap, validateCommand } from './protocol';
 import { recoverySources } from './recoveryPresence';
 import { recoveryOrigins } from './recoverySource';
-import { hasRowProofTarget, unreadableRowProofs, validRecoveredRowProofs } from './rowFieldAutosave';
+import { hasRowProofTarget, rowProofKeys, unreadableRowProofs, validRecoveredRowProofs } from './rowFieldAutosave';
 import { isSermonChurchFill, type SermonChurchFill } from './sermonChurchFill';
 import { validSermonChurchRecovery } from './sermonChurchRecovery';
 import { readRootPointOrder, retainedRootOrderChanged } from './sermonPointMoveRecovery';
@@ -179,11 +179,12 @@ const recordSchema = z.object({
     confirmed: snapshotSchema, draft: z.unknown(), dirty: z.boolean(), editGeneration: z.number().int().safe().nonnegative(),
     remoteCandidate: snapshotSchema.nullable(),
     conflicts: z.array(checkpointConflict).default([]),
+    unreadableAutosaveOpening: z.object({ generation: id, revision: observedRevision }).optional(),
     unreadableScalarProof: z.array(z.string()).min(1).max(Math.max(ACCOUNT_PREFERENCE_TARGETS.length, SERMON_TEXT_RECOVERY_FIELDS.length)).optional(),
     unreadableRowProofs: z.array(z.object({ field: z.enum(['councilOutcomeDrafts', 'councilTopicTitleDrafts', 'councilTopicSummaryDrafts', 'councilTopicTextDrafts', 'groupBlockTitleDrafts',
       'groupStepTitleDrafts', 'groupBlockContentDrafts', 'groupStepNotesDrafts', 'groupBlockStatusDrafts', 'groupStepDurationDrafts', 'thoughtLockDrafts', 'thoughtPlacementDrafts', 'thoughtTextDrafts', 'outlineTitleDrafts', 'preachDateNotesDrafts',
       'preachDateAudienceDrafts', 'preachDateCityDrafts', 'preachDateChurchDrafts', 'thoughtRemoval', 'scratchRemoval']),
-      rowId: z.string().min(1), birth: z.string(), generation: id, returnedToOpening: z.literal(true).optional(), verifiedRevision: observedRevision.optional(),
+      rowId: z.string().min(1), birth: z.string(), generation: id, returnedToOpening: z.literal(true).optional(), unproven: z.literal(true).optional(), verifiedRevision: observedRevision.optional(),
       scratchRemovalReceipts: z.array(z.object({ operationId: id, editGeneration: observedRevision,
         changes: z.array(z.object({ path: z.tuple([id]), before: fieldSchema, after: fieldSchema })) })).optional() })).optional(),
     exegeticalPointDrafts: z.array(exegeticalPointDraft).max(32).optional(),
@@ -539,15 +540,18 @@ export function validateRecoveryRecord(value: unknown, owner: string, editorId: 
     if (typeof collection === 'string' && isFields(checkpoint.draft)) {
       const original = value.checkpoint;
       const rowKeys = Object.keys(original).filter(key => original[key] !== undefined && hasRowProofTarget(collection, key));
-      const checkOpening = rowKeys.length > 0 || checkPointProofs;
-      const parsed = checkOpening ? snapshotSchema.safeParse(confirmed) : undefined;
+      const ordinary = rowProofKeys(collection);
       const editGeneration = checkpoint.editGeneration;
-      const pending = checkOpening && isFields(checkpoint.pending) ? Object.values(checkpoint.pending).filter(isFields) : [];
+      const pending = isFields(checkpoint.pending) ? Object.values(checkpoint.pending).filter(isFields) : [];
       const latestPending = pending.reduce<Fields | undefined>((latest, intent) =>
         typeof intent.generation === 'number' && (!latest || Number(latest.generation) < intent.generation) ? intent : latest, undefined);
       const pendingOpening = isFields(latestPending?.value) ? latestPending.value as DocumentData : undefined;
       const submittedBeforeDraft = typeof editGeneration === 'number' && typeof latestPending?.generation === 'number'
         && latestPending.generation < editGeneration ? pendingOpening : undefined;
+      // Only the submitted part of a draft can rely on the queue to recover the proof.
+      const unsentKeys = submittedBeforeDraft || (!pending.length && checkpoint.dirty === true) ? ordinary : [];
+      const checkOpening = rowKeys.length > 0 || unsentKeys.length > 0 || checkPointProofs;
+      const parsed = checkOpening ? snapshotSchema.safeParse(confirmed) : undefined;
       const pendingRowOpenings = rowKeys.length ? pending.flatMap(intent => typeof editGeneration === 'number'
         && typeof intent.generation === 'number' && intent.generation < editGeneration && isFields(intent.value)
         ? [intent.value as DocumentData] : []) : [];
@@ -560,11 +564,23 @@ export function validateRecoveryRecord(value: unknown, owner: string, editorId: 
         dropped.push(key);
         checkpoint = { ...checkpoint, [key]: Object.keys(readable).length ? readable : undefined };
         const damaged = isFields(original[key]) ? original[key] : undefined;
-        return unreadableRowProofs(source, key, readable, submittedBeforeDraft, damaged);
+        return unreadableRowProofs(source, key, readable, { submitted: submittedBeforeDraft, damaged })
+          .map(address => address.returnedToOpening || !ordinary.includes(key) ? address : { ...address, unproven: true as const });
       }) : [];
-      if (rows.length) {
+      const missing = parsed?.success ? unsentKeys.flatMap(key => {
+        const known = original[key];
+        const source = { confirmed: parsed.data, draft: checkpoint.draft as EditorRecord['checkpoint']['draft'] };
+        return unreadableRowProofs(source, key, isFields(known) ? known : {}, { submitted: submittedBeforeDraft, missing: true })
+          .map(address => address.returnedToOpening ? address : { ...address, unproven: true as const });
+      }) : [];
+      if (rows.length || missing.length) {
         const existing = Array.isArray(checkpoint.unreadableRowProofs) ? checkpoint.unreadableRowProofs : [];
-        const distinct = new Map([...existing, ...rows].filter(isFields).map(row => [JSON.stringify([row.field, row.rowId, row.birth, row.generation]), row]));
+        // Keep the established order and any explicit decision (e.g. a lock from a refused request) on reopen.
+        const distinct = new Map<string, Fields>();
+        for (const row of [...existing, ...rows, ...missing].filter(isFields)) {
+          const id = JSON.stringify([row.field, row.rowId, row.birth, row.generation]);
+          if (!distinct.has(id) || (row.returnedToOpening && !distinct.get(id)?.returnedToOpening)) distinct.set(id, row);
+        }
         checkpoint = { ...checkpoint, unreadableRowProofs: [...distinct.values()] };
       }
       if (checkPointProofs && parsed?.success) {
@@ -574,7 +590,17 @@ export function validateRecoveryRecord(value: unknown, owner: string, editorId: 
     if (checkpoint !== value.checkpoint) checked = { ...value, checkpoint };
   }
   if (dropped.length) reportDroppedEvidence([...new Set(dropped)]);
-  return decodeRecoveryRecord(checked, owner, editorId, resource);
+  const record = decodeRecoveryRecord(checked, owner, editorId, resource);
+  const { checkpoint } = record;
+  const { metadata, resource: ref } = checkpoint.confirmed;
+  const alreadyHeld = isFields(value) && isFields(value.checkpoint)
+    && (value.checkpoint.unreadableRowProofs !== undefined || value.checkpoint.unreadableScalarProof !== undefined);
+  // Bind newly discovered damage only once. Later reads (e.g. after an older Save) must keep the original revision.
+  if (!alreadyHeld && metadata && !metadata.deleted && (checkpoint.unreadableRowProofs?.some(row => row.unproven)
+    || ((ref.collection === 'groups' || ref.collection === 'councils') && checkpoint.unreadableScalarProof?.length))) {
+    checkpoint.unreadableAutosaveOpening = { generation: metadata.generation, revision: metadata.revision };
+  }
+  return record;
 }
 
 function validateScopedEvidence(record: z.infer<typeof recordSchema>, collection: string): void {

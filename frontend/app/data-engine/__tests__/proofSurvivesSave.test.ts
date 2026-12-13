@@ -1647,6 +1647,8 @@ it.each(['none', 'acknowledged', 'cancelled'] as const)('asks before sending a r
     councilTitleAction: { before, after, observedRevision, time: null },
   });
   const reopened = DataSession.restore(recovered.checkpoint);
+  const matched = earlier === 'none' ? DataSession.restore(recovered.checkpoint) : undefined;
+  matched?.observe(snapshot, { source: 'server' });
   const storedTitle = earlier === 'none' ? 'Opening' : 'Previously submitted title';
   const storedRevision = earlier === 'none' ? 1 : 2;
   if (earlier !== 'none') {
@@ -1661,6 +1663,12 @@ it.each(['none', 'acknowledged', 'cancelled'] as const)('asks before sending a r
   }
   expect((await setTitle('desktop-away', storedTitle, 'Desktop edit', storedRevision)).kind).toBe('acknowledged');
   expect((await setTitle('desktop-return', 'Desktop edit', storedTitle, storedRevision + 1)).kind).toBe('acknowledged');
+  if (matched) {
+    // The next device acted between the fresh read and delivery. The draft still carries the revision it saw.
+    const delayed = await save(matched.checkpoint());
+    expect(delayed.commands[0]).toMatchObject({ councilTitleAction: { observedRevision: 1, time: null } });
+    expect(delayed.kind).toBe('conflict');
+  }
   const outcome = await save(reopened.checkpoint());
   expect(outcome.commands).toHaveLength(0);
   expect(outcome.code).toBe('resolve-version-first');
@@ -1926,12 +1934,13 @@ it.each([
         return;
       }
       if (earlier === 'matching server with a damaged neighbor') {
+        // A new read confirmed the opening revision of the independent neighbor.
         restored.observe(snapshot, { source: 'server' });
-        expect(restored.checkpoint().unreadableRowProofs?.map(proof => proof.rowId)).toEqual([neighbor.id]);
-        expect(readGroupFlowFieldConflict(restored.checkpoint())).toMatchObject({
-          rowId: neighbor.id, mine: 'Private neighbor', stored: 'Saved neighbor',
-        });
-        expect(await save(restored.checkpoint())).toEqual({ code: 'resolve-version-first', commands: [] });
+        expect(restored.checkpoint().unreadableRowProofs).toBeUndefined();
+        expect(restored.checkpoint().conflicts).toEqual([]);
+        const outcome = await save(restored.checkpoint());
+        expect(outcome.kind).toBe('acknowledged');
+        expect((await readDocument('owner', resource)).value?.templates).toEqual([row, { ...neighbor, title: 'Private neighbor' }]);
         return;
       }
       if (earlier === 'already saved') {
@@ -1982,7 +1991,8 @@ it('keeps the valid opening of a group block when a different block proof is unr
   const expectedProof = { generation: 'g', action: { rowId: 'b', rowCreatedAt: 'second-row', before: second.title, after: localSecond.title,
     observedRevision: 1, time: null } };
   expect(recovered.groupBlockTitleDrafts).toEqual({ b: expectedProof });
-  expect(recovered.unreadableRowProofs).toEqual([{ field: 'groupBlockTitleDrafts', rowId: 'a', birth: 'first-row', generation: 'g' }]);
+  expect(recovered.unreadableRowProofs).toEqual([{ field: 'groupBlockTitleDrafts', rowId: 'a', birth: 'first-row', generation: 'g', unproven: true }]);
+  expect(recovered.unreadableAutosaveOpening).toEqual({ generation: 'g', revision: 1 });
   expect(recovered.conflicts.map(({ path }) => path)).toEqual([['templates', 'id:a', 'title']]);
   for (const side of ['mine', 'stored']) {
     const reopened = DataSession.restore(recovered);

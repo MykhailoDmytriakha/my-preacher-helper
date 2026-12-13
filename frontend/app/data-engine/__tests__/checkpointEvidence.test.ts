@@ -58,6 +58,7 @@ const guardedScratch = { sermonId: 'sermon', generation: 'g', observedRevision: 
   target: { kind: 'scratch', id: 'sketch', createdAt: '2026-11-12' }, text: 'Original' };
 const evidence = {
   guardedScratchText: guardedScratch,
+  unreadableAutosaveOpening: { generation: 'g', revision: 1 },
   groupTitleDraft: fieldDraft, groupDescriptionDraft: optionalDraft, groupStatusDraft, councilTitleDraft: fieldDraft,
   councilDateDraft: optionalDraft, councilLifecycleDraft: optionalDraft,
   studyNoteContentDraft: { generation: 'g', action: noteContentAction },

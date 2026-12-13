@@ -25,6 +25,7 @@ export function recoveryChoiceFingerprint(records: readonly EditorRecord[]): str
     outlinePointPlacementRetry: checkpoint.outlinePointPlacementRetry,
     unreadableOutlinePointPlacement: checkpoint.unreadableOutlinePointPlacement,
     unreadableScalarProof: checkpoint.unreadableScalarProof,
+    unreadableAutosaveOpening: checkpoint.unreadableAutosaveOpening,
     unreadableRowProofs: checkpoint.unreadableRowProofs,
     unreadableExegeticalProofs: checkpoint.unreadableExegeticalProofs,
     pending: Object.fromEntries(Object.entries(checkpoint.pending).sort(([a], [b]) => a.localeCompare(b))),

@@ -9,7 +9,7 @@ import { existingRowField, existingRowFields } from './rowFieldAction';
 import { sermonThoughtFrame } from './sermonThoughtRecoveryFrame';
 import { THOUGHT_LOCK_POLICY } from './thoughtLockAction';
 import { isThoughtLocation, isThoughtPlacementPart, thoughtOutlineDestinations, thoughtPlacementConflictId, THOUGHT_PLACEMENT_POLICY, type ThoughtLocation } from './thoughtPlacementAction';
-import { readThoughtBirth, readThoughtTextConflict, refreshThoughtTextConflict } from './thoughtTextAction';
+import { readThoughtBirth, readThoughtTextConflict, refreshThoughtTextConflict, thoughtTextConflictId } from './thoughtTextAction';
 import { awaitsRowReturnVersion } from './unreadableDraftProof';
 
 import type { CommitRequest } from './commits';
@@ -238,17 +238,27 @@ function comparableThoughtPlacementDraft(
 }
 
 export function recoveredThoughtPlacement(checkpoint: SessionCheckpoint, targetSnapshot: ResourceSnapshot) {
-  const addresses = checkpoint.unreadableRowProofs ?? [];
   const { confirmed, draft } = checkpoint;
   const generation = confirmed.metadata?.generation;
-  if (!generation || !addresses.length || checkpoint.unreadableScalarProof?.length || checkpoint.unreadableExegeticalProofs?.length
+  const held = checkpoint.unreadableRowProofs ?? [];
+  if (!generation || !held.length || checkpoint.unreadableScalarProof?.length || checkpoint.unreadableExegeticalProofs?.length
     || confirmed.resource.collection !== 'sermons' || targetSnapshot.resource.collection !== confirmed.resource.collection
     || targetSnapshot.resource.id !== confirmed.resource.id || targetSnapshot.metadata?.generation !== generation
-    || targetSnapshot.metadata.deleted || !confirmed.value || !draft || !targetSnapshot.value
-    || addresses.some(address => address.field !== 'thoughtPlacementDrafts' || address.generation !== generation
-      || awaitsRowReturnVersion(address, targetSnapshot))
-    || new Set(addresses.map(address => address.rowId)).size !== addresses.length) return;
+    || targetSnapshot.metadata.deleted || !confirmed.value || !draft || !targetSnapshot.value) return;
   const saved = targetSnapshot.value;
+  // During undo a separate text conflict may already protect the neighboring words.
+  // Keep that exact comparison below so the move can be answered first.
+  const undo = held.some(address => address.field === 'thoughtPlacementDrafts' && address.returnedToOpening);
+  const addresses = undo && equalValues(checkpoint.remoteCandidate, targetSnapshot)
+    ? held.filter(address => {
+      if (address.field !== 'thoughtTextDrafts' || !address.unproven || address.generation !== generation
+        || address.returnedToOpening || readThoughtBirth(address.rowId, draft) !== address.birth
+        || readThoughtBirth(address.rowId, saved) !== address.birth) return true;
+      return !checkpoint.conflicts.some(conflict => thoughtTextConflictId(conflict.path) === address.rowId);
+    }) : held;
+  if (addresses.some(address => address.field !== 'thoughtPlacementDrafts' || address.generation !== generation
+    || awaitsRowReturnVersion(address, targetSnapshot))
+    || new Set(addresses.map(address => address.rowId)).size !== addresses.length) return;
   const moves = readThoughtMoves(draft, addresses);
   if (!moves) return;
   const shownMoves = projectThoughtMoves(confirmed.value, moves);

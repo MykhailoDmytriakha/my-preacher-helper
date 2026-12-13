@@ -41,7 +41,7 @@ import { readPrivateDocumentReview } from './privateDocumentReview';
 import { privateFieldDecision, type PrivateFieldDecision } from './privateFieldReview';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
 import { compactRowTextStamps } from './rowDetailAction';
-import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, markBorrowedRowText, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
+import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, markBorrowedRowText, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, rowProofKeys, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
 import { keepReselectedRowFields } from './rowReselectionChoice';
 import { resolveScratchPlacementReview } from './scratchPlacementAction';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
@@ -100,6 +100,8 @@ export interface SessionCheckpoint extends AutosaveFieldDrafts, RowFieldDrafts {
   conflicts: ConflictDetail[];
   /** Private scalar edits whose saved observation no longer establishes an opening. */
   unreadableScalarProof?: string[];
+  /** A receipt for an earlier Save can advance confirmed without revising the opening of unsent fields. */
+  unreadableAutosaveOpening?: { generation: string; revision: number };
   unreadableRowProofs?: UnreadableRowProof[];
   unreadableExegeticalProofs?: UnreadableExegeticalProof[];
   privateFieldReview?: { revision: number; decisions: PrivateFieldDecision[]; groupCopySources?: string[] };
@@ -223,12 +225,50 @@ export class DataSession {
     return Boolean(this.state.unreadableRowProofs?.some(address => awaitsRowReturnVersion(address, snapshot)));
   }
 
-  private refreshUnreadableComparisons(authoritative?: ResourceSnapshot): void {
-    const { unreadableScalarProof, unreadableRowProofs, unreadableExegeticalProofs, confirmed, draft, pending } = this.state;
+  /** A fresh read still at the opening can bind ordinary edits to that revision. Never invent an action time. */
+  private releaseUnreadableAutosaveProofs(): boolean {
+    const { confirmed, unreadableRowProofs, unreadableScalarProof } = this.state;
+    const collection = confirmed.resource.collection;
+    const eligible = rowProofKeys(collection);
+    const rows = unreadableRowProofs?.filter(address => {
+      // An undo of a submitted edit and explicit removals or moves own a separate decision.
+      if (!address.unproven || address.returnedToOpening || !eligible.includes(address.field)) return true;
+      const choice = unreadableRowChoice(this.state, address);
+      if (!choice?.available) return true;
+      stageReviewedRowFields(this.state, [choice.path], null);
+      return false;
+    });
+    const scalars = unreadableScalarProof?.filter(field => {
+      const targets = collection === 'groups' ? GROUP_TIMED_FIELDS : collection === 'councils' ? COUNCIL_TIMED_FIELDS : [];
+      const target = targets.find(item => item.field === field);
+      if (!target) return true;
+      const opening = { ...this.state, draft: confirmed.value };
+      const action = stageAutosaveField(opening, this.state.draft, undefined, target, { field: target.field, time: null });
+      if (!action) return true;
+      this.state[target.draft] = action;
+      return false;
+    });
+    if (rows?.length === unreadableRowProofs?.length && scalars?.length === unreadableScalarProof?.length) return false;
+    this.state.unreadableRowProofs = rows?.length ? rows : undefined;
+    this.state.unreadableScalarProof = scalars?.length ? scalars : undefined;
+    this.state.conflicts = this.state.conflicts.filter(conflict => conflict.code !== UNREADABLE_ROW_PROOF && conflict.code !== UNREADABLE_SCALAR_PROOF);
+    if (!this.state.conflicts.length && equalValues(this.state.remoteCandidate, confirmed)) this.state.remoteCandidate = null;
+    return !hasUnreadableDraftProof(this.state);
+  }
+
+  private refreshUnreadableComparisons(authoritative?: ResourceSnapshot, freshRead = false): void {
+    const { unreadableExegeticalProofs, confirmed, draft, pending } = this.state;
     if (Object.keys(pending).length) return;
     const target = this.state.remoteCandidate ?? confirmed;
     if (this.state.guardedScratchText) this.refreshGuardedScratchText(target, authoritative);
     if (!hasUnreadableDraftProof(this.state)) return;
+    // An acknowledgement can equal confirmed after advancing the baseline. Only a fresh read can release a held edit.
+    const opening = this.state.unreadableAutosaveOpening;
+    const untouched = freshRead && opening && authoritative?.metadata && !authoritative.metadata.deleted
+      && opening.generation === authoritative.metadata.generation && opening.revision === authoritative.metadata.revision
+      && equalValues(authoritative, confirmed) && equalValues(target, confirmed);
+    if (untouched && this.releaseUnreadableAutosaveProofs()) return;
+    const { unreadableScalarProof } = this.state;
     const preparationCheck = privatePreparationCheck(this.state, target);
     const scratchRemoval = recoveredScratchRemoval(this.state, target);
     if (scratchRemoval?.settled && equalValues(target, authoritative) && this.finishScratchRemoval(target, 'remote')) return;
@@ -253,7 +293,7 @@ export class DataSession {
     const isPrivateProof = (conflict: ConflictDetail) => conflict.code === UNREADABLE_SCALAR_PROOF || conflict.code === UNREADABLE_ROW_PROOF || conflict.code === UNREADABLE_EXEGETICAL_PROOF || conflict.code === UNREADABLE_STEP_POSITION
       || conflict.code === UNREADABLE_OUTLINE_POINT_POSITION;
     const hadQuestion = this.state.conflicts.some(isPrivateProof);
-    const rowChoices = (unreadableRowProofs ?? []).map(address => ({ address, choice: unreadableRowChoice(this.state, address) }));
+    const rowChoices = (this.state.unreadableRowProofs ?? []).map(address => ({ address, choice: unreadableRowChoice(this.state, address) }));
     const currentRows = rowChoices.filter(({ address, choice }) => !address.returnedToOpening || choice);
     if (currentRows.length !== rowChoices.length) {
       this.state.unreadableRowProofs = currentRows.length ? currentRows.map(({ address }) => address) : undefined;
@@ -1171,8 +1211,8 @@ export class DataSession {
     const authoritative = source === 'server' ? snapshot : undefined;
     const reconciledFields = authoritative && this.reconcileHeldFieldsWithServer(authoritative);
     if (equalValues(snapshot, this.state.confirmed)) {
-      if (authoritative && (heldSermonAction || (reconciledFields && hasUnreadableDraftProof(this.state)))) {
-        this.refreshUnreadableComparisons(authoritative);
+      if (authoritative && (heldSermonAction || hasUnreadableDraftProof(this.state))) {
+        this.refreshUnreadableComparisons(authoritative, true);
       }
       if (reconciledFields && !this.state.conflicts.length && !hasUnreadableDraftProof(this.state)
         && equalValues(this.state.draft, snapshot.value) && !hasUncapturedAutosaveField(this.state) && !hasUncapturedAutosaveRowField(this.state)

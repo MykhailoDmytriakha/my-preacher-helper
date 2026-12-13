@@ -117,12 +117,20 @@ export function hasRowProofTarget(collection: string, key: string): boolean {
   return targetsFor(collection).some(target => target.draft === key);
 }
 
+/** The draft keys of the fields of this collection whose edits carry a proof of their order. */
+export const rowProofKeys = (collection: string): readonly string[] => targetsFor(collection)
+  // A move of a thought, the title of a plan point and the church of a day follow the plan or the calendar, which can change them
+  // without a proof of their own: their own frames and fills speak for them.
+  .filter(target => !['thought-placement', 'outline-title', 'preach-date-church', 'preach-date-city'].includes(target.stamp)).map(target => target.draft);
+
 export type UnreadableRowProof = {
   field: DraftKey | 'thoughtRemoval' | 'scratchRemoval';
   rowId: string;
   birth: string;
   generation: string;
   returnedToOpening?: true;
+  /** The ordinary draft has no usable observation. Only a fresh match with its opening can release it. */
+  unproven?: true;
   verifiedRevision?: number;
   scratchRemovalReceipts?: { operationId: string; editGeneration: number; changes: FieldChange[] }[];
 };
@@ -168,7 +176,9 @@ export function validRecoveredRowProofs(checkpoint: Pick<SessionCheckpoint, 'con
  * last submitted value of the original row.
  */
 export function unreadableRowProofs(checkpoint: Pick<SessionCheckpoint, 'confirmed' | 'draft'>, key: string,
-  readable: Record<string, unknown>, submitted?: DocumentData, damaged?: Record<string, unknown>): UnreadableRowProof[] {
+  readable: Record<string, unknown>, { submitted, damaged, missing }: {
+    submitted?: DocumentData; damaged?: Record<string, unknown>; missing?: true;
+  }): UnreadableRowProof[] {
   const { confirmed, draft } = checkpoint;
   const metadata = confirmed.metadata;
   const collection = confirmed.resource.collection;
@@ -177,7 +187,7 @@ export function unreadableRowProofs(checkpoint: Pick<SessionCheckpoint, 'confirm
   // These fields already review the exact recovered row against a freshly read saved version.
   const moveProof = target.stamp === 'thought-placement';
   const lockProof = target.stamp === 'thought-lock';
-  const earlier = collection === 'groups' || collection === 'councils' || lockProof || moveProof ? submitted : undefined;
+  const earlier = missing || collection === 'groups' || collection === 'councils' || lockProof || moveProof ? submitted : undefined;
   const rowField = target.policy.target(target.field);
   const opening = existingRowFields(confirmed.value[rowField.field], rowField);
   const proposed = existingRowFields(draft[rowField.field], rowField);
@@ -190,8 +200,10 @@ export function unreadableRowProofs(checkpoint: Pick<SessionCheckpoint, 'confirm
     if (!(target.policy.acceptsRowId ?? boundedRowId)(rowId) || Object.hasOwn(readable, rowId)
       || before === undefined || after === undefined || birth === undefined || oldBirths.get(rowId) !== birth) return [];
     const address = { field: target.draft, rowId, birth, generation: metadata.generation };
-    if (!equalValues(before, after)) return [address];
     const queued = queuedFields.get(rowId);
+    // A pending Save can own the proof for these exact words, never a later edit on another row.
+    if (missing && queuedBirths.get(rowId) === birth && equalValues(queued, after)) return [];
+    if (!equalValues(before, after)) return [address];
     const returnedToOpening = (!damaged || Object.hasOwn(damaged, rowId))
       && queuedBirths.get(rowId) === birth && queued !== undefined && !equalValues(queued, after)
       && equalValues(scopeAt(earlier?.[rowField.field], rowId, target), scopeAt(draft[rowField.field], rowId, target));
