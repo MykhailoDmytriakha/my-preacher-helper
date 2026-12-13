@@ -705,6 +705,28 @@ export function reconcileManualCaptures(record: ManualScopeRecord, requests: rea
 }
 
 /** Selection projection is shared with the parent editor; it never merges or sends. */
+const rowsById = (value: unknown) => {
+  if (!Array.isArray(value) || !value.every(row => object(row) && typeof row.id === 'string')) return undefined;
+  const rows = new Map((value as DocumentData[]).map(row => [row.id as string, row]));
+  return rows.size === value.length ? rows : undefined;
+};
+/** Every field that differs, a list row addressed by its identity. The order of rows is not a field. */
+export function changedManualPaths(before: unknown, after: unknown, path: ManualPath = []): ManualPath[] {
+  if (equalValues(before, after)) return [];
+  if (object(before) && object(after)) return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .flatMap(key => changedManualPaths(before[key], after[key], [...path, key]));
+  const was = rowsById(before), now = rowsById(after);
+  if (was && now) return [...new Set([...was.keys(), ...now.keys()])].flatMap(id => changedManualPaths(was.get(id), now.get(id), [...path, { id }]));
+  return [path];
+}
+/** Whether the path holds one whole value. A list merges row by row, so it never counts as one. */
+export const hasManualScalar = (value: DocumentData | null, path: ManualPath) => {
+  const selected = readSelection(value, path);
+  return selected.exists && (selected.value === null || typeof selected.value !== 'object');
+};
+/** The form selection that names the same field as a conflict of the document merge. */
+export const manualConflictPath = (path: readonly string[]): ManualPath =>
+  path.map(part => part.startsWith('id:') ? { id: part.slice(3) } : part);
 export function projectManualSelection(base: DocumentData, selected: DocumentData, paths: readonly ManualPath[]): DocumentData {
   return project(base, paths, paths.map(path => readSelection(selected, path)));
 }

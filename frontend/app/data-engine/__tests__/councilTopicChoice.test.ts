@@ -394,7 +394,7 @@ describe('council nested text choices through the durable editor', () => {
     } finally { unblock(); engine.dispose(); }
   });
 
-  it('keeps a later change to the reviewed question as separate recoverable work', async () => {
+  it('compares and keeps the later wording of the reviewed question', async () => {
     const { h, engine, editor, editField } = await open();
     let unblock = () => {};
     const held = new Promise<void>(resolve => { unblock = resolve; });
@@ -415,13 +415,10 @@ describe('council nested text choices through the durable editor', () => {
       h.silentRemote({ topics: [{ ...opening, questions: [{ ...opening.questions[0], question: 'Saved question' }] }] });
       unblock();
       await retrying;
-      await waitFor(() => expect(readCouncilTopicTextComparison(editor.getState().checkpoint)).toMatchObject({ mine: 'First local question' }));
+      await waitFor(() => expect(readCouncilTopicTextComparison(editor.getState().checkpoint)).toMatchObject({ mine: 'Second local question', stored: 'Saved question' }));
       await editor.keepLocal(undefined, editor.getState().checkpoint, at(80));
-      await waitFor(() => expect(read(h.server.value, 'question')).toBe('First local question'));
-      const retained = (await engine.listRecoverable(resource)).find(item =>
-        read(item.record.checkpoint.draft, 'question') === 'Second local question');
-      expect(retained).toBeDefined();
-      expect(retained?.record.checkpoint.councilTopicTextDrafts?.[id('question')]?.action.time).toEqual(at(30));
+      await waitFor(() => expect(read(h.server.value, 'question')).toBe('Second local question'));
+      expect(await engine.listRecoverable(resource)).toEqual([]);
     } finally { unblock(); engine.dispose(); }
   });
 
@@ -446,14 +443,12 @@ describe('council nested text choices through the durable editor', () => {
       unblock();
       await retrying;
       const compared = editor.getState().checkpoint;
-      expect(readCouncilTopicTextComparison(compared)).toMatchObject({ mine: 'First local question', stored: 'Saved question' });
+      const mine = field === 'question' ? 'Later typing' : 'First local question';
+      expect(readCouncilTopicTextComparison(compared)).toMatchObject({ mine, stored: 'Saved question' });
       await editor.keepLocal(undefined, compared, at(80));
-      await waitFor(() => expect(read(h.server.value, 'question')).toBe('First local question'));
-      if (field === 'question') {
-        const retained = (await engine.listRecoverable(resource)).find(item =>
-          read(item.record.checkpoint.draft, field) === 'Later typing');
-        expect(retained?.record.checkpoint.councilTopicTextDrafts?.[id(field)]?.action.time).toEqual(at(30));
-      } else {
+      await waitFor(() => expect(read(h.server.value, 'question')).toBe(mine));
+      if (field === 'question') expect(await engine.listRecoverable(resource)).toEqual([]);
+      else {
         await waitFor(() => expect(read(h.server.value, field)).toBe('Later typing'));
         expect(h.transport.send).toHaveBeenLastCalledWith(expect.objectContaining({
           councilTopicTextActions: expect.arrayContaining([expect.objectContaining({ rowId: id(field), time: at(30) })]),

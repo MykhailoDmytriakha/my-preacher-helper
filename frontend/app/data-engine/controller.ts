@@ -45,7 +45,7 @@ import { chooseLocalPlacement } from './localPlacementChoice';
 import { projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
 import { sameManualSources } from './manualReturnSources';
 import { projectManualSelection, type ManualPath } from './manualScope';
-import { assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, type ManualChoiceSources } from './ordinaryAnswerChoice';
+import { assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, type ManualChoiceSources } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
 import { keepUncontestedOutlineTitle, sameOutlineTitleInput } from './outlineTitleEdit';
@@ -1709,7 +1709,9 @@ export class EditorController {
         source = record.checkpoint;
         this.assertChoiceAuthority(source);
         this.assertManualResolution(selection, source);
-        const answered = ordinary && !refusedPoint ? ordinaryChoiceCheckpoint(ordinary, source, reviewingText) : source;
+        const submitted = ordinary && !refusedPoint ? ordinaryChoiceCheckpoint(ordinary, source, reviewingText) : source;
+        const answered = ordinary && choice === 'local' && submitted !== source && !reviewingText && !selection && !correction
+          ? withLatestOwnWords(ordinary, source, submitted) : submitted;
         const reviewedSeriesText = selection && choice === 'remote'
           && manualSeriesTextChoiceFields(answered.confirmed, answered.remoteCandidate, answered.conflicts, selection, answered.draft);
         const documentTextChoice = (!selection || reviewedSeriesText) && !correction ? readDocumentTextChoice(answered) : undefined;
@@ -1760,9 +1762,14 @@ export class EditorController {
           const sameWriter = ordinary && ordinary.scope.every(request => request.editorId === ordinary.first.editorId);
           const tailOpening = sameWriter ? source.pending[ordinary.first.id].value : null;
           const laterDraft = source.draft;
+          // «Mine» is the latest wording the person sees, so later words follow a field answered that way. A field answered
+          // with the stored version takes no later words of this device along.
+          const answeredMine = (path: readonly string[]) => decisions.some(decision => decision.side === 'local' && equalValues(decision.path, path));
           const independent = tailOpening && laterDraft && (group
-            ? [...group.fields, ...group.settled.map(({ field }) => field)].every(field => sameGroupText(tailOpening, laterDraft, field))
-            : council && [...council.fields, ...council.settled.map(({ field }) => field)].every(({ path }) => {
+            ? group.fields.every(field => answeredMine(field.path) || sameGroupText(tailOpening, laterDraft, field))
+              && group.settled.every(({ field, side }) => side === 'mine' || sameGroupText(tailOpening, laterDraft, field))
+            : council && [...council.fields.filter(({ path }) => !answeredMine(path)),
+              ...council.settled.flatMap(({ field, side }) => side === 'mine' ? [] : [field])].every(({ path }) => {
               const later = councilTopicTextVersions(path, tailOpening, laterDraft, tailOpening);
               return later && equalValues(later.mine, later.stored);
             }));

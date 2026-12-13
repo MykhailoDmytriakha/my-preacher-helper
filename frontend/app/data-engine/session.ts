@@ -28,7 +28,7 @@ import { groupCopySourceIdsForReview, hasHeldGroupCopies, hasUnreviewedGroupCopy
 import { carryAnchoredDraftChronology, groupPlacementMergeFrame, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, restoreGroupPlacementOrder } from './groupStepPlacement';
 import { preserveHardQuestionPlacementComparison, readHardQuestionPlacementConflict } from './hardQuestionPlacement';
 import { chooseLocalPlacement } from './localPlacementChoice';
-import { projectManualSelection } from './manualScope';
+import { changedManualPaths, hasManualScalar, projectManualSelection, sameManualSelection } from './manualScope';
 import { SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
 import { keepLocalOccasionPassages } from './occasionPlaceChoice';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
@@ -143,6 +143,19 @@ function returnedPlacementAncestor(request: CommitRequest, base: DocumentData, p
   const returned = returnedPlacementAnchors(all(shown), all(proposed), all(stored), [previous, next]);
   const rows = placementSteps(opening[section]);
   return returned.length && rows ? { ...base, [field]: { ...opening, [section]: rows.filter(row => !returned.includes(row.id)) } } : base;
+}
+
+/**
+ * A value edited and then returned to the opening one is still the person's latest edit while those Saves wait for delivery.
+ * Merged against the opening it would look untouched, and the screen would switch to another device's value before the server orders them.
+ */
+function returnedEditsAncestor(ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
+  later: readonly { value: DocumentData | null }[]): DocumentData | null {
+  if (!ancestor || !draft || !accepted) return ancestor;
+  // A removed point leaves a blank plan cell nobody typed. Those cells carry their own record of what was edited.
+  const returned = later.flatMap(({ value }) => changedManualPaths(ancestor, value)).filter(path => path[0] !== 'planText'
+    && sameManualSelection(ancestor, draft, path) && hasManualScalar(ancestor, path) && hasManualScalar(accepted, path));
+  return returned.length ? projectManualSelection(ancestor, accepted, returned) : ancestor;
 }
 
 /** An active earlier Save owns its words even if the dependent whole action is discarded. */
@@ -875,7 +888,7 @@ export class DataSession {
       ? returnedPlacementAncestor(request, rowAncestor, this.state.confirmed.value, this.state.draft, accepted.value) : rowAncestor;
     const horizon = newerSubmitted ? newerSubmitted.generation : submitted.generation;
     const later = Object.values(this.state.pending).filter(pending => pending.generation > horizon);
-    const acceptedAncestor = newerSubmitted ? placementAncestor
+    const planAncestor = newerSubmitted ? placementAncestor
       : planUndoAcknowledgementAncestor(placementAncestor, this.state.draft, accepted, request, path => {
         if (this.state.planCellDrafts?.[path[1]]) return true;
         const current = this.state.confirmed.value && readField(this.state.confirmed.value, path);
@@ -885,6 +898,7 @@ export class DataSession {
           return text?.exists && !equalValues(current, text);
         });
       });
+    const acceptedAncestor = returnedEditsAncestor(planAncestor, this.state.draft, accepted.value, later);
     const outlineMoves = Object.values(this.state.pending).filter(pending => pending.generation > horizon)
       .sort((a, b) => a.generation - b.generation).flatMap(pending => pending.outlinePointPlacement
         && pending.outlinePointPlacement.generation === (accepted.metadata?.generation ?? null) ? [pending.outlinePointPlacement] : []);

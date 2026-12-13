@@ -228,8 +228,13 @@ export function projectCouncilTopicTextDecisions(review: NonNullable<ReturnType<
 export function readCouncilTopicTextComparison(checkpoint: SessionCheckpoint) {
   const review = readCouncilTopicTextReview(checkpoint);
   if (!review) return undefined;
-  const field = review.remaining[0];
-  const identity = JSON.stringify([checkpoint.editGeneration, checkpoint.remoteCandidate?.metadata, checkpoint.groupTextReview, field?.path, field?.mine, field?.stored]);
+  const [answered] = review.remaining;
+  const { confirmed: { value: opening }, draft, remoteCandidate } = checkpoint;
+  // The answer keeps the latest own words, so those are the words to compare. The decision itself still names the answered Save.
+  const latest = answered && !answered.removed && opening && draft && remoteCandidate?.value
+    ? councilTopicTextVersions(answered.path, opening, draft, remoteCandidate.value) : undefined;
+  const field = answered && latest && !latest.removed ? { ...answered, mine: latest.mine } as typeof answered : answered;
+  const identity = JSON.stringify([checkpoint.editGeneration, remoteCandidate?.metadata, checkpoint.groupTextReview, field?.path, field?.mine, field?.stored]);
   if (!field) return { complete: true as const, identity };
   const topics = review.merged.value.exists && object(review.merged.value.value) && review.merged.value.value.topics;
   const localAvailable = field.scope !== 'outcome' || councilOutcomeOptionAvailable(topics, field.birth, field.mine);

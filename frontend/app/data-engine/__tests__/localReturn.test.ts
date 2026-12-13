@@ -900,7 +900,8 @@ it.each(['remote', 'local', 'racing capture', 'private words'] as const)('settle
   } finally { a.dispose(); b.dispose(); }
 });
 
-it('keeps only the answered Save even when the deciding editor holds the later Save', async () => {
+// The owner, 2026-12-12: one person works in turn, so «mine» is the latest wording (BUG-20261204-keep-mine-writes-older-own-words).
+it('keeps the later Save of the deciding editor, the words the person sees', async () => {
   const { h, a, b, inA } = await setup();
   try {
     await inA.commit(current => ({ ...current!, title: 'First saved title' }));
@@ -914,10 +915,9 @@ it('keeps only the answered Save even when the deciding editor holds the later S
     await inA.save();
     await a.retry();
     await waitFor(() => expect(h.server.value).toMatchObject({
-      title: 'First saved title', description: 'Independent server field',
+      title: 'Later saved title', description: 'Independent server field',
     }));
-    const retained = await a.listRecoverable(resource);
-    expect(retained.some(copy => copy.record.checkpoint.draft?.title === 'Later saved title')).toBe(true);
+    expect(await a.listRecoverable(resource)).toEqual([]);
   } finally { a.dispose(); b.dispose(); }
 });
 

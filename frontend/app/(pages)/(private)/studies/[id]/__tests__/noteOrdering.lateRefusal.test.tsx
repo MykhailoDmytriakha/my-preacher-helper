@@ -22,7 +22,7 @@ const laterA = {
 };
 
 async function restoreLaterA() {
-  // The first choice answers the submitted text. Its already captured successor has its own copy.
+  // Taking the saved text answers the submitted Save. Its already captured successor has its own copy.
   const sources = await stand.session!.listRecoverable();
   expect(sources).toHaveLength(1);
   expect(sources[0].record.checkpoint.draft).toMatchObject(laterA);
@@ -55,7 +55,8 @@ it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice
     expect(hasGlobalNotice()).toBe(false);
     const beforeChoice = md();
     if (name === 'A') expect(beforeChoice).toBe(laterA.content);
-    const chosen = choice === 'keep' ? (name === 'A' ? firstA : beforeChoice) : String(await stored());
+    // «Mine» is the text on the screen, with the later dictation in it. Nothing is left to recover.
+    const chosen = choice === 'keep' ? beforeChoice : String(await stored());
     const shown: string[] = [];
     const observe = () => { shown.push(md()); };
     stand.editor.on('transaction', observe);
@@ -86,7 +87,8 @@ it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice
     } else {
       expect(choiceSends).toBe(before + Number(choice === 'keep'));
     }
-    if (name === 'A') await restoreLaterA();
+    if (name === 'A' && choice === 'take') await restoreLaterA();
+    else if (choice === 'keep') expect(await stand.session!.listRecoverable()).toEqual([]);
     const textAfterChoice = md();
     const writesAfterChoice = jest.mocked(stand.laptop.transport.send).mock.calls.length;
     act(() => insert(' Nextword'));
@@ -133,7 +135,7 @@ it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice
   '$name reload after late refusal: $choice follows the existing recovery path', async ({ name, events, choice }) => {
   await runHistory(events, `reload:${name}:${choice}`, { keepMounted: true });
   if (name === 'A') expect(md()).toBe(laterA.content);
-  const chosen = choice === 'keep' ? (name === 'A' ? firstA : md()) : String(await stored());
+  const chosen = choice === 'keep' ? md() : String(await stored());
   const oldEngine = stand.laptop.engine;
   await reloadPage();
   expect(stand.laptop.engine).not.toBe(oldEngine);
@@ -143,7 +145,8 @@ it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice
   expect(await stored()).toBe(chosen);
   expectChosen(chosen);
   if (choice === 'take') expect(stand.confirmed?.content).toBe(chosen);
-  if (name === 'A') await restoreLaterA();
+  if (name === 'A' && choice === 'take') await restoreLaterA();
+  else if (choice === 'keep') expect(await stand.session!.listRecoverable()).toEqual([]);
   const textAfterChoice = md();
   act(() => insert(' Nextword'));
   await finish();

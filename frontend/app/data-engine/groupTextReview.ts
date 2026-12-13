@@ -63,6 +63,12 @@ function returnedGroupTitle(conflict: ConflictDetail): boolean {
   return equalValues(conflict.path, ['title']) && equalValues(conflict.base, conflict.theirs);
 }
 
+/** The server answered the first Save. Later own Saves do not change which field is compared, only the words it shows. */
+function answeredSave(checkpoint: SessionCheckpoint): SessionCheckpoint {
+  const [first] = Object.entries(checkpoint.pending).sort(([, a], [, b]) => a.generation - b.generation);
+  return first ? { ...checkpoint, pending: Object.fromEntries([first]) } : checkpoint;
+}
+
 export function readGroupFlowFieldConflict(checkpoint: SessionCheckpoint) {
   const { confirmed, draft, remoteCandidate } = checkpoint;
   const review = readPrivateGroupTextReview(checkpoint) ?? readGroupTextReview(checkpoint);
@@ -73,7 +79,10 @@ export function readGroupFlowFieldConflict(checkpoint: SessionCheckpoint) {
       identity: JSON.stringify([checkpoint.editGeneration, remoteCandidate?.metadata, checkpoint.privateFieldReview, next.path, next.witness]) };
   }
   if (next) {
-    const { field, mine, stored, path } = next;
+    const { field, stored, path } = next;
+    // The answer keeps the latest own words, so those are the words to compare. The decision itself still names the answered Save.
+    const latest = 'row' in next ? undefined : textAt(answeredSave(checkpoint), path);
+    const mine = latest && 'before' in latest ? latest.mine : next.mine;
     const row = 'row' in next ? next.row : 'id' in next
       ? next.target.field === 'templates'
         ? findGroupRow(draft?.templates, next.id)
@@ -115,7 +124,7 @@ export function readGroupFlowFieldConflict(checkpoint: SessionCheckpoint) {
   if (scalar) return { field: scalar.field, mine: scalar.mine, stored: scalar.stored,
     identity: JSON.stringify([checkpoint.editGeneration, remoteCandidate?.metadata?.generation, remoteCandidate?.metadata?.revision,
       scalar.path, scalar.mine, scalar.stored]) };
-  const versions = groupFlowFieldVersions(checkpoint, draft);
+  const versions = groupFlowFieldVersions(answeredSave(checkpoint), draft);
   if (!versions || versions.mine === versions.stored || !draft || !confirmed.value || !remoteCandidate) return undefined;
   const { field, target, id, path, before, mine, stored } = versions;
   const compared = (value: DocumentData) => {

@@ -6,7 +6,7 @@ import { isDocumentEditor, isResourceActionEditor, readManualScopeIdentity } fro
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { projectSavedChoiceDependents } from './manualChoice';
 import { storedManualContinuation } from './manualReturnSources';
-import { projectManualSelection, type ManualPath } from './manualScope';
+import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
 import { canReplaceSnapshot } from './snapshotFreshness';
 import { snapshotBelongsToOwner } from './snapshotIdentity';
@@ -212,6 +212,37 @@ export function ordinaryChoiceCheckpoint(choice: OrdinaryAnswerChoice, source: S
   const remoteCandidate = answered ? (canReplaceSnapshot(answered, observed) ? observed : answered)
     : source.remoteCandidate ?? (canReplaceSnapshot(confirmed, observed) && !equalValues(confirmed, observed) ? observed : null);
   return { ...source, confirmed, draft: first.initialized ? first.intended : first.value, remoteCandidate };
+}
+
+/** A gesture or a separately reviewed text keeps its own comparison and its own copy. */
+const keepsOwnReview = (request: CommitRequest) => Boolean(request.groupFlowStepPlacement || request.councilTopicPlacement || request.outlinePointPlacement
+  || request.outlineSubpointMoves?.length || request.serviceOrderPlacement || request.serviceOrderStepPlacement || request.scratchPlacement
+  || request.hardQuestionPlacement || request.homileticMoveActions || request.thoughtBoardRepair || request.sourceNoteLink || request.sermonNoteText
+  || request.commentPlaceAction || request.commentTextOpening || request.councilTopicTextActions?.length);
+
+/**
+ * «Mine» is what the person sees. The answered Save may be followed by their later words, and one person works in turn, so
+ * the latest wording of every compared field is the one to keep, even when it returns to the opening words. A later edit that
+ * meets another device's change nobody has compared yet stays out: it goes to the retained copies with its own question.
+ */
+export function withLatestOwnWords(choice: OrdinaryAnswerChoice, source: SessionCheckpoint, answered: SessionCheckpoint): SessionCheckpoint {
+  const { confirmed, draft: submitted, conflicts } = answered;
+  const stored = answered.remoteCandidate?.value, opening = confirmed.value;
+  if (choice.branched || choice.manual.length || choice.scope.some(keepsOwnReview)
+    || !source.draft || !submitted || !opening || !stored || !conflicts.length) return answered;
+  const compared = conflicts.map(({ path }) => path);
+  const isCompared = (path: readonly string[]) => compared.some(item => equalValues(item, path));
+  const unseen = mergeDocumentFields(opening, source.draft, stored).conflicts.map(({ path }) => path).filter(path => !isCompared(path));
+  const draft = projectManualSelection(source.draft, submitted, unseen.map(manualConflictPath));
+  // The answered Save is what the later words continue. With it as the opening, a return to the first words is still an edit.
+  const base = projectManualSelection(opening, submitted, compared.filter(path => sameManualSelection(opening, draft, manualConflictPath(path))).map(manualConflictPath));
+  const questions = mergeDocumentFields(base, draft, stored).conflicts;
+  if (questions.some(({ path }) => !isCompared(path))) return answered;
+  return { ...answered, draft, confirmed: { ...confirmed, value: base },
+    conflicts: conflicts.map(conflict => {
+      const latest = questions.find(({ path }) => equalValues(path, conflict.path));
+      return latest ? { ...conflict, base: latest.base, mine: latest.mine } : { ...conflict, mine: conflict.theirs };
+    }) };
 }
 
 /** Keep a later form Save in its own form, separate from the editor's retained copies. */

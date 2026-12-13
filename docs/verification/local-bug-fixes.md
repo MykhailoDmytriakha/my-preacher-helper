@@ -14129,3 +14129,9 @@ No runtime change. No ordinary screen combines this precise synthetic request. T
 
 - Four failing label checks now pass. Both UI suites passed all 116 tests. The choice control and its accessible name describe a series change when that change is already confirmed. Unconfirmed work still says “Unsaved changes”. English, Russian and Ukrainian updated.
 - Two hidden Chrome runs on the local emulators. The verified removal showed “Series change” and cleared on recheck and reload. A move to a different series showed “Unsaved changes”, without a shortcut to overwrite that move. Reviewed both screenshots and the control names. For a release recheck use these fixtures on the local build and verify the public production version. Evidence in `dec12-queue-series/series`.
+
+### 2026-12-12 — Keep the words visible in an ordinary comparison (BUG-20261204-keep-mine-writes-older-own-words)
+
+- Replayed the candidate scenario tests against the earlier engine. The text suite failed 25 cases and the non-text suite failed on duration, lock and council type. All passed in a 335-test run covering the adjacent queue and plan changes. The return-to-opening rule excludes automatically cleared plan cells and whole arrays.
+- A local decision compares the latest own words on the reviewed fields while preserving independent changes, held questions and separate gesture handling. The explicit Save forms have a different comparison path and remain tracked.
+- Local Auth and Firestore emulators, two hidden Chrome profiles. A laptop saved two council section titles while offline and a phone saved a competing title. The comparison showed the final laptop title. Choosing it sent that title and it remained after reopening, without a duplicate recovery prompt. The test withheld trusted clock information to exercise manual choice. Check the release hash publicly and repeat this account scenario only on emulators. Evidence in `dec12-queue-series/versions` and `proof`.
