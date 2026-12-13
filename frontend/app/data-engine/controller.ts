@@ -22,7 +22,7 @@ import { onCreatedDocument } from './creationFields';
 import { deletionConflicts } from './deletionContent';
 import { canRemovePendingCreation, isDocumentDeletion, pendingRemovalOpening, pendingStandaloneCreation, type PendingRemovalOpening } from './deletionOrdering';
 import { isDirectLegacyDocumentIntent, type DocumentAnswer } from './documentDelivery';
-import { fieldDraftsFromOpening, groupStatusOutsideChoice, withQueuedGroupScalarProofs, withSubmittedScalarProofs } from './documentFieldAction';
+import { fieldDraftsFromOpening, savedFieldDrafts, groupStatusOutsideChoice, withQueuedGroupScalarProofs, withSubmittedScalarProofs } from './documentFieldAction';
 import { keepUncontestedDocumentTagFields } from './documentTagChoice';
 import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields, readDocumentTextChoice, retryPrayerTextChoice } from './documentTextChoice';
 import { requiredDomainTargets } from './domainPolicy';
@@ -1744,6 +1744,7 @@ export class EditorController {
         const returned: string[][] = [];
         if (ordinary && !ordinary.branched) {
           const track = sameWriter ? returned : undefined;
+          source = { ...source, ...savedFieldDrafts(source, [ordinary.first]) };
           source = { ...source, ...fieldDraftsFromOpening(source, track), ...rowDraftsFromOpening(source, track) };
         }
         // Words typed while the question is open cannot be saved before it is answered, so they must not hold up the answer either.
@@ -2135,7 +2136,7 @@ export class EditorController {
             ?? keepUncontestedSermonFields(decided.confirmed, local, decided.remoteCandidate,
               queuedMove ?? decided.conflicts)
             ?? keepUncontestedDocumentTagFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
-            ?? keepUncontestedStudyNoteFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
+            ?? keepUncontestedStudyNoteFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided)
             ?? keepUncontestedCommentFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
             ?? keepUncontestedCommentPlace(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
             ?? keepUncontestedCommentText(decided)));
@@ -2151,7 +2152,7 @@ export class EditorController {
             if (merged.value.exists) session.edit(merged.value.value as DocumentData);
             session.retainOutlineTitleActions(decided);
             session.stageOutlineReviewTitles(titles);
-            if (textRemainder) session.retainUnreviewedAutosaveActions(decided);
+            if (textRemainder || decided.confirmed.resource.collection === 'studyNotes') session.retainUnreviewedAutosaveActions(decided);
           }
           if (remoteChoice?.refused && !decided.remoteCandidate) {
             session.dropRefused(decided === source ? remoteChoice.draft : decided.draft);

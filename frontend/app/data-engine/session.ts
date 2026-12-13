@@ -1852,9 +1852,10 @@ export class DataSession {
       return choice;
     });
     const independentPointProofs = pointChoices.length ? this.state.exegeticalPointDrafts : undefined;
-    const carryFieldProofs = candidate && (['groups', 'councils'].includes(candidate.resource.collection)
-      || (reviewingUnreadableProof && candidate.resource.collection === 'studyNotes')
-      || hasReviewedThoughtRows(this.state)) ? this.checkpoint() : undefined;
+    // The fields that were not compared keep the evidence of their own edits. A sermon does it by its own rules: its thought rows are reviewed by their own rule (`laterReturnStays.test.ts`).
+    // Without a list of compared fields the person was asked about the whole draft: every word of it is chosen now, and none may go with the time it was first typed.
+    const asksByField = Boolean(candidate) && (this.state.conflicts.length > 0 || ['groups', 'councils'].includes(candidate!.resource.collection) || reviewingUnreadableProof);
+    const carryFieldProofs = candidate && ((candidate.resource.collection !== 'sermons' && asksByField) || hasReviewedThoughtRows(this.state)) ? this.checkpoint() : undefined;
     if (candidate?.value === null || candidate?.metadata?.deleted || this.state.confirmed.metadata?.deleted) {
       throw Object.assign(new Error('Remote document was deleted; use a new copy to preserve this draft'), { code: 'use-new-copy' });
     }

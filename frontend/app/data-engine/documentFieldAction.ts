@@ -9,7 +9,7 @@ import { isSermonChurch } from './churchFieldValue';
 import { commentPlaceValue, leadingReferenceValue, placeOfCommentChange, replaceCommentReference } from './commentPlaceAction';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, matchesCouncilLifecycle, withCouncilLifecycle, type CouncilFieldActions, type CouncilFieldTarget } from './councilFieldAction';
 import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
-import { acceptedOwnOpening, equalValues, object, own, readField, writeField } from './fieldValues';
+import { acceptedOwnOpening, continuedEdit, equalValues, object, own, readField, writeField } from './fieldValues';
 import { carriedHardQuestionListItems, HARD_QUESTION_THEME_RANK, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionRankTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
 import { OCCASION_PASSAGES, occasionPassages, occasionPassagesChange, replaceOccasionPassages, withOccasionPassages } from './occasionPassagesField';
 import { PRAYER_STATUS_FIELDS } from './prayerStatusAction';
@@ -1109,6 +1109,35 @@ export function fieldDraftsFromOpening(checkpoint: SessionCheckpoint, returned?:
     }
     return [[target.draft, equalValues(opening, action.after) ? undefined : { ...staged, action: { ...action, before: opening, ...accepted } }]];
   }));
+}
+
+/**
+ * The words of a Save that left the editor live on its request alone after a reload: the editor holds no draft of them any more, and the
+ * answer to another field's question would send them without their time. Give each field back the edit its waiting Saves made, first
+ * opening to last words, so that its time and the version it was made on go on with the answer.
+ */
+export function savedFieldDrafts(checkpoint: SessionCheckpoint, requests: readonly CommitRequest[], replace = false): Partial<SessionCheckpoint> {
+  const restored: Record<string, AutosaveFieldDraft> = {};
+  for (const { action, draft } of autosaveFieldTargets(checkpoint.confirmed.resource.collection)) {
+    if (checkpoint[draft] && !replace) continue;
+    let edit: ReturnType<typeof continuedEdit> | undefined;
+    let generation: string | null | undefined;
+    for (const request of requests) {
+      const saved = checkpoint.pending[request.id] && request[action];
+      if (!saved) continue;
+      edit = continuedEdit(edit as typeof saved | undefined, saved);
+      generation = request.baseline.metadata?.generation ?? checkpoint.confirmed.metadata?.generation;
+    }
+    if (edit && generation) restored[draft] = { generation, action: edit } as AutosaveFieldDraft;
+  }
+  return restored;
+}
+
+/** The edits of `source` whose last words `target` shows: those words go on with the time and the version of their own edit, never with an earlier one's. */
+export function editsOfShownWords(source: SessionCheckpoint, target: SessionCheckpoint): Partial<SessionCheckpoint> {
+  return Object.fromEntries(autosaveFieldTargets(target.confirmed.resource.collection).flatMap(field =>
+    source[field.draft] && autosaveDraftAction({ ...target, [field.draft]: source[field.draft], editGeneration: source.editGeneration }, field)
+      ? [[field.draft, source[field.draft]]] : []));
 }
 
 export function carryAutosaveFieldDrafts(source: SessionCheckpoint, target: SessionCheckpoint,

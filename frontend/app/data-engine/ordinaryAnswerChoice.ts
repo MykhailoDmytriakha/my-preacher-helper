@@ -2,6 +2,7 @@ import { isAnchoredPlacementRefusal } from './anchoredRowPlacement';
 import { cancellationScope } from './atomicCommits';
 import { commentPlaceTextTail } from './commentPlaceChoice';
 import { orderCommitRequests } from './commits';
+import { autosaveFieldTargets, editsOfShownWords, savedFieldDrafts } from './documentFieldAction';
 import { isDocumentEditor, isResourceActionEditor, readManualScopeIdentity } from './editorIdentity';
 import { mergeGroupFlowRebase } from './groupStepPlacement';
 import { keepsOwnReview, latestOwnWords } from './latestOwnWords';
@@ -32,9 +33,15 @@ export interface OrdinaryAnswerChoice {
   branched: boolean;
 }
 
-function ordinaryUpdate(request: CommitRequest, commentPlaceContinuation = false): boolean {
+function ordinaryUpdate(request: CommitRequest, commentPlaceContinuation = false, behindProvedSave = false): boolean {
   const { baseline, value, command } = request;
-  return !request.atomic && !request.retentionScope && baseline.value !== null && value !== null
+  // A Save made on a document that this device created without the network stands on the copy that creation produced, not on the empty baseline:
+  // once initialized it holds that copy, and a later one still waiting carries the copy of the Save it follows.
+  // Only for notes: a document with rows keeps its own answers for a creation that has not been answered yet (`ownChainNewDocument.test.ts`).
+  const created = baseline.resource.collection === 'studyNotes';
+  const standsOnCopy = baseline.value !== null
+    || (created && (ordinaryBasis(request).value !== null || (behindProvedSave && request.predecessor !== null && !request.initialized)));
+  return !request.atomic && !request.retentionScope && standsOnCopy && value !== null
     && (!command || command.kind === 'update') && (isDocumentEditor(request.editorId, baseline.resource)
       || Boolean((request.sourceNoteLink || legacySourceNoteChange(command) || request.commentPlaceAction || request.commentTextOpening
         || (commentPlaceContinuation && baseline.resource.collection === 'studyNotes')) && isResourceActionEditor(request.editorId, baseline.resource)));
@@ -80,7 +87,7 @@ function candidateOrdinaryAnswer(first: CommitRequest, requests: readonly Commit
   for (const request of scope.slice(1)) {
     if (!request.predecessor || !proved.has(request.predecessor) || request.state !== 'queued'
       || request.initialized || request.command || !equalValues(request.baseline.resource, first.baseline.resource)) return null;
-    if (!ordinaryUpdate(request, Boolean(first.commentPlaceAction))) {
+    if (!ordinaryUpdate(request, Boolean(first.commentPlaceAction), true)) {
       const identity = readManualScopeIdentity(request.editorId);
       if (!identity || !isDocumentEditor(identity.parentEditorId, first.baseline.resource)
         || !request.baseline.value || !request.value || request.atomic || request.retentionScope
@@ -214,7 +221,10 @@ export function ordinaryChoiceCheckpoint(choice: OrdinaryAnswerChoice, source: S
   const answered = choice.answer.kind === 'conflict' ? choice.answer.snapshot : undefined;
   const remoteCandidate = answered ? (canReplaceSnapshot(answered, observed) ? observed : answered)
     : source.remoteCandidate ?? (canReplaceSnapshot(confirmed, observed) && !equalValues(confirmed, observed) ? observed : null);
-  return { ...source, confirmed, draft: first.initialized ? first.intended : first.value, remoteCandidate };
+  // The edits typed behind the answered Save belong to the later Saves; the answered words go on with the times of their own Save.
+  const submitted = { ...source, confirmed, draft: first.initialized ? first.intended : first.value, remoteCandidate };
+  for (const { draft } of autosaveFieldTargets(first.baseline.resource.collection)) delete submitted[draft];
+  return { ...submitted, ...savedFieldDrafts(submitted, [first]) };
 }
 
 /** One line of this editor's own Saves about ordinary fields: no form, no second branch, no gesture with a review of its own. */
@@ -266,7 +276,9 @@ export function withLatestOwnWords(choice: OrdinaryAnswerChoice, source: Session
   if (!answersShownFields(choice)) return answered;
   const latest = answersPlainFields(choice) ? source.draft : withShownFields(submitted, source.draft, conflicts) ?? null;
   const words = latestOwnWords({ opening: confirmed.value, submitted, latest, stored: answered.remoteCandidate?.value ?? null, conflicts });
-  return words ? { ...answered, draft: words.draft, confirmed: { ...confirmed, value: words.opening }, conflicts: words.conflicts } : answered;
+  if (!words) return answered;
+  const shown = { ...answered, draft: words.draft, confirmed: { ...confirmed, value: words.opening }, conflicts: words.conflicts };
+  return { ...shown, ...editsOfShownWords(source, shown) };
 }
 
 /**

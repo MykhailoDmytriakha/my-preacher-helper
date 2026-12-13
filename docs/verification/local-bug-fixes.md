@@ -14573,3 +14573,9 @@ The repeated words of a sermon and the Scripture of a service step remembered on
 ### 2026-12-13 — Deliver a plan edit whose words the server already has (BUG-20261204-equal-value-is-taken-for-the-same-action-outside-row-text)
 
 In the exegetical plan an offline edit to the words that the phone had already saved was refused as an empty change, and the next own edit behind it stayed in the queue with a question. An explicit action now reaches the server even when its words are equal, as the neighbouring fields already did. The Scripture of a service step has a guard for the same history.
+
+### 2026-12-13 — Send the words beside an answered field with the time of their own edit (BUG-20261213-answer-overwrites-later-words-beside-it, BUG-20261213-offline-note-tag-lost-on-take-saved)
+
+An independent review and random histories with real clocks found that an answer about a note's title sent the text beside it without the time of its edit, so an earlier text replaced a later one of the other device without a question. Taking the saved title in the same position was refused for ever, and two own saves in one answer could again fall back to the first words. The text now goes on with its own time and version: the server keeps the later one and puts the earlier one into the history. A reload no longer drops that evidence. A tag of a note created offline survives the answer about its place.
+
+Every collection but sermons, whose thought rows have their own rule, now carries the evidence of the fields that were not compared. Over 1,800 random histories no later words of the other device were overwritten and no question stayed without an answer. 12,814 tests of 560 engine, server, note and page suites passed.

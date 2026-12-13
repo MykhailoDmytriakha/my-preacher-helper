@@ -3,6 +3,8 @@ import { writeFileSync } from 'node:fs';
 
 import { DeviceWorld } from '@test-utils/deviceWorld';
 
+import { requestOwnerJson } from '@/services/ownerHttpTransport.client';
+
 import type { DocumentData, ResourceRef } from '@/data-engine/types';
 
 /**
@@ -104,7 +106,7 @@ async function broken(history: History): Promise<string[]> {
     const write = (device: typeof laptop, target: typeof editor, words: Words, save: boolean) => device.run(async () => {
       for (const [id, text] of Object.entries(words)) {
         const checkpoint = target.getState().checkpoint;
-        const time = history.clocks ? { earliestMs: world.now + (tick += 1000), latestMs: world.now + tick + 1 } : null;
+        const time = history.clocks ? { earliestMs: world.now - 600_000 + (tick += 1000), latestMs: world.now - 600_000 + tick + 1 } : null;
         await target.edit(fields[id].set(JSON.parse(JSON.stringify(checkpoint.draft)), text), checkpoint, fields[id].stamp?.(time) as never);
       }
       if (save) await target.save();
@@ -275,3 +277,58 @@ const wordFor = (kind: string, id: string, n: number) => kinds[kind].words?.[id]
 (process.env.REPLAY ? it : it.skip)('replays one history', async () => {
   process.stdout.write(`\n${JSON.stringify(await broken(JSON.parse(process.env.REPLAY!) as History), null, 1)}\n`);
 }, 60_000);
+
+/**
+ * A NOTE MADE WITHOUT THE NETWORK, ITS PLACE AND THEN A TAG. The answer to its creation is lost, the other device changes the place, and
+ * the person takes the saved place: the tag was never part of the question, so it reaches the server or waits in a copy.
+ */
+it('«Take saved» on a place of a note made offline keeps the tag written after it', async () => {
+  const world = new DeviceWorld();
+  try {
+    const ref: ResourceRef = { collection: 'studyNotes', id: 'offline-note' };
+    const place = (verse: number) => [{ id: 'r1', bible: 'kjv', book: 'John', chapter: 3, fromVerse: verse }];
+    const day = '2026-11-12T12:00:00.000Z';
+    const laptop = await world.device('laptop'), phone = await world.device('phone');
+    laptop.goOffline();
+    const editor = await laptop.open(ref, true);
+    const save = (change: (draft: DocumentData) => DocumentData) => laptop.run(async () => {
+      const checkpoint = editor.getState().checkpoint;
+      await editor.edit(change(checkpoint.draft ?? {} as DocumentData), checkpoint);
+      await editor.save();
+    });
+    await save(() => ({ userId: 'owner', createdAt: day, updatedAt: day, title: 'Made', content: 'Words', tags: ['a'], scriptureRefs: place(16), isDraft: false }));
+    await save(draft => ({ ...draft, scriptureRefs: place(17) }));
+    await save(draft => ({ ...draft, tags: ['a', 'b'] }));
+    const send = jest.mocked(requestOwnerJson).getMockImplementation()!;
+    let lost = false;
+    jest.mocked(requestOwnerJson).mockImplementation(async (url, options) => {
+      const result = await send(url, options);
+      if (!lost && url.includes('/commands') && (options.payload as { kind?: string })?.kind === 'create') {
+        lost = true;
+        throw Object.assign(new Error('The answer was lost'), { code: 'unavailable' });
+      }
+      return result;
+    });
+    await laptop.goOnline();
+    await world.settle();
+    laptop.goOffline();
+    const other = await phone.open(ref);
+    await phone.run(async () => {
+      const checkpoint = other.getState().checkpoint;
+      await other.edit({ ...checkpoint.draft!, scriptureRefs: place(18) }, checkpoint);
+      await other.save();
+    });
+    await world.settle();
+    await laptop.goOnline();
+    await world.settle();
+    await world.advance(5000);
+    await laptop.run(() => editor.acceptRemote(undefined, editor.getState().checkpoint));
+    await world.settle();
+    await world.advance(5000);
+    for (let turn = 0; turn < 4 && laptop.shown(ref).status.canSave; turn += 1) { await laptop.save(ref); await world.settle(); await world.advance(5000); }
+    const stored = (await world.snapshot(ref)).value!;
+    const copies = await laptop.run(() => laptop.engine.listRecoverable());
+    expect({ place: (stored.scriptureRefs as { fromVerse: number }[])[0].fromVerse, tagKept: (stored.tags as string[]).includes('b') || copies.length > 0 })
+      .toEqual({ place: 18, tagKept: true });
+  } finally { world.dispose(); jest.restoreAllMocks(); }
+}, 30_000);

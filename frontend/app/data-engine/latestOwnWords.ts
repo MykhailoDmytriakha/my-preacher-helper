@@ -32,7 +32,9 @@ export function latestOwnWords({ opening, submitted, latest, stored, conflicts }
   const returned = compared.map(manualConflictPath).filter(path => sameManualSelection(opening, draft, path));
   const base = projectManualSelection(opening, submitted, returned);
   const questions = mergeDocumentFields(base, draft, stored).conflicts;
-  if (questions.some(({ path }) => !isCompared(path))) return undefined;
+  // The answered Save may itself hold a field that the other device changed too and that is not asked about: the server knows its order. It changes nothing here.
+  const settledElsewhere = mergeDocumentFields(opening, submitted, stored).conflicts.map(({ path }) => path);
+  if (questions.some(({ path }) => !isCompared(path) && !settledElsewhere.some(item => equalValues(item, path)))) return undefined;
   return { draft, opening: base, conflicts: conflicts.map(conflict => {
     const question = questions.find(({ path }) => equalValues(path, conflict.path));
     return question ? { ...conflict, base: question.base, mine: question.mine } : { ...conflict, mine: conflict.theirs };

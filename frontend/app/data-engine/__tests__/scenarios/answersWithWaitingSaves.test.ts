@@ -24,6 +24,8 @@ interface History {
   /** Typed while the question is open, not saved. */
   typing?: Words;
   clocks?: boolean;
+  /** The laptop is closed and opened again before it answers: only what the saved Saves hold is left of its edits. */
+  reload?: true;
 }
 interface Field { get(value: DocumentData): string; set(value: DocumentData, words: string): DocumentData; stamp(time: unknown): unknown }
 interface Kind { ref: ResourceRef; opening: DocumentData; fields: Record<string, Field>; shown(checkpoint: SessionCheckpoint): { field: string; mine: string; stored: string } | undefined }
@@ -71,12 +73,15 @@ async function broken(history: History): Promise<string[]> {
   try {
     await world.seed(ref, opening);
     const laptop = await world.device('laptop'), phone = await world.device('phone');
-    const editor = await laptop.open(ref), other = await phone.open(ref);
+    let editor = await laptop.open(ref);
+    const other = await phone.open(ref);
     let tick = 0;
     const write = (device: typeof laptop, target: typeof editor, words: Words, save: boolean) => device.run(async () => {
       for (const [id, text] of Object.entries(words)) {
         const checkpoint = target.getState().checkpoint;
-        const time = history.clocks ? { earliestMs: world.now + (tick += 1000), latestMs: world.now + tick + 1 } : null;
+        // Known times of the past: a time ahead of the server's is not believed.
+        // The compared field carries no time, so that the other device's change of it is a question; the other fields carry theirs.
+        const time = history.clocks && id !== history.compared ? { earliestMs: world.now - 600_000 + (tick += 1000), latestMs: world.now - 600_000 + tick + 1 } : null;
         await target.edit(fields[id].set(checkpoint.draft!, text), checkpoint, fields[id].stamp(time) as never);
       }
       if (save) await target.save();
@@ -89,6 +94,7 @@ async function broken(history: History): Promise<string[]> {
     await laptop.goOnline();
     await world.settle(); await world.advance(5000);
     if (!laptop.shown(ref).status.canAcceptRemote) return problems;
+    if (history.reload) { await laptop.leave(ref, true); await laptop.reload(); editor = await laptop.open(ref); await world.settle(); await world.advance(3000); }
     if (history.typing) { await write(laptop, editor, history.typing, false); Object.assign(latest, history.typing); }
 
     const answers: Record<string, 'keep' | 'take'> = {};
@@ -116,6 +122,8 @@ async function broken(history: History): Promise<string[]> {
         if (copies.some(copy => fields[id].get(copy) !== saved)) problems.push(`${id} is answered and offered again`);
       } else if (answers[id] === 'keep' ? saved !== words : saved !== words && saved !== contested[id]) problems.push(`${id}: ${words} expected, the server holds ${saved}`);
       else if (saved !== words && !copies.some(copy => fields[id].get(copy) === words) && !history.clocks) problems.push(`${id}: ${words} is nowhere`);
+      // A field nobody asked about gives way only to a later edit: the other device wrote it after the laptop's Saves, with known times.
+      if (history.clocks && !(id in answers) && id in contested && !history.typing?.[id] && saved !== contested[id]) problems.push(`${id}: the later ${contested[id]} of the other device was replaced by ${saved}`);
     }
     return problems;
   } finally { world.dispose(); }
@@ -153,6 +161,25 @@ it.each<[string, History]>([
     { kind: 'group', compared: 'duration', saves: [{ content: 'K1' }, { duration: '72' }, { content: 'K2' }, { content: 'K3' }], phone: '78', choice: 'keep' }],
   ['another field saved three times around the answered Save, council',
     { kind: 'council', compared: 'question', saves: [{ topic: 'S1' }, { topic: 'S2', question: 'Q1' }, { topic: 'S3' }], phone: 'QP', choice: 'take' }],
+  ['«Keep mine» on the title leaves the later content of the other device alone, after a reload',
+    { kind: 'note', compared: 'title', saves: [{ title: 'T1', content: 'C1' }], phone: 'TP', phoneAlso: { content: 'CP' }, choice: 'keep', clocks: true, reload: true }],
+  ['«Keep mine» on the title leaves the later content of the other device alone, two Saves, after a reload',
+    { kind: 'note', compared: 'title', saves: [{ title: 'T1', content: 'C1' }, { content: 'C2' }], phone: 'TP', phoneAlso: { content: 'CP' }, choice: 'keep', clocks: true, reload: true }],
+  ['«Keep mine» on the title leaves the later content of the other device alone',
+    { kind: 'note', compared: 'title', saves: [{ title: 'T1', content: 'C1' }, { content: 'C2' }], phone: 'TP', phoneAlso: { content: 'CP' }, choice: 'keep', clocks: true }],
+  // The server knows which text is later, so the question is about the title alone. The answer about it must not be refused for ever because of the text.
+  ['«Take saved» on a title closes the question when the text beside it has a known order, note',
+    { kind: 'note', compared: 'title', saves: [{ title: 'T1', content: 'C1' }], phone: 'TP', phoneAlso: { content: 'CP' }, choice: 'take', clocks: true }],
+  ['«Take saved» on a title with a later text saved behind it and a known order of the texts, note',
+    { kind: 'note', compared: 'title', saves: [{ title: 'T1', content: 'C1' }, { content: 'C2' }], phone: 'TP', phoneAlso: { content: 'CP' }, choice: 'take', clocks: true }],
+  // A text with a known order beside the compared title made the answer fall back to the FIRST title: «Keep mine» saved it and the latest one was nowhere.
+  ['«Keep mine» saves the latest title when the text beside it has a known order, note',
+    { kind: 'note', compared: 'title', saves: [{ title: 'T1', content: 'C1' }, { title: 'T2', content: 'C2' }], phone: 'TP', phoneAlso: { content: 'CP' }, choice: 'keep', clocks: true }],
+  // The latest text was shown and sent, but with the time of nobody's edit: it looked newer than the phone's later text and replaced it without a question.
+  ['an answer about a title sends the latest text beside it with its own time, «Keep mine», note',
+    { kind: 'note', compared: 'title', saves: [{ content: 'C1' }, { title: 'T1', content: 'C2' }, { title: 'T2', content: 'C3' }], phone: 'TP', phoneAlso: { content: 'CP' }, choice: 'keep', clocks: true }],
+  ['an answer about a title sends the latest text beside it with its own time, «Take saved», note',
+    { kind: 'note', compared: 'title', saves: [{ content: 'C1' }, { title: 'T1' }, { content: 'C2' }], phone: 'TP', phoneAlso: { content: 'CP' }, choice: 'take', clocks: true }],
 ])('%s', async (_name, history) => {
   expect(await broken(history)).toEqual([]);
 }, 30_000);

@@ -49,3 +49,39 @@ it.each([['known times', true], ['no clock', false]] as const)('«Take saved» a
   }
   expect((await world.snapshot(ref)).value).toMatchObject({ title: 'Later, phone', tags: ['a', 'b'] });
 });
+
+/** The laptop's earlier text gives way to the phone's later one by the known order, and it is kept in the history: the answer about the title never dropped it. */
+it('«Take saved» about a title sends the text beside it with its own time, and the earlier text is in the history', async () => {
+  world = new DeviceWorld();
+  await world.seed(ref, { userId: 'owner', createdAt: day, updatedAt: day, title: 'Opening', content: 'Words', tags: [], scriptureRefs: [], isDraft: false });
+  const laptop = await world.device('laptop'), phone = await world.device('phone');
+  const editor = await laptop.open(ref), other = await phone.open(ref);
+  const write = (device: WorldDevice, target: ManagedEditor, words: Record<string, string>) => device.run(async () => {
+    for (const [field, text] of Object.entries(words)) {
+      const shown = target.getState().checkpoint;
+      // The order of the titles is unknown, that of the texts is measured.
+      await target.edit({ ...shown.draft!, [field]: text }, shown, { field: field as 'title' | 'content', time: field === 'title' ? null : device.clock.capture('owner') ?? null });
+    }
+    await target.save();
+  });
+  await world.advance(2000);
+  laptop.goOffline();
+  await write(laptop, editor, { title: 'Laptop title', content: 'Earlier text, laptop' });
+  await world.advance(60_000);
+  await write(phone, other, { title: 'Phone title', content: 'Later text, phone' });
+  await world.settle();
+  await world.advance(60_000);
+  await laptop.goOnline();
+  await world.settle();
+  const shown = editor.getState().checkpoint;
+  expect(shown.conflicts.map(({ path }) => path)).toEqual([['title']]);
+  await laptop.run(() => editor.acceptRemote(undefined, shown));
+  for (let step = 0; step < 3; step += 1) {
+    await world.settle();
+    await world.advance(5000);
+    if (laptop.shown(ref).status.canSave) await laptop.save(ref);
+  }
+  expect((await world.snapshot(ref)).value).toMatchObject({ title: 'Phone title', content: 'Later text, phone' });
+  expect(await world.questions()).toEqual([]);
+  expect(JSON.stringify(await world.history(ref))).toContain('Earlier text, laptop');
+});
