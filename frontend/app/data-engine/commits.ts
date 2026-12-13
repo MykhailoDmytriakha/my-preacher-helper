@@ -71,6 +71,7 @@ import { placementSteps } from './serviceOrderStepPlacement';
 import { coversCommittedEffect } from './snapshotFreshness';
 import { SOURCE_NOTE_FIELD, sourceNoteLinkChange, validSourceNoteLinkAction } from './sourceNoteLinkAction';
 import { matchesSourceNoteOpening, sourceNoteCommandCopies, sourceNoteQueueCapture, type SourceNoteLinkCapture } from './sourceNoteLinkCapture';
+import { isStagedBoardAction } from './structureAction';
 import { captureStudyNoteContent, type StudyNoteContentObservation } from './studyNoteContentCapture';
 import { captureStudyNoteReferenceChange } from './studyNoteReferenceMerge';
 import { THOUGHT_BOARD_FIELDS } from './thoughtBoardRepair';
@@ -809,8 +810,15 @@ export class CommitQueue {
   async save(editorId: string, captured: SessionCheckpoint, options?: CommitSaveOptions): Promise<CommitRequest | null> {
     const owner = this.owner, generation = this.generation;
     if (!owner) throw new Error(AUTHENTICATION_REQUIRED);
-    return this.captureSaved(owner, editorId, captured, options, () => this.assertCurrent(owner, generation), saved => {
-      this.emit(saved); this.requested = true;
+    const action = options?.action;
+    const boardDrop = captured.confirmed.resource.collection === 'sermons' && options?.checkpoint && this.options.store.createWithCheckpoint
+      && isStagedBoardAction(action) && 'storeBeforeShowing' in action;
+    return this.captureSaved(owner, editorId, captured, options, stored => {
+      // Before writing, require the same session. After the atomic write a closed board
+      // still owns its local result, but the new account must never receive its events.
+      if (!boardDrop || stored?.owner !== owner) this.assertCurrent(owner, generation);
+    }, saved => {
+      if (this.current(owner, generation)) { this.emit(saved); this.requested = true; }
     });
   }
 
@@ -865,7 +873,7 @@ export class CommitQueue {
   }
 
   private async captureSaved(owner: string, editorId: string, captured: SessionCheckpoint, options: CommitSaveOptions | undefined,
-    check: () => void, publish: (request: CommitRequest) => void): Promise<CommitRequest | null> {
+    check: (stored?: CommitRequest) => void, publish: (request: CommitRequest) => void): Promise<CommitRequest | null> {
     let intent = clone(captured);
     let frozenOptions = freezeSaveOptions(options);
     if (frozenOptions?.transfer && (!this.options.store.createWithTransfer || !frozenOptions.checkpoint)) {
@@ -955,14 +963,14 @@ export class CommitQueue {
         throw new Error('Saved generation cannot change its captured intent');
       }
       const result = frozenOptions?.checkpoint ? await capture(existing) : { request: existing, retired: [] };
-      check();
+      check(result.request);
       result.retired.forEach(publish);
       return clone(result.request);
     }
     const record = this.buildRequest(owner, editorId, intent, records, predecessor, frozenOptions);
     if (!record) return null;
     const result = await capture(record);
-    check();
+    check(result.request);
     result.retired.forEach(publish);
     publish(result.request);
     return clone(result.request);
