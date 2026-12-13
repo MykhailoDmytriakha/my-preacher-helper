@@ -6314,7 +6314,8 @@
       "discard": "Delete these words",
       "discardTitle": "Delete the unsaved words?",
       "discardDescription": "They are kept only on this device; once deleted they cannot be brought back.",
-      "goneWhileEditing": "This question was deleted — here or on another device. Your words are still in the fields below: copy them."
+      "goneWhileEditing": "This question was deleted — here or on another device. Your words are still in the fields below: copy them.",
+      "bringBackBasis": "Add this basis again"
     }
   },
   "sermonCard": {

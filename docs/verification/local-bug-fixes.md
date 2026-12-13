@@ -14537,3 +14537,7 @@ An answer takes the waiting saves off the queue and their words go on as one edi
 ### 2026-12-13 — Recognise a kept copy by its words (BUG-20261213-kept-copy-without-a-name)
 
 Accepting the saved version of a deleted row keeps its words as a copy, but the question before it said they could not be brought back, the copy was named by its document, and the theme pages never offered it. The question now tells the truth, the copy is named by its list and words, and a window promises a copy only for the rows it selects.
+
+### 2026-12-13 — Show the words of a window whose basis was removed (BUG-20261213-basis-window-words-vanish-when-basis-removed)
+
+The page stopped drawing the window and nothing said that the typed words were still on the device. They are shown under the notice, can be copied, and one button adds the basis again under its id. Proven red on the real page at two delays, online and after offline.

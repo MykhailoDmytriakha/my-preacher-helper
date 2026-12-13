@@ -275,18 +275,39 @@ export function EngineFormStatus({ form, recovery, className }: ReturnType<typeo
  * page's reading view, this looks for the form's unsaved drafts and offers to go back to them; the form
  * then opens with the draft taken back (`useEngineForm`'s `recoverId`). Never sends anything itself.
  */
-export function useUnsavedDraft(resource: Resource | null, slot: string, selection: Selection) {
+export function useUnsavedDraft(resource: Resource | null, slot: string, selection: Selection, { openStage = false } = {}) {
   const form = useDataForm(resource, slot, selection);
   const recovery = useRecoveryDiscovery({
     identity: form.recoveryIdentity, enabled: !form.loading && form.recoveryReady, version: form.recoveryVersion,
     list: async () => (await form.listRecoverable()).map((source) => {
       const words = draftWords(source.record.stage);
-      return { id: source.scopeId, title: '', preview: previewOf(words), words, discard: () => form.discardRecovery(source) };
+      return { id: source.scopeId, title: '', preview: previewOf(words), words, stage: source.record.stage, discard: () => form.discardRecovery(source) };
     }),
     recover: form.recover,
   });
-  const first = recovery.choices[0] as (typeof recovery.choices)[number] & { words?: string[]; discard?: () => Promise<void> } | undefined;
-  return first ? { id: first.id, words: first.words ?? [], discard: first.discard } : null;
+  // A window that was open when its record went away leaves its stage OPEN on the device: the list of drafts never offers an open
+  // stage, so the words it holds are read from the form itself.
+  const own = openStage && form.active && form.dirty && form.data ? selection.map(path => readManualPath(form.data, path)) : undefined;
+  if (own && draftWords(own).length) return { id: OPEN_STAGE, words: draftWords(own), stage: own as unknown[], discard: () => form.cancel() };
+  const first = recovery.choices[0] as (typeof recovery.choices)[number] & { words?: string[]; stage?: unknown[]; discard?: () => Promise<void> } | undefined;
+  return first ? { id: first.id, words: first.words ?? [], stage: first.stage ?? [], discard: first.discard } : null;
+}
+
+const OPEN_STAGE = 'open-stage';
+
+/** What a document holds at a selected path: keyed rows are named by `{ id }`, as the form's own stage reads them. */
+function readManualPath(data: unknown, path: Selection[number]): { exists: boolean; value?: unknown } {
+  let current: unknown = data;
+  for (const part of path) {
+    if (typeof part === 'string') {
+      if (!current || typeof current !== 'object' || Array.isArray(current) || !(part in current)) return { exists: false };
+      current = (current as Record<string, unknown>)[part];
+    } else {
+      current = Array.isArray(current) ? current.find(item => item && typeof item === 'object' && (item as { id?: unknown }).id === part.id) : undefined;
+      if (current === undefined) return { exists: false };
+    }
+  }
+  return { exists: true, value: current };
 }
 
 /**
@@ -294,9 +315,11 @@ export function useUnsavedDraft(resource: Resource | null, slot: string, selecti
  * device: nothing can be edited any more, but the words are still on this device. The screen that says
  * "not found" shows them, to copy, and lets the pastor throw them away himself (Codex review, 2026-11-25).
  */
-export function OrphanDraftWords({ resource, slot, selection }: { resource: Resource; slot: string; selection: Selection }) {
+export function OrphanDraftWords({ resource, slot, selection, bringBack }: { resource: Resource; slot: string; selection: Selection;
+  /** Puts the words back where they belong (a basis added again), then lets the draft go. Offered only by a page that can. */
+  bringBack?: { label: string; run: (stage: unknown[]) => Promise<void> } }) {
   const { t } = useTranslation();
-  const draft = useUnsavedDraft(resource, slot, selection);
+  const draft = useUnsavedDraft(resource, slot, selection, { openStage: true });
   const { confirm, confirmDialog } = useConfirm();
   if (!draft || !draft.words.length) return null;
   const text = draft.words.join('\n\n');
@@ -308,11 +331,16 @@ export function OrphanDraftWords({ resource, slot, selection }: { resource: Reso
     if (!(await confirm({ title: { key: 'hardQuestions.draft.discardTitle' }, description: { key: 'hardQuestions.draft.discardDescription' }, confirmText: { key: 'common.delete' } }))) return;
     await draft.discard().catch(() => toast.error(t('hardQuestions.saveFailed')));
   };
+  const restore = async () => {
+    if (!bringBack) return;
+    try { await bringBack.run(draft.stage); await draft.discard?.(); } catch { toast.error(t('hardQuestions.saveFailed')); }
+  };
   return (
     <section role="status" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-50">
       <p className="text-sm">{t('hardQuestions.draft.orphan')}</p>
       <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-white/70 p-3 text-sm text-gray-900 dark:bg-gray-900/60 dark:text-gray-100">{text}</div>
       <div className="mt-2 flex flex-wrap gap-2">
+        {bringBack && <button type="button" onClick={() => void restore()} className="inline-flex min-h-10 items-center rounded-full bg-amber-900 px-4 text-sm font-semibold text-white hover:bg-amber-950 dark:bg-amber-200 dark:text-amber-950">{bringBack.label}</button>}
         <button type="button" onClick={copy} className="inline-flex min-h-10 items-center rounded-full bg-amber-900 px-4 text-sm font-semibold text-white hover:bg-amber-950 dark:bg-amber-200 dark:text-amber-950">{t('hardQuestions.draft.copy')}</button>
         <button type="button" onClick={() => void discard()} className="inline-flex min-h-10 items-center rounded-full px-3 text-sm font-semibold text-amber-900 hover:bg-amber-100 dark:text-amber-100 dark:hover:bg-amber-900/40">{t('hardQuestions.draft.discard')}</button>
       </div>

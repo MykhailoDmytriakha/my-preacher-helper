@@ -61,6 +61,14 @@ function BasisWorkspace({ themeId, basisId }: { themeId: string; basisId: string
   const selection = useMemo(() => basisFormFields(basisId), [basisId]);
   const [removing, setRemoving] = useState(false);
   const { confirm, confirmDialog } = useConfirm();
+  /** The window's words become the basis again, under its own id: its fields are the form's (title, label, text, places). */
+  const addBasisAgain = async (stage: unknown[]) => {
+    // The window went with the basis. It must not open again by itself when the basis is back.
+    setEditing(false);
+    const read = (index: number) => { const field = stage[index] as { exists?: boolean; value?: unknown } | undefined; return field?.exists ? field.value : undefined; };
+    await section.saveBasis(themeId, { id: basisId, title: String(read(0) ?? ''), ...(typeof read(2) === 'string' ? { text: read(2) as string } : {}),
+      scriptureRefs: Array.isArray(read(3)) ? read(3) as string[] : [] });
+  };
   usePublishShellTitle('hardQuestionThemes', themeId, view?.theme ?? null);
   usePublishShellTitle('hardQuestionBases', basisId, use?.basis ?? null);
   const texts = useMemo(() => [use?.basis.text], [use?.basis.text]);
@@ -78,7 +86,8 @@ function BasisWorkspace({ themeId, basisId }: { themeId: string; basisId: string
             <>
               <p className="text-sm text-gray-700 dark:text-gray-300">{t('hardQuestions.basis.gone')}</p>
               {!document.readOnly && <KeptRowCopiesNotice document={document} />}
-              <OrphanDraftWords resource={resource} slot={basisFormSlot(basisId)} selection={selection} />
+              <OrphanDraftWords resource={resource} slot={basisFormSlot(basisId)} selection={selection}
+                bringBack={document.readOnly ? undefined : { label: t('hardQuestions.draft.bringBackBasis'), run: stage => addBasisAgain(stage) }} />
             </>
           ) : (
             <>
