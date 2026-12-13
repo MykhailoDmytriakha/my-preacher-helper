@@ -14533,3 +14533,7 @@ A rename in "Word for an occasion" carries the time and the version it was made 
 ### 2026-12-13 — Do not ask about two texts of the same person (BUG-20261213-question-about-own-accepted-words, BUG-20261213-note-question-without-words)
 
 An answer takes the waiting saves off the queue and their words go on as one edit. The link to an own save accepted before them was lost, so the server took those words for another device's change and the person was asked a second time about two texts of their own. The note's comparison also lost both texts after an earlier accepted save. Over 600 random histories that begin with another field, the second question fell from 32 to 0 and the question without words from 22 to 0. 8,179 tests of 345 engine and screen suites passed.
+
+### 2026-12-13 — Recognise a kept copy by its words (BUG-20261213-kept-copy-without-a-name)
+
+Accepting the saved version of a deleted row keeps its words as a copy, but the question before it said they could not be brought back, the copy was named by its document, and the theme pages never offered it. The question now tells the truth, the copy is named by its list and words, and a window promises a copy only for the rows it selects.

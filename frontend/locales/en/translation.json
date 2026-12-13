@@ -324,6 +324,15 @@
     "useLocalVersion": "Use my version",
     "editedItemDeleted": "This was deleted on another device while you were editing it here. Your words are shown above. Choose “Use saved version”: the words stay in “Unsaved changes”, and you can bring them back from there.",
     "editedItemWords": "Your words in the deleted item",
+    "keptCopy": {
+      "thoughts": "Your thought, not in the saved version",
+      "preachDates": "Your preaching date, not in the saved version",
+      "topics": "Your council section, not in the saved version",
+      "steps": "Your service step, not in the saved version",
+      "bases": "Your basis, not in the saved version",
+      "updates": "Your entry, not in the saved version",
+      "other": "Your words, not in the saved version"
+    },
     "editedItemDeletedShort": "Deleted on the other device",
     "keepDraft": "Keep my draft",
     "yourFieldVersion": "Your text",

@@ -1,4 +1,6 @@
-import { editedRowGone, goneRowsCopy } from '../editedRowGone';
+import { editedRowGone, goneRowsCopy, keptCopyTitleKey, keptRowCopy } from '../editedRowGone';
+
+import type { EditorRecord } from '../controller';
 
 import type { SessionCheckpoint } from '../session';
 import type { ConflictDetail, DocumentData, ResourceSnapshot } from '../types';
@@ -157,5 +159,87 @@ describe('a question whose «keep mine» still works', () => {
     checkpoint.draft = { title: 'Sermon', thoughts: [], preachDates: [{ ...date, notes: 'My note' }] };
     checkpoint.pending = {};
     expect(editedRowGone(checkpoint)).toBeUndefined();
+  });
+});
+
+describe('the name of a kept copy comes from the rows it holds, whatever list they came from', () => {
+  const copy = (list: string, rows: DocumentData[], saved: DocumentData[] = []): EditorRecord => ({
+    retainedManualChoice: {}, checkpoint: { confirmed: snapshot('sermons', { title: 'Sermon', [list]: saved }), draft: { title: 'Sermon', [list]: rows } },
+  } as unknown as EditorRecord);
+  it.each([
+    ['thoughts', [{ id: 'one', text: 'My words' }], 'My words', 'dataSync.keptCopy.thoughts'],
+    ['preachDates', [{ id: 'one', date: '2026-12-20', church: { name: 'Grace' }, notes: 'My note' }], '2026-12-20\nGrace\nMy note', 'dataSync.keptCopy.preachDates'],
+    ['topics', [{ id: 'one', title: 'Opening', summary: '', questions: [{ id: 'q', question: 'Why?' }] }], 'Opening\nWhy?', 'dataSync.keptCopy.topics'],
+    ['steps', [{ id: 'one', title: 'Prayer', body: 'Words' }], 'Prayer\nWords', 'dataSync.keptCopy.steps'],
+    ['bases', [{ id: 'one', title: 'Basis', text: 'Reason', scriptureRefs: ['John 1:1'] }], 'Basis\nReason', 'dataSync.keptCopy.bases'],
+    ['updates', [{ id: 'one', text: 'Answered', createdAt: born }], 'Answered', 'dataSync.keptCopy.updates'],
+    ['somethingNew', [{ id: 'one', title: 'Own words' }], 'Own words', 'dataSync.keptCopy.other'],
+  ])('%s', (list, rows, words, title) => {
+    const kept = keptRowCopy(copy(list, rows));
+    expect(kept).toEqual({ list, words });
+    expect(keptCopyTitleKey(list)).toBe(title);
+  });
+
+  it('names a copy only by rows the saved document no longer has', () => {
+    expect(keptRowCopy(copy('thoughts', [{ id: 'one', text: 'Still there' }], [{ id: 'one', text: 'Still there' }]))).toBeUndefined();
+  });
+
+  it('names nothing that is not a kept copy', () => {
+    const record = copy('thoughts', [{ id: 'one', text: 'Words' }]);
+    delete (record as { retainedManualChoice?: unknown }).retainedManualChoice;
+    expect(keptRowCopy(record)).toBeUndefined();
+  });
+});
+
+describe('an entry of a prayer is never a deleted row this device edited', () => {
+  it('an entry added here has no saved row to be deleted: nothing is kept for it', () => {
+    const entry = { id: 'entry', text: 'New entry', createdAt: born };
+    const checkpoint: SessionCheckpoint = {
+      confirmed: snapshot('prayerRequests', { title: 'Prayer', updates: [] }), remoteCandidate: snapshot('prayerRequests', { title: 'Prayer', updates: [] }, 2),
+      draft: { title: 'Prayer', updates: [entry] }, editGeneration: 1, dirty: true,
+      conflicts: [{ path: ['updates', 'id:entry'], base: { exists: false }, mine: word(entry), theirs: { exists: false } }],
+      pending: { a: { generation: 1, value: { title: 'Prayer', updates: [entry] } } as never },
+    };
+    expect(editedRowGone(checkpoint, 'recovery')).toBeUndefined();
+  });
+});
+
+describe('a window answers only for the rows it selects', () => {
+  const basisCheckpoint = (): SessionCheckpoint => {
+    const row = (title: string) => ({ id: 'b1', title, text: 'Text' });
+    return {
+      confirmed: snapshot('hardQuestionThemes', { title: 'Theme', bases: [row('Opening')] }), remoteCandidate: snapshot('hardQuestionThemes', { title: 'Theme', bases: [] }, 2),
+      draft: { title: 'Theme', bases: [row('My title')] }, editGeneration: 2, dirty: true,
+      conflicts: [{ path: ['bases', 'id:b1', 'title'], base: word('Opening'), mine: word('My title'), theirs: { exists: false } }], pending: {},
+    };
+  };
+  const field = (name: string) => ['bases', { id: 'b1' }, name] as const;
+  it.each([
+    ['the basis form selects its fields', [field('title'), field('text')], true],
+    ['a form that selects the whole list', [['bases']], true],
+    ['a form of another basis', [['bases', { id: 'b2' }, 'title']], false],
+    ['a form of the title of the document', [['title']], false],
+  ])('%s: %s', (_name, selection, covers) => {
+    expect(Boolean(editedRowGone(basisCheckpoint(), 'recovery', selection as never))).toBe(covers);
+  });
+  it('the whole screen answers for every row', () => {
+    expect(editedRowGone(basisCheckpoint(), 'recovery')).toMatchObject({ rows: [{ list: 'bases', id: 'b1' }] });
+  });
+});
+
+describe('a kept copy of a row that was added here and never deleted anywhere', () => {
+  it('is named by its words, and no name of a copy claims a deletion', () => {
+    const added = { id: 'new', title: 'New section', summary: '', questions: [] };
+    const record = { retainedManualChoice: {}, checkpoint: { confirmed: snapshot('councils', { title: 'Council', topics: [] }),
+      remoteCandidate: snapshot('councils', { title: 'Council', topics: [] }, 2), draft: { title: 'Council', topics: [added] } } } as unknown as EditorRecord;
+    expect(keptRowCopy(record)).toEqual({ list: 'topics', words: 'New section' });
+    for (const lang of ['en', 'ru', 'uk']) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const names = require(`../../../locales/${lang}/translation.json`).dataSync.keptCopy as Record<string, string>;
+      for (const key of ['thoughts', 'preachDates', 'topics', 'steps', 'bases', 'updates', 'other']) {
+        expect(names[key]).toBeTruthy();
+        expect(names[key]).not.toMatch(/delet|удал|видал/i);
+      }
+    }
   });
 });

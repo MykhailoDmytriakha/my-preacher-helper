@@ -4,7 +4,7 @@ import { manualFormDecision } from '@/components/common/manualTextBinding';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
-import { churchFieldWords, deletedThoughtWords, equalValues, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, isPreachDateSave, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, readThoughtBirth, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { churchFieldWords, equalValues, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, isPreachDateSave, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, readThoughtBirth, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery, keptCopyTitleKey, keptRowCopy } from '@/data-engine/react.client';
 import { dateFnsLocaleFor, formatDay } from '@/utils/appLocale';
 import { preparationConfirmationPaths, preparationSavePathForSlot, preparationWords, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
@@ -241,8 +241,8 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
         const sketch = sermonSketchRecovery(record);
         const locked = sermonThoughtLockDraft(record.checkpoint);
         // The thought was deleted there: the saved sermon has no row to name this copy by, so its own words do.
-        const deleted = removal === undefined && !sketch && !locked ? deletedThoughtWords(record) : undefined;
-        const title = deleted ? t('dataSync.editedItemWords') : locked ? t('structure.thoughtLockState')
+        const deleted = removal === undefined && !sketch && !locked ? keptRowCopy(record) : undefined;
+        const title = deleted ? t(keptCopyTitleKey(deleted.list)) : locked ? t('structure.thoughtLockState')
           : sketch ? t(sketch.titleKey)
           : removal !== undefined ? t('dataSync.thoughtRemovalTitle')
           : placement !== undefined ? t('structure.thoughtPlacementTitle')
@@ -251,7 +251,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
             : String(draft?.title ?? confirmed.value?.title ?? sermonId ?? '');
         const preview = draft?.verse !== confirmed.value?.verse ? String(draft?.verse ?? '')
           : check ? t(check.checked ? 'common.confirmationChecked' : 'common.confirmationUnchecked')
-          : deleted ? deleted
+          : deleted ? deleted.words
           : locked ? locked.text + ' · ' + t(locked.checked ? 'structure.locked' : 'structure.unlocked')
           : sketch?.text ?? removal ?? placement ?? recoveredText?.preview
             ?? (exegeticalDraftTitlePreview(record) || changedSketchWords(draft?.scratch, confirmed.value?.scratch));

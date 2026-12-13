@@ -60,6 +60,8 @@ export interface SyncStatus {
   canKeepLocal: boolean;
   /** The row this device edited was deleted on the other: «keep mine» has nothing to write into (`editedRowGone.ts`). */
   editedRowGone?: EditedRowGone;
+  /** Taking the saved version drops a row this device edited; its words wait as a copy of their own, and the question before it says so. */
+  keepsCopyOnTake?: true;
 }
 
 /** A Save-button stage owns its opening ancestor, even while the parent observes newer data. */
@@ -70,6 +72,11 @@ export function describeManualSync(form: (ReturnType<ManualScope['getState']> & 
   if (parent?.phase === 'refused' && !parent.hasForeignChange) parent = { ...parent, canAcceptRemote: false };
   // A selected-field form never owns a whole-document deletion, including while it opens.
   if (parent?.deleting) parent = { ...parent, deleting: false };
+  // The window answers with its own selection: the copy it keeps is that of the rows it selects, not the document's (`editedRowGone.ts`).
+  if (parent && form?.record?.selection && editor) {
+    const keeps = parent.phase === 'conflict' && Boolean(editedRowGone(editor.checkpoint, 'recovery', form.record.selection));
+    if (keeps !== Boolean(parent.keepsCopyOnTake)) parent = { ...parent, keepsCopyOnTake: keeps || undefined };
+  }
   if (form?.exactChoice && editor && parent) {
     const ready = form.durable && !form.capturing && !form.captureFailed;
     const retainsEditedTitles = Boolean(form.comparison?.outlineParent?.titles.length);
@@ -166,6 +173,7 @@ export function describeSync(state: EditorState, observation: Observation, deliv
     ...(phase === 'refused' && state.result?.kind === 'refused' && { refusalCode: state.result.code }),
     hasForeignChange: foreign,
     ...(rowGone && { editedRowGone: rowGone }),
+    ...(phase === 'conflict' && editedRowGone(checkpoint, 'recovery') && { keepsCopyOnTake: true as const }),
     ...(replacedCandidate && { replacementPending: true as const }),
     canSave: checkpoint.dirty && state.durable && !state.preparing && hasUnqueuedGeneration && !refused && checkpoint.conflicts.length === 0 && !replacedCandidate && !hasUnreadableDraftProof(checkpoint) && !waitingForSketch && !hasPrivateSermonPointMove(checkpoint) && !deletedCandidate && !checkpoint.confirmed.metadata?.deleted,
     canRemove: state.durable && !state.preparing && !replacedCandidate && !checkpoint.confirmed.metadata?.deleted

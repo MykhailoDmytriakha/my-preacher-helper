@@ -5,12 +5,13 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
 import { DataSyncStatus, type TextComparison } from '@/data-engine/DataSyncStatus';
-import { hasHardQuestionFieldConflict, readHardQuestionBasisConflict, readHardQuestionPlacementReview, readHardQuestionThemeOrderReview, useDataDocument, useDataForm, useRecoveryDiscovery, type HardQuestionPlace } from '@/data-engine/react.client';
+import { hasHardQuestionFieldConflict, readHardQuestionBasisConflict, readHardQuestionPlacementReview, readHardQuestionThemeOrderReview, useDataDocument, useDataForm, useRecoveryDiscovery, type HardQuestionPlace, keptCopyTitleKey, keptRowCopy } from '@/data-engine/react.client';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useTranslation } from '@locales/useTranslation';
 
 import { QUIET_BUTTON } from './parts';
 
+import type { RecoveryCheck } from '@/data-engine/recovery.client';
 import type { DocumentData } from '@/data-engine/types';
 
 type Resource = { collection: string; id: string };
@@ -180,12 +181,39 @@ function themeReviewField(field: ThemeReviewItem, t: ReturnType<typeof useTransl
     stored: themeReviewWords(field.theirs, t, orderLabel, rowRemoved) };
 }
 
+/**
+ * Words kept for a basis or a group the other device deleted wait in a copy of their own. The page that shows the document offers it,
+ * named by those words, so «Use saved version» never leaves words that nothing shows.
+ */
+function useKeptRowCopies(document: ReturnType<typeof useDataDocument>) {
+  const { t } = useTranslation();
+  return useRecoveryDiscovery({
+    identity: document.recoveryIdentity,
+    enabled: !document.loading && !document.readOnly && document.status !== null,
+    version: JSON.stringify([document.status?.phase, document.confirmed?.metadata?.revision]),
+    list: async (check?: RecoveryCheck) => (await document.listRecoverable(check && { check })).flatMap(source => {
+      const kept = keptRowCopy(source.record);
+      return kept ? [{ id: source.id, title: t(keptCopyTitleKey(kept.list)), preview: kept.words, discard: () => document.discardRecovery(source) }] : [];
+    }),
+    recover: async (id: string) => { await document.recover(id); },
+  });
+}
+
+/** The copies alone, for the page that has no row left to show: a basis removed on the other device. */
+export function KeptRowCopiesNotice({ document }: { document: ReturnType<typeof useDataDocument> }) {
+  const copies = useKeptRowCopies(document);
+  return copies.choices.length ? <DataSyncStatus subject={document.recoveryIdentity} status={document.status} className="mt-3"
+    recoveryChoices={copies.choices} onRecover={copies.recover} recoveryLoading={copies.loading} recoveryError={copies.error}
+    onRetryRecovery={copies.refresh} onDiscardRecovery={copies.discard} /> : null;
+}
+
 /** Open the form that owns a text comparison so its exact captured fields are used for the choice. */
 export function EngineReadingStatus({ document, onReview, onReviewBasis, reviewing = false, describePlace }: {
   document: ReturnType<typeof useDataDocument>; onReview: (requestId?: string) => void; onReviewBasis?: (basisId: string, requestId?: string) => void;
   reviewing?: boolean; describePlace?: (place: HardQuestionPlace) => string;
 }) {
   const { t } = useTranslation();
+  const copies = useKeptRowCopies(document);
   const checkpoint = !document.readOnly && document.status?.phase === 'conflict' ? document.state?.checkpoint : undefined;
   const applyPlace = document.applyHardQuestionPlacementReview;
   const placement = checkpoint && describePlace && applyPlace && readHardQuestionPlacementReview(checkpoint);
@@ -220,7 +248,9 @@ export function EngineReadingStatus({ document, onReview, onReviewBasis, reviewi
       <DataSyncStatus subject={document.recoveryIdentity} status={document.status} error={document.error} errorWords={document.errorWords} className="mt-3"
         fieldReview={fieldReview} onRetry={review || fieldReview ? undefined : document.retry}
         onKeepLocal={review || fieldReview ? undefined : () => document.keepLocal()}
-        onAcceptRemote={review || fieldReview ? undefined : () => document.acceptRemote()} />
+        onAcceptRemote={review || fieldReview ? undefined : () => document.acceptRemote()}
+        recoveryChoices={copies.choices} onRecover={copies.recover} recoveryLoading={copies.loading} recoveryError={copies.error}
+        onRetryRecovery={copies.refresh} onDiscardRecovery={copies.discard} />
       {review && <button type="button" onClick={review} className={QUIET_BUTTON}>{t('dataSync.versionComparison')}</button>}
     </>
   );

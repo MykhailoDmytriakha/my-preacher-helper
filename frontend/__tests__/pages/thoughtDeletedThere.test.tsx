@@ -103,7 +103,7 @@ describe.each([['untimed (one Save)', false], ['timed (two Saves after a real pa
     // The list of unsent changes names the copy by the words themselves, and opening it brings the thought back.
     const select = document.querySelector('select')!;
     expect(select.options).toHaveLength(2);
-    expect(select.options[1].textContent).toContain('dataSync.editedItemWords');
+    expect(select.options[1].textContent).toContain('dataSync.keptCopy.thoughts');
     await act(async () => { fireEvent.change(select, { target: { value: select.options[1].value } }); });
     expect(document.body.textContent).toContain(words);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'dataSync.recover' })); });

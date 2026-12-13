@@ -66,9 +66,8 @@ export function editedRowGone(checkpoint: SessionCheckpoint, purpose: 'compariso
   const rows = new Map<string, { list: string; id: string }>();
   const words = new Set<string>();
   const note = (list: string, id: string, ...said: string[]) => {
-    // A thought modal can only preserve its selected row. Other fields retain their own decisions.
-    if (selection && (list !== 'thoughts' || !selection.some(path => path.length === 2 && path[0] === list
-      && typeof path[1] === 'object' && path[1].id === id))) return;
+    // A window preserves only the rows it selects (the thought, the basis it edits). Other fields retain their own decisions.
+    if (selection && !selection.some(path => path[0] === list && (path.length === 1 || (typeof path[1] === 'object' && path[1].id === id)))) return;
     // A working Keep button does not make the other choice safe to discard the person's words.
     // When accepting the stored version, keep the deleted rows from any list in a separate draft.
     if (purpose === 'comparison' && (list !== 'thoughts' || !said.length)) return;
@@ -134,11 +133,47 @@ function recoveryRowId(checkpoint: SessionCheckpoint, list: string, id: string, 
   return candidate;
 }
 
-/** The words of a kept copy whose row the saved document no longer has: the list of unsent changes names the copy by them. */
-export function goneRowCopyWords(record: EditorRecord, list: string): string | undefined {
+const said = (value: Json | undefined): string[] => typeof value === 'string' && value.trim() ? [value.trim()] : [];
+const questionsOf = (row: DocumentData): string[] => Array.isArray(row.questions)
+  ? row.questions.flatMap(item => object(item) ? said(item.question) : []) : [];
+const churchName = (row: DocumentData): string[] => object(row.church) ? said(row.church.name) : [];
+
+/**
+ * The words of one row by which the person knows it. A list that is not named here falls back to the texts every row of this app
+ * writes its words in, so a new list is still shown by something readable and never by the document alone.
+ */
+const ROW_WORDS: Record<string, (row: DocumentData) => string[]> = {
+  thoughts: row => said(row.text),
+  preachDates: row => [...said(row.date), ...churchName(row), ...said(row.audience), ...said(row.notes)],
+  topics: row => [...said(row.title), ...said(row.summary), ...questionsOf(row)],
+  steps: row => [...said(row.title), ...said(row.body)],
+  bases: row => [...said(row.title), ...said(row.text)],
+  updates: row => said(row.text),
+};
+const fallbackWords = (row: DocumentData) => ['title', 'text', 'body', 'notes', 'summary', 'description', 'name'].flatMap(key => said(row[key]));
+
+/** What a copy kept for a deleted row says about itself: the list it came from and the words of the rows it holds. */
+export interface KeptRowCopy { list: string; words: string }
+
+/**
+ * The words of a kept copy whose rows the saved document no longer has, from whatever list they came from: a thought, a preaching date,
+ * a section of a council, a basis of a theme. The list of unsent changes names the copy by them, never by the document alone.
+ */
+export function keptRowCopy(record: EditorRecord): KeptRowCopy | undefined {
   const { draft, confirmed } = record.checkpoint;
-  if (!record.retainedManualChoice || !draft || !Array.isArray(draft[list])) return undefined;
-  const words = (draft[list] as Json[]).flatMap(row => object(row) && typeof row.id === 'string' && typeof row.text === 'string' && row.text
-    && !rowIn(confirmed.value?.[list], row.id) ? [row.text] : []);
-  return words.length ? words.join('\n').slice(0, 500) : undefined;
+  if (!record.retainedManualChoice || !draft) return undefined;
+  for (const [list, rows] of Object.entries(draft)) {
+    if (!Array.isArray(rows)) continue;
+    const kept = rows.flatMap(row => object(row) && typeof row.id === 'string' && !rowIn(confirmed.value?.[list], row.id) ? [row] : []);
+    const words = kept.flatMap(row => (ROW_WORDS[list] ?? fallbackWords)(row));
+    if (words.length) return { list, words: [...new Set(words)].join('\n').slice(0, 500) };
+  }
+  return undefined;
 }
+
+/**
+ * The sentence that names such a copy in the list of unsent changes. It says only what is always true of a kept copy: its row is not in the
+ * saved version. A copy is also kept for a row that was added here and never deleted anywhere, so «deleted» is never claimed.
+ */
+export const keptCopyTitleKey = (list: string) => ['thoughts', 'preachDates', 'topics', 'steps', 'bases', 'updates'].includes(list)
+  ? `dataSync.keptCopy.${list}` : 'dataSync.keptCopy.other';

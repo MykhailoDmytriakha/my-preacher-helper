@@ -293,7 +293,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
   const accept = delivery?.canAcceptRemote && onAcceptRemote;
   const chooseStored = (callback: () => void | Promise<void>) => askBeforeDiscard(true, callback,
     () => currentSubject.current === subject && currentComparison.current === comparisonIdentity,
-    rowGone ? 'dataSync.confirmDeletedItem' : conflictPresentation?.actions?.confirmStored ?? (comparison?.scopedChoice ? 'dataSync.confirmStoredField' : comparison?.valueKind === 'removed-row' ? 'common.discardChanges' : undefined));
+    rowGone || delivery?.keepsCopyOnTake ? 'dataSync.confirmDeletedItem' : conflictPresentation?.actions?.confirmStored ?? (comparison?.scopedChoice ? 'dataSync.confirmStoredField' : comparison?.valueKind === 'removed-row' ? 'common.discardChanges' : undefined));
   const completeReview = comparison?.completeReview && delivery?.phase === 'conflict' && keep;
   const outlineReview = delivery?.phase === 'conflict' && comparison?.outlineReview;
   const fieldChoices = delivery?.phase === 'conflict' && fieldReview;

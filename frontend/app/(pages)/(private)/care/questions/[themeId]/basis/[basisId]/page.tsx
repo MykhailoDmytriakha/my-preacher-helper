@@ -9,7 +9,7 @@ import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
 import { BackLink, BASIS_DOT, ListLabel, PANEL, questionPath, QuestionRow, QUIET_BUTTON, sectionPath, themePath } from '@/components/hardQuestions/parts';
 import { ScripturePlaces } from '@/components/hardQuestions/ScripturePlaces';
 import { basisFormFields, basisFormSlot, EditBasisDialog, ThemeEditDialog } from '@/components/hardQuestions/themeForms';
-import { EngineReadingStatus, OrphanDraftWords, UnsavedDraftNotice, useRouteSegment } from '@/components/hardQuestions/useEngineForm';
+import { EngineReadingStatus, KeptRowCopiesNotice, OrphanDraftWords, UnsavedDraftNotice, useRouteSegment } from '@/components/hardQuestions/useEngineForm';
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { RecordUnavailable } from '@/components/RecordUnavailable';
@@ -77,6 +77,7 @@ function BasisWorkspace({ themeId, basisId }: { themeId: string; basisId: string
             // The theme is here, the basis is not: removed (here or on another device) — say so plainly.
             <>
               <p className="text-sm text-gray-700 dark:text-gray-300">{t('hardQuestions.basis.gone')}</p>
+              {!document.readOnly && <KeptRowCopiesNotice document={document} />}
               <OrphanDraftWords resource={resource} slot={basisFormSlot(basisId)} selection={selection} />
             </>
           ) : (

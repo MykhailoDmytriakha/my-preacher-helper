@@ -3,10 +3,11 @@
 import { useCallback, useMemo } from 'react';
 
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
-import { captureCouncilTopicPlacement, councilTopicReviewCode, councilTopicTextId, projectCapturedCouncilTopic, replaceCouncilTopicText, useDataDocument, useDocumentActions, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { captureCouncilTopicPlacement, councilTopicReviewCode, councilTopicTextId, projectCapturedCouncilTopic, replaceCouncilTopicText, useDataDocument, useDocumentActions, useRecoveryDiscovery, keptCopyTitleKey, keptRowCopy } from '@/data-engine/react.client';
 import { hydrateCouncil } from '@/services/councils.client';
 import { applyOutcome, holdCouncil, reopenCouncil, reorderTopics, setTopicKind, type TopicOutcome } from '@/utils/council';
 import { hasRecordedCouncilTopicOutcome } from '@/utils/councilTopicOutcome';
+import { useTranslation } from '@locales/useTranslation';
 
 import type { CouncilTimedField } from '@/data-engine/councilFieldAction';
 import type { CouncilOutcome } from '@/data-engine/councilOutcomeAction';
@@ -39,6 +40,7 @@ function patchCouncilTopicSummary(topics: CouncilTopic[], id: string, summary: s
  * exists or is created by this invocation. Screens never write either participant separately.
  */
 export function useCouncilDataDocument(councilId: string) {
+  const { t } = useTranslation();
   // Both council screens render read-only when handed a copy (BUG-20260927-engine-open-hangs-on-silent-device-storage).
   const document = useDataDocument({ collection: 'councils', id: councilId }, { slot: 'council', readOnlyCopy: true });
   const actions = useDocumentActions();
@@ -226,10 +228,13 @@ export function useCouncilDataDocument(councilId: string) {
       const changedText = topics.filter(topic => topic.summary !== summaries.get(topic.id));
       const preview = (changedText.length ? changedText : topics)
         .flatMap(item => [item.title, changedText.length ? item.summary : undefined]).filter(Boolean).join('\n').slice(0, 500);
+      // A copy of a section the other device deleted is named by that section's words, not by the council it came from.
+      const kept = keptRowCopy(record);
+      if (kept) return { id, title: t(keptCopyTitleKey(kept.list)), preview: kept.words, discard: () => document.discardRecovery(source) };
       return { id, title: typeof title === 'string' && title.trim() ? title : councilId, ...(preview ? { preview } : {}),
         discard: () => document.discardRecovery(source) };
     });
-  }, [document, councilId]);
+  }, [document, councilId, t]);
 
   const recover = useCallback(async (sourceId: string) => { await document.recover(sourceId); }, [document]);
   const recovery = useRecoveryDiscovery({
