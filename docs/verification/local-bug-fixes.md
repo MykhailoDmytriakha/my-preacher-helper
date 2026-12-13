@@ -14579,3 +14579,9 @@ In the exegetical plan an offline edit to the words that the phone had already s
 An independent review and random histories with real clocks found that an answer about a note's title sent the text beside it without the time of its edit, so an earlier text replaced a later one of the other device without a question. Taking the saved title in the same position was refused for ever, and two own saves in one answer could again fall back to the first words. The text now goes on with its own time and version: the server keeps the later one and puts the earlier one into the history. A reload no longer drops that evidence. A tag of a note created offline survives the answer about its place.
 
 Every collection but sermons, whose thought rows have their own rule, now carries the evidence of the fields that were not compared. Over 1,800 random histories no later words of the other device were overwritten and no question stayed without an answer. 12,814 tests of 560 engine, server, note and page suites passed.
+
+### 2026-12-13 — Store the unsent heading that the person chose to keep (BUG-20261213-keep-mine-loses-unsent-heading)
+
+A heading of a group, of its block or of a council topic was typed and not sent yet when another device saved its own. "Keep mine" sent the words with the time when they were first typed, so the other device's later heading stayed, and with an unknown clock the same question came back. An answer about the whole draft is the person's latest decision and now carries no earlier time. The first version of the rule for notes had the same fault; the full run caught it before the release.
+
+All 62 single fields of eleven kinds of documents keep the unsent words with a known and an unknown clock; six of them were wrong on the live version. 8,320 tests of 330 engine, group and council suites passed.

@@ -237,6 +237,47 @@ it('sermon: a field saved after the answered sketch goes on to the server',
 it('sermon: words typed in the answered sketch are not offered again after «Take saved»',
   async () => { expect(await broken({ kind: 'sermon', compared: 'scratch', saves: [{ scratch: 'S1' }], phone: 'SP', choice: 'take', typing: { scratch: 'S2' } })).toEqual([]); }, 30_000);
 
+/**
+ * WORDS TYPED AND NOT SENT YET. Another device saves the same field, the screen shows that the document changed, and the person answers
+ * «Keep mine» about the whole draft. That answer is his latest decision: his words are stored by one answer, with and without a known
+ * clock, and the time when he first typed them must not make them older than the other device's.
+ */
+const unsent: Record<string, Pick<Kind, 'ref' | 'opening' | 'fields' | 'words'>> = { ...kinds,
+  noteWords: { ref: { collection: 'studyNotes', id: 'n' }, opening: { ...base, title: 'T0', content: 'C0', tags: [], scriptureRefs: [], isDraft: false },
+    fields: { title: { ...plain('title'), stamp: time => ({ field: 'title', time }) }, content: { ...plain('content'), stamp: time => ({ field: 'content', time }) } } },
+  group: { ref: { collection: 'groups', id: 'g' }, opening: { ...base, title: 'G0', description: 'D0', status: 'draft', meetingDates: [],
+      templates: [{ id: 'block', type: 'topic', title: 'B0', status: 'draft', content: 'K0', createdAt: day, updatedAt: day }], flow: [{ id: 'step', templateId: 'block', order: 1, durationMin: 5 }] },
+    fields: { title: { ...plain('title'), stamp: time => ({ field: 'title', time }) }, blockTitle: at('templates', 'block', 'title', 'group-block-title') } } };
+const unsentCases = Object.entries(unsent).flatMap(([name, kind]) => Object.entries(kind.fields).filter(([, field]) => !field.list)
+  .flatMap(([id]) => [[name, id, 'a known clock', true], [name, id, 'an unknown clock', false]] as [string, string, string, boolean][]));
+it.each(unsentCases)('%s: «Keep mine» stores the unsent words of «%s» with %s', async (name, id, _clock, known) => {
+  const kind = unsent[name], field = kind.fields[id], world = new DeviceWorld();
+  const [mine, theirs] = [0, 1].map(n => kind.words?.[id]?.[n % kind.words[id].length] ?? `${id}-${n + 1}`);
+  try {
+    await world.seed(kind.ref, kind.opening);
+    const laptop = await world.device('laptop'), phone = await world.device('phone');
+    const editor = await laptop.open(kind.ref), other = await phone.open(kind.ref);
+    let tick = 0;
+    const type = (device: typeof laptop, target: typeof editor, words: string, save: boolean) => device.run(async () => {
+      const checkpoint = target.getState().checkpoint, moment = world.now - 600_000 + (tick += 10_000);
+      await target.edit(field.set(JSON.parse(JSON.stringify(checkpoint.draft)), words), checkpoint,
+        field.stamp?.(known ? { earliestMs: moment, latestMs: moment + 1 } : null) as never);
+      if (save) await target.save();
+    });
+    await type(laptop, editor, mine, false);
+    await type(phone, other, theirs, true);
+    await world.settle(); await world.advance(3000);
+    if (laptop.shown(kind.ref).status.canKeepLocal) {
+      await laptop.run(() => editor.keepLocal(undefined, editor.getState().checkpoint, known ? { earliestMs: world.now - 1000, latestMs: world.now - 999 } : null));
+    }
+    for (let turn = 0; turn < 4; turn += 1) {
+      if (laptop.shown(kind.ref).status.canSave) await laptop.save(kind.ref);
+      await world.settle(); await world.advance(3000);
+    }
+    expect({ stored: field.get((await world.snapshot(kind.ref)).value), phase: laptop.shown(kind.ref).status.phase }).toEqual({ stored: mine, phase: 'saved' });
+  } finally { world.dispose(); }
+}, 30_000);
+
 /** Random histories over every kind and event; the failures are listed in the report with their shortest form. */
 const wordFor = (kind: string, id: string, n: number) => kinds[kind].words?.[id]?.[n % kinds[kind].words![id].length] ?? (id === 'tags' || id === 'thoughtTags' ? `a+t${n}` : `${id}-${n}`);
 
