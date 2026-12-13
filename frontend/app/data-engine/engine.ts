@@ -4808,9 +4808,10 @@ export class DataEngine {
         if (choice === 'remote') {
           const controller = parent.controller!;
           const shown = controller.getState().checkpoint;
-          const meeting = shown.confirmed.resource.collection === 'groups' && firstGroupMeetingReview(shown.conflicts);
           await controller.acceptRemote(selection, expectedParent, titles); active();
-          if ((meeting || readOutlineParentComparison(shown)) && controller.getState().checkpoint.dirty) {
+          // Fields of the answered Save that were not compared stay the person's words over the saved copy: they go on as a new
+          // Save of the same form, so nothing is left on the document's draft for another editor to own (`keepUncontestedFormFields`).
+          if (controller.getState().checkpoint.dirty) {
             await controller.save(undefined, selection); active();
             this.prepareCommitsInBackground(); this.backgroundDrain();
           } else if (manualSeriesTextChoiceFields(shown.confirmed, shown.remoteCandidate, shown.conflicts, selection, shown.draft)) {

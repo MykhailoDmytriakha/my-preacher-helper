@@ -9,7 +9,7 @@ import { orderCommitRequests } from './commits';
 import { captureCouncilTopicPlacement, projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { councilTopicTextPath } from './councilTopicTextAction';
 import { autosaveFieldTargets, isOrderedSermonMetadata } from './documentFieldAction';
-import { keepUncontestedDocumentText, manualSeriesTextChoiceFields } from './documentTextChoice';
+import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields } from './documentTextChoice';
 import { areSameTabManualParents, editorSlot, manualChoiceRecoveryIdentity, protectSermonRecoveryEditor, readManualScopeIdentity } from './editorIdentity';
 import { object, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
@@ -265,7 +265,7 @@ export function projectExactManualChoice(record: EditorRecord, decision: ExactMa
       ? [...new Set(conflicts.flatMap(({ path }) => path[0] === undefined ? [] : [path[0]]))] : seriesFields;
     const retained = basis.value && reviewed && stored.value && fieldsToDiscard
       ? keepUncontestedDocumentText(basis.value, reviewed, stored.value, fieldsToDiscard)
-      : keepUncontestedSermonFields(basis, reviewed, stored, conflicts);
+      : keepUncontestedSermonFields(basis, reviewed, stored, conflicts) ?? keepUncontestedFormFields(basis, reviewed, stored, conflicts);
     if (retained) draft = projectManualSelection(stored.value!, retained, decision.selection);
   }
   if (decision.hardQuestionReview?.text && draft && stored.value) {

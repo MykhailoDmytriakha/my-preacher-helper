@@ -38,6 +38,20 @@ export function seriesTextChoiceFields(paths: readonly (readonly string[])[], mi
     && paths.some(path => equalValues(path, ['theme']))) return ['title', 'theme'];
 }
 
+/**
+ * THE ANSWER DECIDES THE COMPARED FIELDS ONLY. When a form's Save held several fields and another device saved some of
+ * them, taking the saved side replaces those fields and nothing else: every other field of the Save, and what was typed
+ * in it since, stays the person's words over the saved copy (the same rule as the autosaved documents').
+ * Undefined when there is nothing to compare; throws `decision-changed` when another field also met a change.
+ */
+export function keepUncontestedFormFields(basis: ResourceSnapshot, draft: DocumentData | null, stored: ResourceSnapshot | null,
+  conflicts: readonly ConflictDetail[]): DocumentData | undefined {
+  if (!basis.value || !draft || !stored?.value || !conflicts.length || stored.metadata?.deleted
+    || basis.metadata?.generation !== stored.metadata?.generation) return undefined;
+  const contested = [...new Set(conflicts.flatMap(({ path }) => path[0] === undefined ? [] : [path[0]]))];
+  return contested.length ? keepUncontestedDocumentText(basis.value, draft, stored.value, contested, basis.resource.collection) : undefined;
+}
+
 export function manualSeriesTextChoiceFields(basis: ResourceSnapshot, stored: ResourceSnapshot | null,
   conflicts: readonly ConflictDetail[], selection: readonly ManualPath[], mine: DocumentData | null) {
   if (basis.resource.collection !== 'series' || !basis.metadata || !stored?.value

@@ -24,7 +24,7 @@ import { canRemovePendingCreation, isDocumentDeletion, pendingRemovalOpening, pe
 import { isDirectLegacyDocumentIntent, type DocumentAnswer } from './documentDelivery';
 import { groupStatusOutsideChoice, withQueuedGroupScalarProofs, withSubmittedScalarProofs } from './documentFieldAction';
 import { keepUncontestedDocumentTagFields } from './documentTagChoice';
-import { keepUncontestedDocumentText, manualSeriesTextChoiceFields, readDocumentTextChoice, retryPrayerTextChoice } from './documentTextChoice';
+import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields, readDocumentTextChoice, retryPrayerTextChoice } from './documentTextChoice';
 import { requiredDomainTargets } from './domainPolicy';
 import { areDifferentTabManualParents, editorSlot, manualChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
 import { hasLaterPendingExegeticalTitle } from './exegeticalPointCapture';
@@ -2086,9 +2086,12 @@ export class EditorController {
           const retainedDocumentFields = documentTextChoice?.complete && decided.confirmed.value && decided.draft && decided.remoteCandidate?.value
             ? keepUncontestedDocumentText(decided.confirmed.value, decided.draft, decided.remoteCandidate.value, documentTextChoice.fields, decided.confirmed.resource.collection)
             : undefined;
+          // A form's answer decides the compared fields only; the other fields of its Save stay (documentTextChoice.ts).
+          const retainedFormFields = selection && !documentTextChoice && !retainedMeeting && !retainedOutline
+            ? keepUncontestedFormFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts) : undefined;
           const retainedPreachDate = orderedDateField
             ? keepUncontestedSermonFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts) : undefined;
-          const retained = retainedMeeting ?? retainedOutline ?? retainedDocumentFields ?? retainedPreachDate ?? (!selection && ((retainedFields?.value.exists ? retainedFields.value.value as DocumentData : undefined)
+          const retained = retainedMeeting ?? retainedOutline ?? retainedDocumentFields ?? retainedFormFields ?? retainedPreachDate ?? (!selection && ((retainedFields?.value.exists ? retainedFields.value.value as DocumentData : undefined)
             ?? (stepText ? keepUncontestedServiceStepText(decided, local, stepText.rowId, stepText.field) : undefined)
             ?? (scriptureRow ? keepUncontestedServiceStepScripture(decided, local, scriptureRow) : undefined)
             ?? projectHardQuestionThemeOrders(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, 'remote')
