@@ -49,13 +49,26 @@ function acceptedTime(time: ActionTime | null, serverMs: number): ActionTime | n
   return measured && measured.earliestMs <= serverMs + 5 ? measured : null;
 }
 
+/** Older queues named the starting neighbours by storage order. Only trust a single
+ * such move if replay in displayed order produces the entire submitted outline. */
+function matchesStoredOpening(opening: SermonOutline, proposed: SermonOutline, move: OutlineSubpointMove) {
+  const home = findSubPointParent(opening, move.subPointId);
+  if (!home || home.point.id !== move.opening.parentId) return false;
+  const siblings = home.point.subPoints!;
+  if ((siblings[home.index - 1]?.id ?? null) !== move.opening.previous
+    || (siblings[home.index + 1]?.id ?? null) !== move.opening.next) return false;
+  const replayed = placeOutlineSubpoint(opening, move.subPointId, move.destination);
+  return replayed !== opening && equalValues(replayed, proposed);
+}
+
 function verifiedMoves(opening: SermonOutline, proposed: SermonOutline, gestures: readonly OutlineSubpointMove[]) {
   // Replaying the authored gesture chain distinguishes an explicit return from
   // a sibling whose neighbors changed because another child moved.
   const latest = new Map<string, OutlineSubpointMove>();
   let witnessed = opening;
   for (const move of gestures) {
-    if (!equalValues(move.opening, outlineSubpointGap(witnessed, move.subPointId))) return undefined;
+    if (!equalValues(move.opening, outlineSubpointGap(witnessed, move.subPointId))
+      && (gestures.length !== 1 || !matchesStoredOpening(opening, proposed, move))) return undefined;
     const next = projectOutlineSubpoint(witnessed, move.subPointId, move.destination);
     if (!next || !equalValues(move.destination, outlineSubpointGap(next, move.subPointId))) return undefined;
     witnessed = next;
