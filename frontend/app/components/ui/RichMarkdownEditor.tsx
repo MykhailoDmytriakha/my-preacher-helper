@@ -89,32 +89,37 @@ function OwnedMarkdownEditor({
 }: EditorAppearance & OwnedProps) {
     const { toolbarRef, scrollProps } = useStickyEditorViewport(stickyToolbarTop);
     const ownedDocument = useRef<ReturnType<typeof ownedTextDocument> | null>(null);
+    const owner = useRef(ownedBy);
+    owner.current = ownedBy;
+    // Tiptap compares options by reference and calls `Editor.setOptions` (ProseMirror `setProps` and
+    // `updateState`) on every render that changes one. Keep them stable across the page's re-renders,
+    // as the buffered editor does: a note page re-renders on every keystroke.
+    const extensions = useMemo(() => [
+        ...richMarkdownExtensions(),
+        Placeholder.configure({ placeholder }),
+    ], [placeholder]);
+    const editorProps = useMemo(() => ({
+        ...scrollProps,
+        handleDOMEvents: {
+            beforeinput: (_view: unknown, event: Event) => { ownedDocument.current?.beforeInput(event as InputEvent); return false; },
+            input: (_view: unknown, event: Event) => {
+                ownedDocument.current?.nativeInput(event as InputEvent);
+                owner.current.nativeInput?.();
+                return false;
+            },
+            compositionstart: () => { ownedDocument.current?.compositionActivity(); return false; },
+            compositionupdate: () => { ownedDocument.current?.compositionActivity(); return false; },
+            compositionend: () => { ownedDocument.current?.compositionEnd(); return false; },
+        },
+        attributes: { class: EDITOR_CONTENT_CLASS },
+    }), [scrollProps]);
     const editor = useEditor({
-        extensions: [
-            ...richMarkdownExtensions(),
-            Placeholder.configure({
-                placeholder,
-            }),
-        ],
+        extensions,
         content: '',
         editable,
         immediatelyRender: false,
         autofocus: autoFocus ? 'end' : false,
-        editorProps: {
-            ...scrollProps,
-            handleDOMEvents: {
-                beforeinput: (_view, event) => { ownedDocument.current?.beforeInput(event as InputEvent); return false; },
-                input: (_view, event) => {
-                    ownedDocument.current?.nativeInput(event as InputEvent);
-                    ownedBy.nativeInput?.();
-                    return false;
-                },
-                compositionstart: () => { ownedDocument.current?.compositionActivity(); return false; },
-                compositionupdate: () => { ownedDocument.current?.compositionActivity(); return false; },
-                compositionend: () => { ownedDocument.current?.compositionEnd(); return false; },
-            },
-            attributes: { class: EDITOR_CONTENT_CLASS },
-        },
+        editorProps,
         onBeforeCreate: ({ editor }) => {
             // Tiptap 3.20 emits beforeCreate after extension setup, before createDoc/createView.
             // tiptap-markdown's beforeCreate has already made its parser available.

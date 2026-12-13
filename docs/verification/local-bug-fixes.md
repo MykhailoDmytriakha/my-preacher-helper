@@ -14509,3 +14509,7 @@ A series change is captured under a stage that an older tab does not know, as do
 ### 2026-12-13 — Refresh the workspace notice once per delivery pass (BUG-20261213-long-offline-queue-reread-on-every-write)
 
 The notice read every recoverable copy after each delivered save. During an ordinary pass it now reads them once at the end. A question, a refusal or its withdrawal still refreshes at once, even while another request hangs.
+
+### 2026-12-13 — Stop reconfiguring the note editor on every keystroke (BUG-20261013-note-editor-update-loop)
+
+The owned editor rebuilt its extensions and properties on every render, and a note page renders on every keystroke: 20 keys made 20 `Editor.setOptions` calls, now none. The historical update loop was never reproduced in jsdom, so its record stays open for a physical device.
