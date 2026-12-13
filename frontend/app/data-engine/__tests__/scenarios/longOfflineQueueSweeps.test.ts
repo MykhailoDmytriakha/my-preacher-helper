@@ -1,13 +1,16 @@
 /** @jest-environment node */
 /**
  * BUG-20261213-long-offline-queue-reread-on-every-write. One sermon, a chain of queued Saves made without a connection,
- * the page restarted, the connection back. Count the range reads performed by write transactions.
+ * the page restarted, the connection back. Count full queue reads during capture and after reconnect.
  */
 import { DeviceWorld } from '@test-utils/deviceWorld';
 
 import { createIndexedDbCommitStore } from '@/data-engine/commits.client';
+import { readManualScopeIdentity } from '@/data-engine/editorIdentity';
+import { patchSermonThought } from '@/utils/sermonThoughtEdits';
 
 import type { DocumentData, ResourceRef } from '@/data-engine/types';
+import type { Sermon } from '@/models/models';
 
 const day = '2026-11-12T12:00:00.000Z';
 const ref: ResourceRef = { collection: 'sermons', id: 'long' };
@@ -72,11 +75,14 @@ it('sweeps at most once during twelve offline Saves, then delivers all the edits
 
 it.each([false, true])('sweeps at most once for offline thought dialogs and delivers each edit after a restart (place the cards too: %s)', async place => {
   const world = new DeviceWorld();
-  const count = 5;
-  const rows = thoughts.slice(0, count + 2).map(row => ({ ...row, text: 'words' }));
+  // Separate dialogs all start at generation one. IndexedDB returns their keys in
+  // lexical order, so deliberately make that different from the order of the edits.
+  const count = place ? n : 5;
+  const rows = thoughts.slice(0, count + 2).reverse().map(row => ({ ...row, text: 'words' }));
   try {
-    const structure = { introduction: [], main: [], conclusion: [], ambiguous: place ? [] : rows.map(row => row.id) };
-    await world.seed(ref, { ...opening, thoughts: rows, structure, thoughtsBySection: structure });
+    const structure = { introduction: [], main: [], conclusion: [], ambiguous: rows.map(row => row.id) };
+    const outline = { introduction: [], main: [{ id: 'point', text: 'A new day' }], conclusion: [] };
+    await world.seed(ref, { ...opening, outline, thoughts: rows, structure, thoughtsBySection: structure });
     const mac = await world.device('mac', 0, { recoveryPresence: { hold: () => () => undefined, held: async () => false } });
     const editor = await mac.open(ref);
     mac.goOffline();
@@ -86,14 +92,12 @@ it.each([false, true])('sweeps at most once for offline thought dialogs and deli
       const id = rows[i].id;
       const form = editor.form('thought:' + id, [['thoughts', { id }], ['structure'], ['thoughtsBySection']]);
       await form.begin();
-      // Editing a thought without a section also places it on the board. This links consecutive dialog Saves.
-      await form.update(value => {
-        const board = value.structure as typeof structure;
-        const placed = { ...board, ambiguous: [...board.ambiguous, id] };
-        return { ...value, ...(place && { structure: placed, thoughtsBySection: placed }),
-          thoughts: (value.thoughts as DocumentData[]).map(row => row.id === id ? { ...row, text: 'edit ' + i + ' ' + row.text } : row) };
-      });
-      await form.save(undefined, { documentMetadata: { thoughtTextId: id, thoughtTagId: id, time: mac.clock.capture('owner') ?? null } });
+      // Choosing a point in the dialog also places this card. Those edits share the board.
+      await form.update(value => patchSermonThought(value as unknown as Sermon, id, {
+        text: 'edit ' + i + ' ' + rows[i].text, ...(place && { outlinePointId: 'point', subPointId: null }),
+      }) as unknown as DocumentData);
+      await form.save(undefined, { documentMetadata: { thoughtTextId: id, thoughtTagId: id,
+        ...(place && { thoughtPlacementIds: [id] }), time: mac.clock.capture('owner') ?? null } });
     });
     for (let i = 0; i < count; i++) { await save(i); await world.settle(); }
     const duringTyping = sweeps;
@@ -105,11 +109,22 @@ it.each([false, true])('sweeps at most once for offline thought dialogs and deli
     await mac.reload();
     await world.advance(1000);
     const sent = jest.spyOn(mac.transport, 'send');
+    let betweenSends = 0;
+    mac.storage.onFullRead = (kind, _mode, size) => {
+      // Measure the inner loop only. Opening the queue and retiring the last answers need full reads.
+      if (kind === 'request' && size && sent.mock.calls.length > 0 && sent.mock.calls.length < count) betweenSends++;
+    };
     await mac.goOnline();
     expect(sent).toHaveBeenCalledTimes(count);
+    if (place) {
+      expect(sent.mock.calls.map(([command]) => command.operationId)).toEqual(rows.slice(0, count).map(row =>
+        queued.find(request => readManualScopeIdentity(request.editorId)?.slot === 'thought:' + row.id)?.id));
+      expect(betweenSends).toBeLessThanOrEqual(1);
+    }
     const server = (await world.snapshot(ref)).value!;
-    const placed = place ? rows.slice(0, count) : rows;
-    expect(server.structure).toEqual({ ...structure, ambiguous: placed.map(row => row.id) });
+    const placed = place ? count : 0;
+    expect(server.structure).toEqual({ ...structure, main: rows.slice(0, placed).map(row => row.id),
+      ambiguous: rows.slice(placed).map(row => row.id) });
     expect(server.thoughtsBySection).toEqual(server.structure);
     expect((server.thoughts as DocumentData[]).map(row => row.text)).toEqual(rows.map((row, index) =>
       index < count ? 'edit ' + index + ' ' + row.text : row.text));

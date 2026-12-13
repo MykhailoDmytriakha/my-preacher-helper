@@ -5,7 +5,7 @@ import { captureDocumentTags, makeDocumentTagIntents } from '../documentTagCaptu
 import { createIndexedDbCheckpoints } from '../checkpoint.client';
 import { createIndexedDbCommitStore } from '../commits.client';
 import { installStorageHarness } from './storageHarness';
-import { ACTION_SLOT, editorIdentity } from '../editorIdentity';
+import { ACTION_SLOT, editorIdentity, manualScopeIdentity } from '../editorIdentity';
 import { DataEngine } from '../engine';
 import { ResourceObserver } from '../observer';
 import { equalValues, applyCommand } from '../protocol';
@@ -3223,6 +3223,41 @@ describe('Durable commit requests', () => {
     expect(s.server().value?.title).toBe('Later saved version');
     expect((await queue.list()).map(row => row.state)).toEqual(['acknowledged', 'acknowledged']);
   });
+
+  it.each(['one opening', 'a different opening', 'a different tab', 'a fork', 'an earlier retained answer'])(
+    'narrows a linked dialog queue only within one opening and one chain (%s)', async scenario => {
+      const s = setup({ nativeChoice: true });
+      const { queue } = s.makeQueue();
+      const capture = async (slot: string, parent: string, title: string, predecessorId: string | null = null) => {
+        const editor = new DataSession(initial());
+        editor.edit({ ...initial().value, title });
+        return (await queue.save(manualScopeIdentity(parent, slot), editor.checkpoint(), { predecessorId }))!;
+      };
+      const parent = editorIdentity('mac', initial().resource, 'edit', 'opening');
+      const other = scenario === 'a different opening' ? editorIdentity('mac', initial().resource, 'edit', 'next')
+        : scenario === 'a different tab' ? editorIdentity('second', initial().resource, 'edit', 'opening') : parent;
+      const first = await capture('z', parent, 'First');
+      if (scenario === 'an earlier retained answer') await queue.drain(true);
+      const second = await capture('y', other, 'Second', first.id);
+      const third = await capture('x', parent, 'Third', scenario === 'a fork' ? first.id : second.id);
+      const read = jest.fn(s.requests.readChainStep!);
+      s.requests.readChainStep = read;
+
+      await queue.drain(true);
+
+      const sent = jest.mocked(s.transport.send).mock.calls.map(([command]) => command.operationId);
+      if (scenario === 'a fork') {
+        expect(read).not.toHaveBeenCalled();
+        expect(sent[0]).toBe(first.id);
+        expect(sent.slice(1).sort()).toEqual([second.id, third.id].sort());
+        return;
+      }
+      expect(sent).toEqual([first.id, second.id, third.id]);
+      expect(s.server().value?.title).toBe('Third');
+      expect(read).toHaveBeenCalledTimes(scenario === 'one opening' ? 2 : scenario === 'an earlier retained answer' ? 1 : 0);
+      expect((await queue.list()).every(row => row.state === 'acknowledged' && !row.unfinalized.length)).toBe(true);
+    },
+  );
 
   it('returns to the full queue when another tab extends an already known Save chain', async () => {
     const s = setup({ nativeChoice: true });

@@ -506,7 +506,23 @@ type DeliveryChains = {
   next: number;
 };
 
-/** Existing-document chains are independent only when each resource has one linear editor queue. */
+/** A dialog's generation belongs to its own field. Only the explicit predecessor
+ * links can order different fields from the same opening. */
+function deliveryOrder(group: CommitRequest[]): CommitRequest[] | null {
+  if (group.every(record => record.editorId === group[0].editorId)) {
+    return group.sort((a, b) => a.editGeneration - b.editGeneration);
+  }
+  const parent = readManualScopeIdentity(group[0].editorId)?.parentEditorId;
+  if (!parent || group.some(record => readManualScopeIdentity(record.editorId)?.parentEditorId !== parent
+    || record.removalLineage || record.serviceOrderPlacement?.afterRequests?.length)) return null;
+  try {
+    return orderCommitRequests(group);
+  } catch {
+    return null;
+  }
+}
+
+/** Existing-document chains are independent only when each resource has one linear queue. */
 function ordinaryDeliveryChains(records: readonly CommitRequest[]): DeliveryChains | null {
   const byResource = new Map<string, CommitRequest[]>();
   for (const record of records) {
@@ -518,14 +534,17 @@ function ordinaryDeliveryChains(records: readonly CommitRequest[]): DeliveryChai
     group.push(record);
     byResource.set(key, group);
   }
-  const groups = [...byResource.values()];
-  if (!groups.some(group => group.length > 1)) return null;
-  for (const group of groups) {
-    group.sort((a, b) => a.editGeneration - b.editGeneration);
-    if (group.slice(1).some((record, index) => record.editorId !== group[0].editorId
-      || record.state !== 'queued' || record.initialized || record.unfinalized.length || record.predecessor !== group[index].id)) return null;
+  if (![...byResource.values()].some(group => group.length > 1)) return null;
+  const knownIds = new Set(records.map(record => record.id));
+  if (knownIds.size !== records.length) return null;
+  const groups: CommitRequest[][] = [];
+  for (const requests of byResource.values()) {
+    const group = deliveryOrder(requests);
+    if (!group || group.slice(1).some((record, index) => record.state !== 'queued'
+      || record.initialized || record.unfinalized.length || record.predecessor !== group[index].id)) return null;
+    groups.push(group);
   }
-  return { knownIds: new Set(records.map(record => record.id)), groups, next: 1 };
+  return { knownIds, groups, next: 1 };
 }
 
 type CommitSaveOptions = { scratchTextRecovery?: true; scratchRemoval?: true; noteContent?: StudyNoteContentCapture | null; commentCompanions?: CommentCompanionProofs; predecessorId?: string | null; predecessorIds?: readonly string[]; retentionScope?: string;
