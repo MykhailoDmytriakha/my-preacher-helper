@@ -3,6 +3,7 @@ import { DeviceWorld, sermonRef, sermonValue, type WorldDevice } from '@test-uti
 
 import { planCellOpening } from '@/data-engine/sermonPlanCellSession';
 import { processCommand } from '@/data-engine/server';
+import { DataSession } from '@/data-engine/session';
 import { outdentSubPoint } from '@/utils/outlineDnd';
 import { readPlanText } from '@/utils/planTextStorage';
 
@@ -194,6 +195,135 @@ describe('on real devices', () => {
     expect(await stored()).toEqual(expected);
     expect((await world.snapshot(sermonRef)).value!.outline).toEqual(promoted);
     expect(readPlanText(device.shown(sermonRef).draft as unknown as Sermon)).toEqual(expected);
+  });
+
+  it.each(['both sent', 'second unsent', 'only unsent', 'different cards', 'clear after send'] as const)(
+    'the previous tab keeps both edits after a promotion (%s)', async mode => {
+      await seed();
+      const phone = await world.device('phone');
+      await phone.open(sermonRef);
+      phone.goOffline();
+      await phone.update(sermonRef, value => ({ ...value, outline: json(promoted) }), { autosave: false });
+      await phone.save(sermonRef);
+      expect(editor(phone).getState().checkpoint.draft!.planText).toEqual(sent);
+      if (mode !== 'only unsent') await type(phone, mode === 'different cards' ? 'cs0' : 'cs1', 'Started');
+      const terms = mode === 'clear after send' ? '' : mode === 'different cards' ? 'Added' : 'Started, then finished';
+      if (mode === 'both sent') await type(phone, 'cs1', terms);
+      else await phone.run(async () => {
+        const session = editor(phone);
+        const { checkpoint } = session.getState();
+        const opening = readPlanText(checkpoint.draft as unknown as Sermon).cs1 ?? '';
+        await session.editPlanCell(planCellOpening(checkpoint, 'cs1', opening)!, terms);
+      });
+      await world.settle();
+      await phone.goOnline();
+      if (mode !== 'both sent') {
+        await phone.run(() => editor(phone).savePlanCells(['cs1']));
+        await world.settle();
+      }
+      const expected = { ...divided, cs1: terms ? `${one}\n\n${terms}` : one, ...(mode === 'different cards' && { cs0: '\nBody zero\n\nStarted' }) };
+      expect(await world.questions()).toEqual([]);
+      expect(await stored()).toEqual(expected);
+      expect(readPlanText(phone.shown(sermonRef).draft as unknown as Sermon)).toEqual(expected);
+      await phone.reload();
+      await phone.open(sermonRef);
+      expect(readPlanText(phone.shown(sermonRef).draft as unknown as Sermon)).toEqual(expected);
+    },
+  );
+
+  it('keeps a rewritten paragraph in the parent for an explicit decision', async () => {
+    await seed();
+    const phone = await world.device('phone');
+    await phone.open(sermonRef);
+    phone.goOffline();
+    await phone.update(sermonRef, value => ({ ...value, outline: json(promoted) }), { autosave: false });
+    await phone.save(sermonRef);
+    const draft = embedded.replace('Body one', 'New private paragraph');
+    await phone.run(async () => {
+      const session = editor(phone);
+      const { checkpoint } = session.getState();
+      await session.editPlanCell(planCellOpening(checkpoint, 'c', embedded)!, draft);
+    });
+    await world.settle();
+    await phone.goOnline();
+    const current = editor(phone).getState().checkpoint;
+    expect(current.conflicts).toEqual([expect.objectContaining({ path: ['planText', 'c'] })]);
+    expect(current.planCellDrafts?.c?.text).toBe(draft);
+    expect(await stored()).toEqual(divided);
+  });
+
+  it.each([true, false])('keeps identical headings together and a separately addressed card with its own ID (%s)', async separate => {
+    const same = { ...outline, main: outline.main.map(point => point.id === 'c' ? { ...point,
+      subPoints: point.subPoints!.map(sub => ({ ...sub, text: 'Same title' })) } : point) };
+    const together = { c: embedded.replace(/Sub (?:zero|one)/g, 'Same title'), d: 'D words',
+      ...(separate && { cs0: 'My addressed card' }) };
+    await seed({ outline: json(same), planText: together });
+    const moved = outdentSubPoint(same, 'cs0', 'main', 1);
+    expect(await send('outline', same, moved, 1)).toMatchObject({ kind: 'acknowledged' });
+    expect(await stored()).toEqual(together);
+    expect(await send('outline', moved, same, 2)).toMatchObject({ kind: 'acknowledged' });
+    expect(await stored()).toEqual(together);
+  });
+
+  it('saves the route and both cards individually after the promotion arrived', async () => {
+    await seed();
+    const phone = await world.device('phone');
+    await phone.open(sermonRef);
+    phone.goOffline();
+    await phone.update(sermonRef, value => ({ ...value, outline: json(promoted) }), { autosave: false });
+    await phone.save(sermonRef);
+    const session = editor(phone);
+    for (const [id, text] of [['cs0', 'My first paragraph'], ['cs1', 'My second paragraph'], ['c', embedded.replace('Route', 'New route')]]) {
+      await phone.run(async () => {
+        const { checkpoint } = session.getState();
+        const shown = readPlanText(checkpoint.draft as unknown as Sermon)[id] ?? '';
+        await session.editPlanCell(planCellOpening(checkpoint, id, shown)!, text);
+      });
+    }
+    await world.settle();
+    await phone.goOnline();
+    expect(await stored()).toEqual(divided);
+    const expected: Cells = { ...divided };
+    for (const [id, text] of [['cs0', '\nBody zero\n\nMy first paragraph'], ['c', 'New route words\n\n'], ['cs1', one + '\n\nMy second paragraph']]) {
+      expect(session.getState().checkpoint.planCellDrafts?.[id]?.text).toBe(text);
+      await phone.run(() => session.savePlanCells([id]));
+      await world.settle();
+      expected[id] = text;
+      expect(await stored()).toEqual(expected);
+      expect(await world.questions()).toEqual([]);
+    }
+  });
+
+  it.each(['rewrite', 'return', 'replay'] as const)('does not silently take a later phone %s for the receipt of the submitted card', async mode => {
+    await seed();
+    const session = new DataSession(await world.snapshot(sermonRef));
+    const moved = { ...session.checkpoint().draft!, outline: json(promoted) };
+    session.edit(moved);
+    const promotion = await promote();
+    session.registerCommit(promotion.operationId, session.checkpoint().editGeneration, moved);
+    session.editPlanCell(planCellOpening(session.checkpoint(), 'cs1', '')!, 'Started');
+    const addition = await typeOver({ ...sent, cs1: 'Started' });
+    expect(addition.kind).toBe('acknowledged');
+    session.registerCommit(addition.operationId, session.checkpoint().editGeneration, session.checkpoint().draft!);
+    session.editPlanCell(planCellOpening(session.checkpoint(), 'cs1', 'Started')!, 'Started, then finished');
+    session.accept(promotion);
+
+    const delivered = await stored();
+    const changed = { ...delivered, cs1: `${one}\n\nChanged later on the phone` };
+    expect(await send('planText', delivered, changed, 3, 'cs1')).toMatchObject({ kind: 'acknowledged' });
+    if (mode !== 'rewrite') expect(await send('planText', changed, delivered, 4, 'cs1')).toMatchObject({ kind: 'acknowledged' });
+    const latest = await world.snapshot(sermonRef);
+    if (mode === 'replay' && addition.kind === 'acknowledged') session.accept({ ...addition, snapshot: latest });
+    else {
+      session.observe(latest, { source: 'server' });
+      session.accept(addition);
+    }
+    const checkpoint = session.checkpoint();
+    const mine = `${one}\n\nStarted, then finished`;
+    expect(checkpoint.planCellDrafts?.cs1?.text).toBe(mine);
+    expect(checkpoint.conflicts).toEqual([expect.objectContaining({ path: ['planText', 'cs1'],
+      mine: { exists: true, value: mine }, theirs: { exists: true, value: mode === 'rewrite' ? changed.cs1 : delivered.cs1 } })]);
+    expect(session.prepare('wait-for-the-person', owner)).toBeNull();
   });
 
   async function promotedWhileOffline(cell: string, text: string) {

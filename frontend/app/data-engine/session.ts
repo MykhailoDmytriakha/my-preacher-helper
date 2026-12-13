@@ -49,7 +49,7 @@ import { chooseSermonThoughtText, preserveBorrowedTextComparison, readSermonPlan
 import { capturedGuardedScratchTextPath, guardAppendedScratchWordsAfterReceipt, guardedScratchTextReview, isGuardedScratchTextConflict, preparedRecoveredScratchText, projectGuardedScratchText, reviewedPlacedSketchOpening, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasSermonOutlineReview, prepareSermonOutlineReview, projectSermonOutlineDecision, refreshSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { isPlacedSketchConflict, matchesStoredSketchAppend, observePlacedSketchConflicts, resolvePlacedSketchComparison } from './sermonPlacedSketchRecovery';
-import { acceptPlanCellComparison, adoptFirstPlanCellVersion, preservePlanCellComparisons, projectStoredPlanCellChoice, reservePrivatePlanCells, retainPlanCellDrafts, reviewObservedPlanCells, stagePlanCell } from './sermonPlanCellSession';
+import { acceptPlanCellComparison, adoptFirstPlanCellVersion, carryDividedPlanCellDrafts, preservePlanCellComparisons, projectStoredPlanCellChoice, reservePrivatePlanCells, retainPlanCellDrafts, reviewObservedPlanCells, stagePlanCell } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove, readRootPointOrder, retainedRootOrderChanged, storedSermonPointOrderChoice, unreadableOutlinePointPosition } from './sermonPointMoveRecovery';
 import { capturePreparationCheckRetry, changedPreparationChecks, privatePreparationCheck, validPreparationCheckRetry, type PreparationCheckRetry } from './sermonPreparationCheckRecovery';
 import { capturedScratchRemovalPath, projectRecoveredScratchRemoval, recordScratchRemovalAcknowledgement, recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
@@ -959,6 +959,9 @@ export class DataSession {
     retainRemovedServiceOrderInputs(this.state, accepted);
     this.state.confirmed = copy(accepted);
     const mergedDraft = rebased.value.exists ? rebased.value.value as DocumentData : null;
+    const effect = result.committed ?? result.snapshot.metadata;
+    const ownReceipt = effect?.operationId === (request?.command?.operationId ?? result.operationId) && equalValues(effect, accepted.metadata);
+    rebased.conflicts = carryDividedPlanCellDrafts(this.state, outlineAncestor, accepted, mergedDraft, rebased.conflicts, ownReceipt);
     const nextDraft = retainReplacedThoughtPlacementReturns(this.state, accepted, mergedDraft);
     const canReviewAppendedSketch = accepted.resource.collection === 'sermons'
       && rebased.conflicts.some(({ path }) => path[0] === 'scratch')

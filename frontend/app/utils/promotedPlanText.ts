@@ -153,17 +153,18 @@ export function planEditOverDividedCells(stored: Sermon, before: PlanTextMap, af
   const opening = readPlanText({ ...stored, planText: before }), proposed = readPlanText({ ...stored, planText: after });
   const nodes = planNodes(stored.outline);
   const restated = { before: { ...before }, after: { ...after } };
-  let divided = false;
+  const joined = new Set<string>();
   for (const { id: parent } of points(stored.outline)) {
     const seen = wordsAt(opening, parent), edited = wordsAt(proposed, parent);
     if (!seen?.includes('### ') || edited === undefined || wordsAt(current, parent) === undefined) continue;
     const was = embeddedGroups(seen), now = was && (edited === seen ? was : sameGroups(edited, was));
     const cells = now && dividedCells(parent, was.groups, nodes, opening, current);
     if (!cells) continue;
-    divided = true;
+
     restated.before[parent] = was.route;
     restated.after[parent] = now.route;
     for (const [index, id] of cells.entries()) {
+      joined.add(id);
       const body = was.groups[index].body, own = wordsAt(proposed, id);
       // Words typed into an empty cell replace nothing: they follow whatever stands there now.
       const added = wordsAt(opening, id) === undefined;
@@ -173,5 +174,5 @@ export function planEditOverDividedCells(stored: Sermon, before: PlanTextMap, af
       restated.after[id] = arrived ? current[id] : followedBy(added ? current[id] : body, own);
     }
   }
-  return divided ? restated : undefined;
+  return joined.size ? { ...restated, joined } : undefined;
 }

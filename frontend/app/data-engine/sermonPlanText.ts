@@ -48,7 +48,7 @@ export function planTextChangeOverDividedCells({ before, after }: Pick<FieldChan
   const opening = cells(before), proposed = cells(after);
   if (!object(opening) || !object(proposed)) return;
   const restated = planEditOverDividedCells(stored as unknown as Sermon, opening as Record<string, string>, proposed as Record<string, string>);
-  return restated && { before: { exists: true, value: restated.before }, after: { exists: true, value: restated.after } };
+  return restated && { joined: restated.joined, before: { exists: true, value: restated.before }, after: { exists: true, value: restated.after } };
 }
 
 const hasSubpoint = (document: DocumentData, { pointId, subPointId }: PlanSubpointTransfer) =>

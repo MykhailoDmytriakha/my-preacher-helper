@@ -2,6 +2,7 @@ import { liveNodeIds, readPlanText } from '@/utils/planTextStorage';
 
 import { equalValues, object, own, readField, writeField } from './fieldValues';
 import { mergeDocumentFields } from './protocol';
+import { planTextChangeOverDividedCells } from './sermonPlanText';
 import { sermonTextKey } from './sermonTextOpenings';
 
 import type { SermonTextOpenings } from './sermonTextOpenings';
@@ -195,6 +196,40 @@ export function adoptFirstPlanCellVersion(checkpoint: SessionCheckpoint, accepte
       opening: proof.unverified ? proof.opening : cellText(submitted, nodeId), text: proof.text,
       ...(proof.unverified && { unverified: true }) };
   }
+}
+
+/** An older tab can still have unsent words while the promotion divides its parent on the server.
+ * Follow the same exact division as the merge, keeping the card's opening and its words together.
+ * A later receipt for an edit queued on the old layout can still name its undivided ancestor. */
+export function carryDividedPlanCellDrafts(checkpoint: SessionCheckpoint, ancestor: DocumentData | null, accepted: ResourceSnapshot,
+  merged: DocumentData | null, conflicts: ConflictDetail[], ownReceipt: boolean): ConflictDetail[] {
+  const { planCellDrafts, draft } = checkpoint;
+  if (!planCellDrafts || !draft || !ancestor || !merged || !accepted.value || accepted.resource.collection !== 'sermons') return conflicts;
+  const version = planCellVersion(accepted);
+  if (!version) return conflicts;
+  const before = readField(ancestor, ['planText']);
+  const split = planTextChangeOverDividedCells({ before, after: readField(draft, ['planText']) }, accepted.value);
+  const repeated = !split && ownReceipt && conflicts.some(issue => issue.path[0] === 'planText')
+    ? planTextChangeOverDividedCells({ before, after: before }, accepted.value) : undefined;
+  const moved = split ?? repeated;
+  if (!moved || !object(moved.before.value) || !object(moved.after.value)) return conflicts;
+  const settled = new Set<string>();
+  for (const [id, proof] of Object.entries(planCellDrafts)) {
+    if (proof.unverified || !matchesPlanCellVersion(accepted, proof) || cellText(draft, id) !== proof.text) continue;
+    const opening = cellText(accepted.value, id), text = cellText(merged, id);
+    if (cellText(ancestor, id) === opening || moved.before.value[id] !== opening) continue;
+    if (split) {
+      if (moved.after.value[id] !== text || text === proof.text) continue;
+    } else {
+      // No guess about changed neighboring words. The receipt must agree with the known opening
+      // or contain exactly the submitted words after the same embedded paragraph.
+      if (!moved.joined.has(id) || moved.after.value[id] !== opening || text !== proof.text
+        || (opening !== proof.opening && !readField(ancestor, pathFor(id)).exists)) continue;
+      settled.add(id);
+    }
+    planCellDrafts[id] = { ...version, opening, text };
+  }
+  return settled.size ? conflicts.filter(({ path }) => !(path[0] === 'planText' && path.length === 2 && settled.has(path[1]))) : conflicts;
 }
 
 export function retainPlanCellDrafts(checkpoint: SessionCheckpoint, draft: DocumentData | null) {
