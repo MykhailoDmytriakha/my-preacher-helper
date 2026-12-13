@@ -10,9 +10,10 @@ it.each([
   ['list bullet', '* Original.', '- Original.'],
 ])('saves typing after a settled equivalent arrival: %s', async (_name, initial, arrival) => {
   await start(initial, true);
-  const before = md();
+  expect(md()).toBe(initial);
+  // The same words in other marks: the editor shows nothing new, and from now on writes the marks that arrived.
   await phoneSave(arrival);
-  expect(md()).toBe(before);
+  expect(md()).toBe(arrival);
   act(() => insert(' Typedword'));
   await finish();
   expect(await stored()).toContain('Typedword');

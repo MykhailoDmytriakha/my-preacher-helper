@@ -14483,3 +14483,9 @@ Two calendar component cases and two mixed-row checks failed before the change. 
 Choosing Keep cannot restore a removed date over a newer calendar. The decision stops before writing and the draft is already durable. Return this specific refusal to the caller while leaving the comparison open and the editor queue settled. Storage errors still use the failure path.
 
 Two new assertions failed when the comparison disappeared. Both passed after the change. On the local Auth and Firestore stand in headless Chrome, edit, mark as preached and the 390 px layout retained the note on screen and after reload. The server held only the other date and no successful replacement write. Deleted and replaced thought copies also reopened separately. See dec13-editor-and-actions, after-f1 and after-f2.
+
+### 2026-12-13 — Check that editing continues from the incoming Markdown (BUG-20261114-editor-drops-unshown-markdown-on-edit)
+
+The earlier test expected a stale spelling after the same rich content arrived with different Markdown. Assert the opening source, the incoming source and the subsequent typed words. Three stale expectations failed. All eight cases pass.
+
+On local Auth and Firestore in headless Chrome, a second writer changed the strong delimiter and bullet spelling. Continuing another paragraph kept the exact incoming Markdown and new words on the server and after reopening. See dec13-editor-and-actions, after-f2/richArrival. This commit changes the test only.
