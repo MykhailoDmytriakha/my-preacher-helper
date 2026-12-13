@@ -38,6 +38,10 @@ export function preparationTextField(path: readonly string[]): PreparationTextFi
   return target.length === path.length && target.every((part, index) => part === path[index]) ? field : undefined;
 }
 
+export const preparationSlot = (path: readonly string[]) => `prep-${path.slice(1).join('-')}`;
+const textSlots = new Map(Object.values(preparationTextPaths).map(path => [preparationSlot(path), path]));
+export const preparationTextPathForSlot = (slot: string) => textSlots.get(slot);
+
 export const preparationThesisPaths = {
   questionWord: ['preparation', 'thesis', 'questionWord'],
   pluralKey: ['preparation', 'thesis', 'pluralKey'],

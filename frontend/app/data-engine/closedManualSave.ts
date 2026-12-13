@@ -1,9 +1,12 @@
+import { preparationTextField, preparationTextPathForSlot } from '@/utils/preparationFieldValues';
+
 import { isSermonChurch } from './churchFieldValue';
 import { closedCalendarSave } from './closedCalendarSave';
 import { closedSermonCalendarProof, readClosedSermonCalendarField } from './closedSermonDate';
 import { restoreCommandActionTimes } from './commandActionTimes';
 import { plainPreachDateSave, PREACH_DATE_SELECTION } from './datedRowAction';
 import { readManualScopeIdentity } from './editorIdentity';
+import { writeField } from './fieldValues';
 import { diffFields, equalValues, readField } from './protocol';
 import { SERIES_FIELD_TARGETS } from './seriesFieldAction';
 import { canReplaceSnapshot } from './snapshotFreshness';
@@ -25,6 +28,7 @@ export function readClosedManualField(value: DocumentData, { path, calendarRow }
 
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
 const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes', 'provisionalActionTimes'];
+const PREPARATION_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'sermonPreparationTextActions']);
 const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
 const PREACH_DATE_EDITOR_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'preachDateAction', 'preachDateFieldActions', 'preachStatusActions', 'sermonTextObservedRevision']);
 const SERMON_TEXT_FIELDS = ['title', 'verse'];
@@ -37,6 +41,8 @@ const SERMON_METADATA_UPDATE_COMMAND_KEYS = new Set([
 
 export function canCheckClosedManualSave(resource: ResourceRef, slot: string, selection: readonly ManualPath[]): boolean {
   if (resource.collection === 'sermons') {
+    const text = preparationTextPathForSlot(slot);
+    if (text) return equalValues(selection, [text]);
     if (plainPreachDateSave(slot)) return equalValues(selection, PREACH_DATE_SELECTION);
     return slot === 'sermon-metadata'
       ? SERMON_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])))
@@ -66,6 +72,28 @@ function matchesSeriesMetadataField(change: FieldChange, pairedTitle: boolean): 
   return !!policy && (change.after.exists ? policy.accepts(change.after.value) : 'optional' in policy);
 }
 
+/** The transport writes preparation as a whole. Rebuild it from just this one field before trusting a match. */
+function closedPreparationText(path: readonly string[], stage: readonly FieldChange['after'][], changes: FieldChange[], submitted: FieldChange[],
+  request: CommitRequest, command: Extract<NonNullable<CommitRequest['command']>, { kind: 'update' }>): ClosedManualField[] | undefined {
+  const field = preparationTextField(path);
+  const [change] = changes, [after] = stage;
+  if (!field || !request.baseline.value || changes.length !== 1 || !equalValues(change.path, ['preparation'])
+    || !equalValues(changes, submitted) || stage.length !== 1 || !after.exists || typeof after.value !== 'string'
+    || !equalValues(readField(writeField(request.baseline.value, path, after), change.path), change.after)
+    || Object.entries(command).some(([key, value]) => value !== undefined && !PREPARATION_UPDATE_COMMAND_KEYS.has(key))) return;
+  const sent = command.sermonPreparationTextActions?.[field], captured = request.sermonPreparationTextActions?.[field];
+  if (!sent || !captured || Object.keys(command.sermonPreparationTextActions ?? {}).length !== 1
+    || Object.keys(request.sermonPreparationTextActions ?? {}).length !== 1
+    || sent.predecessorOperationId || captured.predecessorOperationId || sent.observedRevision !== request.baseline.metadata?.revision
+    || captured.observedRevision !== sent.observedRevision || !equalValues(captured.after, after)
+    || !equalValues(captured.before, readField(request.baseline.value, path))) return;
+  if (command.provisionalActionTimes !== undefined && (restoreCommandActionTimes(command, () => undefined) !== command
+    || !command.provisionalActionTimes.every(item => equalValues(item.path, ['sermonPreparationTextActions', field, 'time'])))) return;
+  if (request.result?.kind === 'conflict' && !request.result.conflicts.every(detail =>
+    equalValues(detail.path, path) && equalValues(detail.mine, after) && equalValues(detail.base, captured.before))) return;
+  return [{ path: [...path], after }];
+}
+
 /** Prove only the fields written by the same closed Save, without any later input or separate action. */
 export function closedManualSave(source: StoredManualScope, request: CommitRequest | undefined) {
   const { record } = source;
@@ -89,7 +117,9 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   const changes = diffFields(request.baseline.value, request.value).filter(authored);
   const submitted = command.changes.filter(authored);
   const plainDate = plainPreachDateSave(source.slot);
-  const compared = plainDate ? closedPreachDateEditorSave(plainDate, record.stage, changes, submitted, request, command)
+  const preparation = preparationTextPathForSlot(source.slot);
+  const compared = preparation ? closedPreparationText(preparation, record.stage, changes, submitted, request, command)
+    : plainDate ? closedPreachDateEditorSave(plainDate, record.stage, changes, submitted, request, command)
     : closedDocumentSaveFields(source, request, command, changes, submitted);
   if (compared) return { request, compared, generation, value: request.value };
 }

@@ -7,7 +7,7 @@ import type { ResourceRef } from '@/data-engine/types';
 const captureMetadataTime = { captureMetadataTime: true } as const;
 
 /** The preparation's 25 independently staged fields share the page's canonical document. */
-export function useSermonPreparationFields(prepResource: ResourceRef | null) {
+export function useSermonPreparationFields(prepResource: ResourceRef | null, shownText?: string) {
   const { t } = useTranslation();
   const mainIdeaContext = usePreparationTextField(prepResource, preparationTextPaths.contextIdea, 'wizard.steps.mainIdea.contextIdea.title');
   const mainIdeaText = usePreparationTextField(prepResource, preparationTextPaths.textIdea, 'wizard.steps.mainIdea.textIdea.title');
@@ -49,12 +49,17 @@ export function useSermonPreparationFields(prepResource: ResourceRef | null) {
     ?? thesisTransitionSentence.decision
     ?? thesisOneSentence.decision
     ?? thesisSermonInOneSentence.decision ?? authorIntentField.decision ?? modernTranslationField.decision ?? contextVerse.decision ?? passageSummary.decision ?? contextNotes.decision ?? repeatedWords.decision ?? goalType.decision ?? updatedPlan.decision ?? sermonPlan.decision;
+  // The header already offers this exact copy. Distinct drafts remain available next to their fields.
+  const visible = <T extends typeof mainIdeaContext>(binding: T) => {
+    if (!shownText || decision || !binding.recovery.choices.some(item => item.id === shownText)) return binding;
+    return { ...binding, recovery: { ...binding.recovery, choices: binding.recovery.choices.filter(item => item.id !== shownText) } };
+  };
   return { decision,
-    mainIdeaFields: { contextIdea: mainIdeaContext, textIdea: mainIdeaText, argumentation: mainIdeaArgumentation },
-    authorIntentField, modernTranslationField,
+    mainIdeaFields: { contextIdea: visible(mainIdeaContext), textIdea: visible(mainIdeaText), argumentation: visible(mainIdeaArgumentation) },
+    authorIntentField: visible(authorIntentField), modernTranslationField: visible(modernTranslationField),
     homileticPlanFields: { updatedPlan, sermonPlan },
-    textContextFields: { verse: contextVerse, passageSummary, contextNotes, repeatedWords },
-    thesisFields: { exegetical: thesisExegetical, whyPreach: thesisWhyPreach, impactOnChurch: thesisImpactOnChurch, practicalQuestions: thesisPracticalQuestions, homiletical: thesisHomiletical, questionWord: thesisQuestionWord, pluralKey: thesisPluralKey, transitionSentence: thesisTransitionSentence, oneSentence: thesisOneSentence, sermonInOneSentence: thesisSermonInOneSentence },
-    goalFields: { timelessTruth, christConnection, statement: goalStatement, type: goalType },
+    textContextFields: { verse: contextVerse, passageSummary: visible(passageSummary), contextNotes: visible(contextNotes), repeatedWords },
+    thesisFields: { exegetical: visible(thesisExegetical), whyPreach: visible(thesisWhyPreach), impactOnChurch: visible(thesisImpactOnChurch), practicalQuestions: visible(thesisPracticalQuestions), homiletical: visible(thesisHomiletical), questionWord: thesisQuestionWord, pluralKey: thesisPluralKey, transitionSentence: visible(thesisTransitionSentence), oneSentence: visible(thesisOneSentence), sermonInOneSentence: visible(thesisSermonInOneSentence) },
+    goalFields: { timelessTruth: visible(timelessTruth), christConnection: visible(christConnection), statement: visible(goalStatement), type: goalType },
   };
 }

@@ -6,7 +6,7 @@ import { sermonConflictComparison } from '@/components/sermon/sermonConflictComp
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
 import { churchFieldWords, deletedThoughtWords, equalValues, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, isPreachDateSave, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, readThoughtBirth, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { dateFnsLocaleFor, formatDay } from '@/utils/appLocale';
-import { preparationConfirmationPaths, type PreparationConfirmation } from '@/utils/preparationFieldValues';
+import { preparationConfirmationPaths, preparationTextPathForSlot, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -40,6 +40,8 @@ function changedSketchWords(draft?: Json, stored?: Json) {
 }
 
 function savedSermonFieldPreview({ path: [field], after, calendarRow }: ClosedManualField, slot: string, t: TFunction, language: string) {
+  const text = preparationTextPathForSlot(slot);
+  if (text) return [fieldLabel(t, text[text.length - 1]), after.value || t('dataSync.emptyField')].join(' · ');
   if (calendarRow?.field === 'status') return t(after.value === 'preached' ? 'calendar.status.preached' : 'calendar.status.planned');
   if (calendarRow?.field === 'church') return [t('calendar.title'), t('calendar.church'), churchFieldWords(after.value)].join(' · ');
   if (calendarRow?.field === 'churchCity' || calendarRow?.field === 'audience' || calendarRow?.field === 'notes') {
@@ -98,12 +100,12 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
   const retainedSaveForm = useRef<{ sermonId: string | null; slot: string } | null>(null);
   if (metadataRequest) {
     const failedSlot = document.state?.failedManualSaveSlot;
-    retainedSaveForm.current = { sermonId, slot: failedSlot && isPreachDateSave(failedSlot) ? failedSlot : METADATA_SLOT };
+    retainedSaveForm.current = { sermonId, slot: failedSlot && (isPreachDateSave(failedSlot) || preparationTextPathForSlot(failedSlot)) ? failedSlot : METADATA_SLOT };
   }
   // Keep the form identity until an accepted choice has finished retiring its request.
   const saveSlot = retainedSaveForm.current?.sermonId === sermonId ? retainedSaveForm.current.slot : METADATA_SLOT;
-  const metadataForm = useDataForm(prepResource, saveSlot, isPreachDateSave(saveSlot) ? PREACH_DATE_SELECTION : SERMON_METADATA_SELECTION);
-  const preparationFields = useSermonPreparationFields(prepResource);
+  const textPath = preparationTextPathForSlot(saveSlot);
+  const metadataForm = useDataForm(prepResource, saveSlot, textPath ? [textPath] : isPreachDateSave(saveSlot) ? PREACH_DATE_SELECTION : SERMON_METADATA_SELECTION);
   const textBinding = (form: typeof titleForm, field: 'title' | 'verse'): ManualTextBinding => ({
     active: form.active, busy: form.busy, ready: form.recoveryReady, value: typeof form.data?.[field] === 'string' ? form.data[field] : '',
     begin: form.begin, cancel: form.cancel,
@@ -169,7 +171,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
   const savedMetadata = useRecoveryDiscovery({
     identity: metadataForm.recoveryIdentity,
     enabled: metadataReady,
-    version: JSON.stringify([metadataRequest, metadataForm.recoveryVersion, metadataForm.dirty]),
+    version: JSON.stringify([metadataRequest, metadataForm.recoveryVersion, metadataForm.dirty, metadataForm.active]),
     list: async () => (await metadataForm.listRecoverable()).flatMap(source => {
       const revision = metadataForm.matchingSavedCopyDetails(source)?.revision;
       if (revision === undefined) return [];
@@ -289,7 +291,10 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     }
     return decision;
   };
-  const fieldDecision = recoveredDecision('title') ?? recoveredDecision('verse') ?? preparationFields.decision;
+  const headerDecision = recoveredDecision('title') ?? recoveredDecision('verse');
+  const shownText = !headerDecision && textPath ? matchedChoices.find(choice => choice.canOpen === false && choice.keepServer)?.id : undefined;
+  const preparationFields = useSermonPreparationFields(prepResource, shownText);
+  const fieldDecision = headerDecision ?? preparationFields.decision;
   // Full-form recovery stays in its editor. The header can retire a verified Save without opening it.
   const recoveryChoices = matchedChoices.filter(choice => choice.canOpen !== false || (!fieldDecision && choice.keepServer));
   const metadataCovered = recoveryChoices.some(choice => choice.canOpen === false);

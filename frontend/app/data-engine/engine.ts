@@ -4,6 +4,7 @@ import { v5 as uuidV5 } from 'uuid';
 import { isConnectionFailure } from '@/utils/connectionFailure';
 import { answerWithin } from '@/utils/deviceStorage';
 import { noteCaptureWriter } from '@/utils/draftCaptureRecovery.client';
+import { preparationTextPathForSlot } from '@/utils/preparationFieldValues';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
 import { ATOMIC_PROJECTION_KINDS } from './acceptedProjectionIndex';
@@ -17,6 +18,7 @@ import { originalAutosaveStillApplies, pendingAutosaveReceipts, PendingStartupAu
 import { CheckpointReserve, type CheckpointReserveStorage } from './checkpointReserve';
 import { closedCopySettlement } from './checkpointStorage.client';
 import { closedManualSave, canCheckClosedManualSave, latestMatchingManualSave, serverMatchesClosedManualSave } from './closedManualSave';
+import { distinctPreparationChoices } from './closedPreparationReaders';
 import { collectionDocumentViews } from './collectionView';
 import { isCommentCreationCopy, isNewCommentEditor } from './commentEditorScope';
 import { captureCommentKind, matchesCommentKindPlace, matchesCommentKindRequest } from './commentKindAction';
@@ -4934,6 +4936,7 @@ export class DataEngine {
       }, GROUP_MEETING_SAVE_DELAY);
     }
     const canChooseMatchingSavedCopy = canCheckClosedManualSave(resource, slot, selection) && this.options.commits.validatesClosedManualSource && store.pinRecovery;
+    const preparation = resource.collection === 'sermons' && preparationTextPathForSlot(slot);
     const protectsOtherManualStages = slot === 'sermon-metadata' || Boolean(plainPreachDateSave(slot));
     const matchingSaveSource = (source: StoredManualScope) => {
       const checkpoint = parent.controller?.getState().checkpoint;
@@ -4941,8 +4944,13 @@ export class DataEngine {
       if (!canChooseMatchingSavedCopy || opening || !checkpoint || !predecessor || source.owner !== owner || source.slot !== slot
         || !sameResource(source.record.resource, resource) || Object.keys(checkpoint.pending).length !== 1
         || !checkpoint.pending[predecessor] || !equalValues(checkpoint.pending[predecessor].value, checkpoint.draft)) return;
-      const stage = state.scope?.getState();
-      if (stage?.dirty || stage?.record.active) return;
+      if (preparation) {
+        if ([...this.manualForms.values()].some(form => form.parent === parent
+          && (form.opening || (form.scope && !form.scope.canFollowClosedPreparationSave())))) return;
+      } else {
+        const stage = state.scope?.getState();
+        if (stage?.dirty || stage?.record.active) return;
+      }
       if (protectsOtherManualStages && (this.manualFormsAffectedByChoice(parent, checkpoint.pending).length
         || [...this.manualForms.values()].some(form => form !== state && form.parent === parent && form.opening))) return;
       return closedManualSave(source, this.commitRecords.get(predecessor));
@@ -4971,8 +4979,10 @@ export class DataEngine {
             || !equalValues(latestMatchingManualSave(source, proof, stored, saveObservations()), stored)) throw changed();
         };
         recheck();
+        const readers = preparation ? this.manualFormsAffectedByChoice(parent, parent.controller!.getState().checkpoint.pending) : [];
         await parent.controller!.resolveExactManualChoice({ choice: 'remote', request: proof.request, stored,
           value: proof.value, selection, closedManualSource: source }, recheck);
+        if (readers.length) await this.continueManualFormsAfterChoice(parent, owner, generation, readers);
         active();
       } finally {
         presence.release();
@@ -5149,7 +5159,7 @@ export class DataEngine {
             || !areDifferentTabManualParents(source.parentEditorId, value.parentEditorId, resource);
         }).map(({ value }) => value);
         const choices = await this.recoveryChoices(owner, generation, 'manual', candidates, value => value.scopeId);
-        active(); return choices;
+        active(); return preparation ? distinctPreparationChoices(choices, byId) : choices;
       },
       discardRecovery: async source => {
         active();

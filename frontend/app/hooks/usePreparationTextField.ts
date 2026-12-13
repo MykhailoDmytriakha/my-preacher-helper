@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { manualFormDecision } from '@/components/common/manualTextBinding';
 import { useDataDocument, useDataEngine, useDataForm, useRecoveryDiscovery, type HomileticMoveInput } from '@/data-engine/react.client';
-import { preparationTextField } from '@/utils/preparationFieldValues';
+import { preparationSlot, preparationTextField } from '@/utils/preparationFieldValues';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { PreparationFieldBinding, PreparationTextBinding } from '@/components/common/manualTextBinding';
@@ -47,7 +47,7 @@ export function usePreparationField<T>(resource: ResourceRef | null, path: reado
   const captureTime = options?.captureMetadataTime || preparationTextField(path) !== undefined;
   const { t } = useTranslation();
   const document = useDataDocument(resource, { autoSave: false });
-  const form = useDataForm(resource, `prep-${path.slice(1).join('-')}`, [[...path]]);
+  const form = useDataForm(resource, preparationSlot(path), [[...path]]);
   const value = valueAt(form.data, path);
   const stored = valueAt(document.data, path);
   const stalePristine = form.active && !form.dirty && !form.capturing && JSON.stringify(value) !== JSON.stringify(stored);

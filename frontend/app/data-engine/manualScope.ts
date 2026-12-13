@@ -218,6 +218,15 @@ export class ManualScope {
 
   meetingAutosaveReady(): boolean { return readyMeetingAutosave(this.record, this.tail?.stage); }
 
+  /** A mounted preparation control may follow a different, closed Save only before the first edit.
+   * Never drop a live stage, a borrowed draft, or a Save still being captured. */
+  canFollowClosedPreparationSave(): boolean {
+    const { active, selection, generation, openingGeneration, savedGeneration, recoverySources } = this.record;
+    return !this.closed && this.durable && !this.captures.pending && !this.captures.failed && !this.hasChanges()
+      && (!active || (selection[0]?.[0] === 'preparation' && generation === openingGeneration
+        && savedGeneration === null && !recoverySources?.length));
+  }
+
   getState() {
     this.assertCurrent();
     const opening = this.record.openingSelection ?? (this.record.savedGeneration === null ? this.record.savedSelection : null);

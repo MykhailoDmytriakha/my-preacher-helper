@@ -14455,3 +14455,9 @@ Split the long suites using the same case matrices. Check storage and server act
 A saved revision and the other fields brought into a draft after the first acknowledgement are not additional unsaved input. Require each difference to agree with the confirmed document. For a plan cell, check the offered saved text and reserve the next generation for a separate draft change left after a partial save. On the combined base, 11 tests failed in three suites before the change. All 59 passed afterwards.
 
 Chrome on the emulator reproduced a blocked Keep on the sermon title. Both choices preserved a changed verse after reload, including the explicit discard confirmation on a 390 px viewport. On the plan page, two offline saves of a point followed by the phone saving the first version offered the two texts. Both choices retained the requested words after reopening. The simultaneous draft remainder is covered at the session boundary. See `dec13-editor-and-actions/runs/equal`, `proof/after-ad` and `proof/after-ae`.
+
+### 2026-12-13 — Verify a closed preparation text field on return (BUG-20261202-refused-document-edit-offered-when-server-equal)
+
+Reconstruct the submitted preparation value using exactly one text field before offering to retain the saved version. Do not suppress other drafts. An unedited reader opened on return can only stand for a duplicate if its original save remains available. Two independent saves of the same words remain distinct. Six failures on the combined build became seven passes, then 14 cases including later edits and reopening a cleared field passed.
+
+Chrome on the emulator reproduced recovery for a settled Main Idea edit. Five follow-up runs checked a match, empty text with two returns, a one-character mismatch, a collapsed step and typing in a neighboring field during the read. The changed field survived and the check sent no duplicate save. See `dec13-editor-and-actions/proof/prep`.
