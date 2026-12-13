@@ -543,7 +543,8 @@ describe('automatic save during a slow move', () => {
 
 /** The other device moved Works ahead of Grace while this copy still showed it last. */
 it.each(['rest', 'sketch', 'new thought', 'dictation', 'new point'])('waits for the plan comparison and resumes after the choice (%s)', async activity => {
-  const offered = jest.spyOn(toast, 'success').mockReturnValue('previous-move');
+  const offered = jest.spyOn(toast, 'message').mockReturnValue('previous-move');
+  const success = jest.spyOn(toast, 'success');
   const dismissed = jest.spyOn(toast, 'dismiss');
   const { harness, saved, settle } = await openBoard();
   const server = await harness.transport.send({
@@ -569,7 +570,10 @@ it.each(['rest', 'sketch', 'new thought', 'dictation', 'new point'])('waits for 
   await press(main.getAllByRole('button', { name: /structure\.movePointAfter/ })[0]);
   let recorder: HTMLElement | undefined;
   try {
-    await waitFor(() => expect(offered).toHaveBeenCalled());
+    await waitFor(() => expect(offered).toHaveBeenCalledWith('structure.movePending', expect.objectContaining({
+      action: expect.objectContaining({ label: 'structure.undo' }),
+    })));
+    expect(success).not.toHaveBeenCalled();
     if (activity === 'sketch') {
       const introduction = within(row('welcome'));
       await press(introduction.getAllByRole('button', { name: 'scratch.node.label' })[0]);
@@ -601,6 +605,7 @@ it.each(['rest', 'sketch', 'new thought', 'dictation', 'new point'])('waits for 
   expect(screen.getByText('structure.answerBeforeEditing')).toBeVisible();
   expect(screen.getAllByText('Thought about grace').find(text => !text.closest('[hidden]'))).toBeVisible();
   expect(dismissed).toHaveBeenCalledWith('previous-move');
+  expect(success).not.toHaveBeenCalled();
   expect(sketches(saved())).toEqual([]);
   await press(answer);
   const confirm = await screen.findByRole('dialog');
