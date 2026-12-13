@@ -5,6 +5,7 @@ import { missingAutosaveRowTargets } from './rowFieldAutosave';
 
 import type { CommitRequest } from './commits';
 import type { EditorRecord } from './controller';
+import type { ManualPath } from './manualScope';
 import type { SessionCheckpoint } from './session';
 import type { DocumentData, Json } from './types';
 
@@ -37,6 +38,9 @@ function wordsAt(checkpoint: SessionCheckpoint, path: readonly string[]): string
   const now = valueAt(checkpoint.draft, path);
   if (typeof now === 'string') return now ? [now] : [];
   if (!object(now)) return [];
+  // Deleting the thought compares the entire row even when only a tag or a point changed.
+  // Show the thought being kept, never the point's internal id.
+  if (path.length === 2 && path[0] === 'thoughts') return typeof now.text === 'string' && now.text ? [now.text] : [];
   const opening = valueAt(checkpoint.confirmed.value, path);
   return Object.entries(now).flatMap(([key, value]) => key !== 'id' && typeof value === 'string' && value
     && (!object(opening) || opening[key] !== value) ? [value] : []);
@@ -47,7 +51,7 @@ function wordsAt(checkpoint: SessionCheckpoint, path: readonly string[]): string
  * the engine refuses on purpose (`The edited item is gone`). Whoever shows the question asks this first, so a button that
  * cannot work is never offered as alive and the person can still read his words.
  *
- * Only the text of a thought is such a question. In the other lists «keep mine» writes the row back with its words (a service step, an
+ * A removed thought has nowhere to accept its text, tags or placement. In the other lists «keep mine» writes the row back with its words (a service step, an
  * entry of a prayer, a basis of a theme), or they ask it in their own way (a section of a council, a preaching date): nothing is switched
  * off there.
  *
@@ -55,12 +59,16 @@ function wordsAt(checkpoint: SessionCheckpoint, path: readonly string[]): string
  * have (the list may be missing altogether), or a waiting Save was captured for a row whose identity or birth the stored copy
  * does not have (the same id created again is another row). The words are the LATEST in the draft, never those of the first Save.
  */
-export function editedRowGone(checkpoint: SessionCheckpoint, purpose: 'comparison' | 'recovery' = 'comparison'): EditedRowGone | undefined {
+export function editedRowGone(checkpoint: SessionCheckpoint, purpose: 'comparison' | 'recovery' = 'comparison',
+  selection?: readonly ManualPath[]): EditedRowGone | undefined {
   const stored = checkpoint.remoteCandidate?.value;
   if (!stored || checkpoint.remoteCandidate?.metadata?.deleted) return undefined;
   const rows = new Map<string, { list: string; id: string }>();
   const words = new Set<string>();
   const note = (list: string, id: string, ...said: string[]) => {
+    // A thought modal can only preserve its selected row. Other fields retain their own decisions.
+    if (selection && (list !== 'thoughts' || !selection.some(path => path.length === 2 && path[0] === list
+      && typeof path[1] === 'object' && path[1].id === id))) return;
     // A working Keep button does not make the other choice safe to discard the person's words.
     // When accepting the stored version, keep the deleted rows from any list in a separate draft.
     if (purpose === 'comparison' && (list !== 'thoughts' || !said.length)) return;

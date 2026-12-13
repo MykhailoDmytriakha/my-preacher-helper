@@ -236,6 +236,9 @@ it('keeps the staged text when another device deletes the thought and accepts th
   fireEvent.click(await screen.findByRole('button', { name: 'dataSync.confirmDeletedItem.confirm' })); await settle();
   expect(screen.queryByLabelText('Thought')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'buttons.save' })).toBeDisabled();
+  const copies = await harness.engine.listRecoverable();
+  const rows = copies.flatMap(({ record }) => record.checkpoint.draft?.thoughts ?? []);
+  expect(rows).toContainEqual(expect.objectContaining({ id: a.id, text: 'My retained text' }));
   expect(harness.read(resource).value?.thoughts).toEqual([b]); view.unmount();
 });
 
@@ -538,4 +541,34 @@ it.each(['local', 'remote', 'typing'] as const)('opens the exact saved thought a
     await ready(text);
     expect(harness.read(resource).value?.thoughts).toEqual([{ ...a, text }, b]);
   } finally { restarted.unmount(); }
+});
+
+it.each(['tag', 'placement'] as const)('shows the deleted thought instead of an unusable Keep action after a %s change', async change => {
+  const { harness, view } = setup('a'); await ready(a.text);
+  if (change === 'tag') fireEvent.click(screen.getByRole('button', { name: 'thought.addTagAria' }));
+  else {
+    fireEvent.click(screen.getByLabelText('editThought.outlinePointLabel'));
+    fireEvent.click(screen.getByRole('button', { name: 'Main' }));
+  }
+  await settle();
+  const remaining = { ...structure, ambiguous: ['b'] };
+  harness.replace({ ...original, metadata: { ...original.metadata!, revision: 2 },
+    value: { ...original.value!, thoughts: [b], structure: remaining, thoughtsBySection: remaining } });
+  await deliver(harness); await ready(a.text); await save(); await deliver(harness);
+  fireEvent.click(screen.getByRole('button', { name: 'Open' })); await ready(a.text);
+  const keep = await screen.findByRole('button', { name: 'freshness.conflictKeepMine' });
+  expect(keep).toBeDisabled();
+  expect(screen.getByLabelText('dataSync.yourVersion')).toHaveTextContent(a.text);
+  const stored = screen.getByRole('button', { name: 'dataSync.useStoredVersion' });
+  await waitFor(() => expect(stored).toBeEnabled());
+  fireEvent.click(stored);
+  fireEvent.click(await screen.findByRole('button', { name: 'dataSync.confirmDeletedItem.confirm' }));
+  await deliver(harness);
+  expect(screen.queryByLabelText('Thought')).not.toBeInTheDocument();
+  expect(harness.read(resource).value?.thoughts).toEqual([b]);
+  const copies = await harness.engine.listRecoverable();
+  const changeKept = change === 'tag' ? { tags: ['custom'] } : { outlinePointId: 'main' };
+  const rows = copies.flatMap(({ record }) => record.checkpoint.draft?.thoughts ?? []);
+  expect(rows).toContainEqual(expect.objectContaining({ ...a, ...changeKept }));
+  view.unmount();
 });

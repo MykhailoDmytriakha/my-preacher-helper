@@ -2389,7 +2389,7 @@ export class EditorController {
         projected = { ...record, checkpoint: session.checkpoint(), completedCommits: [...completed] };
         if (!ordinary) {
           // A manual form's Save has no ordinary answer; taking the saved version still drops a row the other device deleted, and the words wait as a copy.
-          const goneForm = choice === 'remote' && !selection ? editedRowGone(decided, 'recovery') : undefined;
+          const goneForm = choice === 'remote' ? editedRowGone(decided, 'recovery', selection) : undefined;
           const goneFormCopy = goneForm && goneRowsCopy(decided, goneForm);
           const formCopy = goneFormCopy && retainedAnchoredPlacementDraft(record.owner, record.editorId, Object.keys(decided.pending)[0] ?? record.editorId,
             'removed-topic', decided, projected.checkpoint.confirmed, goneFormCopy.base, goneFormCopy.value);

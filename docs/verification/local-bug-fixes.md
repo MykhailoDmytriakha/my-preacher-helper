@@ -14489,3 +14489,7 @@ Two new assertions failed when the comparison disappeared. Both passed after the
 The earlier test expected a stale spelling after the same rich content arrived with different Markdown. Assert the opening source, the incoming source and the subsequent typed words. Three stale expectations failed. All eight cases pass.
 
 On local Auth and Firestore in headless Chrome, a second writer changed the strong delimiter and bullet spelling. Continuing another paragraph kept the exact incoming Markdown and new words on the server and after reopening. See dec13-editor-and-actions, after-f2/richArrival. This commit changes the test only.
+
+### 2026-12-13 — Keep the whole thought when its window answers a deletion (BUG-20261016-engine-asks-instead-of-chronology)
+
+A tag or a place changed in the thought window has nowhere to go once the thought is deleted elsewhere. The window switches the impossible Keep action off, shows the thought itself instead of a point's internal id, and accepting the saved sermon keeps the changed thought as a separate copy. Three checks failed before the change; 540 tests of nine suites passed after it.
