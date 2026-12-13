@@ -1,6 +1,7 @@
 import { normalizeSeriesItems } from '@/utils/seriesItems';
 
 import { boundedActionTime, compareActionTime, type ActionTime } from './actionClock';
+import { object } from './fieldValues';
 import { captureSeriesMembership, type MembershipRef } from './membershipIntent';
 import { equalValues, isValidIdentifier, mergeFields } from './protocol';
 
@@ -109,6 +110,29 @@ export function indexedSeriesMembership(raw: unknown, owner: string, member: Res
   // Older removals may point to a retained series without checking for other copies.
   // Timed or applied historical decisions went through the ordered catalog check.
   return head && (head.catalogVerified || head.applied || head.time) ? location : undefined;
+}
+
+/**
+ * Display normalisation may invent a row type or drop an unreadable row.
+ * Neither proves server membership. An old sermon index may contradict
+ * absence, but cannot establish presence over a populated items list.
+ */
+export function seriesProofKeys(value: DocumentData, proof: 'presence' | 'absence'): string[] | undefined {
+  if (value.items === undefined && value.sermonIds === undefined) return;
+  const { items = [], sermonIds = [] } = value;
+  if (!Array.isArray(items) || !Array.isArray(sermonIds)) return;
+  const keys: string[] = [];
+  for (const row of items) {
+    if (!object(row) || (row.type !== 'sermon' && row.type !== 'group') || !isValidIdentifier(row.refId)) return;
+    keys.push(membershipKey(row));
+  }
+  if (!items.length || proof === 'absence') {
+    for (const refId of sermonIds) {
+      if (!isValidIdentifier(refId)) return;
+      keys.push(membershipKey({ type: 'sermon', refId }));
+    }
+  }
+  return keys;
 }
 
 /** The matching head proves this live member's location through one catalog version. */

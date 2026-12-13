@@ -58,7 +58,6 @@ import { displacedThemeRows, metadataAfterHardQuestionThemeRows, orderHardQuesti
 import { homileticComparisonList, homileticHistoryCollection, homileticLists, homileticTitlePolicy, HOMILETIC_POSITION_PROJECTION, HOMILETIC_POSITION_REVIEW, type HomileticHistoryChange, type HomileticHistoryPage, type HomileticList } from './homileticPlan';
 import { boundHomileticMetadata, homileticTitleSnapshot, metadataAfterHomileticPlans, orderHomileticPlans } from './homileticPlanOrder.server';
 import { metadataAfterCardMoves } from './independentCardMoves.server';
-import { memberKey, membershipItems } from './membershipIntent';
 import { retainedRowMoves } from './movedRows.server';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
 import { metadataAfterOutlineMoves } from './outlineMoveProof.server';
@@ -80,7 +79,7 @@ import { orderRowText, settledRowDetailComparisons } from './rowTextOrder.server
 import { metadataAfterScratchPlacement, orderScratchPlacement } from './scratchPlacementOrder.server';
 import { SERIES_METADATA_SETTLED, type SeriesMetadataHistoryPage } from './seriesFieldAction';
 import { metadataAfterSeriesItemPlacement, SERIES_ITEM_PLACEMENT_HISTORY } from './seriesItemPlacement.server';
-import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, seriesLocation, verifiedSeriesLocationVersion, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
+import { SERIES_MEMBERSHIP_DELETION, SERIES_MEMBERSHIP_HISTORY, SERIES_MEMBERSHIP_ORDER, membershipKey, seriesLocation, seriesProofKeys, verifiedSeriesLocationVersion, type SeriesMembershipWrite } from './seriesMembershipOrder.server';
 import { OUTLINE_NOTE_POLICY, SCRATCH_TEXT_POLICY } from './sermonNoteTextAction';
 import { boundSermonNoteTextMetadata, metadataAfterSermonNoteTexts, orderSermonNoteTexts, type SermonNoteTextOrder } from './sermonNoteTextOrder.server';
 import { compareReturnedSermonText, metadataAfterSermonText, orderPlanTextRestore, preachingWithReaffirmations, reaffirmedSermonText } from './sermonTextOrder.server';
@@ -1576,7 +1575,7 @@ async function seriesChangesPreserveProof(transaction: Transaction, owner: strin
     if (!raw || !owns(owner, resource, raw)) return false;
     const snapshot = snapshotFromRaw(resource, raw);
     return Boolean(snapshot.metadata?.generation
-      && (!snapshot.value || !membershipItems(snapshot.value).some(item => members.has(memberKey(item)))));
+      && (!snapshot.value || seriesProofKeys(snapshot.value, 'absence')?.every(key => !members.has(key))));
   });
 }
 
@@ -1597,7 +1596,9 @@ async function readSeriesCatalogProofAt(transaction: Transaction, owner: string,
     const snapshot = snapshotFromRaw(source, raw);
     if (!snapshot.value || snapshot.metadata?.deleted) return null;
     stored.push(snapshot);
-    for (const item of membershipItems(snapshot.value)) sourceMembers.add(memberKey(item));
+    const keys = seriesProofKeys(snapshot.value, 'absence');
+    if (!keys) return null;
+    for (const key of keys) sourceMembers.add(key);
   }
   const [catalogHead, ...related] = documents.slice(sources.length);
   let target: ResourceSnapshot | undefined;
@@ -1610,16 +1611,17 @@ async function readSeriesCatalogProofAt(transaction: Transaction, owner: string,
   const catalogVersion = readHeadVersion(owner, 'series', catalogHead.data());
   const location = target ? seriesLocation(target) : null;
   const destinationCounts = new Map<string, number>();
-  if (target?.value) for (const item of membershipItems(target.value)) {
-    const key = memberKey(item);
-    destinationCounts.set(key, (destinationCounts.get(key) ?? 0) + 1);
+  if (target?.value) {
+    const keys = seriesProofKeys(target.value, 'presence');
+    if (!keys) return null;
+    for (const key of keys) destinationCounts.set(key, (destinationCounts.get(key) ?? 0) + 1);
   }
   const selected = new Set<string>();
   let checkedThrough = catalogVersion;
   for (const [index, member] of members.entries()) {
     const [memberDoc, membershipHead] = [related[index * 2], related[index * 2 + 1]];
     const raw = memberDoc?.data();
-    const key = memberKey({ type: member.collection === 'sermons' ? 'sermon' : 'group', refId: member.id });
+    const key = membershipKey({ type: member.collection === 'sermons' ? 'sermon' : 'group', refId: member.id });
     if (!raw || !owns(owner, member, raw) || sourceMembers.has(key) || (target && destinationCounts.get(key) !== 1)) return null;
     const checked = verifiedSeriesLocationVersion(membershipHead?.data(), owner, snapshotFromRaw(member, raw), location);
     if (checked === undefined || checked < 1 || checked > catalogVersion) return null;

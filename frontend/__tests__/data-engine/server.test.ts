@@ -869,6 +869,25 @@ describe('relation scope with unrelated owner documents', () => {
       expect(jest.mocked(adminDb.runTransaction)).toHaveBeenLastCalledWith(expect.any(Function), { readOnly: true });
       expect(transactionWrites).toHaveLength(before);
 
+      // A stale legacy index or an ambiguous row cannot prove absence.
+      const source = documents.get('series/alpha')!;
+      documents.set('series/alpha', { ...source, items: [unrelated], sermonIds: [unrelated.refId] });
+      expect(await read()).toMatchObject({ member: resource });
+      documents.set('series/alpha', { ...source, items: [unrelated], sermonIds: [unrelated.refId, sermon.refId] });
+      expect(await read()).toBeNull();
+      documents.set('series/alpha', { ...source, items: [{ type: 'sermon' }], sermonIds: [] });
+      expect(await read()).toBeNull();
+      const legacy = { ...source };
+      delete legacy.items;
+      documents.set('series/alpha', legacy);
+      expect(await read()).toMatchObject({ member: resource });
+      delete legacy.sermonIds;
+      documents.set('series/alpha', legacy);
+      expect(await read()).toBeNull();
+      documents.set('series/alpha', { ...source, items: [], sermonIds: [unrelated.refId] });
+      expect(await read()).toMatchObject({ member: resource });
+      documents.set('series/alpha', source);
+
       const nextVersion = (originalCatalog.version as number) + 1;
       documents.set(catalogPath, { ...originalCatalog, version: nextVersion,
         _dataEngine: { ...(originalCatalog._dataEngine as Raw), revision: nextVersion + 1 } });
@@ -909,6 +928,13 @@ describe('relation scope with unrelated owner documents', () => {
       putSeries('wrong-destination', [sermon]);
       expect(await readSeriesRemovalProof(owner, seriesA, resource, { ...seriesB, id: 'wrong-destination' })).toBeNull();
       const destination = documents.get('series/beta')!;
+      // A display fallback cannot establish that an untyped row is a sermon.
+      documents.set('series/beta', { ...destination, items: [unrelated, { ...sermon, type: 'unknown' }] });
+      expect(await read()).toBeNull();
+      documents.set('series/beta', { ...destination, items: [], sermonIds: [unrelated.refId, sermon.refId] });
+      expect(await read()).toMatchObject({ member: resource });
+      documents.set('series/beta', { ...destination, items: [], sermonIds: [sermon.refId, sermon.refId] });
+      expect(await read()).toBeNull();
       documents.set('series/beta', { ...destination, items: [unrelated] });
       expect(await read()).toBeNull();
       expect(transactionWrites).toHaveLength(before);
@@ -1037,6 +1063,8 @@ describe('relation scope with unrelated owner documents', () => {
             expect(transactionReadBatches.at(-1)).toHaveLength(sources.length + (destination ? 4 : 3) + 8);
             const first = documents.get('series/independent')!;
             for (const invalid of [undefined, { ...first, userId: 'elsewhere' }, { ...first, _dataEngine: undefined },
+              { ...first, items: [unrelated], sermonIds: [unrelated.refId, sermon.refId] },
+              { ...first, items: [{ type: 'sermon' }], sermonIds: [] },
               { ...first, items: [], sermonIds: [sermon.refId] }]) {
               if (invalid) documents.set('series/independent', invalid);
               else documents.delete('series/independent');
