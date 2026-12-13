@@ -13,7 +13,7 @@ import { createIndexedDbCommitStore } from '../commits.client';
 import { projectMembershipAction, seriesCommandParticipant } from '../membershipIntent';
 import { MembershipScope, validateMembershipScope, type MembershipPin, type MembershipScopePort, type MembershipScopeRecord } from '../membershipScope';
 import { createIndexedDbMembershipScopes } from '../membershipScopes.client';
-import { GUARDED_CREATION_SCOPE_PREFIX } from '../membershipStageKey';
+import { GUARDED_CREATION_SCOPE_PREFIX, GUARDED_MEMBERSHIP_SCOPE_PREFIX } from '../membershipStageKey';
 import { DataEngineRuntime } from '../runtime';
 import { DataSession } from '../session';
 import { createEngineStorageTransaction, engineOwnerRange } from '../storage.client';
@@ -824,6 +824,69 @@ describe('DataEngine membership ownership', () => {
     await expect(t.engine.recoverMembership(recovery[0].scopeId)).rejects.toThrow('no longer exists');
     t.engine.dispose();
   });
+  it.each(['remove', 'assign', 'reorder', 'legacy'] as const)(
+    'one receipt protects a finished series edit from a late Save (%s)', async mode => {
+      const t = engineFixture();
+      try {
+        const second = { ...member, id: 'group-two', refId: 'two', position: 2 };
+        if (mode === 'reorder') t.cache.set('a', { ...snapshot('a'), value: { ...snapshot('a').value!, items: [member, second], seriesKind: 'group' } });
+        const scope = mode === 'legacy' ? t.begin('old-membership') : await t.engine.beginMembership();
+        if (mode === 'reorder') await scope.update({ kind: 'reorder', seriesId: 'a', itemIds: [second.id, member.id] }, second.id);
+        else await scope.update(mode === 'remove' ? { kind: 'remove', refs: [ref] } : move);
+
+        const time = mode === 'remove' ? null : { earliestMs: 1_800_000_300_000, latestMs: 1_800_000_360_004, provisionalOffsetMs: 0 };
+        const { scopeId } = scope.getState().record;
+        const delayed = MembershipScope.restore((await t.scopes.read('owner', scopeId))!, t.port);
+        // The first tab froze the exact selection, but could not capture the request yet.
+        t.save.mockRejectedValueOnce(new Error('interrupted before capture'));
+        await expect(delayed.save(time)).rejects.toThrow('interrupted before capture');
+        const frozen = (await t.scopes.read('owner', scopeId))!;
+        const ids = await MembershipScope.restore(frozen, t.port).save();
+        const requests = await t.commits.list('owner');
+        expect(ids).toHaveLength(mode === 'assign' || mode === 'legacy' ? 2 : 1);
+        expect(requests.map(row => row.id)).toEqual(ids);
+        for (const row of requests) {
+          expect(row.seriesMembership?.time).toEqual(time);
+          await t.commits.compareAndSet(row, { ...row, state: 'acknowledged', result: {
+            kind: 'acknowledged', operationId: row.id, snapshot: { ...row.baseline, value: row.value },
+          } });
+        }
+        await t.scopes.compact('owner', scopeId);
+        await t.commits.releaseProjection!('owner', ids);
+        expect(await t.scopes.completion('owner', scopeId)).toBe('acknowledged');
+        expect(await t.commits.list('owner')).toEqual([]);
+        await expect(delayed.save()).resolves.toEqual(ids);
+        expect(delayed.getState().record.seriesMembershipTime).toEqual(time);
+        expect(await t.commits.list('owner')).toEqual([]);
+        for (const row of requests) {
+          // A legacy stage still has writers that know only the generation guard.
+          expect(t.disk.rows.has(JSON.stringify(commitGenerationKey(row)))).toBe(mode === 'legacy');
+          if (mode !== 'legacy') await expect(t.commits.create({ ...row, id: 'late-save', retentionScope: undefined }))
+            .rejects.toMatchObject({ code: 'membership-stage-changed' });
+        }
+      } finally { t.engine.dispose(); }
+    });
+
+  it('refuses a partial move or changed words before capturing either series', async () => {
+    const t = engineFixture();
+    try {
+      const scope = await t.engine.beginMembership();
+      await scope.update(move);
+      const restored = MembershipScope.restore(scope.getState().record, t.port);
+      const capture = t.save.getMockImplementation()!;
+      t.save.mockImplementationOnce(async captures => {
+        const [from, to] = captures;
+        const changed = { ...to, captured: { ...to.captured, draft: { ...to.captured.draft!, title: 'Not the frozen title' } } };
+        await expect(capture([from])).rejects.toMatchObject({ code: 'membership-stage-changed' });
+        await expect(capture([from, changed])).rejects.toMatchObject({ code: 'membership-stage-changed' });
+        await expect(capture([to, from])).rejects.toMatchObject({ code: 'membership-stage-changed' });
+        expect(await t.commits.list('owner')).toEqual([]);
+        return capture(captures);
+      });
+      await expect(restored.save(null)).resolves.toHaveLength(2);
+    } finally { t.engine.dispose(); }
+  });
+
   it('keeps the action time and exact removal in a one-series queue row', async () => {
     const t = engineFixture(), scope = await t.engine.beginMembership();
     const time = { earliestMs: 1000, latestMs: 1004 };
@@ -1879,8 +1942,8 @@ describe('DataEngine membership ownership', () => {
 });
 
 
-it('retains captured identity across ACK projection before the saving stage records request IDs', async () => {
-  const t = fixture(), scope = t.begin(); await scope.update(move);
+it.each(['scope', GUARDED_MEMBERSHIP_SCOPE_PREFIX + 'early-answer'])('retains captured identity before the stage records request IDs (%s)', async scopeId => {
+  const t = fixture(), scope = t.begin(scopeId); await scope.update(move);
   t.persist.mockImplementation(async (record, revision) => {
     if (record.phase === 'submitted') throw new Error('crash before completion');
     return t.scopes.persist(record, revision);
@@ -1895,10 +1958,11 @@ it('retains captured identity across ACK projection before the saving stage reco
   });
   expect(await t.commits.list('owner')).toHaveLength(2);
   t.persist.mockImplementation((record, revision) => t.scopes.persist(record, revision));
-  const recovered = MembershipScope.restore((await t.scopes.read('owner', 'scope'))!, t.port);
+  const recovered = MembershipScope.restore((await t.scopes.read('owner', scopeId))!, t.port);
   expect(await recovered.save()).toEqual(first.map(request => request.id));
-  await t.scopes.compact('owner', 'scope');
+  await t.scopes.compact('owner', scopeId);
   expect(await t.commits.list('owner')).toEqual([]);
+  for (const row of first) expect(t.disk.rows.has(JSON.stringify(commitGenerationKey(row)))).toBe(scopeId === 'scope');
 });
 
 it('keeps an already-satisfied target in the atomic move so its deletion can refuse source removal', async () => {

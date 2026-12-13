@@ -410,3 +410,41 @@ it('lists only held capture references, excluding membership and released scopes
   expect(await commits.listCaptures!('owner', 'draft-capture:v1:')).toEqual([]);
   expect((await commits.listCaptures!('owner', 'membership-')).map(row => row.id)).toEqual([membership.id]);
 });
+
+describe('generation watermarks (BUG-20261113-generation-watermarks-never-collected)', () => {
+  const sessions = 50;
+  const generationRows = () => [...storage.rows.keys()].filter(key => JSON.parse(key)[0] === 'generation');
+  const closeSession = async (commits: ReturnType<typeof createIndexedDbCommitStore>, editorId: string, id: string) => {
+    await commits.activateOrdinaryEditor!('owner', editorId);
+    const created = await commits.create(request(id, editorId));
+    await commits.compareAndSet(created, acknowledge(created));
+    await commits.releaseProjection!('owner', [created.id]);
+    await commits.retireOrdinaryEditor!('owner', editorId);
+  };
+
+  it('leaves no row behind after many closed ordinary editors, and refuses every late writer of a closed one', async () => {
+    const commits = createIndexedDbCommitStore();
+    const editors = Array.from({ length: sessions }, (_unused, index) => retirableEditorIdentity('tab', snapshot.resource, 'study-note', 'opening-' + index));
+    for (const [index, editorId] of editors.entries()) await closeSession(commits, editorId, 'save-' + index);
+    expect(generationRows()).toEqual([]);
+    // The watermark is gone, so the refusal rests on the closed admission: the writer of a closed
+    // tab cannot capture again under the same name, at any generation.
+    for (const [index, editorId] of editors.entries()) {
+      await expect(commits.create(request('late-' + index, editorId, 1))).rejects.toMatchObject({ code: 'commit-editor-closed' });
+      await expect(commits.create(request('later-' + index, editorId, 2))).rejects.toMatchObject({ code: 'commit-editor-closed' });
+    }
+    expect(await commits.list('owner')).toEqual([]);
+  }, 30000);
+
+  it('keeps the watermark of an editor that is still open, so a replayed generation is refused', async () => {
+    const commits = createIndexedDbCommitStore();
+    const editorId = retirableEditorIdentity('tab', snapshot.resource, 'study-note', 'open');
+    await commits.activateOrdinaryEditor!('owner', editorId);
+    const first = await commits.create(request('first', editorId));
+    await commits.compareAndSet(first, acknowledge(first));
+    await commits.releaseProjection!('owner', [first.id]);
+    await createCommitCollectionWindow().begin('owner')();
+    expect(generationRows()).toHaveLength(1);
+    await expect(commits.create(request('replayed', editorId, 1))).rejects.toMatchObject({ code: 'commit-generation-complete' });
+  });
+});

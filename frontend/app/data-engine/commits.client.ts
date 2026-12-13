@@ -17,9 +17,9 @@ import { isolateLegacyHardQuestionRequests } from './hardQuestionRequestStorage.
 import { awaitingManualReceipt, reconcileManualCaptures } from './manualScope';
 import { readDocumentManualScopes, writeManualChoiceRecoveries, type ManualStorageRecord } from './manualScopes.client';
 import { membershipProofStillHolds } from './membershipDelivery';
-import { admitsGuardedCreationCapture, type MembershipScopeRecord } from './membershipScope';
+import { admitsGuardedMembershipCapture, type MembershipScopeRecord } from './membershipScope';
 import { matchesDurableMembershipStage } from './membershipScopes.client';
-import { isGuardedCreationScope, membershipStageChanged, membershipStageKey, usesGuardedCreationStage } from './membershipStageKey';
+import { guardedMembershipRequestKind, isGuardedMembershipScope, membershipStageChanged, membershipStageKey } from './membershipStageKey';
 import { readOrdinaryEditorLease } from './ordinaryEditorLeases.client';
 import { MAX_RELATION_RESOURCES } from './protocol';
 import { isOnlySubmittedCopy, isRecoverableCheckpoint, reconcileRecoveryRecord, recoveryCheckpointId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
@@ -108,7 +108,7 @@ function recordedClosedChoice(request: CommitRequest) {
   if (request.closedPlanTemplateNameChoice) return 'plan-template-name';
 }
 
-type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic' | 'closed-field-choice' | 'guarded-creation';
+type CaptureAdmission = 'ordinary' | 'transfer' | 'resume' | 'meeting-resume' | 'leased-atomic' | 'closed-field-choice' | 'guarded-membership';
 
 const COMMIT_EDITOR_CLOSED = 'commit-editor-closed';
 const closedAtomicCapture = () => Object.assign(new Error('The atomic action capture has closed'), { code: COMMIT_EDITOR_CLOSED });
@@ -146,7 +146,7 @@ function writeRecord(store: IDBObjectStore, read: StorageRead, request: CommitRe
         });
       });
     });
-    if (usesGuardedCreationStage(frozen) && admission !== 'guarded-creation') throw membershipStageChanged();
+    if (guardedMembershipRequestKind(frozen) && admission !== 'guarded-membership') throw membershipStageChanged();
     const action = readRetirableActionEditor(frozen.editorId);
     if (action) {
       if (admission === 'closed-field-choice' && closedField && closedChoiceField(frozen.editorId, frozen) === closedField) {
@@ -252,12 +252,12 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
           if (!--remaining) done(result);
         }, admission));
       };
-      const guarded = frozen.find(usesGuardedCreationStage);
+      const guarded = frozen.find(guardedMembershipRequestKind);
       if (!guarded) { capture(lease ? 'leased-atomic' : 'ordinary'); return; }
-      if (!isGuardedCreationScope(guarded.retentionScope)) throw membershipStageChanged();
+      if (!isGuardedMembershipScope(guarded.retentionScope)) throw membershipStageChanged();
       read(store.get(membershipStageKey(guarded.owner, guarded.retentionScope)), (stage: MembershipScopeRecord | undefined) => {
-        if (!admitsGuardedCreationCapture(stage, frozen)) throw membershipStageChanged();
-        capture('guarded-creation');
+        if (!admitsGuardedMembershipCapture(readDraftActionTimes(stage, 'membership'), frozen)) throw membershipStageChanged();
+        capture('guarded-membership');
       });
     });
   };

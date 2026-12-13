@@ -62,7 +62,7 @@ import { captureMembershipPins } from './membershipCapture';
 import { catalogCopiesAgree, catalogMembershipMatches, catalogMembershipTarget, catalogSeries, describeActionDelivery, describeMembershipDelivery, directMembershipProofTarget, matchesReorderCapture, membershipActionStandsAlone, membershipProofStillHolds, singleSeriesProofMatches, waitsForRelatedMembership, type MembershipDelivery } from './membershipDelivery';
 import { membershipItems, showsSeriesMembershipComparison } from './membershipIntent';
 import { MembershipScope, type MembershipScopeRecord } from './membershipScope';
-import { GUARDED_CREATION_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
+import { GUARDED_CREATION_SCOPE_PREFIX, GUARDED_MEMBERSHIP_SCOPE_PREFIX, membershipStageChanged } from './membershipStageKey';
 import { continueRefusedNote, reviewRefusedNote, type NoteBodyContinuation } from './noteRefusalContinuation';
 import { isOccasionTopicDeletion, OCCASION_TOPIC_PLACES_CHANGED, occasionTopicDeletionFailed, pendingOccasionTopicOpening } from './occasionTopicDeletion';
 import { OpenEditorJournal, OpenEditorRequests } from './openEditorRequests';
@@ -915,7 +915,7 @@ export class DataEngine {
   }
 
   private async openMembershipScope(owner: string, generation: number, state: CollectionState, requests: CommitRequest[]): Promise<MembershipScope> {
-    const scopeId = this.options.operationId();
+    const scopeId = GUARDED_MEMBERSHIP_SCOPE_PREFIX + this.options.operationId();
     const scope = MembershipScope.begin(owner, scopeId, captureMembershipPins(owner, state, requests), this.membershipPort(owner, generation), state.version);
     this.membershipPresence.set(scope, this.recoveryPresence.hold(owner, 'membership', [scopeId]));
     this.membershipForms.set(scopeId, scope);

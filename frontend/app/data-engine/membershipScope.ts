@@ -86,19 +86,19 @@ function captureMembershipRequests(record: MembershipScopeRecord): AtomicCapture
 }
 
 /** The native transaction must still see the saving stage for this entire capture. */
-export function admitsGuardedCreationCapture(record: MembershipScopeRecord | undefined, requests: readonly CommitRequest[]): boolean {
+export function admitsGuardedMembershipCapture(record: MembershipScopeRecord | undefined, requests: readonly CommitRequest[]): boolean {
   const [first] = requests;
-  if (!record?.creation || !first || record.phase !== 'saving') return false;
+  if (!record || 'closed' in record || !first || record.phase !== 'saving') return false;
   validateMembershipScope(record);
   const captures = captureMembershipRequests(record);
   if (captures.length !== requests.length) return false;
-  if (captures.length === 1 ? Boolean(first.atomic)
-    : first.atomic?.kind !== 'create-member' || first.atomic.id !== first.id
-      || !equalValues(first.atomic.participants, requests.map(request => request.id))) return false;
+  const atomic = captures.length === 1 ? undefined : {
+    id: first.id, participants: requests.map(request => request.id), ...(record.creation && { kind: 'create-member' }),
+  };
   return captures.every((capture, index) => {
     const request = requests[index];
     return request.owner === record.owner && request.retentionScope === record.scopeId && record.generation === request.editGeneration
-      && request.editorId === capture.editorId && equalValues(request.atomic, first.atomic)
+      && request.editorId === capture.editorId && equalValues(request.atomic, atomic)
       && equalValues(request.baseline, capture.captured.confirmed) && equalValues(request.value, capture.captured.draft)
       && (capture.predecessorId ?? null) === request.predecessor && equalValues(request.seriesMembership, capture.seriesMembership);
   });

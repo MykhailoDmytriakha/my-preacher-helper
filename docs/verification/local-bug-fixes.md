@@ -14501,3 +14501,7 @@ An answer that stops before it changes anything (the row was deleted, the saved 
 ### 2026-12-13 — Verify every closed preparation field on return (BUG-20261202-refused-document-edit-offered-when-server-equal)
 
 The check that retires an already saved preparation text now covers the thesis choices, the goal type, the repeated words and the passage. Each compares exactly one submitted field. A deliberate answer to a comparison is never retired by coincidence, and an unedited reader that opened on return does not stand for a separate draft.
+
+### 2026-12-13 — Guard the capture of a series change (BUG-20261202-settled-series-removal-still-offered)
+
+A series change is captured under a stage that an older tab does not know, as document creation already was. It can neither collect the request early nor capture it again. Existing stages keep their keys.
