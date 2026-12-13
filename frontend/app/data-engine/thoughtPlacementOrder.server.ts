@@ -2,6 +2,7 @@ import { mergeSections } from '@/utils/mergeSections';
 import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/utils/thoughtOrdering';
 
 import { equalValues, object } from './fieldValues';
+import { planIndependentCards } from './independentCardMoves.server';
 import { prepareOutlinePlacementRepair } from './outlinePlacementRepair';
 import { mergeFields } from './protocol';
 import { orderRowDetails, wasRepairedFrom } from './rowDetailOrder.server';
@@ -131,6 +132,11 @@ export function orderThoughtPlacement(command: DataCommand, current: ResourceSna
     const disputed = uncertain && thoughtPlacementConflictId(uncertain.path);
     return disputed ? [{ rowId: disputed, incomingWins: false }] : [];
   });
+  const moves = order.fields.get('outlineLocation') ?? [];
+  if (normalized.kind === 'update' && !decisions.length && !order.uncertain.length && moves.length === 1 && moves[0].stamp) {
+    const cards = planIndependentCards(normalized, current, raw, moves[0].stamp);
+    if (cards) return { ...order, ...cards, repairs };
+  }
   if (normalized.kind !== 'update' || positioned.kind !== 'update' || !current.value || !decisions.length) return { ...order, command: normalized, repairs };
   const live = current.value;
   const opening = positioned.changes.find(change => change.path.length === 1 && change.path[0] === 'thoughts');

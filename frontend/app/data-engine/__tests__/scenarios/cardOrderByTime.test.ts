@@ -16,12 +16,16 @@ const order = (document: DocumentData | null) => (document!.structure as { main:
 
 let world: DeviceWorld;
 afterEach(() => world.dispose());
-async function pair(clocks = true) {
+async function pair(clocks: boolean | 'overlap' = true, start = opening) {
   world = new DeviceWorld();
-  await world.seed(sermonRef, opening);
+  await world.seed(sermonRef, start);
   const mac = await world.device('mac'), phone = await world.device('phone');
   const onMac = await mac.open(sermonRef), onPhone = await phone.open(sermonRef);
   if (!clocks) for (const device of [mac, phone]) jest.spyOn(device.clock, 'capture').mockReturnValue(undefined);
+  if (clocks === 'overlap') {
+    const time = { earliestMs: world.now - 5, latestMs: world.now };
+    for (const device of [mac, phone]) jest.spyOn(device.clock, 'capture').mockReturnValue(time);
+  }
   mac.goOffline();
   const move = async (device: WorldDevice, editor: ManagedEditor, id: string, index: number) => {
     await device.run(async () => {
@@ -42,7 +46,14 @@ async function pair(clocks = true) {
     const questions = (await world.questions()).map(({ device, kind }) => `${device}: ${kind}`);
     return { order: order((await world.snapshot(sermonRef)).value), questions };
   };
-  return { mac: (id: string, index: number) => move(mac, onMac, id, index), phone: (id: string, index: number) => move(phone, onPhone, id, index), finish };
+  const rename = async () => {
+    await phone.save(sermonRef, value => ({ ...value, title: 'Title from the phone',
+      outline: { introduction: [], main: [{ id: 'point', text: 'Point on the phone' }], conclusion: [] },
+      thoughts: (value!.thoughts as DocumentData[]).map(row => row.id === 'a' ? { ...row, text: 'A on the phone' } : row),
+    }));
+    await world.settle();
+  };
+  return { rename, mac: (id: string, index: number) => move(mac, onMac, id, index), phone: (id: string, index: number) => move(phone, onPhone, id, index), finish };
 }
 
 it('keeps the later place of the same card, whichever move arrives last', async () => {
@@ -73,10 +84,97 @@ it('asks when the moves of the same card have no time', async () => {
   expect(await finish()).toEqual({ order: 'bcdae', questions: ['mac: conflict'] });
 });
 
-// Both moves could be kept without a question. Until the lists are put together card by card, the person decides and nothing is dropped.
-it('asks about moves of two different cards and keeps both until then', async () => {
+it.each([false, true])('keeps both independent moves with later words (reverse delivery %s)', async reverse => {
+  const { mac, phone, finish, rename } = await pair();
+  if (reverse) {
+    await mac('a', 1);
+    await phone('e', 0);
+  } else {
+    await phone('a', 1);
+    await mac('e', 0);
+  }
+  await rename();
+  expect(await finish()).toEqual({ order: 'ebacd', questions: [] });
+  const saved = (await world.snapshot(sermonRef)).value!;
+  expect(saved.thoughtsBySection).toEqual(board([...'ebacd']));
+  expect(saved.title).toBe('Title from the phone');
+  expect((saved.outline as { main: DocumentData[] }).main[0].text).toBe('Point on the phone');
+  expect((saved.thoughts as DocumentData[]).find(row => row.id === 'a')!.text).toBe('A on the phone');
+});
+
+it.each([false, true])('keeps both separate positions in one point (reverse delivery %s)', async reverse => {
   const { mac, phone, finish } = await pair();
+  if (reverse) {
+    await mac('a', 1);
+    await phone('e', 3);
+  } else {
+    await phone('a', 1);
+    await mac('e', 3);
+  }
+  expect(await finish()).toEqual({ order: 'baced', questions: [] });
+  expect((await world.snapshot(sermonRef)).value!.thoughtsBySection).toEqual(board([...'baced']));
+});
+
+it.each([false, 'overlap'] as const)('asks about different cards without reliable time (%s)', async clocks => {
+  const { mac, phone, finish } = await pair(clocks);
   await mac('a', 1);
   await phone('e', 0);
   expect(await finish()).toEqual({ order: 'eabcd', questions: ['mac: conflict'] });
+});
+
+it('asks when each gesture breaks the other chosen gap', async () => {
+  const { mac, phone, finish } = await pair();
+  await mac('a', 2);
+  await phone('d', 1);
+  expect(await finish()).toEqual({ order: 'adbce', questions: ['mac: conflict'] });
+});
+
+it('cannot attribute a changed board to the latest card stamp without both exact orders', async () => {
+  const { mac, phone, finish } = await pair();
+  await mac('a', 1);
+  await phone('e', 0);
+  const path = 'sermons/' + sermonRef.id;
+  const raw = world.server.documents.get(path)! as DocumentData;
+  const metadata = { ...raw._dataEngine as DocumentData };
+  delete metadata.lastCardMove;
+  world.server.documents.set(path, { ...raw, _dataEngine: metadata });
+  expect(await finish()).toEqual({ order: 'eabcd', questions: ['mac: conflict'] });
+});
+
+it('does not decide between two different cards placed in the same gap', async () => {
+  const { mac, phone, finish } = await pair();
+  await mac('a', 1);
+  await phone('e', 2);
+  expect(await finish()).toEqual({ order: 'abecd', questions: ['mac: conflict'] });
+});
+
+it.each([false, true])('keeps both moves inside their own point or subpoint, nested: %s', async nested => {
+  const all = board([...'xabcdey']);
+  const doc = { ...opening, structure: all, thoughtsBySection: all,
+    outline: { introduction: [], conclusion: [], main: [
+      { id: 'other', text: 'Other', subPoints: [] },
+      { id: 'point', text: 'Point', subPoints: [{ id: 'sub', text: 'Nested', position: 1000 }] },
+      { id: 'last', text: 'Last', subPoints: [] },
+    ] },
+    thoughts: [...'xabcdey'].map(id => ({
+      id, text: id, date: '2026-12-07', tags: ['main'], outlinePointId: id === 'x' ? 'other' : id === 'y' ? 'last' : 'point',
+      subPointId: nested && ids.includes(id) ? 'sub' : null,
+    })) };
+  const { mac, phone, finish } = await pair(true, doc);
+  await mac('a', 2);
+  await phone('e', 1);
+  expect(await finish()).toEqual({ order: 'xebacdy', questions: [] });
+  expect((await world.snapshot(sermonRef)).value!.thoughts).toEqual(doc.thoughts);
+});
+
+it.each([false, true])('keeps both moves when E went first and A moved later, reverse delivery %s', async reverse => {
+  const { mac, phone, finish } = await pair();
+  if (reverse) {
+    await mac('e', 0);
+    await phone('a', 1);
+  } else {
+    await phone('e', 0);
+    await mac('a', 1);
+  }
+  expect(await finish()).toEqual({ order: 'ebacd', questions: [] });
 });

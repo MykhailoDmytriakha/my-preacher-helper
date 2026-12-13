@@ -57,6 +57,7 @@ import { hardQuestionThemeListPath } from './hardQuestionThemeLists';
 import { displacedThemeRows, metadataAfterHardQuestionThemeRows, orderHardQuestionThemeRows, THEME_ROW_HISTORY } from './hardQuestionThemeOrder.server';
 import { homileticComparisonList, homileticHistoryCollection, homileticLists, homileticTitlePolicy, HOMILETIC_POSITION_PROJECTION, HOMILETIC_POSITION_REVIEW, type HomileticHistoryChange, type HomileticHistoryPage, type HomileticList } from './homileticPlan';
 import { boundHomileticMetadata, homileticTitleSnapshot, metadataAfterHomileticPlans, orderHomileticPlans } from './homileticPlanOrder.server';
+import { metadataAfterCardMoves } from './independentCardMoves.server';
 import { memberKey, membershipItems } from './membershipIntent';
 import { retainedRowMoves } from './movedRows.server';
 import { isOccasionTopicDeletion, occasionTopicDeletionProofMatches } from './occasionTopicDeletion';
@@ -908,7 +909,9 @@ async function persistAcceptedCommand(transaction: Transaction, { owner, command
     const thoughtText = metadataAfterRowDetails({ ...snapshot, metadata: topicOutcome }, raw, THOUGHT_TEXT_POLICY, primary ? thoughtTextOrder : undefined);
     const thoughtLock = metadataAfterRowDetails({ ...snapshot, metadata: thoughtText }, raw, THOUGHT_LOCK_POLICY, primary ? thoughtLockOrder : undefined);
     const thoughtPlacement = metadataAfterRowDetails({ ...snapshot, metadata: thoughtLock }, raw, THOUGHT_PLACEMENT_POLICY, primary ? thoughtPlacementOrder : undefined, primary ? thoughtPlacementOrder?.repairs : undefined);
-    const basisFields = metadataAfterHardQuestionBasisFields({ ...snapshot, metadata: thoughtPlacement }, raw, primary ? basisOrder : undefined);
+    const boardProof = primary && thoughtPlacementOrder && 'boardProof' in thoughtPlacementOrder ? thoughtPlacementOrder.boardProof : undefined;
+    const board = metadataAfterCardMoves({ ...snapshot, metadata: thoughtPlacement }, raw, boardProof);
+    const basisFields = metadataAfterHardQuestionBasisFields({ ...snapshot, metadata: board }, raw, primary ? basisOrder : undefined);
     const groupTitles = metadataAfterRowDetails({ ...snapshot, metadata: basisFields }, raw, HARD_QUESTION_GROUP_TITLE_POLICY,
       primary ? groupTitleOrder : undefined);
     const themeRows = metadataAfterHardQuestionThemeRows({ ...snapshot, metadata: groupTitles }, raw, primary ? themeRowOrder?.moves : undefined);

@@ -14425,3 +14425,9 @@ Record the actual words, the row identity and the moment of the edit for a sketc
 ### 2026-12-13 — Exercise waiting saves across document types (BUG-20261016-engine-asks-instead-of-chronology)
 
 Keep the reproducible answer sequences in the regular suite, including edits after a sketch, a deleted thought and a deleted council section. Additional random exploration and single-history replay are opt-in diagnostics. The fixed examples are in the 99 passing focused cases, with no expected failures. The combined emulator build also exercised the sketch and date recovery screens. See `dec13-editor-and-actions/runs/check-35-36-integration-green.log`.
+
+### 2026-12-13 — Keep compatible card moves under one point (BUG-20261213-two-cards-moves-ask)
+
+Match the two board aliases and the exact old order, card identities, section and action times. Project just the slots in that point. A newer gesture can already leave the entire intended order in place. Accept that result without requiring a second visible change. Other rows and newer words remain untouched.
+
+Four initial failures, four more boundary cases, and two failing properties in the follow-up sweep. The final sweep passed all 12 checks. Of 320 timed pairs tested in both delivery orders, 182 agreed without a question, 138 asked both ways and none asked in only one direction (previously 30). The sweep also covers missing and overlapping times. Chrome drag and drop on the emulator confirmed both deliveries, separate destinations, three preserved phone edits, and a retained question for unresolved choices. For the follow-up, moving A after B and then B after C now reopens as ACBDE either way. Evidence is in `dec13-editor-and-actions/proof/cards` and `runs/moving`.
