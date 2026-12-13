@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { findSubPointParent, outlineSubpointGap, placeOutlineSubpoint, projectOutlineSubpoint, SECTION_KEYS } from '@/utils/outlineDnd';
+import { findSubPointParent, outlineSubpointGap, outlineSubpointPlaces, placeOutlineSubpoint, projectOutlineSubpoint, SECTION_KEYS } from '@/utils/outlineDnd';
 import { sortSubPointsByPosition } from '@/utils/subPoints';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
@@ -71,6 +71,39 @@ function verifiedMoves(opening: SermonOutline, proposed: SermonOutline, gestures
   return moves.length === latest.size ? moves : undefined;
 }
 
+/** A signed move on another device can take one of the two neighbours away.
+ * Resolve against the remaining side only when that neighbour itself stayed put. */
+function remainingNeighbour(move: OutlineSubpointMove, live: SermonOutline, state: Tracking | undefined, since = move.observedRevision): OutlineSubpointMove {
+  const { parentId, previous, next } = move.destination;
+  if (!state || since < state.floor || !previous || !next) return move;
+  const left = findSubPointParent(live, previous), right = findSubPointParent(live, next);
+  if (!left || !right || (left.point.id === parentId) === (right.point.id === parentId)) return move;
+  const side = left.point.id === parentId ? 'previous' : 'next';
+  const kept = side === 'previous' ? previous : next;
+  const departed = side === 'previous' ? next : previous;
+  const newer = state.proofs.filter(proof => proof.revision > since);
+  if (newer.some(proof => proof.move.subPointId === kept)
+    || !newer.some(proof => proof.move.subPointId === departed && proof.move.destination.parentId !== parentId)) return move;
+  const point = outlineSubpointPlaces(live, move.subPointId).find(item => item.point.id === parentId);
+  const destination = point?.places.find(place => place.gap[side] === kept)?.gap;
+  return destination ? { ...move, destination } : move;
+}
+
+function replayPlan(moves: OutlineSubpointMove[], gestures: readonly OutlineSubpointMove[], live: SermonOutline, state: Tracking | undefined) {
+  // verifiedMoves has replayed every original gesture. Only an independent destination
+  // can be updated both here and in the command replay, without guessing an intermediate gap.
+  if (!state || moves.length !== gestures.length) return { moves, gestures };
+  const moving = new Set(moves.map(move => move.subPointId));
+  const touches = ({ previous, next }: OutlineSubpointGap) => Boolean((previous && moving.has(previous)) || (next && moving.has(next)));
+  const adjusted = moves.map((move, index) => {
+    if (touches(move.destination) || !equalValues(move.destination, gestures[index].destination)) return move;
+    const placement = remainingNeighbour(move, live, state);
+    return touches(placement.destination) ? move : placement;
+  });
+  return { moves: adjusted, gestures: gestures.map((gesture, index) =>
+    adjusted[index] === moves[index] ? gesture : { ...gesture, destination: adjusted[index].destination }) };
+}
+
 function decidePlacements(moves: readonly OutlineSubpointMove[], live: SermonOutline, state: Tracking | undefined,
   revision: number, operationId: string, serverMs: number) {
   const proofs: Omit<Proof, 'revision'>[] = [];
@@ -93,7 +126,9 @@ function decidePlacements(moves: readonly OutlineSubpointMove[], live: SermonOut
       const storedTime = acceptedTime(previous.move.time, serverMs);
       const order = time && storedTime ? compareActionTime(time, storedTime) : 0;
       const samePlace = equalValues(saved, move.destination);
-      if (!equalValues(saved, previous.move.destination) || (!order && !samePlace)) {
+      // A later move of a neighbour may have changed the exact gap since this receipt.
+      const accepted = remainingNeighbour(previous.move, live, state, previous.revision);
+      if (!equalValues(saved, accepted.destination) || (!order && !samePlace)) {
         disputed.push(subPointId);
         continue;
       }
@@ -164,9 +199,10 @@ export function orderOutlineSubpoints(command: DataCommand, current: ResourceSna
     const proofs = moves.map(move => ({ move: { ...move, time: acceptedTime(move.time, serverMs) }, operationId: command.operationId }));
     if (moves.every(move => move.observedRevision === metadata.revision)) return { ...unchanged, proofs };
   }
+  const replay = replayPlan(moves, command.outlineSubpointMoves, live, state);
   let mine = proposed;
   const { proofs, displaced, destinations, disputed, align } =
-    decidePlacements(moves, live, state, metadata.revision, command.operationId, serverMs);
+    decidePlacements(replay.moves, live, state, metadata.revision, command.operationId, serverMs);
   // Undo the gesture in the author's copy before merging its words. Its original
   // gap belongs to that copy. A gap from the other device can name different
   // neighbours and make a second, unintended change to the list.
@@ -193,7 +229,7 @@ export function orderOutlineSubpoints(command: DataCommand, current: ResourceSna
     return competingIds.length ? resolvedComparison([]) : unchanged;
   }
   const winning = new Set(destinations.map(move => move.subPointId));
-  for (const move of command.outlineSubpointMoves) {
+  for (const move of replay.gestures) {
     if (!winning.has(move.subPointId)) continue;
     // Use the displayed order, retaining each sibling's place among the sermon's thoughts.
     // Honour the authored position only if it still fits between the two neighbours.
