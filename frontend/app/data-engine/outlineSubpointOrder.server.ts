@@ -266,10 +266,12 @@ export function orderOutlineSubpoints(command: DataCommand, current: ResourceSna
 const subpointIds = (outline: SermonOutline) => new Set(topology(outline).flatMap(([, children]) => children));
 
 /** Whether a sub-point both plans hold changed its place without a signed move. A row that was only added or removed moved nobody. */
-function movedUnsigned(before: SermonOutline, after: SermonOutline, signed: ReadonlySet<string>) {
+function movedUnsigned(before: SermonOutline, after: SermonOutline, signed: ReadonlySet<string>, order: 'stored' | 'displayed') {
   const earlier = subpointIds(before), later = subpointIds(after);
   const skip = new Set([...signed, ...[...earlier, ...later].filter(id => !earlier.has(id) || !later.has(id))]);
-  const places = (outline: SermonOutline) => topology(outline, skip).filter(([, children]) => children.length);
+  // Moving a row can sort its neighbours in storage without moving them on the sermon board.
+  // Keep the stored order for the existing tracking digest and for template editors.
+  const places = (outline: SermonOutline) => topology(outline, skip, order).filter(([, children]) => children.length);
   return !equalValues(places(before), places(after));
 }
 
@@ -294,7 +296,7 @@ export function metadataAfterOutlineSubpointOrder(snapshot: ResourceSnapshot, ra
   const state = sameGeneration && before ? tracking(prior, before, metadata.revision - 1) : undefined;
   const accepted = proofs.filter(({ move }) => equalValues(outlineSubpointGap(outline, move.subPointId), move.destination));
   const moved = new Set(accepted.map(({ move }) => move.subPointId));
-  const unsigned = !before || movedUnsigned(before, outline, moved);
+  const unsigned = !before || movedUnsigned(before, outline, moved, field === 'outline' ? 'displayed' : 'stored');
   const brokenHead = object(prior) && prior.outlineSubpointPlacement !== undefined && !state;
   let floor = unsigned || !sameGeneration || brokenHead ? metadata.revision : state?.floor ?? metadata.revision - 1;
   const removed = before && !unsigned ? removals(before, outline, metadata.revision) : [];

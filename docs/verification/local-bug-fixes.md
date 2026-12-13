@@ -14461,3 +14461,9 @@ Chrome on the emulator reproduced a blocked Keep on the sermon title. Both choic
 Reconstruct the submitted preparation value using exactly one text field before offering to retain the saved version. Do not suppress other drafts. An unedited reader opened on return can only stand for a duplicate if its original save remains available. Two independent saves of the same words remain distinct. Six failures on the combined build became seven passes, then 14 cases including later edits and reopening a cleared field passed.
 
 Chrome on the emulator reproduced recovery for a settled Main Idea edit. Five follow-up runs checked a match, empty text with two returns, a one-character mismatch, a collapsed step and typing in a neighboring field during the read. The changed field survived and the check sent no duplicate save. See `dec13-editor-and-actions/proof/prep`.
+
+### 2026-12-13 — Use the displayed order of sermon subpoints (BUG-20261207-subpoint-move-command-edges)
+
+A subpoint added in Scratch and one added in Structure can be stored in a different order from their displayed positions. Compare the displayed order for sermon move continuity and for the revision the user actually saw. Keep historical receipts and templates on their existing representation. Two server failures and four revision failures preceded the change. The combined checks passed 192 regular tests, 216 chains and two sequences starting from a fresh outline. Among 120 phone histories the ten spurious choices disappeared.
+
+Chrome reproduced both a false comparison and a silent overwrite of a positions-only edit. The repaired build kept the moved subpoint and both linked thoughts together after reload and held the unproven move for review. This is separate from commands prepared by an older client. See `dec13-editor-and-actions/proof/subpoints`.

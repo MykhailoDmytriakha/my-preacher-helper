@@ -54,6 +54,17 @@ it('names nothing when the answer\'s revision is somebody else\'s writing', () =
   expect(ready).not.toHaveProperty('ownRun');
 });
 
+it.each([false, true])('checks where the hand saw the sub-points before naming a queued answer (same display %s)', same => {
+  const outline = plan(['question', 'hook'], ['given']);
+  const children = outline.introduction[0].subPoints;
+  if (same) children.reverse();
+  else children[0].position = 3000;
+  const answer = { ...swappedValue, outline };
+  const ready = prepared(answered(swap, saved(2, answer, 'swap')));
+  expect(ready.outlineSubpointSeen).toBe(same ? 2 : undefined);
+  expect(prepared(answered(swap, saved(2, answer, 'phone'))).outlineSubpointSeen).toBeUndefined();
+});
+
 it('names nothing when another device wrote between the revision the gesture named and the answer', () => {
   const ready = prepared(answered(swap, saved(3, swappedValue, 'swap')));
   expect(ready).not.toHaveProperty('outlineSubpointSeen');

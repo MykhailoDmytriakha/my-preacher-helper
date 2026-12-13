@@ -66,6 +66,44 @@ describe('a sub-point moved right after the person\'s own change of the plan', (
   const swapped = (plan: SermonOutline): SermonOutline => ({ ...plan, introduction: [{ ...plan.introduction[0], subPoints: [sub('question', 1000), sub('hook', 2750)] }] });
   const underGrace: OutlineSubpointGap = { parentId: 'grace', previous: 'given', next: 'received' };
 
+  it.each([false, true])('keeps both moves if a signed arrival sorts the same displayed neighbours (reversed storage %s)', async reversed => {
+    world = new DeviceWorld();
+    const target = outline.main[0];
+    const initial = reversed ? { ...outline, main: [{ ...target, subPoints: [...target.subPoints!].reverse() }, outline.main[1]] } : outline;
+    await world.seed(sermonRef, { ...seed(), outline: asData(initial) });
+    const mac = await world.device('mac'), phone = await world.device('phone');
+    const editor = await mac.open(sermonRef), other = await phone.open(sermonRef);
+    mac.goOffline();
+    await move(mac, editor, 'question', underGrace);
+    await move(mac, editor, 'question', { parentId: 'faith', previous: null, next: null });
+    await world.advance(60_000);
+    await move(phone, other, 'hook', { parentId: 'grace', previous: 'received', next: null });
+    await world.settle();
+    await mac.goOnline();
+
+    expect(await world.questions()).toEqual([]);
+    expect((await stored()).main[0].subPoints).toEqual([...target.subPoints!, sub('hook', 5000)]);
+    expect((await stored()).main[1].subPoints).toEqual([sub('question', 1000)]);
+    expect(await kept()).toEqual({ under: ['faith', 'faith'], writes: 3 });
+  });
+
+  it('does not assume the shown order held still when only the positions changed without a signed move', async () => {
+    const { mac, editor } = await open();
+    const phone = await world.device('phone'), other = await phone.open(sermonRef);
+    mac.goOffline();
+    await move(mac, editor, 'question', underGrace);
+    await world.advance(60_000);
+    const reordered = { ...outline, introduction: [{ ...outline.introduction[0], subPoints: [sub('hook', 1000), sub('question', 500)] }] };
+    await change(phone, other, () => reordered);
+    await world.settle();
+    expect(await stored()).toEqual(reordered);
+    await mac.goOnline();
+
+    expect(await world.questions()).toMatchObject([{ device: 'mac', kind: 'conflict' }]);
+    expect(await stored()).toEqual(reordered);
+    expect(await kept()).toEqual({ under: ['welcome', 'welcome'], writes: 1 });
+  });
+
   it.each(['old sermon', 'old sermon then reopen', 'move twice', 'new sermon'] as const)(
     'keeps a move made before the answer that first names the sermon (%s)', async mode => {
       world = new DeviceWorld();

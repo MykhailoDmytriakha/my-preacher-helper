@@ -301,6 +301,16 @@ describe('a sub-point carried to another point after an own save in the same edi
     expect(moves.map(move => move.observedRevision)).toEqual([1]);
   });
 
+  it.each([false, true])('uses the order on the board to name the revision of a sub-point move (same display %s)', async same => {
+    const snapshot = plan(['by faith', 'not by works', 'a gift'], ['received']);
+    const children = snapshot.main[0].subPoints!;
+    if (same) children.reverse(); // The storage order changed; the displayed order did not.
+    else children[1].position = 3; // The same array now shows the middle sub-point last.
+    const { moves, writer } = editorOn({ outline: snapshot, revision: 2 });
+    await carry(writer);
+    expect(moves.map(move => move.observedRevision)).toEqual([same ? 2 : 1]);
+  });
+
   it('keeps the opening revision until the own save before it is confirmed', async () => {
     const { moves, writer } = editorOn({ outline: plan(['not by works', 'by faith', 'a gift'], ['received']), revision: 1 });
 

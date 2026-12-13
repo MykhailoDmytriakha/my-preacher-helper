@@ -268,7 +268,8 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     }
     const field = record.outlineSubpointMoves?.length ? outlinePlacementField(snapshot.resource.collection) : undefined;
     const ownSince = field ? ownRunAfter(predecessor)?.base : undefined;
-    const samePlaces = field && showsOutlineSubpoints(snapshot.value?.[field], predecessor.value?.[field]);
+    const samePlaces = field && showsOutlineSubpoints(snapshot.value?.[field], predecessor.value?.[field],
+      field === 'outline' ? 'displayed' : 'stored');
     // An old sermon gets its first generation with its first save. Only this device's entire run
     // from that save can name it. A new document also has to match its queued creation.
     const firstSave = snapshot.resource.collection === 'sermons' && record.baseline.metadata === null
