@@ -1,5 +1,5 @@
 import { liveNodeIds, readPlanText } from '@/utils/planTextStorage';
-import { applyPromotedPlanText } from '@/utils/promotedPlanText';
+import { applyPromotedPlanText, planEditOverDividedCells } from '@/utils/promotedPlanText';
 import { findOutlinePointLocation } from '@/utils/subPoints';
 
 import { equalValues, object, own, readField, writeField } from './fieldValues';
@@ -40,6 +40,15 @@ export function projectMergedPromotedPlanText(merged: { value: FieldValue; confl
   if (!merged.value.exists || !object(merged.value.value) || merged.conflicts.some(conflict => conflict.path[0] === 'outline')) return merged;
   const value = withPromotedPlanText(stored, merged.value.value);
   return value ? { ...merged, value: { exists: true, value } } : merged;
+}
+
+/** The same edit over the cells a promotion divided, when the stored plan is that division of what the edit saw. */
+export function planTextChangeOverDividedCells({ before, after }: Pick<FieldChange, 'before' | 'after'>, stored: DocumentData) {
+  const cells = (side: FieldValue) => side.exists ? side.value : {};
+  const opening = cells(before), proposed = cells(after);
+  if (!object(opening) || !object(proposed)) return;
+  const restated = planEditOverDividedCells(stored as unknown as Sermon, opening as Record<string, string>, proposed as Record<string, string>);
+  return restated && { before: { exists: true, value: restated.before }, after: { exists: true, value: restated.after } };
 }
 
 const hasSubpoint = (document: DocumentData, { pointId, subPointId }: PlanSubpointTransfer) =>

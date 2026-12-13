@@ -28,7 +28,7 @@ import { validateResourceDocument } from './resourceSchemas';
 import { validScratchPlacement } from './scratchPlacementAction';
 import { isSeriesReorderTrace } from './seriesReorder';
 import { preservesSermonLinks, recordedPreachDayConflicts, scratchConsumptionConflicts } from './sermonIntegrity';
-import { planSubpointTransferConflicts, preserveUnorderedPlanText, projectMergedPromotedPlanText, restoreRetiredPlanText, retireObservedPlanText, stalePlanTextDiscards, withoutDerivedPromotedPlanText, withPromotedPlanText } from './sermonPlanText';
+import { planSubpointTransferConflicts, planTextChangeOverDividedCells, preserveUnorderedPlanText, projectMergedPromotedPlanText, restoreRetiredPlanText, retireObservedPlanText, stalePlanTextDiscards, withoutDerivedPromotedPlanText, withPromotedPlanText } from './sermonPlanText';
 import { sameScratchNoteWords } from './sermonScratchFrame';
 import { isSermonTextRoot } from './sermonTextOpenings';
 import { serviceOrderStepField } from './serviceOrderStepAction';
@@ -906,12 +906,28 @@ function settleTreeTwins(base: FieldValue, mine: FieldValue, theirs: FieldValue,
   return intact ? { value: { exists: true, value: settled }, conflicts: [...merged.conflicts, { path, base, mine, theirs }] } : merged;
 }
 
+/** A promotion may have moved the words an edit saw into neighbouring cells. Only then is the edit restated over them. */
+function mergePlanText(change: Pick<FieldChange, 'before' | 'after'>, stored: DocumentData): ReturnType<typeof mergeFields> {
+  const path = ['planText'], theirs = readField(stored, path);
+  const merged = mergeFields(change.before, change.after, theirs, path);
+  const restated = merged.conflicts.length ? planTextChangeOverDividedCells(change, stored) : undefined;
+  const carried = restated && mergeFields(restated.before, restated.after, theirs, path);
+  return carried && !carried.conflicts.length ? carried : merged;
+}
+
 /** Resource revisions and accepted recency are metadata, never authored intent. */
 export function mergeDocumentFields(base: DocumentData | null, mine: DocumentData | null, theirs: DocumentData | null): ReturnType<typeof mergeFields> {
   const field = (value: DocumentData | null): FieldValue => value === null ? { exists: false }
     : { exists: true, value: Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'rev' && key !== 'updatedAt')) };
   const merged = mergeFields(field(base), field(mine), field(theirs));
   keepAnalysisPositionFrame(base, mine, theirs, merged);
+  if (base && mine && theirs && merged.value.exists && merged.conflicts.some(({ path }) => path[0] === 'planText')) {
+    const plan = mergePlanText({ before: readField(base, ['planText']), after: readField(mine, ['planText']) }, theirs);
+    if (!plan.conflicts.length) {
+      putField(merged.value.value as DocumentData, ['planText'], plan.value);
+      merged.conflicts = merged.conflicts.filter(({ path }) => path[0] !== 'planText');
+    }
+  }
   if (merged.value.exists) {
     const value = merged.value.value as DocumentData;
     if (theirs && Object.prototype.hasOwnProperty.call(theirs, 'rev')) value.rev = clone(theirs.rev);
@@ -1162,7 +1178,7 @@ function applyPlanTextUpdate(command: Extract<DataCommand, { kind: 'update' }>, 
       ? stalePlanTextDiscards(previous, candidate, command.observedPlanTextDiscard) : [];
     if (stale.length) return stale;
     const change = preserveUnorderedPlanText(planText, previous, candidate, command.observedPlanTextRemoval);
-    const merged = mergeFields(change.before, change.after, readField(candidate, change.path), change.path);
+    const merged = mergePlanText(change, candidate);
     if (merged.conflicts.length) return merged.conflicts;
     putField(candidate, change.path, merged.value);
   }
