@@ -14569,3 +14569,7 @@ Returning to the earlier list while the phone added another place asked a questi
 ### 2026-12-13 — Decide every typed list by the last action on each item (BUG-20261213-repeated-word-marked-later-is-lost)
 
 The repeated words of a sermon and the Scripture of a service step remembered only removals and lost an item added again later, with the clock known and without a question. They now share the rule of the other lists: the last action about an item decides, a word written over another keeps that link, and the order of items is never a reason to ask. The record is limited to 64 items and starts again when there is no room. 45 random queues for each of twelve lists lose nothing; the full run passed 24,599 tests.
+
+### 2026-12-13 — Deliver a plan edit whose words the server already has (BUG-20261204-equal-value-is-taken-for-the-same-action-outside-row-text)
+
+In the exegetical plan an offline edit to the words that the phone had already saved was refused as an empty change, and the next own edit behind it stayed in the queue with a question. An explicit action now reaches the server even when its words are equal, as the neighbouring fields already did. The Scripture of a service step has a guard for the same history.

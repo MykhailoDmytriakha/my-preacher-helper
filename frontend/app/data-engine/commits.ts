@@ -1942,6 +1942,8 @@ export class CommitQueue {
     }
     const mode = record.sequence === 0 ? edited.sermonPlanModeAction : undefined;
     if (mode && equalValues(mode.before, mode.after)) retainedRoots.push('planMode');
+    // A save of the words of a point that the saved copy now holds is still the person's action, not an empty one.
+    if (record.sequence === 0 && record.exegeticalPlanActions?.length) retainedRoots.push('preparation');
     const scratchPlacement = record.sequence === 0 ? record.scratchPlacement : undefined;
     if (scratchPlacement) retainedRoots.push('scratch');
     const firstMeeting = initialMeetingChange(record);
