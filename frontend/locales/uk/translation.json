@@ -2553,6 +2553,7 @@
     "pointAlreadyBack": "Пункт уже на місці",
     "deletePointAgain": "Видалити знову",
     "undo": "Скасувати",
+    "answerBeforeEditing": "Щоб продовжити редагування структури, виберіть, яку версію залишити. Поки що можна читати план.",
     "movePoint": "Перемістити…",
     "movePointTitle": "Куди перемістити пункт «{{point}}»?",
     "movePointToStart": "На початок",

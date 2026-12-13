@@ -233,7 +233,7 @@ export default function Column({
   useEffect(() => {
     if (!showAudioPopover) return;
     const handleOutside = (e: MouseEvent | TouchEvent) => {
-      if (normalAudioErrorRef.current) return;
+      if (normalAudioErrorRef.current || normalAudioPanelRef.current?.querySelector('[data-active-recorder]')) return;
       if (!normalModePopoverRef.current) return;
       const target = e.target as Node | null;
       if (target && !normalModePopoverRef.current.contains(target)) {

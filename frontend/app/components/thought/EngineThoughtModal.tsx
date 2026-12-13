@@ -35,6 +35,7 @@ import type { VisualSectionKey } from '@/utils/sermonVisualOrder';
 const json = (value: Sermon) => deepCleanUndefined(value) as unknown as DocumentData;
 const placement = [['structure'], ['thoughtsBySection']] as const;
 interface Props {
+  away?: boolean;
   sermonId: string;
   thoughtId?: string;
   boardSection?: VisualSectionKey;
@@ -52,8 +53,14 @@ function recoveryPreview(value: Json | undefined, initialThoughts: Json | undefi
     ? [item.text] : []).join('\n').slice(0, 500);
 }
 
+function thoughtInForm(sermon: Sermon | null, initial: Sermon | null, thoughtId?: string) {
+  if (thoughtId) return sermon?.thoughts.find(item => item.id === thoughtId);
+  if (!initial) return undefined;
+  return sermon?.thoughts.find(item => !initial.thoughts.some(original => original.id === item.id));
+}
+
 /** Typing changes only a durable manual stage; Save captures its opening ancestor. */
-export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialOutlinePointId, allowedTags, onClose }: Props) {
+export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialOutlinePointId, allowedTags, onClose, away }: Props) {
   const { t } = useTranslation();
   const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
   const [newThought] = useState<Thought>(() => ({
@@ -74,11 +81,9 @@ export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialO
     thoughtId ? 'same-slot' : 'same-selection', { followUntouched: thoughtId ? sameThought : undefined });
   const { loading, begin } = form;
   useEffect(() => { if (!loading) void begin().catch(() => undefined); }, [loading, begin]);
-  useScrollLock(true);
   const sermon = form.data as unknown as Sermon | null;
   const initial = form.openingData as unknown as Sermon | null;
-  const thought = thoughtId ? sermon?.thoughts.find(item => item.id === thoughtId)
-    : initial ? sermon?.thoughts.find(item => !initial.thoughts.some(original => original.id === item.id)) : undefined;
+  const thought = thoughtInForm(sermon, initial, thoughtId);
   const shown = thought ?? newThought;
   const creationSection = boardSection === 'ambiguous' ? undefined : boardSection;
   // A recovered creation keeps the placement of its own draft.
@@ -121,6 +126,8 @@ export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialO
   });
   const observedAppend = recordedAppend.current?.scope === form.recoveryIdentity ? recordedAppend.current.append : undefined;
   const isBusy = form.busy || dictation.isProcessing || dictation.isRecording;
+  const paused = Boolean(away && !isBusy);
+  useScrollLock(!paused);
   const recovery = useRecoveryDiscovery({ identity: form.recoveryIdentity, enabled: !loading && form.recoveryReady, version: form.recoveryVersion,
     list: async () => (await form.listRecoverable()).map(source => ({ id: source.scopeId,
       title: String(source.record.baseline.value?.title ?? sermonId),
@@ -181,7 +188,7 @@ export function EngineThoughtModal({ sermonId, thoughtId, boardSection, initialO
     await Promise.all([form.cancel(), dictation.discard()]);
     onClose();
   };
-  return <><FormDialog size="standard" title={t(thoughtId ? 'editThought.editTitle' : 'createThought.title')}
+  return <><FormDialog size="standard" away={paused} title={t(thoughtId ? 'editThought.editTitle' : 'createThought.title')}
     eyebrow={t('thought.editorLabel')} onClose={() => { void discardAndClose().catch(() => undefined); }}
     unsaved={form.dirty || Boolean(dictation.error)} closeDisabled={isBusy} dismissOnBackdrop showCloseButton
     onSubmit={event => { event.preventDefault(); void save(); }}

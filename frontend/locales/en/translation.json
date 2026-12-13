@@ -2519,6 +2519,7 @@
     "pointAlreadyBack": "The point is already in the plan",
     "deletePointAgain": "Delete again",
     "undo": "Undo",
+    "answerBeforeEditing": "Choose which version to keep before editing the structure. You can still read the plan.",
     "movePoint": "Move…",
     "movePointTitle": "Where to move the point “{{point}}”?",
     "movePointToStart": "To the beginning",

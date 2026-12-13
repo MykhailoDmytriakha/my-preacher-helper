@@ -54,6 +54,7 @@ import { useScratchDataDocument } from '../hooks/useScratchDataDocument';
 import { AmbiguousSection } from "./components/AmbiguousSection";
 import { PlanCommands } from "./components/PlanCommands";
 import { SectionVisibilityPills } from "./components/SectionVisibilityPills";
+import { StructureEditorPause } from "./components/StructureEditorPause";
 import { StructureReadOnlyBoard } from "./components/StructureReadOnlyBoard";
 import { useAiSortingDiff } from "./hooks/useAiSortingDiff";
 import { useFocusMode } from "./hooks/useFocusMode";
@@ -182,6 +183,22 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
   } : placementComparison ?? tagComparison ?? (checkpoint && sermonConflictComparison(checkpoint, t, language, (side, titles) =>
     side === 'local' ? document.keepLocal(checkpoint, titles) : document.acceptRemote(checkpoint, titles)));
   const canChangeThoughtHistory = document.state?.durable && PHASES_TAKING_CHANGES.has(document.status?.phase ?? '');
+  // A document comparison holds every later edit. Keep the choice and navigation
+  // reachable without offering edits that would reopen as a detached draft.
+  // Intermediate receipts of our own queued moves may temporarily differ
+  // from the final plan. Only a real question should interrupt the editor.
+  const awaitingChoice = !document.readOnly && document.status?.phase === 'conflict' && Boolean(
+    document.status.canAcceptRemote || document.status.canKeepLocal || document.state?.result?.kind === 'conflict'
+    || (checkpoint && hasPrivateSermonPointMove(checkpoint)));
+  const readOnlyBoard = document.readOnly || awaitingChoice;
+  const choiceNotice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // On a phone a drop can leave both choices several screens above the visible rows.
+    const notice = choiceNotice.current;
+    if (awaitingChoice && notice && !notice.ownerDocument.querySelector('[data-active-recorder]')) {
+      notice.scrollIntoView?.({ block: 'center' });
+    }
+  }, [awaitingChoice]);
   const engine = useMemo<StructureEngineSource>(() => ({
     sermon, loading: document.loading, error: document.error, durable: document.state?.durable, isHolding: () => holdingRef.current,
     retry: () => { void document.retry().catch(() => undefined); },
@@ -192,9 +209,13 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
   return <OutlineWriteRecovery key={`${owner}:${sermonId}`} owner={owner} sermonId={sermonId} {...outline}>
     <OutlineTitleDraftScope owner={owner} resource={outlineTitleDraftResource('sermons', sermonId)}>
       <div className="mx-4 mb-4 empty:hidden"><OutlineTitleDraftNotices /></div>
-      <StructureBoard key={document.readOnly ? 'copy' : 'editor'} sermonId={sermonId} engine={engine} holdingRef={holdingRef} readOnly={document.readOnly}
+      {awaitingChoice && (
+        <p ref={choiceNotice} role="status" className="mx-4 mb-2 text-sm font-medium">{t('structure.answerBeforeEditing')}</p>
+      )}
+      <StructureBoard key={document.readOnly ? 'copy' : 'editor'} sermonId={sermonId} engine={engine} holdingRef={holdingRef}
+        readOnly={document.readOnly} awaitingChoice={awaitingChoice}
         setThoughtLocks={outline.writer.setThoughtLocks}
-        thoughtHistory={owner && generation && sermon && !document.readOnly && <>
+        thoughtHistory={owner && generation && sermon && !readOnlyBoard && <>
           <ThoughtLockHistory key={'lock:' + generation} owner={owner} sermonId={sermonId} generation={generation} thoughts={sermon.thoughts}
             disabled={!canChangeThoughtHistory} onRestore={outline.writer.setThoughtLocks} />
           <ThoughtPlacementHistory key={'placement:' + generation} owner={owner} sermonId={sermonId} generation={generation} thoughts={sermon.thoughts}
@@ -210,7 +231,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
   </OutlineWriteRecovery>;
 }
 
-function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHistory, setThoughtLocks, readOnly = false }: {
+function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHistory, setThoughtLocks, readOnly = false, awaitingChoice = false }: {
   sermonId: string;
   engine: StructureEngineSource;
   holdingRef: React.MutableRefObject<boolean>;
@@ -219,6 +240,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   setThoughtLocks: (thoughts: readonly ShownThoughtIdentity[], isLocked: boolean) => Promise<void>;
   /** A copy for reading (device storage silent): see `StructureReadOnlyBoard`. */
   readOnly?: boolean;
+  awaitingChoice?: boolean;
 }) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -601,7 +623,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   }, [submitThoughtLocks]);
 
   const boardHeld = useRef(isDiffModeActive);
-  boardHeld.current = isDiffModeActive;
+  boardHeld.current = isDiffModeActive || readOnly || awaitingChoice;
   // With one section in focus the commands stand in the rows of the side panel: nothing but the pointer carries there.
   const showMoveCommands = !readOnly && !isDiffModeActive;
   /** The write of a move made by hand settled: `kept` — the document holds it; otherwise the board returns to the document. */
@@ -615,7 +637,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     sermonId, sermon, live: () => engine.sermon, held: () => boardHeld.current, isSectionVisible, lockEdits: () => lockEdits.current,
     showHand: (current, after) => { showSermon(replaceSermonOutline(current, after)); setHandWrites(count => count + 1); },
     settleHand: settleHandMove,
-    recording: { active: activeRecordings, deferUndo }, durable: engine.durable,
+    recording: { active: activeRecordings, deferUndo }, durable: engine.durable, suspended: awaitingChoice,
   });
   const shownOutline = sermon?.outline;
   // The nodes with plan text written under them: removing a point says that its text leaves with it.
@@ -988,7 +1010,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2" inert={awaitingChoice} hidden={awaitingChoice}>
             <SectionVisibilityPills visibleSections={visibleSections} onToggle={section => changeBoardView(() => toggleSection(section))} />
             {/* Layout toggle (vertical/horizontal) — for 2+ columns (a pair can stack too); hidden on mobile */}
             {showLayoutToggle(visibleSections.length) && (
@@ -1020,19 +1042,20 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
               </>
             )}
             {/* The commands of the whole plan: templates and «Очистить». Off while an AI review holds the board. */}
-            {!readOnly && <PlanCommands sermon={sermon} disabled={isDiffModeActive} />}
+            {!readOnly && !awaitingChoice && <PlanCommands sermon={sermon} disabled={isDiffModeActive} />}
           </div>
         </div>
 
         {thoughtHistory}
-        {readOnly ? <StructureReadOnlyBoard
+        <StructureEditorPause paused={readOnly || awaitingChoice} reading={<StructureReadOnlyBoard
           containers={containers}
           outlinePoints={outlinePoints}
           sections={visibleSections}
           titles={columnTitles}
           headerColors={requiredTagColors}
           isVerticalLayout={isVerticalLayout}
-        /> : <MoverBoard onPlace={placeCarried} onLift={liftCarried} onEnd={endCarried}
+        />}>
+        {!readOnly && <MoverBoard onPlace={placeCarried} onLift={liftCarried} onEnd={endCarried}
           requireGapFor={KINDS_REQUIRING_GAP} heldKinds={isDiffModeActive ? KINDS_REQUIRING_GAP : undefined}
           // The shell's sticky bar: the page starts rolling below it.
           topInset={64}>
@@ -1191,8 +1214,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
             )}
           </div>
         </MoverBoard>}
+        </StructureEditorPause>
         {editingItem && !readOnly && (
-          <EngineThoughtModal key={editingItem.id} sermonId={sermonId}
+          <EngineThoughtModal key={editingItem.id} sermonId={sermonId} away={awaitingChoice}
             thoughtId={addingThoughtToSection ? undefined : editingItem.id}
             initialOutlinePointId={addingThoughtToSection ? editingItem.outlinePointId ?? undefined : undefined}
             boardSection={normalizeVisualSectionKey(addingThoughtToSection ?? Object.keys(containers).find(section =>
@@ -1200,9 +1224,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
             allowedTags={allowedTags} onClose={handleCloseEdit} />
         )}
       </div>
-      {confirmDialog}
-      {planMoveDialogs}
-      {movingSketchId && sermon.outline && (
+      {!awaitingChoice && confirmDialog}
+      {!awaitingChoice && planMoveDialogs}
+      {!awaitingChoice && movingSketchId && sermon.outline && (
         <MoveSketchDialog outline={sermon.outline} notes={sermon.scratch ?? []} sketchId={movingSketchId}
           lockedPointIds={lockedOutlinePointIds(sermon.thoughts)} onMove={moveSketch} onClose={() => setMovingSketchId(null)} />
       )}

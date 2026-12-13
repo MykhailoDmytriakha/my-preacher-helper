@@ -13937,3 +13937,11 @@ In headless Chrome on the local emulators the first and second choices placed th
 The menu and drag cases failed first, then all 97 tests in the two suites passed. Repeating the 12,000 generated histories gave 2,736 accepted late commands and 8,483 comparisons. No accepted history shifted a neighbouring height. The rest had no late move to send.
 
 In headless Chrome on local emulators a position of 1000.0000000000001 used to become 3000. The unsafe choice is now absent. Moving to the next available gap leaves both positions intact and Undo survives reload. See `artifacts/dec12-gap-names`. Release checks can repeat that fixture on a disposable account.
+
+### Holding the structure editor during a version choice
+
+`BUG-20261205-structure-edits-held-behind-open-question`, 2026-12-12. The old page allowed new edits while an unanswered outline comparison held their delivery. A sketch disappeared from the board on reload and was only accessible in a separate recovery copy. The page now explains the pause before input, keeps navigation and answers available, and preserves the mounted fields and any active recording.
+
+The regressions for the initial pause, a stale Undo, interrupted typing, a new thought and dictation failed before their respective changes. All 315 tests in eight related suites passed. Chrome on local Auth and Firestore emulators covered both answers, reload, a 390-pixel viewport, a partially entered sketch, a new thought, a title and new points and subpoints. An injected audio stream remained live until Stop. This does not verify a physical microphone or transcription. Four rapid offline moves caused no visible pause.
+
+See `artifacts/dec12-choice`. Verify the published version and use disposable copies for any follow-up comparison. Other editors and recovery of previously detached work require separate checks.

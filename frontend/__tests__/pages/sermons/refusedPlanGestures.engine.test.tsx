@@ -36,6 +36,18 @@ jest.mock('next/navigation', () => ({
   usePathname: () => '/sermons/sermon/structure',
 }));
 jest.mock('@/components/ExportButtons', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/FocusRecorderButton', () => {
+  const React = require('react');
+  return { FocusRecorderButton: ({ onRecordingStateChange }: { onRecordingStateChange?: (on: boolean) => void }) => {
+    const [on, setOn] = React.useState(false);
+    return React.createElement('button', { 'data-testid': 'recorder', 'data-active-recorder': on || undefined,
+      onClick: () => { setOn(!on); onRecordingStateChange?.(!on); } });
+  } };
+});
+jest.mock('@/components/ui/RichMarkdownEditor', () => ({
+  RichMarkdownEditor: ({ value, onChange }: { value: string; onChange: (next: string) => void }) =>
+    <textarea value={value} onChange={event => onChange(event.target.value)} />,
+}));
 
 const resource = { collection: 'sermons', id: 'sermon' };
 const DATE = '2026-12-07';
@@ -526,4 +538,87 @@ describe('automatic save during a slow move', () => {
     expect(shownShape()).toEqual(moved);
     expect(toast.error).not.toHaveBeenCalled();
   });
+});
+
+/** The other device moved Works ahead of Grace while this copy still showed it last. */
+it.each(['rest', 'sketch', 'new thought', 'dictation', 'new point'])('waits for the plan comparison and resumes after the choice (%s)', async activity => {
+  const offered = jest.spyOn(toast, 'success').mockReturnValue('previous-move');
+  const dismissed = jest.spyOn(toast, 'dismiss');
+  const { harness, saved, settle } = await openBoard();
+  const server = await harness.transport.send({
+    kind: 'update', operationId: 'move-from-another-device', owner: 'owner', protocol: 1, resource,
+    generation: 'g', dependsOn: [],
+    outlinePointPlacement: { pointId: 'works', observedRevision: 1, time: null,
+      opening: { section: 'main', previous: 'faith', next: null },
+      destination: { section: 'main', previous: null, next: 'grace' } },
+    changes: [{ path: ['outline'],
+      before: { exists: true, value: { introduction: [{ id: 'welcome' }], main: [{ id: 'grace' }, { id: 'faith' }, { id: 'works' }], conclusion: [] } },
+      after: { exists: true, value: { introduction: [{ id: 'welcome' }], main: [{ id: 'works' }, { id: 'grace' }, { id: 'faith' }], conclusion: [] } } }],
+  });
+  expect(server.kind).toBe('acknowledged');
+  const send = jest.mocked(harness.transport.send).getMockImplementation()!;
+  let deliver!: () => void;
+  const signal = new Promise<void>(resolve => { deliver = resolve; });
+  jest.mocked(harness.transport.send).mockImplementationOnce(async command => {
+    await signal;
+    return send(command);
+  });
+  await openMove('grace');
+  const main = within(within(screen.getByRole('dialog')).getByRole('region', { name: 'structure.mainPart' }));
+  await press(main.getAllByRole('button', { name: /structure\.movePointAfter/ })[0]);
+  let recorder: HTMLElement | undefined;
+  try {
+    await waitFor(() => expect(offered).toHaveBeenCalled());
+    if (activity === 'sketch') {
+      const introduction = within(row('welcome'));
+      await press(introduction.getAllByRole('button', { name: 'scratch.node.label' })[0]);
+      fireEvent.change(introduction.getByPlaceholderText('planEditor.note.placeholder'), { target: { value: SKETCH } });
+    } else if (activity === 'dictation') {
+      recorder = within(row('welcome')).getAllByTestId('recorder')[0];
+      await press(recorder);
+    } else if (activity === 'new thought') {
+      await press(screen.getAllByRole('button', { name: /structure\.addThoughtToPoint/ })[0]);
+      const field = await within(screen.getByRole('dialog')).findByRole('textbox');
+      await act(async () => { fireEvent.change(field, { target: { value: SKETCH } }); await settleEngine(); });
+    } else if (activity === 'new point') {
+      await press(screen.getAllByRole('button', { name: 'structure.addOutlinePoint' })[0]);
+      fireEvent.change(screen.getByPlaceholderText('structure.newOutlinePointName'), { target: { value: SKETCH } });
+    }
+  } finally {
+    deliver();
+  }
+  await settle();
+  const answer = await screen.findByRole('button', { name: 'dataSync.useStoredVersion' });
+  if (recorder) {
+    expect(recorder).toBeVisible();
+    expect(recorder.closest('[inert]')).toBeNull();
+    expect(recorder).toHaveAttribute('data-active-recorder');
+    await press(recorder);
+  }
+  expect(screen.queryAllByRole('button', { name: 'scratch.node.label' })).toHaveLength(0);
+  expect(screen.queryAllByRole('button', { name: 'structure.movePoint' })).toHaveLength(0);
+  expect(screen.getByText('structure.answerBeforeEditing')).toBeVisible();
+  expect(screen.getAllByText('Thought about grace').find(text => !text.closest('[hidden]'))).toBeVisible();
+  expect(dismissed).toHaveBeenCalledWith('previous-move');
+  expect(sketches(saved())).toEqual([]);
+  await press(answer);
+  const confirm = await screen.findByRole('dialog');
+  await press(within(confirm).getByRole('button', { name: /dataSync.confirmStoredField.confirm|dataSync.useStoredVersion/ }));
+  await waitFor(() => expect(screen.queryByText('structure.answerBeforeEditing')).not.toBeInTheDocument());
+  if (activity === 'new thought') {
+    expect(await within(await screen.findByRole('dialog')).findByDisplayValue(SKETCH)).toBeVisible();
+    return;
+  }
+  if (activity === 'new point') {
+    expect(await screen.findByDisplayValue(SKETCH)).toBeVisible();
+    return;
+  }
+  if (activity === 'sketch') {
+    const resumed = within(row('welcome')).getByDisplayValue(SKETCH);
+    await act(async () => { fireEvent.keyDown(resumed, { key: 'Enter' }); });
+  } else {
+    await addSketch();
+  }
+  await waitFor(() => expect(sketches(saved())).toEqual([SKETCH]), { timeout: 3500 });
+  expect(saved().outline!.main.map(point => point.id)).toEqual(['works', 'grace', 'faith']);
 });

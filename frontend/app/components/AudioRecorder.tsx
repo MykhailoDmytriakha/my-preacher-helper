@@ -109,7 +109,7 @@ export const AudioRecorder = ({
   const isIdle = recordingState === "idle";
 
   return (
-    <div className={`space-y-4 ${className} ${appliedVariant === "mini" ? "space-y-3" : ""}`}>
+    <div data-active-recorder={!isIdle || undefined} className={`space-y-4 ${className} ${appliedVariant === "mini" ? "space-y-3" : ""}`}>
       {(splitLeft || splitRight) && isIdle ? (
         <SplitRecordButton
           splitLeft={splitLeft}

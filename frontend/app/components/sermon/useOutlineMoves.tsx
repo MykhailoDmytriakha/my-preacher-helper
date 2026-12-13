@@ -53,6 +53,8 @@ export type OutlinePlanWrite =
 /** What a board tells the moves about itself. Read at every render; the getters are read at the moment of writing. */
 export interface OutlineMovesBoard {
   sermonId: string;
+  /** While choosing a saved version the board can be read but its earlier offers to undo have expired. */
+  suspended?: boolean;
   recording?: Pick<ReturnType<typeof useOutlineRecording>, 'active' | 'deferUndo'>;
   durable?: boolean;
   /** The sidebar may show an accepted local edit before the parent document catches up. */
@@ -161,10 +163,14 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
   // Success and Undo belong to this board. A failed gesture must still be reported after navigation.
   const boardOpen = useRef(true);
   useEffect(() => {
-    boardOpen.current = true;
+    boardOpen.current = !board.suspended;
     const offers = undoOffers.current;
-    return () => { boardOpen.current = false; offers.forEach(id => toast.dismiss(id)); };
-  }, []);
+    return () => {
+      boardOpen.current = false;
+      offers.forEach(id => toast.dismiss(id));
+      offers.clear();
+    };
+  }, [board.suspended]);
   /** A review holds the board on an older picture, so its plan and locks may be out of date. */
   const heldByReview = () => {
     if (!boardHeld.current) return false;

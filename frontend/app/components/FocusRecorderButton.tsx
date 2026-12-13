@@ -758,7 +758,7 @@ export const FocusRecorderButton = ({
   }, [isRecording, isPaused, isProcessing, isInitializing, isFinalizing, stopRecording, startRecording]);
 
   return (
-    <div className="relative inline-flex items-center justify-center">
+    <div data-active-recorder={isSessionActive || undefined} className="relative inline-flex items-center justify-center">
       {/* Main circular button */}
       <button
         type="button"
