@@ -2139,8 +2139,8 @@ export class EditorController {
               queuedMove ?? decided.conflicts)
             ?? keepUncontestedDocumentTagFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
             ?? keepUncontestedStudyNoteFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided)
-            ?? keepUncontestedCommentFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
-            ?? keepUncontestedCommentPlace(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
+            ?? keepUncontestedCommentFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided)
+            ?? keepUncontestedCommentPlace(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided)
             ?? keepUncontestedCommentText(decided)));
           const beside = !retained && answersScreen && ordinary && answersShownFields(ordinary) ? besideComparedFields(decided) : undefined;
           session.acceptRemote(atChoice);
@@ -2299,7 +2299,10 @@ export class EditorController {
         }
         if (placeOpening || (textChoice && !commentWords)) {
           const accepted = session.checkpoint();
-          const text = placeOpening ? commentPlaceTextChange(decided, placeTail?.content) : undefined;
+          // Words typed with the time of their edit go on with that evidence, and the server orders them (`keepOrderedLeftovers`);
+          // sent again as a later Save of their own they would lose it and be asked about as a fresh edit over the later words.
+          const timedWords = choice === 'remote' && decided.studyNoteContentDraft?.action.time && equalValues(decided.studyNoteContentDraft.action.after, readField(decided.draft ?? {}, ['content']));
+          const text = placeOpening && !timedWords ? commentPlaceTextChange(decided, placeTail?.content) : undefined;
           if (text && accepted.draft && accepted.confirmed.value) {
             session.edit(writeField(accepted.draft, text.path, readField(accepted.confirmed.value, text.path)));
           }

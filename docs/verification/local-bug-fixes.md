@@ -14659,3 +14659,7 @@ Words that a third save wrote again were taken for those of the first one, which
 ### 2026-12-13 — Answer about a record that was created offline (BUG-20261213-offline-created-record-loses-last-save)
 
 The chain of own saves after an offline creation was recognised for notes alone, and for nine other kinds taking the saved version dropped the last save in silence. One rule now covers every kind whose question is about a plain field of the document. A question about a row keeps the rule of its rows. Nine of eleven stories were red before.
+
+### 2026-12-13 — Take the saved kind or place of a comment (BUG-20261213-take-saved-refused-beside-ordered-field)
+
+Beside a text whose order the server knows, taking the saved kind or place of a comment was refused for ever. What still differs after the answer now goes on when its words carry the time of their edit, and the server orders them: one rule for a note's title and text, a comment's kind and its place. A note's title beside a Scripture place of known order is still refused; a test marks it.

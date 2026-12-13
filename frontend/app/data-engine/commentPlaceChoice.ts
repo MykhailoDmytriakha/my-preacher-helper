@@ -1,5 +1,6 @@
 import { commentPlaceValue, matchesCommentPlaceScope, placeOfCommentChange, replaceCommentReference } from './commentPlaceAction';
 import { equalValues, object, readField, writeField } from './fieldValues';
+import { keepOrderedLeftovers, type OrderedEdits } from './orderedLeftovers';
 import { diffFields, mergeDocumentFields } from './protocol';
 import { COMMENT_TEXT_REVIEW } from './studyNoteContentCapture';
 
@@ -99,14 +100,14 @@ export function commentPlaceChoiceOpening(checkpoint: SessionCheckpoint): Commen
 }
 
 export function keepUncontestedCommentPlace(basis: ResourceSnapshot, draft: DocumentData | null, saved: ResourceSnapshot | null,
-  conflicts: readonly ConflictDetail[]): DocumentData | undefined {
+  conflicts: readonly ConflictDetail[], ordered?: OrderedEdits): DocumentData | undefined {
   const comparison = comparedPlace(basis, draft, saved, conflicts);
   if (!comparison || !draft || !saved?.value) return undefined;
   const references = replaceCommentReference(draft.scriptureRefs, comparison.opening);
   if (!references) return undefined;
-  const merged = mergeDocumentFields(basis.value, { ...draft, scriptureRefs: references }, saved.value);
-  if (merged.conflicts.length || !merged.value.exists) throw Object.assign(new Error('Other changes need review'), { code: 'decision-changed' });
-  return merged.value.value as DocumentData;
+  const kept = keepOrderedLeftovers(mergeDocumentFields(basis.value, { ...draft, scriptureRefs: references }, saved.value), ordered);
+  if (!kept) throw Object.assign(new Error('Other changes need review'), { code: 'decision-changed' });
+  return kept;
 }
 
 /** A later text-only Save owns its final words regardless of which place is chosen. */

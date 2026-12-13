@@ -1,5 +1,6 @@
 import { matchesCommentKindPlace } from './commentKindAction';
 import { equalValues, readField, writeField } from './fieldValues';
+import { keepOrderedLeftovers, type OrderedEdits } from './orderedLeftovers';
 import { mergeDocumentFields } from './protocol';
 
 import type { CommentKindSeen } from './commentKindAction';
@@ -40,10 +41,10 @@ export function commentKindChoiceOpening(checkpoint: SessionCheckpoint): Comment
 }
 
 export function keepUncontestedCommentFields(basis: ResourceSnapshot, draft: DocumentData | null, stored: ResourceSnapshot | null,
-  conflicts: readonly ConflictDetail[]): DocumentData | undefined {
+  conflicts: readonly ConflictDetail[], ordered?: OrderedEdits): DocumentData | undefined {
   if (!comparedKind(basis, draft, stored, conflicts) || !basis.value || !draft || !stored?.value) return undefined;
   const retained = writeField(draft, path, readField(basis.value, path));
-  const merged = mergeDocumentFields(basis.value, retained, stored.value);
-  if (merged.conflicts.length || !merged.value.exists) throw Object.assign(new Error('The shown comment kind changed'), { code: 'decision-changed' });
-  return merged.value.value as DocumentData;
+  const kept = keepOrderedLeftovers(mergeDocumentFields(basis.value, retained, stored.value), ordered);
+  if (!kept) throw Object.assign(new Error('The shown comment kind changed'), { code: 'decision-changed' });
+  return kept;
 }

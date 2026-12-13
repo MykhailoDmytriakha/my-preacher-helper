@@ -1,6 +1,7 @@
 import { isOrdinaryStudyNote, isOrdinaryStudyNoteType, isStudyNoteBodyDocument } from '@/utils/studyNoteType';
 
 import { equalValues, readField, writeField } from './fieldValues';
+import { keepOrderedLeftovers, type OrderedEdits } from './orderedLeftovers';
 import { mergeDocumentFields } from './protocol';
 
 import type { SessionCheckpoint } from './session';
@@ -91,13 +92,9 @@ export function readStudyNoteReturnComparison(checkpoint: SessionCheckpoint) {
     && (checkpoint.studyNoteContentDraft?.noteReturn || mine === checkpoint.confirmed.value?.content));
 }
 
-/**
- * «Take saved» speaks for the compared fields alone. Another field may have been changed on both devices and not be asked about, because the server knows the order
- * of those two edits. The person's words there go on with the evidence of their own edit (`timed`), and the server puts them in their place: current or history.
- * Without that evidence they would look like a fresh edit over the later words, so the answer is refused as before.
- */
+/** «Take saved» about a title or a body: the other fields go on as they were (`keepOrderedLeftovers`). */
 export function keepUncontestedStudyNoteFields(basis: ResourceSnapshot, draft: DocumentData | null, stored: ResourceSnapshot | null,
-  conflicts: readonly ConflictDetail[], timed?: Pick<SessionCheckpoint, 'studyNoteTitleDraft' | 'studyNoteContentDraft'>): DocumentData | undefined {
+  conflicts: readonly ConflictDetail[], timed?: OrderedEdits): DocumentData | undefined {
   const compared = comparedStudyNoteFields(basis, draft, stored, conflicts);
   if (!compared || !basis.value || !draft || !stored?.value) return;
   const opening = basis.value;
@@ -105,13 +102,9 @@ export function keepUncontestedStudyNoteFields(basis: ResourceSnapshot, draft: D
   // The source is still recoverable; only the chosen body can confirm that it used this transcript.
   if (compared.some(({ field }) => field === 'content')) paths.push(['dictationSourceIds']);
   const retained = paths.reduce((value, field) => writeField(value, field, readField(opening, field)), draft);
-  const merged = mergeDocumentFields(opening, retained, stored.value);
-  const ordered = merged.conflicts.every(({ path, mine }) => {
-    const edit = path.length === 1 && (path[0] === 'title' ? timed?.studyNoteTitleDraft : path[0] === 'content' ? timed?.studyNoteContentDraft : undefined);
-    return edit && edit.action.time && equalValues(edit.action.after, mine);
-  });
-  if (!ordered || !merged.value.exists) throw Object.assign(new Error('The shown study note choice changed'), { code: 'decision-changed' });
-  return merged.conflicts.reduce((value, { path, mine }) => writeField(value, path, mine), merged.value.value as DocumentData);
+  const kept = keepOrderedLeftovers(mergeDocumentFields(opening, retained, stored.value), timed);
+  if (!kept) throw Object.assign(new Error('The shown study note choice changed'), { code: 'decision-changed' });
+  return kept;
 }
 
 /** A choice about an already submitted body does not answer for words typed after that submission. */
