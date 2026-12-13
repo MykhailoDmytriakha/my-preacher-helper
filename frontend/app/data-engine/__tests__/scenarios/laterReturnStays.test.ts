@@ -9,7 +9,7 @@ import type { DataCommand, DocumentData } from '@/data-engine/types';
  * The stored value equals what the Mac started from, so without the time and the version of its edits they would look like the only change,
  * and the return would give way without a word.
  */
-const names = ['the passages of an own place', 'the order of the groups of a theme', 'the order of the bases of a theme', 'the order of the themes', 'the order of the thoughts of a point'];
+const names = ['the passages of an own place', 'the name of an own topic', 'the order of the groups of a theme', 'the order of the bases of a theme', 'the order of the themes', 'the order of the thoughts of a point'];
 let world: DeviceWorld;
 afterEach(() => { world.dispose(); jest.restoreAllMocks(); });
 
@@ -68,15 +68,15 @@ it.each(names)('%s: without clocks the person is asked once, and the answer is t
 });
 
 // A page opened before the update names neither the time of its edits nor the version they were made on.
-const stamps = ['occasionPassagesAction', 'hardQuestionThemeMoves', 'hardQuestionThemeOrderSeen', 'hardQuestionFieldActions'] as const;
+const stamps = ['occasionPassagesAction', 'occasionTopicNameAction', 'hardQuestionThemeMoves', 'hardQuestionThemeOrderSeen', 'hardQuestionFieldActions'] as const;
 const olderPage = (command: DataCommand): DataCommand => Object.fromEntries(Object.entries(command).filter(([key]) => !stamps.some(stamp => stamp === key))) as DataCommand;
-it.each(names.slice(0, 4))('%s: an older page is asked about, not believed', async name => {
+it.each(names.slice(0, 5))('%s: an older page is asked about, not believed', async name => {
   const { opening, stored, questions } = await play(name, { page: olderPage });
   expect({ stored: await stored(), questions: await questions() }).toEqual({ stored: opening, questions: ['mac: conflict'] });
 });
 
 // The phone's two changes were accepted before the update: the server knows only that the document has moved on since the Mac saw it.
-it.each(names.slice(0, 4))('%s: what an earlier server accepted is compared, not overwritten', async name => {
+it.each(names.slice(0, 5))('%s: what an earlier server accepted is compared, not overwritten', async name => {
   const { opening, stored, questions } = await play(name, { olderServer: true });
   expect({ stored: await stored(), questions: await questions() }).toEqual({ stored: opening, questions: ['mac: conflict'] });
 });

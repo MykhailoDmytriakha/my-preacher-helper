@@ -616,7 +616,8 @@ export const markFields: Field[] = (['m', 'p'] as const).map(layer => ({ name: l
 
 /** `/care/word`: a topic of one's own and the passages put into a topic. Neither screen passes a time. */
 export const occasionFields: Field[] = [
-  { name: 'the name of an own topic', collection: 'occasionTopics', rowId: '', path: 'name', opening: { ...common, name: 'Topic' }, at: index => document => ({ ...document, name: `Words ${index}` }), read: document => document.name, write: committed() },
+  { name: 'the name of an own topic', collection: 'occasionTopics', rowId: '', path: 'name', opening: { ...common, name: 'Words 0' }, at: index => document => ({ ...document, name: `Words ${index}` }), read: document => document.name,
+    write: committed(({ time }) => ({ kind: 'document-metadata', time })) }, // useOccasionTopics.rename
   { name: 'the passages of an own place', collection: 'occasionPlaces', rowId: '', path: 'refs', opening: { ...common, occasionId: 'topic', refs: [1, 2].map(chapter => ({ bible: 'kjv', book: 'John', chapter })) },
     at: index => document => ({ ...document, refs: [1, 2 + index].map(chapter => ({ bible: 'kjv', book: 'John', chapter })) }), read: document => rowsAt(document, 'refs')[1].chapter,
     write: committed(({ time }) => ({ kind: 'document-metadata', time })) }, // useOccasionPlaces.replace

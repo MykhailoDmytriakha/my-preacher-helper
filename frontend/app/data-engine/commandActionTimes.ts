@@ -12,7 +12,7 @@ export const updateActionTimePaths = [
   ...[
     'commentKindAction', 'commentPlaceAction', 'councilDateAction', 'councilLifecycleAction', 'councilTitleAction',
     'councilTopicPlacement', 'groupDescriptionAction', 'groupFlowStepPlacement', 'groupStatusAction', 'groupTitleAction',
-    'hardQuestionPlacement', 'meetingDateAction', 'occasionPassagesAction', 'outlinePointPlacement', 'planTemplateNameAction',
+    'hardQuestionPlacement', 'meetingDateAction', 'occasionPassagesAction', 'occasionTopicNameAction', 'outlinePointPlacement', 'planTemplateNameAction',
     'prayerAnsweredAtAction', 'prayerStatusAction', 'prayerTitleAction', 'preachDateAction', 'scratchPlacement',
     'sermonChurchAction', 'sermonGoalTypeAction', 'sermonPlanModeAction', 'sermonRepeatedWordsAction', 'sermonTitleAction',
     'sermonVerseAction', 'serviceOrderPlacement', 'serviceOrderStepPlacement', 'serviceOrderTitleAction', 'sourceNoteLinkAction',

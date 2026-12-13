@@ -111,7 +111,7 @@ type TextDocumentFieldTarget = {
   optional?: true;
 };
 
-export type DocumentFieldTarget = TextDocumentFieldTarget | typeof OCCASION_PASSAGES | typeof GROUP_DESCRIPTION | typeof STUDY_NOTE_CONTENT | typeof COMMENT_KIND | typeof COMMENT_PLACE | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | typeof SERMON_PLAN_MODE | typeof SERMON_REPEATED_WORDS | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | CouncilFieldTarget | PrayerStatusTarget | PrayerTextTarget | AccountPreferenceTarget | HardQuestionFieldTarget;
+export type DocumentFieldTarget = TextDocumentFieldTarget | typeof OCCASION_PASSAGES | typeof OCCASION_TOPIC_NAME | typeof GROUP_DESCRIPTION | typeof STUDY_NOTE_CONTENT | typeof COMMENT_KIND | typeof COMMENT_PLACE | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | typeof SERMON_PLAN_MODE | typeof SERMON_REPEATED_WORDS | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | CouncilFieldTarget | PrayerStatusTarget | PrayerTextTarget | AccountPreferenceTarget | HardQuestionFieldTarget;
 export type SermonChurchObservation = ReviewedSermonFieldObservation<FieldValue>;
 
 export const SERMON_REPEATED_WORDS = { field: 'repeatedWords', path: repeatedWordsPath, action: 'sermonRepeatedWordsAction',
@@ -222,6 +222,9 @@ const STUDY_NOTE_TITLE = { field: 'title', action: 'studyNoteTitleAction', proof
 const PLAN_TEMPLATE_NAME = { field: 'name', action: 'planTemplateNameAction', proof: 'planTemplateName',
   accepts: (value): value is string => typeof value === 'string' && value.length > 0, causal: true,
 } as const satisfies TextDocumentFieldTarget;
+/** A topic of his own is only a name; its places are ordered by themselves (`occasionPassagesField.ts`). */
+const OCCASION_TOPIC_NAME = { field: 'name', action: 'occasionTopicNameAction', proof: 'occasionTopicName', causal: true,
+  accepts: (value: unknown): value is string => typeof value === 'string' && value.length > 0 } as const;
 const TAG_COLOR = { field: 'color', action: 'tagColorAction', proof: 'tagColor',
   accepts: (value): value is string => typeof value === 'string', causal: true,
 } as const satisfies TextDocumentFieldTarget;
@@ -239,6 +242,7 @@ export function documentFieldTargets(collection: string): readonly DocumentField
   if (collection === 'planTemplates') return [PLAN_TEMPLATE_NAME];
   if (collection === 'tags') return [TAG_COLOR];
   if (collection === 'occasionPlaces') return [OCCASION_PASSAGES];
+  if (collection === 'occasionTopics') return [OCCASION_TOPIC_NAME];
   if (collection === 'groups') return GROUP_TIMED_FIELDS;
   if (collection === 'series') return SERIES_FIELD_TARGETS;
   if (collection === 'prayerRequests') return [PRAYER_TITLE, ...PRAYER_STATUS_FIELDS, ...PRAYER_TEXT_TARGETS];
@@ -539,7 +543,7 @@ export function captureStudyNoteType(baseline: ResourceSnapshot, value: Document
 }
 
 type SermonTextTarget = typeof SERMON_TITLE | typeof SERMON_VERSE;
-type CapturedMetadataTarget = typeof OCCASION_PASSAGES | typeof SERMON_PLAN_MODE | typeof SERMON_REPEATED_WORDS | SermonTextTarget | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | CouncilFieldTarget | GroupFieldTarget | typeof GROUP_DESCRIPTION | StudyNoteDraftField | CommentKindDraftField | CommentPlaceDraftField | PrayerStatusTarget | PrayerTextTarget | AccountPreferenceTarget | HardQuestionFieldTarget;
+type CapturedMetadataTarget = typeof OCCASION_PASSAGES | typeof OCCASION_TOPIC_NAME | typeof SERMON_PLAN_MODE | typeof SERMON_REPEATED_WORDS | SermonTextTarget | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | CouncilFieldTarget | GroupFieldTarget | typeof GROUP_DESCRIPTION | StudyNoteDraftField | CommentKindDraftField | CommentPlaceDraftField | PrayerStatusTarget | PrayerTextTarget | AccountPreferenceTarget | HardQuestionFieldTarget;
 
 function knownMetadataFieldPredecessor(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined,
   target: CapturedMetadataTarget, value: string | FieldValue, records: readonly CommitRequest[]): string | undefined {
@@ -552,7 +556,7 @@ function knownMetadataFieldPredecessor(baseline: ResourceSnapshot, predecessor: 
       || request.baseline.metadata?.generation !== baseline.metadata?.generation || !equalValues(target.field === 'scriptureRefs' ? leadingReferenceValue(request.value)
         : target.field === 'heldAt' ? councilLifecycleValue(request.value)
         : target.action === 'occasionPassagesAction' ? occasionPassages(request.value)
-        : target.field === 'church' || target.field === 'date' || target.field === 'description' || isStudyNoteDraftField(target) || target.field === 'paragraph' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'prayerTextActions' || target.action === 'hardQuestionFieldActions' || 'path' in target ? readField(request.value ?? {}, documentFieldPath(target)) : request.value?.[target.field], value)
+        : target.action === 'occasionTopicNameAction' || target.field === 'church' || target.field === 'date' || target.field === 'description' || isStudyNoteDraftField(target) || target.field === 'paragraph' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'prayerTextActions' || target.action === 'hardQuestionFieldActions' || 'path' in target ? readField(request.value ?? {}, documentFieldPath(target)) : request.value?.[target.field], value)
       || ['cancelled', 'refused', 'conflict'].includes(request.state)) break;
     const action = capturedDocumentField(request, target);
     if (action) return equalValues(action.after, value) ? request.id : undefined;
@@ -718,7 +722,7 @@ function captureSermonField(baseline: ResourceSnapshot, predecessor: CommitReque
 }
 
 function captureStoredMetadataField(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined, draft: DocumentData | null,
-  target: typeof OCCASION_PASSAGES | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | typeof SERMON_REPEATED_WORDS | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | AccountPreferenceTarget | HardQuestionFieldTarget, time: ActionTime | null, records: readonly CommitRequest[]): DocumentFieldObservation<FieldValue> | undefined {
+  target: typeof OCCASION_PASSAGES | typeof OCCASION_TOPIC_NAME | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | typeof SERMON_REPEATED_WORDS | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | AccountPreferenceTarget | HardQuestionFieldTarget, time: ActionTime | null, records: readonly CommitRequest[]): DocumentFieldObservation<FieldValue> | undefined {
   if (!draft) return undefined;
   const original = (predecessor ? predecessor.value : baseline.value) ?? {};
   const before = documentFieldValue(original, target);
@@ -778,6 +782,10 @@ export function captureDocumentMetadataFields(baseline: ResourceSnapshot, predec
   if (baseline.resource.collection === 'occasionPlaces') {
     const passages = captureStoredMetadataField(baseline, predecessor, draft, OCCASION_PASSAGES, boundedCapturedActionTime(captured) ?? null, records);
     return passages ? { occasionPassagesAction: passages } : {};
+  }
+  if (baseline.resource.collection === 'occasionTopics') {
+    const name = captureStoredMetadataField(baseline, predecessor, draft, OCCASION_TOPIC_NAME, boundedCapturedActionTime(captured) ?? null, records);
+    return name ? { occasionTopicNameAction: name } : {};
   }
   if (captured === undefined) {
     const rank = baseline.resource.collection === 'hardQuestionThemes'
@@ -1370,7 +1378,7 @@ export function withDocumentFieldAction(command: DataCommand, target: DocumentFi
   }
   if (target.action === 'prayerAnsweredAtAction') return { ...command, prayerAnsweredAtAction: { ...stamp, ...(action.reviewed && { reviewed: true }) } };
   if (target.field === 'heldAt' && !matchesCouncilLifecycle(command.changes, change)) return command;
-  if (target.action === 'groupDescriptionAction' || target.action === 'occasionPassagesAction' || 'path' in target || target.field === 'date' || target.field === 'heldAt') return { ...command, [target.action]: stamp };
+  if (target.action === 'groupDescriptionAction' || target.action === 'occasionPassagesAction' || target.action === 'occasionTopicNameAction' || 'path' in target || target.field === 'date' || target.field === 'heldAt') return { ...command, [target.action]: stamp };
   if (target.action === 'studyNoteContentAction') return { ...command, studyNoteContentAction: { ...stamp, ...(action.reviewed && { reviewed: true }) } };
   if (target.action === 'studyNoteTitleAction' || target.action === 'studyNoteTypeAction' || target.action === 'planTemplateNameAction' || target.action === 'tagColorAction') return { ...command, [target.action]: stamp };
   if (typeof action.before !== 'string' || typeof action.after !== 'string') return command;

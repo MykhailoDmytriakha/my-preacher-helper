@@ -22,7 +22,6 @@ const noTime = 'the command of this edit carries no time';
 const reviewed = 'a decision of the council changes only after a look at the recorded one: BUG-20261109-council-outcome-guard-gaps-without-proof';
 const known: Record<string, { verdict: string; because: string }> = {
   'the plan text of a point': { verdict: asks, because: noTime },
-  'the name of an own topic': { verdict: asks, because: noTime },
   'the outcome of a council section': { verdict: asks, because: reviewed },
   'the option a council accepted': { verdict: asks, because: reviewed },
   'the order of the thoughts of a point': { verdict: forgotten, because: 'no history keeps the place of a card within its point' },

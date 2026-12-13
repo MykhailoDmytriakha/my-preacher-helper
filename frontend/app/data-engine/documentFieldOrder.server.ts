@@ -56,7 +56,9 @@ type DocumentFieldOrder = {
   uncertain?: ConflictDetail[];
 };
 
-const usesDigest = (target: DocumentFieldTarget) => isLongTextDocumentField(target) || target.action === 'occasionPassagesAction' || 'list' in target || 'path' in target || target.field === 'color' || target.field === 'verse' || target.field === 'church' || target.field === 'date' || target.field === 'heldAt' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'studyNoteTitleAction' || target.action === 'studyNoteTypeAction' || target.action === 'commentKindAction' || target.action === 'commentPlaceAction' || target.action === 'planTemplateNameAction';
+/** The words of «Word for an occasion»: a topic of his own and the passages of his place. */
+const isOccasionField = (target: DocumentFieldTarget) => target.action === 'occasionPassagesAction' || target.action === 'occasionTopicNameAction';
+const usesDigest = (target: DocumentFieldTarget) => isLongTextDocumentField(target) || isOccasionField(target) || 'list' in target || 'path' in target || target.field === 'color' || target.field === 'verse' || target.field === 'church' || target.field === 'date' || target.field === 'heldAt' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'studyNoteTitleAction' || target.action === 'studyNoteTypeAction' || target.action === 'commentKindAction' || target.action === 'commentPlaceAction' || target.action === 'planTemplateNameAction';
 const presentWordList = (value: FieldValue): FieldValue => value.exists ? value : { exists: true, value: [] };
 const sameFieldOpening = (first: FieldValue, second: FieldValue, target: DocumentFieldTarget) =>
   target.action === 'sermonRepeatedWordsAction' ? equalValues(presentWordList(first), presentWordList(second)) : equalValues(first, second);
@@ -86,7 +88,7 @@ const tracksScalarReturns = (target: DocumentFieldTarget) =>
     || target.action === 'sermonThesisFieldActions' || target.action === 'serviceOrderTitleAction'
     || target.action === 'groupTitleAction' || target.action === 'groupStatusAction'
     || target.action === 'prayerTitleAction' || target.action === 'prayerStatusAction' || target.action === 'prayerAnsweredAtAction'
-    || target.action === 'planTemplateNameAction' || target.action === 'occasionPassagesAction'
+    || target.action === 'planTemplateNameAction' || isOccasionField(target)
     || target.action === 'councilTitleAction' || target.action === 'councilDateAction' || target.action === 'councilLifecycleAction'
     || target.action === 'tagColorAction' || target.action === 'hardQuestionFieldActions'
     || (target.action === 'seriesFieldActions' && target.field !== 'description');
@@ -379,12 +381,12 @@ function orderDocumentField(command: DataCommand, current: ResourceSnapshot, raw
     }
     return order;
   }
-  if ((isLongTextDocumentField(target) || target.action === 'occasionPassagesAction') && !previous && action.observedRevision < current.metadata.revision
+  if ((isLongTextDocumentField(target) || isOccasionField(target)) && !previous && action.observedRevision < current.metadata.revision
     && equalValues(action.before, stored) && !equalValues(action.after, stored)) {
     const past = pastFieldOpenings(raw, target);
     // Before this field was tracked, the document revision is the only indication that the
     // cached opening may have changed and returned. There is no safe automatic winner.
-    if (target.action === 'hardQuestionFieldActions' || target.action === 'occasionPassagesAction' || past === null || past?.includes(fieldDigest(stored, target))) {
+    if (target.action === 'hardQuestionFieldActions' || isOccasionField(target) || past === null || past?.includes(fieldDigest(stored, target))) {
       return { command, uncertain: [{ path: change.path, ...(commentText && { code: COMMENT_TEXT_REVIEW }),
         base: change.before, mine: change.after, theirs: stored }] };
     }

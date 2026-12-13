@@ -77,7 +77,8 @@ export function useOccasionTopics() {
       if (!name) return Promise.reject(new Error('A topic keeps a name'));
       if (name.length > OWN_TOPIC_NAME_LIMIT) return Promise.reject(new OwnTopicNameTooLong());
       return awaitWriteOperation(actions.commit({ collection: 'occasionTopics', id },
-        (current) => (current ? { ...current, name, updatedAt: new Date().toISOString() } : current)), () => undefined).then(() => undefined);
+        (current) => (current ? { ...current, name, updatedAt: new Date().toISOString() } : current),
+        { kind: 'document-metadata', time: actions.captureActionTime() ?? null }), () => undefined).then(() => undefined);
     },
     remove,
     removedOnServer: (id: string): boolean => Boolean(collection.state?.snapshots.some(row => row.resource.id === id && row.metadata?.deleted)

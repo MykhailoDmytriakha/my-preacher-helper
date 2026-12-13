@@ -199,6 +199,7 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   commentTextOpening?: FieldValue;
   planTemplateNameAction?: DocumentFieldObservation;
   occasionPassagesAction?: DocumentFieldObservation<FieldValue>;
+  occasionTopicNameAction?: DocumentFieldObservation<FieldValue>;
   tagColorAction?: DocumentFieldObservation;
   /** Captured by the same native transaction that settled an exact closed color comparison. */
   closedTagColorChoice?: true;
@@ -403,6 +404,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
     || !equalValues(current.analysisFrameActionTime ?? null, incoming.analysisFrameActionTime ?? null)
     || !equalValues(current.planTemplateNameAction ?? null, incoming.planTemplateNameAction ?? null)
     || !equalValues(current.occasionPassagesAction ?? null, incoming.occasionPassagesAction ?? null)
+    || !equalValues(current.occasionTopicNameAction ?? null, incoming.occasionTopicNameAction ?? null)
     || !equalValues(current.tagColorAction ?? null, incoming.tagColorAction ?? null)
     || current.closedTagColorChoice !== incoming.closedTagColorChoice
     || current.closedPlanTemplateNameChoice !== incoming.closedPlanTemplateNameChoice
@@ -612,7 +614,7 @@ function initialMeetingChange(record: CommitRequest): FieldChange | undefined {
 }
 
 export function hasTimedAncestor(record: CommitRequest): boolean {
-  return record.sequence === 0 && Boolean(record.scratchPlacement || record.sourceNoteLink || record.seriesMembership || record.serviceOrderPlacement || record.serviceOrderStepPlacement || record.outlinePointPlacement || record.outlineSubpointMoves?.length || record.groupFlowStepPlacement || record.councilTopicPlacement || record.serviceOrderTitleAction || record.prayerTitleAction || record.prayerTextActions || record.planTemplateNameAction || record.occasionPassagesAction || record.tagColorAction || record.studyNoteTitleAction || record.studyNoteContentAction || record.studyNoteTypeAction || record.commentKindAction || record.commentPlaceAction || record.prayerStatusAction || record.prayerAnsweredAtAction || record.sermonTitleAction || record.sermonVerseAction || record.sermonChurchAction || record.sermonGoalTypeAction || record.sermonThesisFieldActions || record.sermonPreparationTextActions || record.sermonRepeatedWordsAction || record.sermonPlanModeAction || record.accountPreferenceActions || record.sermonPreparationCheckActions || record.exegeticalPlanActions?.length || record.homileticTitleActions || record.homileticMoveActions || record.hardQuestionThemeMoves || record.seriesFieldActions || record.hardQuestionFieldActions || record.hardQuestionPlacement || record.groupTitleAction || record.groupStatusAction || record.groupDescriptionAction || record.councilTitleAction || record.councilDateAction || record.councilLifecycleAction || pendingBibleMarkRebase(record) || initialMeetingChange(record) || pendingMeetingDateRebase(record) || pendingDocumentTags(record).length || pendingRowFields(record).length || pendingPreachStatusActions(record).length);
+  return record.sequence === 0 && Boolean(record.scratchPlacement || record.sourceNoteLink || record.seriesMembership || record.serviceOrderPlacement || record.serviceOrderStepPlacement || record.outlinePointPlacement || record.outlineSubpointMoves?.length || record.groupFlowStepPlacement || record.councilTopicPlacement || record.serviceOrderTitleAction || record.prayerTitleAction || record.prayerTextActions || record.planTemplateNameAction || record.occasionPassagesAction || record.occasionTopicNameAction || record.tagColorAction || record.studyNoteTitleAction || record.studyNoteContentAction || record.studyNoteTypeAction || record.commentKindAction || record.commentPlaceAction || record.prayerStatusAction || record.prayerAnsweredAtAction || record.sermonTitleAction || record.sermonVerseAction || record.sermonChurchAction || record.sermonGoalTypeAction || record.sermonThesisFieldActions || record.sermonPreparationTextActions || record.sermonRepeatedWordsAction || record.sermonPlanModeAction || record.accountPreferenceActions || record.sermonPreparationCheckActions || record.exegeticalPlanActions?.length || record.homileticTitleActions || record.homileticMoveActions || record.hardQuestionThemeMoves || record.seriesFieldActions || record.hardQuestionFieldActions || record.hardQuestionPlacement || record.groupTitleAction || record.groupStatusAction || record.groupDescriptionAction || record.councilTitleAction || record.councilDateAction || record.councilLifecycleAction || pendingBibleMarkRebase(record) || initialMeetingChange(record) || pendingMeetingDateRebase(record) || pendingDocumentTags(record).length || pendingRowFields(record).length || pendingPreachStatusActions(record).length);
 }
 
 function freezeSaveOptions(options: CommitSaveOptions | undefined): CommitSaveOptions | undefined {

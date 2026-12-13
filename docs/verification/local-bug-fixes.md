@@ -14525,3 +14525,7 @@ The technical report carries whether the storage is persistent, how much is used
 ### 2026-12-13 — Read the key passage of a short Ukrainian note (BUG-20261205-note-verse-field-edges)
 
 A short Cyrillic note may carry none of the letters that tell Ukrainian from Russian. It was read as Russian, and "1Цар 3:5" opened 1 Samuel instead of 1 Kings. Where the letters do not say, the interface language of its reader decides. Joining pasted paragraphs in that one-line field is by design, so the record is closed.
+
+### 2026-12-13 — Order the names of an own topic by action (BUG-20261213-own-topic-name-asks)
+
+A rename in "Word for an occasion" carries the time and the version it was made on. The later name stays without a question and the earlier one goes to the history. 2,247 tests of 18 suites passed.

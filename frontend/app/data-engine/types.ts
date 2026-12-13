@@ -296,6 +296,7 @@ export type DataCommand = CommandBase & (
       commentPlaceAction?: CommentPlaceStamp;
       planTemplateNameAction?: DocumentFieldStamp;
       occasionPassagesAction?: DocumentFieldStamp;
+      occasionTopicNameAction?: DocumentFieldStamp;
       tagColorAction?: DocumentFieldStamp;
       prayerStatusAction?: PrayerStatusObservation;
       prayerAnsweredAtAction?: PrayerStatusStamp;
