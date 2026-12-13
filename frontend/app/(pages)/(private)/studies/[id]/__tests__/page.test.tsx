@@ -13,6 +13,7 @@ import { draftKey, findDraftCopies, readDraft, saveDraft } from '@/utils/durable
 import { findNewNoteDrafts } from '@/utils/newNoteDrafts';
 import { Toaster, toast } from 'sonner';
 import enTranslations from '@locales/en/translation.json';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 
 let mockAiFeedbackText: string | undefined;
 
@@ -917,6 +918,26 @@ describe('StudyNoteEditorPage Pagination', () => {
         expect(screen.queryByText('studiesWorkspace.aiAnalyze.applySelected')).not.toBeInTheDocument();
         expect(screen.getByText('parallel-tag')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'John 3:16' })).toBeInTheDocument();
+    });
+
+    it('reveals the references and tags helpers with the shared hover rule, and keeps a running one in sight', async () => {
+        (global.fetch as jest.Mock) = jest.fn(() => new Promise(() => undefined));
+        render(<StudyNoteEditorPage />);
+        fireEvent.click(screen.getByTitle('common.edit'));
+        const refs = screen.getByTitle('studiesWorkspace.aiAnalyze.findRefs');
+        const tags = screen.getByTitle('studiesWorkspace.aiAnalyze.generateTags');
+        for (const button of [refs, tags]) {
+            expect(button).toHaveClass(hoverActions.actions);
+            expect(button.closest('.' + hoverActions.row)).not.toBeNull();
+            expect(button.className).not.toMatch(/opacity-0|group-hover/);
+            button.focus();
+            expect(button).toHaveFocus();
+        }
+        expect(refs.closest('.' + hoverActions.row)).not.toBe(tags.closest('.' + hoverActions.row));
+        fireEvent.click(refs);
+        await waitFor(() => expect(refs).toHaveAttribute('aria-busy', 'true'));
+        expect(refs).not.toHaveClass(hoverActions.actions);
+        expect(tags).toHaveClass(hoverActions.actions);
     });
 
     it('blocks overlapping menu actions while an independent request survives a failure', async () => {

@@ -2,6 +2,7 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import React from 'react';
 
 import EditableVerse from '@/components/common/EditableVerse';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import '@testing-library/jest-dom';
 import { runScenarios } from '@test-utils/scenarioRunner';
 import { manualTextFieldScenarios } from '@test-utils/manualTextFieldScenarios';
@@ -66,6 +67,18 @@ describe('EditableVerse Component', () => {
         ],
         { afterEachScenario: cleanup }
       );
+    });
+  });
+
+  describe('Edit pencil follows the shared hover rule', () => {
+    it('sits in the shared row, carries the shared class, and stays focusable and named', () => {
+      render(<EditableVerse {...defaultProps} />);
+      const pencil = screen.getByRole('button', { name: 'Edit' });
+      expect(pencil).toHaveClass(hoverActions.actions);
+      expect(pencil.closest('.' + hoverActions.row)).not.toBeNull();
+      expect(pencil.className).not.toMatch(/opacity-0|group-hover/);
+      pencil.focus();
+      expect(pencil).toHaveFocus();
     });
   });
 

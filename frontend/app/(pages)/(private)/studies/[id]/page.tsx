@@ -29,6 +29,7 @@ import { AiBusyComet } from '@/components/ui/AiBusyComet';
 import { Chip } from '@/components/ui/Chip';
 import { DocumentFieldHistory } from '@/components/ui/DocumentFieldHistory';
 import { FoldableMarkdown } from '@/components/ui/FoldableMarkdown';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { RichMarkdownEditor } from '@/components/ui/RichMarkdownEditor';
 import { TagHistory } from '@/components/ui/TagHistory';
 import { useEditorOwnedText } from '@/components/ui/useEditorOwnedText';
@@ -1299,7 +1300,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
     const renderScriptureRefs = () => (
         <>
                     {/* References */}
-                    <div className="flex flex-col h-full space-y-4 group/refs">
+                    <div className={`flex flex-col h-full space-y-4 ${hoverActions.row}`}>
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-500" title={t('studiesWorkspace.scriptureRefs')}>
                                 <BookmarkIcon className="h-5 w-5" />
@@ -1317,9 +1318,9 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                                     // While it runs the button drops out of the hover-reveal: a control
                                     // the person just pressed must not vanish when the pointer leaves
                                     // the section, or its own feedback becomes invisible.
-                                    className={`relative flex items-center justify-center rounded-full p-1.5 transition-opacity focus-visible:opacity-100 text-purple-600 hover:bg-purple-50 hover:text-purple-700 dark:text-purple-400 dark:hover:bg-purple-900/50 transition-colors ${isSourceAnalyzing('scriptureRefs')
+                                    className={`relative flex items-center justify-center rounded-full p-1.5 transition-opacity text-purple-600 hover:bg-purple-50 hover:text-purple-700 dark:text-purple-400 dark:hover:bg-purple-900/50 transition-colors ${isSourceAnalyzing('scriptureRefs')
                                         ? 'opacity-100'
-                                        : 'opacity-0 group-hover/refs:opacity-100 disabled:opacity-50'}`}
+                                        : `${hoverActions.actions} disabled:opacity-50`}`}
                                 >
                                     {isSourceAnalyzing('scriptureRefs') && <AiBusyComet inset="-inset-[6px]" />}
                                     <SparklesIcon className="relative h-5 w-5" />
@@ -1401,7 +1402,7 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
     const tagsBlock = commentView.tags(
         <>
                     {/* Tags */}
-                    <div className="flex flex-col h-full space-y-4 group/tags">
+                    <div className={`flex flex-col h-full space-y-4 ${hoverActions.row}`}>
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-500" title={t('studiesWorkspace.tags')}>
                                 <TagIcon className="h-5 w-5" />
@@ -1418,9 +1419,9 @@ function NoteEditor({ openingDraftId, openingRecoveryKey }: { openingDraftId: st
                                         : aiBlocked ? t(AI_USAGE_EXHAUSTED_KEY) : t('studiesWorkspace.aiAnalyze.generateTags', { defaultValue: 'Generate Tags' })}
                                     // Same hover-reveal exemption as the references button: while it
                                     // works, it stays on screen.
-                                    className={`relative flex items-center justify-center rounded-full p-1.5 transition-opacity focus-visible:opacity-100 text-purple-600 hover:bg-purple-50 hover:text-purple-700 dark:text-purple-400 dark:hover:bg-purple-900/50 transition-colors ${isSourceAnalyzing('tags')
+                                    className={`relative flex items-center justify-center rounded-full p-1.5 transition-opacity text-purple-600 hover:bg-purple-50 hover:text-purple-700 dark:text-purple-400 dark:hover:bg-purple-900/50 transition-colors ${isSourceAnalyzing('tags')
                                         ? 'opacity-100'
-                                        : 'opacity-0 group-hover/tags:opacity-100 disabled:opacity-50'}`}
+                                        : `${hoverActions.actions} disabled:opacity-50`}`}
                                 >
                                     {isSourceAnalyzing('tags') && <AiBusyComet inset="-inset-[6px]" />}
                                     <SparklesIcon className="relative h-5 w-5" />

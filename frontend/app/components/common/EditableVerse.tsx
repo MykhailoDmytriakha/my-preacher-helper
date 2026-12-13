@@ -3,6 +3,7 @@
 import { PencilIcon, CheckIcon, XMarkIcon } from '@heroicons/react/20/solid';
 import React, { useState, useRef, useEffect } from 'react';
 
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -195,13 +196,13 @@ const EditableVerse: React.FC<EditableVerseProps> = ({
           </div>
         </div>
       ) : (
-        <div className="flex items-center gap-2 group min-w-0">
+        <div className={`flex items-center gap-2 min-w-0 ${hoverActions.row}`}>
           <p className={`${textSizeClass} text-gray-600 dark:text-gray-300 font-medium whitespace-pre-line break-words flex-grow`}>
             <ScriptureOpening text={initialVerse} places={verseReferences} onOpen={onOpenReference} />
           </p>
           <button
             onClick={handleEditClick}
-            className={`${buttonPaddingClass} text-gray-500 dark:text-gray-400 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full disabled:opacity-50 disabled:hover:bg-transparent`}
+            className={`${buttonPaddingClass} text-gray-500 dark:text-gray-400 ${hoverActions.actions} transition-opacity hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full disabled:opacity-50 disabled:hover:bg-transparent`}
             disabled={editDisabled}
             title={t('common.edit')}
           >
