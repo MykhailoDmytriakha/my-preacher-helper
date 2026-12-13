@@ -97,7 +97,7 @@ import type { PrayerTextObservations } from './prayerTextAction';
 import type { PreachDateFieldActions, PreachDateFieldSave } from './preachDateFieldAction';
 import type { PreachStatusAction, PreachStatusCapture } from './preachStatusAction';
 import type { RowTextReceipts } from './rowFieldAutosave';
-import type { AutosaveRowFieldActions } from './rowFieldAutosave';
+import type { AutosaveRowFieldActions, CapturedRowFields } from './rowFieldAutosave';
 import type { DataEngineRuntime } from './runtime';
 import type { SeriesFieldObservations } from './seriesFieldAction';
 import type { SermonChurchFill } from './sermonChurchFill';
@@ -106,7 +106,7 @@ import type { TagMembershipAction } from './tagMembershipOrder';
 import type { ThoughtTagAction } from './thoughtTagAction';
 import type { CommandResult, CouncilTopicPlacementCapture, DataCommand, DocumentData, EditorCommitAction, EngineMetadata, FieldChange, FieldValue, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture, OutlineSubpointMove, ResourceRef, ResourceSnapshot, SeriesCatalogProof, ServiceOrderPlacementCapture, ServiceOrderStepPlacementCapture, StudyNoteContentCapture, StudyNoteReferenceEvidence } from './types';
 
-export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservations, AutosaveRowFieldActions {
+export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservations, CapturedRowFields {
   id: string;
   atomic?: AtomicCommitIdentity;
   hardQuestionGroupIntent?: HardQuestionGroupIntent;

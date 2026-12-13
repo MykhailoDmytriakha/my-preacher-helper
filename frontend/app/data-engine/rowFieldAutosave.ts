@@ -38,6 +38,7 @@ export type RowFieldStamp = { field: RowFieldActionKind; time: ActionTime | null
 );
 export type RowFieldDrafts = Partial<Record<DraftKey, Record<string, Draft>>>;
 export type AutosaveRowFieldActions = Partial<Record<ActionKey, Action[]>>;
+export type CapturedRowFields = AutosaveRowFieldActions & { addedRowFields?: AutosaveRowFieldActions };
 
 type RowTextReceipt = { rowId: string; birth: string; operationId: string; revision: number };
 export type RowTextReceipts = { base: number; head: EngineMetadata; rows: Partial<Record<ActionKey, RowTextReceipt[]>>; creationDraft?: DocumentData | null };
@@ -497,7 +498,7 @@ function manualRowActions(checkpoint: SessionCheckpoint, baseline: ResourceSnaps
 
 export function captureRowFields(checkpoint: SessionCheckpoint, baseline: ResourceSnapshot,
   predecessor: CommitRequest | undefined, records: readonly CommitRequest[], manualTime?: ActionTime | null, thoughtPlacementIds?: readonly string[], thoughtTextId?: string,
-  evidenceFor?: { knows: (request: CommitRequest) => boolean; receipts?: RowTextReceipts }): AutosaveRowFieldActions {
+  evidenceFor?: { knows: (request: CommitRequest) => boolean; receipts?: RowTextReceipts }): CapturedRowFields {
   const byId = new Map(records.map(record => [record.id, record]));
   const opening = predecessor ? predecessor.value : baseline.value;
   const knows = evidenceFor?.knows;
@@ -513,9 +514,13 @@ export function captureRowFields(checkpoint: SessionCheckpoint, baseline: Resour
   const candidate = checkpoint.remoteCandidate?.metadata;
   const receipts = !candidate || equalValues(candidate, baseline.metadata)
     || (candidate.operationId && Object.hasOwn(checkpoint.pending, candidate.operationId)) ? evidence?.rows : undefined;
-  const result: AutosaveRowFieldActions = {};
+  const result: CapturedRowFields = {};
   for (const target of targetsFor(baseline.resource.collection)) {
     const autosaved = uncaptured(checkpoint, target);
+    // The addition already carries these words. Keep the exact edit locally for its receipt,
+    // without asking the server to update a field that did not exist in the opening.
+    const added = autosaved.filter(action => birthAt(opening, action.rowId, target) === undefined);
+    if (added.length) (result.addedRowFields ??= {})[target.action] = added;
     const manual = manualRowActions(checkpoint, baseline, opening, target, manualTime, thoughtPlacementIds, thoughtTextId);
     const autosavedIds = new Set(autosaved.map(action => action.rowId));
     const actions = [...autosaved, ...manual.filter(action => !autosavedIds.has(action.rowId))]
@@ -618,9 +623,13 @@ function deriveCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData
   return captured;
 }
 
-export function registerRowFields(pending: AutosaveRowFieldActions, captured: AutosaveRowFieldActions | undefined, collection: string): void {
-  for (const { action } of targetsFor(collection)) {
-    if (captured?.[action]) pending[action] = JSON.parse(JSON.stringify(captured[action])) as Action[];
+export function registerRowFields(pending: AutosaveRowFieldActions & { value: DocumentData | null },
+  captured: CapturedRowFields | undefined, collection: string): void {
+  for (const target of targetsFor(collection)) {
+    const { action } = target;
+    const edits = captured?.[action];
+    const additions = captured?.addedRowFields?.[action]?.filter(item => rowEditMatches(item, pending.value, target));
+    if (edits || additions?.length) pending[action] = JSON.parse(JSON.stringify([...(edits ?? []), ...(additions ?? [])])) as Action[];
   }
 }
 
@@ -713,7 +722,8 @@ export function rowFieldAckAncestor(ancestor: DocumentData | null, accepted: Res
 }
 
 export function sameAutosaveRowFieldCaptures(first: CommitRequest, second: CommitRequest): boolean {
-  return targetsFor(first.baseline.resource.collection).every(({ action }) => equalValues(first[action] ?? null, second[action] ?? null));
+  return equalValues(first.addedRowFields ?? null, second.addedRowFields ?? null)
+    && targetsFor(first.baseline.resource.collection).every(({ action }) => equalValues(first[action] ?? null, second[action] ?? null));
 }
 
 export function pendingAutosaveRowFieldRebases(record: CommitRequest) {
