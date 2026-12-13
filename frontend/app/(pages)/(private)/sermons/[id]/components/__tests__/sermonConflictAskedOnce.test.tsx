@@ -470,3 +470,122 @@ it.each(['only move', 'another id'] as const)('offers one action per saved scrat
     expect(core?.coreValues.title).toBe(initial.title);
   }
 });
+
+describe('typing in the heading without pressing Save before the page is lost', () => {
+  function browserTabs() {
+    const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false },
+      value: { userId: 'owner', title: 'Base', verse: 'Ruth 1:1', scratch: [] } });
+    const held = new Set<string>();
+    const create = () => harness.createBrowser({ recoveryPresence: {
+      hold: (_owner, _kind, id) => { held.add(id); return () => { held.delete(id); }; },
+      held: async (_owner, _kind, id) => held.has(id),
+    } });
+    jest.mocked(createBrowserDataEngine).mockImplementation(create);
+    const type = async (field: HeadingField, words: string) => {
+      const tab = create();
+      tab.engine.setOwner('owner');
+      const editor = await tab.engine.openEditor(resource, editorIdentity('earlier-tab', resource, 'sermon', words));
+      const form = editor.form(field, [[field]]);
+      await form.begin();
+      await form.update(value => ({ ...value, [field]: words }));
+      await settleEngine();
+      return { tab, form };
+    };
+    return { harness, type };
+  }
+
+  async function openPage(field: HeadingField) {
+    const view = render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+      <SermonPageStandIn editing={field} />
+    </DataDocumentProvider></DataEngineProvider>);
+    await waitFor(() => expect(core?.headerRecovery?.recoveryLoading).toBe(false));
+    return view;
+  }
+
+  async function choose(field: HeadingField, words: string) {
+    const option = await screen.findByRole('option', { name: 'legacyRecovery.field.' + field });
+    const picker = screen.getByRole('combobox', { name: 'dataSync.recoveryLabel' });
+    fireEvent.change(picker, { target: { value: (option as HTMLOptionElement).value } });
+    expect(screen.getByText(words)).toBeVisible();
+    const open = screen.getByRole('button', { name: 'dataSync.recover' });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    const input = await screen.findByRole('textbox', { name: field === 'title' ? 'common.editTitleInput' : 'editSermon.verseLabel' });
+    expect(input).toHaveValue(words);
+    await waitFor(() => expect(input).toBeEnabled());
+    return input;
+  }
+
+  it.each(['title', 'verse'] as const)('offers only a closed %s, opens it in its own field and cancels back to the phone version', async field => {
+    const { harness, type } = browserTabs();
+    const mine = field === 'title' ? 'My last words' : 'Ruth 1:2';
+    const phone = field === 'title' ? 'Phone title' : 'Ruth 1:3';
+    const earlier = await type(field, mine);
+    earlier.tab.dispose();
+    const live = await type(field, 'Still typing');
+    try {
+      harness.silentRemote({ [field]: phone });
+      await openPage(field);
+      const input = await choose(field, mine);
+      expect(screen.queryByRole('combobox', { name: 'dataSync.recoveryLabel' })).not.toBeInTheDocument();
+      fireEvent.change(input, { target: { value: 'Further correction' } });
+      fireEvent.click(screen.getByTitle('common.cancel'));
+      await waitFor(() => expect(core!.coreValues[field]).toBe(phone));
+      await screen.findByRole('option', { name: 'legacyRecovery.field.' + field });
+      expect(screen.getAllByRole('option')).toHaveLength(2);
+      expect(live.form.getState()?.value[field]).toBe('Still typing');
+      expect(harness.server.value?.[field]).toBe(phone);
+      expect(harness.transport.send).not.toHaveBeenCalled();
+      await choose(field, mine);
+    } finally { live.tab.dispose(); }
+  });
+
+  it('commits only the chosen title on Save, keeping a newer verse, then offers no stale copy', async () => {
+    const { harness, type } = browserTabs();
+    const earlier = await type('title', 'My last words');
+    earlier.tab.dispose();
+    harness.silentRemote({ verse: 'Ruth 1:3' });
+    const view = await openPage('title');
+    await choose('title', 'My last words');
+    expect(harness.transport.send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTitle('common.save'));
+    await waitFor(() => expect(harness.server.value).toMatchObject({ title: 'My last words', verse: 'Ruth 1:3' }));
+    await act(async () => { await settleEngine(); });
+    view.unmount();
+    await openPage('title');
+    expect(screen.queryByRole('combobox', { name: 'dataSync.recoveryLabel' })).not.toBeInTheDocument();
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards only the chosen closed field after confirmation and preserves the unsaved verse', async () => {
+    const { harness, type } = browserTabs();
+    (await type('title', 'Discard this title')).tab.dispose();
+    (await type('verse', 'Ruth 1:7')).tab.dispose();
+    await openPage('verse');
+    const option = await screen.findByRole('option', { name: 'legacyRecovery.field.title' });
+    const picker = screen.getByRole('combobox', { name: 'dataSync.recoveryLabel' });
+    fireEvent.change(picker, { target: { value: (option as HTMLOptionElement).value } });
+    expect(screen.getByText('Discard this title')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'dataSync.discardRecovery' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'common.discardText.confirm' }));
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'legacyRecovery.field.title' })).not.toBeInTheDocument());
+    await choose('verse', 'Ruth 1:7');
+    expect(harness.transport.send).not.toHaveBeenCalled();
+    expect(harness.server.value).toMatchObject({ title: 'Base', verse: 'Ruth 1:1' });
+  });
+
+  it('keeps the original opening when the phone changed this same field before the draft was recovered', async () => {
+    const { harness, type } = browserTabs();
+    (await type('title', 'Earlier draft')).tab.dispose();
+    harness.silentRemote({ title: 'Phone revision' });
+    await openPage('title');
+    await waitFor(() => expect(core!.coreValues.title).toBe('Phone revision'));
+    await choose('title', 'Earlier draft');
+    expect(core?.titleForm.initialData?.title).toBe('Base');
+    expect(core?.coreValues.title).toBe('Phone revision');
+    expect(harness.transport.send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTitle('common.save'));
+    await screen.findByRole('region', { name: 'dataSync.versionComparison' });
+    expect(harness.server.value?.title).toBe('Phone revision');
+  });
+});

@@ -165,21 +165,28 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
   });
   const canOfferCoreDraft = document.status?.phase === 'saved' && !isReadOnly;
   const canOfferAfterRefusal = document.status?.phase === 'refused' && !isReadOnly;
+  const offerHeadingDrafts = canOfferCoreDraft && !recoveringHeader && !headingEditing;
   const recovery = useRecoveryDiscovery({
     identity: document.recoveryIdentity,
     enabled: recoveryReady,
-    version: JSON.stringify([borrowed, recoveringHeader, canOfferCoreDraft, language, document.status?.phase, document.confirmed?.metadata?.revision, document.discardVersion]),
+    version: JSON.stringify([borrowed, recoveringHeader, canOfferCoreDraft, offerHeadingDrafts, titleForm.recoveryVersion,
+      verseForm.recoveryVersion, language, document.status?.phase, document.confirmed?.metadata?.revision, document.discardVersion]),
     list: async () => {
       const preserved = canOfferCoreDraft || canOfferAfterRefusal ? document.listRecoverable() : document.listRecoverable({ manualChoiceCopies: 'only' });
-      const forms = recoveringHeader ? Object.values(headerForms).map(async form => {
-        if (!form.borrowedRecoveryIds?.length) return [];
-        return (await form.listRecoverable()).filter(source => form.borrowedRecoveryIds.includes(source.scopeId)).map(source => {
-          const details = form.matchingSavedCopyDetails(source);
-          return { id: source.scopeId, title: String(source.record.baseline.value?.title ?? sermonId ?? ''),
+      const forms = Object.values(headerForms).map(async form => {
+        const reviewing = recoveringHeader && form.borrowedRecoveryIds?.length;
+        if (!reviewing && !offerHeadingDrafts) return [];
+        return (await form.listRecoverable()).filter(source => reviewing
+          ? form.borrowedRecoveryIds.includes(source.scopeId)
+          : !equalValues(source.record.stage, source.record.savedSelection)).map(source => {
+          const details = reviewing && form.matchingSavedCopyDetails(source);
+          return { id: source.scopeId,
+            title: reviewing ? String(source.record.baseline.value?.title ?? sermonId ?? '') : fieldLabel(t, source.slot),
             preview: source.record.stage[0]?.exists ? String(source.record.stage[0].value ?? '') : '',
+            ...(!reviewing && { headingDraft: source, discard: () => form.discardRecovery(source) }),
             ...(details && { closedManual: { source, ...details } }) };
         });
-      }) : [];
+      });
       const [copies, ...records] = await Promise.all([preserved, ...forms]);
       return [...records.flat(), ...copies.flatMap(source => {
         const { id, record } = source;
@@ -235,7 +242,19 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       return [{ ...choice, preview, closedManual: { source, ...details } }];
     } catch { return []; }
   }) : [];
-  const currentChoices = [...recovery.choices, ...currentMetadata];
+  // A fresh editor has a new identity. Unsaved title and verse stages belong to their manual
+  // forms; opening one must not replace the document or an edit already under way.
+  const recover = async (id: string) => {
+    const choice = recovery.choices.find(candidate => candidate.id === id);
+    if (choice && 'headingDraft' in choice && choice.headingDraft) {
+      if (!offerHeadingDrafts) throw new Error(NOT_EDITABLE);
+      await headerFormFor(choice.headingDraft).recover(id);
+      await recovery.refresh();
+      return;
+    }
+    await recovery.recover(id);
+  };
+  const currentChoices = [...recovery.choices.filter(choice => offerHeadingDrafts || !('headingDraft' in choice && choice.headingDraft)), ...currentMetadata];
   const matchedChoices = useMatchingSavedManualCopy(document.recoveryIdentity, currentChoices, document.confirmed, document.remote,
     (source, revision) => headerFormFor(source).checkMatchingSavedCopy(source, revision),
     (source, revision) => headerFormFor(source).keepMatchingSavedCopy(source, revision));
@@ -266,7 +285,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     syncComparison: fieldDecision?.comparison ?? comparison,
     headerCopies: recoveryReady ? headerCopies : undefined,
     headerRecovery: recoveryReady ? { recoveryChoices, recoveryLoading: recovery.loading,
-      recoveryError: recovery.error, onRecover: recovery.recover, onDiscardRecovery: recovery.discard,
+      recoveryError: recovery.error, onRecover: recover, onDiscardRecovery: recovery.discard,
       ...(metadataCovered && { deliveryCovered: true, selectSingleChoice: true }) } : undefined,
     titleForm, verseForm,
     ...preparationFields,

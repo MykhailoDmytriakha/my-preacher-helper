@@ -14232,3 +14232,11 @@ On Sermon → Structure the server checks the source and destination, including 
 - The targeted baseline had 29 failures, followed by 45 passes. One failure on a second answer from the general notification became 15 passes, including an open and an unknown editor. A notification test failed on a misleading instruction and then all five passed.
 - Hidden Chrome and local emulators covered a delayed undo before the lock, undo and redo after a fresh lock, plus a three-move queue with two refusals. The general notice explained the lock. Taking the stored version left only the unanswered move. Its point and new words survived reload. An earlier undo went through while the two thoughts stayed locked. Both later gestures were refused and the point and both thoughts survived.
 - After rollout, on a disposable sermon lock all thoughts under a point on the second device. While the first still shows the old state try to move or delete it. Check the explanation, take the saved version and reopen. Verify that a different unlocked point is still movable.
+
+### 2026-12-13 — Offer an unfinished sermon heading on return (BUG-20261213-header-draft-inaccessible-on-return)
+
+After leaving Sermons → open a sermon before pressing the check mark, the local copy existed but the new title or verse editor could not reach it. Offer the closed form's stage through the existing recovery panel. Open only the selected field for editing. Cancelling returns to the current saved version and keeps the chosen copy available. A live edit in another tab remains private.
+
+Three checks failed before the fix. All 60 focused checks passed. In hidden Chrome with local emulators, a delayed local write protected the title through a failed navigation. After returning, the chosen title opened and saved. Reopening Ruth 1:6 while the phone had moved to Ruth 1:9, cancelling and reopening preserved both values. A separate live tab still had Ruth 1:12.
+
+After rollout, leave a disposable sermon while typing a title, return, preview the local copy, cancel once, then open it again and explicitly save. Reload and verify the new title and no stale copy.
