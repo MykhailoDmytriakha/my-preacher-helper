@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { recordDiagnostic } from '@/utils/appDiagnostics';
+import { isChunkLoadFailure, reloadBlockedByWords, reloadOnceWhenWordsAreSafe, retryChunkLoad } from '@/utils/chunkLoadRecovery';
 import { runtimeErrorDetails } from '@/utils/runtimeErrorDetails';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -29,6 +30,13 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
       source: 'app-boundary',
     });
   }, [error]);
+  const [wordsKept, setWordsKept] = useState(false);
+  useEffect(() => reloadOnceWhenWordsAreSafe(error, () => window.location.reload(), outcome => setWordsKept(reloadBlockedByWords(outcome))), [error]);
+
+  const retry = () => {
+    if (isChunkLoadFailure(error)) retryChunkLoad(() => window.location.reload(), () => setWordsKept(true));
+    else window.location.reload();
+  };
 
   const outline = 'rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200';
   return (
@@ -42,12 +50,13 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
               <span className="text-sm font-medium text-blue-700 dark:text-blue-300">{t('pageError.back')}</span>
             </button>
             <p className="text-sm text-gray-600 dark:text-gray-300">{t('pageError.body')}</p>
+            {wordsKept && <p role="status" className="text-sm font-medium text-amber-800 dark:text-amber-300">{t('pageError.wordsKept')}</p>}
             <p className="text-sm text-gray-500 dark:text-gray-400">{t('pageError.report')}</p>
             <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
               {/* A link on purpose: it loads the app anew, which a router that has failed cannot do. */}
               {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
               <a href="/dashboard" className={outline}>{t('pageError.home')}</a>
-              <button type="button" onClick={() => window.location.reload()} className={outline}>{t('pageError.retry')}</button>
+              <button type="button" onClick={retry} className={outline}>{t('pageError.retry')}</button>
             </div>
           </div>
         </main>

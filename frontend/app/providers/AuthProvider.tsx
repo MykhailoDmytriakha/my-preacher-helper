@@ -8,6 +8,7 @@ import { auth } from '@/services/firebaseAuth.service';
 import { recordLastSeen } from '@/services/lastSeen.client';
 import { claimPendingReferral } from '@/services/referral.client';
 import { debugLog } from '@/utils/debugMode';
+import { bindDraftStorageOwner } from '@/utils/durableDraft';
 import { forgetServerAvailability } from '@/utils/serverAvailability';
 import { forgetReportedFailures } from '@/utils/writeRecovery';
 
@@ -45,6 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // account so its text cannot remain on screen for the next person.
     let previousUid: string | null | undefined;
 
+    bindDraftStorageOwner(() => auth.currentUser?.uid);
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       const nextUid = firebaseUser?.uid ?? null;
       if (previousUid !== undefined && previousUid !== nextUid) {

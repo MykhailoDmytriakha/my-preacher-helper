@@ -100,6 +100,17 @@ function recordDraftStorage(key: string, refused: boolean, value?: unknown, crea
   draftStorageListeners.forEach(listener => { try { listener(); } catch { /* a listener never breaks typing */ } });
 }
 
+// The global error screen can outlive the provider. Keep its SDK lookup, never a remembered
+// account id. A failed backup from a previous sign-in must not block the next person's Retry.
+let readDraftOwner: (() => string | undefined) | undefined;
+export function bindDraftStorageOwner(read: () => string | undefined): void {
+  readDraftOwner = read;
+}
+
+export function draftBackupBlocksReload(): boolean {
+  return readDraftOwner ? isDraftStorageRefusedFor(readDraftOwner()) : isDraftStorageRefused();
+}
+
 export function isDraftStorageRefused(): boolean {
   return refusedDraftKeys.size > 0;
 }

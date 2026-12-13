@@ -18,7 +18,8 @@
     "report": "If it happens again, send feedback: the report is attached automatically.",
     "back": "Back",
     "retry": "Try again",
-    "home": "Home"
+    "home": "Home",
+    "wordsKept": "Reloading now could lose unsaved words. Save or copy your text first. If it is still being saved, wait and try again."
   },
   "legacyRecovery": {
     "preservationFailed": "Could not preserve previous local copies. The original cache has been kept. Retry before opening the workspace.",

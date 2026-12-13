@@ -1,3 +1,5 @@
+import { holdUnwrittenWork, releaseUnwrittenWork } from '@/utils/deviceStorage';
+
 import type { ResourceRef } from './types';
 
 export interface LocalWriteAddress {
@@ -39,7 +41,10 @@ export class LocalWriteback {
   write<T>(address: LocalWriteAddress, operation: () => Promise<T>): Promise<T> {
     const key = JSON.stringify([address.owner, address.kind, address.id]);
     const attempt: Attempt<T> = { address: { ...address, ...(address.resource ? { resource: { ...address.resource } } : {}) }, key, operation, running: null };
+    const superseded = this.pending.get(key);
+    if (superseded) releaseUnwrittenWork(superseded);
     this.pending.set(key, attempt);
+    holdUnwrittenWork(attempt);
     return this.start(attempt);
   }
 
@@ -61,6 +66,7 @@ export class LocalWriteback {
     const finish = (succeeded: boolean) => {
       if (attempt.running === running) attempt.running = null;
       if (this.tails.get(attempt.key) === running) this.tails.delete(attempt.key);
+      if (succeeded) releaseUnwrittenWork(attempt);
       if (succeeded && this.pending.get(attempt.key) === attempt) this.pending.delete(attempt.key);
     };
     void running.then(() => finish(true), () => finish(false));

@@ -14244,3 +14244,11 @@ After rollout, leave a disposable sermon while typing a title, return, preview t
 ### 2026-12-13 — Confirm the cached TypeScript check on the deployed build (BUG-20261119-vercel-typecheck-trusts-previous-build-cache)
 
 The production build includes 445d277d5. The [Vercel log for main a3c8ce9](https://vercel.com/mykhailos-projects-97382f6c/my-preacher-helper/B4XaB61u3GJ95eKrS3owuZhK9HSe) reports a restored build cache at 07:49:07 UTC, one TypeScript validation starting at 07:49:14 and completing in 184.15 seconds at 07:52:19, followed by Ready. The release suite included `scripts/__tests__/build-production.test.js`. The earlier local replay covers the stale-cache retry, a genuine type error and an interrupted compiler. This deployment exercised the normal cached path.
+
+### 2026-12-13 — Recover from a missing page script without interrupting a draft (BUG-20261020-calendar-chunk-load-during-outage, BUG-20261021-note-chunk-after-offline, BUG-20261113-sermon-return-chunk-failure)
+
+Both error screens recognise a failed page module. Online, allow one reload per tab per minute after waiting for retired editors. An unrecordable attempt, text still on screen, incomplete device write, failed backup for the current user or silent storage prevents automatic reload. A deliberate retry also respects outstanding words and copies. A measuring textarea left in the body by the autosizing library cannot block recovery on its own.
+
+Initial error handling failed two tests. The first manual guard exposed four more failures, then a failed backup, a measuring field and three early-retry cases. The focused sets passed 99/99 and 64/64. In headless Chrome on local emulators a controlled JS failure from Sermons to Calendar returned a 404 through the service worker. One reload recovered the real script with a matching hash. A second failure stopped for a manual retry. A pending IndexedDB write kept the title recoverable. A retry triggered under the feedback window left its contents intact, and no feedback was submitted. Once the field was clear the person could reopen Calendar.
+
+These checks establish the recovery behaviour. The original one-off network failures remain unassigned to a cause. After release review a normal calendar and note navigation on the new worker. Keep deliberate broken requests and delayed writes on the local test stand.

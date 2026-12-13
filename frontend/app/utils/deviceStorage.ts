@@ -345,6 +345,22 @@ export function watchedStore(databaseName: string, storeName: string, label: str
   return (mode, callback) => trackStorage(label, store(mode, callback));
 }
 
+/**
+ * Device writes handed over by an editor that has gone and not yet answered «done»: in flight, or failed and waiting to be
+ * repeated (`LocalWriteback`). While one exists, words are held only in this page's memory, and a reload would take them.
+ */
+const unwrittenWork = new Set<object>();
+export const holdUnwrittenWork = (token: object): void => { unwrittenWork.add(token); };
+export const releaseUnwrittenWork = (token: object): void => { unwrittenWork.delete(token); };
+export const hasUnwrittenLocalWork = (): boolean => unwrittenWork.size > 0;
+
+/** Calls into device storage that have not answered yet: words may be on their way into it. */
+export function storageCallsInFlight(): number {
+  let count = 0;
+  for (const calls of waiting.values()) count += calls.size;
+  return count;
+}
+
 export function getDeviceStorageHealth(): DeviceStorageHealth {
   return health;
 }
@@ -397,6 +413,7 @@ export function untilStorageSilent<T>(operation: Promise<T>, abandon: () => void
 
 /** Tests only: forget every watched call (subscribers stay: they belong to their modules). */
 export function resetDeviceStorageForTests(): void {
+  unwrittenWork.clear();
   waiting.clear();
   silentSince.clear();
   declaredAt.clear();

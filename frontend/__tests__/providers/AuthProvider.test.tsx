@@ -3,8 +3,11 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import React from 'react';
 
 import { AuthProvider, useAuth } from '@/providers/AuthProvider';
+import { auth } from '@/services/firebaseAuth.service';
 import { recordLastSeen } from '@/services/lastSeen.client';
 import { claimPendingReferral } from '@/services/referral.client';
+import { chunkRecoveryEnvironment, retryChunkLoad } from '@/utils/chunkLoadRecovery';
+import { clearDraft, draftKey, saveDraft } from '@/utils/durableDraft';
 import { beginConnectivityRequest } from '@/utils/connectivity';
 import { __resetServerAvailabilityForTests, isServerUnavailable, reportServerUnavailable } from '@/utils/serverAvailability';
 
@@ -71,6 +74,34 @@ describe('AuthProvider', () => {
 
   afterEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('protects only the current account on retry after the global error took away the provider', () => {
+    const view = render(<AuthProvider><TestComponent /></AuthProvider>);
+    let uid = 'owner';
+    Object.defineProperty(auth, 'currentUser', { configurable: true, get: () => ({ uid }) });
+    const key = draftKey(uid, 'sermon', 'text');
+    const reload = jest.fn(), warn = jest.fn();
+    const report = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      mockLocalStorage.setItem.mockImplementationOnce(() => { throw new Error('No space'); });
+      expect(saveDraft(key, 'Only remaining words')).toBe(false);
+      view.unmount();
+      retryChunkLoad(reload, warn);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+      uid = 'next';
+      expect(chunkRecoveryEnvironment(reload).backupRefused).toBe(false);
+      retryChunkLoad(reload, warn);
+      expect(reload).toHaveBeenCalledTimes(1);
+      uid = 'owner';
+      expect(chunkRecoveryEnvironment(reload).backupRefused).toBe(true);
+    } finally {
+      sessionStorage.clear();
+      clearDraft(key);
+      Reflect.deleteProperty(auth, 'currentUser');
+      report.mockRestore();
+    }
   });
 
   it('should provide initial loading state', () => {

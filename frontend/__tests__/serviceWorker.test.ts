@@ -388,6 +388,27 @@ describe('service worker transport boundary', () => {
     expect(mockHandleCache).toHaveBeenCalledWith(event);
   });
 
+  /*
+   * Page code after a deploy or a lost network (docs of BUG-20261113-sermon-return-chunk-failure and its relatives): the
+   * worker takes charge at once and its activation drops the previous build's precached chunks (Serwist `handleActivate`
+   * deletes every precache entry outside the new manifest), so an open tab of the old build gets its not yet loaded chunks
+   * from the network only. The worker never answers a script with a page: only a document gets the offline shell, so a
+   * missing script is a network error for the page — which is why the page's own boundary must recover (`chunkLoadRecovery`).
+   */
+  it('takes charge of every open tab at once, so a deploy swaps the precached chunks under tabs of the old build', () => {
+    expect(mockOptions.skipWaiting).toBe(true);
+    expect(mockOptions.clientsClaim).toBe(true);
+  });
+
+  it('answers only a document with the offline shell, never a script or a style that failed to load', () => {
+    const [fallback] = mockOptions.fallbacks.entries;
+    expect(fallback.url).toBe('/~offline');
+    expect(fallback.matcher({ request: { destination: 'document' } })).toBe(true);
+    for (const destination of ['script', 'style', 'worker', '', 'image']) {
+      expect(fallback.matcher({ request: { destination } })).toBe(false);
+    }
+  });
+
   it('keeps a page the person has seen, and leaves other pages\' messages to Serwist', async () => {
     mockHandleCache.mockClear();
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('new-build-payload', {
