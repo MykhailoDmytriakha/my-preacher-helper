@@ -388,7 +388,7 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
             const next = replaceSermonOutline(current, merged.outline as SermonOutline);
             return { next, result: next.outline ?? null };
           };
-          return inputSequence ? inputSequence.apply(baseOutline ?? null, outline, apply) : apply(baseOutline ?? null);
+          return inputSequence ? inputSequence.apply(baseOutline ?? null, outline, apply, current.outline) : apply(baseOutline ?? null);
         }, {
           ...(storeBeforeShowing && { storeStructureChange: true }),
           handlesRefusal: failure => failure === placeChanged || isOutlineCollisionError(failure),

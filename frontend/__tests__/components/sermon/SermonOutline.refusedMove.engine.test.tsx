@@ -78,7 +78,7 @@ function lay() {
 /** From the press to the release; the write it makes is not waited for. */
 async function carry(id: string, from: [number, number], to: [number, number]) {
   lay();
-  const grip = screen.queryByTestId(`point-grip-${id}`) ?? screen.getByTestId(`subpoint-grip-${id}`);
+  const grip = screen.queryByTestId(`point-grip-${id}`) ?? row(id).querySelector<HTMLElement>('[data-gesture-ignore]')!;
   act(() => { grip.dispatchEvent(pointer('pointerdown', ...from)); });
   act(() => { window.dispatchEvent(pointer('pointermove', from[0] + 8, from[1] + 8)); });
   act(() => { window.dispatchEvent(pointer('pointermove', ...to)); });
@@ -225,6 +225,33 @@ describe('the plan beside the sermon: edits one right after another', () => {
     await finish();
     expect(refused()).toBe(1);
     expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(planShape(saved().outline!)).toEqual(result);
+    expect(shownShape()).toEqual(result);
+  });
+
+  const moveGiftByHand = () => carry('gift', [52, 46], [100, 120]);
+  it.each([
+    { how: 'by hand', fail: true, move: moveGiftByHand },
+    { how: 'by hand', fail: false, move: moveGiftByHand },
+    { how: 'by menu', fail: true, move: underFaith.make },
+  ])('removes a sub-point confirmed under its new parent (move $how, refused $fail)', async ({ move, fail }) => {
+    const { harness, saved, finish, refuseOnce } = await openPanel();
+    const refused = fail ? refuseOnce() : () => 0;
+    harness.disk.holdCommit = true;
+    try {
+      await move();
+      expect(shownShape()).toEqual(underFaith.moved);
+      await press(within(row('gift')).getByRole('button', { name: 'common.delete' }));
+      await press(within(row('faith')).getByText('common.delete', { selector: 'button' }));
+      expect(row('gift')).toBeNull();
+      expect(refused()).toBe(0);
+    } finally {
+      await act(async () => { harness.disk.holdCommit = false; harness.disk.finishCommit?.(); await settleEngine(); });
+    }
+    await finish();
+    expect(refused()).toBe(fail ? 1 : 0);
+    expect(toast.error).toHaveBeenCalledTimes(refused());
+    const result = [['welcome'], ['grace(free)', 'faith', 'works'], []];
     expect(planShape(saved().outline!)).toEqual(result);
     expect(shownShape()).toEqual(result);
   });

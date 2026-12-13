@@ -13987,3 +13987,9 @@ The new test failed before the fix and the removal control passed. All 13 tests 
 `BUG-20261207-subpoint-move-command-edges`, case 2, 2026-12-12. An older client could name the starting neighbours in storage order even when the screen sorted the subpoints by position. The compatibility check requires exactly one move, matching starting neighbours in storage and an exact match between the entire proposed outline and a replay in display order. A mixed edit or an unverifiable move cannot take this shortcut.
 
 Four out of eight compatibility checks failed before the fix. All eight passed afterwards, along with the 58 targeted tests. On local emulators an older command delivered after a move on the phone triggered a question in both time orders. Now the later action wins. Chrome showed the subpoint in the conclusion for the older queued action and between the chosen neighbours for the newer one. The commands were synthetic. This does not establish that such a queue exists on an owner's device. See `artifacts/dec12-stored-neighbours`. Repeat with a disposable sermon on an isolated deployment.
+
+### Deleting a subpoint before a move finishes
+
+`BUG-20261209-hand-move-plan-edges-shared-by-both-boards`, case 3, 2026-12-12. Drag Gift from Grace to Faith and immediately confirm deletion under Faith. The removal now compares with the location the device actually stored. If the move failed, it checks the old location. A change to the words or note still requires review.
+
+All six new checks failed before and passed after. In Chrome on emulators a delayed successful IndexedDB completion used to bring Gift back under Faith, and an aborted write brought it back under Grace. After the fix both paths removed Gift and left Free in place on the server and after reopening. See `artifacts/dec12-remove-during-move`. For release acceptance use a disposable plan and repeat the quick drag and delete.

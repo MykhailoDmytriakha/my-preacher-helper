@@ -1,3 +1,5 @@
+import { findPointSection, findSubPointParent } from '@/utils/outlineDnd';
+
 import type { OutlinePointMove, StructureWriter } from '@/components/sermon/structureWriter';
 import type { DocumentWriteReceipt } from '@/data-engine/react.client';
 import type { Sermon, SermonOutline } from '@/models/models';
@@ -22,7 +24,7 @@ export interface OutlineInputSequence {
   subPointMove?: OutlineSubPointMove;
   /** A level gesture rechecks its seam in the draft it actually changes. */
   projectLive?: (current: Sermon) => SermonOutline | undefined;
-  apply<T>(base: SermonOutline | null, input: SermonOutline, edit: (base: SermonOutline | null) => T): T;
+  apply<T>(base: SermonOutline | null, input: SermonOutline, edit: (base: SermonOutline | null) => T, live?: SermonOutline): T;
 }
 
 interface OutlineHandlers {
@@ -47,8 +49,26 @@ interface InputStep {
   base: SermonOutline | null;
   input: SermonOutline;
   previous?: InputStep;
+  subPointMove?: Pick<OutlineSubPointMove, 'pointId' | 'before'>;
   /** The next input is made on top of this one: its words reached the draft, or it is a gesture the view showed. */
   continues: boolean;
+}
+
+/**
+ * A removal confirmed under a just-chosen parent follows the sub-point even if its move fails.
+ * Retain both openings for that removal. On each application, the live parent tells us which one
+ * to compare with. Unseen changes to the sub-point's words still go through the ordinary merge.
+ */
+function inputOrigin({ input: shown, subPointMove }: InputStep, next: SermonOutline): (live?: SermonOutline) => SermonOutline {
+  const unchanged = () => shown;
+  if (!subPointMove) return unchanged;
+  const { before, pointId } = subPointMove;
+  const to = findSubPointParent(shown, pointId);
+  if (!to || !findPointSection(next, to.point.id)
+    || findPointSection(next, pointId) || findSubPointParent(next, pointId)) return unchanged;
+  const from = findSubPointParent(before, pointId);
+  if (!from || from.point.id === to.point.id) return unchanged;
+  return live => live && findSubPointParent(live, pointId)?.point.id === from.point.id ? before : shown;
 }
 
 /** Hand each accepted input to the engine now; the engine owns persistence and delivery. */
@@ -74,16 +94,17 @@ export class OutlineCapture {
    */
   private follow(input: OutlineInput): OutlineInputSequence['apply'] {
     const step: InputStep = { base: input.base, input: input.outline, continues: Boolean(input.storeBeforeShowing),
+      ...(input.subPointMove && { subPointMove: { pointId: input.subPointMove.pointId, before: input.subPointMove.before } }),
       ...(this.lastStep?.base === input.base && { previous: this.lastStep }) };
     this.lastStep = step;
-    let origin: { plan: SermonOutline | null } | undefined;
-    return (base, _input, edit) => {
+    let origin: ((live?: SermonOutline) => SermonOutline | null) | undefined;
+    return (base, _input, edit, live) => {
       if (!origin) {
         let earlier = step.previous;
         while (earlier && !earlier.continues) earlier = earlier.previous;
-        origin = { plan: earlier ? earlier.input : base };
+        origin = earlier ? inputOrigin(earlier, step.input) : () => base;
       }
-      const result = edit(origin.plan);
+      const result = edit(origin(live));
       // A later input stops here, so the plans before this one are no longer held.
       step.continues = true;
       step.previous = undefined;
