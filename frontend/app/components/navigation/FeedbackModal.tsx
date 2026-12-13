@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import FeedbackForm from "@/components/navigation/FeedbackForm";
 import "@locales/i18n";
+import { useDiscardQuestion } from '@/hooks/useConfirm';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { useTranslation } from "@locales/useTranslation";
 
@@ -15,8 +16,12 @@ interface FeedbackModalProps {
 }
 
 export default function FeedbackModal({ isOpen, onClose, onSubmit }: FeedbackModalProps) {
+  // Words typed here are asked about before they go: Escape, Back, the press beside the window, ✕ and «Cancel» all come through this.
+  const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
+  const controller = useRef({ dirty: false, forget: () => undefined as void });
+  const leave = () => { void askBeforeDiscard(controller.current.dirty, () => { controller.current.forget(); onClose(); }); };
   /* Holds the page still and answers Escape — one rule for every window (`useModalLayer`). */
-  const layer = useModalLayer({ onClose, active: isOpen });
+  const layer = useModalLayer({ onClose: leave, active: isOpen });
   const { t } = useTranslation();
   const [mounted, setMounted] = useState(false);
 
@@ -31,7 +36,7 @@ export default function FeedbackModal({ isOpen, onClose, onSubmit }: FeedbackMod
     <div {...layer} className="fixed inset-0 z-50 overflow-y-auto overscroll-contain" aria-labelledby="feedback-modal" role="dialog" aria-modal="true">
       <div className="flex items-center justify-center min-h-screen p-4">
         {/* Modal backdrop */}
-        <div className="fixed inset-0 bg-black bg-opacity-40 transition-opacity" aria-hidden="true" onClick={onClose}></div>
+        <div className="fixed inset-0 bg-black bg-opacity-40 transition-opacity" aria-hidden="true" onClick={leave}></div>
 
         {/* Modal content */}
         <div className="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full p-6">
@@ -42,7 +47,7 @@ export default function FeedbackModal({ isOpen, onClose, onSubmit }: FeedbackMod
             <button
               type="button"
               className="text-gray-400 hover:text-gray-500 focus:outline-none"
-              onClick={onClose}
+              onClick={leave}
             >
               <span className="sr-only">Close</span>
               <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -58,7 +63,8 @@ export default function FeedbackModal({ isOpen, onClose, onSubmit }: FeedbackMod
             where it is genuinely a viewer — next to a freshness warning someone is
             looking at.
           */}
-          <FeedbackForm onSubmit={onSubmit} onCancel={onClose} />
+          <FeedbackForm onSubmit={onSubmit} onCancel={leave} controller={controller} />
+          {discardDialog}
         </div>
       </div>
     </div>

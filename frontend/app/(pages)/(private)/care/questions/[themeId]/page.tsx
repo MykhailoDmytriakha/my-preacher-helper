@@ -341,19 +341,20 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
         <NewQuestionDialog library={library} initialThemeId={themeId} initialGroupId={dialog.groupId ?? ''} currentTheme={theme} onClose={() => setDialog(null)}
           onCreate={async (input, then) => {
             // The theme is gone: nothing is written (not even a question pointing at it), the window keeps its words.
-            if (goneWhileOpen) { failed(); return; }
+            if (goneWhileOpen) { failed(); return false; }
             try {
               const id = await section.createQuestion(input);
               setDialog(null);
               if (then === 'answer') router.push(`${questionPath({ id, themeId: input.themeId }, Boolean(input.themeId))}?edit=1`);
               else if (!input.themeId || (!input.groupId && !input.newGroupTitle?.trim())) toast.success(t('hardQuestions.recorded'));
-            } catch { failed(); }
+              return true;
+            } catch { failed(); return false; }
           }} />
       )}
       {dialog?.kind === 'edit-basis' && <EditBasisDialog themeId={themeId} basisId={dialog.basisId} reviewRequestId={dialog.requestId} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'group' && (
-        <GroupDialog initialTitle={dialog.title} groupId={dialog.groupId} groups={theme.groups ?? []} onClose={() => setDialog(null)} onSave={async (title) => {
-          if (goneWhileOpen) { failed(); return; }
+        <GroupDialog initialTitle={dialog.title} groupId={dialog.groupId} themeId={themeId} groups={theme.groups ?? []} onClose={() => setDialog(null)} onSave={async (title) => {
+          if (goneWhileOpen) { failed(); return false; }
           try {
             if (dialog.groupId) {
               await section.renameGroup(themeId, dialog.groupId, title, dialog.title, dialog.opening);
@@ -363,16 +364,18 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
               setDialog(null);
               groupArrival.arrive(id);
             }
-          } catch { failed(); }
+            return true;
+          } catch { failed(); return false; }
         }} />
       )}
       {dialog?.kind === 'basis' && (
-        <NewBasisDialog onClose={() => setDialog(null)} onCreate={async (basis) => {
-          if (goneWhileOpen) { failed(); return; }
+        <NewBasisDialog themeId={themeId} onClose={() => setDialog(null)} onCreate={async (basis) => {
+          if (goneWhileOpen) { failed(); return false; }
           try {
             await section.saveBasis(themeId, basis);
             setDialog(null);
-          } catch { failed(); }
+            return true;
+          } catch { failed(); return false; }
         }} />
       )}
       <ConfirmModal isOpen={dialog?.kind === 'remove'} onClose={() => { if (!removing) setDialog(null); }} onConfirm={() => void removeTheme()}

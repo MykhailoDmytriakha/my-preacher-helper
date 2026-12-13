@@ -6,7 +6,9 @@ import { toast } from 'sonner';
 import FormDialog, { FormActions } from '@/components/ui/FormDialog';
 import { FORM_INPUT_CLASS } from '@/components/ui/FormField';
 import { LiveTextArea, LiveTextInput } from '@/components/ui/LiveTextInput';
+import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
 import { useAppLocale } from '@/hooks/useAppLocale';
+import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { copyPlainText } from '@/utils/clipboard';
 import { cleanList, cleanText, readTheme, standsOnScripture } from '@/utils/hardQuestions';
 import { useTranslation } from '@locales/useTranslation';
@@ -156,23 +158,34 @@ function BasisFieldsForm({ value, onChange, placesRef, placesMissing = false, di
 }
 
 /** A new basis of a theme: one change to the theme document, nothing else touched. */
-export function NewBasisDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (basis: Omit<HardQuestionBasis, 'id'>) => Promise<void> }) {
+export function NewBasisDialog({ themeId = 'none', onClose, onCreate }: { /** The theme the basis is for: the key of its kept words. */ themeId?: string; onClose: () => void;
+  /** Resolves `false` when the basis was not written: the window stays with its words and its kept copy. */
+  onCreate: (basis: Omit<HardQuestionBasis, 'id'>) => Promise<void | boolean> }) {
   const { t } = useTranslation();
   const [value, setValue] = useState<BasisFields>({ title: '', text: '', scriptureRefs: [] });
   const [saving, setSaving] = useState(false);
   const places = usePlacesRule(value.scriptureRefs);
   const unsaved = Boolean(value.title.trim() || value.text.trim() || value.scriptureRefs.length);
+  // The words stay on the device until the basis is written (`useWindowDraft`).
+  const draft = useWindowDraft({ place: 'hq-basis', record: themeId, value, opening: { title: '', text: '', scriptureRefs: [] as string[] } });
+  const leave = () => { draft.forget(); onClose(); };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving || !value.title.trim() || !places.check()) return;
     setSaving(true);
-    try { await onCreate(value); } finally { setSaving(false); }
+    try {
+      const written = await onCreate(value);
+      if (written !== false) draft.saved(value);
+    } finally { setSaving(false); }
   };
   return (
-    <FormDialog title={t('hardQuestions.basis.newTitle')} tone="rose" size="form" onClose={onClose} closeDisabled={saving} unsaved={unsaved} showCloseButton onSubmit={submit}
+    <FormDialog title={t('hardQuestions.basis.newTitle')} tone="rose" size="form" onClose={leave} closeDisabled={saving} unsaved={unsaved} showCloseButton onSubmit={submit}
       description={t('hardQuestions.basis.explain')}
-      footer={<FormActions tone="rose" onCancel={onClose} cancelLabel={t('common.cancel')} submitLabel={t('hardQuestions.basis.create')}
+      footer={<FormActions tone="rose" onCancel={leave} cancelLabel={t('common.cancel')} submitLabel={t('hardQuestions.basis.create')}
         saving={saving} submitDisabled={!value.title.trim()} unsaved={unsaved} />}>
+      {draft.offered && <UnsavedDraftOffer window className="mb-4" preview={[draft.offered.title, draft.offered.text, draft.offered.scriptureRefs.join(', ')].filter(Boolean).join('\n')}
+        onRestore={() => draft.restore(words => setValue(words))} onDiscard={draft.discard} />}
+      {draft.dialog}
       <BasisFieldsForm value={value} onChange={(patch) => setValue((current) => ({ ...current, ...patch }))} autoFocus disabled={saving}
         placesRef={places.placesRef} placesMissing={places.missing} />
     </FormDialog>

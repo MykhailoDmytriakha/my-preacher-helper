@@ -6,8 +6,10 @@ import TextareaAutosize from 'react-textarea-autosize';
 import RecordingDraftBanner from '@/components/audio-recorder/RecordingDraftBanner';
 import FormDialog, { FormActions } from '@/components/ui/FormDialog';
 import { FORM_INPUT_CLASS } from '@/components/ui/FormField';
+import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
 import { useDiscardQuestion } from '@/hooks/useConfirm';
 import { useTextDictation } from '@/hooks/useTextDictation';
+import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
 import { FocusRecorderButton } from '@components/FocusRecorderButton';
@@ -23,6 +25,8 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
   const { t } = useTranslation();
   const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
   const [text, setText] = useState('');
+  // The words stay on the device until the write is accepted; a refusal keeps them (`useWindowDraft`).
+  const draft = useWindowDraft({ place: 'prayer-update', record: prayerId || 'unknown', value: { text }, opening: { text: '' } });
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState<FailureWords | null>(null);
@@ -41,7 +45,7 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
   const isBusy = saving || dictation.isProcessing || dictation.isRecording;
   const guardedClose = () => {
     if (isBusy) return;
-    void askBeforeDiscard(text.length > 0 || Boolean(dictation.error), onClose);
+    void askBeforeDiscard(text.length > 0 || Boolean(dictation.error), () => { draft.forget(); onClose(); });
   };
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,6 +59,7 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
       await awaitWriteOperation(submission, () => undefined);
       if ('persistence' in submission) void submission.persistence.then(() => dictation.accept()).catch(() => undefined);
       else void Promise.resolve(dictation.accept()).catch(() => undefined);
+      draft.saved({ text });
       onClose();
     } catch {
       // The hook reports capture failures once. Until capture succeeds, this
@@ -77,6 +82,8 @@ export default function AddUpdateModal({ prayerId, onClose, onSubmit }: Props) {
           cancelDisabled={isBusy} tone="rose" />
       }>
       <div className="space-y-4">
+        {draft.offered && <UnsavedDraftOffer window preview={draft.offered.text} onRestore={() => draft.restore(words => setText(words.text))} onDiscard={draft.discard} />}
+        {draft.dialog}
         <div className="flex items-center justify-end gap-2">
           <span className="text-xs text-gray-500 dark:text-gray-400">{t('prayer.update.dictate')}</span>
           <div className="relative flex h-12 w-12 shrink-0 items-center justify-center" title={transcriptionUnavailableLabel}>

@@ -14619,3 +14619,7 @@ Old sermons may hold one number twice, a thought outside its lists or the name o
 ### 2026-12-13 — Kill a tab in the middle of a question (test world)
 
 The test world can now stop a device without any farewell, with its locks released and its storage left as it was, also right after a record is stored and before the screen hears of it. Fourteen stories of a killed tab with an open question end well; the same was confirmed by six runs of real Chrome stopped with SIGKILL. The loader reads a dump of IndexedDB taken from a browser.
+
+### 2026-12-13 — Keep what is typed in a window (BUG-20261214-words-of-windows-live-only-in-the-component, BUG-20261214-answer-of-a-prayer-closes-without-a-question, BUG-20261214-feedback-form-closes-without-a-question)
+
+The windows of a prayer, an answer to it, a feedback letter, a new question, theme, group and basis held their words in memory alone: a reload lost them in silence, and two of them closed on one press of Escape. The words now stay on the device until they are written or dropped by the person, and the next opening offers them back. They are never put into a field by themselves, one account never sees another's, and of two tabs the later words are offered first. The answer to a prayer and the feedback letter ask before they close. Pictures of a letter are not kept, and the window says so.

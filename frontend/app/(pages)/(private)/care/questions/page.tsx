@@ -201,7 +201,8 @@ export default function HardQuestionsPage() {
               search.setValue('');
               if (!input.themeId || (!input.groupId && !input.newGroupTitle?.trim())) toast.success(t('hardQuestions.recorded'));
             }
-          } catch { failed(); }
+            return true;
+          } catch { failed(); return false; }
         }} />
       )}
       {dialog?.kind === 'theme' && (
@@ -210,7 +211,8 @@ export default function HardQuestionsPage() {
             const id = await section.createTheme(input);
             setDialog(null);
             router.push(themePath(id));
-          } catch { failed(); }
+            return true;
+          } catch { failed(); return false; }
         }} />
       )}
     </div>

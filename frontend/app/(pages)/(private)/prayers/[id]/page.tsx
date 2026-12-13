@@ -565,6 +565,7 @@ export default function PrayerDetailPage() {
       )}
       {answerOpening && (
         <MarkAnsweredModal
+          prayerId={prayer.id}
           answerToEdit={answerOpening.prayer.status === 'answered' ? { text: answerOpening.prayer.answerText } : undefined}
           onClose={() => setAnswerOpening(null)}
           onSubmit={handleMarkAnswered}

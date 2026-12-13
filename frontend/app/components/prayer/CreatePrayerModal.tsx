@@ -6,7 +6,9 @@ import { toast } from 'sonner';
 
 import FormDialog, { FormActions } from '@/components/ui/FormDialog';
 import FormField, { FORM_INPUT_CLASS } from '@/components/ui/FormField';
+import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
 import { useDiscardQuestion } from '@/hooks/useConfirm';
+import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { PrayerRequest } from '@/models/models';
 import { isStaleWriteError } from '@/services/conflictSafeUpdate.client';
 import {
@@ -38,11 +40,15 @@ export default function CreatePrayerModal({ onClose, onSubmit, initialValues, mo
   const [description, setDescription] = useState(startingValues.description);
   const [tagsInput, setTagsInput] = useState(startingValues.tagsInput);
   const [saving, setSaving] = useState(false);
+  // The words stay on the device until the write is accepted; a refusal keeps them (`useWindowDraft`).
+  const draft = useWindowDraft({ place: 'prayer-form', record: (initialValues as { id?: string } | undefined)?.id ?? 'new',
+    value: { title, description, tagsInput },
+    opening: { title: startingValues.title, description: startingValues.description, tagsInput: startingValues.tagsInput } });
 
   const isChanged = title !== startingValues.title || description !== startingValues.description || tagsInput !== startingValues.tagsInput;
   const guardedClose = () => {
     if (saving) return;
-    void askBeforeDiscard(isChanged, onClose);
+    void askBeforeDiscard(isChanged, () => { draft.forget(); onClose(); });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -66,6 +72,7 @@ export default function CreatePrayerModal({ onClose, onSubmit, initialValues, mo
       // A server-persisted edit retains the pre-contract confirmation. Creates are
       // queue-owned, so they intentionally stay silent even when accepted.
       if (isEdit && acceptance) announceIfPersisted(acceptance, () => toast.success(t('prayer.toast.updated')));
+      draft.saved({ title, description, tagsInput });
       if (closeOnSuccess) {
         onClose();
         setSaving(false);
@@ -95,6 +102,9 @@ export default function CreatePrayerModal({ onClose, onSubmit, initialValues, mo
           submitDisabled={!title.trim()} cancelDisabled={saving} tone="rose" />
       }>
       <div className="space-y-5">
+        {draft.offered && <UnsavedDraftOffer window preview={[draft.offered.title, draft.offered.description, draft.offered.tagsInput].filter(Boolean).join('\n')}
+          onRestore={() => draft.restore(words => { setTitle(words.title); setDescription(words.description); setTagsInput(words.tagsInput); })} onDiscard={draft.discard} />}
+        {draft.dialog}
         <FormField label={t('prayer.create.titleLabel')} required>
           <TextareaAutosize value={title} onChange={event => setTitle(event.target.value)}
             placeholder={t('prayer.create.titlePlaceholder')} className={FORM_INPUT_CLASS}

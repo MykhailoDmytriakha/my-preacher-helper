@@ -7,6 +7,8 @@ import { toast } from 'sonner';
 
 import FormDialog from '@/components/ui/FormDialog';
 import { FORM_INPUT_CLASS } from '@/components/ui/FormField';
+import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
+import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { isStaleWriteError } from '@/services/conflictSafeUpdate.client';
 import { announceIfPersisted, awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
 import { EMERALD_ACTION } from '@/utils/themeColors';
@@ -16,11 +18,16 @@ interface Props {
   onClose: () => void;
   onSubmit: (answerText?: string) => WriteOperation;
   answerToEdit?: { text?: string };
+  /** The prayer this answer is about: the key of the words kept on the device. */
+  prayerId?: string;
 }
 
-export default function MarkAnsweredModal({ onClose, onSubmit, answerToEdit }: Props) {
+export default function MarkAnsweredModal({ onClose, onSubmit, answerToEdit, prayerId = 'unknown' }: Props) {
   const { t } = useTranslation();
-  const [answerText, setAnswerText] = useState(answerToEdit?.text ?? '');
+  const opening = answerToEdit?.text ?? '';
+  const [answerText, setAnswerText] = useState(opening);
+  // The words stay on the device until the write is accepted; a refusal keeps them (`useWindowDraft`).
+  const draft = useWindowDraft({ place: 'prayer-answer', record: prayerId, value: { text: answerText }, opening: { text: opening } });
   const title = answerToEdit ? t(answerToEdit.text ? 'prayer.answerText.edit' : 'prayer.answerText.add') : t('prayer.markAnswered.title');
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -36,6 +43,7 @@ export default function MarkAnsweredModal({ onClose, onSubmit, answerToEdit }: P
         () => undefined
       );
       if (acceptance) announceIfPersisted(acceptance, () => toast.success(t(answerToEdit ? 'prayer.toast.updated' : 'prayer.toast.statusChanged')));
+      draft.saved({ text: answerText });
       onClose();
     } catch (errorValue) {
       // A refusal belongs to the open editor: keep the answer exactly where it was
@@ -63,8 +71,11 @@ export default function MarkAnsweredModal({ onClose, onSubmit, answerToEdit }: P
 
   return (
     <FormDialog title={<span className="flex items-center gap-2"><CheckCircleIcon className="h-6 w-6 shrink-0 text-emerald-500" />{title}</span>}
-      eyebrow={t('navigation.prayer')} description={answerToEdit ? undefined : t('prayer.markAnswered.subtitle')} tone="emerald" size="compact" onClose={() => { if (!savingRef.current) onClose(); }} closeDisabled={saving} dismissOnBackdrop>
+      eyebrow={t('navigation.prayer')} description={answerToEdit ? undefined : t('prayer.markAnswered.subtitle')} tone="emerald" size="compact" onClose={() => { if (!savingRef.current) { draft.forget(); onClose(); } }} closeDisabled={saving} dismissOnBackdrop
+      unsaved={answerText.trim() !== opening.trim()}>
       <div className="mt-6 space-y-5">
+        {draft.offered && <UnsavedDraftOffer window preview={draft.offered.text} onRestore={() => draft.restore(words => setAnswerText(words.text))} onDiscard={draft.discard} />}
+        {draft.dialog}
         <TextareaAutosize disabled={saving} value={answerText} onChange={event => setAnswerText(event.target.value)}
           placeholder={t('prayer.markAnswered.placeholder')} aria-label={t('prayer.markAnswered.placeholder')}
           className={FORM_INPUT_CLASS} minRows={3} autoFocus />

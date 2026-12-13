@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+
 import "@locales/i18n";
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import Select from '@/components/ui/Select';
+import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
+import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { buildDiagnosticReport, refreshBrowserStorage } from '@/utils/appDiagnostics';
 import { clipboardHasText, extractClipboardImageFiles } from '@/utils/clipboardImages';
@@ -21,6 +24,8 @@ import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
 import { useTranslation } from "@locales/useTranslation";
 
+import type React from 'react';
+
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 /**
@@ -36,11 +41,13 @@ const FEEDBACK_TYPE_PAYLOAD_PLACEHOLDER = 'suggestion';
 const PAYLOAD_TOO_LARGE_KEY = 'feedback.payloadTooLarge';
 
 interface FeedbackFormProps {
+  /** What the window needs to know to ask before it closes, and to let the kept words go once the person agrees. */
+  controller?: React.MutableRefObject<{ dirty: boolean; forget: () => void }>;
   onSubmit: (text: string, type: string, images: string[], diagnostics?: Record<string, unknown>) => Promise<boolean | void>;
   onCancel: () => void;
 }
 
-export default function FeedbackForm({ onSubmit, onCancel }: FeedbackFormProps) {
+export default function FeedbackForm({ onSubmit, onCancel, controller }: FeedbackFormProps) {
   const { t } = useTranslation();
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackType, setFeedbackType] = useState('suggestion');
@@ -53,6 +60,10 @@ export default function FeedbackForm({ onSubmit, onCancel }: FeedbackFormProps) 
    * travels, and one click removes it.
    */
   const [attachDiagnostics, setAttachDiagnostics] = useState(true);
+  // The words stay on the device until the letter is accepted. Pictures are not kept (too big for a draft): the offer says so.
+  const draft = useWindowDraft({ place: 'feedback', record: 'feedback', value: { text: feedbackText, type: feedbackType, hadImages: images.length > 0 },
+    opening: { text: '', type: 'suggestion', hadImages: false } });
+  if (controller) controller.current = { dirty: feedbackText.trim().length > 0 || images.length > 0, forget: draft.forget };
   const [imageError, setImageError] = useState<FailureWords | null>(null);
   const [payloadError, setPayloadError] = useState<FailureWords | null>(null);
   const [submissionError, setSubmissionError] = useState<FailureWords | null>(null);
@@ -236,6 +247,8 @@ export default function FeedbackForm({ onSubmit, onCancel }: FeedbackFormProps) 
           : await onSubmit(feedbackText, feedbackType, images);
         if (accepted === false) {
           setSubmissionError({ key: 'feedback.errorMessage' });
+        } else {
+          draft.saved({ text: feedbackText, type: feedbackType, hadImages: images.length > 0 });
         }
       } catch (error) {
         setSubmissionError({ key: writeFailureTranslationKey(error, 'feedback.errorMessage') });
@@ -270,6 +283,10 @@ export default function FeedbackForm({ onSubmit, onCancel }: FeedbackFormProps) 
 
   return (
     <form ref={formRef} onSubmit={handleSubmit} onPaste={handleClipboard}>
+      {draft.offered && <UnsavedDraftOffer window className="mb-4" preview={draft.offered.text}
+        note={draft.offered.hadImages ? t('unsavedDraft.picturesNotKept') : undefined}
+        onRestore={() => draft.restore(words => { handleFeedbackTextChange(words.text); setFeedbackType(words.type); })} onDiscard={draft.discard} />}
+      {draft.dialog}
       <div className="mb-4">
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1" suppressHydrationWarning={true}>
           {t('feedback.typeLabel')}

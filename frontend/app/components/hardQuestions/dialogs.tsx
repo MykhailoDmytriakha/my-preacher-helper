@@ -7,7 +7,9 @@ import TextareaAutosize from 'react-textarea-autosize';
 import FormDialog, { FormActions, FormButton } from '@/components/ui/FormDialog';
 import { FORM_INPUT_CLASS } from '@/components/ui/FormField';
 import Select from '@/components/ui/Select';
+import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
 import { useDiscardQuestion } from '@/hooks/useConfirm';
+import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { groupNamed } from '@/utils/hardQuestions';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -117,7 +119,8 @@ function placeOfNew(themes: readonly HardQuestionTheme[], themeId: string, group
  */
 export function NewQuestionDialog({ library, initialText = '', initialThemeId = NONE, initialGroupId = NONE, currentTheme = null, onClose, onCreate }: {
   library: HardQuestionLibrary; initialText?: string; initialThemeId?: string; initialGroupId?: string; currentTheme?: HardQuestionTheme | null; onClose: () => void;
-  onCreate: (input: NewQuestion, then: 'later' | 'answer') => Promise<void>;
+  /** Resolves `false` when the question was not written: the window stays with its words and its kept copy. */
+  onCreate: (input: NewQuestion, then: 'later' | 'answer') => Promise<void | boolean>;
 }) {
   const { t } = useTranslation();
   const themes = pickerThemes(library, currentTheme);
@@ -129,6 +132,10 @@ export function NewQuestionDialog({ library, initialText = '', initialThemeId = 
   // «Отмена» asks before it drops what was typed, as the window's «×» does (`FormActions` asks the same way).
   const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
   const unsaved = title.trim() !== initialText.trim() || Boolean(newGroupTitle?.trim());
+  // The words stay on the device until the question is written (`useWindowDraft`).
+  const draft = useWindowDraft({ place: 'hq-question', record: initialThemeId || 'none', value: { title, themeId, groupId, newGroupTitle },
+    opening: { title: initialText, themeId: library.themeById.has(initialThemeId) || currentTheme?.id === initialThemeId ? initialThemeId : NONE, groupId: initialGroupId, newGroupTitle: null as string | null } });
+  const leave = () => { draft.forget(); onClose(); };
   // «+ Новая группа…» chosen and left unnamed: the question waits for the name rather than go without a group.
   const unnamedGroup = Boolean(themeId) && newGroupTitle !== null && !newGroupTitle.trim();
   const blocked = saving !== null || !title.trim() || unnamedGroup;
@@ -136,18 +143,19 @@ export function NewQuestionDialog({ library, initialText = '', initialThemeId = 
     if (blocked) return;
     setSaving(then);
     try {
-      await onCreate({ title, ...placeOfNew(themes, themeId, groupId, newGroupTitle) }, then);
+      const written = await onCreate({ title, ...placeOfNew(themes, themeId, groupId, newGroupTitle) }, then);
+      if (written !== false) draft.saved({ title, themeId, groupId, newGroupTitle });
     } finally {
       setSaving(null);
     }
   };
   return (
-    <FormDialog title={t('hardQuestions.dialogs.newQuestion')} tone="rose" size="form" onClose={onClose} closeDisabled={saving !== null}
+    <FormDialog title={t('hardQuestions.dialogs.newQuestion')} tone="rose" size="form" onClose={leave} closeDisabled={saving !== null}
       unsaved={unsaved} showCloseButton
       onSubmit={(event: FormEvent) => { event.preventDefault(); void run('later'); }}
       footer={(
         <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
-          <FormButton variant="secondary" onClick={() => { void askBeforeDiscard(unsaved, onClose); }} disabled={saving !== null}>{t('common.cancel')}</FormButton>
+          <FormButton variant="secondary" onClick={() => { void askBeforeDiscard(unsaved, leave); }} disabled={saving !== null}>{t('common.cancel')}</FormButton>
           {discardDialog}
           <FormButton variant="secondary" disabled={blocked} onClick={() => void run('answer')}>
             {saving === 'answer' ? t('common.saving') : t('hardQuestions.dialogs.writeAndAnswer')}
@@ -159,6 +167,9 @@ export function NewQuestionDialog({ library, initialText = '', initialThemeId = 
       )}>
       {/* Frozen while it is being kept: words typed after the press would close with the window, unkept. */}
       <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-5">
+        {draft.offered && <UnsavedDraftOffer window preview={[draft.offered.title, draft.offered.newGroupTitle].filter(Boolean).join('\n')}
+          onRestore={() => draft.restore(words => { setTitle(words.title); setThemeId(words.themeId); setGroupId(words.groupId); setNewGroupTitle(words.newGroupTitle); })} onDiscard={draft.discard} />}
+        {draft.dialog}
         <div>
           <label className={labelClass} htmlFor="hq-new-question">{t('hardQuestions.dialogs.asked')}</label>
           <TextareaAutosize id="hq-new-question" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} minRows={2} maxRows={6}
@@ -173,23 +184,32 @@ export function NewQuestionDialog({ library, initialText = '', initialThemeId = 
 }
 
 /** A new theme: its title and, if the pastor wants, its opening words. */
-export function NewThemeDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (input: { title: string; intro?: string }) => Promise<void> }) {
+export function NewThemeDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (input: { title: string; intro?: string }) => Promise<void | boolean> }) {
   const { t } = useTranslation();
   const [title, setTitle] = useState('');
   const [intro, setIntro] = useState('');
   const [saving, setSaving] = useState(false);
+  // The words stay on the device until the theme is written (`useWindowDraft`).
+  const draft = useWindowDraft({ place: 'hq-theme', record: 'new', value: { title, intro }, opening: { title: '', intro: '' } });
+  const leave = () => { draft.forget(); onClose(); };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving || !title.trim()) return;
     setSaving(true);
-    try { await onCreate({ title, intro }); } finally { setSaving(false); }
+    try {
+      const written = await onCreate({ title, intro });
+      if (written !== false) draft.saved({ title, intro });
+    } finally { setSaving(false); }
   };
   return (
-    <FormDialog title={t('hardQuestions.dialogs.newTheme')} tone="rose" size="form" onClose={onClose} closeDisabled={saving}
+    <FormDialog title={t('hardQuestions.dialogs.newTheme')} tone="rose" size="form" onClose={leave} closeDisabled={saving}
       unsaved={Boolean(title.trim() || intro.trim())} showCloseButton onSubmit={submit}
-      footer={<FormActions tone="rose" onCancel={onClose} cancelLabel={t('common.cancel')} submitLabel={t('hardQuestions.dialogs.createTheme')}
+      footer={<FormActions tone="rose" onCancel={leave} cancelLabel={t('common.cancel')} submitLabel={t('hardQuestions.dialogs.createTheme')}
         saving={saving} cancelDisabled={saving} submitDisabled={!title.trim()} unsaved={Boolean(title.trim() || intro.trim())} />}>
       <fieldset disabled={saving} className="flex min-w-0 flex-col gap-5">
+        {draft.offered && <UnsavedDraftOffer window preview={[draft.offered.title, draft.offered.intro].filter(Boolean).join('\n')}
+          onRestore={() => draft.restore(words => { setTitle(words.title); setIntro(words.intro); })} onDiscard={draft.discard} />}
+        {draft.dialog}
         <label className="block" htmlFor="hq-theme-title">
           <span className={labelClass}>{t('hardQuestions.dialogs.themeTitle')}</span>
           <input id="hq-theme-title" autoFocus value={title} onChange={(event) => setTitle(event.target.value)}
@@ -210,25 +230,35 @@ export function NewThemeDialog({ onClose, onCreate }: { onClose: () => void; onC
  * A group's title — a new group, or a group renamed (`groupId`). A theme keeps one group per name, so a name another
  * of its `groups` already has is said under the field and not saved (`groupNamed`).
  */
-export function GroupDialog({ initialTitle = '', groupId, groups = [], onClose, onSave }: {
-  initialTitle?: string; groupId?: string; groups?: readonly HardQuestionGroup[]; onClose: () => void; onSave: (title: string) => Promise<void>;
+export function GroupDialog({ initialTitle = '', groupId, themeId = 'none', groups = [], onClose, onSave }: {
+  initialTitle?: string; groupId?: string; /** The theme a new group is for: the key of its kept words. */ themeId?: string; groups?: readonly HardQuestionGroup[]; onClose: () => void;
+  onSave: (title: string) => Promise<void | boolean>;
 }) {
   const { t } = useTranslation();
   const [title, setTitle] = useState(initialTitle);
   const [saving, setSaving] = useState(false);
   const taken = groupNamed(groups, title, groupId);
   const changed = title.trim() !== initialTitle.trim();
+  // A NEW group keeps its name on the device until it is written; renaming one is one line and stays as it was (`useWindowDraft`).
+  const draft = useWindowDraft({ place: 'hq-group', record: themeId, value: { title }, opening: { title: initialTitle }, enabled: !groupId });
+  const leave = () => { draft.forget(); onClose(); };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving || !title.trim() || !changed || taken) return;
     setSaving(true);
-    try { await onSave(title); } finally { setSaving(false); }
+    try {
+      const written = await onSave(title);
+      if (written !== false) draft.saved({ title });
+    } finally { setSaving(false); }
   };
   return (
     <FormDialog title={initialTitle ? t('hardQuestions.dialogs.renameGroup') : t('hardQuestions.dialogs.newGroup')} tone="rose" size="compact"
-      onClose={onClose} closeDisabled={saving} unsaved={changed} showCloseButton onSubmit={submit}
-      footer={<FormActions tone="rose" onCancel={onClose} cancelLabel={t('common.cancel')} submitLabel={t('common.save')}
+      onClose={leave} closeDisabled={saving} unsaved={changed} showCloseButton onSubmit={submit}
+      footer={<FormActions tone="rose" onCancel={leave} cancelLabel={t('common.cancel')} submitLabel={t('common.save')}
         saving={saving} cancelDisabled={saving} submitDisabled={!title.trim() || !changed || Boolean(taken)} unsaved={changed} />}>
+      {draft.offered && !groupId && <UnsavedDraftOffer window className="mb-4" preview={draft.offered.title}
+        onRestore={() => draft.restore(words => setTitle(words.title))} onDiscard={draft.discard} />}
+      {draft.dialog}
       <label className="block" htmlFor="hq-group-title">
         <span className={labelClass}>{t('hardQuestions.dialogs.groupTitle')}</span>
         <input id="hq-group-title" autoFocus value={title} disabled={saving} onChange={(event) => setTitle(event.target.value)}

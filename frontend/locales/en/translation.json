@@ -528,6 +528,8 @@
     "confirmTakeTheirs": "Keep the server's version"
   },
   "unsavedDraft": {
+    "windowDescription": "This device kept words you typed in this window and did not send. They are not put back by themselves.",
+    "picturesNotKept": "Pictures are not kept: attach them again.",
     "title": "Text from last time",
     "description": "This device kept text from an earlier session. It may differ from the current note.",
     "restore": "Restore",
