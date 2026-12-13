@@ -18,7 +18,11 @@ type Membership = { item: string; revision: number; time: ActionTime | null; ope
 export type MembershipConfirmation = Pick<Membership, 'item' | 'time'> & { contested?: true };
 type CarriedMembership = MembershipConfirmation & DocumentFieldStamp;
 type ListReview = { carried: readonly CarriedMembership[]; confirmed: readonly string[]; confirmedOpening?: true };
-type Proof = { floor: number; changes: Membership[] };
+/**
+ * `floor`: every change after this revision is on record. A long Save can push its own items off the record: `writer` names it and the floor
+ * without them, so that what the same person did next is not taken for an edit made blindly.
+ */
+type Proof = { floor: number; changes: Membership[]; writer?: { operationId: string; floor: number } };
 type Replacement = { removed: string; added: string };
 export type MembershipWrite = { time: ActionTime | null; reaffirmed?: readonly MembershipConfirmation[]; carried?: readonly MembershipConfirmation[]; replacement?: Replacement;
   /** Words that never got into the list: a later action had already written over the word they replaced. */
@@ -52,8 +56,14 @@ function readMemberships(raw: unknown, revision: number): Proof {
   if (changes.length !== proof.changes.length || new Set(changes.map(entry => entry.item)).size !== changes.length) {
     return { floor: revision, changes: [] };
   }
-  return { floor: proof.floor, changes };
+  const { writer } = proof;
+  return { floor: proof.floor, changes, ...(object(writer) && typeof writer.operationId === 'string' && proofRevision(writer.floor) && writer.floor <= proof.floor
+    && { writer: { operationId: writer.operationId, floor: writer.floor } }) };
 }
+
+/** Whether an action knew everything that is no longer on record. */
+const followsFloor = ({ floor, writer }: Proof, action: Pick<DocumentFieldStamp, 'observedRevision' | 'predecessorOperationId'>) =>
+  action.observedRevision >= (writer && writer.operationId === action.predecessorOperationId ? writer.floor : floor);
 
 function changesBetween(before: string[], after: string[]) {
   const opening = new Set(before), requested = new Set(after);
@@ -82,8 +92,8 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
     }
   }
 
-  const { floor, changes } = readMemberships(raw, revision);
-  const history = new Map(changes.map(entry => [entry.item, entry]));
+  const record = readMemberships(raw, revision);
+  const history = new Map(record.changes.map(entry => [entry.item, entry]));
   const { opening: originalItems, removes, adds } = changesBetween([...opening], requested);
   const carried = new Map(review?.carried.map(item => [item.item, item]));
   const reviewedOpening = new Set(review?.confirmedOpening ? review.confirmed : []);
@@ -107,7 +117,7 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
     }
     const follows = previous ? observed.observedRevision >= previous.revision
       || (previous.operationId && observed.predecessorOperationId === previous.operationId)
-      : observed.observedRevision >= floor;
+      : followsFloor(record, observed);
     const order = observed.time && previous?.time ? compareActionTime(observed.time, previous.time) : 0;
     if (!changesSaved) {
       // A later explicit action can agree with today's array and still outrank an earlier pending removal or addition.
@@ -175,7 +185,8 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
 }
 
 const MAX_ROWS = 24;
-type RowList = { id: string; born?: string; before: FieldValue; after: FieldValue; write?: MembershipWrite };
+/** `since`: this list is known to stand as it is from an earlier revision than the document can promise for all of them. */
+type RowList = { id: string; born?: string; before: FieldValue; after: FieldValue; write?: MembershipWrite; since?: number };
 
 /**
  * The lists that rows of a document hold, one record per row. `<key>Since` names the revision from which every change of these lists is on record,
@@ -194,10 +205,12 @@ export function nextRowLists(metadata: EngineMetadata, document: DocumentData, r
   untracked = previousRevision): EngineMetadata {
   const earlier = readRowLists(raw, key, previousRevision, untracked);
   if (!lists.length && !(object(raw) && raw[`${key}Since`])) return metadata;
-  const rows = lists.flatMap(({ id, born, before, after, write }) => {
+  const first = !(object(raw) && proofRevision(raw[`${key}Since`]));
+  const rows = lists.flatMap(({ id, born, before, after, write, since }) => {
     const prior = earlier.known(id, born), changed = write || !equalValues(before, after);
-    if (!prior && !changed) return [];
-    const memberships = nextHardQuestionListMemberships(earlier.of(id, born), before, after, metadata.revision, previousRevision, metadata.operationId, write ?? { time: null });
+    const older: DocumentData | undefined = first && !prior && since !== undefined && since < earlier.floor ? { memberships: { floor: since, changes: [] } } : undefined;
+    if (!prior && !changed) return older ? [{ id, ...(born !== undefined && { born }), memberships: older.memberships as Proof, changed: since! }] : [];
+    const memberships = nextHardQuestionListMemberships(older ?? earlier.of(id, born), before, after, metadata.revision, previousRevision, metadata.operationId, write ?? { time: null });
     return memberships ? [{ id, ...(born !== undefined && { born }), memberships, changed: changed ? metadata.revision : Number(prior?.changed ?? previousRevision) }] : [];
   }).sort((first, second) => second.changed - first.changed);
   const since = Math.max(earlier.floor, rows[MAX_ROWS]?.changed ?? 0), kept = rows.slice(0, MAX_ROWS);
@@ -217,11 +230,11 @@ export function confirmQuestionItems(raw: unknown, time: ActionTime | null): Mem
 }
 
 export function compatibleQuestionConfirmations(items: unknown, action: DocumentFieldStamp, raw: unknown, revision: number) {
-  const { floor, changes } = readMemberships(raw, revision);
-  const existing = new Map(changes.map(entry => [entry.item, entry]));
+  const record = readMemberships(raw, revision);
+  const existing = new Map(record.changes.map(entry => [entry.item, entry]));
   return confirmQuestionItems(items, action.time).filter(({ item }) => {
     const previous = existing.get(item);
-    if (!previous) return action.observedRevision >= floor;
+    if (!previous) return followsFloor(record, action);
     return action.observedRevision >= previous.revision
       || Boolean(action.time && previous.time && compareActionTime(action.time, previous.time) > 0);
   });
@@ -256,6 +269,11 @@ export function nextHardQuestionListMemberships(raw: unknown, before: FieldValue
   const updated = new Set([...fresh, ...beside].map(entry => entry.item));
   const combined = [...fresh, ...beside, ...previous.changes.filter(entry => !updated.has(entry.item))
     .map(entry => operationId && predecessorOperationId && entry.operationId === predecessorOperationId ? { ...entry, operationId } : entry)];
-  return { floor: Math.max(previous.floor, combined[MAX_MEMBERSHIPS]?.revision ?? 0),
-    changes: combined.slice(0, MAX_MEMBERSHIPS) };
+  const heir = operationId && previous.writer && previous.writer.operationId === predecessorOperationId ? { ...previous.writer, operationId } : previous.writer;
+  const gone = combined.slice(MAX_MEMBERSHIPS);
+  const own = operationId !== undefined && gone.some(entry => entry.operationId === operationId);
+  const floorOf = (entries: readonly Membership[], start: number) => entries.reduce((highest, entry) => Math.max(highest, entry.revision), start);
+  const writer = own ? { operationId, floor: floorOf(gone.filter(entry => entry.operationId !== operationId), heir?.operationId === operationId ? heir.floor : previous.floor) }
+    : gone.length ? undefined : heir;
+  return { floor: floorOf(gone, previous.floor), changes: combined.slice(0, MAX_MEMBERSHIPS), ...(writer && { writer }) };
 }

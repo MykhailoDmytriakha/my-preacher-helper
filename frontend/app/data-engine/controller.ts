@@ -1744,7 +1744,7 @@ export class EditorController {
         const returned: string[][] = [];
         if (ordinary && !ordinary.branched) {
           const track = sameWriter ? returned : undefined;
-          source = { ...source, ...savedFieldDrafts(source, [ordinary.first]) };
+          source = { ...source, ...savedFieldDrafts(source, ordinary.scope) };
           source = { ...source, ...fieldDraftsFromOpening(source, track), ...rowDraftsFromOpening(source, track) };
         }
         // Words typed while the question is open cannot be saved before it is answered, so they must not hold up the answer either.

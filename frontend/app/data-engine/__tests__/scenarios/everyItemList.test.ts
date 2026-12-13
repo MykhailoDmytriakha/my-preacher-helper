@@ -160,6 +160,49 @@ it.each(recorded)('%s: an item of a record that cannot hold them all is not take
   expect({ log, stored }).toEqual({ log, stored: expect.arrayContaining(many) });
 });
 
+// One device, one sitting without a network, more items in its first Save than the record holds: what it does next is no news to itself.
+it.each(recorded.flatMap(entry => [[entry[0], entry[2], true], [entry[0], entry[2], false]] as const))(
+  '%s: a long Save of one person does not dispute his next one (%s, known clock: %s)', async (name, other, clocks) => {
+    const many = Array.from({ length: 70 }, (_, index) => `${other}${index}`);
+    const { log, stored, expected, questions } = await play(named(name), [{ device: 'mac', online: false }, { device: 'mac', many }, { device: 'mac', item: other }, { device: 'mac', item: many[69] },
+      { device: 'mac', item: many[0] }], clocks);
+    expect({ log, stored, questions }).toEqual({ log, stored: expected, questions: 0 });
+    expect(stored).toEqual(expect.not.arrayContaining([many[69]]));
+    expect(stored).not.toContain(many[0]);
+  });
+
+// The server before this one kept a record only for a line of one place. A step with two places beside it must not make the whole order look unknown.
+it('the Scripture of a service step: a step whose line is on record keeps it when the order is first written with the record of items', async () => {
+  const world = new DeviceWorld(), ref = { collection: 'serviceOrders', id: 'order' }, path = 'serviceOrders/order';
+  const step = (id: string, ...scriptureRefs: string[]) => ({ id, title: id, body: id, scriptureRefs });
+  try {
+    await world.seed(ref, { userId: 'owner', createdAt: '2026-11-12T12:00:00.000Z', updatedAt: '2026-11-12T12:00:00.000Z', title: 'Order', rank: 1000, steps: [step('one', 'John 1:1'), step('two', 'Rom 1:1', 'Rom 1:2')] });
+    const mac = await world.device('mac'), phone = await world.device('phone'), editor = await mac.open(ref), other = await phone.open(ref);
+    const retitle = async (title: string) => { await phone.run(() => other.commit(current => ({ ...current!, title }))); await world.settle(); };
+    mac.goOffline();
+    await retitle('Second'); await retitle('Third');
+    const stored = world.server.documents.get(path)!, { authoredLists: _lists, authoredListsSince: _since, ...earlier } = stored._dataEngine as DocumentData;
+    world.server.documents.set(path, { ...stored, _dataEngine: earlier });
+    await phone.refresh(ref);
+    await retitle('Fourth');
+    const { generation, revision: observedRevision } = editor.getState().checkpoint.confirmed.metadata!, before = ['John 1:1'], after = ['John 1:1', 'John 1:2'];
+    await mac.run(() => editor.commit(current => ({ ...current!, steps: (current!.steps as DocumentData[]).map(item => item.id === 'one' ? { ...item, scriptureRefs: after } : item) }),
+      { kind: 'service-order-step-scripture', scripture: { rowId: 'one', before, after, generation, observedRevision, time: { earliestMs: world.now - 1000, latestMs: world.now - 999 } } }));
+    await mac.goOnline();
+    await world.settle(); await world.advance(5000);
+    expect({ questions: (await world.questions()).length, places: row((await world.snapshot(ref)).value!, 'steps', 'one').scriptureRefs }).toEqual({ questions: 0, places: after });
+  } finally { world.dispose(); }
+});
+
+// One person, one device, no network and no clock: what he did to an item and then undid is no question to him.
+// The three lists of a question do not say yet which Save an edit follows (BUG-20261213-question-lists-ask-about-own-chain).
+const followsOwnSave = lists.filter(({ name }) => !/linked note|of a question|question rests/.test(name));
+it.each(followsOwnSave.flatMap(list => [[list.name, true], [list.name, false]] as const))('%s: nobody is asked about his own edits in turn, known clock: %s', async (name, clocks) => {
+  const [first, second] = named(name).pool.slice(-2);
+  const { log, stored, expected, questions } = await play(named(name), [{ device: 'mac', online: false }, ...[first, second, first, first].map(item => ({ device: 'mac', item } as const))], clocks);
+  expect({ log, stored, questions }).toEqual({ log, stored: expected, questions: 0 });
+});
+
 const bulk = 'x'.repeat(983_500);
 const beside: Record<string, DocumentData> = { 'the repeated words': { planText: { bulk } }, 'the Scripture of a basis': { intro: bulk } };
 it.each(recorded.filter(([name]) => name in beside))('%s: a document without room for the record is still saved, and an earlier action does not win in silence', async (name, _item, other) => {

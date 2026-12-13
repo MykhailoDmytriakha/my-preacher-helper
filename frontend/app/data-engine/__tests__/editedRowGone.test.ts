@@ -174,6 +174,9 @@ describe('the name of a kept copy comes from the rows it holds, whatever list th
     ['bases', [{ id: 'one', title: 'Basis', text: 'Reason', scriptureRefs: ['John 1:1'] }], 'Basis\nReason', 'dataSync.keptCopy.bases'],
     ['updates', [{ id: 'one', text: 'Answered', createdAt: born }], 'Answered', 'dataSync.keptCopy.updates'],
     ['somethingNew', [{ id: 'one', title: 'Own words' }], 'Own words', 'dataSync.keptCopy.other'],
+    // A section without a title is known by what was decided, a basis or a step by its places.
+    ['topics', [{ id: 'one', title: '', summary: '', questions: [], options: [{ id: 'a', text: 'At ten' }], decision: 'The service moves' }], 'The service moves\nAt ten', 'dataSync.keptCopy.topics'],
+    ['bases', [{ id: 'one', title: '', scriptureRefs: ['John 3:16'] }], 'John 3:16', 'dataSync.keptCopy.bases'],
   ])('%s', (list, rows, words, title) => {
     const kept = keptRowCopy(copy(list, rows));
     expect(kept).toEqual({ list, words });

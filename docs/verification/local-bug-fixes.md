@@ -14585,3 +14585,11 @@ Every collection but sermons, whose thought rows have their own rule, now carrie
 A heading of a group, of its block or of a council topic was typed and not sent yet when another device saved its own. "Keep mine" sent the words with the time when they were first typed, so the other device's later heading stayed, and with an unknown clock the same question came back. An answer about the whole draft is the person's latest decision and now carries no earlier time. The first version of the rule for notes had the same fault; the full run caught it before the release.
 
 All 62 single fields of eleven kinds of documents keep the unsent words with a known and an unknown clock; six of them were wrong on the live version. 8,320 tests of 330 engine, group and council suites passed.
+
+### 2026-12-13 — Keep the order of own edits after a reload and in long lists (BUG-20261213-later-return-sent-with-earlier-time, BUG-20261213-long-save-disputes-its-own-next)
+
+A second independent review of the whole change set found four faults that it had brought in. After a reload the words of a closed editor live only in its waiting Saves, and the answer about another field took the time of the first of them: a text written again later lost against the other device's earlier one. The evidence is now folded over all waiting Saves.
+
+A Save with more items than the record of a list holds (64) pushed its own items off the record, and the same person's next offline Save was taken for an edit made blindly. The record now names the Save that raised its floor. A service order written by the previous server keeps the known revision of each single line when the new record starts, instead of one revision for all. A kept copy of an untitled council section is named by its decision and options, and a basis or a step without words by its places.
+
+Each correction was switched off in turn: 13 of 124 tests fail without them, and all pass with them.

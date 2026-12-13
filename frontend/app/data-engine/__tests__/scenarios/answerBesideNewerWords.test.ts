@@ -85,3 +85,46 @@ it('«Take saved» about a title sends the text beside it with its own time, and
   expect(await world.questions()).toEqual([]);
   expect(JSON.stringify(await world.history(ref))).toContain('Earlier text, laptop');
 });
+
+/**
+ * The laptop without a network: the title with a text, another text, and after the phone's change the first text again. The page is loaded anew, so the words
+ * live only in the waiting Saves. The answer about the title sends the text with the time of the LAST Save that wrote it, not of the first.
+ */
+it.each(['keep', 'take'] as const)('a text written again later is still the later one after a reload, «%s»', async choice => {
+  world = new DeviceWorld();
+  await world.seed(ref, { userId: 'owner', createdAt: day, updatedAt: day, title: 'Opening', content: 'Words', tags: [], scriptureRefs: [], isDraft: false });
+  const laptop = await world.device('laptop'), phone = await world.device('phone');
+  const editor = await laptop.open(ref), other = await phone.open(ref);
+  const write = async (device: WorldDevice, target: ManagedEditor, words: Record<string, string>) => {
+    await device.run(async () => {
+      for (const [field, text] of Object.entries(words)) {
+        const shown = target.getState().checkpoint;
+        await target.edit({ ...shown.draft!, [field]: text }, shown, { field: field as 'title' | 'content', time: field === 'title' ? null : device.clock.capture('owner') ?? null });
+      }
+      await target.save();
+    });
+    await world.settle(); await world.advance(60_000);
+  };
+  await world.advance(2000);
+  laptop.goOffline();
+  await write(laptop, editor, { title: 'Laptop title', content: 'One' });
+  await write(laptop, editor, { content: 'Two' });
+  await write(phone, other, { title: 'Phone title', content: 'Phone' });
+  await write(laptop, editor, { content: 'One' });
+  await laptop.goOnline();
+  await world.settle(); await world.advance(3000);
+  await laptop.leave(ref, true);
+  await laptop.reload();
+  const reopened = await laptop.open(ref);
+  await world.settle(); await world.advance(3000);
+  const shown = reopened.getState().checkpoint;
+  expect(shown.conflicts.map(({ path }) => path)).toEqual([['title']]);
+  await laptop.run(() => choice === 'keep' ? reopened.keepLocal(undefined, shown) : reopened.acceptRemote(undefined, shown));
+  for (let step = 0; step < 3; step += 1) {
+    await world.settle();
+    await world.advance(5000);
+    if (laptop.shown(ref).status.canSave) await laptop.save(ref);
+  }
+  expect((await world.snapshot(ref)).value).toMatchObject({ title: choice === 'keep' ? 'Laptop title' : 'Phone title', content: 'One' });
+  expect(await world.questions()).toEqual([]);
+});

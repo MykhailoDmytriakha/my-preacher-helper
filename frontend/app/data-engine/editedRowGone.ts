@@ -136,6 +136,8 @@ function recoveryRowId(checkpoint: SessionCheckpoint, list: string, id: string, 
 const said = (value: Json | undefined): string[] => typeof value === 'string' && value.trim() ? [value.trim()] : [];
 const questionsOf = (row: DocumentData): string[] => Array.isArray(row.questions)
   ? row.questions.flatMap(item => object(item) ? said(item.question) : []) : [];
+const optionsOf = (row: DocumentData): string[] => Array.isArray(row.options) ? row.options.flatMap(item => object(item) ? said(item.text) : []) : [];
+const placesOf = (row: DocumentData): string[] => Array.isArray(row.scriptureRefs) ? row.scriptureRefs.flatMap(said) : [];
 const churchName = (row: DocumentData): string[] => object(row.church) ? said(row.church.name) : [];
 
 /**
@@ -145,7 +147,7 @@ const churchName = (row: DocumentData): string[] => object(row.church) ? said(ro
 const ROW_WORDS: Record<string, (row: DocumentData) => string[]> = {
   thoughts: row => said(row.text),
   preachDates: row => [...said(row.date), ...churchName(row), ...said(row.audience), ...said(row.notes)],
-  topics: row => [...said(row.title), ...said(row.summary), ...questionsOf(row)],
+  topics: row => [...said(row.title), ...said(row.summary), ...questionsOf(row), ...said(row.decision), ...optionsOf(row)],
   steps: row => [...said(row.title), ...said(row.body)],
   bases: row => [...said(row.title), ...said(row.text)],
   updates: row => said(row.text),
@@ -165,7 +167,7 @@ export function keptRowCopy(record: EditorRecord): KeptRowCopy | undefined {
   for (const [list, rows] of Object.entries(draft)) {
     if (!Array.isArray(rows)) continue;
     const kept = rows.flatMap(row => object(row) && typeof row.id === 'string' && !rowIn(confirmed.value?.[list], row.id) ? [row] : []);
-    const words = kept.flatMap(row => (ROW_WORDS[list] ?? fallbackWords)(row));
+    const words = kept.flatMap(row => { const own = (ROW_WORDS[list] ?? fallbackWords)(row); return own.length ? own : placesOf(row); });
     if (words.length) return { list, words: [...new Set(words)].join('\n').slice(0, 500) };
   }
   return undefined;

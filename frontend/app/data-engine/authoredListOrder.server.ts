@@ -133,7 +133,7 @@ export function metadataAfterAuthoredLists(snapshot: ResourceSnapshot, raw: Reco
   const opening = storedLines(snapshot.resource, current.value), before = new Map(opening.map(line => [line.rowId, line]));
   const lists = storedLines(snapshot.resource, value).flatMap(({ rowId, theirs }) => {
     const earlier = before.get(rowId), id = listId(rowId);
-    return earlier ? [{ id, before: unique(earlier.theirs), after: unique(theirs), write: writes?.get(id) }] : [];
+    return earlier ? [{ id, before: unique(earlier.theirs), after: unique(theirs), write: writes?.get(id), since: untrackedSince(earlier, previous, current) }] : [];
   });
   return nextRowLists(metadata, value, previous, PROOFS, current.metadata.revision, lists,
     Math.max(1, ...opening.map(line => untrackedSince(line, previous, current))));
