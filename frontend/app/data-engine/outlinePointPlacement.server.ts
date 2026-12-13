@@ -4,7 +4,7 @@ import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, outlinePointP
 
 import { boundedActionTime, compareActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
-import { outlineMoveProof } from './outlineMoveProof.server';
+import { outlineMoveProof, outlinePointBornOnce } from './outlineMoveProof.server';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { isValidIdentifier, validOutlinePointGap } from './protocol';
 import { proofRevision } from './rowFieldAction';
@@ -119,6 +119,19 @@ function placeAlongsideNeighbor(command: Update, live: SermonOutline, moves: rea
   return result && expected && hasOutlinePointOrder(result, outlinePointOrder(expected)) ? { outline: result } : {};
 }
 
+/**
+ * A point born after the version the move was signed with breaks the identity proof: its number is new to the history. This
+ * happens when the person adds a point without the network, moves it at once, and another device changes the plan meanwhile.
+ * The point is the person's own when the plan the move was made in already held it, the history shows exactly one change to it
+ * since — its birth — and nothing has moved or removed it. (The person's own add had to be accepted first, and the server
+ * takes no duplicate number.) A number born, removed and born again, or moved by another device, still asks. Moving carries no words.
+ */
+function bornOnceInShownPlan(command: Update, live: SermonOutline, raw: unknown, revision: number, observedRevision: number, pointId: string): boolean {
+  const shown = storedOutline(command.changes[0]?.before.value);
+  const holds = (outline: SermonOutline | undefined) => Boolean(outline && SECTION_KEYS.some(section => (outline[section] ?? []).some(point => point.id === pointId)));
+  return holds(shown) && outlinePointBornOnce(raw, thoughtOutlineDestinations(live), revision, pointId, observedRevision);
+}
+
 export function planOutlinePointPlacement(command: Update, current: ResourceSnapshot, field: 'outline' | 'structure', raw: unknown, serverMs?: number):
   { outline: SermonOutline; write: OutlinePointPlacementWrite } | { conflict: ConflictDetail } {
   const move = command.outlinePointPlacement!;
@@ -137,7 +150,7 @@ export function planOutlinePointPlacement(command: Update, current: ResourceSnap
   if (continuityRevision < revision && (field === 'structure' || object(raw) && raw.outlineMoveProof !== undefined)) {
     const continuity = outlineMoveProof(raw, thoughtOutlineDestinations(outline), revision);
     const known = (id: string) => continuity({ outlinePointId: id, subPointId: null }, continuityRevision);
-    if (!known(move.pointId)) return comparison;
+    if (!known(move.pointId) && !bornOnceInShownPlan(command, outline, raw, revision, continuityRevision, move.pointId)) return comparison;
     const anchors = [move.destination.previous, move.destination.next].filter(id => id !== null);
     const kept = anchors.filter(known);
     if (kept.length !== anchors.length) {

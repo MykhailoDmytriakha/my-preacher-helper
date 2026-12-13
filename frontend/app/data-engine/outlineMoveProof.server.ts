@@ -85,3 +85,12 @@ export function outlineMoveProof(raw: unknown, destinations: Destinations, revis
     return original.location === digest(location) ? { original, destination } : undefined;
   };
 }
+
+/** The history shows one change to this node after the observed version, and it is the node's introduction. */
+export function outlinePointBornOnce(raw: unknown, destinations: Destinations, revision: number, id: string, observedRevision: number): boolean {
+  const tracking = readTracking(raw, destinations, revision);
+  if (!tracking || observedRevision < tracking.floor || !destinations.has(id)) return false;
+  const node = digest(id);
+  const changes = tracking.transitions.filter(transition => transition.node === node && transition.revision > observedRevision);
+  return changes.length === 1 && changes[0].prior === null;
+}

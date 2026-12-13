@@ -14607,3 +14607,7 @@ A third, narrow review of the last three commits asked what happens after "Keep 
 Two more corrections of the same review: the record of a long list keeps its writer when another device pushes one of that Save's items off the record, and the text of a plan point typed anew and then typed back after Undo is no longer taken for an empty cell.
 
 Rule for this release: 186 attack tests of the three reviews were run on this tree and on the live version. Not one is red here and green there; 55 are red here against 106 on the live version. One of them expects something else than the screen promises (both compared fields are answered at once); the other 54 are recorded as open in `BUGS.md`. Seven of the new tests fail without these corrections.
+
+### 2026-12-13 — Move a point that was added a moment ago (BUG-20261205-structure-point-reorder-merge-silent)
+
+A point added offline and moved at once raised a needless question when the other device had reordered the old plan meanwhile: the server did not recognise a node born after the version that the move was signed with, although the birth was the person's own. The move is accepted when the plan it was made in already held the point and the history shows exactly one change to it, its birth. A number born again or moved by another device still asks. Words are never carried by a move.
