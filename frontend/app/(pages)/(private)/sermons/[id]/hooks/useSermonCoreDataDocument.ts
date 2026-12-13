@@ -4,7 +4,7 @@ import { manualFormDecision } from '@/components/common/manualTextBinding';
 import { usePublishShellTitle } from '@/components/navigation/shellTitles';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { SERMON_METADATA_SELECTION } from '@/components/sermon/sermonMetadataForm';
-import { churchFieldWords, deletedThoughtWords, equalValues, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, plainPreachDateEditRow, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, readThoughtBirth, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { churchFieldWords, deletedThoughtWords, equalValues, exegeticalDraftTitlePreview, exegeticalRecoveryOpeningTitle, isWorkspaceRecoveryCopy, isPreachDateSave, PREACH_DATE_SELECTION, sermonChurchDraft, sermonSketchRecovery, sermonPreparationCheckDraft, sermonTextDraft, sermonThoughtLockDraft, sermonThoughtPlacementDraft, sermonThoughtRemovalDraft, readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, readThoughtBirth, restoreExegeticalPoint, useDataDocument, useDataEngine, useDataForm, useMatchingSavedManualCopy, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { dateFnsLocaleFor, formatDay } from '@/utils/appLocale';
 import { preparationConfirmationPaths, type PreparationConfirmation } from '@/utils/preparationFieldValues';
 import { fieldLabel } from '@/utils/storedFieldLabel';
@@ -40,6 +40,7 @@ function changedSketchWords(draft?: Json, stored?: Json) {
 }
 
 function savedSermonFieldPreview({ path: [field], after, calendarRow }: ClosedManualField, slot: string, t: TFunction, language: string) {
+  if (calendarRow?.field === 'status') return t(after.value === 'preached' ? 'calendar.status.preached' : 'calendar.status.planned');
   if (calendarRow?.field === 'church') return [t('calendar.title'), t('calendar.church'), churchFieldWords(after.value)].join(' · ');
   if (calendarRow?.field === 'churchCity' || calendarRow?.field === 'audience' || calendarRow?.field === 'notes') {
     const words = typeof after.value === 'string' && after.value;
@@ -49,7 +50,7 @@ function savedSermonFieldPreview({ path: [field], after, calendarRow }: ClosedMa
   }
   if (field === 'preachDates') {
     const day = typeof after.value === 'string' && formatDay(after.value, dateFnsLocaleFor(language));
-    return day ? [t(plainPreachDateEditRow(slot) ? 'calendar.date' : 'addSermon.plannedDateLabel'), day].join(' · ') : t('calendar.dateNotSet');
+    return day ? [t(isPreachDateSave(slot) ? 'calendar.date' : 'addSermon.plannedDateLabel'), day].join(' · ') : t('calendar.dateNotSet');
   }
   if (field !== 'church') return String(after.value ?? '');
   const words = churchFieldWords(after.value);
@@ -97,11 +98,11 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
   const retainedSaveForm = useRef<{ sermonId: string | null; slot: string } | null>(null);
   if (metadataRequest) {
     const failedSlot = document.state?.failedManualSaveSlot;
-    retainedSaveForm.current = { sermonId, slot: failedSlot && plainPreachDateEditRow(failedSlot) ? failedSlot : METADATA_SLOT };
+    retainedSaveForm.current = { sermonId, slot: failedSlot && isPreachDateSave(failedSlot) ? failedSlot : METADATA_SLOT };
   }
   // Keep the form identity until an accepted choice has finished retiring its request.
   const saveSlot = retainedSaveForm.current?.sermonId === sermonId ? retainedSaveForm.current.slot : METADATA_SLOT;
-  const metadataForm = useDataForm(prepResource, saveSlot, plainPreachDateEditRow(saveSlot) ? PREACH_DATE_SELECTION : SERMON_METADATA_SELECTION);
+  const metadataForm = useDataForm(prepResource, saveSlot, isPreachDateSave(saveSlot) ? PREACH_DATE_SELECTION : SERMON_METADATA_SELECTION);
   const preparationFields = useSermonPreparationFields(prepResource);
   const textBinding = (form: typeof titleForm, field: 'title' | 'verse'): ManualTextBinding => ({
     active: form.active, busy: form.busy, ready: form.recoveryReady, value: typeof form.data?.[field] === 'string' ? form.data[field] : '',
@@ -256,7 +257,7 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
     try {
       const details = metadataForm.matchingSavedCopyDetails(source);
       if (details?.revision !== revision) return [];
-      const preview = details.fields.filter(({ calendarRow }) => calendarRow?.field !== 'status')
+      const preview = details.fields.filter(({ calendarRow }) => calendarRow?.field !== 'status' || isPreachDateSave(source.slot))
         .map(field => savedSermonFieldPreview(field, source.slot, t, language)).join('\n');
       return [{ ...choice, preview, closedManual: { source, ...details } }];
     } catch { return []; }

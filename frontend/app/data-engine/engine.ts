@@ -26,7 +26,7 @@ import { EditorController, InactiveEditorError, type CheckpointRecoveryStore, ty
 import { captureCouncilCarry, pinCouncilDestination } from './councilCarry';
 import { readCouncilSummaryChoice } from './councilPrivateFields';
 import { onCreatedDocument } from './creationFields';
-import { plainPreachDateEditRow } from './datedRowAction';
+import { plainPreachDateSave } from './datedRowAction';
 import { creationsAwaitingRemoval } from './deletionOrdering';
 import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, journalNeedsRecovery, savedDocumentAnswer, wholeActionDelivery } from './documentDelivery';
 import { capturePlanTemplateName, capturePrayerTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, hasHeldAutosaveFields, matchesPlanTemplateNameRequest, matchesPrayerStatusOpening, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, sermonPlanModeOpening, studyNoteTitleValue, studyNoteTypeValue, validatedTitleCapture } from './documentFieldAction';
@@ -4933,7 +4933,7 @@ export class DataEngine {
       }, GROUP_MEETING_SAVE_DELAY);
     }
     const canChooseMatchingSavedCopy = canCheckClosedManualSave(resource, slot, selection) && this.options.commits.validatesClosedManualSource && store.pinRecovery;
-    const protectsOtherManualStages = slot === 'sermon-metadata' || Boolean(plainPreachDateEditRow(slot));
+    const protectsOtherManualStages = slot === 'sermon-metadata' || Boolean(plainPreachDateSave(slot));
     const matchingSaveSource = (source: StoredManualScope) => {
       const checkpoint = parent.controller?.getState().checkpoint;
       const predecessor = source.record.predecessor?.id;

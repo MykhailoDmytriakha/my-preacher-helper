@@ -1,7 +1,8 @@
 import { isSermonChurch } from './churchFieldValue';
-import { closedDirectCalendarProof, closedSermonCalendarProof, readClosedSermonCalendarField } from './closedSermonDate';
+import { closedCalendarSave } from './closedCalendarSave';
+import { closedSermonCalendarProof, readClosedSermonCalendarField } from './closedSermonDate';
 import { restoreCommandActionTimes } from './commandActionTimes';
-import { plainPreachDateEditRow, PREACH_DATE_SELECTION } from './datedRowAction';
+import { plainPreachDateSave, PREACH_DATE_SELECTION } from './datedRowAction';
 import { readManualScopeIdentity } from './editorIdentity';
 import { diffFields, equalValues, readField } from './protocol';
 import { SERIES_FIELD_TARGETS } from './seriesFieldAction';
@@ -25,7 +26,7 @@ export function readClosedManualField(value: DocumentData, { path, calendarRow }
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
 const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes', 'provisionalActionTimes'];
 const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
-const PREACH_DATE_EDITOR_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'preachDateAction', 'preachDateFieldActions', 'sermonTextObservedRevision']);
+const PREACH_DATE_EDITOR_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'preachDateAction', 'preachDateFieldActions', 'preachStatusActions', 'sermonTextObservedRevision']);
 const SERMON_TEXT_FIELDS = ['title', 'verse'];
 const SERMON_METADATA_ACTIONS = [
   ['title', 'sermonTitleAction'], ['verse', 'sermonVerseAction'], ['church', 'sermonChurchAction'], ['preachDates', 'preachDateAction'],
@@ -36,7 +37,7 @@ const SERMON_METADATA_UPDATE_COMMAND_KEYS = new Set([
 
 export function canCheckClosedManualSave(resource: ResourceRef, slot: string, selection: readonly ManualPath[]): boolean {
   if (resource.collection === 'sermons') {
-    if (plainPreachDateEditRow(slot)) return equalValues(selection, PREACH_DATE_SELECTION);
+    if (plainPreachDateSave(slot)) return equalValues(selection, PREACH_DATE_SELECTION);
     return slot === 'sermon-metadata'
       ? SERMON_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])))
       : SERMON_TEXT_FIELDS.includes(slot) && equalValues(selection, [[slot]]);
@@ -45,13 +46,11 @@ export function canCheckClosedManualSave(resource: ResourceRef, slot: string, se
     && SERIES_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])));
 }
 
-function closedPreachDateEditorSave(rowId: string, stage: readonly FieldChange['after'][], changes: FieldChange[], submitted: FieldChange[],
+function closedPreachDateEditorSave(action: NonNullable<ReturnType<typeof plainPreachDateSave>>, stage: readonly FieldChange['after'][], changes: FieldChange[], submitted: FieldChange[],
   request: CommitRequest, command: Extract<NonNullable<CommitRequest['command']>, { kind: 'update' }>): ClosedManualField[] | undefined {
-  const [change] = changes;
-  if (changes.length !== 1 || !equalValues(change.path, ['preachDates']) || !equalValues(stage[0], change.after)
-    || !equalValues(changes, submitted)
+  if (!equalValues(changes, submitted)
     || Object.entries(command).some(([key, value]) => value !== undefined && !PREACH_DATE_EDITOR_COMMAND_KEYS.has(key))) return;
-  const proof = closedDirectCalendarProof(rowId, change, request, command);
+  const proof = closedCalendarSave(action, stage, changes, request, command);
   if (!proof?.fields.length
     || (request.result?.kind === 'conflict' && !request.result.conflicts.every(proof.matchesConflict))) return;
   if (command.provisionalActionTimes !== undefined && (restoreCommandActionTimes(command, () => undefined) !== command
@@ -89,7 +88,7 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   const authored = ({ path }: FieldChange) => !equalValues(path, ['updatedAt']);
   const changes = diffFields(request.baseline.value, request.value).filter(authored);
   const submitted = command.changes.filter(authored);
-  const plainDate = plainPreachDateEditRow(source.slot);
+  const plainDate = plainPreachDateSave(source.slot);
   const compared = plainDate ? closedPreachDateEditorSave(plainDate, record.stage, changes, submitted, request, command)
     : closedDocumentSaveFields(source, request, command, changes, submitted);
   if (compared) return { request, compared, generation, value: request.value };

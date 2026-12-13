@@ -43,9 +43,12 @@ export const PREACH_DATE_TARGET: DatedRowTarget = {
 
 export const PREACH_DATE_SELECTION = [['preachDates'], ['isPreached']] as const;
 
-/** A plain edit has one row in its address. History restores have an additional suffix. */
-export function plainPreachDateEditRow(slot?: string): string | undefined {
-  return slot?.match(/^preach-date:edit:([^:]{1,128})$/)?.[1];
+/** Only ordinary calendar forms. History restores have an additional suffix. */
+export function plainPreachDateSave(slot?: string) {
+  if (slot === 'preach-date:add:new') return { kind: 'add' } as const;
+  if (slot === 'preach-date:unmark:new') return { kind: 'unmark' } as const;
+  const match = slot?.match(/^preach-date:(edit|mark):([^:]{1,128})$/);
+  if (match) return { kind: match[1] === 'edit' ? 'edit' : 'mark', rowId: match[2] } as const;
 }
 
 export const MEETING_DATE_TARGET: DatedRowTarget = {

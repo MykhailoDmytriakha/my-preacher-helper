@@ -23,7 +23,7 @@ function confirmedCalendarValue(field: ClosedSermonCalendarRow['field'], value: 
   return value === null && (field === 'audience' || field === 'notes' || field === 'churchCity') ? '' : value;
 }
 
-function closedCalendarField(row: ClosedSermonCalendarRow, value: string | DocumentData | null) {
+export function closedCalendarField(row: ClosedSermonCalendarRow, value: string | DocumentData | null) {
   const { field } = row;
   const target = field === 'date' ? PREACH_DATE_TARGET : field === 'status' ? PREACH_STATUS_TARGET : preachDateFieldTarget(field);
   return { path: rowConflictPath(row.id, target), after: { exists: true, value: confirmedCalendarValue(field, value) }, calendarRow: row };
@@ -45,19 +45,25 @@ function closedSermonDate(change: FieldChange) {
   return { row: { id, createdAt }, day };
 }
 
-/** The sermon form appends one planned entry with these defaults and leaves every earlier row intact. */
-function closedAddedSermonDate(change: FieldChange) {
+/** Both forms append one entry without rewriting older rows. Only the calendar also accepts words. */
+export function closedAddedSermonDate(change: FieldChange, calendarStatus?: 'planned' | 'preached') {
   const before = change.before.exists ? change.before.value : [];
   const after = change.after.value;
   if (!change.after.exists || !Array.isArray(before) || !Array.isArray(after)
     || after.length !== before.length + 1 || !equalValues(after.slice(0, -1), before)) return;
   const entry = after[after.length - 1];
   if (!object(entry) || !boundedRowId(entry.id) || !entry.createdAt || typeof entry.createdAt !== 'string'
-    || typeof entry.date !== 'string' || !isDateOnlyKey(entry.date) || entry.status !== 'planned' || !isChurchValue(entry.church)
+    || typeof entry.date !== 'string' || !isDateOnlyKey(entry.date) || entry.status !== (calendarStatus ?? 'planned') || !isChurchValue(entry.church)
     || before.some(row => object(row) && row.id === entry.id)) return;
-  const { id, createdAt, date, status, church } = entry;
-  if (!equalValues(entry, { id, createdAt, date, status, church })) return;
-  return { row: { id, createdAt }, day: date, status, church };
+  const { id, createdAt, date, status, church, ...details } = entry;
+  const row = { id, createdAt };
+  const fields = [closedCalendarField({ ...row, field: 'date' }, date), closedCalendarField({ ...row, field: 'church' }, church),
+    closedCalendarField({ ...row, field: 'status' }, status)];
+  for (const [field, words] of Object.entries(details)) {
+    if (!calendarStatus || (field !== 'audience' && field !== 'notes') || typeof words !== 'string') return;
+    fields.push(closedCalendarField({ ...row, field }, words));
+  }
+  return { row, church, fields };
 }
 
 function matchesAddedSermonChurch(entry: NonNullable<ReturnType<typeof closedAddedSermonDate>>, church: FieldValue, fill: unknown): boolean {
@@ -107,8 +113,7 @@ export function closedSermonCalendarProof(change: FieldChange | undefined, reque
   if (fill !== undefined && !church && !(added && matchesAddedSermonChurch(added, churchValue, matchingFill))) return;
   if (church ? textOpening !== request.baseline.metadata?.revision : textOpening !== undefined) return;
   if (!matchesClosedCalendarDayAction(command, date)) return;
-  const fields = added ? [closedCalendarField({ ...added.row, field: 'date' }, added.day), closedCalendarField({ ...added.row, field: 'church' }, added.church),
-    closedCalendarField({ ...added.row, field: 'status' }, added.status)] : [
+  const fields = added?.fields ?? [
     ...(date ? [closedCalendarField({ ...date.row, field: 'date' }, date.day)] : []),
     ...(church ? [closedCalendarField({ ...church.row, field: 'church' }, church.church)] : []),
   ];

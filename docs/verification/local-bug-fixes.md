@@ -14409,3 +14409,7 @@ Before the change 25 of the 39 focused cases failed. All 39 passed after it, inc
 ### 2026-12-13 — Count only additional series reads (BUG-20261202-settled-series-removal-still-offered)
 
 A renamed removal source is already part of the transaction. Retain one more catalog entry for that source and count at most eight other documents. Keep the question on a gap, a changed assignment or insufficient history. Two failing cases (source first and last) became green in a 38-test run. Chrome on the emulator reproduced the extra question and verified the explicit confirmation and reopening, nine other changes, and a membership change during the check. No write was needed to confirm a match. See the local case under `dec13-editor-and-actions/proof/series`.
+
+### 2026-12-13 — Confirm a settled calendar save without repeating it (BUG-20261202-refused-document-edit-offered-when-server-equal)
+
+A closed calendar save has to prove the actual row, the submitted status and all authored details. Verify the legacy preached flag as a projection of those dates. Check again at confirmation so a new date or a changed note cannot be cleared by a stale choice. Five original failures, 15 focused cases and 124 neighboring checks passed after the change. Five Chrome runs covered adding a day at 390 px, marking and unmarking, a different date and a changed note. Matching saves required no duplicate submission and the changed ones remained available. Evidence is under `dec13-editor-and-actions/proof/calendar` in the local case.
