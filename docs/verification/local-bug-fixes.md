@@ -14521,3 +14521,7 @@ The fall of the structure board during a series of resizes is the mechanism alre
 ### 2026-12-13 — Report the browser storage promise and usage (BUG-20261203-undelivered-work-waits-for-the-app-to-be-opened)
 
 The technical report carries whether the storage is persistent, how much is used and allowed. Numbers and one flag, never words of the person, and it never asks for the promise itself. The measurement starts when the feedback form opens: a report is collected once at the press of Send, so a measurement started then would always arrive empty.
+
+### 2026-12-13 — Read the key passage of a short Ukrainian note (BUG-20261205-note-verse-field-edges)
+
+A short Cyrillic note may carry none of the letters that tell Ukrainian from Russian. It was read as Russian, and "1Цар 3:5" opened 1 Samuel instead of 1 Kings. Where the letters do not say, the interface language of its reader decides. Joining pasted paragraphs in that one-line field is by design, so the record is closed.

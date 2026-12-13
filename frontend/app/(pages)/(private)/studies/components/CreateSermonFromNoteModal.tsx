@@ -28,13 +28,14 @@ import {
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { aiResultFailureKey } from '@/utils/aiResultOperation';
 import { ranOutOfTime } from '@/utils/aiTimeFailure';
+import { resolveAppLocale } from '@/utils/appLocale';
 import { newClientId } from '@/utils/clientId';
 import { isKnownOffline } from '@/utils/connectivity';
 import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { measureNoteForCut, WORDS_PER_CLAIM_HIGH, WORDS_PER_CLAIM_LOW } from '@/utils/noteCutCorridor';
 import { CUT_SOURCE_CHANGED } from '@/utils/noteCutSource';
 import { quotePassage, quoteWrittenPlace, type PassageSelection } from '@/utils/passageQuote';
-import { noteLanguage } from '@/utils/scriptureReferenceNumbering';
+import { noteWrittenLanguage } from '@/utils/scriptureReferenceNumbering';
 import { NEUTRAL_CAPTION, NOTE_TO_SERMON_COLORS } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -352,7 +353,7 @@ export default function CreateSermonFromNoteModal({
    */
   const verseFromKeyPassage = async (keyPassage: string): Promise<string> => {
     // Read in the note's own language: «1Цар 3:5» of a Ukrainian note is 1 Kings, of a Russian one 1 Samuel.
-    verseLanguageRef.current = noteLanguage({ title: noteTitle, content: noteContent });
+    verseLanguageRef.current = noteWrittenLanguage({ title: noteTitle, content: noteContent }, resolveAppLocale(interfaceLanguage));
     const quoted = await quoteWrittenPlace(keyPassage, { ...quoteOptions(), written: verseLanguageRef.current });
     if (aliveRef.current) {
       setVerse(quoted.text);

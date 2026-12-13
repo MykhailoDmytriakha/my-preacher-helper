@@ -1,4 +1,4 @@
-import { detectTextLocale, type AppLocale } from '@/utils/appLocale';
+import { detectTextLocale, textLanguage, type AppLocale } from '@/utils/appLocale';
 import { bibleForLocale, isBibleId, type BibleId } from '@/utils/bibles';
 import { chapterCount, originalCoverageOverlaps, placesIn, verseCount, type VersePlace } from '@/utils/versification';
 
@@ -65,6 +65,20 @@ export function noteLanguage(note: Pick<NoteText, 'title' | 'content'>, author?:
   if (author) return author;
   const text = `${note.title ?? ''} ${note.content ?? ''}`;
   return /\p{L}/u.test(text) ? detectTextLocale(text) : 'en';
+}
+
+/**
+ * The language a note's own words are written in, for text the AI wrote about them (the cutter's key passage). The letters
+ * decide when they say (`textLanguage`). A short Cyrillic note may carry none of the letters that tell Ukrainian from
+ * Russian; there its reader's interface is the best witness (the owner, 2026-10-17: "a Ukrainian interface — the Ukrainian
+ * Bible"), and only an English interface leaves it Russian as before (BUG-20261205-note-verse-field-edges).
+ */
+export function noteWrittenLanguage(note: Pick<NoteText, 'title' | 'content'>, interfaceLocale?: AppLocale): AppLocale {
+  const text = `${note.title ?? ''} ${note.content ?? ''}`;
+  const known = textLanguage(text);
+  if (known) return known;
+  if (/\p{Script=Cyrillic}/u.test(text) && (interfaceLocale === 'uk' || interfaceLocale === 'ru')) return interfaceLocale;
+  return noteLanguage(note);
 }
 
 /**
