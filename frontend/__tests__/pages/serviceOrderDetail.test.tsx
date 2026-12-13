@@ -17,6 +17,7 @@ import type { ServiceOrderStep } from '@/models/models';
 const mockUpdateSteps = jest.fn().mockResolvedValue(undefined);
 const mockShownTitle = jest.fn();
 const mockRecheck = jest.fn().mockResolvedValue('absent');
+let mockComparing = false;
 const mockDeleteOrder = jest.fn().mockResolvedValue(undefined);
 const mockPush = jest.fn();
 const mockStepVersion = jest.fn();
@@ -50,7 +51,7 @@ jest.mock('@/hooks/useServiceOrderInputDraft', () => ({
       setInputs(previous => [...previous.filter(entry => key(entry) !== key(input)), input]);
       return mockStageInput(input);
     };
-    return { ready: true, stage, inputs, flush, error, status: null, recoveredFields: [], referenceContinuations: mockReferenceContinuations,
+    return { ready: true, stage, inputs, flush, error, status: mockComparing ? { phase: 'conflict' } : null, recoveredFields: [], referenceContinuations: mockReferenceContinuations,
       recovery: { choices: [], loading: false, error: null } };
   },
 }));
@@ -98,6 +99,7 @@ const step = (id: string, title: string, body = ''): ServiceOrderStep => ({ id, 
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockComparing = false;
     mockStepVersion.mockReset();
     mockCaptureTitleTime.mockReset();
     mockReferenceContinuations.clear();
@@ -114,6 +116,34 @@ beforeEach(() => {
 });
 
 describe('One service', () => {
+  it.each(['final save', 'delete queue'])('aborts a delayed deletion if a comparison opens and closes during the %s', async stage => {
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const allowed = jest.fn();
+    if (stage === 'final save') mockFlushInputs.mockImplementationOnce(() => held);
+    else mockDeleteOrder.mockImplementationOnce(async (_shown, stillOpen: () => boolean) => {
+      await held;
+      allowed(stillOpen());
+      throw new Error('decision-changed');
+    });
+    const view = render(<ServiceOrderPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.deleteOrder' }));
+    await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.delete' })); });
+    expect(mockFlushInputs).toHaveBeenCalled();
+    if (stage === 'delete queue') expect(mockDeleteOrder).toHaveBeenCalledTimes(1);
+    mockComparing = true;
+    view.rerender(<ServiceOrderPage />);
+    mockComparing = false;
+    view.rerender(<ServiceOrderPage />);
+    await act(async () => { finish(); });
+    if (stage === 'final save') expect(mockDeleteOrder).not.toHaveBeenCalled();
+    else expect(allowed).toHaveBeenCalledWith(false);
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('service-order-failure')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('cannot delete a different owner’s service after the original editor closed during the final save', async () => {
     let finish!: () => void;
     mockFlushInputs.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));

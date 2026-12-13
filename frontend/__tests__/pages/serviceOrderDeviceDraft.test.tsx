@@ -854,6 +854,60 @@ describe('editing the local version during a service comparison', () => {
     expect(harness.transport.send).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['local', 'stored'] as const)('defers deletion until the %s choice and accepts the next edit', async side => {
+    const { harness, type, choose } = await open();
+    await type('Chosen title');
+    await type('New paragraph', 'stepWords');
+    const remove = () => screen.getByRole('button', { name: 'serviceOrders.deleteOrder' });
+    expect(remove()).toBeDisabled();
+    expect(remove()).toHaveAccessibleDescription('serviceOrders.deleteAfterComparison');
+    expect(screen.getByText('serviceOrders.deleteAfterComparison')).toBeVisible();
+    fireEvent.click(remove());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await choose(side);
+    expect(remove()).toBeEnabled();
+    expect(screen.queryByText('serviceOrders.deleteAfterComparison')).not.toBeInTheDocument();
+    expect(harness.server.value?.title).toBe(side === 'local' ? 'Chosen title' : 'Phone');
+    await type('Still writing after the choice');
+    expect(harness.server.value).toMatchObject({ title: 'Still writing after the choice', steps: [{ body: 'New paragraph' }] });
+    fireEvent.click(remove());
+    expect(await screen.findByRole('dialog', { name: 'serviceOrders.deleteConfirm' })).toBeVisible();
+  });
+
+  it.each([false, true])('withdraws deletion when an unfinished title save opens a comparison (answered %s)', async answered => {
+    const harness = documentEngineHarness(initial);
+    const send = jest.mocked(harness.transport.send).getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    jest.mocked(harness.transport.send).mockImplementationOnce(async command => { await held; return send(command); });
+    jest.mocked(createBrowserDataEngine).mockImplementation(options => harness.createBrowser({ ...options, withCollections: true }));
+    view = mount();
+    try {
+      await screen.findByRole('heading', { name: 'Evening service' });
+      fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.edit' }));
+      await act(settleEngine);
+      harness.silentRemote({ title: 'Phone' });
+      const title = screen.getByRole('textbox', { name: 'serviceOrders.orderTitle' });
+      fireEvent.change(title, { target: { value: 'Laptop' } });
+      fireEvent.blur(title);
+      await act(settleEngine);
+      fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.deleteOrder' }));
+      const question = await screen.findByRole('dialog', { name: 'serviceOrders.deleteConfirm' });
+      expect(question).toBeVisible();
+      if (answered) {
+        fireEvent.click(within(question).getByRole('button', { name: 'common.delete' }));
+        await act(settleEngine);
+      }
+      await act(async () => { release(); await settleEngine(); await harness.engine.retry(resource); });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(comparison().getByText('Phone')).toBeVisible();
+      expect(screen.queryByTestId('service-order-failure')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'serviceOrders.deleteOrder' })).toBeDisabled();
+      expect(harness.transport.send).toHaveBeenCalledTimes(1);
+      expect(harness.server.value?.title).toBe('Phone');
+    } finally { release(); }
+  });
+
   it('still offers the corrected title after reopening the page', async () => {
     const { harness, type, choose } = await open();
     await type('Corrected');

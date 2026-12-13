@@ -5759,6 +5759,7 @@
     "orderTitle": "Name of the service",
     "deleteOrder": "Delete this service",
     "deleteConfirm": "Delete this service? It cannot be brought back.",
+    "deleteAfterComparison": "Before deleting this service, choose which version to keep in the comparison above.",
     "deleteChanged": "This service changed. Delete this version?",
     "emptySteps": "This service has no steps yet.",
     "newOrderTitle": "New service",

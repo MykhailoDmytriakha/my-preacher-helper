@@ -305,6 +305,8 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
   const titleInput = inputs.find(input => input.field === 'orderTitle');
   const titleDraft = titleInput?.raw ?? titleInput?.value ?? null;
   const titleRequired = titleInput?.value === '';
+  const comparing = inputDraft.status?.phase === 'conflict'
+    || inputDraft.recoveredFields.some(field => Boolean(field.choose));
   // The shown local words decide a reference's language, even before delivery or on a retained copy.
   const shownOrder = order ?? lastKnown.current;
   const orderWrittenIn = serviceOrderLanguage(shownOrder ? {
@@ -1144,9 +1146,10 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
             {t('serviceOrders.addStep')}
           </button>
 
-          {/* Destructive, so it sits last, quiet, and asks before it acts. */}
+          {/* A comparison retires the open deletion, even if its final save is still waiting. */}
           <ServiceOrderDelete
-            key={JSON.stringify([order.userId, session, titleHistorySession?.generation])}
+            key={JSON.stringify([order.userId, session, titleHistorySession?.generation, comparing])}
+            comparing={comparing}
             shown={{ ...order, title: titleInput?.value ?? order.title, steps: liveSteps }}
             online={isOnline}
             flush={inputDraft.ready ? inputDraft.flush : undefined}
