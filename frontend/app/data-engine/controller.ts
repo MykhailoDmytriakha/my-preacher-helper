@@ -51,7 +51,7 @@ import { manualConflictPath, projectManualSelection, sameManualSelection, type M
 import { answersPlainFields, answersShownFields, besideComparedFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
-import { keepUncontestedOutlineTitle, sameOutlineTitleInput } from './outlineTitleEdit';
+import { keepUncontestedOutlineTitle, keepWrittenAgainTitles, sameOutlineTitleInput } from './outlineTitleEdit';
 import { oversizedNoteOpening } from './oversizedNoteCorrection';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames, unresolvedPreachDateField } from './preachDateChoice';
 import { confirmedExistingDeletion, equalValues, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
@@ -2071,6 +2071,7 @@ export class EditorController {
           }
           const statusActions = ordinary ? ordinary.first.preachStatusActions
             : retired.flatMap(request => request.cancelledByChoice && source!.pending[request.id] ? request.preachStatusActions ?? [] : []);
+          session.answerAbout(ordinary?.first.outlineTitleActions);
           session.keepLocal(statusActions, choiceTime, decided, titles);
           if (groupText) {
             const reviewed = writeGroupFlowTextChoice(session.checkpoint().draft, groupText, 'mine');
@@ -2132,7 +2133,8 @@ export class EditorController {
             ?? (stepText ? keepUncontestedServiceStepText(decided, local, stepText.rowId, stepText.field) : undefined)
             ?? (scriptureRow ? keepUncontestedServiceStepScripture(decided, local, scriptureRow) : undefined)
             ?? projectHardQuestionThemeOrders(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, 'remote')
-            ?? keepUncontestedOutlineTitle(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
+            ?? keepWrittenAgainTitles(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided.outlineTitleDrafts, ordinary?.first.outlineTitleActions)
+            ?? keepUncontestedOutlineTitle(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided.outlineTitleDrafts, ordinary?.first.outlineTitleActions)
             ?? keepUncontestedSermonFields(decided.confirmed, local, decided.remoteCandidate,
               queuedMove ?? decided.conflicts)
             ?? keepUncontestedDocumentTagFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
@@ -2261,7 +2263,7 @@ export class EditorController {
           let action: EditorCommitAction | undefined;
           if (collection === 'series') action = { kind: 'document-metadata', time: choice === 'local' ? time : null,
             ...(documentTextChoice.fields[0] !== 'description' && { seriesFieldReview: { fields: documentTextChoice.fields, original: original?.seriesFieldActions ?? {} } }) };
-          else if (collection === 'prayerRequests') action = retryPrayerTextChoice(documentTextChoice, choice, original, session.checkpoint().draft, time);
+          else if (collection === 'prayerRequests') action = retryPrayerTextChoice(documentTextChoice, choice, original, session.checkpoint().draft, time, ordinary?.scope ?? []);
           else if (choice === 'local' && documentTextChoice.title) {
             action = { kind: 'plan-template-name', name: { seen: documentTextChoice.title, time } };
           }

@@ -62,6 +62,12 @@ export function manualSeriesTextChoiceFields(basis: ResourceSnapshot, stored: Re
   if (fields?.every(field => selection.some(path => equalValues(path, [field])))) return fields;
 }
 
+/** A waiting Save after the first one changed the field again. */
+function editedAgain(checkpoint: SessionCheckpoint, path: readonly string[]): boolean {
+  const saves = Object.values(checkpoint.pending).sort((first, second) => first.generation - second.generation);
+  return saves.slice(1).some((save, index) => !equalValues(readField(save.value ?? {}, [...path]), readField(saves[index].value ?? {}, [...path])));
+}
+
 function projectDocumentTextChoice(checkpoint: SessionCheckpoint) {
   const { confirmed, remoteCandidate, draft } = checkpoint;
   const queued: PrayerEditableText[] = [];
@@ -87,7 +93,8 @@ function projectDocumentTextChoice(checkpoint: SessionCheckpoint) {
     if (!equalValues(mine, conflict.mine) || (!settled && !equalValues(theirs, conflict.theirs))) {
       return [{ path, ...(orderedStatus && { code: PRAYER_STATUS_REVIEW }), base: readField(opening, path), mine, theirs }];
     }
-    if (settled) words = writeField(words, path, readField(opening, path));
+    // Words written again by a later waiting Save are that Save's own: the settled one no longer speaks for them, and they go on as an edit of their own.
+    if (settled && !editedAgain(checkpoint, path)) words = writeField(words, path, readField(opening, path));
     else {
       opening = writeField(opening, path, theirs);
       if (field) queued.push(field);
@@ -158,19 +165,22 @@ export function readDocumentTextChoice(source: SessionCheckpoint) {
 }
 
 export function retryPrayerTextChoice(review: NonNullable<ReturnType<typeof readDocumentTextChoice>>, choice: 'local' | 'remote',
-  request: CommitRequest | undefined, draft: DocumentData | null, time: ActionTime | null): EditorCommitAction | undefined {
+  request: CommitRequest | undefined, draft: DocumentData | null, time: ActionTime | null, waiting: readonly CommitRequest[] = []): EditorCommitAction | undefined {
+  // The words go on with the time of their own edit: of the last waiting Save that wrote the field, not of the answered one.
+  const lastWrite = <Action,>(pick: (item: CommitRequest) => Action | undefined): Action | undefined =>
+    [request, ...waiting.filter(item => item !== request)].flatMap(item => item ? pick(item) ?? [] : []).at(-1);
   let title = choice === 'local' && review.title ? { seen: review.title, time } : undefined;
   const openings: PrayerTextOpenings = choice === 'local' ? { ...review.openings } : {};
   const originalTimes: Partial<Record<PrayerTextField, ActionTime | null>> = {};
   const generation = request?.baseline.metadata?.generation;
   const saved = review.checkpoint.remoteCandidate?.value;
-  const originalTitle = request?.prayerTitleAction;
+  const originalTitle = lastWrite(item => item.prayerTitleAction);
   if (!review.fields.includes('title') && generation && originalTitle && draft?.title === originalTitle.after && draft.title !== saved?.title) {
     title = { seen: { title: originalTitle.before, generation, revision: originalTitle.observedRevision }, time: originalTitle.time };
   }
   for (const { field } of PRAYER_TEXT_TARGETS) {
     if (review.fields.includes(field)) continue;
-    const action = request?.prayerTextActions?.[field];
+    const action = lastWrite(item => item.prayerTextActions?.[field]);
     if (!draft || !saved || !generation || !action || !equalValues(action.after, readField(draft, [field]))
       || equalValues(action.after, readField(saved, [field]))) continue;
     openings[field] = { value: action.before, generation, revision: action.observedRevision };

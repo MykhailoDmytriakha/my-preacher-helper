@@ -14651,3 +14651,7 @@ The two widest sweeps play one representative of each family by default, 43 seco
 ### 2026-12-13 — Do not ask a group about two texts of one person (BUG-20261213-group-asks-about-own-accepted-text)
 
 The proof that the words of a block are the person's own was refused when another device had saved in between, and it was lost with the session that an answer replaces. Both links are kept now, and taking the saved duration no longer compares the block's text with its own earlier version. The same loss was looked for in the title, the verse and the preparation of a sermon and does not exist there; the stories are kept.
+
+### 2026-12-13 — Return to earlier words of a prayer or a template (BUG-20261213-prayer-return-sent-with-earlier-time)
+
+Words that a third save wrote again were taken for those of the first one, which the server had already set aside, and an older edit of the phone won. A field written again by a later waiting save is now that save's own, with its own time. Five parts of the correction were switched off in turn, and each turned its story red.

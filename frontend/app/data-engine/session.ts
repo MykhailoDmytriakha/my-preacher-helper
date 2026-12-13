@@ -36,7 +36,7 @@ import { keepLocalOccasionPassages } from './occasionPlaceChoice';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { alignPendingOutlinePointPlacements, sameOutlinePointGesture } from './outlinePointPlacement';
-import { outlineTitleChoiceFrames, prepareOutlineTitleEdit, readOutlineTitleComparison, unresolvedOutlineTitleConflicts } from './outlineTitleEdit';
+import { outlineTitleChoiceFrames, prepareOutlineTitleEdit, readOutlineTitleComparison, unresolvedOutlineTitleConflicts, type AnsweredTitleActions } from './outlineTitleEdit';
 import { refreshPlainFieldConflicts } from './plainFieldReview';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
@@ -245,6 +245,8 @@ export class DataSession {
   private observedWhileAwaitingHeldFields?: ResourceSnapshot;
   private latestStudyNoteServer?: ResourceSnapshot;
   private rowTextReceipts?: RowTextReceipts;
+  /** The title actions of the Save an answer is about; the later Saves of the same title are told from them. */
+  private answeredTitles?: AnsweredTitleActions;
 
   constructor(snapshot: ResourceSnapshot) {
     this.state = { confirmed: copy(snapshot), draft: copy(snapshot.value), dirty: false, editGeneration: 0, remoteCandidate: null, conflicts: [], pending: {} };
@@ -715,6 +717,7 @@ export class DataSession {
 
   /** An answer replaces the session of an editor; the receipts of its own accepted Saves go on in the new one. */
   inheritRowTextReceipts(receipts: RowTextReceipts | undefined): void { this.rowTextReceipts ??= receipts; }
+  answerAbout(titles: AnsweredTitleActions | undefined): void { this.answeredTitles = titles; }
 
   /** One projection rule for mounted editors and recovery of editors that already closed. */
   applyCommit(request: CommitRequest, knownRequest = false): boolean {
@@ -1867,7 +1870,7 @@ export class DataSession {
       const marks = firstBookMarksIntent(this.state.confirmed, this.state.draft, candidate);
       const pointIds = this.state.conflicts.flatMap(({ path, code }) => code === UNREADABLE_EXEGETICAL_PROOF ? [] : exegeticalPointConflictId(path) ?? []);
       const point = mergeExegeticalPointChoice(this.state.confirmed.value, this.state.draft, candidate.value, pointIds);
-      const outline = outlineTitleChoiceFrames(this.state.confirmed, this.state.draft, candidate, this.state.conflicts);
+      const outline = outlineTitleChoiceFrames(this.state.confirmed, this.state.draft, candidate, this.state.conflicts, this.state.outlineTitleDrafts, this.answeredTitles);
       const note = preachDateChoiceFrames(outline.basis, outline.draft, candidate.value, this.state.conflicts);
       const basis = marks?.baseline ?? note.basis;
       const draft = pointChoices.reduce((value, choice) => {

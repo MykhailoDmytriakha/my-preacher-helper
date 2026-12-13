@@ -1,6 +1,7 @@
 import { findPointSection, findSubPointParent } from '@/utils/outlineDnd';
 import { outlineTitleConflictTarget, outlineTitleField, readOutlineTitleText, withOutlineTitleText, type OutlineTitleOpening } from '@/utils/sermonNoteText';
 
+import { readField, writeField } from './fieldValues';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { OUTLINE_TITLE_QUEUED, OUTLINE_TITLE_SETTLED } from './outlineTitleAction';
 import { equalValues, mergeDocumentFields } from './protocol';
@@ -88,8 +89,15 @@ export const unresolvedOutlineTitleConflicts = (conflicts: readonly ConflictDeta
   conflicts.filter(({ code }) => code !== OUTLINE_TITLE_SETTLED && code !== OUTLINE_TITLE_QUEUED);
 
 /** Keep resolved leaves out of the comparison. A queued winner still carries its original action. */
+/** The live edit of the title is not the one the answered Save made: a later waiting Save wrote the same words again (A, B, A), with an action and time of its own. */
+export type AnsweredTitleActions = readonly { rowId: string; time: unknown }[];
+function titleWrittenAgain(drafts: SessionCheckpoint['outlineTitleDrafts'], answered: AnsweredTitleActions | undefined, target: { id: string }, mine: unknown) {
+  const live = drafts?.[target.id]?.action, first = answered?.find(action => action.rowId === target.id);
+  return Boolean(live && first && live.after === mine && !equalValues(live.time as never, first.time as never));
+}
+
 export function outlineTitleChoiceFrames(basis: ResourceSnapshot, draft: DocumentData | null, stored: ResourceSnapshot,
-  conflicts: readonly ConflictDetail[]) {
+  conflicts: readonly ConflictDetail[], drafts?: SessionCheckpoint['outlineTitleDrafts'], answered?: AnsweredTitleActions) {
   const frames = { basis: basis.value, draft, removed: [] as string[][] };
   if (!draft || !sameGeneration(basis, stored)) return frames;
   const field = basis.resource.collection === 'planTemplates' ? 'structure' : 'outline';
@@ -106,7 +114,8 @@ export function outlineTitleChoiceFrames(basis: ResourceSnapshot, draft: Documen
     const original = outlineTitleField(opening, target, field);
     if (saved === undefined && original) frames.removed.push(original.path.slice(0, -1));
     if (outlineTitleField(local, target, field)?.text !== mine.value) continue;
-    if (code === OUTLINE_TITLE_QUEUED && saved !== undefined) {
+    // Words written again by a later waiting Save go on as an edit of their own, over the saved title, with their own action.
+    if ((code === OUTLINE_TITLE_QUEUED || titleWrittenAgain(drafts, answered, target, mine.value)) && saved !== undefined) {
       const aligned = withOutlineTitleText(opening, target, saved);
       if (aligned && aligned !== opening) {
         opening = aligned;
@@ -146,12 +155,34 @@ export function readOutlineTitleComparison({ confirmed, draft, remoteCandidate, 
     identity: JSON.stringify([compared, remoteCandidate.metadata, editGeneration]) };
 }
 
+/**
+ * «Take saved» about other fields while a later waiting Save wrote a point's title again: the other fields give way to the stored ones, the title
+ * goes on as that Save's own edit over the saved title.
+ */
+export function keepWrittenAgainTitles(basis: ResourceSnapshot, draft: DocumentData | null, stored: ResourceSnapshot | null,
+  conflicts: readonly ConflictDetail[], drafts?: SessionCheckpoint['outlineTitleDrafts'], answered?: AnsweredTitleActions): DocumentData | undefined {
+  if (!draft || !stored?.value || !sameGeneration(basis, stored)) return undefined;
+  const field = basis.resource.collection === 'planTemplates' ? 'structure' : 'outline';
+  const again = conflicts.filter(({ path, code, mine }) => (code === OUTLINE_TITLE_SETTLED || code === OUTLINE_TITLE_QUEUED) && path[0] === field
+    && (target => Boolean(target) && titleWrittenAgain(drafts, answered, target!, mine.value))(outlineTitleConflictTarget(path)));
+  if (!again.length) return undefined;
+  const decided = outlineTitleChoiceFrames(basis, draft, stored, conflicts, drafts, answered);
+  if (!decided.basis || !decided.draft) return undefined;
+  let mine: DocumentData = decided.draft;
+  for (const { path, code } of conflicts) {
+    if (code === OUTLINE_TITLE_SETTLED || code === OUTLINE_TITLE_QUEUED) continue;
+    mine = writeField(mine, path, readField(decided.basis, path));
+  }
+  const merged = mergeDocumentFields(decided.basis, mine, stored.value);
+  return !merged.conflicts.length && merged.value.exists ? merged.value.value as DocumentData : undefined;
+}
+
 /** Retire only a compared title when taking the stored version. */
 export function keepUncontestedOutlineTitle(basis: ResourceSnapshot, draft: DocumentData | null, stored: ResourceSnapshot | null,
-  allConflicts: readonly ConflictDetail[]): DocumentData | undefined {
+  allConflicts: readonly ConflictDetail[], drafts?: SessionCheckpoint['outlineTitleDrafts'], answered?: AnsweredTitleActions): DocumentData | undefined {
   const conflicts = unresolvedOutlineTitleConflicts(allConflicts);
   if (!conflicts.length || !draft || !stored?.value || !sameGeneration(basis, stored)) return undefined;
-  const decided = outlineTitleChoiceFrames(basis, draft, stored, allConflicts);
+  const decided = outlineTitleChoiceFrames(basis, draft, stored, allConflicts, drafts, answered);
   const field = basis.resource.collection === 'planTemplates' ? 'structure' : 'outline';
   const opening = outlineOf(basis.value, field);
   let local = outlineOf(decided.draft, field);
