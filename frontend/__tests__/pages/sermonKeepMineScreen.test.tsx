@@ -1,6 +1,9 @@
 import { startPageStand, screen, fireEvent, type PageStand } from '@test-utils/keepMineWorldPage';
 import SermonDetailPage from '@/(pages)/(private)/sermons/[id]/page';
-import { act } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
+import { actionClock } from '@/data-engine/actionClock.client';
+import { DataEngineProvider } from '@/data-engine/react.client';
+import { editorIdentity } from '@/data-engine/editorIdentity';
 import '@testing-library/jest-dom';
 import { TestProviders } from '@test-utils/test-providers';
 
@@ -264,5 +267,166 @@ describe.each(['title', 'thought'] as const)('sermon %s: «Keep my changes» on 
     await finish();
     // The button may keep B over Q only when Q was on the screen when it was pressed.
     if (!atClick.saved.includes('Words Q')) expect(await field.stored()).toBe('Words Q');
+  });
+});
+
+/** Real sermon pages share device storage. Each form is saved by its own button. */
+describe.each(['title', 'thought'] as const)('first input in an open %s form after a tab switch', name => {
+  async function saveInOtherTab(third?: PageStand['laptop']) {
+    const { world, laptop } = stand;
+    const other = third ?? await world.device('other', 0, { storage: laptop.storage });
+    jest.spyOn(other.clock, 'capture').mockReturnValue(undefined);
+    other.goOffline();
+    const first = mockBrowser;
+    mockBrowser = { engine: other.engine, dispose: () => undefined,
+      editorId: (ref: typeof resource, slot = 'default') => editorIdentity(other.name, ref, slot, world.id('opening')) };
+    // Keep the first page mounted, including its portals, while only the second is visible.
+    const hidden = document.createDocumentFragment();
+    hidden.append(...Array.from(document.body.childNodes));
+    const second = other.run(() => render(<DataEngineProvider><TestProviders><SermonDetailPage /></TestProviders></DataEngineProvider>));
+    try {
+      await settle(1200);
+      const words = third ? 'Latest saved' : 'Adopted';
+      if (third) expect(document.body.textContent).toContain('Adopted');
+      await fields[name].save(words);
+      expect(document.body.textContent).toContain(words);
+      expect(await fields[name].stored()).toBe('Opening');
+      other.run(() => other.engine.setVisible(false));
+    } finally {
+      second.unmount();
+      second.container.remove();
+      document.body.append(hidden);
+      mockBrowser = first;
+    }
+    return other;
+  }
+
+  it('opens on the received words even if Edit is clicked before the new heading paints', async () => {
+    await open();
+    const { world, laptop } = stand;
+    jest.spyOn(actionClock, 'capture').mockReturnValue(undefined);
+    jest.spyOn(laptop.clock, 'capture').mockReturnValue(undefined);
+    laptop.run(() => laptop.engine.setVisible(false));
+    const other = await saveInOtherTab();
+    if (name === 'thought') {
+      fireEvent.click(screen.getAllByLabelText('thought.optionsMenuLabel')[0]);
+      await settle();
+    }
+    const edit = name === 'thought' ? screen.getAllByText('common.edit').find(element => element.closest('[role=menu]') || element.tagName === 'BUTTON')!
+      : screen.getAllByTitle('common.edit')[0];
+    await act(async () => {
+      laptop.run(() => laptop.engine.setVisible(true));
+      await world.settle();
+      expect(document.body.textContent).not.toContain('Adopted');
+      fireEvent.click(edit);
+    });
+    await settle(500);
+    const input = () => screen.getByLabelText('common.editTitleInput') as HTMLInputElement;
+    expect(name === 'thought' ? modalEditor().getText() : input().value).toBe('Adopted');
+    if (name === 'thought') typeInThought('Final');
+    else fireEvent.change(input(), { target: { value: 'Final' } });
+    await settle(100);
+    const save = name === 'thought' ? screen.getByRole('button', { name: 'buttons.save' }) : screen.getByTitle('common.save');
+    await act(async () => { fireEvent.click(save); });
+    await settle(1600);
+    await act(async () => { await other.goOnline(); await laptop.goOnline(); });
+    await finish();
+    expect(await fields[name].stored()).toBe('Final');
+    expect(asked()).toBe(false);
+    expect(await world.questions()).toEqual([]);
+  });
+
+  async function prepare(timing: string, withThirdTab = false, onlyFirstOnline = false) {
+    await open();
+    const { world, laptop } = stand;
+    jest.spyOn(actionClock, 'capture').mockReturnValue(undefined);
+    jest.spyOn(laptop.clock, 'capture').mockReturnValue(undefined);
+    if (name === 'thought') await openThought();
+    else { fireEvent.click(screen.getAllByTitle('common.edit')[0]); await settle(); }
+    const input = () => screen.getByLabelText('common.editTitleInput') as HTMLInputElement;
+    const shown = () => name === 'thought' ? modalEditor().getText() : input().value;
+    const type = () => {
+      if (name === 'thought') typeInThought('Final');
+      else fireEvent.change(input(), { target: { value: 'Final' } });
+    };
+    expect(shown()).toBe('Opening');
+    laptop.run(() => laptop.engine.setVisible(false));
+    const revision = (await world.snapshot(resource)).metadata!.revision;
+    // Start the third tab offline before the second Save can leave the device.
+    const third = withThirdTab ? await world.device('third', 0, { storage: laptop.storage }) : undefined;
+    third?.goOffline();
+    const other = await saveInOtherTab();
+    if (third) await saveInOtherTab(third);
+    await act(async () => {
+      laptop.run(() => laptop.engine.setVisible(true));
+      await world.settle();
+      // A keystroke can reach the existing input before React paints the new value.
+      if (timing === 'before') { expect(shown()).toBe('Opening'); type(); }
+    });
+    await settle(500);
+    if (timing === 'after') { expect(shown()).toBe('Adopted'); type(); }
+    await settle(100);
+    expect(shown()).toBe('Final');
+    const reconnect = async () => {
+      await act(async () => {
+        if (!onlyFirstOnline) { await other.goOnline(); await third?.goOnline(); }
+        await laptop.goOnline();
+      });
+      await finish();
+    };
+    const save = async () => {
+      const button = name === 'thought' ? screen.getByRole('button', { name: 'buttons.save' }) : screen.getByTitle('common.save');
+      expect(button).toBeEnabled();
+      await act(async () => { fireEvent.click(button); });
+      await settle(1600);
+      await reconnect();
+    };
+    return { save, reconnect, revision, shown };
+  }
+
+  it.each([
+    ['keep', 'all'], ['take', 'all'], ['keep', 'first'], ['take', 'first'],
+  ] as const)('offers %s against the latest Save when a third tab also edited the field (%s online)', async (choice, online) => {
+    const { save } = await prepare('before', true, online === 'first');
+    await save();
+    expect(await fields[name].stored()).toBe('Latest saved');
+    expect(questions()).toEqual({ mine: ['Final'], saved: ['Latest saved'] });
+    await answer(choice);
+    expect(await fields[name].stored()).toBe(choice === 'keep' ? 'Final' : 'Latest saved');
+    expect(asked()).toBe(false);
+    expect(await stand.world.questions()).toEqual([]);
+  });
+
+  const actions = [['before', 'save'], ['after', 'save'], ['before', 'cancel'], ['after', 'cancel']];
+  it.each(actions)('edits %s the other Save appears, then chooses %s without a reliable clock', async (timing, action) => {
+    const { save, reconnect, revision, shown } = await prepare(timing);
+    const { world } = stand;
+    if (action === 'cancel') {
+      const cancel = name === 'thought' ? screen.getByRole('button', { name: 'buttons.cancel' }) : screen.getByTitle('common.cancel');
+      await act(async () => { fireEvent.click(cancel); });
+      await settle(250);
+      const confirm = screen.queryByRole('button', { name: /^common\.discard(Changes|Text)\.confirm$/ });
+      if (confirm) await act(async () => { fireEvent.click(confirm); });
+      await settle(500);
+      expect(document.body.textContent).toContain('Adopted');
+      expect(document.body.textContent).not.toContain('Final');
+      await reconnect();
+      expect(await fields[name].stored()).toBe('Adopted');
+      expect((await world.snapshot(resource)).metadata!.revision).toBe(revision + 1);
+      expect(await world.questions()).toEqual([]);
+      if (name === 'thought') await openThought();
+      else { fireEvent.click(screen.getAllByTitle('common.edit')[0]); await settle(); }
+      expect(shown()).toBe('Adopted');
+      return;
+    }
+    await save();
+    if (timing === 'before') {
+      expect(await fields[name].stored()).toBe('Adopted');
+      expect(questions()).toEqual({ mine: ['Final'], saved: ['Adopted'] });
+    } else {
+      expect(await fields[name].stored()).toBe('Final');
+      expect(asked()).toBe(false);
+      expect(await world.questions()).toEqual([]);
+    }
   });
 });

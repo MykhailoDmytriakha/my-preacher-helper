@@ -5,11 +5,13 @@ import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/u
 import { isSermonChurch } from './churchFieldValue';
 import { existingRowDate, PREACH_DATE_TARGET } from './datedRowAction';
 import { acceptsDocumentField, isOrderedSermonMetadata, SERMON_CHURCH_REVIEW_CHANGED, SERMON_GOAL_TYPE, SERMON_GOAL_TYPE_REVIEW_CHANGED, SERMON_METADATA_SETTLED, SERMON_PLAN_MODE, SERMON_THESIS_REVIEW_CHANGED, SERMON_VERSE_REVIEW_CHANGED } from './documentFieldAction';
+import { readManualScopeIdentity } from './editorIdentity';
 import { exegeticalPlan, exegeticalPointConflictId, projectExegeticalPoint, readExegeticalPointChoice } from './exegeticalPointAction';
 import { UNREADABLE_EXEGETICAL_PROOF } from './exegeticalPointCapture';
 import { equalValues, object, readField, writeField } from './fieldValues';
 import { projectOutlineParentChoice } from './outlineParentChoice';
 import { keepUncontestedOutlineTitle } from './outlineTitleEdit';
+import { refreshPlainFieldConflicts } from './plainFieldReview';
 import { isOrderedPreachDateField, preachDateChoiceFrames, withoutPreachDateRow } from './preachDateChoice';
 import { preachDateNoteConflictId, samePreachDateRow } from './preachDateFieldAction';
 import { mergeDocumentFields } from './protocol';
@@ -20,7 +22,7 @@ import { isPlanCellPath } from './sermonTextOpenings';
 import { readThoughtLockConflict, thoughtLockConflictId } from './thoughtLockAction';
 import { projectThoughtMoveFields, readThoughtPlacementChoice, THOUGHT_PLACEMENT_POLICY, thoughtPlacementConflictId } from './thoughtPlacementAction';
 import { readThoughtTagChoice, restoreThoughtTag, thoughtTagIdentity } from './thoughtTagAction';
-import { readThoughtTextConflict, THOUGHT_TEXT_POLICY, thoughtTextConflictId } from './thoughtTextAction';
+import { readThoughtTextConflict, refreshThoughtTextConflict, THOUGHT_TEXT_POLICY, thoughtTextConflictId } from './thoughtTextAction';
 import { hasUnreadableDraftProof, hasUnreadablePreparationCheck } from './unreadableDraftProof';
 
 import type { CommitRequest } from './commits';
@@ -111,6 +113,40 @@ export function comparableSermonFields(conflicts: readonly ConflictDetail[]): bo
   return conflicts.length > 0 && (conflicts.every(({ path }) => thoughtTagIdentity(path))
     || (conflicts.length === 1 && (comparableSermonField(conflicts[0].path)
       || isReturnedSermonTitle(conflicts[0]) || isSermonChurchReview(conflicts[0]) || reviewedSermonPreparationField(conflicts[0]) !== undefined)));
+}
+
+/** A receipt for another tab's Save may arrive after our own Save was refused.
+ * Keep the question attached to the latest confirmed words of the same title or thought. */
+export function preserveBorrowedTextComparison(checkpoint: SessionCheckpoint, incoming: ConflictDetail[],
+  saved: ResourceSnapshot, scope: string): ConflictDetail[] {
+  const { conflicts, draft, remoteCandidate: previous, pending } = checkpoint;
+  if (incoming.length || saved.resource.collection !== 'sermons' || !saved.value || !saved.metadata || !draft
+    || !previous?.value || previous.metadata?.generation !== saved.metadata.generation
+    || previous.metadata.revision > saved.metadata.revision || conflicts.length !== 1 || conflicts[0].code) return incoming;
+  const [conflict] = conflicts;
+  const { path, mine } = conflict;
+  const id = thoughtTextConflictId(path);
+  if (readManualScopeIdentity(scope)?.slot !== (id ? 'thought:' + id : 'title')) return incoming;
+  if (id ? !readThoughtTextConflict(id, draft, previous.value) : !equalValues(path, ['title'])) return incoming;
+  const own = Object.values(pending).filter(intent => !intent.borrowedManualScope);
+  const theirs = readSermonConflictField(saved.value, path);
+  if (own.length !== 1 || !own[0].value || typeof theirs.value !== 'string' || typeof mine.value !== 'string' || equalValues(mine, theirs)
+    || !equalValues(mine, readSermonConflictField(own[0].value, path)) || !equalValues(mine, readSermonConflictField(draft, path))
+    || !equalValues(conflict.theirs, readSermonConflictField(previous.value, path))) return incoming;
+  if (!id) return refreshPlainFieldConflicts(checkpoint, saved)?.conflicts ?? incoming;
+  const refreshed = refreshThoughtTextConflict(conflict, draft, saved.value);
+  return refreshed && refreshed !== conflict ? [refreshed] : incoming;
+}
+
+/** A server observation of another tab's Save can precede its receipt. Update both sides
+ * of the existing comparison together. The choice still waits for the pending Save. */
+export function refreshBorrowedThoughtComparison(checkpoint: SessionCheckpoint, saved: ResourceSnapshot) {
+  const { conflicts, pending } = checkpoint;
+  const id = conflicts.length === 1 && thoughtTextConflictId(conflicts[0].path);
+  if (!id || saved.resource.collection !== 'sermons') return;
+  const scope = Object.values(pending).find(({ borrowedManualScope }) =>
+    borrowedManualScope && readManualScopeIdentity(borrowedManualScope)?.slot === 'thought:' + id)?.borrowedManualScope;
+  if (scope) return preserveBorrowedTextComparison(checkpoint, [], saved, scope);
 }
 
 export function readSermonThoughtTextReview(checkpoint: SessionCheckpoint) {

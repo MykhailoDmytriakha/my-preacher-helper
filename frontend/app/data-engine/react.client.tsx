@@ -2211,6 +2211,7 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
   const busy = working.identity === identity && working.count > 0;
   const observedOpening = followUntouched && document.state && stage?.durable && !stage.dirty && !stage.capturing && !stage.captureFailed
     ? manualOpeningObservation(stage.record, document.state.checkpoint, followUntouched) : undefined;
+  const editOpening = observedOpening ?? (stage?.record.active && !stage.dirty ? { rendered: stage.record } : undefined);
   const shownObservation = observedOpening?.snapshot.value;
   const shownStage = observedOpening && stage ? { ...stage, record: { ...stage.record, baseline: observedOpening.snapshot } } : stage;
   const ownStage = stage && (stage.record.active || stage.dirty) ? stage.value : null;
@@ -2255,7 +2256,7 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
       return run(form => form.propose(producer, controller.signal)).finally(() => proposals.pending.delete(controller));
     },
     update: (updater: (draft: DocumentData) => DocumentData, fieldInput?: ManualFieldInput, autosaveGroupMeeting?: true) =>
-      run(form => observedOpening ? form.update(updater, fieldInput, autosaveGroupMeeting, observedOpening)
+      run(form => editOpening ? form.update(updater, fieldInput, autosaveGroupMeeting, editOpening)
         : autosaveGroupMeeting ? form.update(updater, fieldInput, autosaveGroupMeeting) : form.update(updater, fieldInput), false),
     captureOutlineSubpoint: (subPointId: string) => ({ outlineSubpoint: { subPointId,
       time: owner && current() ? actionClock.capture(owner) ?? null : null } }),
@@ -2275,8 +2276,8 @@ export function useDataForm(resource: ResourceRef | null, slot: string, selectio
         ...(date && time && { dateAction: { ...date, time } }) } };
     },
     save: (updater?: (draft: DocumentData) => DocumentData, action?: { preachDateId: string } | { preachStatus: PreachStatusIntent } | DatedRowActionCapture | GroupMeetingFieldInput | ManualDocumentMetadataSave) => {
-      if (!action || 'time' in action || 'documentMetadata' in action) return run(form => observedOpening
-        ? form.save(updater, action, undefined, observedOpening) : action ? form.save(updater, action) : form.save(updater));
+      if (!action || 'time' in action || 'documentMetadata' in action) return run(form => editOpening
+        ? form.save(updater, action, undefined, editOpening) : action ? form.save(updater, action) : form.save(updater));
       const time = owner && current() && actionClock.capture(owner);
       if ('preachStatus' in action) return run(form => form.save(updater, { preachStatus: { ...action.preachStatus, time: time || null } }));
       return run(form => time ? form.save(updater, { rowId: action.preachDateId, time }) : form.save(updater));

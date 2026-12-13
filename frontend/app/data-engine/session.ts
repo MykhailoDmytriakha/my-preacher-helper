@@ -45,7 +45,7 @@ import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carry
 import { keepReselectedRowFields } from './rowReselectionChoice';
 import { resolveScratchPlacementReview } from './scratchPlacementAction';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
-import { chooseSermonThoughtText, readSermonPlanModeComparison, readSermonPreparationConfirmation, readSermonThoughtTextReview, refreshSermonThoughtTextReview } from './sermonFieldChoice';
+import { chooseSermonThoughtText, preserveBorrowedTextComparison, readSermonPlanModeComparison, readSermonPreparationConfirmation, readSermonThoughtTextReview, refreshBorrowedThoughtComparison, refreshSermonThoughtTextReview } from './sermonFieldChoice';
 import { capturedGuardedScratchTextPath, guardAppendedScratchWordsAfterReceipt, guardedScratchTextReview, isGuardedScratchTextConflict, preparedRecoveredScratchText, projectGuardedScratchText, reviewedPlacedSketchOpening, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasSermonOutlineReview, prepareSermonOutlineReview, projectSermonOutlineDecision, refreshSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { isPlacedSketchConflict, matchesStoredSketchAppend, observePlacedSketchConflicts, resolvePlacedSketchComparison } from './sermonPlacedSketchRecovery';
@@ -816,6 +816,16 @@ export class DataSession {
         }
         return;
       }
+      // A late comparison can already be behind a newer receipt from a different tab.
+      if (result.kind === 'conflict' && request && !submitted.borrowedManualScope && this.matches(result.snapshot) && this.isOlder(result.snapshot)
+        && !this.state.remoteCandidate && !this.state.conflicts.length) {
+        const comparison = preserveBorrowedTextComparison({ ...this.state, remoteCandidate: result.snapshot,
+          conflicts: result.conflicts }, [], this.state.confirmed, request.editorId);
+        if (comparison.length) {
+          this.state.remoteCandidate = copy(this.state.confirmed);
+          this.state.conflicts = copy(comparison);
+        }
+      }
       // A pinned manual Save can conflict with the parent's already observed baseline.
       if (result.kind === 'conflict' && this.matches(result.snapshot) && !this.isOlder(result.snapshot)
         && canReplaceSnapshot(this.state.remoteCandidate ?? undefined, result.snapshot)) {
@@ -951,7 +961,9 @@ export class DataSession {
     if (scratchWords) this.state.guardedScratchText = scratchWords.opening;
     this.replaceDraft(groupMoves.length ? restoreGroupPlacementOrder(nextDraft) : scratchWords?.draft ?? nextDraft);
     const placementConflicts = preserveHardQuestionPlacementComparison(this.state, scratchWords?.conflicts ?? rebased.conflicts, accepted);
-    this.state.conflicts = copy(preservePlanCellComparisons(this.state, placementConflicts));
+    const textConflicts = submitted.borrowedManualScope
+      ? preserveBorrowedTextComparison(this.state, placementConflicts, accepted, submitted.borrowedManualScope) : placementConflicts;
+    this.state.conflicts = copy(preservePlanCellComparisons(this.state, textConflicts));
     const guardWaitingForRead = candidate && waitingForSketch && !equalValues(candidate, accepted) && canReplaceSnapshot(accepted, candidate);
     this.state.remoteCandidate = candidate && (guardWaitingForRead || isStableResourceReplacement(accepted, candidate)) ? candidate
       : this.state.conflicts.length ? copy(accepted) : null;
@@ -1174,6 +1186,13 @@ export class DataSession {
           else this.state.remoteCandidate = copy(snapshot);
           return;
         }
+      }
+      const borrowed = awaiting && refreshBorrowedThoughtComparison(this.state, snapshot);
+      if (borrowed && borrowed.length) {
+        if (source === 'cache') return;
+        this.state.conflicts = copy(borrowed);
+        this.state.remoteCandidate = copy(snapshot);
+        return;
       }
       const plain = source === 'server' ? refreshPlainFieldConflicts(this.state, snapshot) : undefined;
       if (plain) {

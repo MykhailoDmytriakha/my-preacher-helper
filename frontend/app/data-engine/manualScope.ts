@@ -26,7 +26,8 @@ import type { DocumentData, FieldValue, Json, OutlineSubpointMove, ResourceRef, 
 
 export type ManualPath = readonly (string | { id: string })[];
 export type ManualObservedFollow = true | ((opening: DocumentData, saved: DocumentData) => boolean);
-export type ManualObservedOpening = { snapshot: ResourceSnapshot; follow: ManualObservedFollow };
+type ManualObservedSnapshot = { snapshot: ResourceSnapshot; follow: ManualObservedFollow };
+export type ManualObservedOpening = ManualObservedSnapshot | { rendered: ManualScopeRecord };
 export interface ManualSavedIntent {
   id: string;
   owner: string;
@@ -129,14 +130,14 @@ export function retainedManualScopeRecord(source: ManualScopeRecord, scopeId: st
 
 /** Only an untouched opening can adopt a newer confirmed copy of the same subject. */
 export function manualOpeningObservation(record: ManualScopeRecord, checkpoint: SessionCheckpoint,
-  follow: ManualObservedFollow): ManualObservedOpening | undefined {
+  follow: ManualObservedFollow): ManualObservedSnapshot | undefined {
   if (checkpoint.remoteCandidate || checkpoint.dirty || Object.keys(checkpoint.pending).length) return;
   const observation = { snapshot: checkpoint.confirmed, follow };
   if (canUseManualOpening(record, observation)
     && record.selection.some(path => !sameManualSelection(record.baseline.value, observation.snapshot.value, path))) return observation;
 }
 
-function canUseManualOpening(record: ManualScopeRecord, { snapshot, follow }: ManualObservedOpening): boolean {
+function canUseManualOpening(record: ManualScopeRecord, { snapshot, follow }: ManualObservedSnapshot): boolean {
   const { baseline } = record;
   if (!record.active || record.generation !== record.openingGeneration || record.savedGeneration !== null
     || record.predecessor || record.recoverySources?.length || !baseline.value || !snapshot.value
@@ -160,6 +161,10 @@ export class ManualScope {
   private saves = new Map<number, Promise<{ delivery: 'queued'; requestId: string } | null>>();
   private proposalVersion = 0;
   private captures = new CaptureContinuations();
+  // React can still be showing the preceding opening while a Save from another tab has
+  // reached this untouched form. Trust only copies issued here, never a supplied ancestor.
+  private readonly openings = new WeakMap<ManualScopeRecord, ManualScopeRecord>();
+  private borrowed?: { from: number; to: number };
 
   private constructor(private readonly options: ScopeOptions, record: ManualScopeRecord) { this.record = copy(record); }
 
@@ -216,10 +221,13 @@ export class ManualScope {
   getState() {
     this.assertCurrent();
     const opening = this.record.openingSelection ?? (this.record.savedGeneration === null ? this.record.savedSelection : null);
-    const choiceRequired = this.hasChanges()
+    const dirty = this.hasChanges();
+    const choiceRequired = dirty
       && Boolean(this.record.predecessor && this.options.port.isCancelled?.(this.record.predecessor.id));
     const basis = this.record.predecessor?.value ?? this.record.baseline.value!;
-    return { capturing: this.captures.capturing, ...(choiceRequired ? { choiceRequired: true as const } : {}), ...(this.captures.failed ? { captureFailed: true } : {}), record: copy(this.record), openingValue: opening ? project(basis, this.record.selection, opening) : null, value: this.value(), dirty: this.hasChanges(), durable: this.durable };
+    const record = copy(this.record);
+    if (record.active && !dirty && record.savedGeneration === null && !record.recoverySources?.length) this.openings.set(record, this.record);
+    return { capturing: this.captures.capturing, ...(choiceRequired ? { choiceRequired: true as const } : {}), ...(this.captures.failed ? { captureFailed: true } : {}), record, openingValue: opening ? project(basis, this.record.selection, opening) : null, value: this.value(), dirty, durable: this.durable };
   }
 
   update(updater: (current: DocumentData) => DocumentData, fieldInput?: ManualFieldInput, autosaveGroupMeeting?: true,
@@ -227,8 +235,19 @@ export class ManualScope {
     this.assertActive();
     if (autosaveGroupMeeting && !groupMeetingForm(this.record.resource, this.record.selection)) throw new Error('Meeting autosave requires a meeting form');
     // The user edits the observation rendered with this action. Merely showing it never writes to disk.
-    const record = opening && !this.captures.pending && !this.hasChanges() && canUseManualOpening(this.record, opening)
-      ? openRecord(this.options, this.record.generation + 1, copy(opening.snapshot), null) : this.record;
+    let record = this.record;
+    if (opening && !this.captures.pending && !this.hasChanges()) {
+      if ('rendered' in opening) {
+        const shown = this.openings.get(opening.rendered);
+        if (shown && shown.generation === opening.rendered.generation && this.borrowed?.to === record.generation
+          && shown.generation >= this.borrowed.from
+          && shown.generation < record.generation && !equalValues(shown.stage, record.stage)) {
+          record = openRecord(this.options, record.generation, shown.baseline, shown.predecessor);
+        }
+      } else if (canUseManualOpening(record, opening)) {
+        record = openRecord(this.options, record.generation + 1, copy(opening.snapshot), null);
+      }
+    }
     const initial = record.predecessor?.value ?? record.baseline.value;
     const current = project(initial!, record.selection, record.stage);
     const edited = copy(updater(copy(current)));
@@ -419,6 +438,10 @@ export class ManualScope {
       if (!this.record.active || this.captures.pending || this.hasChanges()) return;
       const options = { ...this.options, port: { ...this.options.port, capture: () => capture } };
       const following = captureRecord(options, this.record.generation + 1);
+      if (following.predecessor && capture.checkpoint.pending[following.predecessor.id]?.borrowedManualScope) {
+        this.borrowed = { from: this.borrowed?.to === this.record.generation ? this.borrowed.from : this.record.generation,
+          to: following.generation };
+      }
       const saved = this.record.recoverySavedRequestId;
       this.record = { ...following, ...(this.record.recoverySources ? { recoverySources: this.record.recoverySources } : {}),
         ...(this.record.recoveryOrigins ? { recoveryOrigins: this.record.recoveryOrigins } : {}),

@@ -14263,3 +14263,8 @@ These checks establish the recovery behaviour. The original one-off network fail
 
 - The edit form could drop the uncontested description when the user chose the title from the phone. The answer now applies to the compared field. The remaining edit keeps its delivery path and the next visit can edit it normally.
 - The delivered-save regression failed in the form before the change. All 12 targeted checks then passed. In headless Chrome with local emulators I edited both fields offline and changed just the title from the phone. I took the saved title, verified the separate description acknowledgement and reopened. I edited the description again, verified another acknowledgement, and checked both fields after another reload (after-p/seriesDeliveredQuick, including visual review).
+
+### 2026-12-13 — Keep the unseen version available across sermon tabs (BUG-20261204-second-editor-adopted-save-overwritten-silently)
+
+- Distinguish typing before a neighbouring save was actually shown from typing after it appeared. A new save from another tab must invalidate a confirmation about the old text. Keep the source of the draft when a third tab updates the same field and the other tabs close.
+- Exercised both timings in two Chrome tabs for the title and thought. For three tabs, the last change previously had no usable comparison for the thought. Two regressions failed, then all eight checks passed. With local emulators I reviewed the final comparison and the reopened screen. The title kept the first tab's words and the thought took the last saved text. Both choices survived reopening with no pending edits (after-third-observed).

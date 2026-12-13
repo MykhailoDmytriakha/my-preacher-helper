@@ -1,5 +1,6 @@
 import { moveSubPoint } from '@/utils/outlineDnd';
 
+import { editorIdentity, manualScopeIdentity } from '../editorIdentity';
 import { projectExactManualChoice, projectSavedChoiceDependents, recoverManualChoiceCopy } from '../manualChoice';
 import { manualComparison } from '../manualComparison';
 import { projectOutlineParentChoice, readOutlineParentComparison } from '../outlineParentChoice';
@@ -7,7 +8,7 @@ import { replaceResourceOutline } from '../outlinePlacementResource';
 import { preachDateReviewConflicts } from '../preachDateChoice';
 import { mergeDocumentFields } from '../protocol';
 import { validateRecoveryRecord } from '../recovery.client';
-import { keepUncontestedSermonFields, readSermonPlanModeComparison } from '../sermonFieldChoice';
+import { keepUncontestedSermonFields, preserveBorrowedTextComparison, readSermonPlanModeComparison } from '../sermonFieldChoice';
 import { DataSession, type SessionCheckpoint } from '../session';
 
 import type { CommitRequest } from '../commits';
@@ -459,4 +460,27 @@ it('keeps the second scratch note opening when the first queued note gets a sepa
     conflicts: [{ path: ['scratch', 'id:two', 'text'], base: { value: 'B at opening' },
       mine: { value: 'B on phone' }, theirs: { value: 'B on computer' } }],
   });
+});
+
+it('does not carry a late manual comparison to a replacement thought, another form or a second draft', () => {
+  const resource = { collection: 'sermons', id: 'sermon' };
+  const field = (value: string) => ({ exists: true, value });
+  const snapshot = (text: string, revision: number, date = 'original'): ResourceSnapshot => ({
+    resource, value: { thoughts: [{ id: 'card', text, date, tags: [] }] },
+    metadata: { protocol: 1, generation: 'same', revision, deleted: false },
+  });
+  const draft = snapshot('Mine', 1).value!;
+  const conflict = { path: ['thoughts', 'id:card', 'text'], base: field('Opening'), mine: field('Mine'), theirs: field('Other') };
+  const checkpoint: SessionCheckpoint = { confirmed: snapshot('Opening', 1), draft, conflicts: [conflict], dirty: true,
+    pending: { mine: { value: draft, generation: 2 } }, remoteCandidate: snapshot('Other', 2), editGeneration: 2 };
+  const saved = snapshot('Latest', 3);
+  const review = (next = saved, current = checkpoint, slot = 'thought:card') => preserveBorrowedTextComparison(
+    current, [], next, manualScopeIdentity(editorIdentity('tab', resource, 'sermon', 'editor'), slot));
+  expect(review()).toEqual([{ ...conflict, theirs: field('Latest') }]);
+  expect(review(snapshot('Latest', 3, 'replacement'))).toEqual([]);
+  expect(review({ ...saved, metadata: { ...saved.metadata!, generation: 'replacement' } })).toEqual([]);
+  expect(review(snapshot('Old', 1))).toEqual([]);
+  expect(review(saved, checkpoint, 'title')).toEqual([]);
+  expect(review(saved, { ...checkpoint, pending: { ...checkpoint.pending, other: checkpoint.pending.mine } })).toEqual([]);
+  expect(review(saved, { ...checkpoint, draft: snapshot('Another edit', 1).value })).toEqual([]);
 });
