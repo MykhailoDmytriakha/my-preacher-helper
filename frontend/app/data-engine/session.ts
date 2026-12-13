@@ -1000,13 +1000,14 @@ export class DataSession {
     const later = Object.values(this.state.pending).filter(pending => pending.generation > horizon);
     const withRowItems = rowItemsAfterReceipt(this.state, submitted, accepted.value, later);
     const planAncestor = newerSubmitted ? placementAncestor
-      : planUndoAcknowledgementAncestor(placementAncestor, this.state.draft, accepted, request, path => {
+      : planUndoAcknowledgementAncestor(placementAncestor, this.state.draft, accepted, request, (path, restored) => {
         if (this.state.planCellDrafts?.[path[1]]) return true;
         const current = this.state.confirmed.value && readField(this.state.confirmed.value, path);
         if (current?.value !== '') return true;
         return later.some(pending => {
           const text = pending.value && readField(pending.value, path);
-          return text?.exists && !equalValues(current, text);
+          // A Save made after «Undo» carries the words it brought back. Only other words were typed later.
+          return text?.exists && !equalValues(current, text) && !equalValues(restored, text);
         });
       });
     const sameSermon = accepted.resource.collection === 'sermons' && Boolean(accepted.metadata && accepted.metadata.generation === this.state.confirmed.metadata?.generation);

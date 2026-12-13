@@ -157,12 +157,12 @@ function acceptedPlanUndoCells(request: CommitRequest | undefined, accepted: Res
 
 /** A reopened editor can inherit the removal's blank while Undo is queued. */
 export function planUndoAcknowledgementAncestor(ancestor: DocumentData | null, draft: DocumentData | null,
-  accepted: ResourceSnapshot, request: CommitRequest | undefined, keepDraft: (path: readonly string[]) => boolean): DocumentData | null {
+  accepted: ResourceSnapshot, request: CommitRequest | undefined, keepDraft: (path: readonly string[], restored: FieldValue) => boolean): DocumentData | null {
   if (!ancestor || !draft) return ancestor;
   let opening = ancestor;
   for (const { path, after } of acceptedPlanUndoCells(request, accepted)) {
     const before = readField(opening, path);
-    if ((!before.exists || equalValues(before, after)) && readField(draft, path).value === '' && !keepDraft(path)) {
+    if ((!before.exists || equalValues(before, after)) && readField(draft, path).value === '' && !keepDraft(path, after)) {
       opening = writeField(opening, path, { exists: true, value: '' });
     }
   }

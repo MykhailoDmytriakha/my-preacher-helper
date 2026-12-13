@@ -14593,3 +14593,9 @@ A second independent review of the whole change set found four faults that it ha
 A Save with more items than the record of a list holds (64) pushed its own items off the record, and the same person's next offline Save was taken for an edit made blindly. The record now names the Save that raised its floor. A service order written by the previous server keeps the known revision of each single line when the new record starts, instead of one revision for all. A kept copy of an untitled council section is named by its decision and options, and a basis or a step without words by its places.
 
 Each correction was switched off in turn: 13 of 124 tests fail without them, and all pass with them.
+
+### 2026-12-13 — Keep the plan text that Undo brings back (BUG-20261213-plan-words-erased-after-undo)
+
+Offline a point of the plan was removed and brought back, then anything else was edited. The answer to the removal emptied the cell on the page; the answer to Undo had to fill it again, but the later Save carried the returned words too and was taken for new typing. The page stayed empty and refused to save, and after a reload the empty cell erased the text on the server. The same happened to sub-points and to the whole plan after "Clear structure". Only words that differ from the returned ones now count as typed later. Nine of ten new stories on the engine and both on the structure page fail without the correction; 5,653 tests of 149 related suites passed. The live version had the same loss.
+
+The tracker also records the defects of the live version that the second review found and this release does not correct.
