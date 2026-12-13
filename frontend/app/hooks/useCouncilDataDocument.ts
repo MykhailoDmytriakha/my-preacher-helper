@@ -11,6 +11,7 @@ import { hasRecordedCouncilTopicOutcome } from '@/utils/councilTopicOutcome';
 import type { CouncilTimedField } from '@/data-engine/councilFieldAction';
 import type { CouncilOutcome } from '@/data-engine/councilOutcomeAction';
 import type { CouncilTopicTextField } from '@/data-engine/councilTopicTextAction';
+import type { RecoveryCheck } from '@/data-engine/recovery.client';
 import type { DocumentData } from '@/data-engine/types';
 import type { Council, CouncilTopic } from '@/models/models';
 
@@ -213,8 +214,8 @@ export function useCouncilDataDocument(councilId: string) {
    * silently, which is right: another tab's text must not appear under your cursor. The screen's
    * job is to make that offer visible, with enough of the text to recognise it by.
    */
-  const listRecoverable = useCallback(async () => {
-    const records = await document.listRecoverable();
+  const listRecoverable = useCallback(async (check?: RecoveryCheck) => {
+    const records = await document.listRecoverable(check && { check });
     return records.map(source => {
       const { id, record } = source;
       const draft = record.checkpoint.draft as unknown as Council | null;

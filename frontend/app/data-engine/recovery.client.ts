@@ -776,6 +776,9 @@ function councilCreationQueue(record: EditorRecord, requests: ReadonlyMap<string
   return proven;
 }
 
+// Discovery may show uncertain copies right away and check current storage once more after the journal answers.
+export type RecoveryCheck = { recheckAfter: (ready: Promise<void>) => void } | 'recheck';
+
 /** The reopened page of these documents continues its queued Saves, so a closed copy of them repeats what is on the screen. */
 export const resumesQueuedSaves = (collection: string | undefined) => collection === 'councils' || collection === 'groups';
 

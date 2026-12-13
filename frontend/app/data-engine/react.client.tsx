@@ -76,7 +76,7 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readChangedPreachDateFieldVersions as changedDateFieldVersions } from './preachDateFieldAction';
 import { mergeFields, rebaseAcceptedStudyNoteReferences as rebaseStudyReferences } from './protocol';
 import { collectionRecordPresence, documentRecordPresence, UNKNOWN_RECORD_PRESENCE, type RecordPresence } from './recordPresence';
-import { isOnlySubmittedCopy } from './recovery.client';
+import { isOnlySubmittedCopy, type RecoveryCheck } from './recovery.client';
 import { captureRecoveryChoice as captureChoice, recoveryChoiceFingerprint, type RecoveryChoiceScope } from './recoveryChoice';
 import { validateResourceDocument } from './resourceSchemas';
 import { readServiceOrderTitleConflict as serviceOrderTitleConflict, readCouncilTopicConflict as councilTopicConflict, readGroupFlowFieldConflict as groupFlowFieldConflict, readOutlineNoteConflict as outlineNoteConflict, readPlanTemplateNameConflict as planTemplateNameConflict, readSermonConflict as sermonConflict, readServiceStepConflict as serviceStepConflict, readTagColorConflict as tagColorConflict, readThoughtLockComparison as thoughtLockComparison, readThoughtPlacementComparison as thoughtPlacementComparison, readThoughtTagComparison as thoughtTagComparison } from './rowConflictDetails';
@@ -1975,15 +1975,16 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
      * failure is not the document's, and its success does not clear the document's own failure
      * (BUG-20261003-draft-search-failure-shown-twice).
      */
-    listRecoverable: async (options?: { omitBorrowedSlots?: readonly string[]; manualChoiceCopies?: 'only' | 'omit'; slot?: string }) => {
+    listRecoverable: async (options?: { omitBorrowedSlots?: readonly string[]; manualChoiceCopies?: 'only' | 'omit'; slot?: string; check?: RecoveryCheck }) => {
       if (!isCurrent() || !browser || !owner || !collection || !id) throw new Error(EDITOR_CHANGED);
       // Listing drafts reads the editor's storage; when it is silent the search says so instead of spinning.
       const resource = { collection, id };
       const listing = options?.manualChoiceCopies === 'only'
-        ? browser.engine.listRecoveryChoices(resource, true) : browser.engine.listRecoveryChoices(resource);
+        ? browser.engine.listRecoveryChoices(resource, true) : options?.check
+          ? browser.engine.listRecoveryChoices(resource, false, options.check) : browser.engine.listRecoveryChoices(resource);
       const records = await untilStorageSilent(listing, () => undefined, readOnlyReason(true));
       if (!isCurrent()) throw new Error(EDITOR_CHANGED);
-      if (!options) return records;
+      if (!options?.slot && !options?.manualChoiceCopies && !options?.omitBorrowedSlots) return records;
       const pending = current?.state.checkpoint.pending ?? {};
       const duplicate = (id: string): boolean => {
         const scope = pending[id]?.borrowedManualScope;

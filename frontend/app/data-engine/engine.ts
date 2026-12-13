@@ -69,7 +69,7 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { getResourcePolicy, equalValues, isValidIdentifier, MAX_RELATION_RESOURCES, readField } from './protocol';
 import { documentRecordPresence, type RecordPresence } from './recordPresence';
-import { forkCheckpoint, isOnlyQueuedCopy, resumesQueuedSaves, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
+import { forkCheckpoint, isOnlyQueuedCopy, resumesQueuedSaves, type RecoveryCheck, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
 import { readPlanTemplateNameConflict, readTagColorConflict } from './rowConflictDetails';
@@ -1736,7 +1736,7 @@ export class DataEngine {
   }
 
   private async discoverRecoverable(resource: ResourceRef | undefined, forRecoveryChoices = false,
-    matches?: (record: EditorRecord) => boolean): Promise<RecoveryCheckpoint[]> {
+    matches?: (record: EditorRecord) => boolean, check?: RecoveryCheck): Promise<RecoveryCheckpoint[]> {
     const owner = this.requireOwner();
     if (resource) this.validateResource(resource, owner);
     const generation = this.generation;
@@ -1764,9 +1764,12 @@ export class DataEngine {
       // Projecting the queue can install a creation ACK before testing the prepared updates.
       // A prepared command may have an interruption the startup journal hasn't published yet.
       // The optional proof must leave the already-read draft visible if the journal is slow.
-      const read = await answerWithin(this.options.runtime.list().catch(() => null), 250);
+      const journal = this.options.runtime.list().catch(() => null);
+      // The second pass already has the uncertain copies on screen. Give it the normal storage budget.
+      const read = await answerWithin(journal, check === 'recheck' ? undefined : 250);
       this.assertCurrent(owner, generation);
       if (read.answered && read.value) councilJournal = new OpenEditorJournal(read.value);
+      else if (check && check !== 'recheck') check.recheckAfter(journal.then(() => undefined));
     }
     return this.projectRecoverable(owner, records, requests, forRecoveryChoices, councilJournal);
   }
@@ -1903,13 +1906,13 @@ export class DataEngine {
   }
 
   /** Choice-list boundary; unresolved-decision consumers retain listRecoverable. */
-  async listRecoveryChoices(resource?: ResourceRef, manualChoicesOnly = false): Promise<RecoveryCheckpoint[]> {
+  async listRecoveryChoices(resource?: ResourceRef, manualChoicesOnly = false, check?: RecoveryCheck): Promise<RecoveryCheckpoint[]> {
     const owner = this.requireOwner(), generation = this.generation;
     if (resource) this.validateResource(resource, owner);
     const store = this.recoveryStore();
     if (!manualChoicesOnly && resource?.collection === 'serviceOrders') await this.importServiceOrderReserves(owner, generation, resource, store);
     const records = manualChoicesOnly && store.listManualChoiceCopies
-      ? await store.listManualChoiceCopies(owner, resource) : await this.discoverRecoverable(resource, true);
+      ? await store.listManualChoiceCopies(owner, resource) : await this.discoverRecoverable(resource, true, undefined, check);
     const choices = manualChoicesOnly ? records.filter(({ record }) => isManualChoiceRecoveryIdentity(record.editorId)
       && !this.editors.has(record.editorId) && !this.recovering.has(record.editorId)) : records;
     // A durable descendant owns its exact recovery origin. A source with a renewed version stays available.

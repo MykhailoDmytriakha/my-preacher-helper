@@ -100,3 +100,36 @@ it('keeps the recovery copy when its exact removal fails', async () => {
   expect(list).toHaveBeenCalledTimes(1);
   expect(hook.result.current.choices).toEqual(['copy']);
 });
+
+it('keeps the visible draft until the late check is ready, then checks the current records once', async () => {
+  const late = deferred<void>();
+  const identity = {}, recover = jest.fn();
+  const list = jest.fn().mockImplementationOnce(pass => {
+    pass?.recheckAfter(late.promise);
+    return Promise.resolve(['possibly unsent']);
+  }).mockResolvedValue([]);
+  const hook = renderHook(() => useRecoveryDiscovery({ identity, enabled: true, version: 'queued', list, recover }));
+  await waitFor(() => expect(hook.result.current.choices).toEqual(['possibly unsent']));
+  expect(list).toHaveBeenCalledTimes(1);
+  await act(async () => late.resolve());
+  expect(hook.result.current.choices).toEqual([]);
+  expect(list).toHaveBeenLastCalledWith('recheck');
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(recover).not.toHaveBeenCalled();
+});
+
+it('ignores a late journal check when the next discovery has already shown another draft', async () => {
+  const late = deferred<void>();
+  const identity = {}, recover = jest.fn();
+  const list = jest.fn().mockImplementationOnce(pass => {
+    pass?.recheckAfter(late.promise);
+    return Promise.resolve(['old']);
+  }).mockResolvedValue(['new']);
+  const hook = renderHook(({ version }) => useRecoveryDiscovery({ identity, enabled: true, version, list, recover }), { initialProps: { version: 'a' } });
+  await waitFor(() => expect(hook.result.current.choices).toEqual(['old']));
+  hook.rerender({ version: 'b' });
+  await waitFor(() => expect(hook.result.current.choices).toEqual(['new']));
+  await act(async () => late.resolve());
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(hook.result.current.choices).toEqual(['new']);
+});

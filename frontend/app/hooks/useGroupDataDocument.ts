@@ -10,6 +10,7 @@ import { hydrateGroup, normalizeStoredGroupFlow } from '@/utils/groupDocument';
 import { isEmptyGroupMeetingDefault } from '@/utils/groupMeeting';
 
 import type { DocumentUpdateOptions } from '@/data-engine/react.client';
+import type { RecoveryCheck } from '@/data-engine/recovery.client';
 import type { DocumentData } from '@/data-engine/types';
 import type { Group, GroupBlockTemplate, GroupMeetingDate } from '@/models/models';
 
@@ -82,7 +83,7 @@ export function useGroupDataDocument(groupId: string) {
   }), [update]);
   const removeMeetingDate = useCallback((id: string) => update(current => ({ ...current,
     meetingDates: (current.meetingDates ?? []).filter(item => item.id !== id) })), [update]);
-  const listRecoverable = useCallback(async () => (await document.listRecoverable()).map(source => {
+  const listRecoverable = useCallback(async (check?: RecoveryCheck) => (await document.listRecoverable(check && { check })).map(source => {
     const { id, record } = source;
     const draft = (record.checkpoint.draft ?? record.checkpoint.confirmed.value) as unknown as Group | null;
     return { id, title: draft?.title || groupId,

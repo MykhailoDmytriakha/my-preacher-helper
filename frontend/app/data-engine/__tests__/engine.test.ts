@@ -4612,7 +4612,7 @@ describe('DataEngine composition', () => {
     } finally { s.engine.dispose(); }
   });
 
-  it.each(['answered', 'failed', 'silent', 'healthy'] as const)('uses the durable journal before suppressing a prepared council copy (%s)', async journalRead => {
+  it.each(['answered', 'failed', 'silent', 'healthy', 'delayed', 'transient'] as const)('uses the durable journal before suppressing a prepared council copy (%s)', async journalRead => {
     const s = setup({ online: false, nativeChoice: true });
     const ref = { collection: 'councils', id: 'council-awaiting-journal' };
     const snapshot: ResourceSnapshot = {
@@ -4635,7 +4635,7 @@ describe('DataEngine composition', () => {
       const [attempt] = await s.runtime.list();
       expect(attempt).toMatchObject({ state: 'unknown' });
       expect(await s.commits.list('owner')).toMatchObject([{ state: 'prepared', command: { operationId: attempt.command.operationId } }]);
-      await s.journal.put({ ...attempt, attempts: journalRead === 'healthy' ? 1 : 4 });
+      await s.journal.put({ ...attempt, attempts: ['healthy', 'delayed', 'transient'].includes(journalRead) ? 1 : 4 });
       writer.close();
       await drainMicrotasks();
 
@@ -4652,9 +4652,23 @@ describe('DataEngine composition', () => {
       expect(await s.engine.listRecoveryChoices()).toMatchObject(drafts);
       if (journalRead !== 'silent') journal.mockImplementation(listSaved);
       if (journalRead === 'failed') journal.mockRejectedValueOnce(new Error('Could not read the delivery journal'));
-      const choices = s.engine.listRecoveryChoices(ref);
-      await jest.advanceTimersByTimeAsync(1000);
+      const later = deferred<JournalEntry[]>();
+      if (journalRead === 'delayed') journal.mockImplementationOnce(() => later.promise);
+      if (journalRead === 'transient') journal.mockRejectedValueOnce(new Error('Transient journal failure'));
+      const recheckAfter = jest.fn();
+      const choices = s.engine.listRecoveryChoices(ref, false, { recheckAfter });
+      await jest.advanceTimersByTimeAsync(300);
       expect(await choices).toMatchObject(journalRead === 'healthy' ? [] : drafts);
+      if (journalRead === 'delayed' || journalRead === 'transient') {
+        expect(recheckAfter).toHaveBeenCalledTimes(1);
+        later.resolve([]);
+        await recheckAfter.mock.calls[0][0];
+        const fresh = s.engine.listRecoveryChoices(ref, false, 'recheck');
+        await jest.advanceTimersByTimeAsync(500);
+        expect(await fresh).toEqual([]);
+      } else if (journalRead === 'healthy' || journalRead === 'answered') {
+        expect(recheckAfter).not.toHaveBeenCalled();
+      }
     } finally { startup.resolve([]); s.engine.dispose(); }
   });
 
