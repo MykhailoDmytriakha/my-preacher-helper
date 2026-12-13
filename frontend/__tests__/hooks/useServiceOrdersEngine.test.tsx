@@ -193,8 +193,8 @@ describe('orders of service on the engine', () => {
     let created!: { id: string; rank: number };
     await act(async () => { created = await result.current.createCustomOrder('  Blessing of a home  '); });
     expect(store.get(created.id)).toEqual(expect.objectContaining({ title: 'Blessing of a home', steps: [], rank: 3000, userId: 'u' }));
-    await act(async () => { await result.current.deleteOrder('a'); });
-    expect(actions.remove).toHaveBeenCalledWith({ collection: 'serviceOrders', id: 'a' });
+    await act(async () => { await result.current.deleteOrder(result.current.orders[0], () => true); });
+    expect(actions.remove).toHaveBeenCalledWith({ collection: 'serviceOrders', id: 'a' }, expect.any(Function));
   });
 });
 

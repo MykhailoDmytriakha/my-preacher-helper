@@ -114,6 +114,21 @@ beforeEach(() => {
 });
 
 describe('One service', () => {
+  it('cannot delete a different owner’s service after the original editor closed during the final save', async () => {
+    let finish!: () => void;
+    mockFlushInputs.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    const view = render(<ServiceOrderPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.deleteOrder' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'common.delete' }));
+    expect(mockFlushInputs).toHaveBeenCalled();
+    state.orders = [{ ...order([]), userId: 'someone-else' }];
+    view.rerender(<ServiceOrderPage />);
+    await act(async () => { finish(); });
+    expect(mockDeleteOrder).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
   it('uses the flag revision of the updated display while keeping independent words', async () => {
     const opening = { ...order([step('s1', 'Opening', 'Earlier words')]), rev: { steps: 1 } };
     const time = { earliestMs: 10, latestMs: 11 };

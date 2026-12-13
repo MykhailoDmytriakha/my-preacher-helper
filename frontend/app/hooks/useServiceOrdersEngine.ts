@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 
-import { isLiveCollectionDocument, useDataCollection, useDocumentActions } from '@/data-engine/react.client';
+import { equalValues, isLiveCollectionDocument, useDataCollection, useDocumentActions } from '@/data-engine/react.client';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { SERVICE_ORDER_STEPS_AGGREGATE, hydrateServiceOrder } from '@/services/serviceOrders.client';
 import { newClientId } from '@/utils/clientId';
@@ -8,6 +8,7 @@ import { deepCleanUndefined } from '@/utils/deepCleanUndefined';
 import { rankBetween, rankForAppend, RANK_STEP, sortByRank } from '@/utils/listRank';
 import { listReadState } from '@/utils/listReadState';
 import { buildSeedOrders, SERVICE_ORDER_CATALOG } from '@/utils/serviceOrderCatalog';
+import { selectServiceOrderContent } from '@/utils/serviceOrderFreshness';
 import { nextServiceOrderSeedId } from '@/utils/serviceOrderSeedIdentity';
 import { stepGap } from '@/utils/serviceOrderStepPlacement';
 import { useTranslation } from '@locales/useTranslation';
@@ -193,8 +194,26 @@ export function useServiceOrdersEngine(userId: string | null | undefined, enable
     return { ...order, id };
   };
 
-  /** The deletion carries what this device last saw, so a rite edited elsewhere meanwhile is not taken. */
-  const deleteOrder = (id: string) => queued(id, () => actions.remove(resource(id)));
+  /** Only the words in the question can be deleted. A new version needs its own answer. */
+  const deleteOrder = (shown: ServiceOrder, stillOpen: () => boolean) => queued(shown.id, async () => {
+    const generation = shownOrder(collection.state, shown.id).generation;
+    const opening = selectServiceOrderContent({ ...shown });
+    let changed: ServiceOrder | undefined;
+    try {
+      await actions.remove(resource(shown.id), saved => {
+        if (!stillOpen() || !userId || activeOwner.current !== userId || shown.userId !== userId
+          || !saved.value || saved.value.userId !== userId || saved.metadata?.deleted
+          || (saved.metadata?.generation ?? null) !== generation) return false;
+        const latest = asOrder(saved.value, shown.id);
+        if (equalValues(opening, selectServiceOrderContent({ ...latest }))) return true;
+        changed = latest;
+        return false;
+      });
+    } catch (error) {
+      if (!changed || (error as { code?: string })?.code !== 'decision-changed') throw error;
+    }
+    return changed;
+  });
 
   const stepVersion = useCallback((id: string, shownRevision: number): ServiceOrderStepVersion | undefined => {
     const shown = confirmedOrderRows(collectionState.current, id).find(row =>

@@ -922,7 +922,14 @@ export function useDocumentActions() {
         return sourceNoteLinkOpening(editor.getState().checkpoint);
       }, { actionOpening: 'sermon-source-note-links' });
     },
-    remove: (resource: ResourceRef) => withEditor(resource, editor => editor.remove(), { actionOpening: 'delete' }),
+    remove: (resource: ResourceRef, matches?: (saved: ResourceSnapshot) => boolean) => withEditor(resource, editor => {
+      // Opening the action editor can itself bring in a newer copy. Check the exact
+      // baseline here, with no await between approval and the ordinary Delete.
+      if (matches && matches(editor.getState().checkpoint.confirmed) !== true) {
+        throw Object.assign(new Error('The shown record changed'), { code: 'decision-changed' });
+      }
+      return editor.remove();
+    }, { actionOpening: 'delete' }),
     /** Resolves at local capture; its persistence promise follows only this complete request. */
     submit: (resource: ResourceRef, action: DocumentAction, options?: { captureScope?: string; action?: EditorCommitAction; noteContent?: StudyNoteContentCapture | null; noteContinuation?: NoteBodyContinuation }) => {
       const scope = options?.captureScope;

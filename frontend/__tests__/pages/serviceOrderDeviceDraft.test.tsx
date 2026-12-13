@@ -25,8 +25,9 @@ jest.mock('@/services/ownerHttpTransport.client', () => ({
   ...jest.requireActual('@/services/ownerHttpTransport.client'),
   requestOwnerJson: jest.fn(jest.requireActual('@/services/ownerHttpTransport.client').requestOwnerJson),
 }));
+const mockOrderPush = jest.fn();
 jest.mock('next/navigation', () => ({
-  useParams: () => ({ id: 'order-1' }), useRouter: () => ({ push: jest.fn() }),
+  useParams: () => ({ id: 'order-1' }), useRouter: () => ({ push: mockOrderPush }),
   usePathname: () => '/care/orders/order-1', useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -898,4 +899,134 @@ it.each([
     await act(settleEngine);
     reopened.dispose();
   }
+});
+
+describe('deleting the service shown when the question opened', () => {
+  const phoneStep = { id: 'step-1', title: 'Opening prayer', body: 'Last words from the phone.', scriptureRefs: ['John 1:1'] };
+  const openQuestion = async (input?: string) => {
+    const harness = documentEngineHarness(initial);
+    jest.mocked(createBrowserDataEngine).mockImplementation(options => harness.createBrowser({ ...options, withCollections: true }));
+    mockOrderPush.mockClear();
+    const view = render(<DataEngineProvider><ServiceOrderPage /></DataEngineProvider>);
+    await screen.findByRole('heading', { name: 'Evening service' });
+    fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.edit' }));
+    await act(settleEngine);
+    if (input) {
+      fireEvent.change(screen.getByRole('textbox', { name: 'serviceOrders.stepWords' }), { target: { value: input } });
+      await act(settleEngine);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.deleteOrder' }));
+    await screen.findByRole('dialog', { name: 'serviceOrders.deleteConfirm' });
+    return Object.assign(harness, { view });
+  };
+
+  const answer = async (name: string) => {
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }));
+    await act(settleEngine);
+    await act(settleEngine);
+  };
+
+  it.each(['same page', 'another page', 'another account'])('owns navigation after a delayed deletion (%s)', async destination => {
+    const harness = await openQuestion();
+    let held = false;
+    harness.storage.holdCompletionAfterCommit = (rows, mode) => {
+      if (held || mode !== 'readwrite') return false;
+      held = [...rows.keys()].some(key => JSON.parse(key)[0] === 'ordered-delete-request');
+      return held;
+    };
+    try {
+      await answer('common.delete');
+      expect(held).toBe(true);
+      expect(mockOrderPush).not.toHaveBeenCalled();
+      if (destination !== 'same page') {
+        harness.view.rerender(<DataEngineProvider><div>Another page</div></DataEngineProvider>);
+        if (destination === 'another account') harness.engine.setOwner('another');
+      }
+      await act(async () => { harness.storage.finishCompletion(); await settleEngine(); await settleEngine(); });
+      if (destination === 'same page') {
+        expect(harness.server.value).toBeNull();
+        expect(mockOrderPush.mock.calls).toEqual([['/care/orders']]);
+      } else {
+        expect(screen.getByText('Another page')).toBeInTheDocument();
+        expect(mockOrderPush).not.toHaveBeenCalled();
+        if (destination === 'another account') {
+          expect(await harness.commits.list('another')).toEqual([]);
+          expect(harness.transport.send).not.toHaveBeenCalled();
+        }
+      }
+    } finally { harness.storage.finishCompletion(); }
+  });
+
+  it('preserves new words if the phone saves after the user confirms deletion', async () => {
+    const harness = await openQuestion();
+    const send = jest.mocked(harness.transport.send).getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    jest.mocked(harness.transport.send).mockImplementationOnce(async command => { await held; return send(command); });
+    try {
+      await answer('common.delete');
+      expect(harness.transport.send).toHaveBeenCalledTimes(1);
+      harness.silentRemote({ steps: [phoneStep] });
+      await act(async () => { release(); await settleEngine(); await settleEngine(); });
+      expect(harness.server.value?.steps).toEqual([phoneStep]);
+    } finally { release(); }
+  });
+
+  it('keeps the new paragraph visible and sends no deletion after the first answer or Keep', async () => {
+    const harness = await openQuestion();
+    await act(async () => { await harness.remote({ steps: [phoneStep] }); });
+    await answer('common.delete');
+    expect(harness.server.value?.steps).toEqual([phoneStep]);
+    expect(harness.transport.send).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toHaveTextContent(phoneStep.body);
+    await answer('dataSync.keepRecord');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'serviceOrders.stepWords' })).toHaveValue(phoneStep.body);
+    expect(harness.transport.send).not.toHaveBeenCalled();
+  });
+
+  it('binds each new answer to what was shown, even if the phone saves again', async () => {
+    const harness = await openQuestion();
+    await act(async () => { await harness.remote({ title: 'A new service name' }); });
+    await answer('common.delete');
+    expect(screen.getByRole('dialog')).toHaveTextContent('A new service name');
+    await act(async () => { await harness.remote({ steps: [phoneStep] }); });
+    await answer('dataSync.deleteAnyway');
+    expect(harness.transport.send).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toHaveTextContent(phoneStep.body);
+    await answer('dataSync.deleteAnyway');
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    expect(harness.server.value).toBeNull();
+  });
+
+  it('saves the visible local paragraph first without asking again about those same words', async () => {
+    const harness = await openQuestion('Words typed just before Delete');
+    await answer('common.delete');
+    const commands = jest.mocked(harness.transport.send).mock.calls.map(([command]) => command);
+    expect(commands.map(command => command.kind)).toEqual(['update', 'delete']);
+    expect(commands[1]).toMatchObject({ baseline: { steps: [expect.objectContaining({ body: 'Words typed just before Delete' })] } });
+    expect(harness.server.value).toBeNull();
+  });
+
+  it('keeps a paragraph that only the server sees when the command arrives', async () => {
+    const harness = await openQuestion();
+    harness.silentRemote({ rank: 5000, steps: [phoneStep] });
+    await answer('common.delete');
+    expect(harness.server.value?.steps).toEqual([phoneStep]);
+  });
+
+  it('ignores a card move that only the server sees', async () => {
+    const harness = await openQuestion();
+    harness.silentRemote({ rank: 5000 });
+    await answer('common.delete');
+    expect(harness.server.value).toBeNull();
+  });
+
+  it.each([false, true])('deletes unchanged words with one answer (card moved: %s)', async moved => {
+    const harness = await openQuestion();
+    if (moved) await act(async () => { await harness.remote({ rank: 5000 }); });
+    await answer('common.delete');
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    expect(harness.server.value).toBeNull();
+  });
 });

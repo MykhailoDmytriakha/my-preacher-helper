@@ -3,10 +3,11 @@
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ScriptureLinks, ScriptureText, WrittenInMark } from '@/components/bible/ScriptureLinks';
 import { useVerseWindow } from '@/components/bible/VerseWindow';
+import { ServiceOrderDelete } from '@/components/care/ServiceOrderDelete';
 import { ServiceOrderDraftRecovery } from '@/components/care/ServiceOrderDraftRecovery';
 import { ServiceOrderPlacementHistory } from '@/components/care/ServiceOrderPlacementHistory';
 import { ServiceOrderStepHistory } from '@/components/care/ServiceOrderStepHistory';
@@ -259,8 +260,11 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
   const [session, setSession] = useState(() => newClientId());
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const orderIdRef = useRef(orderId);
-  orderIdRef.current = orderId;
+  const orderIdRef = useRef<string | null>(orderId);
+  useLayoutEffect(() => {
+    orderIdRef.current = orderId;
+    return () => { orderIdRef.current = null; };
+  }, [orderId]);
   const [failure, setFailure] = useState<FailureWords | null>(null);
   const stageInput = (input: ServiceOrderInput) => {
     void inputDraft.stage(input).catch(error => setFailure(describeFailure(error)));
@@ -886,19 +890,6 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
     );
   };
 
-  const remove = async () => {
-    if (!(await confirm({ title: { key: 'serviceOrders.deleteConfirm' }, confirmText: { key: 'common.delete' } }))) return;
-    // Same rule as a removed step: whatever was typed is sent before the document goes, so a
-    // refused deletion cannot swallow it.
-    try {
-      if (inputDraft.ready) await inputDraft.flush();
-      await deleteOrder(orderId);
-      router.push('/care/orders');
-    } catch (error) {
-      setFailure(describeFailure(error));
-    }
-  };
-
   return reading(
     <div className="mx-auto w-full max-w-3xl">
       {/*
@@ -1154,17 +1145,20 @@ function ServiceOrderEditor({ orderId }: { orderId: string }) {
           </button>
 
           {/* Destructive, so it sits last, quiet, and asks before it acts. */}
-          <button
-            type="button"
-            onClick={remove}
-            /* Needs a connection: a deletion queued offline arrives whenever the signal does,
-               and takes with it whatever another device wrote in between. */
-            disabled={!isOnline}
-            title={!isOnline ? (t('serviceOrders.deleteOffline') as string) : undefined}
-            className="text-sm font-semibold text-rose-600 transition hover:text-rose-700 disabled:opacity-40 dark:text-rose-400"
-          >
-            {t('serviceOrders.deleteOrder')}
-          </button>
+          <ServiceOrderDelete
+            key={JSON.stringify([order.userId, session, titleHistorySession?.generation])}
+            shown={{ ...order, title: titleInput?.value ?? order.title, steps: liveSteps }}
+            online={isOnline}
+            flush={inputDraft.ready ? inputDraft.flush : undefined}
+            remove={deleteOrder}
+            onFailure={error => setFailure(describeFailure(error))}
+            onDeleted={() => {
+              // The local deletion can retire its button before it completes. Only the page that asked may navigate.
+              if (orderIdRef.current === order.id && sessionRef.current === session && lastKnown.current?.userId === order.userId) {
+                router.push('/care/orders');
+              }
+            }}
+          />
         </div>
       )}
       {confirmDialog}
