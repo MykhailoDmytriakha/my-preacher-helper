@@ -13923,3 +13923,9 @@ Headless Chrome on local emulators showed the wrong first row before the fix. Th
 `BUG-20261212-move-during-delivery`, 2026-12-12. The sermon editor could compare a pending point move against itself. A subpoint gesture could also submit the wrong revision counter and leave the last change on screen only. The session now projects pending moves on both sides of its comparison. The queued subpoint gesture takes its revision counter from the acknowledged snapshot.
 
 Three of six delivery tests failed first. All six then passed, with 611 tests green across the affected suites. Chrome on local emulators reproduced the lost fifth subpoint move. The point failure was reproduced in the engine tests. After the fix both lists received five acknowledgements. The reloaded page, database and a fresh 390-pixel browser profile agreed on the final order. Evidence is in `artifacts/dec12-move-during-delivery`. To verify a release with disposable data, make four moves offline, reconnect, move once more during delivery, then open the same sermon on another device.
+
+### Duplicate names in the subpoint move dialog
+
+`BUG-20261207-subpoint-move-command-edges`, case 2, 2026-12-12. The first displayed “Example” used to be number 2 when the database array was reversed. Full labels and shortened spoken labels now follow the same order as the board and still skip a number already taken by a literal title. Two regressions turned green in a 42-test utility run.
+
+In headless Chrome on the local emulators the first and second choices placed the moved row after the corresponding “Example”. Undo restored both lists and their positions after reload. Evidence is in `artifacts/dec12-gap-names`. Release verification should use a disposable reversed list. Older commands queued by a previous app version remain a separate compatibility concern.

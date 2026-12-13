@@ -54,7 +54,7 @@ export function outlinePointText(outline: SermonOutline, id: string, { fullText 
   for (const section of ['introduction', 'main', 'conclusion'] as const) {
     for (const point of outline[section] ?? []) {
       entries.push({ id: point.id, label: labelOf(point.text) });
-      for (const sub of point.subPoints ?? []) entries.push({ id: sub.id, label: labelOf(sub.text) });
+      for (const sub of sortSubPointsByPosition(point.subPoints)) entries.push({ id: sub.id, label: labelOf(sub.text) });
     }
   }
   if (!entries.some(entry => entry.id === id)) return '';

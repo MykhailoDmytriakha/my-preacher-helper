@@ -9,6 +9,7 @@ import {
   outlinePointGap,
   outlinePointNestingPlaces,
   outlinePointPlaces,
+  outlinePointText,
   outlineSubpointGap,
   outlineSubpointPlaces,
   outlineSubpointPromotionPlaces,
@@ -39,6 +40,21 @@ const outline = (): SermonOutline => ({
 });
 
 describe('outlineDnd', () => {
+  it.each([false, true])('numbers matching sub-point labels in displayed order (full text: %s)', fullText => {
+    const plan = outline();
+    const children = [
+      { id: 'last', text: 'Example', position: 2000 },
+      { id: 'first', text: 'Example', position: 1000 },
+    ];
+    plan.introduction[1].subPoints = children;
+    const labels = () => ['first', 'last'].map(id => outlinePointText(plan, id, { fullText }));
+
+    expect(labels()).toEqual(['Example (1)', 'Example (2)']);
+    plan.main[0].text = 'Example (1)';
+    expect(labels()).toEqual(['Example (2)', 'Example (3)']);
+    expect(children.map(child => child.id)).toEqual(['last', 'first']);
+  });
+
   it('finds where a point and a sub-point live', () => {
     expect(findPointSection(outline(), 'p4')).toBe('main');
     expect(findPointSection(outline(), 'nope')).toBeNull();
