@@ -30,6 +30,7 @@ export interface StructureWriteOptions {
   thoughtUpdates?: readonly { thought: Thought; baseThought: Thought | null }[];
 }
 
+export type OutlineVersionScope = 'subpoints' | { pointId: string };
 export interface OutlinePlacementVersion { generation: string | null; observedRevision: number }
 export interface OutlinePointMove {
   pointId: string;
@@ -58,7 +59,7 @@ export interface StructureWriter {
   restoreOutlinePlanChange?(change: OutlinePlanChange): Promise<boolean>;
   captureSketchEdit?(note: ScratchNote): SaveSermonNoteText;
   outlineTitleVersion?(opening: OutlineTitleOpening): OutlineTitleVersion | undefined;
-  outlinePlacementVersion?(shown?: SermonOutline): OutlinePlacementVersion | undefined;
+  outlinePlacementVersion?(shown?: SermonOutline, scope?: OutlineVersionScope): OutlinePlacementVersion | undefined;
   storeOutlineAddition?(addition: OutlineAddition, shown: SermonOutline | null): Promise<SermonOutline | null>;
   updateStructure(sermonId: string, structure: ThoughtsBySection, baseStructure?: ThoughtsBySection | null, options?: StructureWriteOptions): Promise<unknown>;
   updateThought(sermonId: string, thought: Thought, baseThought: Thought | null): Promise<Thought>;

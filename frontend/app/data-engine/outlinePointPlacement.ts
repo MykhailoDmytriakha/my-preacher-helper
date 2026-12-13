@@ -1,8 +1,8 @@
-import { hasOutlinePointOrder, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
+import { hasOutlinePointOrder, movePoint, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
 
 import { equalValues, object } from './fieldValues';
 import { outlinePlacementField, replaceResourceOutline } from './outlinePlacementResource';
-import { isValidIdentifier, validOutlinePointGap } from './protocol';
+import { isValidIdentifier, matchesOutlinePointPlacement, validOutlinePointGap } from './protocol';
 
 import type { ActionTime } from './actionClock';
 import type { SessionCheckpoint } from './session';
@@ -63,6 +63,34 @@ export function retryOutlinePointPlacement(accepted: ResourceSnapshot, pointId: 
   const move = captureOutlinePointPlacement(before, next, pointId, accepted.metadata?.generation ?? null,
     accepted.metadata?.revision ?? 0, time);
   return move && { move, draft: replaceResourceOutline(collection, accepted.value, next) };
+}
+
+/** An earlier rejected move supplied the first or last neighbour on screen. Keep the chosen edge
+ * on the accepted list. A missing anchor, an interior gap and an invalid capture retain their normal checks. */
+export function retargetRefusedPointEdge(value: DocumentData | null, original: OutlinePointPlacementCapture, refused: ReadonlySet<string>) {
+  const { pointId, destination, observedRevision, time } = original.placement;
+  const { previous, next, section } = destination;
+  const first = previous === null && next !== null && refused.has(next);
+  const last = next === null && previous !== null && refused.has(previous);
+  if (!first && !last) return original;
+  const before = asOutline(value?.outline);
+  if (!before || !projectOutlinePoint(before, pointId, destination)
+    || !matchesOutlinePointPlacement(original.before, original.after, original.placement)) return original;
+  const after = movePoint(before, pointId, section, first ? 0 : before[section].length);
+  return captureOutlinePointPlacement(before, after, pointId, original.generation, observedRevision, time) ?? original;
+}
+
+/** Retry only the named move over the chosen outline, retaining its own clock and observed version. */
+export function retryRetainedSermonPoint(accepted: ResourceSnapshot, original: OutlinePointPlacementCapture) {
+  const { metadata, value } = accepted;
+  const before = asOutline(value?.outline);
+  const { pointId, destination, time, observedRevision } = original.placement;
+  if (accepted.resource.collection !== 'sermons' || !value || !before || !metadata || metadata.deleted || metadata.generation !== original.generation
+    || observedRevision > metadata.revision || !matchesOutlinePointPlacement(original.before, original.after, original.placement)) return;
+  const after = projectOutlinePoint(before, pointId, destination);
+  if (!after) return;
+  const move = captureOutlinePointPlacement(before, after, pointId, metadata.generation, observedRevision, time);
+  return move && { move, draft: replaceResourceOutline('sermons', value, after) };
 }
 
 /** Keep the queued gesture in the draft while an earlier, independent Save settles. */

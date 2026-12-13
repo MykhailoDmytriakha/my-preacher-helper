@@ -50,6 +50,8 @@ export type RowDetailPolicy<Field extends string, Value extends RowValue> = {
   requireObserved?: true;
   compareUnseenText?: true;
   rememberOpenings?: true;
+  /** A delayed gesture may rely on the preceding value having held since a particular version. */
+  rememberPreviousRevision?: true;
   rememberReaffirmations?: true;
   rememberLegacyReaffirmations?: true;
   seedOpeningFromStoredValue?: true;

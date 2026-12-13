@@ -15,11 +15,14 @@ import { occasionPlaceDeletionOpening } from '@/data-engine/occasionTopicDeletio
 import { DataEngineServerError, listAccountPreferenceHistory, listBibleMarkHistory, listCommentKindHistory, listExegeticalPointHistory, listCouncilMetadataHistory, listCouncilOutcomeHistory, listDocumentTagHistory, listDocuments, listGroupMeetingFieldHistory, listGroupStatusHistory, listGroupTitleHistory, listHomileticPlanHistory, listMeetingDateHistory, listOutlinePointPlacementHistory, listOutlineTitleHistory, listPlanTemplateNameHistory, listPlanTemplatePointPlacementHistory, listPreachDateFieldHistory, listPreachDateHistory, listPreachStatusHistory, listPrayerStatusHistory, listPrayerTitleHistory, listSermonChurchHistory, listSermonGoalTypeHistory, listSermonPlanModeHistory, listSermonPreparationConfirmationHistory, listSermonSourceNoteLinkHistory, listSermonTitleHistory, listSermonVerseHistory, listSeriesMembershipHistory, listSeriesMetadataHistory, listServiceOrderFlagHistory, listServiceOrderPlacementHistory, listServiceOrderStepPlacementHistory, listServiceOrderStepTitleHistory, listServiceOrderTitleHistory, listStudyNoteReferenceHistory, listStudyNoteTitleHistory, listTagColorHistory, listThoughtLockHistory, listThoughtPlacementHistory, listThoughtTagHistory, MAX_COMMAND_BYTES, processCommand, readCollectionChanges, readCommandBody, readDocument, readSeriesCatalogProof, readSeriesRemovalProof, recordSharedNoteView, serverErrorResponse } from '@/data-engine/server';
 import { collectionHeadId, HEADS_COLLECTION, sequenceId } from '@/data-engine/serverFeed';
 import { replaySeriesReorder, type SeriesReorderStep } from '@/data-engine/seriesReorder';
+import { captureOutlineSubpointMove } from '@/data-engine/outlineSubpointMove';
+import { diffFields } from '@/data-engine/protocol';
 import { readSermonConflict } from '@/data-engine/rowConflictDetails';
 import { keepUncontestedSermonFields } from '@/data-engine/sermonFieldChoice';
 import { DataSession } from '@/data-engine/session';
 import { keepUncontestedOutlineTitle, readOutlineTitleComparison } from '@/data-engine/outlineTitleEdit';
-import { outlinePointGap, outlinePointOrder } from '@/utils/outlineDnd';
+import { moveSubPoint, nestPointUnderPoint, outdentSubPoint, outlinePointGap, outlinePointOrder } from '@/utils/outlineDnd';
+import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import type { ActionTime } from '@/data-engine/actionClock';
@@ -11608,6 +11611,238 @@ describe('deleting an outline node while a thought is linked to it', () => {
     return { owner, create, remove, legacyBoardRemove, move, nextOutline, repairedRows, outline, opening, initial, change, time,
       expected: [movedRows[0], repairedRows[1]] };
   }
+
+  describe('the saved lock on an outline point', () => {
+    function gestures() {
+      const f = fixture(true);
+      const { outline, change, initial } = f;
+      const [point, other, neighbor] = outline.main;
+      const lock = (all = true, unlock = false, lockedAt = 5) => {
+        const marked = initial.map((row, index) => ({ ...row, isLocked: all || index === 0 }));
+        const opened = initial.map(row => ({ ...row, isLocked: false }));
+        return { ...f.remove, operationId: unlock ? 'unlock' : 'lock',
+          changes: [change('thoughts', unlock ? marked : initial, unlock ? opened : marked)],
+          thoughtLockActions: marked.filter(row => row.isLocked).map(row => ({
+            rowId: row.id, rowCreatedAt: row.date, before: unlock, after: !unlock,
+            observedRevision: unlock ? 2 : 1, time: f.time(unlock ? 85 : lockedAt),
+          })) };
+      };
+      const carry = (id: string, next: SermonOutline) => ({ ...f.remove, operationId: 'carry-point',
+        changes: [change('outline', outlinePointOrder(outline), outlinePointOrder(next))],
+        outlinePointPlacement: { pointId: id, opening: outlinePointGap(outline, id)!,
+          destination: outlinePointGap(next, id)!, observedRevision: 1, time: f.time(15) } });
+      const edit = (next: SermonOutline, child?: string) => {
+        const current = { ...f.create.value, id: resource.id };
+        const after = replaceSermonOutline(current, next);
+        return { ...f.remove, operationId: 'edit-plan', changes: diffFields(current as unknown as DocumentData, after as unknown as DocumentData),
+          ...(child && { outlineSubpointMoves: [captureOutlineSubpointMove(outline, next, child, 1, f.time(15))!] }) };
+      };
+      const swapped = { ...outline, main: [other, point, neighbor] };
+      return { ...f, lock, swapNeighbor: carry(other.id, swapped), swapped, attempts: {
+        remove: f.remove, clear: edit({ ...outline, main: [] }),
+        reorder: carry(point.id, swapped),
+        section: carry(point.id, { ...outline, introduction: [point], main: [other, neighbor] }),
+        nest: edit(nestPointUnderPoint(outline, point.id, other.id)),
+        receive: edit(nestPointUnderPoint(outline, neighbor.id, point.id)),
+        promote: edit(outdentSubPoint(outline, 'old-sub', 'main', 1)),
+        childOut: edit(moveSubPoint(outline, 'old-sub', other.id, 1), 'old-sub'),
+        childIn: edit(moveSubPoint(outline, 'next-sub', point.id, 1), 'next-sub'),
+      } };
+    }
+
+    it.each(['remove', 'clear', 'reorder', 'section', 'nest', 'receive', 'promote', 'childOut', 'childIn'] as const)(
+      'rejects the delayed %s and every companion edit once the phone locked the whole point', async gesture => {
+        const f = gestures();
+        const queued = f.attempts[gesture];
+        expect((await processCommand(f.owner, f.create)).kind).toBe('acknowledged');
+        expect((await processCommand(f.owner, f.lock())).kind).toBe('acknowledged');
+        const locked = await readDocument(f.owner, resource);
+        const answer = await processCommand(f.owner, queued);
+        expect(answer).toMatchObject({ kind: 'refused', code: 'outline-point-locked' });
+        expect(await readDocument(f.owner, resource)).toEqual(locked);
+        expect(await processCommand(f.owner, queued)).toEqual(answer);
+      });
+
+    it.each(['reorder', 'section', 'childOut', 'childIn', 'remove', 'nest'] as const)(
+      'keeps a proven earlier move followed by a later lock, without inferring a time for unsigned edits (%s)', async gesture => {
+        const f = gestures();
+        await processCommand(f.owner, f.create);
+        await processCommand(f.owner, f.lock(true, false, 55));
+        const command = f.attempts[gesture];
+        const answer = await processCommand(f.owner, command);
+        if (gesture === 'remove' || gesture === 'nest') {
+          expect(answer).toMatchObject({ kind: 'refused', code: 'outline-point-locked' });
+          return;
+        }
+        expect(answer).toMatchObject({ kind: 'acknowledged', snapshot: { value: { thoughts: [{ isLocked: true }, { isLocked: true }] } } });
+        expect(await processCommand(f.owner, command)).toEqual(answer);
+      });
+
+    it.each(['first lock older', 'second lock older', 'overlap', 'unknown', 'unclocked move'] as const)(
+      'uses a proven later final lock, even when an earlier thought was locked already (%s)', async mode => {
+        const f = gestures();
+        await processCommand(f.owner, f.create);
+        const lock = f.lock(true, false, mode === 'overlap' ? 17 : 55);
+        if (mode === 'first lock older') lock.thoughtLockActions[0].time = f.time(5);
+        if (mode === 'second lock older') lock.thoughtLockActions[1].time = f.time(5);
+        const { thoughtLockActions: _proof, ...unsigned } = lock;
+        expect((await processCommand(f.owner, mode === 'unknown' ? unsigned : lock)).kind).toBe('acknowledged');
+        const move = f.attempts.reorder;
+        const command = mode === 'unclocked move' ? { ...move, outlinePointPlacement: { ...move.outlinePointPlacement, time: null } } : move;
+        const earlier = mode === 'first lock older' || mode === 'second lock older';
+        expect(await processCommand(f.owner, command)).toMatchObject(earlier ? { kind: 'acknowledged' }
+          : { kind: 'refused', code: 'outline-point-locked' });
+      });
+
+    it.each(['one locked', 'both locked', 'unrelated save', 'closed twice', 'unlocked before the move', 'both relocked'] as const)(
+      'checks which thoughts were open on the version the move actually saw (%s)', async mode => {
+        const f = gestures();
+        const partial = f.initial.map((row, i) => ({ ...row, isLocked: i === 0 }));
+        const locked = partial.map(row => ({ ...row, isLocked: true }));
+        const start = mode === 'both locked' ? locked : partial;
+        await processCommand(f.owner, { ...f.create, value: { ...f.create.value, thoughts: start } });
+        let seen = 1, revision = 1;
+        const lock = async (before: typeof partial, after: typeof partial, at: number) => {
+          const result = await processCommand(f.owner, { ...f.remove, operationId: 'lock-' + revision,
+            changes: [f.change('thoughts', before, after)],
+            thoughtLockActions: after.flatMap((row, i) => row.isLocked === before[i].isLocked ? [] : [{
+              rowId: row.id, rowCreatedAt: row.date, before: before[i].isLocked, after: row.isLocked,
+              observedRevision: revision, time: f.time(at),
+            }]) });
+          expect(result.kind).toBe('acknowledged');
+          revision++;
+        };
+        if (mode === 'unrelated save') {
+          expect((await processCommand(f.owner, { ...f.remove, operationId: 'rename',
+            changes: [f.change('title', 'Sermon', 'A new title')] })).kind).toBe('acknowledged');
+          revision++;
+        }
+        if (mode === 'closed twice' || mode === 'both relocked' || mode === 'unlocked before the move') await lock(partial, locked, 5);
+        const open = mode === 'both relocked' ? partial.map(row => ({ ...row, isLocked: false })) : partial;
+        if (mode === 'both locked' || mode === 'closed twice' || mode === 'both relocked') await lock(locked, open, 30);
+        if (mode === 'unlocked before the move') {
+          await lock(locked, open, 9);
+          seen = revision;
+        }
+        await lock(open, locked, 55);
+        const move = f.attempts.reorder;
+        const result = await processCommand(f.owner, { ...move,
+          outlinePointPlacement: { ...move.outlinePointPlacement, observedRevision: seen } });
+        const earlier = mode === 'one locked' || mode === 'unrelated save' || mode === 'unlocked before the move';
+        expect(result).toMatchObject(earlier ? { kind: 'acknowledged' } : { kind: 'refused', code: 'outline-point-locked' });
+        const saved = await readDocument(f.owner, resource);
+        expect(saved.value).toMatchObject({ thoughts: locked, outline: earlier ? f.swapped : f.outline });
+      });
+
+    it.each([0, 33])('does not use a thought that came with a subpoint after a full lock and unlock (%d more thoughts)', async added => {
+      const f = gestures();
+      const first = [...f.initial, { ...f.initial[1], id: 'three', outlinePointId: 'destination' }].map(row => ({ ...row, isLocked: false }));
+      await processCommand(f.owner, { ...f.create, value: { ...f.create.value, thoughts: first } });
+      const setLocks = async (before: typeof first, after: typeof first, revision: number, at: number) => {
+        const result = await processCommand(f.owner, { ...f.remove, operationId: 'lock-' + revision,
+          changes: [f.change('thoughts', before, after)],
+          thoughtLockActions: after.flatMap((row, i) => row.isLocked === before[i].isLocked ? [] : [{
+            rowId: row.id, rowCreatedAt: row.date, before: before[i].isLocked, after: row.isLocked,
+            observedRevision: revision, time: f.time(at),
+          }]) });
+        expect(result.kind).toBe('acknowledged');
+      };
+      const locked = first.map(row => ({ ...row, isLocked: row.id === 'three' }));
+      await setLocks(first, locked, 1, 5);
+      // The Mac moved the point at 15 on revision 1, while the only member was actually locked.
+      await setLocks(locked, first, 2, 30);
+      const current = { ...f.create.value, id: resource.id, thoughts: first };
+      const moved = replaceSermonOutline(current, moveSubPoint(f.outline, 'old-sub', 'destination', 1));
+      const answer = await processCommand(f.owner, { ...f.remove, operationId: 'move-under-destination',
+        changes: diffFields(current as unknown as DocumentData, moved as unknown as DocumentData),
+        outlineSubpointMoves: [captureOutlineSubpointMove(f.outline, moved.outline, 'old-sub', 3, f.time(40))!] });
+      expect(answer.kind).toBe('acknowledged');
+      const joined = moved.thoughts as typeof first;
+      expect(joined[0].outlinePointId).toBe('destination');
+      const extra = Array.from({ length: added }, (_, index) => ({ ...first[1], id: `other-${index}`, outlinePointId: 'alternate' }));
+      const combined = [...joined, ...extra];
+      if (added) expect(await processCommand(f.owner, { ...f.remove, operationId: 'add-unrelated-thoughts',
+        changes: [f.change('thoughts', joined, combined)] })).toMatchObject({ kind: 'acknowledged' });
+      await setLocks(combined, combined.map(row => ({ ...row, isLocked: row.outlinePointId === 'destination' })), added ? 5 : 4, 55);
+      expect(await processCommand(f.owner, f.swapNeighbor)).toMatchObject({ kind: 'refused', code: 'outline-point-locked' });
+    });
+
+    it('does not use a recently added member to open an already locked point', async () => {
+      const f = gestures();
+      const locked = f.initial.map(row => ({ ...row, isLocked: true }));
+      const other = { ...f.initial[1], id: 'outside', outlinePointId: 'destination', isLocked: false };
+      const opening = [...locked, other];
+      const joined = [...locked, { ...other, outlinePointId: 'opening' }];
+      await processCommand(f.owner, { ...f.create, value: { ...f.create.value, thoughts: opening } });
+      expect((await processCommand(f.owner, { ...f.remove, operationId: 'join',
+        changes: [f.change('thoughts', opening, joined)] })).kind).toBe('acknowledged');
+      expect((await processCommand(f.owner, { ...f.remove, operationId: 'close-again',
+        changes: [f.change('thoughts', joined, joined.map(row => ({ ...row, isLocked: true })))],
+        thoughtLockActions: [{ rowId: other.id, rowCreatedAt: other.date, before: false, after: true,
+          observedRevision: 2, time: f.time(55) }] })).kind).toBe('acknowledged');
+      expect(await processCommand(f.owner, f.attempts.reorder)).toMatchObject({ kind: 'refused', code: 'outline-point-locked' });
+    });
+
+    it.each([5, 55])('checks the destination lock as well as the source on a child move (lock at %d)', async destinationAt => {
+      const f = gestures();
+      const initial = [...f.initial, { ...f.initial[1], id: 'three', outlinePointId: 'destination' }];
+      const current = { ...f.create.value, id: resource.id, thoughts: initial };
+      const moved = replaceSermonOutline(current, moveSubPoint(f.outline, 'old-sub', 'destination', 1));
+      const locked = initial.map(row => ({ ...row, isLocked: true }));
+      await processCommand(f.owner, { ...f.create, value: { ...f.create.value, thoughts: initial } });
+      const lock = f.lock(true, false, 55);
+      const saved = await processCommand(f.owner, { ...lock, changes: [f.change('thoughts', initial, locked)],
+        thoughtLockActions: [...lock.thoughtLockActions, { ...lock.thoughtLockActions[0], rowId: 'three', time: f.time(destinationAt) }] });
+      expect(saved.kind).toBe('acknowledged');
+      const answer = await processCommand(f.owner, { ...f.attempts.childOut,
+        changes: diffFields(current as unknown as DocumentData, moved as unknown as DocumentData) });
+      expect(answer.kind).toBe(destinationAt === 55 ? 'acknowledged' : 'refused');
+    });
+
+    it.each(['promotion', 'subpoint', 'relocked', 'new parent lock', 'new child lock'] as const)('checks Undo when the move itself created a lock (%s)', async mode => {
+      const f = gestures();
+      const before = { ...f.create.value, id: resource.id, thoughts: f.initial.map((row, index) => ({ ...row, isLocked: index === 0 && mode !== 'new child lock' })) };
+      const next = mode === 'subpoint' ? moveSubPoint(f.outline, 'old-sub', 'alternate', 0) : outdentSubPoint(f.outline, 'old-sub', 'main', 1);
+      const moved = replaceSermonOutline(before, next);
+      if (mode === 'new parent lock') moved.thoughts = moved.thoughts.map(row => ({ ...row, isLocked: true }));
+      if (mode === 'new child lock') moved.thoughts = moved.thoughts.map((row, i) => ({ ...row, isLocked: i === 0 }));
+      const undo = replaceSermonOutline(moved, f.outline);
+      const operation = (operationId: string, left: typeof moved, right: typeof moved, revision: number) => ({
+        ...f.remove, operationId, changes: diffFields(left as unknown as DocumentData, right as unknown as DocumentData),
+        ...(mode === 'subpoint' && { outlineSubpointMoves: [captureOutlineSubpointMove(left.outline, right.outline, 'old-sub', revision, f.time(10 * revision))!] }),
+      });
+      expect((await processCommand(f.owner, { ...f.create, value: { ...f.create.value, thoughts: before.thoughts } })).kind).toBe('acknowledged');
+      expect((await processCommand(f.owner, operation('move-child', before, moved, 1))).kind).toBe('acknowledged');
+      if (mode === 'relocked') {
+        const opened = moved.thoughts.map(row => ({ ...row, isLocked: false }));
+        for (const [name, from, to] of [['open', moved.thoughts, opened], ['pin', opened, moved.thoughts]] as const) {
+          expect((await processCommand(f.owner, { ...f.remove, operationId: name, changes: [f.change('thoughts', from, to)] })).kind).toBe('acknowledged');
+        }
+      }
+      const reply = await processCommand(f.owner, operation('undo-child', moved, undo, 2));
+      if (mode === 'relocked' || mode.startsWith('new ')) expect(reply).toMatchObject({ kind: 'refused', code: 'outline-point-locked' });
+      else expect(reply).toMatchObject({ kind: 'acknowledged', snapshot: { value: { outline: f.outline } } });
+    });
+
+    it('accepts an explicit unlock in the same save as a point removal', async () => {
+      const f = gestures();
+      expect((await processCommand(f.owner, f.create)).kind).toBe('acknowledged');
+      expect((await processCommand(f.owner, f.lock())).kind).toBe('acknowledged');
+      const unlock = f.lock(true, true);
+      expect(await processCommand(f.owner, { ...unlock, changes: [f.remove.changes[0],
+        f.change('thoughts', unlock.changes[0].before.value, f.repairedRows.map(row => ({ ...row, isLocked: false })))] }))
+        .toMatchObject({ kind: 'acknowledged', snapshot: { value: { outline: f.nextOutline } } });
+    });
+
+    it.each(['one thought locked', 'neighbor moved', 'unlocked first'] as const)('accepts an allowed change (%s)', async mode => {
+      const f = gestures();
+      expect((await processCommand(f.owner, f.create)).kind).toBe('acknowledged');
+      expect((await processCommand(f.owner, f.lock(mode !== 'one thought locked'))).kind).toBe('acknowledged');
+      if (mode === 'unlocked first') expect((await processCommand(f.owner, f.lock(true, true))).kind).toBe('acknowledged');
+      const command = mode === 'neighbor moved' ? f.swapNeighbor : f.attempts.reorder;
+      expect(await processCommand(f.owner, command)).toMatchObject({ kind: 'acknowledged', snapshot: { value: { outline: f.swapped } } });
+    });
+  });
 
   it.each([false, true])('applies a deletion with the repaired location already shown on both command sides (%s is whole point)', async wholePoint => {
     const f = fixture(wholePoint);

@@ -171,7 +171,7 @@ export function describeSync(state: EditorState, observation: Observation, deliv
     canAcceptRemote: choiceReady && !state.actionResolutionRequired && (groupCopyReview || foreign
       || (phase === 'conflict' && Boolean(candidate) && state.savedIntentReplaceable === true)
       || (phase === 'refused' && !state.manualWork)) && settled,
-    canKeepLocal: choiceReady && !hasPlacedSketchIdCollision(checkpoint.conflicts) && !checkpoint.unreadableOutlinePointPlacement && !waitsForServiceOrderPosition(checkpoint) && !(state.result?.kind === 'refused' && ['group-step-placement-needs-review', 'council-topic-placement-needs-review', 'template-point-placement-needs-review'].includes(state.result.code))
+    canKeepLocal: choiceReady && !hasPlacedSketchIdCollision(checkpoint.conflicts) && !checkpoint.unreadableOutlinePointPlacement && !waitsForServiceOrderPosition(checkpoint) && !(state.result?.kind === 'refused' && ['group-step-placement-needs-review', 'council-topic-placement-needs-review', 'template-point-placement-needs-review', 'outline-point-locked'].includes(state.result.code))
       && !councilTopicRefusalCode(state.result) && !councilTopicConflictCode(checkpoint.conflicts) && !state.actionResolutionRequired && settled && !deletedCandidate && (foreign || phase === 'conflict' || phase === 'refused'),
   };
 }

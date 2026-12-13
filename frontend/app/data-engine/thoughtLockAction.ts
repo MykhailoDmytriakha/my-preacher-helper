@@ -14,6 +14,7 @@ export const THOUGHT_LOCK_POLICY: RowDetailPolicy<'isLocked', boolean> = {
   birth: { field: 'thoughts', leaf: 'date', accepts: (value): value is string => typeof value === 'string' && value.length <= 128 },
   target: () => LOCK,
   proofs: 'thoughtLockProofs', actions: 'thoughtLockActions', history: '_thoughtLockHistory',
+  rememberPreviousRevision: true,
   repeatedFields: ['isLocked'], allowUnclocked: true, allowUnchanged: () => true,
 };
 

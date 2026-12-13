@@ -22,7 +22,7 @@ import { placeThoughtInStructure, thoughtLaneOf } from '@/utils/thoughtPlace';
 
 import { captureAiReview } from './captureAiReview';
 
-import type { OutlinePlacementVersion, StructureWriter } from '@/components/sermon/structureWriter';
+import type { OutlinePlacementVersion, OutlineVersionScope, StructureWriter } from '@/components/sermon/structureWriter';
 import type { ActionTime } from '@/data-engine/actionClock';
 import type { DocumentWriteReceipt } from '@/data-engine/react.client';
 import type { SessionCheckpoint } from '@/data-engine/session';
@@ -42,7 +42,7 @@ type StructureDocument = Pick<SermonDocument, 'update'> & Partial<Pick<SermonDoc
   storeOutlineAddition?: (update: DocumentUpdater) => Promise<void>;
   commitSubpointMove?: (fn: DocumentUpdater, move: OutlineSubpointMove, onCaptured?: (receipt: DocumentWriteReceipt) => void, storeBeforeShowing?: true) => Promise<void>;
   commitThoughtBoardRepair?: (fn: DocumentUpdater, repair: ThoughtBoardRepairCapture) => Promise<void>;
-  outlinePlacementVersion?: (shown?: SermonOutline, level?: 'subpoints') => OutlinePlacementVersion | undefined;
+  outlinePlacementVersion?: StructureWriter['outlinePlacementVersion'];
   commitOutlineMove?: (updater: DocumentUpdater, move: OutlinePointPlacementCapture, storeBeforeShowing?: true,
     onCaptured?: (receipt: DocumentWriteReceipt) => void) => Promise<void>;
   captureActionTime?: () => ActionTime | undefined;
@@ -65,9 +65,13 @@ const unavailable = () => new Error('The sermon is not available for editing');
  * the hand moved from: the same order of points, or for a sub-point the same sub-points under each point.
  */
 export function savedPlacementVersion(saved: Pick<ResourceSnapshot, 'value' | 'metadata'> | null | undefined,
-  shown?: SermonOutline, level?: 'subpoints'): OutlinePlacementVersion | undefined {
+  shown?: SermonOutline, scope?: OutlineVersionScope): OutlinePlacementVersion | undefined {
   const outline = saved?.value?.outline;
-  if (shown && !(level === 'subpoints' ? showsOutlineSubpoints(outline, shown)
+  if (typeof scope === 'object') {
+    // The queue knows the new order. Only the point being moved must already exist in the saved copy.
+    const stored = saved?.value && asSermon(saved.value).outline;
+    if (!stored || !findPointSection(stored, scope.pointId)) return undefined;
+  } else if (shown && !(scope === 'subpoints' ? showsOutlineSubpoints(outline, shown)
     : hasOutlinePointOrder(outline, outlinePointOrder(shown)))) return undefined;
   return saved?.value ? { generation: saved.metadata?.generation ?? null, observedRevision: saved.metadata?.revision ?? 0 } : undefined;
 }
@@ -460,7 +464,7 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
         (draft?.outline as unknown as SermonOutline | undefined) ?? null);
     },
     storeOutlineAddition: update => opening.document.update(update, { storeOutlineAddition: true }),
-    outlinePlacementVersion: (shown, level) => savedPlacementVersion(opening.document.confirmed, shown, level),
+    outlinePlacementVersion: (shown, scope) => savedPlacementVersion(opening.document.confirmed, shown, scope),
     captureActionTime: () => opening.captureActionTime(),
     commitOutlineMove: (fn, move, storeBeforeShowing, onCaptured) => opening.document.commit(fn,
       { kind: 'outline-point-placement', move, ...(storeBeforeShowing && { storeBeforeShowing }) }, onCaptured),

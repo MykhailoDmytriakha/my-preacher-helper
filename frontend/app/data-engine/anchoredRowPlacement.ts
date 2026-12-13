@@ -69,11 +69,12 @@ export function isAnchoredPlacementRefusal(request: CommitRequest): boolean {
   if (result?.kind !== 'refused' || command?.kind !== 'update') return false;
   return command.resource.collection === 'groups' && result.code === 'group-step-placement-needs-review'
     || command.resource.collection === 'councils' && result.code === 'council-topic-placement-needs-review'
+    || command.resource.collection === 'sermons' && result.code === 'outline-point-locked'
     || command.resource.collection === 'planTemplates' && result.code === TEMPLATE_POINT_PLACEMENT_REVIEW;
 }
 
 export function isUnsignedAnchoredPlacementRefusal(request: CommitRequest): boolean {
   const { command } = request;
   return isAnchoredPlacementRefusal(request) && command?.kind === 'update'
-    && !command.groupFlowStepPlacement && !command.councilTopicPlacement && !command.outlinePointPlacement;
+    && command.resource.collection !== 'sermons' && !command.groupFlowStepPlacement && !command.councilTopicPlacement && !command.outlinePointPlacement;
 }

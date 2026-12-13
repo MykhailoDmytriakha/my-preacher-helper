@@ -4,10 +4,12 @@ import { createContext, useContext, type ContextType, type PropsWithChildren } f
 
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { readOutlineNoteConflict, readOutlineTitleComparison, readSermonOutlineReview, readSermonPointMoveRecovery, useRecoveryDiscovery } from '@/data-engine/react.client';
-import { SECTION_KEYS } from '@/utils/outlineDnd';
+import { outlinePointText, SECTION_KEYS } from '@/utils/outlineDnd';
 import { sortSubPointsByPosition } from '@/utils/subPoints';
 import { getSectionLabel } from '@lib/sections';
 import { useTranslation } from '@locales/useTranslation';
+
+import { outlinePointPlacementWords } from './outlinePointPlacementWords';
 
 import type { useDataDocument } from '@/data-engine/react.client';
 import type { SermonOutline } from '@/models/models';
@@ -30,8 +32,13 @@ function useSavedOutlineChoices(document: OutlineDocument, enabled: boolean) {
       const outline = readSermonOutlineReview(source.record.checkpoint);
       const move = readSermonPointMoveRecovery(source.record.checkpoint);
       if (!title && !note && !outline && !move) return [];
-      return [{ id: source.id, title: t(title ? 'legacyRecovery.field.title' : note ? 'planEditor.note.label'
-        : move ? 'planEditor.recoveredPointPosition' : 'structure.planQuestion.plan'),
+      const position = (source.record.retainedManualChoice?.outlinePointPlacement ?? source.record.checkpoint.outlinePointPlacementRetry)?.placement;
+      const label = t(title ? 'legacyRecovery.field.title' : note ? 'planEditor.note.label'
+        : move ? 'planEditor.recoveredPointPosition' : 'structure.planQuestion.plan');
+      const name = move?.mine && position
+        ? [label, outlinePointText(move.mine, position.pointId), outlinePointPlacementWords(position.destination, move.mine, t)].filter(Boolean).join(' · ')
+        : label;
+      return [{ id: source.id, title: name,
         preview: title?.mine ?? note?.mine ?? outlineWords(outline?.mine ?? move?.mine ?? null, t), wholeOutline: Boolean(outline || move),
         discard: () => document.discardRecovery(source) }];
     }),

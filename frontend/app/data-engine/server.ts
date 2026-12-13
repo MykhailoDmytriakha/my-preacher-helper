@@ -1281,6 +1281,7 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
         orderStudyNoteReference: studyNoteReferenceOrder?.order,
         analysisFrameMetadata: resource => rawDocuments.get(resourceKey(resource))?._dataEngine,
         serviceOrderPlacement: { rawMetadata: raw?._dataEngine, serverMs },
+        admittedSubpoints: outlineSubpointOrder.proofs.filter(proof => proof.operationId === command.operationId).map(proof => proof.move),
         seriesPlacementMetadata: resource => rawDocuments.get(resourceKey(resource))?._dataEngine,
         ...(serverMs !== undefined && { seriesMembershipOrder: { serverMs,
           catalogVersion: async () => readHeadVersion(owner, 'series', await readSeriesHead()),

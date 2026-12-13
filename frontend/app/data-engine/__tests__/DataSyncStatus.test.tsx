@@ -333,13 +333,21 @@ describe('DataSyncStatus', () => {
     expect(screen.getByText(en.dataSync.failure.tooLargeToSave)).toBeInTheDocument();
   });
 
-  // Only the size limit gained a sentence here: every other code with a sentence stays as before (the phase alone).
-  it.each(knownRefusalCodes())('says a refusal reason under a refused Save only for the size limit: %s', code => {
+  it('explains a locked point and only offers the stored position', () => {
+    render(<DataSyncStatus subject="sermon" status={status('refused', { canAcceptRemote: true, refusalCode: 'outline-point-locked' })}
+      onKeepLocal={jest.fn()} onAcceptRemote={jest.fn()} onRetry={jest.fn()} />);
+    expect(screen.getByText(en.structure.pointLocked)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.dataSync.acceptRemote })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.dataSync.keepLocal })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.dataSync.retry })).not.toBeInTheDocument();
+  });
+
+  it.each(knownRefusalCodes())('says a refusal reason only for listed Save failures: %s', code => {
     const key = refusalKey(code)!;
     const sentence = key.split('.').reduce<unknown>((value, part) => (value as Record<string, unknown>)?.[part], en) as string;
     const view = render(<DataSyncStatus subject="doc" status={status('refused', { canKeepLocal: true, refusalCode: code })} onKeepLocal={jest.fn()} />);
     expect(screen.getByText(en.dataSync.phase.refused)).toBeInTheDocument();
-    if (code === 'resource-exhausted') expect(screen.getByText(sentence)).toBeInTheDocument();
+    if (code === 'resource-exhausted' || code === 'outline-point-locked') expect(screen.getByText(sentence)).toBeInTheDocument();
     else expect(screen.queryByText(sentence)).not.toBeInTheDocument();
     view.unmount();
   });

@@ -23,7 +23,7 @@ import { StructurePageSkeleton } from "@/components/skeletons/StructurePageSkele
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import { useThoughtTagComparison } from '@/components/thought/useThoughtTagComparison';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
-import { DataDocumentProvider, PHASES_TAKING_CHANGES, equalValues, hasPrivateSermonPointMove, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { DataDocumentProvider, PHASES_TAKING_CHANGES, equalValues, hasPrivateSermonPointMove, isWorkspaceRecoveryCopy, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useAiUsage } from "@/hooks/useAiUsage";
 import { useConfirm } from '@/hooks/useConfirm';
 import { useRouteId } from "@/hooks/useRouteId";
@@ -150,7 +150,11 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
     identity: document.recoveryIdentity,
     enabled: canRecover,
     version: JSON.stringify([generation, document.confirmed?.metadata?.revision, document.status?.phase]),
-    list: async () => (await document.listRecoverable({ manualChoiceCopies: 'only' })).map(source => {
+    // Include only retained choices and independent sketches left on the previous structure screen.
+    list: async () => (await document.listRecoverable())
+      // Point moves already have a named entry and a preview in OutlineEditReview.
+      .filter(({ record }) => !hasPrivateSermonPointMove(record.checkpoint) && (isWorkspaceRecoveryCopy(record, []) || sermonSketchRecovery(record)))
+      .map(source => {
       const lock = sermonThoughtLockDraft(source.record.checkpoint);
       if (lock) return { id: source.id, title: t('structure.thoughtLockState'), preview: lock.text + ' · ' + lockText(lock.checked),
         discard: () => document.discardRecovery(source) };
@@ -215,6 +219,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
       )}
       <StructureBoard key={document.readOnly ? 'copy' : 'editor'} sermonId={sermonId} engine={engine} holdingRef={holdingRef}
         readOnly={document.readOnly} awaitingChoice={awaitingChoice}
+        outlineRefused={document.status?.phase === 'refused' && document.status.refusalCode === 'outline-point-locked'}
         setThoughtLocks={outline.writer.setThoughtLocks}
         thoughtHistory={owner && generation && sermon && !readOnlyBoard && <>
           <ThoughtLockHistory key={'lock:' + generation} owner={owner} sermonId={sermonId} generation={generation} thoughts={sermon.thoughts}
@@ -232,7 +237,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
   </OutlineWriteRecovery>;
 }
 
-function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHistory, setThoughtLocks, readOnly = false, awaitingChoice = false }: {
+function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHistory, setThoughtLocks, readOnly = false, awaitingChoice = false, outlineRefused = false }: {
   sermonId: string;
   engine: StructureEngineSource;
   holdingRef: React.MutableRefObject<boolean>;
@@ -242,6 +247,7 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   /** A copy for reading (device storage silent): see `StructureReadOnlyBoard`. */
   readOnly?: boolean;
   awaitingChoice?: boolean;
+  outlineRefused?: boolean;
 }) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -638,7 +644,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     sermonId, sermon, live: () => engine.sermon, held: () => boardHeld.current, isSectionVisible, lockEdits: () => lockEdits.current,
     showHand: (current, after) => { showSermon(replaceSermonOutline(current, after)); setHandWrites(count => count + 1); },
     settleHand: settleHandMove,
-    recording: { active: activeRecordings, deferUndo }, durable: engine.durable, suspended: awaitingChoice,
+    recording: { active: activeRecordings, deferUndo }, durable: engine.durable,
+    // The draft still shows the local removal. Once refused, that draft cannot justify a success or Undo.
+    suspended: awaitingChoice || outlineRefused,
   });
   const shownOutline = sermon?.outline;
   // The nodes with plan text written under them: removing a point says that its text leaves with it.
@@ -743,9 +751,9 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
 
   // A removed point can be put back whole — with the thoughts and sketches it held — while the page is open.
   const offerPointBack = (removed: RemovedOutlinePoint) => {
-    if (!structureWriter.restoreOutlinePoint) return;
+    if (!boardOpen.current || !structureWriter.restoreOutlinePoint) return;
     offerUndo(toast.message(t('structure.pointDeleted', { point: removed.point.text }), { duration: UNDO_OFFER_MS, action: { label: t('structure.undo'), onClick: () => {
-      if (heldByReview()) return;
+      if (!boardOpen.current || heldByReview()) return;
       void structureWriter.restoreOutlinePoint!(removed).then(restored => {
         if (!boardOpen.current) return;
         if (!restored) { toast.info(t('structure.pointAlreadyBack')); return; }
@@ -759,16 +767,17 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   // Kept beside the render, not in it: the column may tell of a removal more than once, and noting it redraws nothing.
   const removalsUnderWay = useRef<RemovedOutlinePoint[]>([]);
   useEffect(() => {
+    if (outlineRefused) { removalsUnderWay.current = []; return; }
     if (!removalsUnderWay.current.length || !shownOutline) return;
     const written = removalsUnderWay.current.filter(removed => !findPointSection(shownOutline, removed.point.id));
     if (!written.length) return;
     removalsUnderWay.current = removalsUnderWay.current.filter(removed => !written.includes(removed));
     written.forEach(offerPointBack);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the offer reads only refs and the writer
-  }, [shownOutline]);
+  }, [shownOutline, outlineRefused]);
   const removePointAgain = (pointId: string) => {
     const current = shownSermon.current;
-    if (!current || !structureWriter.changeOutlinePlan || heldByReview()) return;
+    if (!boardOpen.current || !current || !structureWriter.changeOutlinePlan || heldByReview()) return;
     if (!canMoveOutlinePoint(pointId, current.thoughts)) { toast.info(t(TRANSLATION_KEYS.POINT_LOCKED)); return; }
     // One edit of the sermon as it is when written: a lock that arrived in the meantime keeps the point, and what
     // the removal took is read off that same edit — so the next «Отменить» returns exactly it.

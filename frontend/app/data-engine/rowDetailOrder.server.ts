@@ -28,6 +28,7 @@ type Proof = RepairSource & {
   causal?: true;
   repairs?: RepairSource[];
   valueRevision?: number;
+  previousRevision?: number;
   queueDigest?: string;
   /** A section was added by this queue. It has not had a result entered or cleared since. */
   creationQueueDigest?: string;
@@ -77,6 +78,7 @@ function readProofs(raw: unknown, key: string, field: string) {
     return time !== undefined ? [{ rowId: item.rowId, digest: item.digest, revision: item.revision, time, operationId: item.operationId,
       ...(retainedChoiceTime && { retainedChoiceTime }), ...(repeatTime && { repeatTime }),
       ...(item.causal === true && { causal: true as const }), ...(repairs.length && { repairs }),
+      ...(proofRevision(item.previousRevision) && item.previousRevision < item.revision && { previousRevision: item.previousRevision }),
       ...(proofRevision(item.valueRevision) && item.valueRevision <= item.revision && { valueRevision: item.valueRevision }),
       ...(proofDigest(item.queueDigest) && { queueDigest: item.queueDigest }),
       ...(proofDigest(item.creationQueueDigest) && { creationQueueDigest: item.creationQueueDigest }),
@@ -425,7 +427,7 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
       const remembersOpenings = policy.requireObserved || policy.rememberOpenings;
       const retainChoiceTime = !time && !changed && !scopeChanged && reaffirmations.has(rowId);
       const repeated = !time && !changed && !scopeChanged && ambiguousRepeats.has(rowId) ? timedChoices.get(rowId)?.time : undefined;
-      const prior = (remembersOpenings || retainChoiceTime || repeated) && oldValue !== undefined
+      const prior = (remembersOpenings || policy.rememberPreviousRevision || retainChoiceTime || repeated) && oldValue !== undefined
         ? matchingProof(stored, proofId, born, oldValue, oldScope, metadata.revision - 1) : undefined;
       const earlierChoiceTime = retainChoiceTime ? prior?.time ?? prior?.retainedChoiceTime : undefined;
       const acceptedChoice = retainChoiceTime ? timedChoices.get(rowId) : undefined;
@@ -454,6 +456,7 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
       const causalRefresh = policy.rememberOpenings && !ambiguousRepeats.has(rowId)
         && (reselected || (reaffirmed && !unordered.has(rowId)));
       return [{ rowId: proofId, digest: digest(born, value, scope), revision: metadata.revision, time, operationId: metadata.operationId,
+        ...(policy.rememberPreviousRevision && changed && time && prior && { previousRevision: prior.revision }),
         ...(valueRevision && { valueRevision }), ...(priorFrames && { priorFrames }), ...(bound && { queueDigest }),
         ...(creationQueueDigest && { creationQueueDigest }),
         ...(retainedChoiceTime && { retainedChoiceTime }), ...(repeatTime && { repeatTime }),

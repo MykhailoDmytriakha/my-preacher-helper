@@ -52,6 +52,7 @@ const KNOWN = new Map<string, string>([
   ['reopen-council-to-recover', 'dataSync.failure.reopenCouncilToRecover'],
   ['resolve-version-first', 'dataSync.failure.resolveVersionFirst'],
   ['comment-kind-place-changed', 'comment.kindPlaceChanged'],
+  ['outline-point-locked', 'structure.pointLocked'],
   ['scratch-placement-gap-gone', 'scratch.sort.placementGapGone'],
   ['scratch-collection-already-saved', 'scratch.sort.pointAlreadySaved'],
   ['scratch-collection-selection-changed', 'scratch.sort.collectSelectionChanged'],

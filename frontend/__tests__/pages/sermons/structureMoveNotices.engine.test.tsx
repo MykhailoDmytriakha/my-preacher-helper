@@ -3,10 +3,13 @@ import { toast } from 'sonner';
 
 import StructurePage from '@/(pages)/(private)/sermons/[id]/structure/page';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
+import { manualChoiceRecoveryIdentity } from '@/data-engine/editorIdentity';
+import { captureOutlinePointPlacement } from '@/data-engine/outlinePointPlacement';
 import { planOutlinePointPlacement } from '@/data-engine/outlinePointPlacement.server';
 import { replaceResourceOutline } from '@/data-engine/outlinePlacementResource';
 import { advanceResourceSnapshot, applyCommand } from '@/data-engine/protocol';
 import { DataEngineProvider } from '@/data-engine/react.client';
+import { DataSession } from '@/data-engine/session';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 import { TestProviders } from '@test-utils/test-providers';
 
@@ -141,4 +144,25 @@ it.each(actions)('hides the old destination when the saved $kind stands elsewher
     expect(test.success).not.toHaveBeenCalled();
     expect(test.harness.server.metadata?.revision).toBe(2);
   } finally { test.close(); }
+});
+
+it('names each unsaved point move before the person chooses which to open', async () => {
+  const value = { userId: 'owner', title: 'Test sermon', verse: '', date: '2026-11-07', thoughts: [], outline };
+  const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false }, value });
+  const reversed = { ...outline, main: [destination, parent] };
+  for (const moved of [parent, destination]) {
+    const editorId = manualChoiceRecoveryIdentity('refused', moved.id);
+    const session = new DataSession(harness.server);
+    session.edit({ ...value, outline: reversed });
+    const placement = captureOutlinePointPlacement(outline, reversed, moved.id, 'g1', 1, null)!;
+    await harness.checkpoints.create({ owner: 'owner', editorId, checkpoint: session.checkpoint(), prepared: null, unfinalized: [],
+      retainedManualChoice: { base: value, outlinePointPlacement: placement } });
+  }
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({ withCollections: true }));
+  const view = render(<TestProviders><DataEngineProvider><StructurePage /></DataEngineProvider></TestProviders>);
+  try {
+    const select = await screen.findByRole('combobox', { name: 'dataSync.recoveryLabel' });
+    expect(within(select).getByRole('option', { name: /Original parent.*pointPlacement.after/ })).toBeInTheDocument();
+    expect(within(select).getByRole('option', { name: /Receiving parent.*pointPlacement.before/ })).toBeInTheDocument();
+  } finally { view.unmount(); }
 });

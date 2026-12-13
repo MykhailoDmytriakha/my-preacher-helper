@@ -1,3 +1,4 @@
+import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { matchesSermonNoteOpening, sermonNoteChanged, withSermonNoteText } from '@/utils/sermonNoteText';
 
 import { isUnsignedAnchoredPlacementRefusal, withoutUnsignedRowOrder } from './anchoredRowPlacement';
@@ -8,7 +9,7 @@ import { captureCouncilTopicPlacement, projectCouncilTopicOnDocument } from './c
 import { autosaveFieldTargets, isOrderedSermonMetadata } from './documentFieldAction';
 import { keepUncontestedDocumentText, manualSeriesTextChoiceFields } from './documentTextChoice';
 import { areSameTabManualParents, editorSlot, manualChoiceRecoveryIdentity, protectSermonRecoveryEditor, readManualScopeIdentity } from './editorIdentity';
-import { writeField } from './fieldValues';
+import { object, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
 import { captureGroupMeetingReview } from './groupMeetingReview';
 import { captureGroupStepPlacement, carryAnchoredDraftChronology, groupPlacementSteps, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, projectGroupStepOnDocument } from './groupStepPlacement';
@@ -21,7 +22,7 @@ import { keepsOwnReview, latestOwnWords } from './latestOwnWords';
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
-import { projectResourceOutlinePoint } from './outlinePointPlacement';
+import { projectResourceOutlinePoint, retargetRefusedPointEdge, retryRetainedSermonPoint } from './outlinePointPlacement';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { preachDateNoteConflictId } from './preachDateFieldAction';
 import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
@@ -385,8 +386,16 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
   const retained = new Set<string>();
   const retain = (id: string, value: DocumentData | null, base = draft,
     action?: RetainedAction) => retainedChoiceDraft(owner, chosen.id, id, stored, base, value, decidingEditorId, action);
-  const templateMove = (request: CommitRequest) => stored.resource.collection === 'planTemplates' ? request.outlinePointPlacement : undefined;
-  const isPlacement = (request: CommitRequest) => request.groupFlowStepPlacement || request.councilTopicPlacement || templateMove(request);
+  // A later gesture belongs to the same person, but not to the position the server refused.
+  const lockedPoint = stored.resource.collection === 'sermons' && chosen.result?.kind === 'refused'
+    && chosen.result.code === 'outline-point-locked';
+  const pinned = lockedPoint && Array.isArray(stored.value?.thoughts)
+    ? lockedOutlinePointIds(stored.value.thoughts.filter(object)) : undefined;
+  const skipped = new Set<string>();
+  if (lockedPoint && chosen.outlinePointPlacement) skipped.add(chosen.outlinePointPlacement.placement.pointId);
+  const pointMove = (request: CommitRequest) => stored.resource.collection === 'planTemplates' || (lockedPoint && request.id !== chosen.id)
+    ? request.outlinePointPlacement : undefined;
+  const isPlacement = (request: CommitRequest) => request.groupFlowStepPlacement || request.councilTopicPlacement || pointMove(request);
   const separatePlacementSaves = isPlacement(chosen) || isUnsignedAnchoredPlacementRefusal(chosen)
     || retired.some(request => request.retainedAfterChoice && isPlacement(request));
   const later = orderCommitRequests([...retired]).flatMap(request => {
@@ -397,7 +406,7 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
     const formOwned = formRequests?.has(request.id);
     const groupMove = formOwned ? undefined : request.groupFlowStepPlacement;
     const councilMove = formOwned ? undefined : request.councilTopicPlacement;
-    const outlineMove = formOwned ? undefined : templateMove(request);
+    const outlineMove = formOwned ? undefined : pointMove(request);
     const sourceNotes = formOwned ? undefined : request.sourceNoteLink;
     if (sourceNotes && basis) {
       const linked = projectSourceNoteChoices(basis, sourceNotes.action.changes);
@@ -405,9 +414,15 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
       return [retain(request.id, linked, basis, { sourceNoteLinks: sourceNotes })];
     }
     if (outlineMove) {
-      const placed = projectResourceOutlinePoint(stored.resource.collection, basis, outlineMove);
-      projected.set(request.id, placed ?? basis);
-      return [retain(request.id, placed ?? request.value, basis, { outlinePointPlacement: outlineMove })];
+      const { pointId } = outlineMove.placement;
+      const move = skipped.size ? retargetRefusedPointEdge(basis, outlineMove, skipped) : outlineMove;
+      const placed = projectResourceOutlinePoint(stored.resource.collection, basis, move);
+      // Only the server can date this point's lock against its own move. Keep it for a separate
+      // decision and show later gestures independently, without assuming the locked move succeeded.
+      const pinnedHere = pinned?.has(pointId);
+      if (pinnedHere) skipped.add(pointId);
+      projected.set(request.id, pinnedHere ? basis : placed ?? basis);
+      return [retain(request.id, placed ?? request.value, basis, { outlinePointPlacement: move })];
     }
     if (groupMove || councilMove) {
       const placed = groupMove ? projectGroupStepOnDocument(basis, groupMove) : projectCouncilTopicOnDocument(basis, councilMove!);
@@ -493,6 +508,14 @@ export function recoverManualChoiceCopy(record: EditorRecord, known?: ResourceSn
   if (outlineMove) {
     const generation = confirmed.metadata?.generation ?? null;
     const unavailable = () => Object.assign(new Error('The retained point position is unavailable'), { code: 'decision-changed' });
+    if (confirmed.resource.collection === 'sermons') {
+      const retry = retryRetainedSermonPoint(confirmed, outlineMove);
+      if (!retry) throw unavailable();
+      const checkpoint = afterChoice(confirmed, retry.draft, record.checkpoint.editGeneration);
+      checkpoint.outlinePointPlacementRetry = retry.move;
+      checkpoint.dirty = true;
+      return { ...record, checkpoint };
+    }
     if (confirmed.resource.collection !== 'planTemplates' || confirmed.metadata?.deleted
       || (outlineMove.generation !== null && outlineMove.generation !== generation)) throw unavailable();
     const draft = projectResourceOutlinePoint(confirmed.resource.collection, confirmed.value, outlineMove);

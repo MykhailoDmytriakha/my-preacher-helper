@@ -828,6 +828,29 @@ describe('a late answer to a one-shot change of a sermon', () => {
     expect(screen.getByText(/Renamed from the note/)).toBeInTheDocument();
   });
 
+  it.each(['outline-point-locked', 'resource-exhausted'])(
+    'describes a refused position from a closed sermon screen without offering a blocked retry (%s)', async code => {
+      const main = [{ id: 'grace', text: 'Grace' }, { id: 'faith', text: 'Faith' }];
+      const value = { ...storedSermon, outline: { introduction: [], conclusion: [], main } };
+      const harness = setupSermon(value);
+      await waitFor(() => expect(actions?.ready).toBe(true));
+      jest.mocked(harness.transport.send).mockImplementation(async command => ({ kind: 'refused', operationId: command.operationId, code }));
+      const editor = await harness.engine.openEditor(sermon, editorIdentity('test-tab', sermon, 'sermon', 'point'));
+      await act(async () => {
+        await editor.edit({ ...value, outline: { ...value.outline, main: [main[1], main[0]] } });
+        await editor.save();
+        await settleEngine();
+        await settleEngine();
+        editor.close({ flush: false });
+      });
+      await screen.findByText('dataSync.phase.refused');
+      expect(screen.getByText(refusalKey(code)!)).toBeInTheDocument();
+      expect(Boolean(screen.queryByText('dataSync.screenDraftBody'))).toBe(code !== 'outline-point-locked');
+      expect(screen.getByRole('link', { name: 'dataSync.openToDecide' })).toHaveAttribute('href', '/sermons/sermon-1');
+      expect(screen.getByRole('button', { name: 'freshness.copyTextAction' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'dataSync.acceptRemote' })).toBeInTheDocument();
+    });
+
   /** The sermon page's own editor, refused (a date that is not a date) and closed before the answer was read. */
   const screenDraftLeftBehind = async (harness: ReturnType<typeof setupSermon>, suffix = 'page') => {
     const screenEditor = await harness.engine.openEditor(sermon, editorIdentity('test-tab', sermon, 'default', suffix));

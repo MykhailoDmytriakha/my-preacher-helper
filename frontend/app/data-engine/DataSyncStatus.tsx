@@ -23,8 +23,8 @@ import { isSyncTrouble } from './status';
 import type { OutlineTitleDecision, OutlineTitleVersion } from './outlineParentChoice';
 import type { SyncStatus } from './status';
 
-/** Refusal codes whose sentence this block says under the refusal: the size limit, nothing else. */
-const STATUS_REFUSAL_REASONS: ReadonlySet<string> = new Set(['resource-exhausted']);
+/** Actionable reasons shown beneath a refused Save. */
+const STATUS_REFUSAL_REASONS: ReadonlySet<string> = new Set(['resource-exhausted', 'outline-point-locked']);
 
 export { SyncOutlet } from '@/components/common/syncOutlet';
 
@@ -306,7 +306,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
   const showFreshness = unconfirmedCopy && readTrouble && status?.freshness !== 'server';
   const trouble = isSyncTrouble(delivery?.phase) && !(serverNoticeShown && delivery?.phase === 'unknown');
   const troublePhase = trouble && !quiet ? delivery?.phase : null;
-  // Why the Save was refused — only a text too large for one save is explained here; other codes keep the phase alone.
+  // A locked point needs the stored position. Retrying the same move cannot unlock it.
   const refusalCode = status?.phase === 'refused' ? status.refusalCode : undefined;
   const refusalReason = refusalCode && STATUS_REFUSAL_REASONS.has(refusalCode) ? refusalKey(refusalCode) : undefined;
   // What the person was shown goes into the technical report's path (owner, 2026-10-10).
@@ -316,7 +316,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
   const showPhase = Boolean(delivery) && (trouble || recoveryChoices.length > 0);
   // A scoped panel may cover the delivery actions without repeating this specific explanation.
   const showRefusalReason = (showPhase || deliveryCovered) && refusalReason;
-  const showRetry = Boolean(onRetry && (failure || readTrouble || (trouble && !fieldChoices && !outlineReview && !completeReview && !(comparison && conflictBanner))));
+  const showRetry = Boolean(onRetry && (failure || readTrouble || (trouble && refusalCode !== 'outline-point-locked' && !fieldChoices && !outlineReview && !completeReview && !(comparison && conflictBanner))));
   const said = [pendingDeletion, showPhase, showRefusalReason, showFreshness, readTrouble, failure, recoveryChoices.length, recoveryError, keep, accept, showRetry];
   const outdatedRefusal = <OutdatedTabNotice refused={status?.phase === 'refused'} />;
   if (quiet || !said.some(Boolean)) return <>{!quiet && deliveryCovered && outdatedRefusal}{discardDialog}{deleteDialog}</>;

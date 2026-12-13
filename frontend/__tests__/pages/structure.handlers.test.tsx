@@ -29,6 +29,7 @@ const mockEngineWriter = {
 };
 let mockEngineDocumentData: Record<string, unknown> | null = null;
 let mockReadOnly = false;
+let mockOutlineRefusal: string | undefined;
 jest.mock('@/data-engine/react.client', () => ({
   ...jest.requireActual('@/data-engine/react.client'),
   DataDocumentProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -40,7 +41,8 @@ jest.mock('@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter',
   useEngineStructureWriter: (id: string, owner: string) => ({
     recovery: jest.requireActual('@/components/plan-editor/useOutlineConflict').useOutlineConflict(owner, id),
     writer: mockEngineWriter, document: {
-    data: mockEngineDocumentData, loading: false, error: null, status: null, readOnly: mockReadOnly,
+    data: mockEngineDocumentData, loading: false, error: null, readOnly: mockReadOnly,
+    status: mockOutlineRefusal ? { phase: 'refused', refusalCode: mockOutlineRefusal, canAcceptRemote: true } : null,
     retry: jest.fn(), keepLocal: jest.fn(), acceptRemote: jest.fn(),
   } }),
 }));
@@ -296,7 +298,7 @@ const savedCopy = (outline: unknown, revision: number) => {
   const { savedPlacementVersion } = jest.requireActual<typeof import('@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter')>(
     '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter');
   const saved = { value: { outline }, metadata: { generation: 'g', revision } } as unknown as Parameters<typeof savedPlacementVersion>[0];
-  return jest.fn((shown?: unknown) => savedPlacementVersion(saved, shown as never));
+  return jest.fn((shown?: unknown, scope?: Parameters<typeof savedPlacementVersion>[2]) => savedPlacementVersion(saved, shown as never, scope));
 };
 
 describe('StructurePage handlers', () => {
@@ -304,6 +306,7 @@ describe('StructurePage handlers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockReadOnly = false;
+    mockOutlineRefusal = undefined;
     focusModeState.focusedColumn = 'introduction';
     autoTriggerAiSort = false;
     autoTriggerPointLock = true;
@@ -1379,6 +1382,26 @@ describe('StructurePage handlers', () => {
         expect(toast.message).not.toHaveBeenCalled();
       });
 
+      it.each([false, true])('withdraws the deletion and Undo when a late lock refuses that removal (same render: %s)', async together => {
+        const page = await removeWelcome();
+        if (!together) {
+          redraw(page, withoutWelcome);
+          expect(offered(0)[0]).toBe('structure.pointDeleted');
+        }
+        mockOutlineRefusal = 'outline-point-locked';
+        redraw(page, withoutWelcome);
+        expect(screen.getByTestId('engine-sync-status')).toBeInTheDocument();
+        if (together) expect(toast.message).not.toHaveBeenCalled();
+        else {
+          expect(toast.dismiss).toHaveBeenCalledWith('toast-message');
+          await act(async () => { offered(0)[1].action.onClick(); });
+          expect(restoreOutlinePoint).not.toHaveBeenCalled();
+        }
+        mockOutlineRefusal = undefined;
+        redraw(page, outline);
+        expect(toast.message).toHaveBeenCalledTimes(together ? 0 : 1);
+      });
+
       it('takes its offers off the screen when the board is left', async () => {
         const page = await removeWelcome();
         redraw(page, withoutWelcome);
@@ -1721,7 +1744,7 @@ describe('StructurePage handlers', () => {
         expect(shown().main).toEqual(['faith', 'grace']);
       });
 
-      it('moves a second time from the plan the first move left: that plan is the person\'s own unsent work, so the move is written after it, unsigned', async () => {
+      it('names the second point after an unconfirmed reorder so the server can check its lock', async () => {
         const page = openBoard();
         await ready();
         holdWrite();
@@ -1736,8 +1759,30 @@ describe('StructurePage handlers', () => {
         const second = { ...first, introduction: [], main: [faith, grace, welcome] };
         expect(updateSermonOutline).toHaveBeenCalledTimes(2);
         expect(updateSermonOutline.mock.calls[0][5]).toEqual({ pointId: 'faith', before: plan, version });
-        expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', second, first, undefined, boardInput, undefined]);
+        expect(updateSermonOutline.mock.calls[1]).toEqual(['sermon-1', second, first, undefined, boardInput,
+          { pointId: 'welcome', before: first, version }]);
         expect(shown()).toEqual({ introduction: [], main: ['faith', 'grace', 'welcome'], conclusion: [] });
+      });
+
+      it('still names an existing point after adding a different point without the network', async () => {
+        const page = openBoard();
+        await ready();
+        const works = createMockSermonPoint({ id: 'works', text: 'Works' });
+        const added = { ...plan, main: [grace, faith, works] };
+        arrive(page, added);
+        carry(carried('faith'), { container: pointListId('main'), previous: null, next: 'grace' });
+        expect(updateSermonOutline.mock.calls[0][5]).toEqual({ pointId: 'faith', before: added, version });
+      });
+
+      it('does not name an old revision for a point only just added on this device', async () => {
+        const page = openBoard();
+        await ready();
+        const works = createMockSermonPoint({ id: 'works', text: 'Works' });
+        const added = { ...plan, main: [grace, faith, works] };
+        arrive(page, added);
+        carry(carried('works'), { container: pointListId('main'), previous: null, next: 'grace' });
+        expect(updateSermonOutline.mock.calls[0]).toEqual(['sermon-1', { ...added, main: [works, grace, faith] },
+          added, undefined, boardInput, undefined]);
       });
 
       it('names the version the board last drew when the board stood still for the hand while another device changed the plan', async () => {

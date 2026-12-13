@@ -17,6 +17,7 @@ import { appendHardQuestionGroup } from './hardQuestionGroupCreation';
 import { hardQuestionEffectiveRankScope, hardQuestionRankOpening, HARD_QUESTION_REORDER, type HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
 import { childIdentityIssues } from './legacyChildIdentity';
 import { occasionPlaceDeletionOpening, OCCASION_TOPIC_PLACES_CHANGED } from './occasionTopicDeletion';
+import { breaksOutlineLock } from './outlineLocks.server';
 import { outlinePlacementField, replaceResourceOutline, TEMPLATE_POINT_PLACEMENT_REVIEW } from './outlinePlacementResource';
 import { legacyTemplatePlacementNeedsReview, planOutlinePointPlacement, type OutlinePointPlacementWrite } from './outlinePointPlacement.server';
 import { advanceResourceSnapshot, applyCommand, diffFields, equalValues, mergeFields, readField, MAX_RELATION_RESOURCES } from './protocol';
@@ -31,7 +32,7 @@ import { planShareCapability, type ShareCapabilityCommand } from './shareCapabil
 import type { SeriesMembershipComparison } from './seriesMembershipHistory';
 import type { StepPlacementWrite } from './stepPlacement.server';
 import type { StudyNoteReferenceOrder } from './studyNoteReferenceMerge';
-import type { CommandResult, ConflictDetail, DataCommand, DocumentData, Json, ResourceRef, ResourceSnapshot } from './types';
+import type { CommandResult, ConflictDetail, DataCommand, DocumentData, Json, OutlineSubpointMove, ResourceRef, ResourceSnapshot } from './types';
 import type { SeriesItem } from '@/models/models';
 
 export { MAX_RELATION_RESOURCES } from './protocol';
@@ -46,6 +47,7 @@ export interface RelationReader {
   guardedTagCleanupName?: string;
   orderStudyNoteReference?: StudyNoteReferenceOrder;
   serviceOrderPlacement?: { rawMetadata: unknown; serverMs: number | undefined };
+  admittedSubpoints?: readonly OutlineSubpointMove[];
   seriesMembershipOrder?: SeriesMembershipReader;
   seriesPlacementMetadata?(resource: ResourceRef): unknown;
   analysisFrameMetadata?(resource: ResourceRef): unknown;
@@ -962,6 +964,8 @@ class RelationPlanner {
     if (result) return { result, writes: [] };
     await this.uniqueAnalysisWrites();
     const snapshot = this.writes.get(key(this.primary.resource)) ?? this.primary;
+    if (breaksOutlineLock(this.command, this.primary, snapshot.value, this.reader.serviceOrderPlacement?.rawMetadata,
+      this.outlinePointPlacement?.proof?.time, this.reader.admittedSubpoints)) fail('outline-point-locked');
     const affected = [...this.writes.values()].filter(value => key(value.resource) !== key(this.primary.resource)).map(value => ({ resource: value.resource, metadata: value.metadata! }));
     return { result: { kind: 'acknowledged', operationId: this.command.operationId, snapshot, ...(affected.length ? { affected } : {}) },
       writes: [...this.writes.values()], ...(this.serviceOrderPlacement && { serviceOrderPlacement: this.serviceOrderPlacement }),

@@ -584,12 +584,14 @@ function validateScopedEvidence(record: z.infer<typeof recordSchema>, collection
   if (collection !== 'councils' && (record.retainedManualChoice?.councilTopicPlacement
     || record.retainedManualChoice?.councilFieldsGeneration !== undefined || record.checkpoint.councilTopicPlacementRetry
     || pendingIntents.some(intent => intent.councilTopicPlacement))) throw new Error('Council placement checkpoint identity mismatch');
-  if (collection !== 'planTemplates' && (record.retainedManualChoice?.outlinePointPlacement
-    || record.retainedManualChoice?.templateFieldsGeneration !== undefined)) throw new Error('Template recovery checkpoint identity mismatch');
+  if (collection !== 'planTemplates' && record.retainedManualChoice?.templateFieldsGeneration !== undefined) {
+    throw new Error('Template recovery checkpoint identity mismatch');
+  }
   if (collection !== 'sermons' && record.retainedManualChoice?.sermonFieldsGeneration !== undefined) {
     throw new Error('Sermon recovery checkpoint identity mismatch');
   }
-  if (!outlinePlacementField(collection) && pendingIntents.some(intent => intent.outlinePointPlacement)) {
+  if (!outlinePlacementField(collection)
+    && (record.retainedManualChoice?.outlinePointPlacement || pendingIntents.some(intent => intent.outlinePointPlacement))) {
     throw new Error('Outline checkpoint identity mismatch');
   }
 }

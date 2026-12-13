@@ -64,7 +64,8 @@ const REFUSED_TITLE = 'dataSync.phase.refused';
 const REFUSAL_KINDS = new Set<Kind>(['refused', 'refusedCreate', 'refusedDelete']);
 /** Refusal reasons a one-shot refused change says: the moved comment passage (as before) and the size limit. */
 const ONE_SHOT_REFUSAL_REASONS: ReadonlySet<string> = new Set(['comment-kind-place-changed', 'resource-exhausted']);
-/** Every other refused draft says only the size limit. */
+/** One refused point on the sermon screen has no “keep mine” action while locked. */
+const POINT_LOCK_REASON: ReadonlySet<string> = new Set(['outline-point-locked']);
 const SIZE_REFUSAL_REASON: ReadonlySet<string> = new Set(['resource-exhausted']);
 const refusalReason = (codes: readonly string[] | undefined, shown: ReadonlySet<string>): string | undefined =>
   refusalKey(codes?.find(code => shown.has(code)));
@@ -374,7 +375,7 @@ function coveredBySettingsAnswer({ record, actionResolutionRequired, answer }: R
 function waitingDocuments(records: readonly RecoveryCheckpoint[], journal: readonly JournalEntry[], name: (field: string) => string, display: DisplayValue, settings: SettingsAnswer | null): Waiting[] {
   const refused = new Set(journal.filter(entry => entry.state === 'refused').map(entry => entry.command.operationId));
   for (const { record, answer } of records) if (answer === 'refused') Object.keys(record.checkpoint.pending).forEach(id => refused.add(id));
-  // Why a draft was refused: each notice says only the reasons it lists (`ONE_SHOT_REFUSAL_REASONS`, `SIZE_REFUSAL_REASON`).
+  // Why a draft was refused: each notice says only the reasons it lists (`ONE_SHOT_REFUSAL_REASONS`, `SIZE_REFUSAL_REASON`, `POINT_LOCK_REASON`).
   const refusalCodes = new Map(journal.flatMap(entry =>
     entry.result?.kind === 'refused' ? [[entry.command.operationId, entry.result.code] as const] : []));
   const answered = new Set(journal.filter(entry => entry.state === 'refused' || entry.state === 'conflict').map(entry => entry.command.operationId));
@@ -862,9 +863,11 @@ function ScreenDraftNotice({ entry, mine, busy, onCopy, onTakeStored }: {
   const title = entry.kind === 'refused' || entry.kind === 'refusedCreate' || entry.kind === 'refusedDelete'
     ? t(REFUSED_TITLE) : t(CONFLICT_TITLE);
   const groupTitleReview = entry.records.some(({ checkpoint }) => waitsForHardQuestionGroupTitleReview(checkpoint));
+  const lockedPoint = onTakeStored && entry.kind === 'refused' && entry.resource.collection === 'sermons' && entry.operationIds.length === 1
+    ? refusalReason(entry.refusalCodes, POINT_LOCK_REASON) : undefined;
   const bodyKey = groupTitleReview ? 'dataSync.listVersionsChanged' : entry.questionExactReview
     ? entry.resource.collection === 'hardQuestionThemes' ? 'dataSync.basisReviewBody' : 'dataSync.screenReviewBody'
-    : entry.actionResolutionRequired ? 'dataSync.wholeActionDraftBody' : 'dataSync.screenDraftBody';
+    : entry.actionResolutionRequired ? 'dataSync.wholeActionDraftBody' : lockedPoint ?? 'dataSync.screenDraftBody';
   return (
     <div role="alert" className={NOTICE_BOX}>
       <p className={NOTICE_TITLE}>{title}</p>

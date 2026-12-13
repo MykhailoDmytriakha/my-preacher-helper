@@ -2313,8 +2313,10 @@ export class DataEngine {
         && sameResource(entry.controller.getState().checkpoint.confirmed.resource, resource)).map(entry => entry.controller!.settled()));
       this.assertCurrent(owner, generation);
       await this.commits.finishCancellation('', ids); this.assertCurrent(owner, generation);
-      if (answered.some(request => readRetirableActionEditor(request.editorId))) {
+      if (answered.some(request => readRetirableActionEditor(request.editorId))
+        || (resource.collection === 'sermons' && placementRefusals.length > 0)) {
         // Project Discard onto the closed checkpoint before collecting its cancelled request.
+        // A reopened point move also needs this step to retire its exact recovery source.
         await this.settling?.operation;
         this.assertCurrent(owner, generation);
         await this.settleClosedEditors(owner, generation);

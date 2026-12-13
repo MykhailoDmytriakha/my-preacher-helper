@@ -1,6 +1,6 @@
 import { placeOfNode, scratchAfterOutlineChange, scratchNoteAt } from '@/utils/scratchPlacement';
 
-import { protectedSermonRecoveryKind } from './editorIdentity';
+import { isDocumentEditorSlot, protectedSermonRecoveryKind } from './editorIdentity';
 import { equalValues, object } from './fieldValues';
 import { guardedScratchWords } from './sermonGuardedScratchText';
 import { appendedSketches, restoreSketchFrame, sameScratchNoteWords, sketchRows, withSketchRows } from './sermonScratchFrame';
@@ -164,8 +164,12 @@ export function sermonSketchRecovery({ editorId, checkpoint }: EditorRecord) {
     const text = sermonScratchRemovalDraft(checkpoint);
     return text === undefined ? undefined : { titleKey: 'scratch.card.delete' as const, text: text.slice(0, 500) };
   }
-  if (kind === 'sermon-placed-sketch' || kind === 'sermon-amended-sketch') {
+  // A reopened editor answers the queued move. Words typed before autosave can remain on
+  // the previous screen's ordinary checkpoint, now rebased onto the stored point.
+  const boardCopy = !kind && checkpoint.dirty && !checkpoint.remoteCandidate && !checkpoint.conflicts.length
+    && !Object.keys(checkpoint.pending).length && isDocumentEditorSlot(editorId, checkpoint.confirmed.resource, 'default');
+  if (boardCopy || kind === 'sermon-placed-sketch' || kind === 'sermon-amended-sketch') {
     const notes = pureSketchAppend(checkpoint);
-    if (notes) return { titleKey: 'scratch.card.recoveryAdd' as const, text: notes.map(note => note.text).join('\n').slice(0, 500) };
+    if (notes && (!boardCopy || notes.every(note => note.outlinePointId))) return { titleKey: 'scratch.card.recoveryAdd' as const, text: notes.map(note => note.text).join('\n').slice(0, 500) };
   }
 }

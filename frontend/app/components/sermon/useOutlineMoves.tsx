@@ -156,22 +156,18 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     if (shownOutline !== handShownOutline.current) shownPlacementVersion.current = structureWriter.outlinePlacementVersion?.();
   }, [shownOutline, structureWriter]);
   /**
-   * The saved version a POINT's move names as the one the person saw — or none, and the move is then written as an
-   * ordinary change of the plan.
-   *
-   * A signature names a saved copy that showed the plan the move starts from. When the saved copy shows another plan
-   * because the board is AHEAD of it — what the board shows is the person's own work still waiting to be sent (a
-   * point just added without the network, a move just made) — there is no such copy to name: the move is the next
-   * step of that work and is written after it, unsigned. Signed with the older version it would reach the server as
-   * the move of a point that version never held, and the server would ask the person about their own edits.
-   * When the board is BEHIND (it stood still for the hand while another device's change arrived), the move keeps the
-   * version the board last drew: the writer and the server then refuse it or put it in order.
+   * Name an existing point even after other edits that the device has not sent yet.
+   * The server can then tell which side of a swap is locked. The engine links consecutive moves.
+   * A new or newly promoted point must not claim a revision that never held it.
    */
-  const versionSeenBy = (before: SermonOutline) => {
+  const versionSeenBy = (before: SermonOutline, pointId: string) => {
     const saved = structureWriter.outlinePlacementVersion?.(before);
     if (saved) return saved;
     const ahead = hasOutlinePointOrder(engine.sermon?.outline, outlinePointOrder(before));
-    return ahead ? undefined : shownPlacementVersion.current;
+    const shown = shownPlacementVersion.current;
+    if (!ahead) return shown;
+    const known = structureWriter.outlinePlacementVersion?.(before, { pointId });
+    return known && known.generation === shown?.generation ? shown : undefined;
   };
   /** Shows what a move made by hand leaves, at once, and holds the board until the document has kept the move. */
   const showHandMove = (current: Sermon, after: SermonOutline, nodeId: string) => {
@@ -290,7 +286,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     }
     if (byHand) showHandMove(current, after, pointId);
     const followsMove = byHand && pendingHandOrigins.current.has(pointId);
-    const version = versionSeenBy(before);
+    const version = versionSeenBy(before, pointId);
     const words = opening.section !== gap.section ? t('structure.movePointMoved', { section: getSectionLabel(t, gap.section) }) : t('structure.movePointMovedHere');
     const notice = byHand ? beginMoveNotice(pointId) : beginPlacement(pointId, after, words,
       undoable ? () => { void writePointMove(pointId, opening, false); } : undefined);
