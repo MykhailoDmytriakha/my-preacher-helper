@@ -10,7 +10,8 @@ import { commentPlaceValue, leadingReferenceValue, placeOfCommentChange, replace
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, matchesCouncilLifecycle, withCouncilLifecycle, type CouncilFieldActions, type CouncilFieldTarget } from './councilFieldAction';
 import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
 import { equalValues, object, own, readField, writeField } from './fieldValues';
-import { carriedHardQuestionListItems, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionRankTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
+import { carriedHardQuestionListItems, HARD_QUESTION_THEME_RANK, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionRankTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
+import { OCCASION_PASSAGES, occasionPassages, occasionPassagesChange, replaceOccasionPassages, withOccasionPassages } from './occasionPassagesField';
 import { PRAYER_STATUS_FIELDS } from './prayerStatusAction';
 import { PRAYER_TEXT_TARGETS } from './prayerTextAction';
 import { rowConflictValue } from './rowFieldAction';
@@ -110,7 +111,7 @@ type TextDocumentFieldTarget = {
   optional?: true;
 };
 
-export type DocumentFieldTarget = TextDocumentFieldTarget | typeof GROUP_DESCRIPTION | typeof STUDY_NOTE_CONTENT | typeof COMMENT_KIND | typeof COMMENT_PLACE | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | typeof SERMON_PLAN_MODE | typeof SERMON_REPEATED_WORDS | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | CouncilFieldTarget | PrayerStatusTarget | PrayerTextTarget | AccountPreferenceTarget | HardQuestionFieldTarget;
+export type DocumentFieldTarget = TextDocumentFieldTarget | typeof OCCASION_PASSAGES | typeof GROUP_DESCRIPTION | typeof STUDY_NOTE_CONTENT | typeof COMMENT_KIND | typeof COMMENT_PLACE | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | typeof SERMON_PLAN_MODE | typeof SERMON_REPEATED_WORDS | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | CouncilFieldTarget | PrayerStatusTarget | PrayerTextTarget | AccountPreferenceTarget | HardQuestionFieldTarget;
 export type SermonChurchObservation = ReviewedSermonFieldObservation<FieldValue>;
 
 export const SERMON_REPEATED_WORDS = { field: 'repeatedWords', path: repeatedWordsPath, action: 'sermonRepeatedWordsAction',
@@ -237,6 +238,7 @@ export function documentFieldTargets(collection: string): readonly DocumentField
   if (collection === 'studyNotes') return [STUDY_NOTE_TITLE, STUDY_NOTE_CONTENT, STUDY_NOTE_TYPE, COMMENT_KIND, COMMENT_PLACE];
   if (collection === 'planTemplates') return [PLAN_TEMPLATE_NAME];
   if (collection === 'tags') return [TAG_COLOR];
+  if (collection === 'occasionPlaces') return [OCCASION_PASSAGES];
   if (collection === 'groups') return GROUP_TIMED_FIELDS;
   if (collection === 'series') return SERIES_FIELD_TARGETS;
   if (collection === 'prayerRequests') return [PRAYER_TITLE, ...PRAYER_STATUS_FIELDS, ...PRAYER_TEXT_TARGETS];
@@ -312,6 +314,7 @@ export function documentFieldPath(target: DocumentFieldTarget): readonly string[
 
 export function documentFieldValue(value: DocumentData | null, target: DocumentFieldTarget): FieldValue | undefined {
   if (target.action === 'commentPlaceAction') return commentPlaceValue(value);
+  if (target.action === 'occasionPassagesAction') return occasionPassages(value);
   return target.field === 'heldAt' ? councilLifecycleValue(value) : value ? readField(value, documentFieldPath(target)) : undefined;
 }
 
@@ -322,6 +325,7 @@ function withCommentPlace(value: DocumentData, selected: FieldValue): DocumentDa
 
 export function documentFieldChange(changes: readonly FieldChange[], target: DocumentFieldTarget): FieldChange | undefined {
   if (target.action === 'commentPlaceAction') return placeOfCommentChange(changes);
+  if (target.action === 'occasionPassagesAction') return occasionPassagesChange(changes);
   const path = documentFieldPath(target);
   const root = changes.find(change => change.path.length === 1 && change.path[0] === path[0]);
   if (!root || path.length === 1) return root;
@@ -331,6 +335,7 @@ export function documentFieldChange(changes: readonly FieldChange[], target: Doc
 }
 
 export function replaceOrderedDocumentField(changes: FieldChange[], target: DocumentFieldTarget, before: FieldValue, after: FieldValue): FieldChange[] {
+  if (target.action === 'occasionPassagesAction') return replaceOccasionPassages(changes, before, after);
   const path = documentFieldPath(target);
   const update = (root: FieldValue, leaf: FieldValue): FieldValue => target.action === 'commentPlaceAction'
     ? { ...root, value: replaceCommentReference(root.value, leaf) }
@@ -534,7 +539,7 @@ export function captureStudyNoteType(baseline: ResourceSnapshot, value: Document
 }
 
 type SermonTextTarget = typeof SERMON_TITLE | typeof SERMON_VERSE;
-type CapturedMetadataTarget = typeof SERMON_PLAN_MODE | typeof SERMON_REPEATED_WORDS | SermonTextTarget | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | CouncilFieldTarget | GroupFieldTarget | typeof GROUP_DESCRIPTION | StudyNoteDraftField | CommentKindDraftField | CommentPlaceDraftField | PrayerStatusTarget | PrayerTextTarget | AccountPreferenceTarget | HardQuestionFieldTarget;
+type CapturedMetadataTarget = typeof OCCASION_PASSAGES | typeof SERMON_PLAN_MODE | typeof SERMON_REPEATED_WORDS | SermonTextTarget | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | CouncilFieldTarget | GroupFieldTarget | typeof GROUP_DESCRIPTION | StudyNoteDraftField | CommentKindDraftField | CommentPlaceDraftField | PrayerStatusTarget | PrayerTextTarget | AccountPreferenceTarget | HardQuestionFieldTarget;
 
 function knownMetadataFieldPredecessor(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined,
   target: CapturedMetadataTarget, value: string | FieldValue, records: readonly CommitRequest[]): string | undefined {
@@ -546,6 +551,7 @@ function knownMetadataFieldPredecessor(baseline: ResourceSnapshot, predecessor: 
     if (request.owner !== predecessor.owner || !equalValues(request.baseline.resource, baseline.resource)
       || request.baseline.metadata?.generation !== baseline.metadata?.generation || !equalValues(target.field === 'scriptureRefs' ? leadingReferenceValue(request.value)
         : target.field === 'heldAt' ? councilLifecycleValue(request.value)
+        : target.action === 'occasionPassagesAction' ? occasionPassages(request.value)
         : target.field === 'church' || target.field === 'date' || target.field === 'description' || isStudyNoteDraftField(target) || target.field === 'paragraph' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'prayerTextActions' || target.action === 'hardQuestionFieldActions' || 'path' in target ? readField(request.value ?? {}, documentFieldPath(target)) : request.value?.[target.field], value)
       || ['cancelled', 'refused', 'conflict'].includes(request.state)) break;
     const action = capturedDocumentField(request, target);
@@ -712,12 +718,12 @@ function captureSermonField(baseline: ResourceSnapshot, predecessor: CommitReque
 }
 
 function captureStoredMetadataField(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined, draft: DocumentData | null,
-  target: typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | typeof SERMON_REPEATED_WORDS | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | AccountPreferenceTarget | HardQuestionFieldTarget, time: ActionTime | null, records: readonly CommitRequest[]): DocumentFieldObservation<FieldValue> | undefined {
+  target: typeof OCCASION_PASSAGES | typeof SERMON_CHURCH | typeof SERMON_GOAL_TYPE | typeof SERMON_REPEATED_WORDS | SermonThesisTarget | PreparationTextTarget | PreparationConfirmationTarget | SeriesFieldTarget | AccountPreferenceTarget | HardQuestionFieldTarget, time: ActionTime | null, records: readonly CommitRequest[]): DocumentFieldObservation<FieldValue> | undefined {
   if (!draft) return undefined;
   const original = (predecessor ? predecessor.value : baseline.value) ?? {};
-  const before = readField(original, documentFieldPath(target));
-  const after = readField(draft, documentFieldPath(target));
-  if (!acceptsDocumentField(before, target) || !acceptsDocumentField(after, target) || equalValues(before, after)) return undefined;
+  const before = documentFieldValue(original, target);
+  const after = documentFieldValue(draft, target);
+  if (!before || !after || !acceptsDocumentField(before, target) || !acceptsDocumentField(after, target) || equalValues(before, after)) return undefined;
   const predecessorOperationId = knownMetadataFieldPredecessor(baseline, predecessor, target, before, records);
   return { before, after, time, observedRevision: baseline.metadata!.revision, ...(predecessorOperationId && { predecessorOperationId }) };
 }
@@ -767,7 +773,17 @@ export function captureDocumentMetadataFields(baseline: ResourceSnapshot, predec
   draft: DocumentData | null, captured: ActionTime | null | undefined, records: readonly CommitRequest[],
   preferenceFields?: readonly AccountPreferenceField[], sermonMetadataReview?: SermonMetadataReviewProofs, seriesFieldReview?: SeriesFieldReview,
   hardQuestionFieldReview?: HardQuestionFieldReview) {
-  if (captured === undefined || !baseline.metadata || baseline.metadata.deleted) return {};
+  if (!baseline.metadata || baseline.metadata.deleted) return {};
+  // A version chosen in a comparison can come without a time. It still names the copy it was chosen on, or the server would ask again.
+  if (baseline.resource.collection === 'occasionPlaces') {
+    const passages = captureStoredMetadataField(baseline, predecessor, draft, OCCASION_PASSAGES, boundedCapturedActionTime(captured) ?? null, records);
+    return passages ? { occasionPassagesAction: passages } : {};
+  }
+  if (captured === undefined) {
+    const rank = baseline.resource.collection === 'hardQuestionThemes'
+      ? captureStoredMetadataField(baseline, predecessor, draft, HARD_QUESTION_THEME_RANK, null, records) : undefined;
+    return rank ? { hardQuestionFieldActions: { rank } } : {};
+  }
   const time = captured === null ? null : boundedCapturedActionTime(captured);
   if (time === undefined) return {};
   if (baseline.resource.collection === 'users') {
@@ -1289,6 +1305,7 @@ export function pendingDocumentFieldAncestor(record: CommitRequest, before: Docu
     const stored = documentFieldValue(accepted.value, target);
     if (!stored || !acceptsDocumentField(stored, target)) return value;
     const rebased = target.action === 'commentPlaceAction' ? withCommentPlace(value, stored)
+      : target.action === 'occasionPassagesAction' ? withOccasionPassages(value, stored)
       : 'path' in target ? writeField(value, target.path, stored) : withDocumentFieldValue(value, target.field, stored);
     if (target.action !== 'seriesFieldActions' || target.field !== 'title' || record.value?.title !== record.value?.theme) return rebased;
     const mirror = readField(accepted.value!, ['theme']);
@@ -1307,6 +1324,7 @@ export function documentFieldCommandAncestor(working: ResourceSnapshot, action: 
   if (!working.value || working.metadata?.deleted) return working;
   const selected = observedValue(action.before);
   const value = target.action === 'commentPlaceAction' ? withCommentPlace(working.value, selected)
+    : target.action === 'occasionPassagesAction' ? withOccasionPassages(working.value, selected)
     : 'path' in target ? writeField(working.value, target.path, selected) : withDocumentFieldValue(working.value, target.field, selected);
   return { ...working, value: target.field === 'title' && action.openingTheme !== undefined ? { ...value, theme: action.openingTheme } : value };
 }
@@ -1352,7 +1370,7 @@ export function withDocumentFieldAction(command: DataCommand, target: DocumentFi
   }
   if (target.action === 'prayerAnsweredAtAction') return { ...command, prayerAnsweredAtAction: { ...stamp, ...(action.reviewed && { reviewed: true }) } };
   if (target.field === 'heldAt' && !matchesCouncilLifecycle(command.changes, change)) return command;
-  if (target.action === 'groupDescriptionAction' || 'path' in target || target.field === 'date' || target.field === 'heldAt') return { ...command, [target.action]: stamp };
+  if (target.action === 'groupDescriptionAction' || target.action === 'occasionPassagesAction' || 'path' in target || target.field === 'date' || target.field === 'heldAt') return { ...command, [target.action]: stamp };
   if (target.action === 'studyNoteContentAction') return { ...command, studyNoteContentAction: { ...stamp, ...(action.reviewed && { reviewed: true }) } };
   if (target.action === 'studyNoteTitleAction' || target.action === 'studyNoteTypeAction' || target.action === 'planTemplateNameAction' || target.action === 'tagColorAction') return { ...command, [target.action]: stamp };
   if (typeof action.before !== 'string' || typeof action.after !== 'string') return command;

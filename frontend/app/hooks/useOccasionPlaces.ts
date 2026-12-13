@@ -158,6 +158,7 @@ export function useOccasionPlaces(occasionId: string | null) {
     replace: async (place: OwnPlace, refs: readonly OwnPlaceRef[], seen: readonly OwnPlaceRef[] = place.refs): Promise<'unchanged' | 'changed' | 'apart'> => {
       if (!refs.length || written(refs) === written(seen)) return 'unchanged';
       let changed = 0;
+      const time = actions.captureActionTime() ?? null;
       for (const id of place.ids) {
         if (!places.some((shown) => shown.ids.includes(id))) continue;
         try {
@@ -167,7 +168,7 @@ export function useOccasionPlaces(occasionId: string | null) {
             changed += 1;
             const { ref: _ref, refs: _refs, ...kept } = current;
             return { ...kept, ...(refs.length > 1 ? { refs: refs.map(keptRef) } : { ref: keptRef(refs[0]) }), updatedAt: new Date().toISOString() };
-          }), () => undefined);
+          }, { kind: 'document-metadata', time }), () => undefined);
         } catch (error) {
           // A twin refused after the change is kept in another writing: the old one stays in sight beside it, a place
           // the bin can take — never a failure said over a change that is in (Codex review, round 4).

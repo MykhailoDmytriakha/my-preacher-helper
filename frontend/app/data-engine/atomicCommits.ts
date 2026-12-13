@@ -26,9 +26,11 @@ import { appendHardQuestionGroup, HARD_QUESTION_GROUP_CREATE } from './hardQuest
 import { HARD_QUESTION_GROUP_TITLE } from './hardQuestionGroupTitleAction';
 import { hardQuestionPlacementField } from './hardQuestionPlacement';
 import { hardQuestionRankOpening, HARD_QUESTION_REORDER, type CapturedHardQuestionRankWitness, type HardQuestionRankScope, type HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
+import { isCapturedThemeOrderConflict } from './hardQuestionThemeOrder';
 import { isCapturedHomileticConflict } from './homileticPlanCapture';
 import { membershipEditorId, projectCapturedMembership, seriesCommandParticipant } from './membershipIntent';
 import { membershipStageChanged } from './membershipStageKey';
+import { isOccasionPassagesConflict } from './occasionPassagesField';
 import { mergeOutlineAfterAcknowledgement } from './outlinePlacementRepair';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { projectResourceOutlinePoint } from './outlinePointPlacement';
@@ -384,6 +386,8 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       || isCapturedHardQuestionBasisConflict(conflict, request)
       || (record.hardQuestionPlacement && hardQuestionPlacementField(conflict.path))
       || isCapturedHomileticConflict(conflict, request)
+      || isCapturedThemeOrderConflict(conflict, request)
+      || (record.occasionPassagesAction && isOccasionPassagesConflict(conflict))
       || isCapturedAutosaveRowFieldConflict(conflict, request)
       || GROUP_MEETING_FIELDS.some(field => {
         const meeting = record.groupMeetingFieldActions?.[field];

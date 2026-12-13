@@ -14,6 +14,7 @@ import { rankForAppend, sortByRank } from '@/utils/listRank';
 import { awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
 
 import type { HardQuestionRankCollection, HardQuestionRankScope } from '@/data-engine/hardQuestionRankOrder';
+import type { ThemeList } from '@/data-engine/hardQuestionThemeOrder';
 import type { HardQuestionGroupTitleOpening, HardQuestionPlacementOpening } from '@/data-engine/react.client';
 import type { DocumentData, EditorCommitAction } from '@/data-engine/types';
 import type { HardQuestion, HardQuestionBasis, HardQuestionGroup, HardQuestionTheme } from '@/models/models';
@@ -336,8 +337,11 @@ export function useHardQuestions() {
   /** Removes a group; its questions stay in the theme, without a group. */
   const removeGroup = useCallback((themeId: string, groupId: string) =>
     changeTheme(themeId, ({ groups }) => ({ groups: groups.filter((group) => entryId(group) !== groupId) })), [changeTheme]);
-  const moveGroup = useCallback((themeId: string, groupId: string, target: MoveTarget) =>
-    changeTheme(themeId, ({ groups }) => ({ groups: moveStored(groups, groupId, target) })), [changeTheme]);
+  /** A group or a basis carried by an arrow or a drag: the moment of the gesture goes with it, so the later of two moves stands. */
+  const moveRow = useCallback((themeId: string, list: ThemeList, rowId: string, target: MoveTarget) =>
+    changeTheme(themeId, lists => ({ [list]: moveStored(lists[list], rowId, target) }),
+      { kind: 'document-metadata', time: actions.captureActionTime() ?? null, hardQuestionThemeRow: { list, rowId } }), [actions, changeTheme]);
+  const moveGroup = useCallback((themeId: string, groupId: string, target: MoveTarget) => moveRow(themeId, 'groups', groupId, target), [moveRow]);
 
   const saveBasis = useCallback((themeId: string, basis: Omit<HardQuestionBasis, 'id'> & { id?: string }) => {
     const title = cleanText(basis.title);
@@ -362,8 +366,7 @@ export function useHardQuestions() {
   /** Removes a basis; the answers that rested on it keep their words and simply stop pointing to it. */
   const removeBasis = useCallback((themeId: string, basisId: string) =>
     changeTheme(themeId, ({ bases }) => ({ bases: bases.filter((basis) => entryId(basis) !== basisId) })), [changeTheme]);
-  const moveBasis = useCallback((themeId: string, basisId: string, target: MoveTarget) =>
-    changeTheme(themeId, ({ bases }) => ({ bases: moveStored(bases, basisId, target) })), [changeTheme]);
+  const moveBasis = useCallback((themeId: string, basisId: string, target: MoveTarget) => moveRow(themeId, 'bases', basisId, target), [moveRow]);
 
   const loading = Boolean(uid) && (themesCollection.loading || questionsCollection.loading);
   return {

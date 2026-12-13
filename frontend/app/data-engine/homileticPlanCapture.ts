@@ -1,18 +1,18 @@
 import { newClientId } from '@/utils/clientId';
-import { projectServiceOrderStep, stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, writeField } from './fieldValues';
 import { homileticListPath, homileticLists, homileticTitleCommandChange, homileticTitlePolicy, readHomileticList } from './homileticPlan';
-import { homileticMovesInList, matchesHomileticMoveSequence } from './homileticPlanMoves';
+import { homileticMovesInList } from './homileticPlanMoves';
+import { matchesRowMoves, restoreRowOpening, stampRowMoves } from './movedRows';
 import { knownRowDetailPredecessor } from './rowDetailCapture';
 import { boundedRowId, matchesRowAction } from './rowFieldAction';
 import { retainedStepOrderChanged } from './serviceOrderStepPlacement';
 
 import type { ActionTime } from './actionClock';
 import type { CommitRequest } from './commits';
-import type { HomileticList, HomileticMoveActions, HomileticMoveGesture, HomileticPositionReviews, HomileticTitleActions } from './homileticPlan';
-import type { ConflictDetail, DocumentData, FieldChange, ResourceSnapshot, ServiceOrderStepGap } from './types';
+import type { HomileticMoveActions, HomileticMoveGesture, HomileticPositionReviews, HomileticTitleActions } from './homileticPlan';
+import type { ConflictDetail, DocumentData, FieldChange, ResourceSnapshot } from './types';
 
 export function captureHomileticTitles(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined,
   draft: DocumentData | null, captured: ActionTime | null | undefined, records: readonly CommitRequest[]): HomileticTitleActions | undefined {
@@ -60,36 +60,16 @@ export function captureHomileticMoves(baseline: ResourceSnapshot, predecessor: C
   const observed = time === null ? null : boundedCapturedActionTime(time);
   if (observed === undefined) return;
   const opening = predecessor?.value ?? baseline.value;
-  const byId = new Map(records.map(record => [record.id, record]));
   const result: HomileticMoveActions = {};
   for (const list of homileticLists) {
     const before = readHomileticList(opening?.preparation, list), after = readHomileticList(draft?.preparation, list);
     if (!before || !after) continue;
     const moves = homileticMovesInList(gestures, list, before, after);
-    if (!matchesHomileticMoveSequence(before, after, moves)) continue;
-    const previous = moves.map(move => precedingMove(predecessor, byId, list, move.stepId, move.opening, baseline));
-    const queueId = previous.find(Boolean)?.queueId ?? newClientId();
-    result[list] = moves.map((move, index) => {
-      const prior = previous[index];
-      return { ...move, queueId, observedRevision: metadata.revision, time: observed,
-        ...(prior?.queueId === queueId && { predecessorOperationId: prior.operationId }) };
-    });
+    if (!matchesRowMoves(before, after, moves)) continue;
+    result[list] = stampRowMoves(moves, { baseline, predecessor, records, time: observed, newQueueId: newClientId },
+      { rows: value => readHomileticList(value?.preparation, list), moves: request => request.homileticMoveActions?.[list] });
   }
   return Object.keys(result).length ? result : undefined;
-}
-
-function precedingMove(predecessor: CommitRequest | undefined, requests: ReadonlyMap<string, CommitRequest>, list: HomileticList,
-  rowId: string, gap: ServiceOrderStepGap, baseline: ResourceSnapshot): { operationId: string; queueId: string } | undefined {
-  const visited = new Set<string>();
-  for (let request = predecessor; request && !visited.has(request.id); request = requests.get(request.predecessor ?? '')) {
-    const rows = readHomileticList(request.value?.preparation, list);
-    if (request.owner !== predecessor?.owner || !equalValues(request.baseline.resource, baseline.resource)
-      || request.baseline.metadata?.generation !== baseline.metadata?.generation || ['cancelled', 'refused', 'conflict'].includes(request.state)
-      || !rows || !equalValues(stepGap(rows, rowId), gap)) break;
-    const action = request.homileticMoveActions?.[list]?.filter(move => move.stepId === rowId).at(-1);
-    if (action) return equalValues(action.destination, gap) ? { operationId: request.id, queueId: action.queueId } : undefined;
-    visited.add(request.id);
-  }
 }
 
 export function matchingHomileticMoves(changes: FieldChange[], captured: HomileticMoveActions | undefined): HomileticMoveActions | undefined {
@@ -97,7 +77,7 @@ export function matchingHomileticMoves(changes: FieldChange[], captured: Homilet
   const result: HomileticMoveActions = {};
   for (const list of homileticLists) {
     const change = homileticTitleCommandChange(changes, list), actions = captured[list];
-    if (change && actions && matchesHomileticMoveSequence(change.before.value, change.after.value, actions)) result[list] = actions;
+    if (change && actions && matchesRowMoves(change.before.value, change.after.value, actions)) result[list] = actions;
   }
   return Object.keys(result).length ? result : undefined;
 }
@@ -124,28 +104,13 @@ export function restoreHomileticOpenings(source: ResourceSnapshot, record: Commi
     const live = readHomileticList(value.preparation, list), intended = readHomileticList(record.intended?.preparation, list);
     if (!live || !intended) continue;
     const proposedTitles = new Map(intended.map(row => [row.id, row.title]));
-    let rows = moves?.length ? restoreMoveOpening(live, intended, moves) : live;
+    let rows = moves?.length ? restoreRowOpening(live, intended, moves) : live;
     for (const action of titleActions ?? []) if (proposedTitles.get(action.rowId) === action.after) {
       rows = rows.map(row => row.id === action.rowId ? { ...row, title: action.before } : row);
     }
     if (rows !== live) value = writeField(value, homileticListPath(list), { exists: true, value: rows });
   }
   return value === source.value ? source : { ...source, value };
-}
-
-function restoreMoveOpening<Row extends { id: string }>(live: Row[], intended: Row[], moves: NonNullable<HomileticMoveActions[HomileticList]>): Row[] {
-  const current = new Map(live.map(row => [row.id, row]));
-  let opening = intended.filter(row => current.has(row.id));
-  for (const move of [...moves].reverse()) {
-    if (!equalValues(stepGap(opening, move.stepId), move.destination)) return live;
-    const previous = projectServiceOrderStep(opening, move.stepId, move.opening);
-    if (!previous || !equalValues(stepGap(previous, move.stepId), move.opening)) return live;
-    opening = previous;
-  }
-  const known = new Set(opening.map(row => row.id));
-  const ordered = opening.flatMap(row => current.get(row.id) ?? []);
-  let index = 0;
-  return live.map(row => known.has(row.id) ? ordered[index++] ?? row : row);
 }
 
 export function matchingHomileticPositionReviews(changes: FieldChange[], record: CommitRequest): HomileticPositionReviews | undefined {

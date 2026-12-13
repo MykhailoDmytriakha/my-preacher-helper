@@ -16,6 +16,7 @@ import { commandFingerprint, equalValues, object, readField } from './fieldValue
 import { GROUP_FLOW_TEXT_QUEUED, GROUP_FLOW_TEXT_SETTLED } from './groupFlowTitleAction';
 import { HARD_QUESTION_FIELD_QUEUED, HARD_QUESTION_FIELD_REVIEW, HARD_QUESTION_FIELD_SETTLED, HARD_QUESTION_LIST_PROJECTION, hardQuestionBasisTheme } from './hardQuestionFieldAction';
 import { compatibleQuestionConfirmations, confirmQuestionItems, nextHardQuestionListMemberships, planHardQuestionList, readCarriedQuestionItems } from './hardQuestionListOrder.server';
+import { occasionPassagesComparison } from './occasionPassagesField';
 import { PRAYER_STATUS_FIELDS, PRAYER_STATUS_QUEUED, PRAYER_STATUS_REVIEW, PRAYER_STATUS_SETTLED } from './prayerStatusAction';
 import { PRAYER_TEXT_QUEUED, PRAYER_TEXT_SETTLED } from './prayerTextAction';
 import { proofRevision, rowConflictPath, rowConflictValue } from './rowFieldAction';
@@ -55,7 +56,7 @@ type DocumentFieldOrder = {
   uncertain?: ConflictDetail[];
 };
 
-const usesDigest = (target: DocumentFieldTarget) => isLongTextDocumentField(target) || 'list' in target || 'path' in target || target.field === 'color' || target.field === 'verse' || target.field === 'church' || target.field === 'date' || target.field === 'heldAt' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'studyNoteTitleAction' || target.action === 'studyNoteTypeAction' || target.action === 'commentKindAction' || target.action === 'commentPlaceAction' || target.action === 'planTemplateNameAction';
+const usesDigest = (target: DocumentFieldTarget) => isLongTextDocumentField(target) || target.action === 'occasionPassagesAction' || 'list' in target || 'path' in target || target.field === 'color' || target.field === 'verse' || target.field === 'church' || target.field === 'date' || target.field === 'heldAt' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'studyNoteTitleAction' || target.action === 'studyNoteTypeAction' || target.action === 'commentKindAction' || target.action === 'commentPlaceAction' || target.action === 'planTemplateNameAction';
 const presentWordList = (value: FieldValue): FieldValue => value.exists ? value : { exists: true, value: [] };
 const sameFieldOpening = (first: FieldValue, second: FieldValue, target: DocumentFieldTarget) =>
   target.action === 'sermonRepeatedWordsAction' ? equalValues(presentWordList(first), presentWordList(second)) : equalValues(first, second);
@@ -85,7 +86,7 @@ const tracksScalarReturns = (target: DocumentFieldTarget) =>
     || target.action === 'sermonThesisFieldActions' || target.action === 'serviceOrderTitleAction'
     || target.action === 'groupTitleAction' || target.action === 'groupStatusAction'
     || target.action === 'prayerTitleAction' || target.action === 'prayerStatusAction' || target.action === 'prayerAnsweredAtAction'
-    || target.action === 'planTemplateNameAction'
+    || target.action === 'planTemplateNameAction' || target.action === 'occasionPassagesAction'
     || target.action === 'councilTitleAction' || target.action === 'councilDateAction' || target.action === 'councilLifecycleAction'
     || target.action === 'tagColorAction' || target.action === 'hardQuestionFieldActions'
     || (target.action === 'seriesFieldActions' && target.field !== 'description');
@@ -378,12 +379,12 @@ function orderDocumentField(command: DataCommand, current: ResourceSnapshot, raw
     }
     return order;
   }
-  if (isLongTextDocumentField(target) && !previous && action.observedRevision < current.metadata.revision
+  if ((isLongTextDocumentField(target) || target.action === 'occasionPassagesAction') && !previous && action.observedRevision < current.metadata.revision
     && equalValues(action.before, stored) && !equalValues(action.after, stored)) {
     const past = pastFieldOpenings(raw, target);
     // Before this field was tracked, the document revision is the only indication that the
     // cached opening may have changed and returned. There is no safe automatic winner.
-    if (target.action === 'hardQuestionFieldActions' || past === null || past?.includes(fieldDigest(stored, target))) {
+    if (target.action === 'hardQuestionFieldActions' || target.action === 'occasionPassagesAction' || past === null || past?.includes(fieldDigest(stored, target))) {
       return { command, uncertain: [{ path: change.path, ...(commentText && { code: COMMENT_TEXT_REVIEW }),
         base: change.before, mine: change.after, theirs: stored }] };
     }
@@ -456,7 +457,7 @@ export function orderDocumentFields(command: DataCommand, current: ResourceSnaps
     } else command = order.command;
     return { target, order };
   });
-  const uncertain = fields.flatMap(({ order }) => order.uncertain ?? []);
+  const uncertain = fields.flatMap(({ order }) => order.uncertain ?? []).flatMap(occasionPassagesComparison);
   if (command.kind === 'update' && command.resource.collection === 'prayerRequests'
     && uncertain.some(item => item.code === PRAYER_STATUS_REVIEW && item.path[0] === 'status' && item.mine.value === 'answered')
     && !uncertain.some(item => item.path[0] === 'answeredAt')) {
@@ -589,7 +590,7 @@ export function metadataAfterDocumentFields(snapshot: ResourceSnapshot, raw: Rec
     const scopeChanged = referenceChanged || placeScopeChanged;
     const order = scopeChanged ? undefined : fields?.fields.find(item => item.target === target)?.order;
     const rawMetadata = raw?._dataEngine;
-    const rawValue = target.action === 'commentPlaceAction' ? documentFieldValue((raw ?? {}) as DocumentData, target)
+    const rawValue = target.action === 'commentPlaceAction' || target.action === 'occasionPassagesAction' ? documentFieldValue((raw ?? {}) as DocumentData, target)
       : readField((raw ?? {}) as DocumentData, documentFieldPath(target));
     const changed = target.causal === true && (scopeChanged || !equalValues(rawValue, value));
     if (target.action === 'sermonPreparationTextActions' && !value.exists && !changed

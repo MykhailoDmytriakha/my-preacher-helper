@@ -1,7 +1,7 @@
 import { mergeSections } from '@/utils/mergeSections';
 import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/utils/thoughtOrdering';
 
-import { object } from './fieldValues';
+import { equalValues, object } from './fieldValues';
 import { prepareOutlinePlacementRepair } from './outlinePlacementRepair';
 import { mergeFields } from './protocol';
 import { orderRowDetails, wasRepairedFrom } from './rowDetailOrder.server';
@@ -86,6 +86,25 @@ function withoutDisputedLocations(command: DataCommand, conflicts: readonly Conf
     ? { ...change, before: align(change.before), after: align(change.after) } : change) };
 }
 
+const isList = (value: unknown): value is string[] => Array.isArray(value) && value.every(id => typeof id === 'string');
+/**
+ * Two moves kept a card under the same node, and nothing says which was later. The lists can look untouched, because the other device put the card
+ * back where this Save found it: the person compares the two orders, or that return would be lost without a word.
+ */
+function unorderedCards({ path, before, after }: FieldChange, live: DocumentData, cards: readonly string[]): ConflictDetail[] {
+  const board = live[path[0]];
+  if (path.length !== 1 || (path[0] !== 'structure' && path[0] !== 'thoughtsBySection') || !object(before.value) || !object(after.value) || !object(board)) return [];
+  const opening = before.value, proposed = after.value;
+  return Object.keys(proposed).flatMap(section => {
+    const [was, mine, theirs] = [opening[section], proposed[section], board[section]];
+    if (!isList(was) || !isList(mine) || !isList(theirs)) return [];
+    const shared = new Set(was.filter(id => mine.includes(id)));
+    const reordered = !equalValues(was.filter(id => shared.has(id)), mine.filter(id => shared.has(id)));
+    return reordered && !equalValues(mine, theirs) && cards.some(id => shared.has(id))
+      ? [{ path: [path[0], section], base: { exists: true, value: was }, mine: { exists: true, value: mine }, theirs: { exists: true, value: theirs } }] : [];
+  });
+}
+
 /** Move-related board order follows the winning assignment, while other rows and words still merge normally. */
 export function orderThoughtPlacement(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs: number,
   authoredCommand = command) {
@@ -99,6 +118,10 @@ export function orderThoughtPlacement(command: DataCommand, current: ResourceSna
   const rowOrder = orderRowDetails(positioned, current, raw, serverMs, THOUGHT_PLACEMENT_POLICY);
   const order = { ...rowOrder, uncertain: [...rowOrder.uncertain, ...uncertain, ...boardRepair?.conflicts ?? []] };
   const normalized = alignThoughtPlacementRepresentation(withoutDisputedLocations(order.command, order.uncertain), current);
+  const unordered = (order.fields.get('outlineLocation') ?? []).flatMap(plan => plan.ambiguousSameValue && plan.sameValueWithoutOrder ? [plan.sameValueWithoutOrder] : []);
+  if (unordered.length && normalized.kind === 'update' && current.value) {
+    order.uncertain.push(...normalized.changes.flatMap(change => unorderedCards(change, current.value!, unordered)));
+  }
   const decisions = (order.fields.get('outlineLocation') ?? []).flatMap(({ displaced, stamp, uncertain, rebasedRepair, supersededSameValue, laterSameValue }): Decision[] => {
     if (rebasedRepair) return [{ rowId: rebasedRepair, incomingWins: true }];
     // Both moves kept the card under the same node. Only its place among the cards differs, and that follows the later one.

@@ -77,10 +77,11 @@ describe('the pastor\'s own places — changed by hand', () => {
     for (const key of Object.keys(stored)) delete stored[key];
     for (const document of shown) stored[document.id] = document.value;
     Object.assign(stored, held);
-    jest.mocked(useDocumentActions).mockReturnValue({ create: created, remove: mockRemove, commit: committed } as unknown as ReturnType<typeof useDocumentActions>);
+    jest.mocked(useDocumentActions).mockReturnValue({ create: created, remove: mockRemove, commit: committed, captureActionTime: () => time } as unknown as ReturnType<typeof useDocumentActions>);
     jest.mocked(useDataCollection).mockReturnValue({ state: { complete: true, documents: shown.map((d) => row(d.id, d.value)) } } as unknown as ReturnType<typeof useDataCollection>);
     return renderHook(() => useOccasionPlaces('grief')).result;
   };
+  const time = { earliestMs: 100, latestMs: 110 };
   const single = (createdAt: string) => ({ userId: 'owner', occasionId: 'grief', ref: mat, createdAt });
   beforeEach(() => { order.length = 0; mockRemove.mockClear(); created.mockClear(); committed.mockClear(); });
 
@@ -89,6 +90,8 @@ describe('the pastor\'s own places — changed by hand', () => {
     await expect(result.current.replace(result.current.places[0], [mat, heb])).resolves.toBe('changed');
 
     expect(order).toEqual(['commit:a', 'commit:b']);
+    // Both twins were changed by one touch, so they carry its one moment.
+    for (const id of ['a', 'b']) expect(committed).toHaveBeenCalledWith({ collection: 'occasionPlaces', id }, expect.any(Function), { kind: 'document-metadata', time });
     expect(stored.a).toEqual(expect.objectContaining({ refs: [mat, heb], createdAt: '2026-11-01T00:00:00Z' }));
     expect(stored.a).not.toHaveProperty('ref');
     expect(stored.b).toEqual(expect.objectContaining({ refs: [mat, heb], createdAt: '2026-11-02T00:00:00Z' }));

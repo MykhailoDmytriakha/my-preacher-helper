@@ -12,7 +12,7 @@ export const updateActionTimePaths = [
   ...[
     'commentKindAction', 'commentPlaceAction', 'councilDateAction', 'councilLifecycleAction', 'councilTitleAction',
     'councilTopicPlacement', 'groupDescriptionAction', 'groupFlowStepPlacement', 'groupStatusAction', 'groupTitleAction',
-    'hardQuestionPlacement', 'meetingDateAction', 'outlinePointPlacement', 'planTemplateNameAction',
+    'hardQuestionPlacement', 'meetingDateAction', 'occasionPassagesAction', 'outlinePointPlacement', 'planTemplateNameAction',
     'prayerAnsweredAtAction', 'prayerStatusAction', 'prayerTitleAction', 'preachDateAction', 'scratchPlacement',
     'sermonChurchAction', 'sermonGoalTypeAction', 'sermonPlanModeAction', 'sermonRepeatedWordsAction', 'sermonTitleAction',
     'sermonVerseAction', 'serviceOrderPlacement', 'serviceOrderStepPlacement', 'serviceOrderTitleAction', 'sourceNoteLinkAction',
@@ -38,7 +38,7 @@ export const updateActionTimePaths = [
   ].map(key => key + '.*.time'),
   'hardQuestionBasisFieldActions.*.carriedItems.time', 'hardQuestionFieldActions.*.carriedItems.time',
   'hardQuestionBasisRowActions.*.[].time', 'hardQuestionBasisRowActions.*.[].carriedItems.time',
-  'homileticMoveActions.*.[].time', 'homileticTitleActions.*.[].time',
+  'homileticMoveActions.*.[].time', 'homileticTitleActions.*.[].time', 'hardQuestionThemeMoves.*.[].time',
 ].map(path => path.split('.'));
 const createPaths = [strokeTime.split('.')];
 const memberCreationPaths = [['edit', 'membership', 'time']];

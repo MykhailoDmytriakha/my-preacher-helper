@@ -1,42 +1,26 @@
 import { documentProofHeadroom } from './documentProofBudget.server';
-import { equalValues, object, writeField } from './fieldValues';
-import { homileticCrossingProofKey, metadataAfterHomileticCrossings } from './homileticCrossings.server';
-import { homileticPlacementProofKey, homileticPlacementTracking, planHomileticMoves, type HomileticMoveWrite } from './homileticPlacement.server';
-import { homileticListPath, homileticLists, homileticTitleCommandChange, homileticTitlePolicy, HOMILETIC_POSITION_PROJECTION, HOMILETIC_POSITION_REVIEW, HOMILETIC_TITLE_PROJECTION, HOMILETIC_TITLE_REVIEW, readHomileticList } from './homileticPlan';
-import { metadataAfterRowDetails, needsLegacyRowDetailOpeningReview, orderRowDetails, readRowDetailProof, rowDetailPreviousValues } from './rowDetailOrder.server';
+import { object, writeField } from './fieldValues';
+import { homileticCrossingProofKey } from './homileticCrossings.server';
+import { homileticPlacementProofKey, homileticRows } from './homileticPlacement.server';
+import { homileticListPath, homileticLists, homileticTitleCommandChange, homileticTitlePolicy, HOMILETIC_POSITION_PROJECTION, HOMILETIC_TITLE_PROJECTION, HOMILETIC_TITLE_REVIEW, readHomileticList } from './homileticPlan';
+import { metadataAfterRowMoves, planRowMoves, returnedRowOrder, rowOrderComparison, seesRowOrder, type RowMoveWrite } from './movedRows.server';
+import { metadataAfterRowDetails, needsLegacyRowDetailOpeningReview, orderRowDetails } from './rowDetailOrder.server';
 import { readRowObservation } from './rowFieldOrder.server';
-import { retainedStepOrderChanged } from './serviceOrderStepPlacement';
 
 import type { HomileticList } from './homileticPlan';
-import type { RowDetailPolicy } from './rowDetailAction';
 import type { RowDetailOrder } from './rowDetailOrder.server';
 import type { ConflictDetail, DataCommand, DocumentData, EngineMetadata, FieldChange, ResourceSnapshot } from './types';
 
-const layoutId = 'layout';
-const isString = (value: unknown): value is string => typeof value === 'string';
-const isIds = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
-const rowsIds = (rows: readonly { id: string }[]) => rows.map(row => row.id);
-
 type Rows = NonNullable<ReturnType<typeof readHomileticList>>;
-type Frame = 'title' | 'order';
-
-function layoutPolicy(list: HomileticList): RowDetailPolicy<'order', string[]> {
-  return {
-    collection: 'sermons', fields: ['order'], birth: { field: list, leaf: 'id', accepts: isString },
-    target: () => ({ field: list, leaf: 'order', accepts: isIds }), proofs: `homiletic-${list}-order`,
-    actions: '', rememberOpenings: true, history: '',
-  };
-}
-
 type TitleOrder = RowDetailOrder<'title', string>;
 type Update = Extract<DataCommand, { kind: 'update' }>;
 
 export function homileticTitleSnapshot(snapshot: ResourceSnapshot, list: HomileticList): ResourceSnapshot {
-  return { ...snapshot, value: frameRows(list, readHomileticList(snapshot.value?.preparation, list), 'title') };
+  return { ...snapshot, value: frameRows(list, readHomileticList(snapshot.value?.preparation, list)) };
 }
 
-function frameRows(list: HomileticList, rows: Rows | undefined, frame: Frame): DocumentData {
-  return rows === undefined ? {} : { [list]: frame === 'title' ? rows : [{ id: layoutId, order: rowsIds(rows) }] };
+function frameRows(list: HomileticList, rows: Rows | undefined): DocumentData {
+  return rows === undefined ? {} : { [list]: rows };
 }
 
 /** Read the shared row history against the two nested, independent lists. */
@@ -48,13 +32,10 @@ export function metadataAfterHomileticPlans(snapshot: ResourceSnapshot, raw: Rec
     const rows = readHomileticList(snapshot.value.preparation, list);
     if (!rows) continue;
     const before = readHomileticList(raw?.preparation, list);
-    const rawTitle = { ...frameRows(list, before, 'title'), _dataEngine: beforeMetadata };
-    const rawLayout = { ...frameRows(list, before, 'order'), _dataEngine: beforeMetadata };
-    const current = { ...snapshot, value: frameRows(list, rows, 'title') };
-    metadata = metadataAfterRowDetails({ ...current, metadata }, rawTitle, homileticTitlePolicy(list), order?.titles.get(list)) ?? metadata;
-    metadata = homileticPlacementTracking(list).metadataAfter({ ...current, metadata }, rawTitle, order?.moves.get(list)?.writes) ?? metadata;
-    metadata = { ...metadata, ...metadataAfterHomileticCrossings(beforeMetadata, list, metadata.revision, rows, order?.moves.get(list)?.crossings) };
-    metadata = metadataAfterRowDetails({ ...snapshot, metadata, value: frameRows(list, rows, 'order') }, rawLayout, layoutPolicy(list)) ?? metadata;
+    const rawFrame = { ...frameRows(list, before), _dataEngine: beforeMetadata };
+    const current = { ...snapshot, value: frameRows(list, rows) };
+    metadata = metadataAfterRowDetails({ ...current, metadata }, rawFrame, homileticTitlePolicy(list), order?.titles.get(list)) ?? metadata;
+    metadata = metadataAfterRowMoves(homileticRows(list), { ...current, metadata }, rawFrame, order?.moves.get(list)) ?? metadata;
   }
   return metadata;
 }
@@ -70,7 +51,7 @@ export function boundHomileticMetadata(value: Record<string, unknown>, metadata:
   const empty = { floor, proofs: [] };
   for (const list of tracked) {
     bounded[homileticTitlePolicy(list).proofs] = { title: empty };
-    bounded[layoutPolicy(list).proofs] = { order: empty };
+    bounded[homileticRows(list).proofs.order] = { order: empty };
     bounded[homileticCrossingProofKey(list)] = empty;
     const key = homileticPlacementProofKey(list);
     const placement = stored[key];
@@ -89,29 +70,6 @@ function titleReturns(list: HomileticList, before: Rows, mine: Rows, stored: Row
     return [{ path: [...homileticListPath(list), 'id:' + row.id, 'title'], code: HOMILETIC_TITLE_REVIEW,
       base: { exists: true, value: opening }, mine: { exists: true, value: row.title }, theirs: { exists: true, value: opening } }];
   });
-}
-
-function positionComparison(list: HomileticList, before: Rows, mine: Rows, stored: Rows): ConflictDetail {
-  return { path: homileticListPath(list), code: HOMILETIC_POSITION_REVIEW,
-    base: { exists: true, value: before }, mine: { exists: true, value: mine }, theirs: { exists: true, value: stored } };
-}
-
-function checkedPositionReview(observed: number, list: HomileticList, before: Rows, stored: Rows, raw: unknown, revision: number) {
-  if (!Number.isSafeInteger(observed) || observed <= 0 || observed > revision || !equalValues(rowsIds(before), rowsIds(stored))) return false;
-  if (observed === revision) return true;
-  const proof = readRowDetailProof(raw, layoutPolicy(list), 'order', layoutId, layoutId, rowsIds(stored), undefined, revision);
-  return Boolean(proof && proof.revision <= observed);
-}
-
-function positionReturn(list: HomileticList, before: Rows, mine: Rows, stored: Rows, raw: unknown, revision: number): ConflictDetail | undefined {
-  if (!retainedStepOrderChanged(before, mine) || !retainedStepOrderChanged(stored, mine)) return;
-  const original = rowsIds(before), live = rowsIds(stored);
-  const target = layoutPolicy(list);
-  const sameRetainedOrder = !retainedStepOrderChanged(before, stored);
-  const unknownOpening = sameRetainedOrder && needsLegacyRowDetailOpeningReview(raw, target, 'order', layoutId, layoutId, live, revision);
-  const returned = unknownOpening || (!equalValues(original, live)
-    && rowDetailPreviousValues(raw, target, 'order', layoutId, layoutId, live, revision)?.(original));
-  if (returned) return positionComparison(list, before, mine, stored);
 }
 
 function observeTitles(command: Update, list: HomileticList, change: FieldChange, revision: number, serverMs: number) {
@@ -158,27 +116,28 @@ function orderHomileticList(command: Update, list: HomileticList, change: FieldC
   const localCommand = { ...command, changes: [localChange], homileticRowTitleActions: [...observations.values()] };
   const titles = observations.size ? orderRowDetails(localCommand, snapshot, raw, serverMs, homileticTitlePolicy(list)) : undefined;
   const titled = titles?.command.kind === 'update' ? titles.command.changes[0] : localChange;
-  const placement = planHomileticMoves(command, list, localChange, snapshot, raw, serverMs, titled);
+  const rows = homileticRows(list);
+  const placement = planRowMoves(rows, command.homileticMoveActions?.[list], command, localChange, snapshot, raw, serverMs, titled);
   const reviews = titleReviewResults(list, mine, titles);
   reviews.uncertain.push(...titleReturns(list, before, mine, stored, raw, revision, new Set(observations.keys())));
   const reviewed = command.homileticPositionReviews?.[list];
   const position = placement ? ('conflict' in placement ? placement.conflict : undefined)
-    : reviewed === undefined ? positionReturn(list, before, mine, stored, raw, revision)
-      : checkedPositionReview(reviewed, list, before, stored, raw, revision) ? undefined
-        : positionComparison(list, before, mine, stored);
+    : reviewed === undefined ? returnedRowOrder(rows, before, mine, stored, raw, revision)
+      : seesRowOrder(rows, reviewed, before, stored, raw, revision) ? undefined
+        : rowOrderComparison(rows, before, mine, stored);
   if (position) reviews.uncertain.push(position);
   const moves = placement && 'writes' in placement ? placement : undefined;
-  if (moves) reviews.settled.push({ ...positionComparison(list, before, moves.order, moves.order), code: HOMILETIC_POSITION_PROJECTION });
+  if (moves) reviews.settled.push({ ...rowOrderComparison(rows, before, moves.order, moves.order), code: HOMILETIC_POSITION_PROJECTION });
   const projected = moves?.change ?? titled;
   return { ...reviews, titles, moves, change: projected !== localChange ? projected : undefined };
 }
 
-type HomileticOrder = { command: DataCommand; uncertain: ConflictDetail[]; settled: ConflictDetail[]; titles: Map<HomileticList, TitleOrder>; moves: Map<HomileticList, HomileticMoveWrite> };
+type HomileticOrder = { command: DataCommand; uncertain: ConflictDetail[]; settled: ConflictDetail[]; titles: Map<HomileticList, TitleOrder>; moves: Map<HomileticList, RowMoveWrite> };
 
 export function orderHomileticPlans(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs: number): HomileticOrder {
   const metadata = current.metadata;
   const titles = new Map<HomileticList, TitleOrder>();
-  const moves = new Map<HomileticList, HomileticMoveWrite>();
+  const moves = new Map<HomileticList, RowMoveWrite>();
   const uncertain: ConflictDetail[] = [];
   const settled: ConflictDetail[] = [];
   const result = { command, uncertain, settled, titles, moves };

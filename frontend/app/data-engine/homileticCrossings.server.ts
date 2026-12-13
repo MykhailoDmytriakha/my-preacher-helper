@@ -4,7 +4,8 @@ import { boundedActionTime, compareActionTime } from './actionClock';
 import { object } from './fieldValues';
 import { isValidIdentifier } from './protocol';
 
-import type { HomileticList, HomileticPlacement } from './homileticPlan';
+import type { HomileticList } from './homileticPlan';
+import type { RowMove } from './movedRows';
 import type { PlacementStep, StepPlacementProof } from './stepPlacement.server';
 import type { ServiceOrderStepGap } from './types';
 
@@ -36,14 +37,14 @@ export function crossedHomileticPairs(opening: PlacementStep[], after: Placement
 }
 
 /** The same anchors can cross extra rows when projected onto a changed list. */
-export function effectiveHomileticPairs(pairs: readonly Pair[], rows: PlacementStep[], move: HomileticPlacement): Pair[] {
+export function effectiveHomileticPairs(pairs: readonly Pair[], rows: PlacementStep[], move: RowMove): Pair[] {
   const projected = projectServiceOrderStep(rows, move.stepId, move.destination);
   const actual = projected ? crossedHomileticPairs(rows, projected, move.stepId) : [];
   return [...new Map([...pairs, ...actual].map(pair => [pairKey(pair), pair])).values()];
 }
 
-export function readHomileticCrossings(raw: unknown, list: HomileticList, revision: number): Evidence {
-  const state = object(raw) ? raw[homileticCrossingProofKey(list)] : undefined;
+export function readHomileticCrossings(raw: unknown, proofKey: string, revision: number): Evidence {
+  const state = object(raw) ? raw[proofKey] : undefined;
   const proofs = new Map<string, Proof>();
   const validRevision = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= revision;
   if (!object(state) || !validRevision(state.floor) || !Array.isArray(state.proofs) || state.proofs.length > limit) return { floor: 0, proofs };
@@ -62,7 +63,7 @@ export function readHomileticCrossings(raw: unknown, list: HomileticList, revisi
 }
 
 export function homileticCrossingLineage(lineage: Lineage, evidence: Evidence, pairs: readonly Pair[], live: PlacementStep[],
-  move: HomileticPlacement, saved: ServiceOrderStepGap | undefined, serverMs: number): Lineage {
+  move: RowMove, saved: ServiceOrderStepGap | undefined, serverMs: number): Lineage {
   if (!lineage.trusted || !saved) return lineage;
   const order = indexRows(live);
   const rivals: StepPlacementProof[] = [];
@@ -86,17 +87,17 @@ export function homileticCrossingLineage(lineage: Lineage, evidence: Evidence, p
   return { ...lineage, previous };
 }
 
-function follows(proof: Pick<StepPlacementProof, 'operationId' | 'queueDigest'>, lineage: Lineage, move: HomileticPlacement) {
+function follows(proof: Pick<StepPlacementProof, 'operationId' | 'queueDigest'>, lineage: Lineage, move: RowMove) {
   return Boolean(proof.queueDigest && proof.queueDigest === lineage.queueDigest && proof.operationId === move.predecessorOperationId);
 }
 
-export function metadataAfterHomileticCrossings(raw: unknown, list: HomileticList, revision: number, rows: PlacementStep[],
+export function metadataAfterHomileticCrossings(raw: unknown, proofKey: string, revision: number, rows: PlacementStep[],
   accepted: readonly CrossingWrite[] | undefined) {
-  const { floor, proofs } = readHomileticCrossings(raw, list, revision - 1);
+  const { floor, proofs } = readHomileticCrossings(raw, proofKey, revision - 1);
   const order = indexRows(rows);
   for (const proof of accepted ?? []) {
     if (orderOf(proof, order) === proof.firstBefore) proofs.set(pairKey(proof), { ...proof, revision });
   }
   const retained = [...proofs.values()].filter(proof => orderOf(proof, order) === proof.firstBefore).sort((a, b) => b.revision - a.revision);
-  return retained.length || floor ? { [homileticCrossingProofKey(list)]: { floor: Math.max(floor, retained[limit]?.revision ?? 0), proofs: retained.slice(0, limit) } } : {};
+  return retained.length || floor ? { [proofKey]: { floor: Math.max(floor, retained[limit]?.revision ?? 0), proofs: retained.slice(0, limit) } } : {};
 }

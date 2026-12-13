@@ -7,6 +7,7 @@ import { hardQuestionThemeListPath, keepsBasisScripture } from './hardQuestionTh
 import { projectManualSelection, type ManualPath } from './manualScope';
 import { mergeDocumentFields, projectHardQuestionThemeOrders } from './protocol';
 import { existingRowField, rowConflictValue } from './rowFieldAction';
+import { placementSteps, retainedStepOrderChanged } from './serviceOrderStepPlacement';
 
 import type { ThemeBasisDecision } from './hardQuestionBasisQueue';
 import type { HardQuestionTextField } from './hardQuestionFieldAction';
@@ -74,8 +75,11 @@ function themeReview(checkpoint: SessionCheckpoint) {
     const read = (document: DocumentData) => basis ? readHardQuestionBasisField(document, basis.id, basis.field)
       : groupTitle ? rowConflictValue(existingRowField(document.groups, groupTitle, HARD_QUESTION_GROUP_TITLE) ?? null)
         : readField(document, path);
-    if (!themeTextField(path) && !basis && !groupTitle) continue;
+    const order = hardQuestionThemeListPath(path);
+    if (!themeTextField(path) && !basis && !groupTitle && !order) continue;
     const local = read(mine), theirs = read(saved);
+    const rows = order && [placementSteps(local.value), placementSteps(theirs.value)];
+    if (rows && (!rows[0] || !rows[1] || !retainedStepOrderChanged(rows[0], rows[1]))) continue;
     if (!equalValues(local, theirs)) conflicts.push({ ...conflict, base: read(framed.basis.value!), mine: local, theirs });
   }
 

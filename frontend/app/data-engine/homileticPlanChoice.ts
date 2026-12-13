@@ -1,6 +1,7 @@
 import { equalValues, writeField } from './fieldValues';
 import { homileticComparisonList, homileticListPath, HOMILETIC_POSITION_PROJECTION, HOMILETIC_POSITION_REVIEW, HOMILETIC_TITLE_PROJECTION, readHomileticList } from './homileticPlan';
-import { carryHomileticOrder, rebaseHomileticOrder } from './homileticPlanMoves';
+import { rebaseHomileticOrder } from './homileticPlanMoves';
+import { carryRowOrder } from './movedRows';
 import { mergeFields } from './protocol';
 import { placementSteps, retainedStepOrderChanged } from './serviceOrderStepPlacement';
 
@@ -68,8 +69,8 @@ export function projectHomileticReview(basis: DocumentData | null, proposed: Doc
   const retained = new Set([...commonIds(before, mine)].filter(id => live.some(row => row.id === id)));
   if (position) {
     // Keep the captured order comparison separate from the three-way merge of row content.
-    before = carryHomileticOrder(before, live, retained);
-    mine = carryHomileticOrder(mine, live, retained);
+    before = carryRowOrder(before, live, retained);
+    mine = carryRowOrder(mine, live, retained);
   }
   const projected = projectTitleDecisions(before, mine, live, prior, path, conflicts, choice);
   if (!projected) return;
@@ -86,13 +87,13 @@ export function projectHomileticReview(basis: DocumentData | null, proposed: Doc
     const shouldApply = retainedStepOrderChanged(prior, chosen);
     if (shouldApply) {
       const ordered = frameChanged ? rebaseHomileticOrder(rows, prior, chosen)
-        : carryHomileticOrder(rows, chosen, commonIds(rows, chosen));
+        : carryRowOrder(rows, chosen, commonIds(rows, chosen));
       if (!ordered) return;
       rows = ordered;
     }
     if (sent && !sameFrame(sent, staged)) {
       const amended = !frameChanged && sameFrame(chosen, sent)
-        ? carryHomileticOrder(rows, staged, commonIds(rows, staged))
+        ? carryRowOrder(rows, staged, commonIds(rows, staged))
         : rebaseHomileticOrder(rows, sent, staged);
       if (!amended) return;
       rows = amended;

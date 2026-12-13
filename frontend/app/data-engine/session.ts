@@ -157,8 +157,9 @@ function returnedPlacementAncestor(request: CommitRequest, base: DocumentData, p
 function returnedEditsAncestor(collection: string, ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
   later: readonly { value: DocumentData | null }[], sameSermon: boolean): DocumentData | null {
   if (!ancestor || !draft || !accepted) return ancestor;
-  // The references of a service step are replaced as a whole, like its words.
+  // The references of a service step and the passages of an own place are replaced as a whole, like words.
   const whole = (path: ManualPath) => (collection === 'serviceOrders' && path.at(-1) === 'scriptureRefs')
+    || (collection === 'occasionPlaces' && path.length === 1 && (path[0] === 'ref' || path[0] === 'refs'))
     || (hasManualScalar(ancestor, path) && hasManualScalar(accepted, path));
   // An unlocked thought can omit isLocked. A queued unlock between two locks still
   // makes the second lock a later edit, but only on the very same thought.
@@ -197,7 +198,7 @@ function returnedOrder(opening: unknown, draft: unknown, accepted: unknown, late
 }
 /** The fields whose lists have an order a person chooses. */
 const ORDERED_LISTS: Record<string, readonly string[]> = {
-  sermons: ['structure', 'thoughtsBySection', 'outline', 'preparation'], planTemplates: ['structure'], serviceOrders: ['steps'],
+  sermons: ['structure', 'thoughtsBySection', 'outline', 'preparation'], planTemplates: ['structure'], serviceOrders: ['steps'], hardQuestionThemes: ['groups', 'bases'],
 };
 function returnedOrdersAncestor(collection: string, ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
   later: readonly { value: DocumentData | null }[]): DocumentData | null {

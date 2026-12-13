@@ -14413,3 +14413,7 @@ A renamed removal source is already part of the transaction. Retain one more cat
 ### 2026-12-13 — Confirm a settled calendar save without repeating it (BUG-20261202-refused-document-edit-offered-when-server-equal)
 
 A closed calendar save has to prove the actual row, the submitted status and all authored details. Verify the legacy preached flag as a projection of those dates. Check again at confirmation so a new date or a changed note cannot be cleared by a stale choice. Five original failures, 15 focused cases and 124 neighboring checks passed after the change. Five Chrome runs covered adding a day at 390 px, marking and unmarking, a different date and a changed note. Matching saves required no duplicate submission and the changed ones remained available. Evidence is under `dec13-editor-and-actions/proof/calendar` in the local case.
+
+### 2026-12-13 — Order single passages and chains as one choice (BUG-20261016-engine-asks-instead-of-chronology)
+
+The same place can be written as one passage or a chain. Use one timed field for either shape. Preserve the observed order of theme groups and bases and keep an unknown order open for review. The combined action checks with sermon notes and queued answers went from 33 failures to 99 passes. Two timed requests against the local app changed a chain to a single passage and to a newer chain. Chrome showed John 1 and John 5 together after the delayed single passage and after reload. See `dec13-editor-and-actions/proof/after-ac/occasionOrder`.

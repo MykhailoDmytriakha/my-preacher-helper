@@ -2,12 +2,14 @@ import { projectServiceOrderStep, stepGap } from '@/utils/serviceOrderStepPlacem
 
 import { equalValues } from './fieldValues';
 import { homileticLists, readHomileticList } from './homileticPlan';
-import { placementSteps, retainedStepOrderChanged } from './serviceOrderStepPlacement';
+import { matchesRowMoves, MAX_ROW_MOVES } from './movedRows';
 
 import type { HomileticList, HomileticMoveGesture, HomileticMoveInput } from './homileticPlan';
-import type { DocumentData, ServiceOrderStepGap } from './types';
+import type { DocumentData } from './types';
 
-export const MAX_HOMILETIC_MOVES = 32;
+export const MAX_HOMILETIC_MOVES = MAX_ROW_MOVES;
+/** The shared rule under the name the plan knows it by. */
+export const matchesHomileticMoveSequence = matchesRowMoves;
 const ids = (rows: readonly { id: string }[]) => rows.map(row => row.id);
 
 export function stageHomileticMove(before: DocumentData, after: DocumentData, input: HomileticMoveInput['homileticMove']): HomileticMoveGesture | undefined {
@@ -17,22 +19,6 @@ export function stageHomileticMove(before: DocumentData, after: DocumentData, in
   if (!opening || !destination || !original || !proposed || equalValues(opening, destination)) return;
   const projected = projectServiceOrderStep(original, input.rowId, destination);
   if (projected && equalValues(ids(projected), ids(proposed))) return { ...input, opening, destination, visibleOrder: ids(original) };
-}
-
-/** A set of gestures certifies only the retained relative order it exactly reproduces. */
-export function matchesHomileticMoveSequence(before: unknown, after: unknown,
-  moves: readonly { stepId: string; opening: ServiceOrderStepGap; destination: ServiceOrderStepGap }[]): boolean {
-  const original = placementSteps(before), proposed = placementSteps(after);
-  if (!original || !proposed || !moves.length || moves.length > MAX_HOMILETIC_MOVES || !retainedStepOrderChanged(original, proposed)) return false;
-  const incoming = new Set(ids(proposed)), opening = new Set(ids(original));
-  let projected = original.filter(row => incoming.has(row.id));
-  for (const move of moves) {
-    if (equalValues(move.opening, move.destination) || !equalValues(stepGap(projected, move.stepId), move.opening)) return false;
-    const next = projectServiceOrderStep(projected, move.stepId, move.destination);
-    if (!next || !equalValues(stepGap(next, move.stepId), move.destination)) return false;
-    projected = next;
-  }
-  return equalValues(ids(projected), ids(proposed.filter(row => opening.has(row.id))));
 }
 
 export function homileticMovesInList(moves: readonly HomileticMoveGesture[], list: HomileticList,
@@ -49,14 +35,6 @@ export function homileticMovesInList(moves: readonly HomileticMoveGesture[], lis
     const to = stepGap(after.filter(row => retained.has(row.id)), rowId);
     return from && to && !equalValues(from, to) ? [{ stepId: rowId, opening: from, destination: to }] : [];
   });
-}
-
-/** Apply an exact relative order while leaving unmentioned rows in their original slots. */
-export function carryHomileticOrder<Row extends { id: string }>(rows: Row[], order: readonly { id: string }[], retained: ReadonlySet<string>): Row[] {
-  const original = new Map(rows.filter(row => retained.has(row.id)).map(row => [row.id, row]));
-  const sorted = order.flatMap(({ id }) => original.get(id) ?? []);
-  let index = 0;
-  return rows.map(row => retained.has(row.id) ? sorted[index++] ?? row : row);
 }
 
 /** Replay only the relative pairs this choice changes. A cycle means the fresh order needs another decision. */

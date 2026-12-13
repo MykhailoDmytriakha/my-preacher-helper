@@ -618,7 +618,8 @@ export const markFields: Field[] = (['m', 'p'] as const).map(layer => ({ name: l
 export const occasionFields: Field[] = [
   { name: 'the name of an own topic', collection: 'occasionTopics', rowId: '', path: 'name', opening: { ...common, name: 'Topic' }, at: index => document => ({ ...document, name: `Words ${index}` }), read: document => document.name, write: committed() },
   { name: 'the passages of an own place', collection: 'occasionPlaces', rowId: '', path: 'refs', opening: { ...common, occasionId: 'topic', refs: [1, 2].map(chapter => ({ bible: 'kjv', book: 'John', chapter })) },
-    at: index => document => ({ ...document, refs: [1, 2 + index].map(chapter => ({ bible: 'kjv', book: 'John', chapter })) }), read: document => rowsAt(document, 'refs')[1].chapter, write: committed() },
+    at: index => document => ({ ...document, refs: [1, 2 + index].map(chapter => ({ bible: 'kjv', book: 'John', chapter })) }), read: document => rowsAt(document, 'refs')[1].chapter,
+    write: committed(({ time }) => ({ kind: 'document-metadata', time })) }, // useOccasionPlaces.replace
 ];
 
 const bases = ['basis', 'basis-b', 'basis-c', 'basis-d'].map(id => ({ id, title: id, text: 'Words', scriptureRefs: ['John 1:1'] }));
@@ -633,8 +634,9 @@ const questionField = (name: string, path: string, value: (index: number) => Jso
 const basisField = (name: string, leaf: string, value: (index: number) => Json): Field => ({ name, collection: 'hardQuestionThemes', rowId: 'basis', path: `bases.id:basis.${leaf}`, opening: theme,
   at: index => document => patchRow(document, 'bases', 'basis', { [leaf]: value(index) }), read: document => rowOf(document, 'bases', 'basis')?.[leaf], write: inForm('basis:basis', basisForm, timed) });
 const themeList = (name: string, root: 'groups' | 'bases', id: string): Field => ({ name, collection: 'hardQuestionThemes', rowId: '', path: root, opening: theme,
-  at: index => document => ({ ...document, [root]: movedTo(rowsAt(document, root), id, index) }), read: document => order(rowsAt(document, root)), write: committed() });
-/** `/care/questions`. Moving a theme, a group or a basis passes no time (`changeTheme`, `setThemeRank`). */
+  at: index => document => ({ ...document, [root]: movedTo(rowsAt(document, root), id, index) }), read: document => order(rowsAt(document, root)), keeps: keepsPlace,
+  write: committed(({ time }) => ({ kind: 'document-metadata', time, hardQuestionThemeRow: { list: root, rowId: id } })) });
+/** `/care/questions`. */
 export const hardQuestionFields: Field[] = [
   questionField('the words of a question', 'title', words), questionField('the short answer', 'short', words), questionField('the detailed answer', 'detail', words), questionField('where churches differ', 'differ', words),
   questionField('another wording of a question', 'alternates', index => ['Kept', `Words ${index}`]), questionField('the Scripture of a question', 'scriptureRefs', index => ['John 1:1', `John 1:${index + 1}`]),

@@ -19,6 +19,7 @@ import type { HardQuestionGroupProposal } from './hardQuestionGroupCreation';
 import type { HardQuestionGroupTitleActions, HardQuestionGroupTitleCapture } from './hardQuestionGroupTitleAction';
 import type { HardQuestionPlacement, HardQuestionPlacementOpening } from './hardQuestionPlacement';
 import type { HardQuestionRankChange, HardQuestionRankScope, HardQuestionRankWitnessProof } from './hardQuestionRankOrder';
+import type { HardQuestionThemeOrder, HardQuestionThemeRow } from './hardQuestionThemeOrder';
 import type { HomileticList, HomileticMoveActions, HomileticPositionReviews, HomileticTitleActions } from './homileticPlan';
 import type { SeriesMembershipCapture } from './membershipIntent';
 import type { PrayerStatusObservation, PrayerStatusCapture, PrayerStatusStamp } from './prayerStatusAction';
@@ -103,7 +104,7 @@ export type EditorCommitAction =
   | (ExegeticalPointEdit & { time: ActionTime | null; shown?: ShownCopy })
   | { kind: 'sermon-plan-mode'; mode: SermonPlanModeCapture }
   | { kind: 'account-preference'; time: ActionTime | null; fields?: readonly AccountPreferenceField[] }
-  | { kind: 'document-metadata'; time: ActionTime | null; homileticPositionReview?: HomileticList; sermonMetadataReview?: import('./documentFieldAction').SermonMetadataReviewProofs; seriesFieldReview?: import('./seriesFieldAction').SeriesFieldReview; hardQuestionFieldReview?: HardQuestionFieldReview; hardQuestionBasisReview?: HardQuestionBasisReview; hardQuestionBasisReviews?: readonly HardQuestionBasisReview[]; hardQuestionPlacementReviewed?: true; hardQuestionPlacementOpening?: HardQuestionPlacementOpening }
+  | { kind: 'document-metadata'; time: ActionTime | null; homileticPositionReview?: HomileticList; sermonMetadataReview?: import('./documentFieldAction').SermonMetadataReviewProofs; seriesFieldReview?: import('./seriesFieldAction').SeriesFieldReview; hardQuestionFieldReview?: HardQuestionFieldReview; hardQuestionBasisReview?: HardQuestionBasisReview; hardQuestionBasisReviews?: readonly HardQuestionBasisReview[]; hardQuestionPlacementReviewed?: true; hardQuestionPlacementOpening?: HardQuestionPlacementOpening; hardQuestionThemeRow?: HardQuestionThemeRow }
   | { kind: 'hard-question-group-title'; groupTitle: HardQuestionGroupTitleCapture }
   | { kind: 'sermon-preparation-check'; field: PreparationConfirmation; time: ActionTime | null; reviewed?: true }
   | { kind: 'thought-placement'; rowId: string; time: ActionTime | null; shown?: ShownCopy }
@@ -294,6 +295,7 @@ export type DataCommand = CommandBase & (
       commentKindAction?: CommentKindStamp;
       commentPlaceAction?: CommentPlaceStamp;
       planTemplateNameAction?: DocumentFieldStamp;
+      occasionPassagesAction?: DocumentFieldStamp;
       tagColorAction?: DocumentFieldStamp;
       prayerStatusAction?: PrayerStatusObservation;
       prayerAnsweredAtAction?: PrayerStatusStamp;
@@ -332,6 +334,8 @@ export type DataCommand = CommandBase & (
       hardQuestionBasisFieldActions?: HardQuestionBasisActions;
       hardQuestionBasisRowActions?: HardQuestionBasisRowActions;
       hardQuestionPlacement?: HardQuestionPlacement;
+      hardQuestionThemeMoves?: HardQuestionThemeOrder['hardQuestionThemeMoves'];
+      hardQuestionThemeOrderSeen?: HardQuestionThemeOrder['hardQuestionThemeOrderSeen'];
       groupTitleAction?: DocumentFieldObservation;
       groupStatusAction?: DocumentFieldObservation;
       groupDescriptionAction?: DocumentFieldStamp;

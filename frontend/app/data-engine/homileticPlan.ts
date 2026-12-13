@@ -1,8 +1,9 @@
 import { object, readField } from './fieldValues';
 import { placementSteps } from './serviceOrderStepPlacement';
 
+import type { RowMove } from './movedRows';
 import type { RowDetailObservation, RowDetailPolicy } from './rowDetailAction';
-import type { ConflictDetail, FieldChange, LabeledServiceOrderPlacement, ServiceOrderStepGap, ServiceOrderStepPlacement } from './types';
+import type { ConflictDetail, FieldChange, LabeledServiceOrderPlacement, ServiceOrderStepGap } from './types';
 
 const isString = (value: unknown): value is string => typeof value === 'string';
 
@@ -52,8 +53,7 @@ export function homileticTitleCommandChange(changes: FieldChange[], list: Homile
 
 export type HomileticMoveInput = { homileticMove: { list: HomileticList; rowId: string } };
 export type HomileticMoveGesture = HomileticMoveInput['homileticMove'] & { opening: ServiceOrderStepGap; destination: ServiceOrderStepGap; visibleOrder?: string[] };
-export type HomileticPlacement = ServiceOrderStepPlacement & { queueId: string };
-export type HomileticMoveActions = Partial<Record<HomileticList, HomileticPlacement[]>>;
+export type HomileticMoveActions = Partial<Record<HomileticList, RowMove[]>>;
 
 export type HomileticPositionReviews = Partial<Record<HomileticList, number>>;
 

@@ -69,9 +69,9 @@ function listTarget(field: HardQuestionListField): HardQuestionListTarget {
 const title = textTarget('title');
 const questionTargets = [title, textTarget('short'), textTarget('detail'), textTarget('differ'),
   listTarget('alternates'), listTarget('scriptureRefs'), listTarget('basisIds')];
-const rank: HardQuestionRankTarget = { field: 'rank', action: 'hardQuestionFieldActions', proof: 'hardQuestion-rank', causal: true,
+export const HARD_QUESTION_THEME_RANK: HardQuestionRankTarget = { field: 'rank', action: 'hardQuestionFieldActions', proof: 'hardQuestion-rank', causal: true,
   accepts: (value): value is number => typeof value === 'number' && Number.isFinite(value) };
-const themeTargets = [title, textTarget('intro'), rank];
+const themeTargets = [title, textTarget('intro'), HARD_QUESTION_THEME_RANK];
 
 export function hardQuestionFieldTargets(collection: string): readonly HardQuestionFieldTarget[] {
   if (collection === 'hardQuestions') return questionTargets;

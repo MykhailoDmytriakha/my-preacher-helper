@@ -251,6 +251,7 @@ describe('useHardQuestions', () => {
     expect((applied(1, stored) as { groups: unknown }).groups).toEqual([{ id: 'g2', title: 'В церкви' }]);
     await act(async () => { await result.current.moveGroup('clothes', 'g2', -1); });
     expect((applied(2, stored) as { groups: { id: string }[] }).groups.map((group) => group.id)).toEqual(['g2', 'g1']);
+    expect(mockCommit.mock.calls[2][2]).toEqual({ kind: 'document-metadata', time: { earliestMs: 100, latestMs: 110 }, hardQuestionThemeRow: { list: 'groups', rowId: 'g2' } });
     await act(async () => { await result.current.saveBasis('clothes', { id: 'b1', title: 'Мерило — стыдливость', scriptureRefs: ['1 Тим 2:9', ''] }); });
     expect((applied(3, stored) as { bases: unknown }).bases).toEqual([{ id: 'b1', title: 'Мерило — стыдливость', scriptureRefs: ['1 Тим 2:9'] }]);
     await act(async () => { await result.current.removeBasis('clothes', 'b1'); });

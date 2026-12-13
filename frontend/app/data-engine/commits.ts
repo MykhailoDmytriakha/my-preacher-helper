@@ -45,6 +45,7 @@ import { HARD_QUESTION_GROUP_CREATE, type HardQuestionGroupIntent } from './hard
 import { captureHardQuestionGroupTitle, HARD_QUESTION_GROUP_TITLE_POLICY, type HardQuestionGroupTitleActions } from './hardQuestionGroupTitleAction';
 import { captureHardQuestionPlacement, matchesHardQuestionPlacement, projectHardQuestionPlace, type HardQuestionPlacement } from './hardQuestionPlacement';
 import { hardQuestionRankCollection, HARD_QUESTION_REORDER, type CapturedHardQuestionRankWitness, type HardQuestionRankOpening, type HardQuestionRankScope } from './hardQuestionRankOrder';
+import { captureHardQuestionThemeOrder, matchingHardQuestionThemeOrder, restoreThemeOrderOpening, type HardQuestionThemeOrder } from './hardQuestionThemeOrder';
 import { captureHomileticMoves, captureHomileticTitles, matchingHomileticMoves, matchingHomileticPositionReviews, matchingHomileticTitles, restoreHomileticOpenings } from './homileticPlanCapture';
 import { seriesCommandParticipant } from './membershipIntent';
 import { hasPendingOccasionTopicWrites } from './occasionTopicDeletion';
@@ -197,6 +198,7 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   /** Exact opening words from a saved text edit carried beyond a place choice. */
   commentTextOpening?: FieldValue;
   planTemplateNameAction?: DocumentFieldObservation;
+  occasionPassagesAction?: DocumentFieldObservation<FieldValue>;
   tagColorAction?: DocumentFieldObservation;
   /** Captured by the same native transaction that settled an exact closed color comparison. */
   closedTagColorChoice?: true;
@@ -244,6 +246,8 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   hardQuestionGroupTitleActions?: HardQuestionGroupTitleActions;
   hardQuestionBasisFieldActions?: HardQuestionBasisActions;
   hardQuestionBasisRowActions?: HardQuestionBasisRowActions;
+  hardQuestionThemeMoves?: HardQuestionThemeOrder['hardQuestionThemeMoves'];
+  hardQuestionThemeOrderSeen?: HardQuestionThemeOrder['hardQuestionThemeOrderSeen'];
   hardQuestionPlacement?: HardQuestionPlacement;
   prayerTextActions?: PrayerTextObservations;
   groupTitleAction?: DocumentFieldObservation;
@@ -398,6 +402,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
     || !equalValues(current.studyNoteContentAction ?? null, incoming.studyNoteContentAction ?? null)
     || !equalValues(current.analysisFrameActionTime ?? null, incoming.analysisFrameActionTime ?? null)
     || !equalValues(current.planTemplateNameAction ?? null, incoming.planTemplateNameAction ?? null)
+    || !equalValues(current.occasionPassagesAction ?? null, incoming.occasionPassagesAction ?? null)
     || !equalValues(current.tagColorAction ?? null, incoming.tagColorAction ?? null)
     || current.closedTagColorChoice !== incoming.closedTagColorChoice
     || current.closedPlanTemplateNameChoice !== incoming.closedPlanTemplateNameChoice
@@ -438,6 +443,8 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
     || !equalValues(current.hardQuestionGroupTitleActions ?? null, incoming.hardQuestionGroupTitleActions ?? null)
     || !equalValues(current.hardQuestionBasisFieldActions ?? null, incoming.hardQuestionBasisFieldActions ?? null)
     || !equalValues(current.hardQuestionBasisRowActions ?? null, incoming.hardQuestionBasisRowActions ?? null)
+    || !equalValues(current.hardQuestionThemeMoves ?? null, incoming.hardQuestionThemeMoves ?? null)
+    || !equalValues(current.hardQuestionThemeOrderSeen ?? null, incoming.hardQuestionThemeOrderSeen ?? null)
     || !equalValues(current.hardQuestionPlacement ?? null, incoming.hardQuestionPlacement ?? null)
     || !equalValues(current.seriesMembership ?? null, incoming.seriesMembership ?? null)
     || !equalValues(current.groupTitleAction ?? null, incoming.groupTitleAction ?? null)
@@ -586,7 +593,7 @@ function initialMeetingChange(record: CommitRequest): FieldChange | undefined {
 }
 
 export function hasTimedAncestor(record: CommitRequest): boolean {
-  return record.sequence === 0 && Boolean(record.scratchPlacement || record.sourceNoteLink || record.seriesMembership || record.serviceOrderPlacement || record.serviceOrderStepPlacement || record.outlinePointPlacement || record.outlineSubpointMoves?.length || record.groupFlowStepPlacement || record.councilTopicPlacement || record.serviceOrderTitleAction || record.prayerTitleAction || record.prayerTextActions || record.planTemplateNameAction || record.tagColorAction || record.studyNoteTitleAction || record.studyNoteContentAction || record.studyNoteTypeAction || record.commentKindAction || record.commentPlaceAction || record.prayerStatusAction || record.prayerAnsweredAtAction || record.sermonTitleAction || record.sermonVerseAction || record.sermonChurchAction || record.sermonGoalTypeAction || record.sermonThesisFieldActions || record.sermonPreparationTextActions || record.sermonRepeatedWordsAction || record.sermonPlanModeAction || record.accountPreferenceActions || record.sermonPreparationCheckActions || record.exegeticalPlanActions?.length || record.homileticTitleActions || record.homileticMoveActions || record.seriesFieldActions || record.hardQuestionFieldActions || record.hardQuestionPlacement || record.groupTitleAction || record.groupStatusAction || record.groupDescriptionAction || record.councilTitleAction || record.councilDateAction || record.councilLifecycleAction || pendingBibleMarkRebase(record) || initialMeetingChange(record) || pendingMeetingDateRebase(record) || pendingDocumentTags(record).length || pendingRowFields(record).length || pendingPreachStatusActions(record).length);
+  return record.sequence === 0 && Boolean(record.scratchPlacement || record.sourceNoteLink || record.seriesMembership || record.serviceOrderPlacement || record.serviceOrderStepPlacement || record.outlinePointPlacement || record.outlineSubpointMoves?.length || record.groupFlowStepPlacement || record.councilTopicPlacement || record.serviceOrderTitleAction || record.prayerTitleAction || record.prayerTextActions || record.planTemplateNameAction || record.occasionPassagesAction || record.tagColorAction || record.studyNoteTitleAction || record.studyNoteContentAction || record.studyNoteTypeAction || record.commentKindAction || record.commentPlaceAction || record.prayerStatusAction || record.prayerAnsweredAtAction || record.sermonTitleAction || record.sermonVerseAction || record.sermonChurchAction || record.sermonGoalTypeAction || record.sermonThesisFieldActions || record.sermonPreparationTextActions || record.sermonRepeatedWordsAction || record.sermonPlanModeAction || record.accountPreferenceActions || record.sermonPreparationCheckActions || record.exegeticalPlanActions?.length || record.homileticTitleActions || record.homileticMoveActions || record.hardQuestionThemeMoves || record.seriesFieldActions || record.hardQuestionFieldActions || record.hardQuestionPlacement || record.groupTitleAction || record.groupStatusAction || record.groupDescriptionAction || record.councilTitleAction || record.councilDateAction || record.councilLifecycleAction || pendingBibleMarkRebase(record) || initialMeetingChange(record) || pendingMeetingDateRebase(record) || pendingDocumentTags(record).length || pendingRowFields(record).length || pendingPreachStatusActions(record).length);
 }
 
 function freezeSaveOptions(options: CommitSaveOptions | undefined): CommitSaveOptions | undefined {
@@ -1216,6 +1223,7 @@ export class CommitQueue {
       ? captureHardQuestionBasisFields(baseline, predecessor, intent.draft, metadataTime, records, basisAction?.hardQuestionBasisReview) : undefined;
     const hardQuestionBasisRowActions = basisReviews
       ? captureHardQuestionBasisRowActions(baseline, predecessor, intent.draft, metadataTime, records, basisReviews) : undefined;
+    const themeOrder = captureHardQuestionThemeOrder(baseline, predecessor, intent.draft, basisAction?.hardQuestionThemeRow, metadataTime, records);
     const metadataFields = textRetry
       ? { ...capturedMetadata, ...capturedSermonTextRetry(textRetry,
         'sermonPreparationTextActions' in capturedMetadata ? capturedMetadata.sermonPreparationTextActions : undefined) }
@@ -1290,6 +1298,7 @@ export class CommitQueue {
       ...(hardQuestionBasisFieldActions && { hardQuestionBasisFieldActions }),
       ...(hardQuestionBasisRowActions && { hardQuestionBasisRowActions }),
       ...(hardQuestionPlacement && { hardQuestionPlacement }),
+      ...themeOrder,
       ...(churchRecovery && { sermonChurchAction: churchRecovery.observation, sermonChurchFill: churchRecovery.fill }),
       ...(preparationChecks && { sermonPreparationCheckActions: preparationChecks }),
       ...(exegeticalPlanActions && { exegeticalPlanActions }),
@@ -1907,7 +1916,7 @@ export class CommitQueue {
     }
     if (markRebase) source = restoreBibleMarkAncestor(source, markRebase);
     if (record.sequence === 0 && record.exegeticalQueueBasis) source = restoreExegeticalQueueBasis(source, record.exegeticalQueueBasis);
-    source = restoreHomileticOpenings(source, record);
+    source = restoreThemeOrderOpening(restoreHomileticOpenings(source, record), record);
     // Even when the previous ACK already shows the intended date, the server
     // still needs this action's exact ancestor and time to arbitrate later deliveries.
     if (meeting && source.value) {
@@ -2078,6 +2087,7 @@ export class CommitQueue {
       if (basisFields) command.hardQuestionBasisFieldActions = basisFields;
       const basisRows = matchingHardQuestionBasisRowActions(command.changes, record);
       if (basisRows) command.hardQuestionBasisRowActions = basisRows;
+      Object.assign(command, matchingHardQuestionThemeOrder(command.changes, record));
       const exegeticalActions = matchingExegeticalPointActions(command.changes, record.exegeticalPlanActions);
       if (exegeticalActions) command.exegeticalPlanActions = exegeticalActions;
       const homileticTitles = matchingHomileticTitles(command.changes, record.homileticTitleActions);
