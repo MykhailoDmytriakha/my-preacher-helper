@@ -207,6 +207,59 @@ describe('the plan beside the sermon: edits made around a move by hand', () => {
 
 // The verification round (Codex, 2026-12-09, round 5).
 describe('the plan beside the sermon: a refused move after an accepted one', () => {
+  it.each(['accept', 'refuse'])('keeps a pending nesting after another move is refused, then adds a point (%s first)', async first => {
+    const service = createEngineStructureWriter({ ...fakeDocument, storeOutlineAddition: fakeDocument.update }, OWNER);
+    render(<StructureWriterContext.Provider value={service}><SermonOutline sermon={documentCopy} /></StructureWriterContext.Provider>);
+    lay();
+    fireEvent.click(within(row('gift')).getAllByRole('button', { name: 'common.edit' })[0]);
+    fireEvent.change(screen.getByDisplayValue('Gift'), { target: { value: 'Generous gift' } });
+    const accept = holdNextWrite();
+    await carry(grip('works'), [10, 160], [100, 120]);
+    expect(documentCopy.outline!.main[1].subPoints?.map(sub => sub.id)).toEqual(['works']);
+    expect(row('faith')).toContainElement(row('works'));
+
+    let fail!: () => void;
+    fakeDocument.update.mockImplementationOnce(() => new Promise<void>((_, reject) => {
+      fail = () => reject(Object.assign(new Error('Refused'), { code: 'decision-changed' }));
+    }));
+    await carry(grip('welcome'), [10, 320], [20, 110]);
+    expect(list('main')).toContainElement(row('welcome'));
+    if (first === 'accept') {
+      await accept();
+      expect(list('main')).toContainElement(row('welcome'));
+    }
+    await act(async () => { fail(); });
+    if (first === 'refuse') await accept();
+    expect(mockToast.error).toHaveBeenCalledTimes(1);
+    expect(list('introduction')).toContainElement(row('welcome'));
+    expect(screen.getByDisplayValue('Generous gift')).toBeInTheDocument();
+    expect(row('faith')).toContainElement(row('works'));
+    fireEvent.click(within(screen.getByTestId('outline-section-introduction')).getByRole('button', { name: 'structure.addPointButton' }));
+    const field = screen.getByPlaceholderText('structure.addPointPlaceholder');
+    fireEvent.change(field, { target: { value: 'Hope' } });
+    await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+    expect(documentCopy.outline!.introduction.map(point => point.text)).toEqual(['Welcome', 'Hope']);
+    expect(ids(documentCopy.outline!.main)).toEqual(['grace', 'faith']);
+    expect(documentCopy.outline!.main[1].subPoints?.map(sub => sub.id)).toEqual(['works']);
+    expect(row('faith')).toContainElement(row('works'));
+    expect(screen.getByDisplayValue('Generous gift')).toBeInTheDocument();
+    expect(list('introduction')).toContainElement(row(documentCopy.outline!.introduction[1].id));
+  });
+
+  it('never restores an earlier nesting over a later accepted move', async () => {
+    renderPanel();
+    lay();
+    fireEvent.click(within(row('gift')).getByRole('button', { name: 'common.edit' }));
+    const accept = holdNextWrite();
+    await carry(grip('works'), [10, 160], [100, 120]);
+    await carry(grip('welcome'), [10, 320], [20, 110]);
+    expect(list('main')).toContainElement(row('welcome'));
+    await accept();
+    expect(list('main')).toContainElement(row('welcome'));
+    expect(row('faith')).toContainElement(row('works'));
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
   it('keeps a nesting already written when the next move is refused before the page has the document again', async () => {
     renderPanel();
     lay();

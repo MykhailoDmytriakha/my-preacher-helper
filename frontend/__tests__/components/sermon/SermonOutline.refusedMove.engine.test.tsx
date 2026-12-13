@@ -256,6 +256,45 @@ describe('the plan beside the sermon: edits one right after another', () => {
     expect(shownShape()).toEqual(result);
   });
 
+  it('retains a pending nesting when the next move fails while the title is open', async () => {
+    const { harness, saved, finish } = await openPanel();
+    fireEvent.click(within(row('gift')).getAllByRole('button', { name: 'common.edit' })[0]);
+    fireEvent.change(screen.getByDisplayValue('Gift'), { target: { value: 'Generous gift' } });
+    // The first move is on disk. Hold just its completion, then refuse the checkpoint containing the second.
+    let held = false, refused = 0;
+    harness.disk.holdCompletionAfterCommit = (rows, mode) => {
+      if (held || mode !== 'readwrite' || ![...rows.keys()].some(key => JSON.parse(key)[0] === 'request')) return false;
+      held = true;
+      return true;
+    };
+    try {
+      await carry('works', [10, 160], [100, 120]);
+      await waitFor(() => expect(held).toBe(true));
+      expect(shownShape()[1]).toEqual(['grace(gift,free)', 'faith(works)']);
+      harness.disk.writeFailureFor = (key, value) => {
+        const draft = (value as { checkpoint?: { draft?: Sermon } })?.checkpoint?.draft;
+        if (refused || !Array.isArray(key) || key[0] !== 'checkpoint' || !draft?.outline?.main.some(point => point.id === 'welcome')) return false;
+        refused += 1;
+        return true;
+      };
+      await carry('welcome', [10, 320], [20, 110]);
+      expect(shownShape()[1]).toContain('welcome');
+    } finally {
+      harness.disk.holdCompletionAfterCommit = undefined;
+      await act(async () => { harness.disk.finishCompletion(); await settleEngine(); });
+    }
+    await waitFor(() => expect(refused).toBe(1));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(screen.getByDisplayValue('Generous gift')).toBeInTheDocument();
+    expect(shownShape()[1]).toEqual(['grace(gift,free)', 'faith(works)']);
+    await addPoint('Hope');
+    await finish();
+    expect(screen.getByDisplayValue('Generous gift')).toBeInTheDocument();
+    expect(introduction(saved())).toEqual(['Welcome', 'Hope']);
+    expect(planShape(saved().outline!)[1]).toEqual(['grace(gift,free)', 'faith(works)']);
+    expect(shownShape()).toEqual(planShape(saved().outline!));
+  });
+
   it('keeps an accepted nesting when the next move is refused and a point is added at once', async () => {
     const { harness, saved, finish } = await openPanel();
     await carry('works', [10, 160], [100, 120]);

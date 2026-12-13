@@ -13999,3 +13999,9 @@ All six new checks failed before and passed after. In Chrome on emulators a dela
 `BUG-20261212-row-title-returns-to-earlier-words`, 2026-12-12. In a council with no calibrated clock, enter Welcome, clear it, enter Welcome again and finally enter Last. A match in an older pending request was making the third save look redundant. Only the latest queued edit of that row and field can cover the input. Tied generations must agree.
 
 Seven tests failed before the change. The client change on its own passed all 17 row tests and 20 additional checks. Coverage includes council sections, group blocks, thoughts, points and subpoints. In headless Chrome on local emulators the fourth save previously caused a version question. The fixed client received four acknowledgements from the unchanged server and reopened with Last. See `artifacts/dec12-repeated-titles`. Repeat on a disposable offline council after release. This test does not cover eviction of old server history.
+
+### Adding a point while a subpoint title stays open
+
+`BUG-20261209-hand-move-plan-edges-shared-by-both-boards`, case 4, 2026-12-12. The right column could miss a saved addition while keeping a subpoint title steady. It now projects the addition into the visible rows. A delayed successful nesting remains available if the following move fails, without replacing a newer success.
+
+Three regression checks failed and one control passed. All four passed after the change, with 16 neighbouring checks green. On Chrome with local emulators edit Gift to Generous gift, leave the field open, drag Works inside Faith and add Hope to the introduction. Previously the server stored Hope but the list did not show it. Now the addition, nesting and unfinished title are visible together. Press Enter and reopen to verify all three. See `artifacts/dec12-panel-nesting`. The real queue did not reproduce the separate momentary rollback in case 5.

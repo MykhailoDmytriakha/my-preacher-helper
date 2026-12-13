@@ -28,6 +28,7 @@ export interface OutlineInputSequence {
 }
 
 interface OutlineHandlers {
+  rememberEarlierMove?: (stored: SermonOutline) => void;
   stored: (stored: SermonOutline, sameView: boolean) => void;
   failed: (error: unknown, mine: SermonOutline, base: SermonOutline | null) => void;
 }
@@ -143,7 +144,9 @@ export class OutlineCapture {
           ...(input.pointMove ? [input.pointMove] as const : []));
     } catch (error) { writing = Promise.reject(error); }
     const settled = writing.then(stored => {
-      if (this.latest === input) handlers.stored(stored ?? input.outline, viewAtRequest === this.viewGeneration);
+      const sameView = viewAtRequest === this.viewGeneration;
+      if (this.latest === input) handlers.stored(stored ?? input.outline, sameView);
+      else if (sameView && input.storeBeforeShowing && stored) handlers.rememberEarlierMove?.(stored);
     }, error => {
       if (this.latest === input) handlers.failed(error, input.outline, input.base);
     });

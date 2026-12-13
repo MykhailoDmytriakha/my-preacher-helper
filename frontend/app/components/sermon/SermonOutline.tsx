@@ -17,6 +17,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { isOutlineCollisionError } from '@/services/sermons.client';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { newClientId } from '@/utils/clientId';
+import { projectOutlineAddition, type OutlineAddition } from '@/utils/outlineAddition';
 import { OutlineCapture, type OutlineInputSequence } from '@/utils/outlineCapture';
 import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { capitalizeFirstLetter, changedCapitalizedTitle, normalizeCapitalizedTitle } from '@/utils/textNormalization';
@@ -29,7 +30,6 @@ import { useTranslation } from '@locales/useTranslation';
 
 import type { OutlinePointMove } from '@/components/sermon/structureWriter';
 import type { Sermon, SermonOutline, SermonPoint, SubPoint } from '@/models/models';
-import type { OutlineAddition } from '@/utils/outlineAddition';
 import type { SectionKey } from '@/utils/outlineDnd';
 import type { OutlineTitleOpening, OutlineTitleVersion } from '@/utils/sermonNoteText';
 
@@ -210,6 +210,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   // Only submitted edits own a generation. An open title protects its own draft separately.
   const saveGenerationRef = useRef(0);
   const settledGenerationRef = useRef(0);
+  const acceptedGenerationRef = useRef(0);
   const addInputRef = useRef<HTMLInputElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
   /** The list returns to the document's plan: the next edit is made on it, not on an earlier edit the list no longer shows. */
@@ -399,11 +400,29 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
       // A move lives in the document only once this device has stored it: refused, no later edit brings it along.
       ...(move && { storeBeforeShowing: true }),
       ...(move?.pointMove && { pointMove: move.pointMove }), ...(move?.subPointMove && { subPointMove: move.subPointMove }), begin: () => ({
+      rememberEarlierMove: saved => {
+        // A later move can still be refused. Remember the latest stored one without replacing a pending move.
+        if (!mountedRef.current || generationAtRequest <= acceptedGenerationRef.current) return;
+        acceptedGenerationRef.current = generationAtRequest;
+        const accepted = { parent: parentOutlineRef.current, value: saved };
+        acceptedRef.current = accepted;
+        setAcceptedOutline(accepted);
+        if (settledGenerationRef.current === saveGenerationRef.current && heldParent.current === undefined) showDocumentPlan(saved);
+      },
       stored: (saved, sameView) => {
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;
         const parent = parentOutlineRef.current;
         settledGenerationRef.current = generationAtRequest;
-        setAcceptedOutline({ parent, value: sameView ? saved : parent });
+        acceptedGenerationRef.current = generationAtRequest;
+        const visible = sameView ? saved : parent;
+        setAcceptedOutline({ parent, value: visible });
+        // A sub-point title holds its rows still. Show the accepted addition in those rows without
+        // replacing an open field with a possibly different copy received by the page.
+        if (writer.storeOutlineAddition && pointAddition && 'section' in pointAddition && activeSubPointDrafts.current.size > 0
+          && heldParent.current === undefined && visible?.[pointAddition.section]?.some(point => point.id === pointAddition.point.id)) {
+          const added = projectOutlineAddition(asOutline(sectionPointsRef.current), baseOutlineRef.current, pointAddition);
+          if (added) showDocumentPlan(added);
+        }
         if (sameView && !hasPointDraftRef.current && activeSubPointDrafts.current.size === 0) {
           onOutlineUpdate?.(saved);
         }
