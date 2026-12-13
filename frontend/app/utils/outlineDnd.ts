@@ -239,8 +239,10 @@ function subpointPlaces(outline: SermonOutline, source: { subPointId: string; no
         return { gap, after: previous ? { id: previous.id, text: previous.text } : null,
           current: now?.parentId === gap.parentId && now.previous === gap.previous && now.next === gap.next };
       });
-      return { section, point: { id: point.id, text: point.text },
-        places: arrivingPoint ? places.filter((_, index) => subpointInsertionPositions(others, index, 1 + (arrivingPoint.subPoints?.length ?? 0))) : places };
+      const available = places.filter((place, index) => arrivingPoint
+        ? subpointInsertionPositions(others, index, 1 + (arrivingPoint.subPoints?.length ?? 0))
+        : place.current || subpointMovePosition(others[index - 1]?.position, others[index]?.position) !== undefined);
+      return { section, point: { id: point.id, text: point.text }, places: available };
     }));
 }
 
@@ -264,7 +266,10 @@ function subpointArrivalPositions(before: number | undefined, after: number | un
 }
 
 export function subpointInsertionPositions(siblings: readonly SubPoint[], at: number, count: number): number[] | undefined {
-  const before = siblings[at - 1]?.position, after = siblings[at]?.position;
+  return positionsBetween(siblings[at - 1]?.position, siblings[at]?.position, count);
+}
+
+function positionsBetween(before: number | undefined, after: number | undefined, count: number): number[] | undefined {
   const positions = subpointArrivalPositions(before, after, count);
   // A gap too narrow for the entire block stays unavailable; its neighbours keep their positions.
   const fits = positions.every((position, index) => {
@@ -274,6 +279,14 @@ export function subpointInsertionPositions(siblings: readonly SubPoint[], at: nu
   return fits ? positions : undefined;
 }
 
+function subpointMovePosition(before?: number, after?: number, preferred?: number) {
+  if (preferred !== undefined && Number.isFinite(preferred)
+    && (before === undefined || preferred > before) && (after === undefined || preferred < after)) return preferred;
+  // Existing ties need the board's legacy repair. Never create a tie by rounding an exhausted gap.
+  if (before !== undefined && before === after) return before;
+  return positionsBetween(before, after, 1)?.[0];
+}
+
 /**
  * A sub-point put into a gap the way the structure page keeps its plan. The order is the one
  * `projectOutlineSubpoint` gives — the order a signed move is checked by — while every other sub-point keeps the
@@ -281,7 +294,7 @@ export function subpointInsertionPositions(siblings: readonly SubPoint[], at: nu
  *
  * The page spaces sub-points widely and lays a point's own thoughts between them by position. The plan editor's
  * board numbers both points anew from zero after a move, which lifts every sub-point above those thoughts.
- * Positions that do not rise along the list cannot be kept; that point's list is then spaced anew.
+ * Existing ties are repaired as before. An exhausted gap between distinct positions is unavailable.
  *
  * `position`: the position to give it, when it lies between the neighbours — the way back of a move puts the
  * sub-point at the very height it had among the point's own thoughts, not merely between the same two sub-points.
@@ -291,13 +304,14 @@ export function placeOutlineSubpoint(outline: SermonOutline, subPointId: string,
   const home = findSubPointParent(outline, subPointId);
   if (!moved || moved === outline || !home) return moved;
   const was = new Map(SECTION_KEYS.flatMap(section => listOf(outline, section)).flatMap(point => (point.subPoints ?? []).map(sub => [sub.id, sub.position] as const)));
+  const arrival = findSubPointParent(moved, subPointId)!;
+  const rows = arrival.point.subPoints!;
+  const newPosition = subpointMovePosition(was.get(rows[arrival.index - 1]?.id), was.get(rows[arrival.index + 1]?.id), position);
+  if (newPosition === undefined) return undefined;
   const spaced = (point: SermonOutline['main'][number]) => {
     if (!point.subPoints || (point.id !== home.point.id && point.id !== gap.parentId)) return point;
     const kept = point.subPoints.map(sub => sub.id === subPointId ? sub : { ...sub, position: was.get(sub.id) ?? sub.position });
     if (point.id !== gap.parentId) return { ...point, subPoints: kept };
-    const at = kept.findIndex(sub => sub.id === subPointId), before = kept[at - 1]?.position, after = kept[at + 1]?.position;
-    const fits = position !== undefined && (before === undefined || position > before) && (after === undefined || position < after);
-    const newPosition = fits ? position : subpointArrivalPositions(before, after, 1)[0];
     const placed = kept.map(sub => sub.id === subPointId ? { ...sub, position: newPosition } : sub);
     const rising = placed.every((sub, index) => index === 0 || sub.position > placed[index - 1].position);
     return { ...point, subPoints: rising ? placed : placed.map((sub, index) => ({ ...sub, position: (index + 1) * 1000 })) };

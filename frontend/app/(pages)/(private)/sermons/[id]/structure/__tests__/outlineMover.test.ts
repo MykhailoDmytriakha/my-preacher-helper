@@ -112,6 +112,8 @@ describe('the narrow gap projected into the mixed point lane', () => {
   it('offers no drop when a seam cannot fit the arrival block', () => {
     const tight = { ...plan, main: [{ ...top, subPoints: [{ ...first, position: 1 }, { ...last, position: 1 + Number.EPSILON }] }] };
     expect(insideDropFromMover(tight, at(target, 'first', 'last'), carryPoint)).toBeUndefined();
+    const fromParent = { ...tight, introduction: [{ ...source, id: 'parent', subPoints: [{ ...first, id: 'source' }] }] };
+    expect(insideDropFromMover(fromParent, at(target, 'first', 'last'), { id: 'source', kind: SUBPOINT_KIND })).toBeUndefined();
     expect(insideDropFromMover(plan, at(subPointListId('source'), null, null), carryPoint)).toBeUndefined();
   });
 

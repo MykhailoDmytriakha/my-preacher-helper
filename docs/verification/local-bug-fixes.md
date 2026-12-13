@@ -13929,3 +13929,11 @@ Three of six delivery tests failed first. All six then passed, with 611 tests gr
 `BUG-20261207-subpoint-move-command-edges`, case 2, 2026-12-12. The first displayed “Example” used to be number 2 when the database array was reversed. Full labels and shortened spoken labels now follow the same order as the board and still skip a number already taken by a literal title. Two regressions turned green in a 42-test utility run.
 
 In headless Chrome on the local emulators the first and second choices placed the moved row after the corresponding “Example”. Undo restored both lists and their positions after reload. Evidence is in `artifacts/dec12-gap-names`. Release verification should use a disposable reversed list. Older commands queued by a previous app version remain a separate compatibility concern.
+
+### Moving into an exhausted numeric gap
+
+`BUG-20261207-subpoint-move-command-edges`, case 3, 2026-12-12. When two distinct adjacent positions have no representable midpoint, the menu and drag preview skip that gap. A server replay encountering such a gap asks for comparison. A valid preferred height for Undo still takes precedence. The existing repair for already equal positions is unchanged.
+
+The menu and drag cases failed first, then all 97 tests in the two suites passed. Repeating the 12,000 generated histories gave 2,736 accepted late commands and 8,483 comparisons. No accepted history shifted a neighbouring height. The rest had no late move to send.
+
+In headless Chrome on local emulators a position of 1000.0000000000001 used to become 3000. The unsafe choice is now absent. Moving to the next available gap leaves both positions intact and Undo survives reload. See `artifacts/dec12-gap-names`. Release checks can repeat that fixture on a disposable account.

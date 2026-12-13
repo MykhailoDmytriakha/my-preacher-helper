@@ -327,6 +327,16 @@ describe('outlineSubpointPlaces and placeOutlineSubpoint', () => {
     expect(positions(placeOutlineSubpoint(plan, 'c', { parentId: 'grace', previous: null, next: 'a' })!, 'grace')).toEqual([['c', 500], ['a', 1000], ['b', 2000]]);
   });
 
+  it('leaves only an exhausted gap unavailable, keeping its neighbours at their original heights', () => {
+    const right = 1000 + 2 ** -43;
+    const tight = { ...plan, main: [plan.main[0], { id: 'faith', text: 'Faith', subPoints: [sub('y', right), sub('x', 1000)] }] };
+    const places = outlineSubpointPlaces(tight, 'b').find(entry => entry.point.id === 'faith')!.places;
+    expect(places.map(place => place.gap.previous)).toEqual([null, 'y']);
+    expect(placeOutlineSubpoint(tight, 'b', { parentId: 'faith', previous: 'x', next: 'y' })).toBeUndefined();
+    const moved = placeOutlineSubpoint(tight, 'b', { parentId: 'faith', previous: 'y', next: null })!;
+    expect(positions(moved, 'faith')?.slice(0, 2)).toEqual([['x', 1000], ['y', right]]);
+  });
+
   it('spaces the list anew only when the positions it finds do not rise along it', () => {
     const tangled: SermonOutline = { ...plan, main: [plan.main[0], { id: 'faith', text: 'Faith', subPoints: [sub('x', 5), sub('y', 5)] }] };
     expect(positions(placeOutlineSubpoint(tangled, 'b', { parentId: 'faith', previous: 'x', next: 'y' })!, 'faith')).toEqual([['x', 1000], ['b', 2000], ['y', 3000]]);
