@@ -166,6 +166,12 @@ export function validateCommand(input: unknown): DataCommand {
     && (input.relation === 'share-link-create' || input.relation === 'share-link-revoke');
   if (!policy.allowWrite && !shareLinkRelation) fail('The resource is read-only');
   const command = input as unknown as DataCommand;
+  // The mark is read by the server only on an update of a sermon's plan; elsewhere it would claim a decision nobody made.
+  const restoreMark = (input as { outlineRestore?: unknown }).outlineRestore;
+  if (restoreMark !== undefined && (restoreMark !== true || command.kind !== 'update' || command.resource.collection !== 'sermons'
+    || !command.changes?.some(change => change.path?.[0] === 'outline'))) {
+    fail('Invalid outline restore mark');
+  }
   if (policy.ownerField === 'id' && command.resource.id !== command.owner) fail('Owner identity mismatch');
   validatePayload(command, policy);
   if (command.resource.collection === 'tags' && command.kind === 'create' && command.value.required !== false) {

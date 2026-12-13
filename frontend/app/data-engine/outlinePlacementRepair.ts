@@ -1,7 +1,7 @@
-import { findPointSection } from '@/utils/outlineDnd';
+import { findPointSection, SECTION_KEYS } from '@/utils/outlineDnd';
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 import { normalizeStructureTag } from '@/utils/structureTags';
-import { applyScopedThoughtPlacement, completeStoredThoughtPlacement, removeThoughtIdFromStructure } from '@/utils/thoughtOrdering';
+import { applyScopedThoughtPlacement, completeStoredThoughtPlacement, findThoughtSectionInStructure, removeThoughtIdFromStructure } from '@/utils/thoughtOrdering';
 
 import { equalValues, object, readField } from './fieldValues';
 import { diffFields, mergeDocumentFields, mergeFields } from './protocol';
@@ -18,6 +18,8 @@ type Update = Extract<DataCommand, { kind: 'update' }>;
 type Row = DocumentData & { id: string; date: string };
 type Repair = { before: ThoughtLocation; after: ThoughtLocation };
 type Projection = { before: Row; after: Row; effect: { before: Row; after: Row } };
+/** Whether a repair by the server moved this thought from `source` to `here`, and nobody placed it since. Only the server can tell: this module also runs in the browser. */
+export type FreedFrom = (row: { id: string; date: string }, here: ThoughtLocation, source: ThoughtLocation) => boolean;
 const sections = ['introduction', 'main', 'conclusion'] as const;
 const locationKeys = ['outlinePointId', 'subPointId'] as const;
 const boardFields = ['structure', 'thoughtsBySection'] as const;
@@ -113,8 +115,21 @@ function projectBoard(change: FieldChange | undefined, field: typeof boardFields
   return { ...change, before: change.before.exists ? project(change.before, live) : rawBefore, after: project(change.after, repaired) };
 }
 
-/** Compute the automatic portion of an outline Save against the tree and thoughts that will be merged. */
-export function prepareOutlinePlacementRepair(command: DataCommand, current: ResourceSnapshot, authoredCommand = command) {
+/**
+ * «UNDO» TAKES BACK THE REMOVAL AND NOTHING ELSE. The mark `outlineRestore` says the command puts points back and re-links the
+ * thoughts the removal freed. A thought is put back only while it still stands as the removal left it: the same links, the same
+ * lock, and in the section of the point it returns to (the removal leaves a thought in the section of the point it freed it from).
+ * Whatever was done to it since, on any device, stays as it is stored, with its stored place on the board. The state is compared,
+ * not the time, so nobody is asked.
+ */
+function leftAsRemovedIt(opening: Row, proposed: Row, row: Row, outline: DocumentData, board: unknown): boolean {
+  if (!equalValues(readThoughtLocation(row), readThoughtLocation(opening)) || (row.isLocked === true) !== (opening.isLocked === true)) return false;
+  const point = typeof proposed.outlinePointId === 'string' ? findPointSection(outline as unknown as SermonOutline, proposed.outlinePointId) : undefined;
+  const listed = object(board) ? findThoughtSectionInStructure(board as unknown as ThoughtsBySection, row.id) : null;
+  return !point || !listed || point === listed;
+}
+
+function prepareThoughtPlacementRepair(command: DataCommand, current: ResourceSnapshot, authoredCommand = command, freedFrom?: FreedFrom) {
   const repairs = new Map<string, Repair>();
   const uncertain: ConflictDetail[] = [];
   const unchanged = { command, repairs, uncertain };
@@ -143,9 +158,16 @@ export function prepareOutlinePlacementRepair(command: DataCommand, current: Res
   const actions = new Map(authoredActions(command).map(action => [action.rowId, action]));
   const projections = new Map<string, Projection>();
   const duplicateStamps = new Set<string>();
+  const restoring = command.outlineRestore === true;
+  const liveBoard = restoring ? live.structure ?? live.thoughtsBySection ?? completeStoredThoughtPlacement(live as unknown as Sermon) : undefined;
 
   for (const row of live.thoughts) {
     const opening = localBefore.get(row.id), proposed = localAfter.get(row.id);
+    if (restoring && opening && proposed && row.date !== opening.date && changedLinks(opening, proposed)) {
+      // The same id with another creation date is another thought: it is not what the removal freed.
+      projections.set(row.id, { before: opening, after: opening, effect: { before: opening, after: opening } });
+      continue;
+    }
     const materialized = liveAfter.get(row.id)!;
     if (opening && (!proposed || row.date !== opening.date || row.date !== proposed.date)) continue;
     const action = actions.get(row.id);
@@ -163,6 +185,11 @@ export function prepareOutlinePlacementRepair(command: DataCommand, current: Res
         uncertain.push(rowDetailConflict(action, target, currentLocation));
       }
     }
+    if (restoring && authored && !leftAsRemovedIt(opening, proposed, row, mergedOutline, liveBoard)) {
+      // Not as the removal left it: the stored thought and its stored place stay (the board is projected from the stored one).
+      projections.set(row.id, { before: row, after: row, effect: { before: row, after: row } });
+      continue;
+    }
     if ((authored && !automatic) || (action && !legacyDuplicate)) continue;
     if (!automatic && !changedPlacement(row, materialized, live.outline, mergedOutline)) continue;
     if (legacyDuplicate) duplicateStamps.add(row.id);
@@ -179,6 +206,37 @@ export function prepareOutlinePlacementRepair(command: DataCommand, current: Res
     projections.set(opening.id, { before: opening, after: opening, effect: { before: opening, after: projected } });
     return [opening.id];
   });
+  if (restoring) {
+    // A thought deleted since stays deleted: its re-link is not part of what «Undo» takes back.
+    for (const opening of openingRows) {
+      const proposed = localAfter.get(opening.id);
+      if (liveAfter.has(opening.id) || projections.has(opening.id) || !proposed || !changedLinks(opening, proposed)) continue;
+      projections.set(opening.id, { before: opening, after: opening, effect: { before: opening, after: opening } });
+      deleted.push(opening.id);
+    }
+  }
+  if (restoring && freedFrom) {
+    // A thought the removal's own repair freed, which the device that pressed «Undo» never saw (another device filed it under the
+    // point meanwhile), goes back with the point: its stored proof names the point it was freed from, and says nobody wrote it since.
+    const brought = SECTION_KEYS.flatMap(section => ((mergedOutline[section] ?? []) as DocumentData[]).filter(point =>
+      typeof point.id === 'string' && !findPointSection(live.outline as unknown as SermonOutline, point.id)).map(point => ({ point, section })));
+    for (const row of live.thoughts) {
+      const here = readThoughtLocation(row);
+      if (!here || here.outlinePointId !== null || here.subPointId !== null || row.isLocked === true
+        || projections.has(row.id) || (localBefore.has(row.id) && localAfter.has(row.id) && changedLinks(localBefore.get(row.id)!, localAfter.get(row.id)!))) continue;
+      for (const { point, section } of brought) {
+        const subs = (Array.isArray(point.subPoints) ? point.subPoints : []).filter(object).map(sub => sub.id).filter((id): id is string => typeof id === 'string');
+        const source = [null, ...subs].map((subPointId): ThoughtLocation => ({ outlinePointId: point.id as string, subPointId }))
+          .find(candidate => freedFrom(row, here, candidate));
+        const listed = object(liveBoard) ? findThoughtSectionInStructure(liveBoard as unknown as ThoughtsBySection, row.id) : null;
+        if (!source || (listed && listed !== section)) continue;
+        const restored = { ...row, outlinePointId: source.outlinePointId, subPointId: source.subPointId };
+        projections.set(row.id, { before: row, after: restored, effect: { before: row, after: restored } });
+        repairs.set(row.id, { before: here, after: source });
+        break;
+      }
+    }
+  }
   if (!projections.size && !duplicateStamps.size) return unchanged;
 
   const appended = live.thoughts.filter(row => projections.has(row.id) && !localBefore.has(row.id) && !localAfter.has(row.id));
@@ -215,4 +273,46 @@ export function mergeOutlineAfterAcknowledgement(command: Omit<Update, 'changes'
   const merged = mergeDocumentFields(before, after, current.value);
   const result = { ...merged, conflicts: [...merged.conflicts, ...prepared.uncertain] };
   return authored !== draft && current.value ? projectMergedPromotedPlanText(result, current.value) : result;
+}
+
+
+const sketchPlaceKeys = ['section', 'outlinePointId', 'subPointId'] as const;
+const sketchKey = (note: DocumentData) => `${String(note.id)}\u0000${String(note.createdAt)}`;
+const sketchPlace = (note: DocumentData) => sketchPlaceKeys.map(key => note[key] ?? null);
+
+/**
+ * The sketches of an «Undo» are put back on their point only while they lie where the removal left them (same rule as for the
+ * thoughts). A sketch moved since keeps its stored place, a sketch deleted since stays deleted. Identity is the id and the creation date.
+ */
+function keepStoredSketchPlaces(command: Update, live: DocumentData): Update {
+  const change = command.changes.find(item => item.path.length === 1 && item.path[0] === 'scratch');
+  const rowsOf = (side: FieldValue | undefined) => Array.isArray(side?.value) ? (side!.value as Json[]).filter(object) as DocumentData[] : undefined;
+  const opening = rowsOf(change?.before), proposed = rowsOf(change?.after), stored = rowsOf({ exists: true, value: live.scratch as Json });
+  if (!change || !opening || !proposed || !stored) return command;
+  const was = new Map(opening.map(note => [sketchKey(note), note])), now = new Map(stored.map(note => [sketchKey(note), note]));
+  const fix = (rows: DocumentData[], side: 'before' | 'after') => rows.map(note => {
+    const first = was.get(sketchKey(note)), after = proposed.find(row => sketchKey(row) === sketchKey(note));
+    if (!first || !after || equalValues(sketchPlace(first), sketchPlace(after))) return note;
+    const kept = now.get(sketchKey(note));
+    if (!kept) return side === 'after' ? first : note;
+    if (equalValues(sketchPlace(first), sketchPlace(kept))) return note;
+    const next = { ...note };
+    for (const key of sketchPlaceKeys) {
+      if (kept[key] === undefined) delete next[key];
+      else next[key] = kept[key];
+    }
+    return next;
+  });
+  const before = fix(opening, 'before'), after = fix(proposed, 'after');
+  if (equalValues(before, opening) && equalValues(after, proposed)) return command;
+  return { ...command, changes: command.changes.map(item => item === change
+    ? { ...item, before: { ...item.before, value: before as Json }, after: { ...item.after, value: after as Json } } : item) };
+}
+
+/** Compute the automatic portion of an outline Save against the tree and thoughts that will be merged. */
+export function prepareOutlinePlacementRepair(command: DataCommand, current: ResourceSnapshot, authoredCommand = command, freedFrom?: FreedFrom) {
+  const prepared = prepareThoughtPlacementRepair(command, current, authoredCommand, freedFrom);
+  if (command.kind !== 'update' || command.outlineRestore !== true || !current.value || prepared.command.kind !== 'update') return prepared;
+  const kept = keepStoredSketchPlaces(prepared.command, current.value);
+  return kept === prepared.command ? prepared : { ...prepared, command: kept };
 }

@@ -23,7 +23,7 @@ export interface RemovedOutlinePoint {
   /** Where it stood: its section and the neighbours on both sides. */
   gap: OutlinePointGap;
   /** Its thoughts in the order of the section list: the sub-point each was under, and the list the removal leaves it in. */
-  thoughts: { id: string; subPointId: string | null; leftIn: SectionKey | null }[];
+  thoughts: { id: string; date: string; subPointId: string | null; leftIn: SectionKey | null }[];
   /** The sketches filed on it or on its sub-points, and where the removal leaves each. */
   sketches: { id: string; createdAt: string; subPointId: string | null; leftAt: ScratchPlace }[];
   /** The reminders of the point and its sub-points that the removal turns into sketches: which sketch, its words, its place. */
@@ -44,7 +44,7 @@ function capturePoint(sermon: Sermon, after: Sermon, pointId: string): RemovedOu
   const place = (id: string) => { const at = listed.indexOf(id); return at < 0 ? listed.length : at; };
   const thoughts = (sermon.thoughts ?? []).filter(thought => thought.outlinePointId === pointId)
     .sort((a, b) => place(a.id) - place(b.id))
-    .map(thought => ({ id: thought.id, subPointId: thought.subPointId ?? null, leftIn: findThoughtSectionInStructure(listsOf(after), thought.id) }));
+    .map(thought => ({ id: thought.id, date: thought.date, subPointId: thought.subPointId ?? null, leftIn: findThoughtSectionInStructure(listsOf(after), thought.id) }));
   const left = (id: string, createdAt?: string) => after.scratch?.find(note => note.id === id && (createdAt === undefined || note.createdAt === createdAt));
   const sketches = (sermon.scratch ?? []).flatMap(note => {
     const filed = scratchPlaceOf(note, outline), kept = left(note.id, note.createdAt);
@@ -75,7 +75,7 @@ export interface OutlinePlanChange {
   /** The points the change removes, in the order of the plan, each with what it held. */
   removed: RemovedOutlinePoint[];
   /** The points the change brings, as it brings them. */
-  added: SermonPoint[];
+  added: (SermonPoint & { section: OutlinePointGap['section'] })[];
 }
 
 const pointsOf = (outline: SermonOutline) => SECTION_KEYS.flatMap(section => outline[section] ?? []);
@@ -87,7 +87,7 @@ export function captureOutlinePlanChange(sermon: Sermon, next: SermonOutline): O
   const after = replaceSermonOutline(sermon, next);
   return {
     removed: pointsOf(before).filter(point => !stays.has(point.id)).flatMap(point => capturePoint(sermon, after, point.id) ?? []),
-    added: pointsOf(next).filter(point => !was.has(point.id)),
+    added: SECTION_KEYS.flatMap(section => (next[section] ?? []).filter(point => !was.has(point.id)).map(point => ({ ...point, section }))),
   };
 }
 
@@ -149,7 +149,7 @@ export function restoreOutlinePoint(current: Sermon, removed: RemovedOutlinePoin
   let next = replaceSermonOutline(current, outlineWithPointBack(outline, gap, back));
   for (const link of removed.thoughts) {
     const live = current.thoughts.find(thought => thought.id === link.id);
-    if (!live || live.outlinePointId || findThoughtSectionInStructure(listsOf(current), link.id) !== link.leftIn) continue;
+    if (!live || live.date !== link.date || live.outlinePointId || findThoughtSectionInStructure(listsOf(current), link.id) !== link.leftIn) continue;
     next = patchSermonThought(next, link.id, { outlinePointId: point.id, subPointId: hasSubPoint(link.subPointId) ? link.subPointId : null });
   }
   next = withPlanTextBack(next, removed, back);
@@ -173,7 +173,7 @@ const shapeOf = (point: SermonPoint) => JSON.stringify([point.id, point.text, po
 /**
  * The sermon with a change of the whole plan undone: the points it brought leave, the points it removed come
  * back with what they held. The same care as for one point — only what still lies where the change left it is
- * taken back. A brought point the person has since renamed, given a sub-point, a thought, a sketch or plan text
+ * taken back. A brought point the person has since moved to another section, renamed, given a sub-point, a thought, a sketch or plan text
  * is theirs and stays. `undefined` when there is nothing left to undo.
  */
 export function restoreOutlinePlanChange(current: Sermon, change: OutlinePlanChange): Sermon | undefined {
@@ -184,13 +184,16 @@ export function restoreOutlinePlanChange(current: Sermon, change: OutlinePlanCha
   // Plan text written under a brought point or under one of its sub-points is the person's writing too.
   const written = readPlanText(current);
   const hasWords = (point: SermonPoint) => [point.id, ...(point.subPoints ?? []).map(sub => sub.id)].some(id => written[id]);
-  const brought = new Map(change.added.map(point => [point.id, shapeOf(point)]));
-  const leaves = (point: SermonPoint) => brought.get(point.id) === shapeOf(point) && !holds.has(point.id) && !hasWords(point);
-  let changed = pointsOf(outline).some(leaves);
+  const brought = new Map(change.added.map(point => [point.id, point]));
+  const leaves = new Set(SECTION_KEYS.flatMap(section => (outline[section] ?? []).filter(point => {
+    const added = brought.get(point.id);
+    return added?.section === section && shapeOf(added) === shapeOf(point) && !holds.has(point.id) && !hasWords(point);
+  })));
+  let changed = leaves.size > 0;
   let next = changed ? replaceSermonOutline(current, {
-    introduction: outline.introduction.filter(point => !leaves(point)),
-    main: outline.main.filter(point => !leaves(point)),
-    conclusion: outline.conclusion.filter(point => !leaves(point)),
+    introduction: outline.introduction.filter(point => !leaves.has(point)),
+    main: outline.main.filter(point => !leaves.has(point)),
+    conclusion: outline.conclusion.filter(point => !leaves.has(point)),
   }) : current;
   // In the order of the plan: each point finds the neighbour before it already back.
   for (const removed of change.removed) {

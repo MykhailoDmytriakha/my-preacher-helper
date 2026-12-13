@@ -161,6 +161,18 @@ export function readRowDetailProof(raw: unknown, policy: ProofIdentity, field: s
   return readRowDetailProofState(raw, policy, field, rowId, born, value, scope, revision).proof;
 }
 
+/**
+ * Whether the write that left this row at `current` was a server repair of the value `source`, and nobody has written the row since.
+ * The proof of the row names the digest of the value it stands at; a repair keeps the digest of the value it took the row away from.
+ * A proof that made room for newer rows keeps no repairs: then nothing is known, and the answer is no.
+ */
+export function wasRepairedFrom(raw: unknown, policy: ProofIdentity, field: string, rowId: string, born: string,
+  current: RowValue, source: RowValue, revision: number): boolean {
+  const proof = readRowDetailProof(raw, policy, field, rowId, born, current, undefined, revision);
+  const key = digest(born, source);
+  return Boolean(proof?.repairs?.some(repair => repair.digest === key && repair.revision <= revision));
+}
+
 export function rowDetailPreviousValues(raw: unknown, policy: { proofs: string }, field: string,
   rowId: string, born: string, value: RowValue, revision: number) {
   const proof = readRowDetailProof(raw, policy, field, rowId, born, value, undefined, revision);

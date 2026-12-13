@@ -349,6 +349,8 @@ export type DataCommand = CommandBase & (
       /** Exact plan cells observed before an explicit outline removal. */
       observedPlanTextRemoval?: Record<string, string>;
       observedPlanTextRestore?: { words: Record<string, string>; revision: number };
+      /** «Undo» of a plan removal: a thought is put back under its point only while it still stands where the removal left it (`outlinePlacementRepair`). */
+      outlineRestore?: true;
       scratchPlacement?: ScratchPlacementAction;
       /** Transfer and removal are one decision over this exact child and its original parent. */
       planSubpointTransfer?: PlanSubpointTransfer;

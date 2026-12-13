@@ -1337,7 +1337,7 @@ describe('StructurePage handlers', () => {
 
         expect(restoreOutlinePoint).toHaveBeenCalledTimes(1);
         expect(restoreOutlinePoint).toHaveBeenCalledWith({ point: outline.introduction[0], gap: { section: 'introduction', previous: null, next: null },
-          thoughts: [{ id: 't1', subPointId: null, leftIn: 'introduction' }], sketches: [], reminders: [], planText: {} });
+          thoughts: [{ id: 't1', date: '2026-12-07T00:00:00.000Z', subPointId: null, leftIn: 'introduction' }], sketches: [], reminders: [], planText: {} });
         await waitFor(() => expect(offered(1)).toEqual(['structure.pointRestored', expect.objectContaining({ action: expect.objectContaining({ label: 'structure.deletePointAgain' }) })]));
 
         // The board shows the point again; «Удалить снова» is one edit of the plan as the writer holds it, and it can be undone again.

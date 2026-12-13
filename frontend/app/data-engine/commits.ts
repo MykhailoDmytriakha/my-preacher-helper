@@ -32,7 +32,7 @@ import { prepareAtomicSeriesCommand, prepareDomainCommand, requiredDomainTargets
 import { areDifferentTabManualParents, protectedSermonRecoveryKind, readManualScopeIdentity, sharesEditorOpening, type LeasedAtomicAction } from './editorIdentity';
 import { captureExegeticalPointActions, matchingExegeticalPointActions, restoreExegeticalQueueBasis, type ExegeticalQueueBasis } from './exegeticalPointCapture';
 import { AddressedFailures, type AddressedFailure } from './failures';
-import { readField, writeField } from './fieldValues';
+import { object, readField, writeField } from './fieldValues';
 import { captureFirstGroupMeetingChange } from './groupFirstMeeting';
 import { matchingGroupFlowCopySources, matchingGroupFlowRetirements } from './groupFlowTopology';
 import { captureMeetingFieldActions, GROUP_MEETING_FIELD_POLICY, matchingMeetingFieldActions } from './groupMeetingFieldAction';
@@ -76,6 +76,7 @@ import { isStagedBoardAction } from './structureAction';
 import { captureStudyNoteContent, type StudyNoteContentObservation } from './studyNoteContentCapture';
 import { captureStudyNoteReferenceChange } from './studyNoteReferenceMerge';
 import { THOUGHT_BOARD_FIELDS } from './thoughtBoardRepair';
+import { readThoughtLocation } from './thoughtPlacementAction';
 import { captureThoughtTagActions, pendingThoughtTagRebases, thoughtTagCommandActions } from './thoughtTagAction';
 import { hasTwoPrivateServiceOrderMoves, hasUnreadableDraftProof } from './unreadableDraftProof';
 
@@ -166,6 +167,8 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   outlineSubpointPredecessor?: { operationId: string; childIds: string[] };
   /** The revision of the answer to this device's own earlier command, when that answer shows the sub-points where these gestures found them. */
   outlineSubpointSeen?: number;
+  /** «Undo» of a plan removal: the command carries the mark that makes the server put a thought back only where the removal left it. */
+  outlineRestore?: true;
   /** This device's own unbroken run of commits ending at the answer this command was prepared on: every revision in (base, head] is its own writing (`atomicCommits.ownRunAfter`). */
   ownRun?: { base: number; head: number };
   groupFlowStepPlacement?: GroupFlowStepPlacementCapture;
@@ -373,6 +376,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
   if (current.owner !== incoming.owner || current.editorId !== incoming.editorId || current.editGeneration !== incoming.editGeneration
     || current.predecessor !== incoming.predecessor || !equalValues(current.baseline, incoming.baseline)
     || !equalValues(current.planTextEvidence ?? null, incoming.planTextEvidence ?? null)
+    || Boolean(current.outlineRestore) !== Boolean(incoming.outlineRestore)
     || !equalValues(current.scratchPlacement ?? null, incoming.scratchPlacement ?? null)
     || !equalValues(current.serviceOrderTitleAction ?? null, incoming.serviceOrderTitleAction ?? null)
     || !equalValues(current.serviceOrderFlagActions ?? null, incoming.serviceOrderFlagActions ?? null)
@@ -1319,6 +1323,7 @@ export class CommitQueue {
       ...(removalLineage && { removalLineage }),
       baseline, value: clone(value), predecessor: predecessor?.id ?? null,
       ...(planTextEvidence ? { planTextEvidence } : {}),
+      ...(editorAction?.kind === 'sermon-plan-text' && editorAction.undoWords !== undefined && baseline.resource.collection === 'sermons' && { outlineRestore: true as const }),
       ...(scratchPlacement && { scratchPlacement }),
       revision: 0, initialized: false, working: baseline, intended: clone(value),
       command: null, submitted: null, sequence: 0, state: 'queued', result: null, unfinalized: [],
@@ -2113,6 +2118,21 @@ export class CommitQueue {
       // The two row arrays on the command already carry these exact values.
       for (const [key, actions] of Object.entries({ councilOutcomeActions, councilTopicSummaryActions, councilTopicTextActions, groupBlockContentActions, groupStepNotesActions, thoughtTextActions })) {
         if (actions) Object.assign(command, { [key]: compactRowTextStamps(actions) });
+      }
+    }
+    if (command.kind === 'update' && command.resource.collection === 'sermons') {
+      if (record.outlineRestore && command.changes.some(change => change.path[0] === 'outline')) command.outlineRestore = true;
+      // A move of a thought made after this device's own earlier command, before the server answered it, could only name the
+      // revision before that command. It names the answer's when every revision since is this device's own writing
+      // (`ownRun`) and the thought still stands in the answer where the gesture found it.
+      const answered = new Map((Array.isArray(record.working.value?.thoughts) ? record.working.value!.thoughts as DocumentData[] : []).filter(object).map(row => [row.id, row]));
+      if (record.ownRun && Array.isArray(command.thoughtPlacementActions)) {
+        command.thoughtPlacementActions = command.thoughtPlacementActions.map(action => {
+          const row = object(action) ? answered.get(action.rowId) : undefined;
+          const shown = row ? readThoughtLocation(row) : undefined;
+          const observedRevision = seenThroughOwnRun(record, action.observedRevision, Boolean(shown && equalValues(shown, action.before)));
+          return observedRevision === action.observedRevision ? action : { ...action, observedRevision };
+        });
       }
     }
     if (sourceNoteLink) {

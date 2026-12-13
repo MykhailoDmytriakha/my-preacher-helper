@@ -38,7 +38,7 @@ describe('a removed point put back', () => {
   it('remembers where the point stood and what it held, thoughts in the order of the section list', () => {
     expect(removed.gap).toEqual({ section: 'main', previous: 'law', next: 'faith' });
     expect(removed.point).toBe(grace);
-    expect(removed.thoughts).toEqual([{ id: 'g2', subPointId: null, leftIn: 'main' }, { id: 'g1', subPointId: 'given', leftIn: 'main' }, { id: 'g3', subPointId: 'received', leftIn: 'main' }]);
+    expect(removed.thoughts).toEqual([{ id: 'g2', date: '2026-12-07', subPointId: null, leftIn: 'main' }, { id: 'g1', date: '2026-12-07', subPointId: 'given', leftIn: 'main' }, { id: 'g3', date: '2026-12-07', subPointId: 'received', leftIn: 'main' }]);
     const loose = { section: 'main', pointId: null, subPointId: null };
     expect(removed.sketches).toEqual([{ id: 's-point', createdAt: '2026-12-01T00:00:00.000Z', subPointId: null, leftAt: loose }, { id: 's-sub', createdAt: '2026-12-02T00:00:00.000Z', subPointId: 'given', leftAt: loose }]);
     // The point's reminder becomes a sketch at removal; which one, with which words and where, is remembered too.
@@ -80,6 +80,16 @@ describe('a removed point put back', () => {
       ['s-sub', { section: 'main', pointId: 'law', subPointId: null }],
       ['s-other', { section: 'main', pointId: 'faith', subPointId: null }],
     ]);
+  });
+
+  it('leaves a different thought with a reused id where it was born', () => {
+    const deleted = without(sermon);
+    const replacement = thought('g1', null, null, { date: '2026-12-08', text: 'A different thought' });
+    const current = { ...deleted, thoughts: deleted.thoughts.map(t => t.id === 'g1' ? replacement : t) };
+    const restored = restoreOutlinePoint(current, removed)!;
+    expect(restored.thoughts.find(t => t.id === 'g1')).toEqual(replacement);
+    expect(restored.thoughts.find(t => t.id === 'g2')?.outlinePointId).toBe('grace');
+    expect(restored.outline).toEqual(outline);
   });
 
   it('stands beside the neighbour that is left when the other is gone, and at the end when both are', () => {
@@ -146,7 +156,7 @@ describe('a removed point put back', () => {
   it('takes back a thought the old lists never named, which the removal therefore left under review', () => {
     const unlisted = { ...sermon, structure: { ...sermon.structure!, main: sermon.structure!.main.filter(id => id !== 'g2') } } as Sermon;
     const taken = captureOutlinePointRemoval(unlisted, 'grace')!;
-    expect(taken.thoughts.find(link => link.id === 'g2')).toEqual({ id: 'g2', subPointId: null, leftIn: 'ambiguous' });
+    expect(taken.thoughts.find(link => link.id === 'g2')).toEqual({ id: 'g2', date: '2026-12-07', subPointId: null, leftIn: 'ambiguous' });
     const back = restoreOutlinePoint(without(unlisted), taken)!;
     expect(back.thoughts.find(item => item.id === 'g2')).toMatchObject({ outlinePointId: 'grace' });
     expect(back.structure!.ambiguous ?? []).not.toContain('g2');
@@ -187,7 +197,7 @@ describe('a change of the whole plan undone', () => {
   it('takes a template back out and returns the plan it replaced', () => {
     const replaced: SermonOutline = { introduction: [hook], main: [text], conclusion: [] };
     const change = captureOutlinePlanChange(sermon, replaced);
-    expect(change.added).toEqual([hook, text]);
+    expect(change.added).toEqual([{ ...hook, section: 'introduction' }, { ...text, section: 'main' }]);
 
     const back = restoreOutlinePlanChange(replaceSermonOutline(sermon, replaced), change)!;
 
@@ -225,6 +235,15 @@ describe('a change of the whole plan undone', () => {
     expect(linksOf(back).filter(([id]) => id !== 'loose')).toEqual(linksOf(sermon).filter(([id]) => id !== 'loose'));
   });
 
+  it('leaves a template point moved to another section but still removes its unused neighbour', () => {
+    const added: SermonOutline = { introduction: [...outline.introduction, hook], main: [...outline.main, text], conclusion: [] };
+    const change = captureOutlinePlanChange(sermon, added);
+    const moved = replaceSermonOutline(replaceSermonOutline(sermon, added), { ...added, introduction: outline.introduction, conclusion: [hook] });
+    const back = restoreOutlinePlanChange(moved, change)!;
+    expect(back.outline).toEqual({ ...outline, conclusion: [hook] });
+    expect(linksOf(back)).toEqual(linksOf(sermon));
+  });
+
   it('puts the removed points back around a locked point that stayed', () => {
     const kept: SermonOutline = { introduction: [], main: [grace], conclusion: [] };
     const change = captureOutlinePlanChange(sermon, kept);
@@ -255,7 +274,7 @@ describe('a change of the whole plan undone', () => {
     // A sermon that never had a plan: nothing is removed, the template is all there is to take back.
     const bare = { ...sermon, outline: undefined, thoughts: [], structure: undefined, scratch: [] } as unknown as Sermon;
     const first = captureOutlinePlanChange(bare, { introduction: [hook], main: [], conclusion: [] });
-    expect(first).toEqual({ removed: [], added: [hook] });
+    expect(first).toEqual({ removed: [], added: [{ ...hook, section: 'introduction' }] });
     expect(restoreOutlinePlanChange(replaceSermonOutline(bare, { introduction: [hook], main: [], conclusion: [] }), first)!.outline).toEqual(empty);
   });
 });

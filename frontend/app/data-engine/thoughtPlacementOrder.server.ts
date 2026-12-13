@@ -4,7 +4,7 @@ import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/u
 import { object } from './fieldValues';
 import { prepareOutlinePlacementRepair } from './outlinePlacementRepair';
 import { mergeFields } from './protocol';
-import { orderRowDetails } from './rowDetailOrder.server';
+import { orderRowDetails, wasRepairedFrom } from './rowDetailOrder.server';
 import { replaceExistingRowField } from './rowFieldAction';
 import { rebaseThoughtBoardRepair } from './thoughtBoardRepair';
 import { repairThoughtDestinations } from './thoughtDestinationRepair.server';
@@ -93,7 +93,8 @@ export function orderThoughtPlacement(command: DataCommand, current: ResourceSna
     && current.value && command.generation === (current.metadata?.generation ?? null)
     ? rebaseThoughtBoardRepair(command.changes, command.thoughtBoardRepair, current.value, mergeFields) : undefined;
   const incoming = boardRepair && command.kind === 'update' ? { ...command, changes: boardRepair.changes } : command;
-  const { command: prepared, repairs, uncertain } = prepareOutlinePlacementRepair(incoming, current, authoredCommand);
+  const { command: prepared, repairs, uncertain } = prepareOutlinePlacementRepair(incoming, current, authoredCommand,
+    (row, here, source) => wasRepairedFrom(raw, THOUGHT_PLACEMENT_POLICY, 'outlineLocation', row.id, row.date, here, source, current.metadata?.revision ?? 0));
   const positioned = repairThoughtDestinations(prepared, current, raw, serverMs);
   const rowOrder = orderRowDetails(positioned, current, raw, serverMs, THOUGHT_PLACEMENT_POLICY);
   const order = { ...rowOrder, uncertain: [...rowOrder.uncertain, ...uncertain, ...boardRepair?.conflicts ?? []] };
