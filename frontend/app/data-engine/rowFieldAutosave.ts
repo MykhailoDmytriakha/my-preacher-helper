@@ -40,7 +40,7 @@ export type RowFieldDrafts = Partial<Record<DraftKey, Record<string, Draft>>>;
 export type AutosaveRowFieldActions = Partial<Record<ActionKey, Action[]>>;
 
 type RowTextReceipt = { rowId: string; birth: string; operationId: string; revision: number };
-export type RowTextReceipts = { head: EngineMetadata; rows: Partial<Record<ActionKey, RowTextReceipt[]>>; creationDraft?: DocumentData | null };
+export type RowTextReceipts = { base: number; head: EngineMetadata; rows: Partial<Record<ActionKey, RowTextReceipt[]>>; creationDraft?: DocumentData | null };
 
 type Target = {
   stamp: RowFieldActionKind; draft: DraftKey; action: ActionKey; field: string; keepReselection: boolean;
@@ -662,7 +662,7 @@ export function carryRowTextReceipts(checkpoint: SessionCheckpoint, accepted: Re
     if (carried.length) rows[target.action] = carried;
   }
   // The draft at the create ACK shows which row words were already here before confirmation.
-  return { head, rows, creationDraft: prior ? preceding?.creationDraft : checkpoint.draft };
+  return { base: preceding?.base ?? prior?.revision ?? 0, head, rows, creationDraft: prior ? preceding?.creationDraft : checkpoint.draft };
 }
 
 export function restoreSavedRowFieldDrafts(request: CommitRequest, checkpoint: SessionCheckpoint): void {

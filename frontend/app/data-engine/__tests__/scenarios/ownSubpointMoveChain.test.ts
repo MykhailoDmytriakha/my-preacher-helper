@@ -258,6 +258,39 @@ describe('a sub-point moved right after an own change, while another device chan
   const underFaith: OutlineSubpointGap = { parentId: 'faith', previous: null, next: null };
   const withKept = (plan: SermonOutline): SermonOutline => ({ ...plan, main: [{ ...plan.main[0], subPoints: [...plan.main[0].subPoints!, sub('kept', 5000)] }, plan.main[1]] });
 
+  it.each(['mine', 'mine twice', 'other', 'other then mine'] as const)(
+    'a move on a board still showing the old list after the server answered (%s)', async author => {
+      const { mac, editor, ipad, other } = await open();
+      const shown = editor.getState().checkpoint.draft!.outline as unknown as SermonOutline;
+      if (author.startsWith('other')) {
+        await change(ipad, other, withKept);
+        await world.settle();
+        await mac.refresh(sermonRef);
+      } else {
+        await change(mac, editor, withKept);
+        await world.settle();
+      }
+      const twice = author === 'mine twice' || author === 'other then mine';
+      if (twice) {
+        await change(mac, editor, plan => ({ ...plan, main: [plan.main[0], { ...plan.main[1], subPoints: [sub('trust', 1000)] }] }));
+        await world.settle();
+      }
+      const revision = twice ? 3 : 2;
+      expect(editor.getState().checkpoint.confirmed.metadata?.revision).toBe(revision);
+      await mac.run(async () => {
+        const stamp = captureOutlineSubpointMove(shown, placeOutlineSubpoint(shown, 'question', underGrace)!, 'question', 1, mac.clock.capture('owner') ?? null)!;
+        await editor.commit(value => replaceSermonOutline(value as unknown as Sermon,
+          placeOutlineSubpoint(value!.outline as unknown as SermonOutline, 'question', underGrace)!) as unknown as DocumentData,
+        { kind: 'outline-subpoint-placement', move: stamp });
+      });
+      await world.settle();
+      const own = author.startsWith('mine');
+      expect(await world.questions()).toEqual(own ? [] : asked);
+      expect((await places()).grace).toEqual(own ? ['given', 'question', 'received', 'kept'] : ['given', 'received', 'kept']);
+      expect(named().at(-1)).toEqual([own ? revision : 1]);
+    },
+  );
+
   it('asks when the other device carried the same sub-point elsewhere, and keeps its place meanwhile', async () => {
     const { mac, editor, ipad, other } = await open();
     mac.goOffline();

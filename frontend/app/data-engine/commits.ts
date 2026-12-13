@@ -48,6 +48,7 @@ import { seriesCommandParticipant } from './membershipIntent';
 import { hasPendingOccasionTopicWrites } from './occasionTopicDeletion';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { projectResourceOutlinePoint, sameOutlinePointGesture } from './outlinePointPlacement';
+import { captureOutlineSubpointMove } from './outlineSubpointMove';
 import { noteCorrectionOpening, oversizedNoteOpening, shortenedNoteContent } from './oversizedNoteCorrection';
 import { capturePreachDateFields, compactPreachDateFields, PREACH_DATE_FIELD_POLICY } from './preachDateFieldAction';
 import { capturePreachStatusActions, matchingPreachStatusActions, pendingPreachStatusActions, replacePreachStatuses } from './preachStatusAction';
@@ -631,7 +632,7 @@ function selectSavePredecessor(records: readonly CommitRequest[], owner: string,
  * Every revision after the one this gesture named is this device's own writing (`ownRunAfter`), and the rows still stand as the
  * gesture saw them: it was made on the latest copy, before the server had numbered it.
  */
-function seenThroughOwnRun({ ownRun }: CommitRequest, observedRevision: number, stillShown: boolean): number {
+function seenThroughOwnRun({ ownRun }: Pick<CommitRequest, 'ownRun'>, observedRevision: number, stillShown: boolean): number {
   return stillShown && ownRun && observedRevision >= ownRun.base ? Math.max(observedRevision, ownRun.head) : observedRevision;
 }
 
@@ -658,6 +659,24 @@ function outlineMovePredecessor(records: readonly CommitRequest[], predecessor: 
     }
     record = record.predecessor ? chain.get(record.predecessor) : undefined;
   }
+}
+
+/** A board may still show the previous list after this editor's save finished.
+ * Once the queue has retired that save, the open editor's consecutive receipts
+ * can account for the gap. A pending predecessor is handled at delivery. */
+function capturedSubpointMoves(action: EditorCommitAction | undefined, intent: SessionCheckpoint,
+  predecessor?: CommitRequest, options?: CommitSaveOptions): readonly OutlineSubpointMove[] | undefined {
+  if (action?.kind !== 'outline-subpoint-placement') return options?.outlineSubpointMoves;
+  const { move } = action;
+  const receipts = options?.rowTextReceipts;
+  const { confirmed, draft } = intent;
+  if (predecessor || !receipts || !equalValues(receipts.head, confirmed.metadata)) return [move];
+  const field = outlinePlacementField(confirmed.resource.collection);
+  if (!field || move.observedRevision >= receipts.head.revision) return [move];
+  // The list may have grown elsewhere. Never claim to have seen different neighbours.
+  const replay = captureOutlineSubpointMove(confirmed.value?.[field], draft?.[field], move.subPointId, move.observedRevision, move.time);
+  const ownRun = { base: receipts.base, head: receipts.head.revision };
+  return [{ ...move, observedRevision: seenThroughOwnRun({ ownRun }, move.observedRevision, equalValues(replay, move)) }];
 }
 
 function observesAcknowledgedPredecessor(baseline: ResourceSnapshot, predecessor?: CommitRequest): boolean {
@@ -1184,7 +1203,7 @@ export class CommitQueue {
     const exegeticalPlanActions = captureExegeticalPointActions(intent, baseline, predecessor, records);
     const homileticTitleActions = captureHomileticTitles(baseline, predecessor, intent.draft, metadataTime, records);
     const homileticMoveActions = captureHomileticMoves(baseline, predecessor, intent.draft, frozenOptions?.homileticMoves, metadataTime, records);
-    const outlineSubpointMoves = editorAction?.kind === 'outline-subpoint-placement' ? [editorAction.move] : frozenOptions?.outlineSubpointMoves;
+    const outlineSubpointMoves = capturedSubpointMoves(editorAction, intent, predecessor, frozenOptions);
     const homileticPositionReviews = editorAction?.kind === 'document-metadata' && editorAction.homileticPositionReview && baseline.metadata
       ? { [editorAction.homileticPositionReview]: baseline.metadata.revision } : undefined;
     const autosaveFields = groupMove || councilMove ? {} : uncapturedAutosaveFields(intent, baseline, predecessor, records, editorId);
