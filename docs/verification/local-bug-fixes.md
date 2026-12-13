@@ -14541,3 +14541,7 @@ Accepting the saved version of a deleted row keeps its words as a copy, but the 
 ### 2026-12-13 — Show the words of a window whose basis was removed (BUG-20261213-basis-window-words-vanish-when-basis-removed)
 
 The page stopped drawing the window and nothing said that the typed words were still on the device. They are shown under the notice, can be copied, and one button adds the basis again under its id. Proven red on the real page at two delays, online and after offline.
+
+### 2026-12-13 — Order list and window edits of a document created offline (BUG-20261016-engine-asks-instead-of-chronology)
+
+A field changed from a list, a window or a switch before the creation of its document was answered lost the version it was made on. It now brings the opening the person saw, also when that opening is a save still waiting in the queue. 4,400 tests of 85 affected suites passed.

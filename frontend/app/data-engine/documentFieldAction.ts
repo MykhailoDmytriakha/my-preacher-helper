@@ -634,7 +634,10 @@ export function submittedPrayerText(checkpoint: SessionCheckpoint | null, reques
     const value = readField(draft, [target.field]);
     const requestId = knownMetadataFieldPredecessor(checkpoint.confirmed, tip, target, value, requests);
     const action = requestId && requests.find(request => request.id === requestId)?.prayerTextActions?.[target.field];
-    return action ? [[target.field, { value, generation: metadata.generation, revision: action.observedRevision, requestId }]] : [];
+    if (action) return [[target.field, { value, generation: metadata.generation, revision: action.observedRevision, requestId }]];
+    // Before the creation is answered, nobody else has the words it carries.
+    const created = checkpoint.pending[metadata.generation] && equalValues(readField(checkpoint.confirmed.value ?? {}, [target.field]), value);
+    return created ? [[target.field, { value, generation: metadata.generation, revision: metadata.revision }]] : [];
   });
   return submitted.length ? Object.fromEntries(submitted) : undefined;
 }
@@ -951,7 +954,7 @@ function acceptsAutosaveField(value: AutosaveFieldValue | undefined, target: Aut
   return value !== undefined && acceptsDocumentField(observedValue(value), target);
 }
 
-/** A comment's kind and place are compared with the passage the person saw, so they wait for the saved comment. */
+/** A comment's kind and place are saved from a list of comments, never typed (`captureShownFields`). */
 const joinsQueuedCreation = (target: AutosaveFieldTarget) => target.field !== 'paragraph' && target.field !== 'scriptureRefs';
 
 function stageCreationAutosaveField(checkpoint: SessionCheckpoint, after: AutosaveFieldValue | undefined, target: AutosaveFieldTarget,

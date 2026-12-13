@@ -3,7 +3,7 @@ import { submittedCommentPlace, type CommentPlaceSeen } from './commentPlaceActi
 import { onCreatedDocument } from './creationFields';
 import { followsStandaloneCreation, isRemovalAfterStandaloneCreation, pendingRemovalGeneration } from './deletionOrdering';
 import { submittedDocumentTitle, submittedPrayerStatus, submittedPrayerText, submittedStudyNoteType, submittedTagColor } from './documentFieldAction';
-import { submittedPrayerTagBasis } from './documentTagCapture';
+import { submittedTagBasis } from './documentTagCapture';
 import { editedDocument } from './editedVersion';
 import { HARD_QUESTION_GROUP_CREATE } from './hardQuestionGroupCreation';
 import { hardQuestionGroupTitleOpenings } from './hardQuestionGroupTitleAction';
@@ -51,7 +51,7 @@ export interface CollectionDocumentView {
   submittedColor?: TagColorSeen;
   submittedPrayerStatus?: PrayerStatusOpening;
   submittedPrayerText?: PrayerTextOpenings;
-  submittedPrayerTagBasis?: DocumentTagOpening;
+  submittedTagBasis?: DocumentTagOpening;
 }
 
 /** A kind checked at another passage belongs in recovery, separate from the readable comment. */
@@ -127,8 +127,8 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
     const documentRequests = related.filter(request => request.baseline.resource.id === id);
     const unsettled = documentRequests.filter(request => !['acknowledged', 'cancelled'].includes(request.state));
     const needsAttention = !checkpoint || checkpoint.conflicts.length > 0 || unsettled.some(request => ['conflict', 'refused'].includes(request.state));
-    // A name or a colour changed before the creation is answered is an edit of the document that creation will make.
-    const edited = checkpoint && (collection === 'planTemplates' || collection === 'tags') ? { ...checkpoint, confirmed: editedDocument(checkpoint) } : checkpoint;
+    // A field changed in the list before the creation is answered is an edit of the document that creation will make.
+    const edited = checkpoint && collection !== 'serviceOrders' ? { ...checkpoint, confirmed: editedDocument(checkpoint) } : checkpoint;
     const queued = edited === checkpoint ? unsettled : unsettled.map(request => onCreatedDocument(request, edited?.confirmed.metadata));
     const submittedTitle = submittedDocumentTitle(edited, queued, needsAttention);
     const placement = collection === 'serviceOrders'
@@ -138,12 +138,12 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
     const submittedServiceOrderStepPlacements = collection === 'serviceOrders' && !needsAttention
       ? unsettled.flatMap(request => request.serviceOrderStepPlacement ? [{ requestId: request.id, move: request.serviceOrderStepPlacement }] : [])
       : [];
-    const commentKind = !needsAttention && collection === 'studyNotes' && submittedCommentKind(owner, checkpoint, unsettled);
-    const commentPlace = !needsAttention && collection === 'studyNotes' && submittedCommentPlace(owner, checkpoint, unsettled);
-    const submittedNoteType = submittedStudyNoteType(checkpoint, unsettled, needsAttention);
+    const commentKind = !needsAttention && collection === 'studyNotes' && submittedCommentKind(owner, edited, queued);
+    const commentPlace = !needsAttention && collection === 'studyNotes' && submittedCommentPlace(owner, edited, queued);
+    const submittedNoteType = submittedStudyNoteType(edited, queued, needsAttention);
     const prayerStatus = submittedPrayerStatus(checkpoint, unsettled, needsAttention);
-    const prayerText = submittedPrayerText(checkpoint, unsettled, needsAttention);
-    const prayerTagBasis = !needsAttention && submittedPrayerTagBasis(checkpoint, unsettled);
+    const prayerText = submittedPrayerText(edited, queued, needsAttention);
+    const tagBasis = !needsAttention && submittedTagBasis(edited, queued);
     const submittedColor = submittedTagColor(edited, queued, needsAttention);
     // An initialized removal retains its creation ID even after the queue compacts that creation.
     const pendingRemoval = unsettled.find(request => request.removalLineage || (isRemovalAfterStandaloneCreation(request)
@@ -177,7 +177,7 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
       ...(submittedColor && { submittedColor }),
       ...(prayerStatus && { submittedPrayerStatus: prayerStatus }),
       ...(prayerText && { submittedPrayerText: prayerText }),
-      ...(prayerTagBasis && { submittedPrayerTagBasis: prayerTagBasis }),
+      ...(tagBasis && { submittedTagBasis: tagBasis }),
       ...(acknowledged.has(id) ? { acknowledged: acknowledged.get(id)! } : {}),
       ...(checkpoint && checkpoint.confirmed.value === null && !checkpoint.confirmed.metadata && checkpoint.draft !== null
         ? { creating: true as const } : {}) });

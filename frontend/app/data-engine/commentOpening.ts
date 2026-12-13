@@ -32,6 +32,8 @@ export function submittedCommentOpening(owner: string, checkpoint: SessionCheckp
     if (revision !== undefined) {
       return { generation, revision, requestId: id };
     }
+    // The creation itself supplies a comment nobody has changed since. It is the first version, not an edit to follow.
+    if (id === generation && request.predecessor === null) return { generation, revision: checkpoint.confirmed.metadata!.revision };
     id = request.predecessor ?? undefined;
   }
   return undefined;

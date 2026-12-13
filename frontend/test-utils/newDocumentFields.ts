@@ -49,7 +49,12 @@ export const initial: Record<string, DocumentData> = {
   tags: { userId: 'owner', name: 'Tag', color: '#000000', required: false, createdAt: day },
   prayerRequests: { ...common, title: 'Prayer', status: 'active', updates: [] },
   planTemplates: { ...common, name: 'Template', structure: { introduction: [], main: [point], conclusion: [] } },
+  series: { ...common, title: 'Series', theme: 'Series', bookOrTopic: 'John', description: 'Words', sermonIds: [], items: [], status: 'draft', color: '#000000' },
+  hardQuestionThemes: { ...common, title: 'Theme', intro: 'Words', rank: 0 },
+  hardQuestions: { ...common, title: 'Question', rank: 0, short: 'Words', detail: 'Words', differ: 'Words', alternates: ['Other words'] },
 };
+const passage = { id: 'passage', book: 'John', chapter: 1, fromVerse: 1 };
+const listedComment: DocumentData = { ...initial.studyNotes, type: 'comment', paragraph: false, scriptureRefs: [passage] };
 
 type Detail = 'notes' | 'audience' | 'church' | 'churchCity';
 export interface Field {
@@ -64,7 +69,7 @@ export interface Field {
   /** The rows the form says it changed. */
   formRows?: Omit<ManualDocumentMetadataSave['documentMetadata'], 'time'>;
   /** Saved at once by a switch, which brings the time of the touch. */
-  action?: (time: ActionTime | null, editor: ManagedEditor, index: number, device: WorldDevice) => EditorCommitAction | Promise<EditorCommitAction>;
+  action?: (time: ActionTime | null, editor: ManagedEditor, index: number, device: WorldDevice) => EditorCommitAction | undefined | Promise<EditorCommitAction | undefined>;
   /** In every document two devices' words of this field are compared by the person, or put together, whatever their times. */
   ownRule?: 'asks' | 'merges';
   /** With two or three values an "edit" can repeat the shown one and change nothing: only the comparison with an existing document holds. */
@@ -199,6 +204,78 @@ export const listFields: Field[] = [
       return { kind: 'tag-color', color: { time, seen: { color, ...seen! } } };
     } },
 ];
+type ListedText = { value: string; generation: string; revision: number; requestId?: string };
+/** The screen of a list names the words it showed and the version they came from (`observeTitle`, `observeType`, `observeText`). */
+async function shownWords(editor: ManagedEditor, device: WorldDevice, leaf: string, submitted: (row: CollectionDocumentView) => Partial<ListedText> | undefined) {
+  const { confirmed, draft } = editor.getState().checkpoint, value = draft![leaf] as string;
+  const seen = await shownInList(device, confirmed.resource, row => { const item = submitted(row); return item?.value === value ? item as ListedText : undefined; });
+  return seen && { value, generation: seen.generation, revision: seen.revision, ...(seen.requestId && { requestId: seen.requestId }) };
+}
+const listed = (name: string, collection: string, leaf: string, value: (index: number) => DocumentData[string], action: Field['action'], rest: Partial<Field> = {}): Field =>
+  ({ name, collection, rowId: '', path: leaf, at: index => document => ({ ...document, [leaf]: value(index) }), read: document => document[leaf], action, ...rest });
+const title = async (editor: ManagedEditor, device: WorldDevice) => {
+  const shown = await shownWords(editor, device, 'title', ({ submittedTitle }) => submittedTitle && { ...submittedTitle, value: submittedTitle.title });
+  if (!shown) return;
+  const { value, ...seen } = shown;
+  return { title: value, ...seen };
+};
+const prayerText = (name: string, leaf: 'description' | 'answerText') => listed(name, 'prayerRequests', leaf, index => `Words ${index}`, async (time, editor, _index, device) => {
+  const shown = await shownWords(editor, device, leaf, row => { const item = row.submittedPrayerText?.[leaf]; return item && { ...item, value: item.value.value as string }; });
+  if (!shown) return;
+  const { value, ...seen } = shown;
+  return { kind: 'prayer-text', text: { time, openings: { [leaf]: { ...seen, value: { exists: true, value } } } } };
+}, { opening: { ...initial.prayerRequests, [leaf]: 'Words' } });
+const toggled = (tags: string[], tag: string) => tags.includes(tag) ? tags.filter(item => item !== tag) : [...tags, tag];
+const listedTag = (name: string, collection: string): Field => ({ name, collection, rowId: '', path: 'tags', ownRule: 'merges',
+  at: index => document => ({ ...document, tags: toggled((document.tags ?? []) as string[], `tag ${index}`) }), read: document => document.tags ?? [],
+  action: async (time, editor, index, device) => {
+    const { confirmed, draft } = editor.getState().checkpoint, tags = (draft!.tags ?? []) as string[];
+    const seen = await shownInList(device, confirmed.resource, row => row.submittedTagBasis);
+    const tagMembership = seen && makeDocumentTagIntents(tags, toggled(tags, `tag ${index}`), seen, time);
+    return tagMembership && { kind: 'document-tags', tagMembership };
+  } });
+/** Saved from a list or from a window that opened on a row of that list. */
+export const listedFields: Field[] = [
+  listedTag('a tag of a note', 'studyNotes'), listedTag('a tag of a prayer', 'prayerRequests'),
+  listed('the title of a note saved from a list', 'studyNotes', 'title', index => `Words ${index}`,
+    async (time, editor, _index, device) => { const seen = await title(editor, device); return seen && { kind: 'study-note-title', title: { time, seen } }; }),
+  listed('the type of a note saved from a list', 'studyNotes', 'type', index => index % 2 ? 'question' : 'note', async (time, editor, _index, device) => {
+    const shown = await shownWords(editor, device, 'type', ({ submittedNoteType }) => submittedNoteType && { ...submittedNoteType, value: submittedNoteType.type });
+    if (!shown) return;
+    const { value, ...seen } = shown;
+    return { kind: 'study-note-type', type: { time, seen: { type: value as 'note' | 'question', ...seen } } };
+  }, { fewValues: true }),
+  listed('the title of a prayer', 'prayerRequests', 'title', index => `Words ${index}`,
+    async (time, editor, _index, device) => { const seen = await title(editor, device); return seen && { kind: 'prayer-title', title: { time, seen } }; }),
+  prayerText('the text of a prayer', 'description'), prayerText('the answer to a prayer', 'answerText'),
+  listed('the kind of a comment', 'studyNotes', 'paragraph', index => index % 2 === 1, async (time, editor, index, device) => {
+    const { confirmed, draft } = editor.getState().checkpoint;
+    if (draft!.paragraph === (index % 2 === 1)) return;
+    const kind = { exists: true, value: draft!.paragraph as boolean }, reference = { exists: true, value: draft!.scriptureRefs };
+    const seen = await shownInList(device, confirmed.resource, row => row.submittedCommentKind?.kind.value === kind.value ? row.submittedCommentKind : undefined);
+    return seen && { kind: 'comment-kind', commentKind: { time, seen: { ...seen, kind, reference } } };
+  }, { opening: listedComment, fewValues: true }),
+  { ...listed('the place of a comment', 'studyNotes', 'scriptureRefs', index => [{ ...passage, chapter: 1 + index }], async (time, editor, _index, device) => {
+    const { confirmed, draft } = editor.getState().checkpoint;
+    const [value] = draft!.scriptureRefs as DocumentData[], reference = { exists: true, value }, paragraph = { exists: true, value: draft!.paragraph };
+    const seen = await shownInList(device, confirmed.resource, row => JSON.stringify(row.submittedCommentPlace?.reference.value) === JSON.stringify(value) ? row.submittedCommentPlace : undefined);
+    return seen && { kind: 'comment-place', commentPlace: { time, seen: { ...seen, reference, paragraph } } };
+  }, { opening: listedComment }), read: document => (document.scriptureRefs as DocumentData[])[0].chapter },
+  listed('the mode of a plan', 'sermons', 'planMode', index => ['manual', 'ai', 'note'][index % 3],
+    (time, editor) => { const seen = editor.getSermonPlanModeOpening!(editor.getState().checkpoint); return seen && { kind: 'sermon-plan-mode', mode: { time, seen } }; }, { fewValues: true }),
+];
+const formField = (name: string, collection: string, leaf: string, value: (index: number) => DocumentData[string] = index => `Words ${index}`, rest: Partial<Field> = {}): Field =>
+  ({ ...listed(name, collection, leaf, value, undefined), form: [leaf], ...rest });
+/** The windows of a series, a theme and a hard question. */
+export const windowFields: Field[] = [
+  formField('the title of a series', 'series', 'title'), formField('the book of a series', 'series', 'bookOrTopic'),
+  formField('the description of a series', 'series', 'description'), formField('the colour of a series', 'series', 'color', index => `#00000${index}`),
+  formField('the status of a series', 'series', 'status', index => ['draft', 'active', 'completed'][index % 3], { fewValues: true }),
+  formField('the title of a theme', 'hardQuestionThemes', 'title'), formField('the introduction of a theme', 'hardQuestionThemes', 'intro'),
+  formField('the title of a hard question', 'hardQuestions', 'title'), formField('the short answer of a hard question', 'hardQuestions', 'short'),
+  formField('the detail of a hard question', 'hardQuestions', 'detail'), formField('the other views of a hard question', 'hardQuestions', 'differ'),
+  formField('the other wordings of a hard question', 'hardQuestions', 'alternates', index => [`Wording ${index}`], { ownRule: 'merges' }),
+];
 export const switchFields: Field[] = [
   { ...sermonField('a confirmation of the preparation', ['preparation', 'spiritual', 'readAndPrayedConfirmed'], index => index % 2 === 1), form: undefined, fewValues: true,
     action: time => ({ kind: 'sermon-preparation-check', field: 'readAndPrayedConfirmed', time }) },
@@ -252,7 +329,7 @@ export function writeEdit(device: WorldDevice, editor: ManagedEditor, field: Fie
     }
     if (field.action) {
       const action = await field.action(time, editor, index, device);
-      return editor.commit(current => field.at(index)(current!), action);
+      return action ? editor.commit(current => field.at(index)(current!), action) : editor.commit(current => field.at(index)(current!));
     }
     if (field.form || field.detail) {
       const form = editor.form(`field:${field.path}`, [field.form ?? ['preachDates']]);

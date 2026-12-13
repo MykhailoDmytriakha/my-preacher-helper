@@ -14,9 +14,8 @@ import { isFirstBookMarksDraft } from './bibleMarksCreation';
 import { captureBibleMarkStroke, restoreBibleMarkAncestor, withBibleMarkStroke, type CapturedBibleMarkStroke } from './bibleMarkStroke';
 import { prepareCommandActionTimes } from './commandActionTimes';
 import { MAX_COMMAND_BYTES } from './commandSize';
-import { captureCommentKind, matchesCommentKindRequest, type CommentKindObservation } from './commentKindAction';
-import { commentOpeningPredecessor } from './commentOpening';
-import { captureCommentPlace, matchesCommentPlaceDestination, matchesCommentPlaceRequest, matchesCommentPlaceScope, type CommentPlaceObservation } from './commentPlaceAction';
+import { matchesCommentKindRequest, type CommentKindObservation } from './commentKindAction';
+import { matchesCommentPlaceDestination, matchesCommentPlaceRequest, matchesCommentPlaceScope, type CommentPlaceObservation } from './commentPlaceAction';
 import { pendingCommitRetirement, retireCommitJournal } from './commitJournal';
 import { CommitReceipts } from './commitReceipt';
 import { captureCouncilAssembly, COUNCIL_ASSEMBLY_POLICY, matchingCouncilAssembly, type CouncilAssemblyActions } from './councilAssemblyAction';
@@ -25,9 +24,9 @@ import { councilTopicPlacementPredecessor, councilTopicWitness, projectCouncilTo
 import { captureCreationFields, continuedQueue, onCreatedDocument, type CreationFieldOpening } from './creationFields';
 import { capturedDateBaseline, captureDatedRowAction, datedRowTarget, existingRowDate, matchesDatedRowChange, MEETING_DATE_TARGET, replaceExistingDate, type DatedRowActionCapture, type DatedRowActionEvidence } from './datedRowAction';
 import { captureDeleteOrder, captureRemovalLineage, deleteOrderReady, replayDeleteOrder, type PendingRemovalOpening } from './deletionOrdering';
-import { captureDocumentMetadataFields, capturePreparationConfirmation, type PreparationConfirmationObservations, capturedDocumentField, capturePlanTemplateName, capturePrayerStatusFields, capturePrayerText, capturePrayerTitle, captureServiceOrderTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, documentFieldCommandAncestor, documentFieldTargets, hasUncapturedAutosaveField, matchesPlanTemplateNameRequest, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, uncapturedAutosaveFields, validatedTitleCapture, withDocumentFieldAction } from './documentFieldAction';
+import { captureDocumentMetadataFields, capturePreparationConfirmation, type PreparationConfirmationObservations, capturedDocumentField, captureServiceOrderTitle, documentFieldCommandAncestor, documentFieldTargets, hasUncapturedAutosaveField, uncapturedAutosaveFields, validatedTitleCapture, withDocumentFieldAction } from './documentFieldAction';
 import { commandReferenceResources, documentReferenceResources, referenceReadiness } from './documentReferences';
-import { captureDocumentTags, pendingDocumentTags, restoreDocumentTagAncestor } from './documentTagCapture';
+import { pendingDocumentTags, restoreDocumentTagAncestor } from './documentTagCapture';
 import { documentTagChange, documentTagCommandActions } from './documentTagMembership';
 import { prepareAtomicSeriesCommand, prepareDomainCommand, requiredDomainTargets } from './domainPolicy';
 import { areDifferentTabManualParents, protectedSermonRecoveryKind, readManualScopeIdentity, sharesEditorOpening, type LeasedAtomicAction } from './editorIdentity';
@@ -71,6 +70,7 @@ import { capturedSermonTextRetry, sermonTextRetryMatches } from './sermonTextRec
 import { hasNewerServiceOrderInputOpening, selectServiceOrderInputSave, ServiceOrderInputDecisionError, type ServiceOrderInput, type ServiceOrderInputComparison } from './serviceOrderInput';
 import { captureServiceOrderStep, matchesServiceOrderStep, SERVICE_ORDER_FLAG_POLICY, SERVICE_ORDER_FLAG_TARGET, SERVICE_ORDER_STEP_BODY_POLICY, SERVICE_ORDER_STEP_BODY_TARGET, SERVICE_ORDER_STEP_SCRIPTURE_LIST, SERVICE_ORDER_STEP_SCRIPTURE_POLICY, SERVICE_ORDER_STEP_TITLE_POLICY, SERVICE_ORDER_STEP_TITLE_TARGET, type ServiceOrderFlagActions, type ServiceOrderStepBodyActions, type ServiceOrderStepScriptureActions, type ServiceOrderStepTitleActions } from './serviceOrderStepAction';
 import { placementSteps } from './serviceOrderStepPlacement';
+import { captureShownFields, requireShownOpening } from './shownFields';
 import { coversCommittedEffect } from './snapshotFreshness';
 import { SOURCE_NOTE_FIELD, sourceNoteLinkChange, validSourceNoteLinkAction } from './sourceNoteLinkAction';
 import { matchesSourceNoteOpening, sourceNoteCommandCopies, sourceNoteQueueCapture, type SourceNoteLinkCapture } from './sourceNoteLinkCapture';
@@ -954,9 +954,10 @@ export class CommitQueue {
       const seen = action.kind === 'comment-kind' ? action.commentKind.seen : action.commentPlace.seen;
       const opening = seen.requestId && Object.prototype.hasOwnProperty.call(intent.pending, seen.requestId)
         ? records.find(record => record.id === seen.requestId && record.state === 'acknowledged') : undefined;
-      if (opening && (action.kind === 'comment-kind'
-        ? matchesCommentKindRequest(opening, owner, intent.confirmed.resource, action.commentKind.seen)
-        : matchesCommentPlaceRequest(opening, owner, intent.confirmed.resource, action.commentPlace.seen))) predecessor = opening;
+      const shown = opening && onCreatedDocument(opening, intent.confirmed.metadata);
+      if (shown && (action.kind === 'comment-kind'
+        ? matchesCommentKindRequest(shown, owner, intent.confirmed.resource, action.commentKind.seen)
+        : matchesCommentPlaceRequest(shown, owner, intent.confirmed.resource, action.commentPlace.seen))) predecessor = opening;
     }
     const planCellSaveIds = frozenOptions?.planCellSaveIds;
     if (planCellSaveIds || intent.planCellDrafts) {
@@ -1168,57 +1169,14 @@ export class CommitQueue {
     if (groupTitle && !hardQuestionGroupTitleActions) {
       throw Object.assign(new Error('The shown group changed'), { code: 'decision-changed' });
     }
-    const prayerTextCapture = editorAction?.kind === 'prayer-text' ? editorAction : undefined;
-    const prayerCapture = editorAction?.kind === 'prayer-title' ? editorAction.title : prayerTextCapture?.title;
-    const prayerPredecessor = prayerCapture?.seen.requestId
-      ? matchesPrayerTitleRequest(records.find(record => record.id === prayerCapture.seen.requestId), owner, baseline.resource, prayerCapture.seen) : false;
-    const prayerTitle = capturePrayerTitle(baseline, intent.draft, prayerCapture, prayerPredecessor);
-    const noteCapture = editorAction?.kind === 'study-note-title' ? editorAction.title : undefined;
-    const noteRequestId = noteCapture?.seen.requestId;
-    const noteTitle = captureStudyNoteTitle(baseline, intent.draft, noteCapture, Boolean(noteCapture && noteRequestId
-      && matchesStudyNoteTitleRequest(records.find(record => record.id === noteRequestId), owner, baseline.resource, noteCapture.seen)));
-    const noteTypeCapture = editorAction?.kind === 'study-note-title' || editorAction?.kind === 'study-note-type' ? editorAction.type : undefined;
-    const noteTypeRequestId = noteTypeCapture?.seen.requestId;
-    const noteType = captureStudyNoteType(baseline, intent.draft, noteTypeCapture, Boolean(noteTypeCapture && noteTypeRequestId
-      && matchesStudyNoteTypeRequest(records.find(record => record.id === noteTypeRequestId), owner, baseline.resource, noteTypeCapture.seen)));
+    const shownFields = captureShownFields(baseline, intent.draft, editorAction, queue, owner);
     const noteContent = captureStudyNoteContent(baseline, intent.draft, queue.predecessor, frozenOptions?.noteContent, queue.records);
     const analysisOpening = predecessor ? predecessor.value : baseline.value;
     const analysisFrameActionTime = editorAction?.kind === 'analysis-frame' && baseline.resource.collection === 'studyNotes'
       && analysisOpening?.type === 'analysis' && intent.draft?.type === 'analysis' && !sameAnalysisFrame(analysisOpening, intent.draft)
       ? boundedCapturedActionTime(editorAction.time) : undefined;
-    const planModeCapture = editorAction?.kind === 'sermon-plan-mode' ? editorAction.mode : undefined;
-    const planModeRequestId = planModeCapture?.seen.requestId;
-    const planMode = planModeCapture && captureSermonPlanMode(baseline, intent.draft, planModeCapture,
-      permitsSermonPlanModePredecessor(records.find(record => record.id === planModeRequestId), owner, baseline.resource, planModeCapture.seen));
-    const kindCapture = editorAction?.kind === 'comment-kind' ? editorAction.commentKind : undefined;
-    const kindPredecessor = commentOpeningPredecessor(records, predecessor, kindCapture?.seen.requestId);
-    const commentKind = kindCapture && captureCommentKind(baseline, intent.draft, kindCapture,
-      matchesCommentKindRequest(kindPredecessor, owner, baseline.resource, kindCapture.seen));
-    if (kindCapture && !commentKind) throw Object.assign(new Error('The comment kind opening changed'), { code: 'comment-kind-basis-changed' });
-    const placeCapture = editorAction?.kind === 'comment-place' ? editorAction.commentPlace : undefined;
-    const placePredecessor = commentOpeningPredecessor(records, predecessor, placeCapture?.seen.requestId);
-    const commentPlace = placeCapture && captureCommentPlace(baseline, intent.draft, placeCapture,
-      matchesCommentPlaceRequest(placePredecessor, owner, baseline.resource, placeCapture.seen));
-    if (placeCapture && !commentPlace) throw Object.assign(new Error('The comment move opening changed'), { code: 'comment-place-basis-changed' });
     const studyNoteReferenceEvidence = baseline.resource.collection === 'studyNotes' && editorAction && 'referenceEvidence' in editorAction
       ? editorAction.referenceEvidence : undefined;
-    const tagMembership = editorAction && 'tagMembership' in editorAction ? editorAction.tagMembership : undefined;
-    const tagMembershipActions = captureDocumentTags(baseline, predecessor, intent.draft, tagMembership, records);
-    const templateCapture = editorAction?.kind === 'plan-template-name' ? editorAction.name : undefined;
-    const templateRequestId = templateCapture?.seen.requestId;
-    const templateName = capturePlanTemplateName(baseline, intent.draft, templateCapture, Boolean(templateCapture && templateRequestId
-      && matchesPlanTemplateNameRequest(queue.records.find(record => record.id === templateRequestId), owner, baseline.resource, templateCapture.seen)));
-    const colorCapture = editorAction?.kind === 'tag-color' ? editorAction.color : undefined;
-    const colorRequestId = colorCapture?.seen.requestId;
-    const tagColor = captureTagColor(baseline, intent.draft, colorCapture, Boolean(colorCapture && colorRequestId
-      && matchesTagColorRequest(queue.records.find(record => record.id === colorRequestId), owner, baseline.resource, colorCapture.seen)));
-    const prayerStatus = capturePrayerStatusFields(baseline, queue.predecessor, intent.draft,
-      editorAction?.kind === 'prayer-status' ? editorAction.status : prayerTextCapture?.status, queue.records, owner);
-    const prayerTextActions = prayerTextCapture && capturePrayerText(baseline, intent.draft, prayerTextCapture.text, records, owner);
-    if (prayerTextCapture && !prayerTextActions
-      && (!Object.keys(prayerStatus).length || Object.keys(prayerTextCapture.text.openings).length > 0)) {
-      throw Object.assign(new Error('The prayer text opening changed'), { code: 'prayer-text-basis-changed' });
-    }
     const checkRetry = intent.preparationCheckRetry;
     if (checkRetry && !validPreparationCheckRetry(intent, checkRetry)) {
       throw Object.assign(new Error('The recovered preparation check changed'), { code: 'decision-changed' });
@@ -1272,6 +1230,7 @@ export class CommitQueue {
       ? captureQueuedCreationRowFields(baseline, intent.draft, followsCreation, records, { checkpoint: intent, saved: frozenOptions }) : undefined;
     const creationFieldOpening = followsCreation && captureCreationFields(baseline, followsCreation, intent, records,
       { time: metadataTime, action: editorAction, noteContent: frozenOptions?.noteContent });
+    requireShownOpening(editorAction, { ...creationFieldOpening?.actions, ...shownFields });
     const thoughtTagActions = captureThoughtTagActions(baseline, predecessor, intent.draft, frozenOptions?.thoughtTagId, frozenOptions?.documentMetadataTime, records);
     const stagedMeetingFields = captureMeetingFieldActions(baseline, predecessor, intent.draft, frozenOptions?.groupMeetingFieldCaptures, records);
     const groupMeetingFieldActions = reviewedMeeting?.fields ? { ...reviewedMeeting.fields, ...stagedMeetingFields } : stagedMeetingFields;
@@ -1307,18 +1266,9 @@ export class CommitQueue {
       ...stepActions,
       ...(councilAssemblyActions && { councilAssemblyActions }),
       ...(councilTopicKindActions && { councilTopicKindActions }),
-      ...(prayerTitle && { prayerTitleAction: prayerTitle }),
-      ...(noteTitle && { studyNoteTitleAction: noteTitle }),
+      ...shownFields,
       ...(noteContent && { studyNoteContentAction: noteContent }),
       ...(analysisFrameActionTime && { analysisFrameActionTime }),
-      ...(noteType && { studyNoteTypeAction: noteType }),
-      ...(planMode && { sermonPlanModeAction: planMode }),
-      ...(commentKind && { commentKindAction: commentKind }),
-      ...(commentPlace && { commentPlaceAction: commentPlace }),
-      ...(templateName && { planTemplateNameAction: templateName }),
-      ...(tagColor && { tagColorAction: tagColor }),
-      ...prayerStatus,
-      ...(prayerTextActions && { prayerTextActions }),
       ...metadataFields,
       ...(hardQuestionGroupTitleActions && { hardQuestionGroupTitleActions }),
       ...(hardQuestionBasisFieldActions && { hardQuestionBasisFieldActions }),
@@ -1336,7 +1286,6 @@ export class CommitQueue {
       ...autosaveFields,
       ...rowFields,
       ...(thoughtTagActions && { thoughtTagActions }),
-      ...(tagMembershipActions && { tagMembershipActions }),
       ...(studyNoteReferenceEvidence && { studyNoteReferenceEvidence: clone(studyNoteReferenceEvidence) }),
       ...(studyNoteReferenceEvidence?.shownChange && { studyNoteReferenceChange: clone(studyNoteReferenceEvidence.shownChange) }),
       ...(sourceNoteLink && { sourceNoteLink }),
@@ -1918,11 +1867,12 @@ export class CommitQueue {
       return { ...record, command, submitted, state: 'prepared' };
     }
     const markRebase = pendingBibleMarkRebase(record);
-    const commentPlace = record.sequence === 0 ? record.commentPlaceAction : undefined;
-    const commentKind = record.sequence === 0 && !commentPlace?.compound ? record.commentKindAction : undefined;
+    const edited = onCreatedDocument(record, record.working.metadata);
+    const commentPlace = record.sequence === 0 ? edited.commentPlaceAction : undefined;
+    const commentKind = record.sequence === 0 && !commentPlace?.compound ? edited.commentKindAction : undefined;
     const fields = record.sequence === 0
       ? documentFieldTargets(record.working.resource.collection).filter(target => !commentPlace?.compound || target.action !== 'commentKindAction') : [];
-    if (commentPlace && (record.working.metadata?.generation !== record.baseline.metadata?.generation
+    if (commentPlace && (record.working.metadata?.generation !== edited.baseline.metadata?.generation
       || !matchesCommentPlaceScope(record.working.value, commentPlace.before, commentPlace.paragraph)
       || !matchesCommentPlaceDestination(record.intended, commentPlace.after, commentPlace.paragraph, commentPlace.compound))) {
       return { ...record, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'decision-changed' } };
@@ -1935,7 +1885,6 @@ export class CommitQueue {
     if (record.sequence === 0 && record.commentTextOpening && source.value) {
       source = { ...source, value: writeField(source.value, ['content'], record.commentTextOpening) };
     }
-    const edited = onCreatedDocument(record, record.working.metadata);
     for (const target of fields) {
       const action = capturedDocumentField(edited, target);
       if (action) source = documentFieldCommandAncestor(source, action, target);
@@ -1949,7 +1898,7 @@ export class CommitQueue {
       const rows = replaceExistingDate(source.value.meetingDates, meeting.rowId, meeting.before, MEETING_DATE_TARGET);
       if (rows !== undefined) source = { ...source, value: { ...source.value, meetingDates: rows } };
     }
-    const documentTags = pendingDocumentTags(record);
+    const documentTags = pendingDocumentTags(edited);
     source = restoreDocumentTagAncestor(source, documentTags);
     const rowFields = pendingRowFields(edited);
     for (const { action, target } of rowFields) {
@@ -1986,7 +1935,7 @@ export class CommitQueue {
       ({ source, intended } = sourceNoteCommandCopies(source, intended, sourceNoteLink));
       retainedRoots.push(SOURCE_NOTE_FIELD);
     }
-    const mode = record.sequence === 0 ? record.sermonPlanModeAction : undefined;
+    const mode = record.sequence === 0 ? edited.sermonPlanModeAction : undefined;
     if (mode && equalValues(mode.before, mode.after)) retainedRoots.push('planMode');
     const scratchPlacement = record.sequence === 0 ? record.scratchPlacement : undefined;
     if (scratchPlacement) retainedRoots.push('scratch');
@@ -2128,9 +2077,6 @@ export class CommitQueue {
       }
       const tags = thoughtTagCommandActions(command.changes, record.thoughtTagActions);
       if (tags.length) command.thoughtTagActions = tags;
-      const membership = documentTagChange(command.changes);
-      const matched = membership && documentTagCommandActions(membership, documentTags);
-      if (matched?.length) command.tagMembershipActions = matched;
       const statusActions = matchingPreachStatusActions(command.changes, status);
       if (statusActions.length) command.preachStatusActions = statusActions;
     }
@@ -2139,6 +2085,9 @@ export class CommitQueue {
       if (assembly) command.councilAssemblyActions = assembly;
       const topicKind = matchingCouncilTopicKind(command.changes, edited.councilTopicKindActions);
       if (topicKind) command.councilTopicKindActions = topicKind;
+      const membership = documentTagChange(command.changes);
+      const matched = membership && documentTagCommandActions(membership, documentTags);
+      if (matched?.length) command.tagMembershipActions = matched;
     }
     const rowOpening = command.generation === record.baseline.metadata?.generation ? record : record.creationRowOpening;
     if (command.kind === 'update' && record.sequence === 0 && rowOpening) {

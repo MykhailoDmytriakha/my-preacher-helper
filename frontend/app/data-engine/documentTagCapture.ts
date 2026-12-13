@@ -18,9 +18,12 @@ export type DocumentTagIntent = Omit<TagMembershipAction, 'predecessorOperationI
 type DisplayedTagRequest = { tag: string; requestId: string; revision: number };
 export type DocumentTagOpening = DocumentTagBasis & { predecessors?: readonly DisplayedTagRequest[] };
 
-export function submittedPrayerTagBasis(checkpoint: SessionCheckpoint | null, requests: readonly CommitRequest[]): DocumentTagOpening | undefined {
+export function submittedTagBasis(checkpoint: SessionCheckpoint | null, requests: readonly CommitRequest[]): DocumentTagOpening | undefined {
   const metadata = checkpoint?.confirmed.metadata;
-  if (!checkpoint?.draft || checkpoint.confirmed.resource.collection !== 'prayerRequests' || !metadata || metadata.deleted) return undefined;
+  if (!checkpoint?.draft || !metadata || metadata.deleted) return undefined;
+  const { collection } = checkpoint.confirmed.resource;
+  // Before the creation is answered, the queue is the only opening of the tags in any list.
+  if (collection !== 'prayerRequests' && !(documentTagCollection(collection) && checkpoint.pending[metadata.generation])) return undefined;
   const shown = tagField(checkpoint.draft);
   const pending = new Map(requests.map(request => [request.id, request]));
   const predecessors = new Map<string, DisplayedTagRequest>();
@@ -39,7 +42,7 @@ export function submittedPrayerTagBasis(checkpoint: SessionCheckpoint | null, re
 export function observeDocumentTagBasis(state: CollectionState | null | undefined, id: string, opening: readonly string[]): DocumentTagOpening | undefined {
   const row = state?.documents?.find(item => item.resource.id === id);
   if (!row?.value || row.needsAttention || !equalValues(tagList(row.value.tags), opening)) return undefined;
-  if (row.submittedPrayerTagBasis) return row.submittedPrayerTagBasis;
+  if (row.submittedTagBasis) return row.submittedTagBasis;
   const metadata = (row.acknowledged ?? state?.snapshots.find(item => item.resource.id === id))?.metadata;
   return metadata && !metadata.deleted ? { generation: metadata.generation, revision: metadata.revision } : undefined;
 }

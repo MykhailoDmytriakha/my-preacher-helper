@@ -47,13 +47,13 @@ function beforeRow({ path }: Field, document: DocumentData): DocumentData {
   return { ...alone, [root]: { ...outline, main: path.includes('subPoints') ? [{ ...point, subPoints: [] }, ...others] : others } };
 }
 
-export type Step = ['mac edits' | 'phone edits', number] | ['mac delivers' | 'mac delivers, the last answer is lost', number]
+export type Step = ['mac edits' | 'phone edits' | 'mac edits another field', number] | ['mac delivers' | 'mac delivers, the last answer is lost', number]
   | ['mac loses its clock' | 'mac reloads' | 'mac is online' | 'phone is offline' | 'phone is online'];
 /** `mac delivers n`: the Saves that made the document and its row, if they were queued, and n edits. */
-export async function play(field: Field, origin: Origin, steps: readonly Step[]) {
+export async function play(field: Field, origin: Origin, steps: readonly Step[], other?: Field) {
   const world = new DeviceWorld();
   try {
-    const ref = storyDocument(field), full = initial[field.collection];
+    const ref = storyDocument(field), full = field.opening ?? initial[field.collection];
     const created = origin.startsWith('created'), added = origin.includes('row');
     const opening = added ? beforeRow(field, full) : full;
     if (!created) await world.seed(ref, opening);
@@ -74,6 +74,7 @@ export async function play(field: Field, origin: Origin, steps: readonly Step[])
     const online = async (device: WorldDevice) => { await device.goOnline(); await world.settle(); await device.refresh(ref); };
     for (const [step, value = 0] of steps) {
       if (step === 'mac edits') await write(world, mac, field, value);
+      else if (step === 'mac edits another field') await write(world, mac, other!, value);
       else if (step === 'phone edits') await write(world, await openPhone(), field, value);
       else if (step === 'mac is online') await online(mac);
       else if (step === 'phone is online') await online(phone!);
@@ -103,17 +104,17 @@ export async function play(field: Field, origin: Origin, steps: readonly Step[])
  * result is compared every time, it is only not worked out again. A world is never shared: each play builds and disposes its own.
  */
 const knownStories = new Map<string, ReturnType<typeof play>>();
-const known = (field: Field, steps: readonly Step[]) => {
-  const key = JSON.stringify([field.collection, field.name, field.path, steps]);
+const known = (field: Field, steps: readonly Step[], other?: Field) => {
+  const key = JSON.stringify([field.collection, field.name, field.path, steps, other?.name]);
   let result = knownStories.get(key);
-  if (!result) { result = play(field, 'known', steps); knownStories.set(key, result); }
+  if (!result) { result = play(field, 'known', steps, other); knownStories.set(key, result); }
   return result;
 };
 
 /** The story ends as it does on a document the server has long known. */
-export async function sameAsKnown(field: Field, origin: Origin, steps: readonly Step[]) {
-  const { expected, ...result } = await play(field, origin, steps);
-  const { expected: _known, ...baseline } = await known(field, steps);
+export async function sameAsKnown(field: Field, origin: Origin, steps: readonly Step[], other?: Field) {
+  const { expected, ...result } = await play(field, origin, steps, other);
+  const { expected: _known, ...baseline } = await known(field, steps, other);
   expect(result).toEqual(baseline);
   return { ...result, expected };
 }

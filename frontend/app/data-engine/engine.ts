@@ -3778,7 +3778,7 @@ export class DataEngine {
           throw Object.assign(new Error('The shown record changed'), { code: 'decision-changed' });
         }
         const tagMembership = action && 'tagMembership' in action ? action.tagMembership : undefined;
-        if (tagMembership?.some(intent => intent.generation !== checkpoint.confirmed.metadata?.generation)) {
+        if (tagMembership?.some(intent => intent.generation !== edited.metadata?.generation)) {
           throw Object.assign(new Error('The shown record changed'), { code: 'decision-changed' });
         }
         if (action?.kind === 'group-flow-step-placement' && (frozen.collection !== 'groups'
@@ -3812,9 +3812,9 @@ export class DataEngine {
         const prayerTitle = action?.kind === 'prayer-title' || action?.kind === 'prayer-text' ? action.title : undefined;
         if (prayerTitle) {
           const { seen } = prayerTitle;
-          const known = Boolean(seen.requestId && matchesPrayerTitleRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
-          if (!capturePrayerTitle(checkpoint.confirmed, next === checkpoint.draft ? null : next, prayerTitle, known)) {
-            if (next !== checkpoint.draft && (checkpoint.confirmed.metadata?.generation !== seen.generation || checkpoint.draft?.title !== seen.title)) {
+          const known = Boolean(seen.requestId && matchesPrayerTitleRequest(shownBy(seen.requestId), owner, frozen, seen));
+          if (!capturePrayerTitle(edited, next === checkpoint.draft ? null : next, prayerTitle, known)) {
+            if (next !== checkpoint.draft && (edited.metadata?.generation !== seen.generation || checkpoint.draft?.title !== seen.title)) {
               throw Object.assign(new Error('The prayer title changed'), { code: 'prayer-title-basis-changed' });
             }
             if (captured?.kind === 'prayer-text') captured = { ...captured, title: undefined };
@@ -3845,9 +3845,9 @@ export class DataEngine {
         if (action?.kind === 'sermon-plan-mode') {
           const { seen, initialize } = action.mode;
           if (initialize && checkpoint.draft?.planMode !== undefined) return Promise.resolve();
-          const predecessor = seen.requestId ? this.commitRecords.get(seen.requestId) : undefined;
+          const predecessor = shownBy(seen.requestId);
           const permitted = permitsSermonPlanModePredecessor(predecessor, owner, frozen, seen);
-          if (!captureSermonPlanMode(checkpoint.confirmed, next, action.mode, permitted)) {
+          if (!captureSermonPlanMode(edited, next, action.mode, permitted)) {
             throw Object.assign(new Error('The shown plan mode changed'), { code: 'decision-changed' });
           }
         }
@@ -3857,9 +3857,9 @@ export class DataEngine {
           const changed = next !== checkpoint.draft ? next : null;
           if (title) {
             const { seen } = title;
-            const known = Boolean(seen.requestId && matchesStudyNoteTitleRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
-            if (!captureStudyNoteTitle(checkpoint.confirmed, changed, title, known)) {
-              if (changed && (checkpoint.confirmed.metadata?.generation !== seen.generation
+            const known = Boolean(seen.requestId && matchesStudyNoteTitleRequest(shownBy(seen.requestId), owner, frozen, seen));
+            if (!captureStudyNoteTitle(edited, changed, title, known)) {
+              if (changed && (edited.metadata?.generation !== seen.generation
                 || !equalValues(readField(checkpoint.draft ?? {}, ['title']), studyNoteTitleValue(seen)))) {
                 throw Object.assign(new Error('The study note title changed'), { code: 'study-note-title-basis-changed' });
               }
@@ -3868,9 +3868,9 @@ export class DataEngine {
           }
           if (type) {
             const { seen } = type;
-            const known = Boolean(seen.requestId && matchesStudyNoteTypeRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
-            if (!captureStudyNoteType(checkpoint.confirmed, changed, type, known)) {
-              if (changed && (checkpoint.confirmed.metadata?.generation !== seen.generation
+            const known = Boolean(seen.requestId && matchesStudyNoteTypeRequest(shownBy(seen.requestId), owner, frozen, seen));
+            if (!captureStudyNoteType(edited, changed, type, known)) {
+              if (changed && (edited.metadata?.generation !== seen.generation
                 || !equalValues(readField(checkpoint.draft ?? {}, ['type']), studyNoteTypeValue(seen)))) {
                 throw Object.assign(new Error('The study note type changed'), { code: 'study-note-type-basis-changed' });
               }
@@ -3885,13 +3885,13 @@ export class DataEngine {
         }
         if (action?.kind === 'comment-kind') {
           const { seen } = action.commentKind;
-          const known = Boolean(seen.requestId && matchesCommentKindRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
+          const known = Boolean(seen.requestId && matchesCommentKindRequest(shownBy(seen.requestId), owner, frozen, seen));
           const resolving = next === checkpoint.draft;
           const anchored = matchesCommentKindPlace(checkpoint.draft, seen.reference)
-            || (resolving && matchesCommentKindPlace(checkpoint.confirmed.value, seen.reference));
+            || (resolving && matchesCommentKindPlace(edited.value, seen.reference));
           if (!anchored) throw Object.assign(new Error('The comment passage changed'), { code: 'comment-kind-place-changed' });
-          if (!captureCommentKind(checkpoint.confirmed, next, action.commentKind, known)) {
-            if (!resolving || next?.paragraph !== checkpoint.confirmed.value?.paragraph) {
+          if (!captureCommentKind(edited, next, action.commentKind, known)) {
+            if (!resolving || next?.paragraph !== edited.value?.paragraph) {
               throw Object.assign(new Error('The comment kind changed'), { code: 'comment-kind-basis-changed' });
             }
             captured = undefined;
@@ -3899,8 +3899,8 @@ export class DataEngine {
         }
         if (action?.kind === 'comment-place') {
           const { seen } = action.commentPlace;
-          const known = Boolean(seen.requestId && matchesCommentPlaceRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
-          if (!captureCommentPlace(checkpoint.confirmed, next, action.commentPlace, known)) {
+          const known = Boolean(seen.requestId && matchesCommentPlaceRequest(shownBy(seen.requestId), owner, frozen, seen));
+          if (!captureCommentPlace(edited, next, action.commentPlace, known)) {
             throw Object.assign(new Error('The comment move opening changed'), { code: 'comment-place-basis-changed' });
           }
         }
@@ -4210,8 +4210,9 @@ export class DataEngine {
         getSourceNoteLinkOpening: () => { active(); return sourceNoteLinkOpening(controller.getState().checkpoint, this.commitRecords); },
         getSermonPlanModeOpening: shown => {
           active();
-          return sameResource(shown.confirmed.resource, frozen)
-            ? sermonPlanModeOpening(shown, [...this.editorRequests.forResource(owner, frozen).values()]) : undefined;
+          const confirmed = editedDocument(shown);
+          return sameResource(confirmed.resource, frozen) ? sermonPlanModeOpening({ ...shown, confirmed },
+            [...this.editorRequests.forResource(owner, frozen).values()].map(request => onCreatedDocument(request, confirmed.metadata))) : undefined;
         },
         getActions: () => {
           active();

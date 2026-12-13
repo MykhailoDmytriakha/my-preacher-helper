@@ -1,7 +1,7 @@
 import { knownCollectionRemovals } from '../collectionPresentation';
 import { collectionDocumentViews } from '../collectionView';
 import type { CommitRequest } from '../commits';
-import type { JournalEntry, ResourceSnapshot } from '../types';
+import type { DocumentData, JournalEntry, ResourceSnapshot } from '../types';
 
 const resource = { collection: 'groups', id: 'g' };
 const snapshot = (revision = 1, title = 'Confirmed'): ResourceSnapshot => ({ resource,
@@ -45,6 +45,26 @@ it.each([
   expect(row([creation])).toMatchObject({ creating: true, [shown]: { [as]: words[0], generation: 'creation', revision: 1 } });
   expect(row([creation])[shown]).not.toHaveProperty('requestId');
   expect(row([creation, edit])[shown]).toEqual({ [as]: words[1], generation: 'creation', revision: 1, requestId: 'edit' });
+});
+const passage = { id: 'passage', book: 'John', chapter: 1 };
+const present = (value: unknown) => ({ exists: true, value });
+it.each([
+  { name: 'the title of a note', collection: 'studyNotes', value: { type: 'note', title: 'Note' }, shown: { submittedTitle: { title: 'Note' } } },
+  { name: 'the type of a note', collection: 'studyNotes', value: { type: 'question', title: 'Note' }, shown: { submittedNoteType: { type: 'question' } } },
+  { name: 'the title of a prayer', collection: 'prayerRequests', value: { title: 'Prayer' }, shown: { submittedTitle: { title: 'Prayer' } } },
+  { name: 'the text of a prayer', collection: 'prayerRequests', value: { title: 'Prayer', description: 'Words' },
+    shown: { submittedPrayerText: { description: { value: present('Words'), generation: 'creation', revision: 1 } } } },
+  { name: 'the kind of a comment', collection: 'studyNotes', value: { type: 'comment', paragraph: true, scriptureRefs: [passage] },
+    shown: { submittedCommentKind: { kind: present(true), reference: present([passage]) } } },
+  { name: 'the place of a comment', collection: 'studyNotes', value: { type: 'comment', paragraph: true, scriptureRefs: [passage] },
+    shown: { submittedCommentPlace: { paragraph: present(true), reference: present(passage) } } },
+  { name: 'the tags of a note', collection: 'studyNotes', value: { type: 'note', title: 'Note', tags: ['Tag'] }, shown: { submittedTagBasis: {} } },
+] as { name: string; collection: string; value: DocumentData; shown: Record<string, object> }[])('opens $name on the version a queued creation will make', ({ collection, value, shown }) => {
+  const absent = { resource: { collection, id: 'new' }, value: null, metadata: null };
+  const [row] = collectionDocumentViews('owner', collection, [], [{ ...request('creation'), baseline: absent, working: absent, value: { userId: 'owner', ...value } }]);
+  const [key, opening] = Object.entries(shown)[0], found = Reflect.get(row, key);
+  expect(found).toMatchObject(key === 'submittedPrayerText' ? opening : { ...opening, generation: 'creation', revision: 1 });
+  expect(JSON.stringify(found)).not.toContain('requestId');
 });
 it('bridges ACK-before-feed delivery and lets a newer server revision win', () => {
   const saved: CommitRequest = { ...request(), state: 'acknowledged', result: {
