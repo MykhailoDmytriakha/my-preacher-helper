@@ -10,6 +10,7 @@ import MarkdownDisplay from "@/components/MarkdownDisplay";
 import { ProgressSidebar } from "@/components/plan/ProgressSidebar";
 import { RecordUnavailable } from "@/components/RecordUnavailable";
 import { OutlineWriteRecovery } from '@/components/sermon/OutlineWriteRecovery';
+import { structureChoicePending } from '@/components/sermon/structureChoicePending';
 import { SermonDetailSkeleton } from "@/components/skeletons/SermonDetailSkeleton";
 import hoverActions from "@/components/ui/HoverActions.module.css";
 import { DataDocumentProvider, useDataEngine } from '@/data-engine/react.client';
@@ -74,6 +75,7 @@ interface ManualPointCardProps {
   noteMode?: boolean;
   /** A copy for reading: the card shows its text and offers no editor, rename, save or delete. */
   readOnly?: boolean;
+  awaitingChoice: boolean;
   /** Scratch notes filed on each node, read with the node's reminder (`notePlanFiledNotes`). */
   filedNotes?: Record<string, string[]>;
 }
@@ -132,7 +134,10 @@ const EditableTitle = ({
       value={draft}
       aria-label={ariaLabel}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
+      onBlur={(event) => {
+        // Disabling the enclosing fieldset can move focus to the comparison. Keep the unfinished title.
+        if (!event.currentTarget.matches(':disabled')) commit();
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") { event.preventDefault(); commit(); }
         if (event.key === "Escape") { setDraft(value); setEditing(false); }
@@ -142,7 +147,7 @@ const EditableTitle = ({
   );
 };
 
-const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text, noteMode, readOnly = false, filedNotes }: ManualPointCardProps) => {
+const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text, noteMode, readOnly = false, awaitingChoice, filedNotes }: ManualPointCardProps) => {
   const { t } = useTranslation();
   // Each cell opens for writing on its own, by the switch standing with its text.
   const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
@@ -248,7 +253,7 @@ const ManualPointCard = ({ point, index, section, conspectus, onAuthorCell, text
                   nodeId={node.id}
                   acceptsInput={() => !conspectus.isTransferringText(node.id)}
                   toolbarEnd={<PlanCellEditToggle editing takeFocus={switchedId === node.id} onToggle={() => setCellEditing(node.id, false)} />}
-                  editable={!conspectus.busyNodeIds.has(node.id)}
+                  editable={!awaitingChoice && !conspectus.busyNodeIds.has(node.id)}
                   value={conspectus.contentByNodeId[node.id] ?? ""}
                   confirmedTextTransfer={conspectus.rescuedAppend?.nodeId === node.id ? conspectus.rescuedAppend.append : undefined}
                   valueBeforeUserAction={conspectus.foreignValuesBeforeAction[node.id]}
@@ -367,6 +372,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
   const { held: draftHeld, answer: answerDraftQuestion } = useDraftQuestion(draftSubject,
     Boolean(draft.recovered) || (recovery.canRecover && recovery.offers.length > 0));
   const locked = readOnly || draftHeld;
+  const awaitingChoice = !readOnly && structureChoicePending(source.document);
   /** Unsaved text whose card is gone — typed here, or left by an earlier session — kept in sight. */
   const orphans = mergeOrphans(
     orphanedCells(conspectus.contentByNodeId, conspectus.modifiedNodeIds, livePlanNodes),
@@ -542,6 +548,9 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
         }}
       />
 
+      {awaitingChoice && <p role="status" className="text-sm font-medium">{t('structure.answerBeforeEditing')}</p>}
+      {/* Keep the same editors and their uncommitted input while the person answers above. */}
+      <fieldset className="min-w-0 space-y-6" disabled={awaitingChoice}>
       {/* Generating from the note writes the plan, so a copy for reading keeps only the note's reminders. */}
       <NotePlanWorkspace key={`${sermon.id}:${noteMode}`} enabled={noteMode && !locked} sermon={sermon} conspectus={conspectus}
         confirmedPlanText={(source.document.confirmed?.value as unknown as Sermon | undefined)?.planText}>
@@ -573,6 +582,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
                   text={shownText}
                   noteMode={noteMode}
                   readOnly={locked}
+                  awaitingChoice={awaitingChoice}
                   filedNotes={filedNotes}
                 />
               ))}
@@ -590,6 +600,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
         );
       })}
       </NotePlanWorkspace>
+      </fieldset>
       </ScriptureLinksInWindow>
       {/* The immersive and preaching views return above, so the strip stays out of them —
           nobody standing in front of a congregation needs a progress readout. */}

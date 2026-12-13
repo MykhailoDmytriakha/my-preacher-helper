@@ -28,6 +28,7 @@ import TextContextStepContent from '@/components/sermon/prep/TextContextStepCont
 import ThesisStepContent from '@/components/sermon/prep/ThesisStepContent';
 import SermonHeader from "@/components/sermon/SermonHeader";
 import SermonOutline from "@/components/sermon/SermonOutline";
+import { structureChoicePending } from '@/components/sermon/structureChoicePending';
 import StructureStats from "@/components/sermon/StructureStats";
 import { SermonDetailSkeleton } from "@/components/skeletons/SermonDetailSkeleton";
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
@@ -239,6 +240,7 @@ function SermonPageContent({ id }: { id: string }) {
   const dictationBlocked = usageBlocked('dictation');
   const dictationBlockedKey = usageBlockedLabelKey('dictation');
   const isReadOnly = core.isReadOnly;
+  const awaitingStructureChoice = !isReadOnly && !core.syncSubject && structureChoicePending(core);
 
   const router = useRouter();
   const pathname = useShellPathname();
@@ -794,10 +796,13 @@ function SermonPageContent({ id }: { id: string }) {
                     hasInconsistentThoughts={hasInconsistentThoughts}
                   />
                 </div>
+                {awaitingStructureChoice && (
+                  <p role="status" className="mb-2 text-sm font-medium">{t('structure.answerBeforeEditing')}</p>
+                )}
                 <SermonOutline
                   sermon={sermon!}
                   thoughtsPerSermonPoint={thoughtsPerSermonPoint}
-                  isReadOnly={isReadOnly}
+                  isReadOnly={isReadOnly || awaitingStructureChoice}
                 />
                 {/* On an engine document the insights route stores the result itself; the page reads it back. */}
                 {sermon && !isReadOnly && <KnowledgeSection sermon={sermon} updateSermon={() => { void core.retry().catch(() => undefined); }} />}

@@ -37,6 +37,7 @@ import type { Sermon } from '@/models/models';
 const writes: string[] = [];
 let mockSermon: DocumentData | null = null;
 let mockReadOnly = true;
+let mockChoice = false;
 let mockPlanEditor: ManagedEditor | null = null;
 beforeEach(() => { mockPlanEditor = null; });
 let mockSearchParams = new URLSearchParams();
@@ -60,7 +61,8 @@ jest.mock('@/data-engine/react.client', () => ({
   DataDocumentProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useDataEngine: () => ({ owner: 'user-1' }),
   useDataDocument: () => ({
-    data: mockSermon, confirmed: mockReadOnly ? null : mockSermon, remote: null, status: null,
+    data: mockSermon, confirmed: mockReadOnly ? null : mockSermon, remote: null,
+    status: mockChoice ? { phase: 'conflict', canKeepLocal: true, canAcceptRemote: true } : null,
     state: mockReadOnly ? null : mockPlanEditor?.getState() ?? null,
     loading: false, readOnly: mockReadOnly, copySource: mockReadOnly ? 'server' : null,
     readOnlyReason: null, error: null,
@@ -163,6 +165,47 @@ const READING_BUTTONS = [
   '1 Chronicles 4:9-10',
 ];
 const WRITING_BUTTONS = /^(plan\.(save|editMode|viewMode|markKeyFragments|generate|regenerate|renamePoint|renameSubPoint|deletePoint|deleteSubPoint|addPoint|addSubPoint|fromNote\.entry)|structure\.)/;
+
+describe('a structure question on the hand-written plan', () => {
+  beforeEach(() => {
+    mockReadOnly = false;
+    mockSearchParams = new URLSearchParams();
+    mockSermon = sermonFixture({});
+    writes.length = 0;
+    window.localStorage.clear();
+  });
+  afterEach(() => { mockChoice = false; });
+
+  it('explains the pause before the first edit and keeps the cards readable', () => {
+    mockChoice = true;
+    renderPage(<ManualConspectusPage />);
+    expect(screen.getByText('structure.answerBeforeEditing')).toBeVisible();
+    expect(screen.getByText('Who stood out')).toBeVisible();
+    for (const name of ['plan.renamePoint', 'plan.renameSubPoint', 'plan.addPoint', 'plan.deletePoint', 'plan.editMode']) {
+      expect(screen.getAllByRole('button', { name })[0]).toBeDisabled();
+    }
+  });
+
+  it('holds an unfinished title through focus leaving for the choice', () => {
+    const client = new QueryClient();
+    const show = () => <QueryClientProvider client={client}><ManualConspectusPage /></QueryClientProvider>;
+    const view = render(show());
+    fireEvent.click(screen.getAllByRole('button', { name: 'plan.renamePoint' })[0]);
+    const title = screen.getByRole('textbox', { name: 'plan.renamePoint' });
+    fireEvent.change(title, { target: { value: 'Words in progress' } });
+    mockChoice = true;
+    view.rerender(show());
+    expect(title).toBeDisabled();
+    fireEvent.blur(title);
+    expect(writes).toEqual([]);
+    mockChoice = false;
+    view.rerender(show());
+    expect(screen.queryByText('structure.answerBeforeEditing')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'plan.renamePoint' })).toBe(title);
+    expect(title).toBeEnabled();
+    expect(title).toHaveValue('Words in progress');
+  });
+});
 
 describe('saved text whose plan point was removed', () => {
   beforeEach(() => {

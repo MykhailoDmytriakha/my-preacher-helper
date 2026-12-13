@@ -13,6 +13,8 @@ export interface SubPointActionHandlers {
   subPoints: SubPoint[];
   outlinePointId: string;
   isPointLocked: boolean;
+  /** An incoming question pauses the visible title field. Its typed words still belong to that field. */
+  keepOpenOnLock?: boolean;
   onAdd: (outlinePointId: string, text: string, subPointId?: string) => OutlineCreation;
   captureAddRecovery?: () => () => boolean;
   onEdit: (outlinePointId: string, subPointId: string, newText: string, openingText: string, version?: OutlineTitleVersion) => Promise<unknown> | void;
@@ -29,7 +31,7 @@ export interface SubPointActionHandlers {
  * the host does not show its sub-points, so its title draft does not claim the field.
  */
 export function useSubPointActions({
-  subPoints, outlinePointId, isPointLocked, onAdd, captureAddRecovery, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
+  subPoints, outlinePointId, isPointLocked, keepOpenOnLock, onAdd, captureAddRecovery, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
 }: SubPointActionHandlers, active = true) {
   const [isAdding, setIsAdding] = useState(false);
   const [addText, setAddTextRaw] = useState('');
@@ -42,9 +44,10 @@ export function useSubPointActions({
   const editInputRef = useRef<HTMLInputElement>(null);
   const titleDraft = useOutlineTitleDraft(active && subPoints.some(point => point.id === editingId) ? editingId : null);
 
-  const newTitle = useNewOutlineTitleDraft('subpoint', active && !isPointLocked && isAdding);
+  const hiddenByLock = isPointLocked && !keepOpenOnLock;
+  const newTitle = useNewOutlineTitleDraft('subpoint', active && !hiddenByLock && isAdding);
   const hasTitleDraft = isAdding || editingId !== null;
-  useLayoutEffect(() => () => { addOpening.current += 1; }, [active, isPointLocked]);
+  useLayoutEffect(() => () => { addOpening.current += 1; }, [active, hiddenByLock]);
   useLayoutEffect(() => {
     if (!onTitleDraftChange || !hasTitleDraft) return;
     onTitleDraftChange(outlinePointId, true);

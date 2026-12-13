@@ -16,6 +16,7 @@ import { OutlineWriteRecovery } from '@/components/sermon/OutlineWriteRecovery';
 import MoveSketchDialog from '@/components/sermon/scratch/MoveSketchDialog';
 import { PlacedSketchesProvider } from '@/components/sermon/scratch/PlacedSketches';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
+import { structureChoicePending } from '@/components/sermon/structureChoicePending';
 import { useStructureWriter } from "@/components/sermon/structureWriter";
 import { UNDO_OFFER_MS, useOutlineMoves } from '@/components/sermon/useOutlineMoves';
 import { useStructureMoveNotices } from '@/components/sermon/useStructureMoveNotices';
@@ -189,11 +190,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
   const canChangeThoughtHistory = document.state?.durable && PHASES_TAKING_CHANGES.has(document.status?.phase ?? '');
   // A document comparison holds every later edit. Keep the choice and navigation
   // reachable without offering edits that would reopen as a detached draft.
-  // Intermediate receipts of our own queued moves may temporarily differ
-  // from the final plan. Only a real question should interrupt the editor.
-  const awaitingChoice = !document.readOnly && document.status?.phase === 'conflict' && Boolean(
-    document.status.canAcceptRemote || document.status.canKeepLocal || document.state?.result?.kind === 'conflict'
-    || (checkpoint && hasPrivateSermonPointMove(checkpoint)));
+  const awaitingChoice = structureChoicePending(document);
   const readOnlyBoard = document.readOnly || awaitingChoice;
   const choiceNotice = useRef<HTMLParagraphElement>(null);
   useEffect(() => {

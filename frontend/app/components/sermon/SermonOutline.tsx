@@ -452,8 +452,8 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     }));
   };
 
-  // Handle outside clicks to close the add point form
-  useEffect(() => {
+  // A click to answer a document question is not a dismissal of the new title in this panel.
+  useLayoutEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (addInputRef.current && !addInputRef.current.contains(event.target as Node)) {
         setAddingNewToSection(null);
@@ -461,13 +461,13 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     }
 
     // Only add the event listener if we're adding a new point
-    if (addingNewToSection) {
+    if (addingNewToSection && !isReadOnly) {
       document.addEventListener('mousedown', handleClickOutside);
       return () => {
         document.removeEventListener('mousedown', handleClickOutside);
       };
     }
-  }, [addingNewToSection]);
+  }, [addingNewToSection, isReadOnly]);
 
   const handleStartEdit = (point: SermonPoint) => {
     if (isReadOnly) return;
@@ -807,6 +807,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
                         subPoints={point.subPoints ?? []}
                         outlinePointId={point.id}
                         isPointLocked={isReadOnly}
+                        keepOpenOnLock
                         onAdd={handleAddSubPoint}
                         captureAddRecovery={writer.storeOutlineAddition ? captureSubPointAddRecovery : undefined}
                         onEdit={handleEditSubPoint}

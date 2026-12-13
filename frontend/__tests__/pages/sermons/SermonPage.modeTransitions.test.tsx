@@ -166,6 +166,31 @@ describe('SermonPage mode transitions', () => {
     mockLocalStorage.setItem.mockClear();
   });
 
+  test('holds the side outline through a pending move without hiding the rest of the sermon', async () => {
+    const outline = jest.mocked(SermonOutline);
+    const waiting = { phase: 'conflict', canKeepLocal: true, canAcceptRemote: true } as NonNullable<typeof mockCore.status>;
+    mockCore.status = waiting;
+    const page = () => <TestProviders><SermonPage /></TestProviders>;
+    const { rerender } = render(page());
+    const original = await screen.findByTestId('outline');
+    expect(outline.mock.calls.at(-1)![0].isReadOnly).toBe(true);
+    expect(screen.getByText('structure.answerBeforeEditing')).toBeInTheDocument();
+    expect(jest.mocked(SermonHeader).mock.calls.at(-1)![0].editor?.isReadOnly).toBe(false);
+
+    mockCore.status = null;
+    rerender(page());
+    expect(screen.queryByText('structure.answerBeforeEditing')).not.toBeInTheDocument();
+    expect(screen.getByTestId('outline')).toBe(original);
+    expect(outline.mock.calls.at(-1)![0].isReadOnly).toBe(false);
+  });
+
+  test('an intermediate receipt with no decision keeps the side outline available', () => {
+    mockCore.status = { phase: 'conflict', canKeepLocal: false, canAcceptRemote: false } as NonNullable<typeof mockCore.status>;
+    render(<TestProviders><SermonPage /></TestProviders>);
+    expect(jest.mocked(SermonOutline).mock.calls.at(-1)![0].isReadOnly).toBe(false);
+    expect(screen.queryByText('structure.answerBeforeEditing')).not.toBeInTheDocument();
+  });
+
   test('classic mode shows recorder and brainstorm trigger button', async () => {
     // By default mode is null => classic
     render(

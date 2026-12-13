@@ -487,6 +487,53 @@ describe('SermonOutline Component', () => {
     expect(screen.getByText('Local draft')).toBeInTheDocument();
   });
 
+  test.each(['new point', 'rename point', 'new subpoint', 'rename subpoint'])(
+    'keeps the %s field and typed words through a click on a pending structure choice', async kind => {
+      const point = { id: 'parent', text: 'Parent', ...(kind === 'rename subpoint' && {
+        subPoints: [{ id: 'child', text: 'Child', position: 1 }],
+      }) };
+      const sermon = { ...mockSermon, outline: { introduction: [point], main: [], conclusion: [] } };
+      const view = (waiting: boolean) => <>
+        <button type="button">Use saved version</button>
+        <SermonOutline sermon={sermon} isReadOnly={waiting} />
+      </>;
+      const { rerender } = render(view(false));
+      const panel = within(screen.getByTestId('outline-section-introduction'));
+      if (kind.startsWith('new')) {
+        fireEvent.click(panel.getByRole('button', { name: kind === 'new point' ? 'structure.addPointButton' : 'structure.addSubPoint' }));
+      } else fireEvent.doubleClick(panel.getByText(kind === 'rename point' ? 'Parent' : 'Child'));
+      const input = panel.getByRole('textbox');
+      fireEvent.change(input, { target: { value: 'Started before the question' } });
+
+      rerender(view(true));
+      fireEvent.mouseDown(screen.getByRole('button', { name: 'Use saved version' }));
+      expect(panel.getByRole('textbox')).toBe(input);
+      expect(input).toBeDisabled();
+      expect(panel.getByRole('button', { name: 'common.save' })).toBeDisabled();
+      expect(mockUpdateSermonOutline).not.toHaveBeenCalled();
+
+      rerender(view(false));
+      expect(panel.getByRole('textbox')).toBe(input);
+      expect(input).toBeEnabled();
+      expect(input).toHaveValue('Started before the question');
+      await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+      expect(mockUpdateSermonOutline).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mockUpdateSermonOutline.mock.calls[0][1])).toContain('Started before the question');
+    },
+  );
+
+  test('an outside click before a question still closes a new point field', () => {
+    const { rerender } = render(<SermonOutline sermon={mockSermon} />);
+    const panel = within(screen.getByTestId('outline-section-introduction'));
+    fireEvent.click(panel.getByRole('button', { name: 'structure.addPointButton' }));
+    fireEvent.change(panel.getByRole('textbox'), { target: { value: 'Put aside' } });
+    fireEvent.mouseDown(document.body);
+    rerender(<SermonOutline sermon={mockSermon} isReadOnly />);
+    rerender(<SermonOutline sermon={mockSermon} />);
+    expect(panel.queryByRole('textbox')).toBeNull();
+    expect(mockUpdateSermonOutline).not.toHaveBeenCalled();
+  });
+
   test('preserves an unsaved subpoint draft when the parent refreshes', () => {
     const original = { ...mockSermon, outline: {
       introduction: [{ id: 'intro1', text: 'Parent', subPoints: [{ id: 's1', text: 'Original subpoint', position: 0 }] }],

@@ -24,6 +24,7 @@ interface SubPointListProps {
   subPoints: SubPoint[];
   outlinePointId: string;
   isPointLocked: boolean;
+  keepOpenOnLock?: boolean;
   onAdd: SubPointActionHandlers['onAdd'];
   captureAddRecovery?: SubPointActionHandlers['captureAddRecovery'];
   onEdit: (outlinePointId: string, subPointId: string, newText: string, openingText: string, version?: OutlineTitleVersion) => Promise<unknown> | void;
@@ -60,6 +61,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   subPoints,
   outlinePointId,
   isPointLocked,
+  keepOpenOnLock,
   onAdd,
   captureAddRecovery,
   onEdit,
@@ -76,7 +78,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   hideList = false,
 }) => {
   const actions = useSubPointActions({
-    subPoints, outlinePointId, isPointLocked, onAdd, captureAddRecovery, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
+    subPoints, outlinePointId, isPointLocked, keepOpenOnLock, onAdd, captureAddRecovery, onEdit, onTitleDraftChange, onDelete, getAffectedThoughtCount,
   }, !hideList);
   const {
     isAdding, addText, addInputRef, handleAdd, cancelAdd, editingId, editText, editInputRef, changeEditText,
@@ -87,6 +89,8 @@ export const SubPointList: React.FC<SubPointListProps> = ({
   const setIsAdding = (open: boolean) => (open ? actions.startAdding() : cancelAdd());
   const setConfirmDeleteId = (id: null) => { if (id === null) actions.cancelDelete(); };
 
+  const held = Boolean(keepOpenOnLock && isPointLocked);
+  const showAdd = !isPointLocked || (held && isAdding);
   const sorted = sortSubPointsByPosition(subPoints);
 
   // Rows are carried only on a board (the mover); elsewhere the list only shows them.
@@ -165,6 +169,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
                   ref={editingId === sp.id ? editInputRef : undefined}
                   type="text"
                   value={editText}
+                  disabled={held}
                   onChange={event => changeEditText(event.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") handleEditSave();
@@ -172,10 +177,10 @@ export const SubPointList: React.FC<SubPointListProps> = ({
                   }}
                   className={styles.inputClass}
                 />
-                <button type="button" onClick={handleEditSave} className={styles.saveBtnClass} aria-label={t(COMMON_SAVE_KEY)}>
+                <button type="button" disabled={held} onClick={handleEditSave} className={styles.saveBtnClass} aria-label={t(COMMON_SAVE_KEY)}>
                   <CheckIcon className={SMALL_ACTION_ICON_CLASS} />
                 </button>
-                <button type="button" onClick={cancelEdit} className={styles.cancelBtnClass} aria-label={t(COMMON_CANCEL_KEY)}>
+                <button type="button" disabled={held} onClick={cancelEdit} className={styles.cancelBtnClass} aria-label={t(COMMON_CANCEL_KEY)}>
                   <XMarkIcon className={SMALL_ACTION_ICON_CLASS} />
                 </button>
               </div>
@@ -223,7 +228,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
     );
   };
   const shouldShowList = () => !hideList && (showWrapper || (carry ? !renderHeader || showDrop : !renderHeader))
-    && !(sorted.length === 0 && isPointLocked);
+    && (sorted.length > 0 || showAdd);
 
   const list = shouldShowList() ? (
     <ListTag className={containerClass}>
@@ -282,7 +287,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
         </div>
       )}
 
-      {!isPointLocked && (showWrapper || !renderHeader) && (
+      {showAdd && (showWrapper || !renderHeader) && (
         <div className={sorted.length > 0 ? "mt-0.5" : "py-0.5"}>
           {isAdding ? (
             <div className="flex items-center gap-1 pl-1.5">
@@ -291,6 +296,7 @@ export const SubPointList: React.FC<SubPointListProps> = ({
                 ref={addInputRef}
                 type="text"
                 value={addText}
+                disabled={held}
                 onChange={(e) => actions.setAddText(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleAdd();
@@ -299,10 +305,10 @@ export const SubPointList: React.FC<SubPointListProps> = ({
                 placeholder={t("structure.subPointPlaceholder", { defaultValue: "Sub-point name..." })}
                 className={styles.inputClass}
               />
-              <button type="button" onClick={handleAdd} className={styles.saveBtnClass} aria-label={t(COMMON_SAVE_KEY)}>
+              <button type="button" disabled={held} onClick={handleAdd} className={styles.saveBtnClass} aria-label={t(COMMON_SAVE_KEY)}>
                 <CheckIcon className={SMALL_ACTION_ICON_CLASS} />
               </button>
-              <button type="button" onClick={cancelAdd} className={styles.cancelBtnClass} aria-label={t(COMMON_CANCEL_KEY)}>
+              <button type="button" disabled={held} onClick={cancelAdd} className={styles.cancelBtnClass} aria-label={t(COMMON_CANCEL_KEY)}>
                 <XMarkIcon className={SMALL_ACTION_ICON_CLASS} />
               </button>
             </div>
