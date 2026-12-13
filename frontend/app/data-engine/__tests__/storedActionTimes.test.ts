@@ -90,6 +90,27 @@ it('keeps an unmaterialized request behind a predecessor clockless for an older 
   expect(storage.rows.get(JSON.stringify(commitRowKey(saved)))).toMatchObject({ studyNoteTitleAction: { time: null } });
 });
 
+it('keeps the edits of a document not yet created clockless for an older tab, in the request and in the draft', async () => {
+  const row = { rowId: 'card', rowCreatedAt: 'now', before: 'First', after: 'Later', observedRevision: 1, time };
+  const title = { before: 'First', after: 'Later', observedRevision: 1, time };
+  const saved = await createIndexedDbCommitStore().create({ ...request(), creationRowOpening: { thoughtTextActions: [row] },
+    creationFieldOpening: { generation: 'creation', actions: { sermonTitleAction: title, sermonThesisFieldActions: { pluralKey: titleAction } } } });
+  expect(storage.rows.get(JSON.stringify(commitRowKey(saved)))).toMatchObject({ creationRowOpening: { thoughtTextActions: [{ time: null }] },
+    creationFieldOpening: { actions: { sermonTitleAction: { time: null }, sermonThesisFieldActions: { pluralKey: { time: null } } } } });
+  expect(await createIndexedDbCommitStore().list(owner)).toEqual([saved]);
+  expect(saved).toMatchObject({ creationRowOpening: { thoughtTextActions: [{ time }] }, creationFieldOpening: { actions: { sermonTitleAction: { time } } } });
+
+  const source = record();
+  const sermon = { collection: 'sermons', id: 'sermon' };
+  const thoughts = (text: string) => ({ userId: owner, title: 'Sermon', thoughts: [{ id: 'card', date: 'now', text }] });
+  source.checkpoint = { ...source.checkpoint, confirmed: { resource: sermon, value: null, metadata: null }, draft: thoughts('Later'), dirty: true, editGeneration: 2,
+    pending: { [saved.id]: { generation: 1, value: thoughts('First') } }, thoughtTextDrafts: { card: { generation: saved.id, action: row } } };
+  await createIndexedDbCheckpoints().put(source);
+  const raw = storage.rows.get(JSON.stringify(checkpointKey(owner, source.editorId))) as EditorRecord;
+  expect(raw.checkpoint.thoughtTextDrafts?.card.action).toEqual({ ...row, time: null });
+  expect((await createIndexedDbCheckpoints().read(owner, source.editorId))?.checkpoint.thoughtTextDrafts).toEqual({ card: { generation: saved.id, action: row } });
+});
+
 it('keeps a frozen series stage and its compacted receipt clockless for an older tab', async () => {
   const scopes = createIndexedDbMembershipScopes();
   const saved = await scopes.persist(membership, null);

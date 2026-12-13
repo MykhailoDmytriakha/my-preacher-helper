@@ -54,6 +54,8 @@ const paths = {
       'studyNoteReferenceEvidence.times.*', 'seriesMembership.time', 'groupTextReview.decisions.[].time',
     ]),
     ...under('groupTextReview.checkpoint', checkpointPaths),
+    ...under('creationRowOpening', updateActionTimePaths.filter(([, rows, leaf]) => rows === '[]' && leaf === 'time')),
+    ...under('creationFieldOpening.actions', updateActionTimePaths),
   ],
   manual: split(['record.meetingDateCapture.time', 'record.groupMeetingFieldCaptures.*.time', 'record.outlineSubpointMoves.[].move.time']),
   membership: split(['seriesMembershipTime', 'save.seriesMembershipTime']),

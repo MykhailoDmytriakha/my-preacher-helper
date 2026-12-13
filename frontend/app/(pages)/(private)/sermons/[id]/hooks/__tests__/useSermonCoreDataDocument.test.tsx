@@ -21,7 +21,7 @@ function setup(value: DocumentData | null = { userId: 'owner', title: 'Original'
     actions: [], carryCouncilTopicToNew: jest.fn(), carryCouncilTopicToExisting: jest.fn(), discardAction: jest.fn(),
     outlineReviewVersion: 0,
     recoveryIdentity: {}, presence: UNKNOWN_RECORD_PRESENCE, readOnly: false, copySource: null, readOnlyReason: null,
-    data: value, confirmed: session.checkpoint().confirmed, remote: null,
+    data: value, confirmed: session.checkpoint().confirmed, version: null, remote: null,
     state: null, status: null, loading: false, error: null,
     commit: jest.fn(),
     importLegacyStudyNote: jest.fn(), holdDraftAlternative: jest.fn(), holdPlanCellAlternative: jest.fn(),

@@ -435,8 +435,8 @@ async function competingRun(surface: Surface, calibrated: boolean, bWords: strin
   expect([...a.errors, ...b.errors]).toEqual([]);
   const [, , firstDelivery] = deliveries;
   expect(firstDelivery.command.operationId).toBe(aFirst.id);
-  expect(stamp(surface, firstDelivery)).toMatchObject({ observedRevision: 1, time: null, predecessorOperationId: creation.id });
-  return { editor, deliveries, bDelivery, firstDelivery, aFinal };
+  expect(stamp(surface, firstDelivery)).toMatchObject({ observedRevision: 1, time: firstTime, predecessorOperationId: creation.id });
+  return { editor, deliveries, bDelivery, firstDelivery, aFinal, finalTime };
 }
 
 it.each([
@@ -444,22 +444,24 @@ it.each([
   ['T1 council topic text with unclocked A', councilText, false],
   ['T2 group block title', groupBlockTitle, true],
 ] as const)('%s keeps B’s words after A delivers equal words', async (_label, surface, calibrated) => {
-  const { editor, deliveries, firstDelivery, aFinal } = await competingRun(surface, calibrated, first);
+  const { editor, deliveries, bDelivery, firstDelivery, aFinal, finalTime } = await competingRun(surface, calibrated, first);
   const lastDelivery = deliveries[3];
   expect(deliveries).toHaveLength(4);
   expect(firstDelivery.result.kind).toBe('acknowledged');
   expect(lastDelivery.command.operationId).toBe(aFinal.id);
-  expect(stamp(surface, lastDelivery)).toMatchObject({ observedRevision: 1, time: null, predecessorOperationId: firstDelivery.command.operationId });
+  expect(stamp(surface, lastDelivery)).toMatchObject({ observedRevision: 1, time: finalTime, predecessorOperationId: firstDelivery.command.operationId });
 
   const snapshot = await world.snapshot(surface.resource);
   const held = world.history(surface.resource).some(entry => 'fields' in entry && Array.isArray(entry.fields) && entry.fields.some(field =>
     field.rowId === surface.rowId && field.field === surface.proofField && field.value === final));
   const asked = (await world.questions()).some(question => question.device === 'A' && question.kind === 'conflict'
     && question.fields.includes(surface.conflictPath.join('.')));
-  expect({ words: surface.read(snapshot.value), keepsFinal: held || asked, proof: proofIdentity(firstDelivery.proof!) }).toEqual({
-    words: first, keepsFinal: true, proof: { operationId: firstDelivery.command.operationId, revision: 3, time: null },
+  // A knows its times: B chose these words last, so the proof stays B's and A's earlier words go to history unasked.
+  expect({ words: surface.read(snapshot.value), held, asked, proof: proofIdentity(firstDelivery.proof!) }).toEqual({
+    words: first, held: calibrated, asked: !calibrated,
+    proof: calibrated ? proofIdentity(bDelivery.proof!) : { operationId: firstDelivery.command.operationId, revision: 3, time: null },
   });
-  expect(firstDelivery.proof).not.toHaveProperty('causal');
+  if (!calibrated) expect(firstDelivery.proof).not.toHaveProperty('causal');
   expect(lastDelivery.proof).toEqual(firstDelivery.proof);
   if (asked) expect(surface.read(editor.getState().checkpoint.draft)).toBe(final);
 });
@@ -588,18 +590,20 @@ it('T3c drains all twelve queued edits to an offline-created council topic text'
   const a = await world.device('A');
   const editor = await createOffline(a, councilText, true);
   const words = Array.from({ length: 12 }, (_, index) => `Offline text ${index + 1}`);
+  const times: (ActionTime | null)[] = [];
   for (const text of words) {
     await world.advance(100);
-    await saveWords(a, editor, councilText, text);
+    times.push(await saveWords(a, editor, councilText, text));
   }
   const saved = await queue(a);
   expect(saved).toHaveLength(13);
+  expect(times).not.toContain(null);
   const deliveries = watchDeliveries(councilText);
   await a.goOnline();
 
   expect(deliveries.map(({ command, result }) => [command.operationId, result.kind])).toEqual(saved.map(request => [request.id, 'acknowledged']));
   deliveries.slice(1).forEach((delivery, index) => {
-    expect(stamp(councilText, delivery)).toMatchObject({ observedRevision: 1, time: null, predecessorOperationId: saved[index].id });
+    expect(stamp(councilText, delivery)).toMatchObject({ observedRevision: 1, time: times[index], predecessorOperationId: saved[index].id });
     expect(delivery.proof).toMatchObject({ operationId: saved[index + 1].id, revision: index + 2 });
   });
   expect(deliveries.slice(1).map(({ result }) => result.kind === 'acknowledged' && councilText.read(result.snapshot.value))).toEqual(words);
@@ -608,8 +612,17 @@ it('T3c drains all twelve queued edits to an offline-created council topic text'
   expect(world.history(resource)).toEqual([]);
 });
 
-it('T4 still asks when B’s later words differ from A’s first queued edit', async () => {
-  const { editor, deliveries, bDelivery, firstDelivery } = await competingRun(councilText, true, different);
+it('T4 keeps B’s later words that differ from A’s queued edits, and A’s words go to history', async () => {
+  const { deliveries, bDelivery, firstDelivery } = await competingRun(councilText, true, different);
+  expect(deliveries.map(({ result }) => result.kind)).toEqual(Array(4).fill('acknowledged'));
+  expect(proofIdentity(firstDelivery.proof!)).toEqual(proofIdentity(bDelivery.proof!));
+  expect(councilText.read((await world.snapshot(councilText.resource)).value)).toBe(different);
+  expect(world.history(councilText.resource)).toMatchObject([{ fields: [{ value: first }] }, { fields: [{ value: final }] }]);
+  expect(await world.questions()).toEqual([]);
+});
+
+it('T4 still asks when B’s later words differ from the first queued edit of an unclocked A', async () => {
+  const { editor, deliveries, bDelivery, firstDelivery } = await competingRun(councilText, false, different);
   expect(deliveries).toHaveLength(3);
   expect(firstDelivery.result).toMatchObject({ kind: 'conflict', conflicts: [expect.objectContaining({ path: councilText.conflictPath,
     mine: { exists: true, value: first }, theirs: { exists: true, value: different },

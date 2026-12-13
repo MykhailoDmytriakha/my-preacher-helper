@@ -13,7 +13,7 @@ import { readCommentPlaceComparison } from './commentPlaceChoice';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, withCouncilLifecycle } from './councilFieldAction';
 import { projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { councilTopicConflictCode, rejectCouncilTopicChoice } from './councilTopicTransition';
-import { adoptAcknowledgedStudyNoteFields, autosaveAcknowledgementAncestor, autosaveFieldTargets, cancelledAutosaveProjection, carryAutosaveFieldDrafts, GROUP_TIMED_FIELDS, hasHeldAutosaveFields, hasUncapturedAutosaveField, matchingHeldAutosaveFields, retireObservedAutosaveFields, stageAutosaveField, submittedCoversAutosaveDraft } from './documentFieldAction';
+import { adoptAcknowledgedStudyNoteFields, registerCreationAutosaveFields, autosaveAcknowledgementAncestor, autosaveFieldTargets, cancelledAutosaveProjection, carryAutosaveFieldDrafts, GROUP_TIMED_FIELDS, hasHeldAutosaveFields, hasUncapturedAutosaveField, matchingHeldAutosaveFields, retireObservedAutosaveFields, stageAutosaveField, submittedCoversAutosaveDraft } from './documentFieldAction';
 import { keepExactLocalDocumentTags } from './documentTagChoice';
 import { rebaseOptionalPrayerTags } from './documentTagMembership';
 import { prepareDomainCommand } from './domainPolicy';
@@ -40,7 +40,7 @@ import { readPrivateDocumentReview } from './privateDocumentReview';
 import { privateFieldDecision, type PrivateFieldDecision } from './privateFieldReview';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
 import { compactRowTextStamps } from './rowDetailAction';
-import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
+import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
 import { keepReselectedRowFields } from './rowReselectionChoice';
 import { resolveScratchPlacementReview } from './scratchPlacementAction';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
@@ -569,14 +569,16 @@ export class DataSession {
   }
 
   /** A durable save request owns its captured value, independently of later typing. */
-  registerCommit(operationId: string, generation: number, value: DocumentData | null, preparedId?: string, autosaveActions?: AutosaveFieldActions & AutosaveRowFieldActions & Pick<CommitRequest, 'outlinePointPlacement' | 'groupFlowStepPlacement' | 'councilTopicPlacement' | 'commentPlaceAction'>): void {
+  registerCommit(operationId: string, generation: number, value: DocumentData | null, preparedId?: string, autosaveActions?: AutosaveFieldActions & AutosaveRowFieldActions & Pick<CommitRequest, 'creationRowOpening' | 'creationFieldOpening' | 'outlinePointPlacement' | 'groupFlowStepPlacement' | 'councilTopicPlacement' | 'commentPlaceAction'>): void {
     if (!this.state.pending[operationId]) this.state.pending[operationId] = { generation, value: copy(value) };
     const pending = this.state.pending[operationId];
     for (const target of autosaveFieldTargets(this.state.confirmed.resource.collection)) {
-      const action = autosaveActions?.[target.action];
+      const action = autosaveActions?.[target.action] ?? autosaveActions?.creationFieldOpening?.actions[target.action];
       if (action) Object.assign(pending, { [target.action]: copy(action) });
     }
+    registerCreationAutosaveFields(this.state, pending);
     registerRowFields(pending, autosaveActions, this.state.confirmed.resource.collection);
+    registerCreationRowFields(this.state, pending, autosaveActions?.creationRowOpening);
     if (autosaveActions?.outlinePointPlacement) pending.outlinePointPlacement = copy(autosaveActions.outlinePointPlacement);
     if (autosaveActions?.groupFlowStepPlacement) pending.groupFlowStepPlacement = copy(autosaveActions.groupFlowStepPlacement);
     if (autosaveActions?.commentPlaceAction) pending.commentPlaceAction = copy(autosaveActions.commentPlaceAction);

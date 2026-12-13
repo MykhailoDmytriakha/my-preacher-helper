@@ -8,6 +8,7 @@ import { COUNCIL_ASSEMBLY } from './councilAssemblyAction';
 import { COUNCIL_TOPIC_KIND } from './councilTopicKindAction';
 import { projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { councilTopicConflictCode, councilTopicTransitionRefusal } from './councilTopicTransition';
+import { onCreatedDocument } from './creationFields';
 import { datedRowTarget, isCapturedDateConflict } from './datedRowAction';
 import { followsStandaloneCreation, initializePendingRemoval, isRemovalAfterStandaloneCreation, provesStandaloneCreation } from './deletionOrdering';
 import { capturedDocumentField, documentFieldPath, documentFieldTargets, isLongTextDocumentField, pendingDocumentFieldAncestor } from './documentFieldAction';
@@ -240,9 +241,12 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     if (record.atomic?.kind === 'analysis-reshape' && !sameAnalysisFrame(predecessor.value, snapshot.value)) {
       return { ...record, initialized: true, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'resolve-version-first' } };
     }
+    const request = onCreatedDocument(record, snapshot.metadata);
     const markAncestor = rebaseBibleMarkAncestor(predecessor.value, snapshot, record.baseline, record.bibleMarkStroke);
-    const projectedAncestor = markAncestor ?? pendingDocumentFieldAncestor(record, predecessor.value, snapshot);
+    const projectedAncestor = markAncestor ?? pendingDocumentFieldAncestor(request, predecessor.value, snapshot);
     const sameGeneration = snapshot.metadata?.generation === record.baseline.metadata?.generation;
+    // The server orders the fields of a document this queue created as it orders those of a document the device had read.
+    const ordered = snapshot.metadata?.generation === request.baseline.metadata?.generation;
     const undoOpening = sameGeneration || record.baseline.metadata === null
       ? planUndoFollowupOpening(projectedAncestor, record, predecessor, snapshot) : undefined;
     const ancestor = record.commentTextOpening && projectedAncestor
@@ -280,7 +284,7 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
         ...(seen !== undefined && { outlineSubpointSeen: seen }),
         ...(following.length && { outlineSubpointPredecessor: { operationId: predecessorId, childIds: following } }) };
     }
-    const preachingChoices = sameGeneration ? preachDateRebaseChoices(snapshot, ancestor, record.preachDateFieldActions) : [];
+    const preachingChoices = ordered ? preachDateRebaseChoices(snapshot, ancestor, request.preachDateFieldActions) : [];
     const replacement = GROUP_MEETING_FIELDS.flatMap(field => {
       const action = record.groupMeetingFieldActions?.[field];
       return (action && replacedMeetingField(snapshot, field, action)) || [];
@@ -320,43 +324,43 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     const action = target && record[target.evidence];
     const isDateConflict = (conflict: typeof rebased.conflicts[number]) => target && action && isCapturedDateConflict(conflict, action, target);
     const combined = rebased.value.exists ? rebased.value.value as DocumentData : null;
-    const placed = sameGeneration ? retainQueuedThoughtPlacements(combined, ancestor, authored, snapshot.value, record.thoughtPlacementActions) : combined;
-    const merged = sameGeneration ? retainQueuedRepeats(placed, ancestor, authored, snapshot.value, record) : placed;
+    const placed = ordered ? retainQueuedThoughtPlacements(combined, ancestor, authored, snapshot.value, request.thoughtPlacementActions) : combined;
+    const merged = ordered ? retainQueuedRepeats(placed, ancestor, authored, snapshot.value, request) : placed;
     if (sameGeneration && record.baseline.resource.collection === 'councils' && !equalValues(predecessor.value?.topics, record.value?.topics)) {
       const code = councilTopicConflictCode(rebased.conflicts)
         ?? councilTopicTransitionRefusal(predecessor.value?.topics, record.value?.topics, snapshot.value?.topics, merged?.topics);
       if (code) return { ...record, initialized: true, state: 'refused', result: { kind: 'refused', operationId: record.id, code } };
     }
-    const church = sameGeneration ? retainAuthoredChurch(merged, snapshot, record.preachDateFieldActions) : merged;
+    const church = ordered ? retainAuthoredChurch(merged, snapshot, request.preachDateFieldActions) : merged;
     const withPreachStatus = sameGeneration ? retainPreachStatusIntent(church, snapshot, record.preachStatusActions) : church;
     const intended = sourceNotes ? sourceNotes.restore(withPreachStatus) : withPreachStatus;
     const flag = record.preachStatusActions?.length ? explicitPreachedFlag(intended?.preachDates, false) : undefined;
     const stepFlag = record.serviceOrderFlagActions?.flagged;
     const stepTitle = record.serviceOrderStepTitleActions?.title;
     const stepBody = record.serviceOrderStepBodyActions?.body;
-    const assembly = record.councilAssemblyActions?.forAssembly;
-    const topicKind = record.councilTopicKindActions?.kind;
+    const assembly = request.councilAssemblyActions?.forAssembly;
+    const topicKind = request.councilTopicKindActions?.kind;
     const questionGroupTitle = record.hardQuestionGroupTitleActions?.title;
     const timedReference = sameGeneration && Boolean(record.studyNoteReferenceEvidence) && hasStudyNoteReferenceReview(rebased.conflicts);
     const longTextFields = documentFieldTargets(record.baseline.resource.collection).filter(isLongTextDocumentField);
     const canOrderLongText = (conflict: typeof rebased.conflicts[number]) => longTextFields.some(target => {
-      const action = equalValues(conflict.path, documentFieldPath(target)) && capturedDocumentField(record, target);
+      const action = equalValues(conflict.path, documentFieldPath(target)) && capturedDocumentField(request, target);
       return action && equalValues(conflict.mine, action.after);
     });
-    const canOrder = sameGeneration && rebased.conflicts.every(conflict => isDateConflict(conflict)
+    const canOrder = ordered && rebased.conflicts.every(conflict => isDateConflict(conflict)
       || (timedReference && conflict.path[0] === 'scriptureRefs')
       || canOrderLongText(conflict)
       || (record.groupFirstMeetingChange && conflict.path[0] === 'meetingDates')
       || isCapturedPreachStatusConflict(conflict, record.preachStatusActions)
       || (flag !== undefined && conflict.path.length === 1 && conflict.path[0] === 'isPreached')
-      || isCapturedPreachDateFieldConflict(conflict, record.preachDateFieldActions)
+      || isCapturedPreachDateFieldConflict(conflict, request.preachDateFieldActions)
       || (stepFlag && isCapturedRowConflict(conflict, stepFlag, SERVICE_ORDER_FLAG_TARGET))
       || (stepTitle && isCapturedRowConflict(conflict, stepTitle, SERVICE_ORDER_STEP_TITLE_TARGET))
       || (stepBody && isCapturedRowConflict(conflict, stepBody, SERVICE_ORDER_STEP_BODY_TARGET))
       || (assembly && isCapturedRowConflict(conflict, assembly, COUNCIL_ASSEMBLY))
       || (topicKind && isCapturedRowConflict(conflict, topicKind, COUNCIL_TOPIC_KIND))
       || (questionGroupTitle && isCapturedRowConflict(conflict, questionGroupTitle, HARD_QUESTION_GROUP_TITLE))
-      || isCapturedAutosaveRowFieldConflict(conflict, record)
+      || isCapturedAutosaveRowFieldConflict(conflict, request)
       || GROUP_MEETING_FIELDS.some(field => {
         const meeting = record.groupMeetingFieldActions?.[field];
         return meeting && isCapturedRowConflict(conflict, meeting, meetingFieldTarget(field));

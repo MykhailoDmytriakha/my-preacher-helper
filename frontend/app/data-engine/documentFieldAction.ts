@@ -8,6 +8,7 @@ import { isAuthoredStringList } from './authoredStringList';
 import { isSermonChurch } from './churchFieldValue';
 import { commentPlaceValue, leadingReferenceValue, placeOfCommentChange, replaceCommentReference } from './commentPlaceAction';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, matchesCouncilLifecycle, withCouncilLifecycle, type CouncilFieldActions, type CouncilFieldTarget } from './councilFieldAction';
+import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
 import { equalValues, object, own, readField, writeField } from './fieldValues';
 import { carriedHardQuestionListItems, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
 import { PRAYER_STATUS_FIELDS } from './prayerStatusAction';
@@ -351,7 +352,9 @@ function submittedTextField(checkpoint: SessionCheckpoint, requests: readonly Co
   let request = tip && byId.get(tip);
   // An unrelated queued save must not replace the exact action supplying the field.
   const visited = new Set<string>();
-  while (request && request.value?.[target.field] === shown && !capturedDocumentField(request, target) && !visited.has(request.id)) {
+  // The creation itself supplies a field nobody has changed since. It is the first version, not an edit to follow.
+  const created = (candidate: CommitRequest) => candidate.predecessor === null && candidate.baseline.value === null;
+  while (request && request.value?.[target.field] === shown && !capturedDocumentField(request, target) && !created(request) && !visited.has(request.id)) {
     visited.add(request.id);
     const earlier = request.predecessor ? byId.get(request.predecessor) : undefined;
     if (allowUntimedBasis && earlier?.value?.[target.field] !== shown) {
@@ -365,7 +368,8 @@ function submittedTextField(checkpoint: SessionCheckpoint, requests: readonly Co
   const basis = request ? request.baseline.metadata : null;
   if (!request || request.value?.[target.field] !== shown || !basis || basis.deleted || basis.generation !== checkpoint.confirmed.metadata?.generation) return undefined;
   const action = capturedDocumentField(request, target);
-  return { value: shown, generation: basis.generation, revision: action?.observedRevision ?? basis.revision, requestId: request.id };
+  return { value: shown, generation: basis.generation, revision: action?.observedRevision ?? basis.revision,
+    ...(!created(request) && { requestId: request.id }) };
 }
 
 const TITLE_TARGETS: Readonly<Partial<Record<string, TextDocumentFieldTarget>>> = {
@@ -923,6 +927,41 @@ function acceptsAutosaveField(value: AutosaveFieldValue | undefined, target: Aut
   return value !== undefined && acceptsDocumentField(observedValue(value), target);
 }
 
+/** A comment's kind and place are compared with the passage the person saw, so they wait for the saved comment. */
+const joinsQueuedCreation = (target: AutosaveFieldTarget) => target.field !== 'paragraph' && target.field !== 'scriptureRefs';
+
+function stageCreationAutosaveField(checkpoint: SessionCheckpoint, after: AutosaveFieldValue | undefined, target: AutosaveFieldTarget,
+  time: ActionTime | null | undefined): AutosaveFieldDraft | undefined {
+  const version = editedVersion(checkpoint), before = autosaveFieldValue(latestQueued(checkpoint)?.value, target);
+  if (!version || time === undefined || !joinsQueuedCreation(target) || !acceptsAutosaveField(before, target) || !acceptsAutosaveField(after, target)
+    || equalValues(before, after)) return undefined;
+  return { generation: version.generation, action: { before, after, observedRevision: version.revision, time } };
+}
+
+/** The fields typed since the predecessor, each with the time of its own edit. */
+export function captureCreationAutosaveFields(created: ResourceSnapshot, predecessor: CommitRequest | undefined, checkpoint: SessionCheckpoint,
+  records: readonly CommitRequest[]): AutosaveFieldActions {
+  return Object.fromEntries(autosaveFieldTargets(created.resource.collection).flatMap(target => {
+    const staged = checkpoint[target.draft];
+    const before = autosaveFieldValue(predecessor?.value, target);
+    if (staged?.generation !== created.metadata?.generation || !staged || !joinsQueuedCreation(target) || !acceptsAutosaveField(before, target)
+      || !equalValues(staged.action.after, autosaveFieldValue(checkpoint.draft, target)) || equalValues(before, staged.action.after)) return [];
+    const predecessorOperationId = target.causal ? knownMetadataFieldPredecessor(created, predecessor, target, before, records) : undefined;
+    return [[target.action, { ...staged.action, before, ...(predecessorOperationId && { predecessorOperationId }) }]];
+  }));
+}
+
+/** The latest queued Save owns the words it carries; words typed while it was being stored start from it. */
+export function registerCreationAutosaveFields(checkpoint: SessionCheckpoint, pending: SessionCheckpoint['pending'][string]): void {
+  if (!beforeCreation(checkpoint.confirmed) || latestQueued(checkpoint)!.generation > pending.generation) return;
+  for (const target of autosaveFieldTargets(checkpoint.confirmed.resource.collection)) {
+    const staged = checkpoint[target.draft], carried = pending[target.action];
+    if (!staged) continue;
+    const before = carried && equalValues(carried.after, staged.action.after) ? carried.before : autosaveFieldValue(pending.value, target);
+    if (before !== undefined && !equalValues(before, staged.action.after)) checkpoint[target.draft] = { ...staged, action: { ...staged.action, before } };
+  }
+}
+
 /** An autosaved field retains the displayed ancestor across keystrokes and unrelated edits. */
 export function stageAutosaveField(checkpoint: SessionCheckpoint, value: DocumentData | null, shown: ShownCopy | undefined,
   target: AutosaveFieldTarget, stamp: AutosaveFieldStamp | undefined): AutosaveFieldDraft | undefined {
@@ -931,6 +970,7 @@ export function stageAutosaveField(checkpoint: SessionCheckpoint, value: Documen
   const metadata = checkpoint.confirmed.metadata;
   const time = stamp?.field === target.field
     ? ('causal' in target && target.causal && stamp.time === null ? null : boundedCapturedActionTime(stamp.time)) : undefined;
+  if (beforeCreation(checkpoint.confirmed)) return stageCreationAutosaveField(checkpoint, nextValue, target, time);
   if (!metadata || metadata.deleted || time === undefined || !acceptsAutosaveField(nextValue, target)) return undefined;
   const visible = shown?.confirmed.metadata?.generation === metadata.generation
     && (isStudyNoteDraftField(target) || target.field === 'paragraph' || target.field === 'scriptureRefs' || shown.editGeneration === checkpoint.editGeneration) ? shown : checkpoint;
@@ -1194,12 +1234,15 @@ function adoptAcknowledgedStudyNoteField(checkpoint: SessionCheckpoint, target: 
 export function autosaveAcknowledgementAncestor(ancestor: DocumentData | null, accepted: ResourceSnapshot,
   checkpoint: SessionCheckpoint): DocumentData | null {
   if (!ancestor) return ancestor;
+  // The answer to a creation can already carry another device's words. The edits still queued here keep their own until the server orders them.
+  const created = beforeCreation(checkpoint.confirmed);
+  const edited = created ? { ...checkpoint, confirmed: accepted } : checkpoint;
   return autosaveFieldTargets(checkpoint.confirmed.resource.collection).reduce((before, target) => {
     // A returned note field can differ from the predecessor the person kept editing.
-    if (isStudyNoteDraftField(target)) return before;
-    const action = autosaveDraftAction(checkpoint, target);
+    if (isStudyNoteDraftField(target) && !created) return before;
+    const action = autosaveDraftAction(edited, target);
     const value = autosaveFieldValue(accepted.value, target);
-    if (!action || !equalValues(action.before, autosaveFieldValue(before, target))
+    if (!action || (!created && !equalValues(action.before, autosaveFieldValue(before, target)))
       || accepted.metadata?.generation !== checkpoint[target.draft]?.generation || !acceptsAutosaveField(value, target)) return before;
     const stored = observedValue(value);
     return target.action === 'commentPlaceAction' ? withCommentPlace(before, stored) : withDocumentFieldValue(before, target.field, stored);

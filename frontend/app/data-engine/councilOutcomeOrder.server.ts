@@ -55,11 +55,15 @@ function topicFrames(rows: unknown): Map<string, TopicFrame> {
 }
 
 function canUseTopicOpening(bases: TopicBasis[], opening: TopicFrame, saved: TopicFrame, rowId: string,
-  raw: unknown, revision: number, queueDigest?: string): boolean {
+  raw: unknown, revision: number, queueDigest?: string, typeOnly = false): boolean {
   if (!equalValues(opening.outcome, saved.outcome)) return false;
   const proof = readRowDetailProof(raw, COUNCIL_OUTCOME_POLICY, 'outcome', rowId, saved.born, saved.outcome, saved.kind, revision);
   if (!bases.length) return opening.kind === saved.kind && (revision === 1 || continuousRowDetailFrame(proof));
   const observed = Math.min(...bases.map(basis => basis.observedRevision));
+  // A council starts empty. A queued type switch can predate the acknowledgement of its own section.
+  // The kind still goes through normal time ordering. Never extend this opening to a change of the result.
+  if (typeOnly && queueDigest && proof?.creationQueueDigest === queueDigest
+    && typeof bases[0].predecessorOperationId === 'string') return true;
   const latest = proof?.valueRevision ?? proof?.revision ?? revision;
   return latest <= observed || Boolean(proof && bases.some(basis => followsQueuedRowDetail(proof, basis.predecessorOperationId, queueDigest)));
 }
@@ -87,7 +91,8 @@ function outcomeBasisConflicts(command: Update, change: FieldChange, current: Re
     if (!changesType && outcome?.rowCreatedAt === saved.born) return [];
     const bases = [outcome, changesType ? kind : undefined]
       .filter((basis): basis is TopicBasis => basis?.rowId === rowId && basis.rowCreatedAt === saved.born);
-    if (canUseTopicOpening(bases, before, saved, rowId, raw, revision, queueDigest)) return [];
+    const typeOnly = changesType && !outcome && equalValues(before.outcome, after.outcome);
+    if (canUseTopicOpening(bases, before, saved, rowId, raw, revision, queueDigest, typeOnly)) return [];
     return changesType ? [{
       path: rowConflictPath(rowId, COUNCIL_TOPIC_KIND),
       base: rowConflictValue(before.kind), mine: rowConflictValue(after.kind), theirs: rowConflictValue(saved.kind),

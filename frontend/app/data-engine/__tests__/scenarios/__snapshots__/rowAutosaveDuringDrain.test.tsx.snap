@@ -11,7 +11,10 @@ exports[`bridges only the opening chain (n1 A1 was pending at construction) 1`] 
         "predecessorOperationId": "A-4",
         "rowCreatedAt": "topic",
         "rowId": "topic",
-        "time": null,
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
       },
     ],
     [
@@ -45,7 +48,7 @@ exports[`bridges only the opening chain (n1 A1 was pending at construction) 1`] 
   "server": "Continued words",
   "sha256": [
     "5ed3b9680d510236acb111e57a59d64d3d2b041c4a197ef5944e8b80ae2fd5a8",
-    "96320098b47f7e84c787317cddbc7c72f955a9cbb4cbc3dea8c6d2f9953a9cbe",
+    "b4ff5d45eaed6640e54ee513f65ba911990fbd9625febb8f9c42d9b9a31dab4a",
     "d641d6dc91bc22ff4ef2caf86b978d8c5efd5d4db5b9fb51bddff6d10e19700c",
   ],
 }
@@ -62,7 +65,10 @@ exports[`bridges only the opening chain (n1 a competing writer saved after A1) 1
         "predecessorOperationId": "A-4",
         "rowCreatedAt": "topic",
         "rowId": "topic",
-        "time": null,
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
       },
     ],
     [
@@ -110,7 +116,7 @@ exports[`bridges only the opening chain (n1 a competing writer saved after A1) 1
   "server": "Unseen competing words",
   "sha256": [
     "5ed3b9680d510236acb111e57a59d64d3d2b041c4a197ef5944e8b80ae2fd5a8",
-    "96320098b47f7e84c787317cddbc7c72f955a9cbb4cbc3dea8c6d2f9953a9cbe",
+    "b4ff5d45eaed6640e54ee513f65ba911990fbd9625febb8f9c42d9b9a31dab4a",
     "6325c12f5edbc3c3be4f42911f9f4801953e5ac72149ba219f7f8477ef8dbb03",
     "d641d6dc91bc22ff4ef2caf86b978d8c5efd5d4db5b9fb51bddff6d10e19700c",
   ],
@@ -128,7 +134,10 @@ exports[`bridges only the opening chain (n3 A1 was adopted before the first rend
         "predecessorOperationId": "A-4",
         "rowCreatedAt": "topic",
         "rowId": "topic",
-        "time": null,
+        "time": {
+          "earliestMs": 1794484799998,
+          "latestMs": 1794484800002,
+        },
       },
     ],
     [
@@ -165,7 +174,7 @@ exports[`bridges only the opening chain (n3 A1 was adopted before the first rend
   "server": "Adopted words",
   "sha256": [
     "5ed3b9680d510236acb111e57a59d64d3d2b041c4a197ef5944e8b80ae2fd5a8",
-    "05c2494c537520734660b1e83a8426e347e58b61ecf4b996a4b26d1556cabaac",
+    "7b88e05d486abb99f90de1bc2b8becd3f19069b900a95b82718760fe21a92d4f",
     "60cbbdcb216bf2236885ec1d2e906eb2aad0e754c3c570b1a2bf61891308d18d",
   ],
 }
@@ -284,7 +293,10 @@ exports[`matches released client P1b adopted creation save not rendered after cr
         "predecessorOperationId": "A-4",
         "rowCreatedAt": "topic",
         "rowId": "topic",
-        "time": null,
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
       },
     ],
     [
@@ -304,24 +316,20 @@ exports[`matches released client P1b adopted creation save not rendered after cr
   "answers": [
     "acknowledged",
     "acknowledged",
-    "conflict",
+    "acknowledged",
   ],
   "local": "Continued words",
-  "pending": [
-    "conflict",
-  ],
+  "pending": [],
   "questions": [
-    "conflict",
-    true,
-    true,
+    "saved",
+    false,
+    false,
   ],
-  "queue": [
-    "conflict",
-  ],
-  "server": "Adopted words",
+  "queue": [],
+  "server": "Continued words",
   "sha256": [
     "8b5627aaf6cbad8400e2e0fa59a25c787075d48f9fbac534fed826e9d0233a64",
-    "2eb828720f9ea094b7df5343c06e3aa61696e8db9ec831271dad3e8b8ff00ccd",
+    "94f1550a32c765a84bdb193555ae373c4b19021349a80cb3e354b5bd7be11e53",
     "094ec13fd3638b20daae3f86e8cdb5304a7aef86884053228dc7f5765bf733b5",
   ],
 }
@@ -338,7 +346,10 @@ exports[`matches released client P1c adopted creation save rendered before creat
         "predecessorOperationId": "A-4",
         "rowCreatedAt": "topic",
         "rowId": "topic",
-        "time": null,
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
       },
     ],
     [
@@ -349,7 +360,10 @@ exports[`matches released client P1c adopted creation save rendered before creat
         "predecessorOperationId": "A-6",
         "rowCreatedAt": "topic",
         "rowId": "topic",
-        "time": null,
+        "time": {
+          "earliestMs": 1794484800297,
+          "latestMs": 1794484800303,
+        },
       },
     ],
   ],
@@ -369,8 +383,8 @@ exports[`matches released client P1c adopted creation save rendered before creat
   "server": "Continued words",
   "sha256": [
     "8b5627aaf6cbad8400e2e0fa59a25c787075d48f9fbac534fed826e9d0233a64",
-    "2eb828720f9ea094b7df5343c06e3aa61696e8db9ec831271dad3e8b8ff00ccd",
-    "777ab92668aff489a0558de0d4008c5daf967ca51a8fd83916b3c19c160fd9d1",
+    "94f1550a32c765a84bdb193555ae373c4b19021349a80cb3e354b5bd7be11e53",
+    "fb73e74f5ddca1631dd8f0b9f9f1cd8e38b4bed3b2603ca0a56c3010d62e70ef",
   ],
 }
 `;
@@ -607,7 +621,10 @@ exports[`matches released client c adopted tab save while creation is queued 1`]
         "predecessorOperationId": "A-4",
         "rowCreatedAt": "topic",
         "rowId": "topic",
-        "time": null,
+        "time": {
+          "earliestMs": 1794484800147,
+          "latestMs": 1794484800153,
+        },
       },
     ],
     [
@@ -618,7 +635,10 @@ exports[`matches released client c adopted tab save while creation is queued 1`]
         "predecessorOperationId": "A-6",
         "rowCreatedAt": "topic",
         "rowId": "topic",
-        "time": null,
+        "time": {
+          "earliestMs": 1794484800297,
+          "latestMs": 1794484800303,
+        },
       },
     ],
   ],
@@ -638,8 +658,8 @@ exports[`matches released client c adopted tab save while creation is queued 1`]
   "server": "Continued words",
   "sha256": [
     "8b5627aaf6cbad8400e2e0fa59a25c787075d48f9fbac534fed826e9d0233a64",
-    "2eb828720f9ea094b7df5343c06e3aa61696e8db9ec831271dad3e8b8ff00ccd",
-    "777ab92668aff489a0558de0d4008c5daf967ca51a8fd83916b3c19c160fd9d1",
+    "94f1550a32c765a84bdb193555ae373c4b19021349a80cb3e354b5bd7be11e53",
+    "fb73e74f5ddca1631dd8f0b9f9f1cd8e38b4bed3b2603ca0a56c3010d62e70ef",
   ],
 }
 `;
@@ -884,13 +904,13 @@ exports[`pins the browser trace across separate creation and editing openings 1`
   "sha256": [
     "ce8650fda844ba8f828e9fd2ab93cd66c5a2c45eb3c2476937689b11737ab4b3",
     "44f199f7f168a9ccf64d7fcf0cc1ca48d8c7b5e054057e0e17b1aab115553f56",
-    "2785dd461bc60a0a770775b297ddc26ae568e31c2399f41bd4deccbb75f6d9db",
-    "676b4998d4c65dc8cb7eebe9a7d4a8b76a31b40ecd1faae7642acf99ce54c1c2",
-    "0988b0529fa48639301ee3e37384282633850ad37ccfdf3f50a2778d40ab2288",
-    "c61f489d05a295ded585d60f2009249ad23b5d85ebc78679a76d4bb89215ef31",
-    "14b481b780c6265aa8f70affe19e5500e5ac511b26f742e775cf065abf3ddb02",
-    "d13e3c5a45a151b19645b69148228d6a6f4dc3f0a3d1df141d98ae497f80f5e4",
-    "29b515ec502ef04a80b8f2415a928fac804b5e0f93ad7417851e1ac846c29956",
+    "141f72fd83dff223f4851133eb7a0a7f67564dbe295e42f21da0dbca42f508f3",
+    "205ad1e227eeac61326a30888ac86bf2ddf93b7e8ac8830587c7bf11d6cbc22f",
+    "b88266acb20fecb2e815d818b4aee6137f03d2638f451566d0a2476fdbb6f2c4",
+    "ce70399f9911a100dbdc85fe9b90f6e77355943e72a2facf55f89c63b2074d3d",
+    "7c87b9b05d589aac3b8b186ca4e43f3a3f25df5cdfbaa4a5807d78a6d8a3a4fa",
+    "44ca0bd7578fc69b57a1eea75706f2fa6dcded7e947e888bfe6fac665a17260b",
+    "32b72271928bdf83f9f556174c3d8f01b15c73be08ab254e4b7e716b49269289",
   ],
   "wire": [
     {
@@ -910,7 +930,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
           "before": "",
           "observed": 1,
           "predecessor": 2,
-          "time": null,
+          "time": "timed",
           "unseen": undefined,
         },
       ],
@@ -924,7 +944,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
           "before": "wMX90FO8X1",
           "observed": 1,
           "predecessor": 3,
-          "time": null,
+          "time": "timed",
           "unseen": undefined,
         },
       ],
@@ -938,7 +958,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
           "before": "wMX90FO8X1 wMX90FO8X2",
           "observed": 1,
           "predecessor": 4,
-          "time": null,
+          "time": "timed",
           "unseen": undefined,
         },
       ],
@@ -952,7 +972,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
           "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3",
           "observed": 1,
           "predecessor": 5,
-          "time": null,
+          "time": "timed",
           "unseen": undefined,
         },
       ],
@@ -966,7 +986,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
           "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4",
           "observed": 1,
           "predecessor": 6,
-          "time": null,
+          "time": "timed",
           "unseen": undefined,
         },
       ],
@@ -980,7 +1000,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
           "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5",
           "observed": 1,
           "predecessor": 7,
-          "time": null,
+          "time": "timed",
           "unseen": undefined,
         },
       ],
@@ -992,7 +1012,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
         {
           "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6 wMX90FO8X7",
           "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6",
-          "observed": 6,
+          "observed": 1,
           "predecessor": 8,
           "time": "timed",
           "unseen": 7,

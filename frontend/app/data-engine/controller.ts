@@ -18,6 +18,7 @@ import { COUNCIL_TOPIC_TEXT_QUEUED, COUNCIL_TOPIC_TEXT_SETTLED } from './council
 import { councilTopicTextDecision, councilTopicTextVersions, projectCouncilTopicTextDecisions, readCouncilTopicTextReview, retainedCouncilTopicWords, reviewedCouncilDetailAction, withCouncilReviewProofs } from './councilTopicTextReview';
 import { hasCouncilTopic } from './councilTopicTitleAction';
 import { assertCouncilTopicChoice } from './councilTopicTransition';
+import { onCreatedDocument } from './creationFields';
 import { deletionConflicts } from './deletionContent';
 import { canRemovePendingCreation, isDocumentDeletion, pendingRemovalOpening, pendingStandaloneCreation, type PendingRemovalOpening } from './deletionOrdering';
 import { isDirectLegacyDocumentIntent, type DocumentAnswer } from './documentDelivery';
@@ -1981,7 +1982,8 @@ export class EditorController {
             requireFreshGeneration(ordinary.answer, rejected, decided.remoteCandidate);
           }
           const stored = decided.remoteCandidate?.value;
-          const rowRequests = ordinary ? [ordinary.first] : retired.filter(request => request.cancelledByChoice && source!.pending[request.id]);
+          const rowRequests = (ordinary ? [ordinary.first] : retired.filter(request => request.cancelledByChoice && source!.pending[request.id]))
+            .map(request => onCreatedDocument(request, decided.remoteCandidate?.metadata));
           for (const request of rowRequests) assertCouncilTopicChoice(request.result);
           if (stored && rowRequests.some(request => {
             const step = request.serviceOrderFlagActions?.flagged ?? request.serviceOrderStepTitleActions?.title

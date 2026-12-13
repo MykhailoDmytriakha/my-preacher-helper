@@ -316,27 +316,29 @@ it('f. queues the first edit before creation ACK, then acknowledges the reselect
   await expectQuiet(a, question, final);
 });
 
-it.each([
+const competitions = [
   { name: 'g1. B before A1', a3: false, bAfter: 0, bOpening: 0, bWords: first, reload: false },
   { name: 'g2. B before A1', a3: true, bAfter: 0, bOpening: 0, bWords: first, reload: false },
   { name: 'g2. B between A1 and A2', a3: true, bAfter: 1, bOpening: 0, bWords: first, reload: false },
-  { name: 'g2. B after A2 without a clock for A3', a3: true, bAfter: 2, bOpening: 2, bWords: first, reload: false, untimed: true },
-  { name: 'g2. B after A2 with ordered clocks', a3: true, bAfter: 2, bOpening: 2, bWords: first, reload: false, archived: true },
+  { name: 'g2. B after A2', a3: true, bAfter: 2, bOpening: 2, bWords: first, reload: false },
   { name: 'g2. B repeats Final after A2 from the A1 view', a3: true, bAfter: 2, bOpening: 1, bWords: final, reload: false },
   { name: 'g2. A reloads after queuing A3, B before A1', a3: true, bAfter: 0, bOpening: 0, bWords: first, reload: true },
   { name: 'g2. A reloads after queuing A3, B repeats Final after A2', a3: true, bAfter: 2, bOpening: 1, bWords: final, reload: true },
-])('$name preserves both devices’ words', async ({ a3, bAfter, bOpening, bWords, reload, untimed, archived }) => {
+];
+// B always edits last. A knows when it made its edits: nothing is asked and A's words go to history. Without a time A asks.
+it.each(competitions.flatMap(example => [true, false].map(clock => ({ ...example, clock }))))(
+  '$name, the clock of A is known: $clock, preserves both devices’ words', async ({ a3, bAfter, bOpening, bWords, reload, clock }) => {
   const deliveries = watchDeliveries();
   const a = await world.device('A');
   let aEditor = await createOffline(a, question);
+  if (!clock) jest.spyOn(a.clock, 'capture').mockReturnValue(undefined);
   await saveWords(a, aEditor, question, first);
   await world.advance(1_000);
   await saveWords(a, aEditor, question, final);
   const [creation, a1, a2] = await savedIds(a);
   await deliverThrough(a, creation);
-  if (untimed) jest.spyOn(a.clock, 'capture').mockReturnValue(undefined);
   if (a3) await saveWords(a, aEditor, question, continued);
-  const latest = a3 ? (await savedIds(a)).at(-1)! : a2;
+  const queue = (await savedIds(a)).filter(id => id !== creation);
 
   if (reload) {
     await a.reload();
@@ -355,17 +357,21 @@ it.each([
   const bEdit = deliveries.at(-1)!.command.operationId;
   await a.goOnline();
 
-  const beforeB = [creation, ...aQueue.slice(0, bAfter)];
-  const afterB = bAfter === 0 ? [a1, a2] : bAfter === 1 ? [a2] : [latest];
-  expect(answers(deliveries)).toEqual([...beforeB, bEdit, ...afterB]
-    .map((id, index, ids) => [id, index === ids.length - 1 && !archived ? 'conflict' : 'acknowledged']));
+  const arrived = [creation, ...queue.slice(0, bAfter), bEdit].map(id => [id, 'acknowledged']);
+  const left = queue.slice(bAfter);
   expect(question.read((await world.snapshot(council)).value)).toBe(bWords);
-  if (archived) {
-    expect(world.history(council)).toMatchObject([{ fields: [{ value: continued }] }]);
+  if (clock) {
+    expect(answers(deliveries)).toEqual([...arrived, ...left.map(id => [id, 'acknowledged'])]);
+    const lost = [first, final, continued].slice(bAfter, queue.length).filter(words => words !== bWords);
+    expect(world.history(council).flatMap(entry => (entry as unknown as { fields: { value: string }[] }).fields.map(({ value }) => value))).toEqual(lost);
     await expectQuiet(a, question, bWords);
+    expect(question.read(a.shown(council).draft)).toBe(bWords);
     expect(b.engine.getPending()).toEqual([]);
     return;
   }
+  // Equal words without a time are taken as they are; the next different words of A are the ones to ask about.
+  const asked = left.findIndex((_id, index) => [first, final, continued][bAfter + index] !== bWords);
+  expect(answers(deliveries)).toEqual([...arrived, ...left.slice(0, asked + 1).map((id, index) => [id, index === asked ? 'conflict' : 'acknowledged'])]);
   expect(question.read(aEditor.getState().checkpoint.draft)).toBe(a3 ? continued : final);
   expect(await world.questions()).toEqual(expect.arrayContaining([{
     device: 'A', document: 'councils/council', kind: 'conflict',
@@ -379,11 +385,12 @@ it.each([
   expect(b.engine.getPending()).toEqual([]);
 });
 
-it.each(['before A1', 'between A1 and A2'] as const)(
-  'asks on bridged A2 when B saves equal words %s', async timing => {
+it.each((['before A1', 'between A1 and A2'] as const).flatMap(timing => [true, false].map(clock => ({ timing, clock }))))(
+  'B saves equal words $timing, the clock of A is known: $clock', async ({ timing, clock }) => {
     const deliveries = watchDeliveries();
     const a = await world.device('A');
     const aEditor = await createOffline(a, question);
+    if (!clock) jest.spyOn(a.clock, 'capture').mockReturnValue(undefined);
     await saveWords(a, aEditor, question, first);
     const [creation, a1] = await savedIds(a);
     await deliverThrough(a, creation);
@@ -398,15 +405,21 @@ it.each(['before A1', 'between A1 and A2'] as const)(
     const bEdit = deliveries.at(-1)!.command.operationId;
     await a.goOnline();
 
+    // B chose these words last. With known times A2 goes to history; without them A2 is asked about.
     const order = timing === 'before A1' ? [creation, bEdit, a1] : [creation, a1, bEdit];
-    expect(answers(deliveries)).toEqual([...order.map(id => [id, 'acknowledged']), [a2, 'conflict']]);
+    expect(answers(deliveries)).toEqual([...order.map(id => [id, 'acknowledged']), [a2, clock ? 'acknowledged' : 'conflict']]);
     expect(deliveries.find(({ command }) => command.operationId === a1)?.command).toMatchObject({
-      councilTopicTextActions: [{ rowId: questionId, observedRevision: 1, time: null }],
+      councilTopicTextActions: [{ rowId: questionId, observedRevision: 1, time: clock ? { earliestMs: expect.any(Number) } : null }],
     });
     expect(deliveries.at(-1)?.command).toMatchObject({
       councilTopicTextActions: [{ rowId: questionId, observedRevision: 1, predecessorOperationId: a1 }],
     });
     expect(question.read((await world.snapshot(council)).value)).toBe(first);
+    if (clock) {
+      expect(world.history(council)).toMatchObject([{ fields: [{ value: continued }] }]);
+      await expectQuiet(a, question, first);
+      return;
+    }
     expect(question.read(aEditor.getState().checkpoint.draft)).toBe(continued);
     expect(await world.questions()).toEqual([{
       device: 'A', document: 'councils/council', kind: 'conflict',

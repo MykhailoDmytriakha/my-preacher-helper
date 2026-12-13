@@ -23,7 +23,7 @@ function setup(value: ResourceSnapshot = snapshot()) {
     actions: [], carryCouncilTopicToNew: jest.fn(), carryCouncilTopicToExisting: jest.fn(), discardAction: jest.fn(),
     outlineReviewVersion: 0,
     recoveryIdentity: {}, presence: UNKNOWN_RECORD_PRESENCE, readOnly: false, copySource: null, readOnlyReason: null,
-    data: value.value, confirmed: value, remote: null, state: null, status: null, loading: false, error: null,
+    data: value.value, confirmed: value, version: null, remote: null, state: null, status: null, loading: false, error: null,
     commit: jest.fn(),
     importLegacyStudyNote: jest.fn(), holdDraftAlternative: jest.fn(), holdPlanCellAlternative: jest.fn(),
     capturePlanCellOpening: jest.fn(), editPlanCell: jest.fn(), stagePlanCells: jest.fn(),

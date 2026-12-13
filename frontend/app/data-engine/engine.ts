@@ -24,11 +24,13 @@ import { CommitQueue, type AtomicCapture, type CommitRequest, type CommitStore, 
 import { EditorController, InactiveEditorError, type CheckpointRecoveryStore, type CheckpointStore, type EditorRecord, type EditorState, type RecoveryCheckpoint } from './controller';
 import { captureCouncilCarry, pinCouncilDestination } from './councilCarry';
 import { readCouncilSummaryChoice } from './councilPrivateFields';
+import { onCreatedDocument } from './creationFields';
 import { plainPreachDateEditRow } from './datedRowAction';
 import { creationsAwaitingRemoval } from './deletionOrdering';
 import { canReplaceDocumentIntent, isDirectLegacyDocumentIntent, journalNeedsRecovery, savedDocumentAnswer, wholeActionDelivery } from './documentDelivery';
 import { capturePlanTemplateName, capturePrayerTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, hasHeldAutosaveFields, matchesPlanTemplateNameRequest, matchesPrayerStatusOpening, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, sermonPlanModeOpening, studyNoteTitleValue, studyNoteTypeValue, validatedTitleCapture } from './documentFieldAction';
 import { manualSeriesTextChoiceFields, seriesTextChoiceFields } from './documentTextChoice';
+import { editedDocument } from './editedVersion';
 import { ACTION_SLOT, areDifferentTabManualParents, editorIdentity, editorResourceFromIdentity, editorSlot, isDocumentEditor, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, isResourceActionEditor, isRetirableOrdinaryEditor, isSermonChoiceRecoveryIdentity, leasedAtomicEditorId, manualScopeIdentity, protectSermonRecoveryEditor, protectedSermonRecoveryKind, readManualScopeIdentity, recoveryEditorIdentity, retirableManualParent, retirableManualScopeIdentity, readRetirableActionEditor, type ExistingActionOpening, type LeasedAtomicAction } from './editorIdentity';
 import { AddressedFailures, eachFailure, PausedReadFailure } from './failures';
 import { collectionHeadRef } from './feed';
@@ -3644,7 +3646,12 @@ export class DataEngine {
             : action?.kind === 'service-order-step-scripture' ? action.scripture
               : action?.kind === 'council-topic-kind' ? action.topicKind
                 : action?.kind === 'hard-question-group-title' ? action.groupTitle : undefined;
-        if (rowVersion && checkpoint.confirmed.metadata?.generation !== rowVersion.generation) {
+        const edited = editedDocument(checkpoint);
+        const shownBy = (requestId: string | undefined) => {
+          const request = requestId ? this.commitRecords.get(requestId) : undefined;
+          return request && onCreatedDocument(request, edited.metadata);
+        };
+        if (rowVersion && edited.metadata?.generation !== rowVersion.generation) {
           throw Object.assign(new Error('The shown record changed'), { code: 'decision-changed' });
         }
         const tagMembership = action && 'tagMembership' in action ? action.tagMembership : undefined;
@@ -3694,9 +3701,9 @@ export class DataEngine {
         }
         if (action?.kind === 'plan-template-name') {
           const { seen } = action.name;
-          const known = Boolean(seen.requestId && matchesPlanTemplateNameRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
-          if (!capturePlanTemplateName(checkpoint.confirmed, next === checkpoint.draft ? null : next, action.name, known)) {
-            if (next !== checkpoint.draft && (checkpoint.confirmed.metadata?.generation !== seen.generation || checkpoint.draft?.name !== seen.title)) {
+          const known = matchesPlanTemplateNameRequest(shownBy(seen.requestId), owner, frozen, seen);
+          if (!capturePlanTemplateName(edited, next === checkpoint.draft ? null : next, action.name, known)) {
+            if (next !== checkpoint.draft && (edited.metadata?.generation !== seen.generation || checkpoint.draft?.name !== seen.title)) {
               throw Object.assign(new Error('The template name changed'), { code: 'plan-template-name-basis-changed' });
             }
             captured = undefined;
@@ -3704,9 +3711,9 @@ export class DataEngine {
         }
         if (action?.kind === 'tag-color') {
           const { seen } = action.color;
-          const known = Boolean(seen.requestId && matchesTagColorRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
-          if (!captureTagColor(checkpoint.confirmed, next === checkpoint.draft ? null : next, action.color, known)) {
-            if (next !== checkpoint.draft && (checkpoint.confirmed.metadata?.generation !== seen.generation || checkpoint.draft?.color !== seen.color)) {
+          const known = matchesTagColorRequest(shownBy(seen.requestId), owner, frozen, seen);
+          if (!captureTagColor(edited, next === checkpoint.draft ? null : next, action.color, known)) {
+            if (next !== checkpoint.draft && (edited.metadata?.generation !== seen.generation || checkpoint.draft?.color !== seen.color)) {
               throw Object.assign(new Error('The tag color changed'), { code: 'tag-color-basis-changed' });
             }
             captured = undefined;
@@ -3724,12 +3731,12 @@ export class DataEngine {
         if (action?.kind === 'study-note-title' || action?.kind === 'study-note-type') {
           let title = action.kind === 'study-note-title' ? action.title : undefined;
           let type = action.type;
-          const edited = next !== checkpoint.draft ? next : null;
+          const changed = next !== checkpoint.draft ? next : null;
           if (title) {
             const { seen } = title;
             const known = Boolean(seen.requestId && matchesStudyNoteTitleRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
-            if (!captureStudyNoteTitle(checkpoint.confirmed, edited, title, known)) {
-              if (edited && (checkpoint.confirmed.metadata?.generation !== seen.generation
+            if (!captureStudyNoteTitle(checkpoint.confirmed, changed, title, known)) {
+              if (changed && (checkpoint.confirmed.metadata?.generation !== seen.generation
                 || !equalValues(readField(checkpoint.draft ?? {}, ['title']), studyNoteTitleValue(seen)))) {
                 throw Object.assign(new Error('The study note title changed'), { code: 'study-note-title-basis-changed' });
               }
@@ -3739,8 +3746,8 @@ export class DataEngine {
           if (type) {
             const { seen } = type;
             const known = Boolean(seen.requestId && matchesStudyNoteTypeRequest(this.commitRecords.get(seen.requestId), owner, frozen, seen));
-            if (!captureStudyNoteType(checkpoint.confirmed, edited, type, known)) {
-              if (edited && (checkpoint.confirmed.metadata?.generation !== seen.generation
+            if (!captureStudyNoteType(checkpoint.confirmed, changed, type, known)) {
+              if (changed && (checkpoint.confirmed.metadata?.generation !== seen.generation
                 || !equalValues(readField(checkpoint.draft ?? {}, ['type']), studyNoteTypeValue(seen)))) {
                 throw Object.assign(new Error('The study note type changed'), { code: 'study-note-type-basis-changed' });
               }
@@ -3750,8 +3757,8 @@ export class DataEngine {
           const { tagMembership, referenceEvidence } = action;
           captured = title ? { kind: 'study-note-title', title, type, tagMembership, referenceEvidence }
             : type ? { kind: 'study-note-type', type, tagMembership, referenceEvidence }
-              : edited && referenceEvidence ? { kind: 'study-note-references', referenceEvidence, tagMembership }
-                : edited && tagMembership?.length ? { kind: 'document-tags', tagMembership } : undefined;
+              : changed && referenceEvidence ? { kind: 'study-note-references', referenceEvidence, tagMembership }
+                : changed && tagMembership?.length ? { kind: 'document-tags', tagMembership } : undefined;
         }
         if (action?.kind === 'comment-kind') {
           const { seen } = action.commentKind;
@@ -3777,7 +3784,7 @@ export class DataEngine {
         const prayerStatus = action?.kind === 'prayer-status' || action?.kind === 'prayer-text' ? action.status : undefined;
         if (prayerStatus) {
           if (next === checkpoint.draft) captured = undefined;
-          else if (prayerStatus.opening && !matchesPrayerStatusOpening(checkpoint.confirmed, prayerStatus.opening)) {
+          else if (prayerStatus.opening && !matchesPrayerStatusOpening(edited, prayerStatus.opening)) {
             throw Object.assign(new Error('The prayer status opening changed'), { code: 'prayer-status-basis-changed' });
           }
         }

@@ -57,6 +57,19 @@ describe('useCouncilDataDocument', () => {
     expect(update).toHaveBeenCalledWith(expect.any(Function), { action: 'council-' + field });
   });
 
+  it('stamps a switched section with the version the screen shows, also before the council reaches the server', async () => {
+    // The creation is still queued: there is no confirmed version, only the one the creation will make.
+    const version = { protocol: 1, generation: 'queued-creation', revision: 1, deleted: false };
+    const { result, commit } = setup(stored(), { confirmed: { value: null, metadata: null }, version });
+    const shown = { generation: 'queued-creation', observedRevision: 1, rowId: 't1', time: null };
+    await act(async () => { await result.current.setAssembly(topic('t1'), true); });
+    await act(async () => { await result.current.changeTopicKind(topic('t1'), 'info'); });
+    expect(commit.mock.calls.map(([, action]) => action)).toEqual([
+      { kind: 'council-assembly', flag: { ...shown, before: false, after: true } },
+      { kind: 'council-topic-kind', topicKind: { ...shown, before: 'decision', after: 'info' } },
+    ]);
+  });
+
   it('binds each question, answer and option action to the displayed topic and child', async () => {
     const first = topic('t1', { questions: [{ id: 'same-child', question: 'Question', answer: 'Answer' }],
       options: [{ id: 'same-child', text: 'Option' }] });

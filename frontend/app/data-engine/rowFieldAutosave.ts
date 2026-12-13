@@ -3,6 +3,7 @@ import { COUNCIL_OUTCOME, COUNCIL_OUTCOME_POLICY, councilOutcomeRow } from './co
 import { COUNCIL_TOPIC_KIND, councilTopicKindRow } from './councilTopicKindAction';
 import { COUNCIL_TOPIC_TEXT_POLICY } from './councilTopicTextAction';
 import { COUNCIL_TOPIC_SUMMARY_POLICY, COUNCIL_TOPIC_TITLE_POLICY } from './councilTopicTitleAction';
+import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
 import { equalValues, object } from './fieldValues';
 import { GROUP_BLOCK_STATUS_POLICY } from './groupBlockStatusAction';
 import { GROUP_BLOCK_CONTENT_POLICY, GROUP_BLOCK_TITLE_POLICY, GROUP_STEP_NOTES_POLICY, GROUP_STEP_TITLE_POLICY } from './groupFlowTitleAction';
@@ -21,6 +22,7 @@ import { THOUGHT_TEXT_POLICY } from './thoughtTextAction';
 
 import type { ActionTime } from './actionClock';
 import type { CommitRequest } from './commits';
+import type { PreachDateFieldActions, PreachDateFieldSave } from './preachDateFieldAction';
 import type { RowDetailObservation, RowDetailPolicy } from './rowDetailAction';
 import type { SessionCheckpoint, ShownCopy } from './session';
 import type { ConflictDetail, DocumentData, EngineMetadata, FieldChange, ResourceSnapshot } from './types';
@@ -77,6 +79,7 @@ const TARGETS: readonly Target[] = [
     'outlineTitleDrafts', 'outlineTitleActions')),
 ];
 
+const isPreachDate = (target: Target) => target.policy.birth.field === 'preachDates';
 const targetsFor = (collection: string) => TARGETS.filter(target => target.policy.collection === collection);
 /** A row edited before its new document reached the server names its own earlier edit, whichever field it is. */
 export const hasQueuedCreationRowFields = (collection: string) => targetsFor(collection).length > 0;
@@ -130,6 +133,10 @@ export function validRecoveredRowProofs(checkpoint: Pick<SessionCheckpoint, 'con
   const { confirmed, draft } = checkpoint;
   const metadata = confirmed.metadata;
   const target = targetsFor(confirmed.resource.collection).find(item => item.draft === key);
+  if (target && draft && beforeCreation(confirmed)) {
+    return Object.fromEntries(Object.entries(proofs).filter(([id, proof]) => object(proof) && object(proof.action)
+      && proof.action.rowId === id && rowEditMatches(proof.action as Action, draft, target)));
+  }
   if (!metadata || metadata.deleted || !target || !draft) return {};
   const field = target.policy.target(target.field);
   const opening = existingRowFields(confirmed.value?.[field.field], field);
@@ -275,6 +282,32 @@ function carryReviewedCouncilDrafts(checkpoint: SessionCheckpoint, value: Docume
   });
 }
 
+/** A choice made again is a new choice; the same words typed again are the same words. */
+const repeatsChoice = (target: Target) => target.keepReselection && !target.policy.compareUnseenText;
+/** Edits made before the creation was answered. They already name the document the queued creation will make. */
+const creationDrafts = (checkpoint: SessionCheckpoint, value: DocumentData | null, generation: string | undefined, target: Target) =>
+  Object.values(checkpoint[target.draft] ?? {}).filter(draft => draft.generation === generation && rowEditMatches(draft.action, value, target));
+
+/**
+ * The server has not answered the creation, so there is no saved copy to compare with. The document will carry the
+ * identity of the queued creation, and an edit starts from the words of the latest queued Save.
+ */
+function stageCreationField(checkpoint: SessionCheckpoint, value: DocumentData | null, stamp: RowFieldStamp | undefined, target: Target): Draft[] {
+  const generation = editedVersion(checkpoint)?.generation;
+  if (!generation) return [];
+  const staged = creationDrafts(checkpoint, value, generation, target);
+  const time = stamp?.field !== target.stamp ? undefined : stamp.time === null ? null : boundedCapturedActionTime(stamp.time);
+  if (!stamp || time === undefined) return staged;
+  const opening = latestQueued(checkpoint)?.value;
+  for (const rowId of 'rowIds' in stamp ? stamp.rowIds : [stamp.rowId]) {
+    const before = fieldAt(opening, rowId, target), after = fieldAt(value, rowId, target), rowCreatedAt = birthAt(opening, rowId, target);
+    if (!(target.policy.acceptsRowId ?? boundedRowId)(rowId) || before === undefined || after === undefined || rowCreatedAt === undefined
+      || birthAt(value, rowId, target) !== rowCreatedAt || (equalValues(before, after) && !repeatsChoice(target))) continue;
+    staged.push({ generation, action: { rowId, rowCreatedAt, before, after, time, observedRevision: 1 } });
+  }
+  return staged;
+}
+
 function stageField(checkpoint: SessionCheckpoint, value: DocumentData | null, shown: ShownCopy | undefined,
   stamp: RowFieldStamp | undefined, target: Target): Draft[] {
   const staged = validDrafts(checkpoint, value, target);
@@ -303,7 +336,8 @@ function stageField(checkpoint: SessionCheckpoint, value: DocumentData | null, s
 
 export function stageRowFields(checkpoint: SessionCheckpoint, value: DocumentData | null, shown: ShownCopy | undefined, stamp?: RowFieldStamp): void {
   for (const target of targetsFor(checkpoint.confirmed.resource.collection)) {
-    const staged = stageField(checkpoint, value, shown, stamp, target);
+    const staged = beforeCreation(checkpoint.confirmed) ? stageCreationField(checkpoint, value, stamp, target)
+      : stageField(checkpoint, value, shown, stamp, target);
     if (staged.length) checkpoint[target.draft] = Object.fromEntries(staged.map(draft => [draft.action.rowId, draft]));
     else delete checkpoint[target.draft];
   }
@@ -490,9 +524,30 @@ export function hasUncapturedAutosaveRowField(checkpoint: SessionCheckpoint): bo
   return targetsFor(checkpoint.confirmed.resource.collection).some(target => uncaptured(checkpoint, target).length > 0);
 }
 
+const isSelectedByForm = (target: Target) =>
+  target.stamp === 'group-step-duration' || target.stamp === 'council-topic-outcome' || target.stamp === 'outline-title';
+
+/** The times a form's Save brings along; its checkpoint holds no staged edits. */
+export type ManualRowTimes = { documentMetadataTime?: ActionTime | null; thoughtPlacementIds?: readonly string[]; thoughtTextId?: string;
+  preachDateFieldSave?: PreachDateFieldSave };
+
+/** When the person made exactly this edit: the stamp staged with it or the Save of its form. Unknown stays unknown. */
+function authoredRowTime(checkpoint: SessionCheckpoint, saved: ManualRowTimes | undefined, target: Target,
+  { rowId, rowCreatedAt, after }: Pick<Action, 'rowId' | 'rowCreatedAt' | 'after'>): ActionTime | null {
+  const staged = checkpoint[target.draft]?.[rowId]?.action;
+  if (staged?.rowCreatedAt === rowCreatedAt && equalValues(staged.after, after)) return staged.time;
+  const dates = isPreachDate(target) ? saved?.preachDateFieldSave : undefined;
+  const entered: Partial<Record<string, true>> = dates?.rowId === rowId && dates.rowCreatedAt === rowCreatedAt ? dates.fields : {};
+  const selected = isSelectedByForm(target) || (target.stamp === 'thought-placement' && saved?.thoughtPlacementIds?.includes(rowId))
+    || (target.stamp === 'thought-text' && saved?.thoughtTextId === rowId);
+  const time = entered[target.field] || (target.field === 'churchCity' && entered.church) ? dates?.time
+    : selected ? saved?.documentMetadataTime : undefined;
+  return time && boundedCapturedActionTime(time) || null;
+}
+
 function manualRowActions(checkpoint: SessionCheckpoint, baseline: ResourceSnapshot, opening: DocumentData | null,
   target: Target, captured: ActionTime | null | undefined, thoughtPlacementIds?: readonly string[], thoughtTextId?: string): Action[] {
-  const selectedByForm = target.stamp === 'group-step-duration' || target.stamp === 'council-topic-outcome' || target.stamp === 'outline-title';
+  const selectedByForm = isSelectedByForm(target);
   const selected = target.stamp === 'thought-placement' ? thoughtPlacementIds?.filter(boundedRowId)
     : target.stamp === 'thought-text' && boundedRowId(thoughtTextId) ? [thoughtTextId] : undefined;
   if ((!selectedByForm && !selected?.length) || captured === undefined || !baseline.metadata || baseline.metadata.deleted) return [];
@@ -524,7 +579,7 @@ export function captureRowFields(checkpoint: SessionCheckpoint, baseline: Resour
     }) ? evidenceFor.receipts : undefined;
   const creation = knows && evidence?.creationDraft && predecessor && equalValues(checkpoint.pending[predecessor.id]?.value, predecessor.value)
     && followsAcknowledgedCreation(predecessor, byId, baseline, knows)
-    ? deriveCreationRowFields(baseline, checkpoint.draft, predecessor, records, knows, evidence.creationDraft) : undefined;
+    ? deriveCreationRowFields(baseline, checkpoint.draft, predecessor, records, { knows, creationDraft: evidence.creationDraft }) : undefined;
   const candidate = checkpoint.remoteCandidate?.metadata;
   const receipts = !candidate || equalValues(candidate, baseline.metadata)
     || (candidate.operationId && Object.hasOwn(checkpoint.pending, candidate.operationId)) ? evidence?.rows : undefined;
@@ -552,7 +607,8 @@ export function captureRowFields(checkpoint: SessionCheckpoint, baseline: Resour
           const parent = request.predecessor ? byId.get(request.predecessor)?.value : request.baseline.value;
           const created = (parent !== undefined || !bridged)
             && birthAt(parent, action.rowId, target) === undefined;
-          const changedType = outcome && request.councilTopicKindActions?.kind.rowId === action.rowId;
+          const kinds = request.councilTopicKindActions ?? request.creationFieldOpening?.actions.councilTopicKindActions;
+          const changedType = outcome && kinds?.kind.rowId === action.rowId;
           if ((created || changedType) && equalValues(fieldAt(request.value, action.rowId, target), action.before)) {
             return { rowId: action.rowId, rowCreatedAt: action.rowCreatedAt, after: action.before };
           }
@@ -590,13 +646,28 @@ export function matchingRowFields(changes: FieldChange[], captured: AutosaveRowF
 
 /** Name the earlier queued write that supplied these exact words before the document reached the server. */
 export function captureQueuedCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData | null, predecessor: CommitRequest,
-  records: readonly CommitRequest[]): AutosaveRowFieldActions {
-  if (baseline.value !== null || baseline.metadata !== null) return {};
-  return deriveCreationRowFields(baseline, draft, predecessor, records);
+  records: readonly CommitRequest[], authored?: { checkpoint: SessionCheckpoint; saved?: ManualRowTimes }): AutosaveRowFieldActions {
+  if (!beforeCreation(baseline)) return {};
+  const captured = deriveCreationRowFields(baseline, draft, predecessor, records, { checkpoint: authored?.checkpoint });
+  if (authored) for (const target of targetsFor(baseline.resource.collection)) {
+    for (const action of captured[target.action] ?? []) action.time = authoredRowTime(authored.checkpoint, authored.saved, target, action);
+  }
+  return captured;
+}
+
+/** A city typed within the same church is an edit of the city, not a choice of church. Another church brings its own city. */
+const belongsToOtherChurchField = (target: Target, before: Value, after: Value, scope: unknown, nextScope: unknown) =>
+  (target.stamp === 'preach-date-church' && changesCityOnly(before, after)) || (target.stamp === 'preach-date-city' && !equalValues(scope, nextScope));
+
+/** Choosing the shown value again is an edit of its own when no queued Save has taken it yet. */
+function isQueuedRepeat(checkpoint: SessionCheckpoint | undefined, target: Target, rowId: string, value: Value): boolean {
+  const action = repeatsChoice(target) ? checkpoint?.[target.draft]?.[rowId]?.action : undefined;
+  return Boolean(checkpoint && action && equalValues(action.after, value) && !isCaptured(checkpoint, action, target));
 }
 
 function deriveCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData | null, predecessor: CommitRequest,
-  records: readonly CommitRequest[], knows?: (request: CommitRequest) => boolean, creationDraft?: DocumentData): AutosaveRowFieldActions {
+  records: readonly CommitRequest[], { knows, creationDraft, checkpoint }: { knows?: (request: CommitRequest) => boolean;
+    creationDraft?: DocumentData; checkpoint?: SessionCheckpoint }): AutosaveRowFieldActions {
   if (!draft || !predecessor.value) return {};
   const targets = targetsFor(baseline.resource.collection);
   if (!targets.length) return {};
@@ -615,13 +686,15 @@ function deriveCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData
     const actions = [...opening].flatMap(([rowId, before]) => {
       const rowCreatedAt = openingBirths.get(rowId);
       const after = authored.get(rowId);
-      if (!rowCreatedAt || before === undefined || after === undefined || equalValues(before, after)
+      if (!rowCreatedAt || before === undefined || after === undefined
+        || (equalValues(before, after) && !isQueuedRepeat(checkpoint, target, rowId, after))
         || authoredBirths.get(rowId) !== rowCreatedAt || (creationDraft && (birthAt(creationDraft, rowId, target) !== rowCreatedAt
           || !equalValues(fieldAt(creationDraft, rowId, target), after)))) return [];
       const scope = scopeAt(predecessor.value?.[field.field], rowId, target);
-      // A city typed within the same church is an edit of the city, not a choice of church.
-      if (target.stamp === 'preach-date-church' && changesCityOnly(before, after)) return [];
+      if (belongsToOtherChurchField(target, before, after, scope, scopeAt(draft[field.field], rowId, target))) return [];
       const predecessorOperationId = knownRowDetailPredecessor(predecessor, chain, baseline, target.policy, request => {
+        const sent = request.creationRowOpening?.[target.action]?.find(item => item.rowId === rowId);
+        if (sent) return sent;
         const previous = request.predecessor ? chain.get(request.predecessor) : undefined;
         if (request.predecessor && !previous) return;
         if (birthAt(previous?.value, rowId, target) !== rowCreatedAt || !equalValues(fieldAt(previous?.value, rowId, target), before)) {
@@ -635,6 +708,36 @@ function deriveCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData
     if (actions.length) captured[target.action] = actions;
   }
   return captured;
+}
+
+/**
+ * The latest queued Save owns the words it carries until it is answered, as in a document the server knows.
+ * Words typed while that Save was being stored start from it.
+ */
+export function registerCreationRowFields(checkpoint: SessionCheckpoint, pending: SessionCheckpoint['pending'][string],
+  captured: AutosaveRowFieldActions | undefined): void {
+  if (!captured || !beforeCreation(checkpoint.confirmed) || latestQueued(checkpoint)!.generation > pending.generation) return;
+  const queued = Object.values(checkpoint.pending);
+  for (const target of targetsFor(checkpoint.confirmed.resource.collection)) {
+    for (const draft of Object.values(checkpoint[target.draft] ?? {})) {
+      const { rowId, after } = draft.action;
+      const carried = captured[target.action]?.find(item => item.rowId === rowId && equalValues(item.after, after));
+      const before = carried ? carried.before : fieldAt(pending.value, rowId, target);
+      if (before === undefined || (!carried && equalValues(before, after))) continue;
+      draft.action = { ...draft.action, before, ...(carried && { time: carried.time, ...(carried.scope && { scope: carried.scope }) }) };
+      if (carried) ownRowField(queued, pending, target, draft.action);
+    }
+  }
+}
+
+/** Only one queued Save can own the latest words of a row: the same two values can have followed each other before. */
+function ownRowField(queued: readonly SessionCheckpoint['pending'][string][], owner: AutosaveRowFieldActions, target: Target, action: Action): void {
+  for (const item of queued) {
+    const others = item[target.action]?.filter(other => other.rowId !== action.rowId);
+    if (others?.length) item[target.action] = others;
+    else delete item[target.action];
+  }
+  owner[target.action] = [...(owner[target.action] ?? []), action];
 }
 
 export function registerRowFields(pending: AutosaveRowFieldActions & { value: DocumentData | null },
@@ -717,14 +820,17 @@ export function clearRowFieldDrafts(checkpoint: SessionCheckpoint): void {
 
 export function rowFieldAckAncestor(ancestor: DocumentData | null, accepted: ResourceSnapshot,
   checkpoint: SessionCheckpoint): DocumentData | null {
-  if (!ancestor || accepted.metadata?.generation !== checkpoint.confirmed.metadata?.generation) return ancestor;
+  const generation = accepted.metadata?.generation;
+  // The answer to a creation can already carry another device's words. The edits still queued here keep their own until the server orders them.
+  const created = beforeCreation(checkpoint.confirmed);
+  if (!ancestor || (!created && generation !== checkpoint.confirmed.metadata?.generation)) return ancestor;
   let rebased = ancestor;
   for (const target of targetsFor(checkpoint.confirmed.resource.collection)) {
     const field = target.policy.birth.field;
     let rows = rebased[field];
-    for (const { action } of validDrafts(checkpoint, checkpoint.draft, target)) {
-      const stored = fieldAt(accepted.value, action.rowId, target);
-      if (stored !== undefined && equalValues(fieldAt(ancestor, action.rowId, target), action.before)
+    for (const { action } of created ? creationDrafts(checkpoint, checkpoint.draft, generation, target) : validDrafts(checkpoint, checkpoint.draft, target)) {
+      const stored = fieldAt(accepted.value, action.rowId, target), opening = fieldAt(ancestor, action.rowId, target);
+      if (stored !== undefined && (created ? !equalValues(opening, stored) : equalValues(opening, action.before))
         && birthAt(accepted.value, action.rowId, target) === action.rowCreatedAt
         && matchesScope(rows, action, target) && matchesScope(accepted.value?.[field], action, target)) {
         rows = replaceExistingRowField(rows, action.rowId, stored, target.policy.target(target.field)) ?? rows;
@@ -739,6 +845,13 @@ export function sameAutosaveRowFieldCaptures(first: CommitRequest, second: Commi
   return equalValues(first.addedRowFields ?? null, second.addedRowFields ?? null)
     && targetsFor(first.baseline.resource.collection).every(({ action }) => equalValues(first[action] ?? null, second[action] ?? null));
 }
+
+/** A command names one preaching date; the rows of a new document travel in the same shape. */
+export const queuedPreachDateFields = (rows: AutosaveRowFieldActions): PreachDateFieldActions => Object.fromEntries(
+  TARGETS.filter(isPreachDate).flatMap(target => {
+    const [action] = rows[target.action] ?? [];
+    return action ? [[target.field, action]] : [];
+  }));
 
 export function pendingAutosaveRowFieldRebases(record: CommitRequest) {
   return targetsFor(record.baseline.resource.collection).flatMap(target =>

@@ -36,8 +36,8 @@ exports[`continues the durable queue when opening a fresh editor after A1 ACK 1`
   "server": "After ACK",
   "sha256": [
     "3a4272a4b3decb34d4f7d245645799442e7a38cc74cc22a0889fcab5aae0f03c",
-    "e1aea9397648f96f96bbe4faa7aa36e8bec5fa586fa8ce513c185f310aa76db3",
-    "e57eb0168c0063eac179c8d3680b088065383b5725826c23269824943ffad17e",
+    "ebc511f616cced77a8e1909698119200944d33e86a91838f7b2a221efaee7cc4",
+    "c357962f9295b3cdee440824c25383d76d3314faa1c32794a3c43befff409b60",
     "01f653d9a32424deb6d5475c17fd7df9b04c13c33f4b77046a6e79f3c534f34b",
   ],
 }
@@ -82,8 +82,8 @@ exports[`continues the durable queue when opening a fresh editor after retiring 
   "server": "After ACK",
   "sha256": [
     "3a4272a4b3decb34d4f7d245645799442e7a38cc74cc22a0889fcab5aae0f03c",
-    "e1aea9397648f96f96bbe4faa7aa36e8bec5fa586fa8ce513c185f310aa76db3",
-    "e57eb0168c0063eac179c8d3680b088065383b5725826c23269824943ffad17e",
+    "ebc511f616cced77a8e1909698119200944d33e86a91838f7b2a221efaee7cc4",
+    "c357962f9295b3cdee440824c25383d76d3314faa1c32794a3c43befff409b60",
     "223b13ffb3c4348d35adbcfbd1916b35b536eb0ff8dcef94b8f5aca101cffe83",
   ],
 }
@@ -125,8 +125,8 @@ exports[`continues the durable queue when opening a fresh editor before creation
   "server": "After ACK",
   "sha256": [
     "3a4272a4b3decb34d4f7d245645799442e7a38cc74cc22a0889fcab5aae0f03c",
-    "e1aea9397648f96f96bbe4faa7aa36e8bec5fa586fa8ce513c185f310aa76db3",
-    "e57eb0168c0063eac179c8d3680b088065383b5725826c23269824943ffad17e",
+    "ebc511f616cced77a8e1909698119200944d33e86a91838f7b2a221efaee7cc4",
+    "c357962f9295b3cdee440824c25383d76d3314faa1c32794a3c43befff409b60",
     "3972fffbebb333dc0bf9d1b0548c743a7e16f210e99405c54ce7327663539e40",
   ],
 }

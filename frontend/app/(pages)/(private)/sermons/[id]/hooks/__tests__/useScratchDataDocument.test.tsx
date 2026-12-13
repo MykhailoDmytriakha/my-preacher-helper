@@ -54,7 +54,7 @@ function setup(initial: DocumentData | null = { userId: 'owner', title: 'Keep ti
     outlineReviewVersion: 0,
     recoveryIdentity: {}, presence: UNKNOWN_RECORD_PRESENCE, readOnly: false, copySource: null, readOnlyReason: null,
     data: session.checkpoint().draft,
-    confirmed: session.checkpoint().confirmed,
+    confirmed: session.checkpoint().confirmed, version: null,
     remote: null, state, status: { phase } as SyncStatus,
     loading: false, error, edit: jest.fn(), update, save, commit, ...actions,
     importLegacyStudyNote: jest.fn(), holdDraftAlternative: jest.fn(), holdPlanCellAlternative: jest.fn(),

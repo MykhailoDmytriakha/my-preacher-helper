@@ -31,6 +31,21 @@ it('presents submitted creation and updates without changing confirmed snapshots
   expect(views([saved], confirmed)[0].value?.title).toBe('save');
   expect(JSON.stringify(confirmed)).toBe(frozen);
 });
+it.each([
+  { collection: 'planTemplates', field: 'name', shown: 'submittedTitle', as: 'title', words: ['Template', 'Renamed'], action: 'planTemplateNameAction' },
+  { collection: 'tags', field: 'color', shown: 'submittedColor', as: 'color', words: ['#111111', '#222222'], action: 'tagColorAction' },
+] as const)('names the version a queued creation will make in the $collection list', ({ collection, field, shown, as, words, action }) => {
+  const created = { collection, id: 'new' }, absent = { resource: created, value: null, metadata: null };
+  const saved = (id: string, text: string, rest: Partial<CommitRequest> = {}): CommitRequest => ({ ...request(id), baseline: absent, working: absent,
+    value: { userId: 'owner', required: false, [field]: text }, intended: { userId: 'owner', required: false, [field]: text }, ...rest });
+  const creation = saved('creation', words[0]);
+  const edit = saved('edit', words[1], { predecessor: 'creation', editorId: 'creation', editGeneration: 2, creationFieldOpening: { generation: 'creation',
+    actions: { [action]: { before: words[0], after: words[1], observedRevision: 1, time: null } } } });
+  const row = (requests: CommitRequest[]) => collectionDocumentViews('owner', collection, [], requests)[0];
+  expect(row([creation])).toMatchObject({ creating: true, [shown]: { [as]: words[0], generation: 'creation', revision: 1 } });
+  expect(row([creation])[shown]).not.toHaveProperty('requestId');
+  expect(row([creation, edit])[shown]).toEqual({ [as]: words[1], generation: 'creation', revision: 1, requestId: 'edit' });
+});
 it('bridges ACK-before-feed delivery and lets a newer server revision win', () => {
   const saved: CommitRequest = { ...request(), state: 'acknowledged', result: {
     kind: 'acknowledged', operationId: 'save', snapshot: snapshot(2, 'Accepted'),

@@ -137,13 +137,13 @@ export function useCouncilDataDocument(councilId: string) {
     if (!council) throw missing();
     const before = Boolean(topic.forAssembly);
     if (before === selected) return;
-    const metadata = document.confirmed?.metadata;
+    const { version } = document;
     const updater = apply(current => {
       if (!current.topics.some(item => item.id === topic.id)) throw Object.assign(new Error('The section no longer exists'), { code: 'topic-gone' });
       return { ...current, topics: current.topics.map(item => item.id === topic.id ? { ...item, forAssembly: selected } : item) };
     });
-    const flag = metadata && { rowId: topic.id, before, after: selected, generation: metadata.generation,
-      observedRevision: metadata.revision, time: actions.captureActionTime() ?? null };
+    const flag = version && { rowId: topic.id, before, after: selected, generation: version.generation,
+      observedRevision: version.revision, time: actions.captureActionTime() ?? null };
     await document.commit(updater, flag ? { kind: 'council-assembly', flag } : undefined);
   }, [actions, apply, council, document]);
 
@@ -151,9 +151,9 @@ export function useCouncilDataDocument(councilId: string) {
     if (!council) throw missing();
     const before = shown.kind ?? 'decision';
     if (before === kind) return;
-    const metadata = document.confirmed?.metadata;
-    const topicKind = metadata && { rowId: shown.id, before, after: kind, generation: metadata.generation,
-      observedRevision: metadata.revision, time: actions.captureActionTime() ?? null };
+    const { version } = document;
+    const topicKind = version && { rowId: shown.id, before, after: kind, generation: version.generation,
+      observedRevision: version.revision, time: actions.captureActionTime() ?? null };
     // Capture an explicit outcome clear separately. An already open section has no clear to flush.
     const pending = Object.values(document.state?.checkpoint.pending ?? {}).reduce<NonNullable<typeof document.state>['checkpoint']['pending'][string] | undefined>(
       (latest, item) => !latest || item.generation > latest.generation ? item : latest, undefined);

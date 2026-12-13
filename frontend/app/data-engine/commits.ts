@@ -21,6 +21,7 @@ import { CommitReceipts } from './commitReceipt';
 import { captureCouncilAssembly, COUNCIL_ASSEMBLY_POLICY, matchingCouncilAssembly, type CouncilAssemblyActions } from './councilAssemblyAction';
 import { captureCouncilTopicKind, COUNCIL_TOPIC_KIND_POLICY, matchingCouncilTopicKind, type CouncilTopicKindActions } from './councilTopicKindAction';
 import { councilTopicPlacementPredecessor, councilTopicWitness, projectCouncilTopicOnDocument } from './councilTopicPlacement';
+import { captureCreationFields, continuedQueue, onCreatedDocument, type CreationFieldOpening } from './creationFields';
 import { capturedDateBaseline, captureDatedRowAction, datedRowTarget, existingRowDate, matchesDatedRowChange, MEETING_DATE_TARGET, replaceExistingDate, type DatedRowActionCapture, type DatedRowActionEvidence } from './datedRowAction';
 import { captureDeleteOrder, captureRemovalLineage, deleteOrderReady, replayDeleteOrder, type PendingRemovalOpening } from './deletionOrdering';
 import { captureDocumentMetadataFields, capturePreparationConfirmation, type PreparationConfirmationObservations, capturedDocumentField, capturePlanTemplateName, capturePrayerStatusFields, capturePrayerText, capturePrayerTitle, captureServiceOrderTitle, captureSermonPlanMode, captureStudyNoteTitle, captureStudyNoteType, captureTagColor, documentFieldCommandAncestor, documentFieldTargets, hasUncapturedAutosaveField, matchesPlanTemplateNameRequest, matchesPrayerTitleRequest, permitsSermonPlanModePredecessor, matchesStudyNoteTitleRequest, matchesStudyNoteTypeRequest, matchesTagColorRequest, uncapturedAutosaveFields, validatedTitleCapture, withDocumentFieldAction } from './documentFieldAction';
@@ -222,6 +223,8 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   committedSermonText?: CommittedSermonText;
   /** Row openings supplied by this new document's own queued writes. */
   creationRowOpening?: AutosaveRowFieldActions;
+  /** The same for the document's own fields. */
+  creationFieldOpening?: CreationFieldOpening;
   /** Sent fields retained after delivery clears the command, distinct from a local no-op. */
   deliveredSermonChanges?: FieldChange[];
   exegeticalQueueBasis?: ExegeticalQueueBasis;
@@ -1053,8 +1056,12 @@ export class CommitQueue {
       throw Object.assign(new Error('The council shown when moving the section has changed'), { code: 'generation-mismatch' });
     }
     const knowsRowTextRequest = frozenOptions?.knowsRowTextRequest ?? ((request: CommitRequest) => request.editorId === editorId);
+    // A reloaded editor can continue the same pre-creation section only from the exact pending copy it opened.
+    const resumedSection = topicKind && predecessor && !baseline.metadata && !baseline.value
+      && predecessor.creationFieldOpening?.generation === topicKind.generation
+      && knowsRowTextRequest(predecessor) && equalValues(intent.pending[predecessor.id]?.value, predecessor.value);
     // The creation answer does not end the queue that created the council.
-    const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor && sharesEditorOpening(predecessor.editorId, editorId)
+    const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor && (sharesEditorOpening(predecessor.editorId, editorId) || resumedSection)
       && (predecessor.baseline.metadata?.generation === baseline.metadata?.generation
         || followsAcknowledgedCreation(predecessor, new Map(records.map(record => [record.id, record])), baseline, knowsRowTextRequest))
       && predecessor.councilTopicQueue) || newClientId() : undefined;
@@ -1117,8 +1124,9 @@ export class CommitQueue {
     if (frozenOptions?.serviceOrderInput?.version && !frozenOptions.serviceOrderComparison && !title && !stepActions) {
       throw new ServiceOrderInputDecisionError('The saved service input opening could not be verified');
     }
-    const councilAssemblyActions = captureCouncilAssembly(baseline, predecessor, intent.draft, assembly, records);
-    const councilTopicKindActions = captureCouncilTopicKind(baseline, predecessor, intent.draft, topicKind, records);
+    const queue = continuedQueue(baseline, predecessor, records);
+    const councilAssemblyActions = captureCouncilAssembly(baseline, queue.predecessor, intent.draft, assembly, queue.records);
+    const councilTopicKindActions = captureCouncilTopicKind(baseline, queue.predecessor, intent.draft, topicKind, queue.records);
     const hardQuestionGroupTitleActions = captureHardQuestionGroupTitle(baseline, predecessor, intent.draft, groupTitle, records);
     if (groupTitle && !hardQuestionGroupTitleActions) {
       throw Object.assign(new Error('The shown group changed'), { code: 'decision-changed' });
@@ -1136,7 +1144,7 @@ export class CommitQueue {
     const noteTypeRequestId = noteTypeCapture?.seen.requestId;
     const noteType = captureStudyNoteType(baseline, intent.draft, noteTypeCapture, Boolean(noteTypeCapture && noteTypeRequestId
       && matchesStudyNoteTypeRequest(records.find(record => record.id === noteTypeRequestId), owner, baseline.resource, noteTypeCapture.seen)));
-    const noteContent = captureStudyNoteContent(baseline, intent.draft, predecessor, frozenOptions?.noteContent, records);
+    const noteContent = captureStudyNoteContent(baseline, intent.draft, queue.predecessor, frozenOptions?.noteContent, queue.records);
     const analysisOpening = predecessor ? predecessor.value : baseline.value;
     const analysisFrameActionTime = editorAction?.kind === 'analysis-frame' && baseline.resource.collection === 'studyNotes'
       && analysisOpening?.type === 'analysis' && intent.draft?.type === 'analysis' && !sameAnalysisFrame(analysisOpening, intent.draft)
@@ -1162,13 +1170,13 @@ export class CommitQueue {
     const templateCapture = editorAction?.kind === 'plan-template-name' ? editorAction.name : undefined;
     const templateRequestId = templateCapture?.seen.requestId;
     const templateName = capturePlanTemplateName(baseline, intent.draft, templateCapture, Boolean(templateCapture && templateRequestId
-      && matchesPlanTemplateNameRequest(records.find(record => record.id === templateRequestId), owner, baseline.resource, templateCapture.seen)));
+      && matchesPlanTemplateNameRequest(queue.records.find(record => record.id === templateRequestId), owner, baseline.resource, templateCapture.seen)));
     const colorCapture = editorAction?.kind === 'tag-color' ? editorAction.color : undefined;
     const colorRequestId = colorCapture?.seen.requestId;
     const tagColor = captureTagColor(baseline, intent.draft, colorCapture, Boolean(colorCapture && colorRequestId
-      && matchesTagColorRequest(records.find(record => record.id === colorRequestId), owner, baseline.resource, colorCapture.seen)));
-    const prayerStatus = capturePrayerStatusFields(baseline, predecessor, intent.draft,
-      editorAction?.kind === 'prayer-status' ? editorAction.status : prayerTextCapture?.status, records, owner);
+      && matchesTagColorRequest(queue.records.find(record => record.id === colorRequestId), owner, baseline.resource, colorCapture.seen)));
+    const prayerStatus = capturePrayerStatusFields(baseline, queue.predecessor, intent.draft,
+      editorAction?.kind === 'prayer-status' ? editorAction.status : prayerTextCapture?.status, queue.records, owner);
     const prayerTextActions = prayerTextCapture && capturePrayerText(baseline, intent.draft, prayerTextCapture.text, records, owner);
     if (prayerTextCapture && !prayerTextActions
       && (!Object.keys(prayerStatus).length || Object.keys(prayerTextCapture.text.openings).length > 0)) {
@@ -1179,7 +1187,7 @@ export class CommitQueue {
       throw Object.assign(new Error('The recovered preparation check changed'), { code: 'decision-changed' });
     }
     const preparationChecks = checkRetry ? { [checkRetry.field]: checkRetry.action } : editorAction?.kind === 'sermon-preparation-check'
-      ? capturePreparationConfirmation(baseline, predecessor, intent.draft, editorAction, records) : undefined;
+      ? capturePreparationConfirmation(baseline, queue.predecessor, intent.draft, editorAction, queue.records) : undefined;
     const metadataTime = editorAction?.kind === 'account-preference' || editorAction?.kind === 'document-metadata'
       ? editorAction.time : frozenOptions?.documentMetadataTime;
     const churchRecovery = intent.sermonChurchRecovery;
@@ -1191,7 +1199,7 @@ export class CommitQueue {
     if (textRetry && !sermonTextRetryMatches(intent, textRetry)) {
       throw Object.assign(new Error('The recovered sermon text changed'), { code: 'decision-changed' });
     }
-    const capturedMetadata = captureDocumentMetadataFields(baseline, predecessor, intent.draft, metadataTime, records,
+    const capturedMetadata = captureDocumentMetadataFields(baseline, queue.predecessor, intent.draft, metadataTime, queue.records,
       editorAction?.kind === 'account-preference' ? editorAction.fields : undefined,
       headerReview, editorAction?.kind === 'document-metadata' ? editorAction.seriesFieldReview : undefined,
       editorAction?.kind === 'document-metadata' ? editorAction.hardQuestionFieldReview : undefined);
@@ -1214,17 +1222,20 @@ export class CommitQueue {
     const outlineSubpointMoves = capturedSubpointMoves(editorAction, intent, predecessor, frozenOptions);
     const homileticPositionReviews = editorAction?.kind === 'document-metadata' && editorAction.homileticPositionReview && baseline.metadata
       ? { [editorAction.homileticPositionReview]: baseline.metadata.revision } : undefined;
-    const autosaveFields = groupMove || councilMove ? {} : uncapturedAutosaveFields(intent, baseline, predecessor, records, editorId);
+    const autosaveFields = groupMove || councilMove ? {} : uncapturedAutosaveFields(intent, baseline, queue.predecessor, queue.records, editorId);
     const rowFields = groupMove || councilMove ? {}
       : captureRowFields(intent, baseline, predecessor, records, frozenOptions?.documentMetadataTime, frozenOptions?.thoughtPlacementIds, frozenOptions?.thoughtTextId,
         { knows: knowsRowTextRequest, receipts: frozenOptions?.rowTextReceipts });
-    const creationRowOpening = predecessor && baseline.value === null && baseline.metadata === null && hasQueuedCreationRowFields(baseline.resource.collection)
-      && equalValues(intent.pending[predecessor.id]?.value, predecessor.value)
-      ? captureQueuedCreationRowFields(baseline, intent.draft, predecessor, records) : undefined;
+    const followsCreation = baseline.value === null && baseline.metadata === null && predecessor
+      && (equalValues(intent.pending[predecessor.id]?.value, predecessor.value) || sharesEditorOpening(editorId, predecessor.editorId)) ? predecessor : undefined;
+    const creationRowOpening = followsCreation && hasQueuedCreationRowFields(baseline.resource.collection)
+      ? captureQueuedCreationRowFields(baseline, intent.draft, followsCreation, records, { checkpoint: intent, saved: frozenOptions }) : undefined;
+    const creationFieldOpening = followsCreation && captureCreationFields(baseline, followsCreation, intent, records,
+      { time: metadataTime, action: editorAction, noteContent: frozenOptions?.noteContent });
     const thoughtTagActions = captureThoughtTagActions(baseline, predecessor, intent.draft, frozenOptions?.thoughtTagId, frozenOptions?.documentMetadataTime, records);
     const stagedMeetingFields = captureMeetingFieldActions(baseline, predecessor, intent.draft, frozenOptions?.groupMeetingFieldCaptures, records);
     const groupMeetingFieldActions = reviewedMeeting?.fields ? { ...reviewedMeeting.fields, ...stagedMeetingFields } : stagedMeetingFields;
-    const preachDateFieldActions = capturePreachDateFields(baseline, predecessor, intent.draft, frozenOptions?.preachDateFieldSave, records);
+    const preachDateFieldActions = capturePreachDateFields(baseline, queue.predecessor, intent.draft, frozenOptions?.preachDateFieldSave, queue.records);
     const preachStatusActions = capturePreachStatusActions(baseline, predecessor, intent.draft, frozenOptions?.preachStatusCapture, records);
     const basis = predecessor?.value ?? baseline.value;
     const firstMeeting = baseline.resource.collection === 'groups' ? captureFirstGroupMeetingChange(basis, intent.draft) : undefined;
@@ -1237,6 +1248,7 @@ export class CommitQueue {
     return {
       id: this.options.operationId(), owner, editorId, editGeneration: intent.editGeneration,
       ...(creationRowOpening && { creationRowOpening }),
+      ...(creationFieldOpening && { creationFieldOpening }),
       ...(councilTopicQueue && { councilTopicQueue }),
       ...(mark && { bibleMarkStroke: mark }),
       ...(title && { serviceOrderTitleAction: title }),
@@ -1755,7 +1767,7 @@ export class CommitQueue {
       return commit(prepared ?? initialized, prepared !== null);
     }
     if (record.command) return this.advanceCommand(record, owner, generation, trackAnswer);
-    if (!hasTimedAncestor(record) && equalValues(record.working.value, record.intended)) return commit({ ...record, state: 'acknowledged', result: { kind: 'acknowledged', operationId: record.id, snapshot: record.working } });
+    if (!hasTimedAncestor(onCreatedDocument(record, record.working.metadata)) && equalValues(record.working.value, record.intended)) return commit({ ...record, state: 'acknowledged', result: { kind: 'acknowledged', operationId: record.id, snapshot: record.working } });
     const targets = await Promise.all(requiredDomainTargets(record.working, record.intended).map(this.options.readConfirmed));
     if (isFirstBookMarksDraft(record.working, record.intended)) {
       const target = await (this.options.readWriteTarget ?? this.options.readConfirmed)(record.working.resource);
@@ -1770,7 +1782,7 @@ export class CommitQueue {
   /** A local, single-document update can initialize and prepare from the same durable evidence. */
   private prepareIndependentUpdate(record: CommitRequest, owner: string): CommitRequest | null {
     if (record.state !== 'queued' || record.command || record.deleteAfter?.length
-      || !record.working.value || !record.intended || (!hasTimedAncestor(record) && equalValues(record.working.value, record.intended))) return null;
+      || !record.working.value || !record.intended || (!hasTimedAncestor(onCreatedDocument(record, record.working.metadata)) && equalValues(record.working.value, record.intended))) return null;
     try {
       if (hasExternalIntent(record.working, record.intended)) return null;
       const prepared = this.materialize(record, owner, []);
@@ -1880,8 +1892,9 @@ export class CommitQueue {
     if (record.sequence === 0 && record.commentTextOpening && source.value) {
       source = { ...source, value: writeField(source.value, ['content'], record.commentTextOpening) };
     }
+    const edited = onCreatedDocument(record, record.working.metadata);
     for (const target of fields) {
-      const action = capturedDocumentField(record, target);
+      const action = capturedDocumentField(edited, target);
       if (action) source = documentFieldCommandAncestor(source, action, target);
     }
     if (markRebase) source = restoreBibleMarkAncestor(source, markRebase);
@@ -1895,7 +1908,7 @@ export class CommitQueue {
     }
     const documentTags = pendingDocumentTags(record);
     source = restoreDocumentTagAncestor(source, documentTags);
-    const rowFields = pendingRowFields(record);
+    const rowFields = pendingRowFields(edited);
     for (const { action, target } of rowFields) {
       if (!source.value) break;
       if (target === SERVICE_ORDER_FLAG_TARGET && existingRowField(source.value[target.field], action.rowId, target) === action.before) continue;
@@ -2071,12 +2084,14 @@ export class CommitQueue {
       const membership = documentTagChange(command.changes);
       const matched = membership && documentTagCommandActions(membership, documentTags);
       if (matched?.length) command.tagMembershipActions = matched;
-      const assembly = matchingCouncilAssembly(command.changes, record.councilAssemblyActions);
-      if (assembly) command.councilAssemblyActions = assembly;
-      const topicKind = matchingCouncilTopicKind(command.changes, record.councilTopicKindActions);
-      if (topicKind) command.councilTopicKindActions = topicKind;
       const statusActions = matchingPreachStatusActions(command.changes, status);
       if (statusActions.length) command.preachStatusActions = statusActions;
+    }
+    if (command.kind === 'update' && record.sequence === 0 && command.generation === edited.baseline.metadata?.generation) {
+      const assembly = matchingCouncilAssembly(command.changes, edited.councilAssemblyActions);
+      if (assembly) command.councilAssemblyActions = assembly;
+      const topicKind = matchingCouncilTopicKind(command.changes, edited.councilTopicKindActions);
+      if (topicKind) command.councilTopicKindActions = topicKind;
     }
     const rowOpening = command.generation === record.baseline.metadata?.generation ? record : record.creationRowOpening;
     if (command.kind === 'update' && record.sequence === 0 && rowOpening) {
@@ -2110,7 +2125,7 @@ export class CommitQueue {
       || (command.kind === 'update' && command.changes.some(change => change.path.length === 1 && change.path[0] === 'topics')))) {
       command.councilTopicQueue = record.councilTopicQueue;
     }
-    const stamped = fields.reduce((current, target) => withDocumentFieldAction(current, target, capturedDocumentField(record, target)), command);
+    const stamped = fields.reduce((current, target) => withDocumentFieldAction(current, target, capturedDocumentField(edited, target)), command);
     if (commentKind && (stamped.kind !== 'update' || !stamped.commentKindAction)) {
       return { ...record, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'decision-changed' } };
     }

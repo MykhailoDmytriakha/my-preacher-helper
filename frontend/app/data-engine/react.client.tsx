@@ -39,6 +39,7 @@ import { isSermonPlanMode as validSermonPlanMode } from './documentFieldAction';
 import { makeDocumentTagIntents, observeDocumentTagBasis, validDocumentTagIntents } from './documentTagCapture';
 import { readDocumentTagComparison as documentTagComparison } from './documentTagChoice';
 import { seriesTextChoiceFields as seriesChoice, readDocumentTextChoice } from './documentTextChoice';
+import { editedVersion } from './editedVersion';
 import { ACTION_SLOT, editorSlot, HARD_QUESTION_THEME_REVIEW_SLOT, isDocumentEditorSlot, isManualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, readRetirableActionEditor, tracksActionOpening, type ExistingActionOpening } from './editorIdentity';
 import { needsConnection } from './engine';
 import { exegeticalPlan, restoreExegeticalPoint as restorePointVersion } from './exegeticalPointAction';
@@ -1677,6 +1678,8 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     data: current ? current.state.checkpoint.draft : copy?.snapshot.value ?? null,
     presence: current?.presence ?? (copy ? documentRecordPresence(copy.snapshot.resource, { snapshot: copy.snapshot, source: copy.source === 'server' ? 'server' : 'cache', readiness: copy.source === 'server' ? 'server' : 'cache', checking: false, error: false }) : UNKNOWN_RECORD_PRESENCE),
     confirmed: current?.state.checkpoint.confirmed ?? null,
+    /** What an edit made now is stamped with, also while the creation of the document is still queued. */
+    version: current ? editedVersion(current.state.checkpoint) : null,
     remote: current?.state.checkpoint.remoteCandidate ?? null,
     state: current?.state ?? null,
     status: current?.status ?? null,
