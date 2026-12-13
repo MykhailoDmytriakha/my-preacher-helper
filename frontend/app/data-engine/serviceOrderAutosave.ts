@@ -18,6 +18,7 @@ function deferDelivery(): DeferredDelivery {
 
 /** Owns the pause and captured opening of each field for one engine editor. */
 export class ServiceOrderAutosave {
+  private comparing?: string;
   private readonly waiting = new Map<string, ScheduledInput>();
   private readonly captured = new Map<string, ServiceOrderInput>();
   private readonly saving = new Map<string, { input: ServiceOrderInput; captured: Promise<void> }>();
@@ -45,9 +46,19 @@ export class ServiceOrderAutosave {
       held.deferred?.resolve();
     }
     this.waiting.delete(key);
-    if (!input || input.retainedOnly || isUnfinishedServiceOrderReference(input)
+    if (key === this.comparing || !input || input.retainedOnly || isUnfinishedServiceOrderReference(input)
       || (input.field === 'orderTitle' && !input.value.trim())) return;
     this.waiting.set(key, { input, timer: setTimeout(() => { void this.deliver(key).catch(() => undefined); }, SERVICE_INPUT_PAUSE) });
+  }
+
+  /** The choice submits the edited field. Neighbouring inputs keep their own saves,
+   * once that choice finishes, without a blur or close waiting for a human answer. */
+  compare(input: ServiceOrderInput | undefined): void {
+    const key = input && serviceOrderInputKey(input);
+    if (this.comparing === key) return;
+    this.comparing = key;
+    if (input) this.arrange(input, undefined);
+    else void this.flush().catch(() => undefined);
   }
 
   async flush(filter?: ServiceOrderInputFilter): Promise<void> {
@@ -80,7 +91,7 @@ export class ServiceOrderAutosave {
 
   private async deliver(key: string): Promise<void> {
     const held = this.waiting.get(key);
-    if (!held) return;
+    if (!held || this.comparing) return;
     clearTimeout(held.timer);
     const current = this.isCurrent(held.input);
     // An observed field can be newer than the confirmed document while its previous request is in flight.

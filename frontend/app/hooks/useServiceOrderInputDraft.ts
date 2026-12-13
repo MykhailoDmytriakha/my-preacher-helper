@@ -61,7 +61,8 @@ export function useServiceOrderInputDraft(orderId: string) {
     recoveredFields: recoveredInputs.flatMap(([key, input]) => {
       const stored = readServiceOrderInputValue(latest?.value ?? null, input);
       const available = !input.retainedOnly && stored !== undefined && (!input.version || latest?.metadata?.generation === input.version.generation);
-      if (available && JSON.stringify(stored) === JSON.stringify(input.value)) return [];
+      const returned = available && document.state?.result?.kind === 'conflict' && checkpoint && isReturnedServiceOrderInput(checkpoint, input);
+      if (available && !returned && JSON.stringify(stored) === JSON.stringify(input.value)) return [];
       if (isUnfinishedServiceOrderReference(input)) {
         return [{ key, input, stored: words(stored), mine: input.field === 'scriptureRefs' ? input.raw : '',
           available, copyOnly: true, mayApply: false, mayUseLocal: false, choose: undefined }];
@@ -69,7 +70,6 @@ export function useServiceOrderInputDraft(orderId: string) {
       const originalValue = JSON.stringify(stored) === JSON.stringify(input.before);
       const mayUseLocal = input.field !== 'orderTitle' || Boolean(input.value.trim());
       const compared = available && !input.version && !originalValue ? readServiceOrderInputComparison(latest, input) : undefined;
-      const returned = available && document.state?.result?.kind === 'conflict' && checkpoint && isReturnedServiceOrderInput(checkpoint, input);
       const choose = returned ? {
         local: () => document.keepLocal(checkpoint),
         stored: () => document.acceptRemote(checkpoint),

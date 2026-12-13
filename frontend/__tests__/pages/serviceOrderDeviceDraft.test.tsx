@@ -773,6 +773,102 @@ it('keeps the remote title and offers the captured local title when no clock ord
   }
 });
 
+describe('editing the local version during a service comparison', () => {
+  const step = (initial.value!.steps as DocumentData[])[0];
+  const fields: [string, DocumentData, string][] = [
+    ['orderTitle', { title: 'Phone' }, 'Evening service'],
+    ['stepTitle', { steps: [{ ...step, title: 'Phone' }] }, 'Opening prayer'],
+    ['stepWords', { steps: [{ ...step, body: 'Phone' }] }, 'The original paragraph.'],
+    ['refs', { steps: [{ ...step, scriptureRefs: ['Phone'] }] }, 'John 1:1'],
+  ];
+  let view: ReturnType<typeof render>;
+  beforeEach(() => { jest.spyOn(actionClock, 'capture').mockReturnValue(undefined); });
+  afterEach(async () => {
+    view.unmount();
+    await act(settleEngine);
+    jest.restoreAllMocks();
+  });
+
+  const comparison = () => within(screen.getByRole('region', { name: 'dataSync.reviewSavedChange' }));
+  const mount = () => render(<DataEngineProvider><ServiceOrderPage /></DataEngineProvider>);
+  const open = async (field = 'orderTitle', phone: DocumentData = { title: 'Phone' }) => {
+    const errors = jest.fn();
+    const harness = documentEngineHarness(initial);
+    jest.mocked(createBrowserDataEngine).mockImplementation(options => harness.createBrowser({ ...options, withCollections: true, onError: errors }));
+    const settle = () => act(async () => { await settleEngine(); await harness.engine.retry(resource); await settleEngine(); });
+    const type = async (value: string, target = field) => {
+      const control = screen.getByRole('textbox', { name: 'serviceOrders.' + target });
+      fireEvent.change(control, { target: { value } });
+      fireEvent.blur(control);
+      await settle();
+      expect(errors).not.toHaveBeenCalled();
+    };
+    const choose = async (side: 'local' | 'stored') => {
+      fireEvent.click(comparison().getByRole('button', { name: side === 'local' ? 'dataSync.useLocalVersion' : 'dataSync.useStoredVersion' }));
+      await settle();
+      expect(errors).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', { name: 'dataSync.reviewSavedChange' })).not.toBeInTheDocument();
+    };
+    view = mount();
+    await screen.findByRole('heading', { name: 'Evening service' });
+    fireEvent.click(screen.getByRole('button', { name: 'serviceOrders.edit' }));
+    await act(settleEngine);
+    harness.silentRemote(phone);
+    await type('Laptop');
+    expect(comparison().getByText('Laptop')).toBeVisible();
+    expect(comparison().getByText('Phone')).toBeVisible();
+    return { harness, type, choose };
+  };
+
+  it.each(fields)('keeps the latest correction to %s on the local side until the person chooses it', async (field, phone, opening) => {
+    const { harness, type, choose } = await open(field, phone);
+    await type(opening);
+    expect(comparison().getByText(opening)).toBeVisible();
+    expect(comparison().getByText('Phone')).toBeVisible();
+    await type('Corrected');
+    expect(comparison().getByText('Corrected')).toBeVisible();
+    expect(harness.server.value).toMatchObject(phone);
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    await choose('local');
+    expect(harness.server.value).toMatchObject(field === 'orderTitle' ? { title: 'Corrected' } :
+      field === 'refs' ? { steps: [{ scriptureRefs: ['Corrected'] }] } :
+        { steps: [{ [field === 'stepTitle' ? 'title' : 'body']: 'Corrected' }] });
+  });
+
+  it.each(['local', 'stored'] as const)('saves a separate paragraph after choosing the %s title', async side => {
+    const { harness, type, choose } = await open();
+    await type('Corrected');
+    await type('New paragraph', 'stepWords');
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+    await choose(side);
+    expect(harness.server.value).toMatchObject({
+      title: side === 'local' ? 'Corrected' : 'Phone', steps: [{ body: 'New paragraph' }],
+    });
+  });
+
+  it('keeps the pending choice accessible when the local value matches the phone', async () => {
+    const { harness, type, choose } = await open();
+    await type('Phone');
+    await choose('stored');
+    expect(harness.server.value?.title).toBe('Phone');
+    expect(harness.transport.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('still offers the corrected title after reopening the page', async () => {
+    const { harness, type, choose } = await open();
+    await type('Corrected');
+    view.unmount();
+    await act(settleEngine);
+    view = mount();
+    await act(settleEngine);
+    const review = screen.queryByRole('button', { name: 'dataSync.reviewSavedChange' });
+    if (review) fireEvent.click(review);
+    expect(await screen.findByRole('region', { name: 'dataSync.reviewSavedChange' })).toHaveTextContent('Corrected');
+    await choose('stored');
+    expect(harness.server.value?.title).toBe('Phone');
+  });
+});
+
 it('offers an early new-step draft for explicit recovery after the add arrives', async () => {
   const harness = documentEngineHarness(initial);
   const browser = harness.createBrowser();

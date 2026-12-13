@@ -2214,7 +2214,8 @@ export class EditorController {
           });
           if (replacement) { session.applyCommit(replacement); replacements.push(replacement); }
         }
-        if (choice === 'local' && !selection && !correction && readServiceOrderTitleConflict(decided)) {
+        // A private paragraph beside the reviewed title must not disqualify its field-only retry.
+        if (choice === 'local' && !selection && !correction && readServiceOrderTitleConflict(serviceChoiceIntent(decided))) {
           const next = session.checkpoint();
           const { value, metadata } = next.confirmed;
           if (typeof value?.title === 'string' && metadata && !metadata.deleted && next.draft?.title !== value.title) {

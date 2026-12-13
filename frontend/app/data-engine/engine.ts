@@ -89,7 +89,7 @@ import { recoveredThoughtLock, reviewUnavailableThoughtLock, unresolvedThoughtLo
 import { recoveredThoughtPlacement, reviewUnavailableThoughtPlacements, unresolvedThoughtPlacement } from './sermonThoughtPlacementRecovery';
 import { pendingThoughtRemoval, recoveredThoughtRemoval, unresolvedThoughtRemoval } from './sermonThoughtRemovalRecovery';
 import { ServiceOrderAutosave, type ServiceOrderInputFilter } from './serviceOrderAutosave';
-import { isUnfinishedServiceOrderReference, projectServiceOrderInput, readServiceOrderInputValue, serviceOrderInputKey, ServiceOrderInputDecisionError, type ServiceOrderInput, type ServiceOrderInputComparison } from './serviceOrderInput';
+import { isReturnedServiceOrderInput, isUnfinishedServiceOrderReference, projectServiceOrderInput, readServiceOrderInputValue, serviceOrderInputKey, ServiceOrderInputDecisionError, type ServiceOrderInput, type ServiceOrderInputComparison } from './serviceOrderInput';
 import { includesServiceOrderReserve, matchesServiceOrderReserve, SERVICE_ORDER_INPUT_SLOT, ServiceOrderInputReserve, type ServiceOrderReserveStorage } from './serviceOrderInputReserve';
 import { DataSession, hasUnreadableDraftProof } from './session';
 import { canReplaceSnapshot, coversCommittedEffect, storesNewCopy } from './snapshotFreshness';
@@ -3589,7 +3589,12 @@ export class DataEngine {
               && !remoteCandidate.metadata.deleted && remoteCandidate.metadata.revision >= version.observedRevision);
           },
         );
-        resumeServiceOrderInputs = ({ checkpoint, result }) => {
+        resumeServiceOrderInputs = ({ checkpoint, result, preparing }) => {
+          if (preparing) return;
+          const comparing = result?.kind === 'conflict' ? Object.values(checkpoint.serviceOrderInputs ?? {})
+            .find(input => isReturnedServiceOrderInput(checkpoint, input)) : undefined;
+          entry.serviceOrderAutosave?.compare(comparing);
+          if (comparing) return;
           if (result?.kind === 'refused' || result?.kind === 'conflict' || !Object.keys(checkpoint.pending).length) {
             entry.serviceOrderAutosave?.finishPredecessor(result?.kind === 'acknowledged');
           }
