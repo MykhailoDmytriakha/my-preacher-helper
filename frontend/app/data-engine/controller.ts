@@ -946,7 +946,10 @@ export class EditorController {
           return { capture, request };
         };
         const { capture, request } = await saved().catch(error => {
-          if (error instanceof ServiceOrderInputDecisionError) captureComplete();
+          // Retrying this frozen comparison would keep asking after later replies settled it.
+          // Leave the draft with the editor so the next Save uses the current checkpoint.
+          if (error instanceof ServiceOrderInputDecisionError
+            || (submission.conflicts.length && failureCode(error) === 'resolve-version-first')) captureComplete();
           throw error;
         });
         captureComplete();
