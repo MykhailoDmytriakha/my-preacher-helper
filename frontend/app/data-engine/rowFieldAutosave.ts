@@ -9,7 +9,7 @@ import { GROUP_BLOCK_CONTENT_POLICY, GROUP_BLOCK_TITLE_POLICY, GROUP_STEP_NOTES_
 import { GROUP_STEP_DURATION_POLICY } from './groupStepDurationAction';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { outlineTitleId, outlineTitlePath, outlineTitlePolicy, OUTLINE_TITLE_QUEUED, OUTLINE_TITLE_SETTLED } from './outlineTitleAction';
-import { orderedPreachDateFieldConflict, PREACH_DATE_FIELD_POLICY, preachDateFieldScope } from './preachDateFieldAction';
+import { changesCityOnly, orderedPreachDateFieldConflict, PREACH_DATE_FIELD_POLICY, preachDateFieldScope } from './preachDateFieldAction';
 import { hasUnseenRowText, matchesRowDetailBirth, sameRowText } from './rowDetailAction';
 import { followsAcknowledgedCreation, knownRowDetailPredecessor, pendingRowDetailRebases } from './rowDetailCapture';
 import { boundedRowId, existingRowField, existingRowFields, isCapturedRowConflict, isRowChange, matchesRowAction, replaceExistingRowField, rowConflictId, rowConflictPath, rowConflictValue } from './rowFieldAction';
@@ -77,7 +77,8 @@ const TARGETS: readonly Target[] = [
 ];
 
 const targetsFor = (collection: string) => TARGETS.filter(target => target.policy.collection === collection);
-export const hasQueuedCreationRowFields = (collection: string) => targetsFor(collection).some(target => target.policy.compareUnseenText);
+/** A row edited before its new document reached the server names its own earlier edit, whichever field it is. */
+export const hasQueuedCreationRowFields = (collection: string) => targetsFor(collection).length > 0;
 export const PREACH_DATE_REVIEW_FIELDS = ['preach-date-notes', 'preach-date-audience', 'preach-date-city', 'preach-date-church'] as const;
 const scopeAt = (rows: unknown, rowId: string, target: Target) => target.policy.scopes?.(rows, target.field)?.get(rowId);
 const matchesScope = (rows: unknown, action: Action, target: Target) =>
@@ -578,7 +579,7 @@ export function captureQueuedCreationRowFields(baseline: ResourceSnapshot, draft
 function deriveCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData | null, predecessor: CommitRequest,
   records: readonly CommitRequest[], knows?: (request: CommitRequest) => boolean, creationDraft?: DocumentData): AutosaveRowFieldActions {
   if (!draft || !predecessor.value) return {};
-  const targets = targetsFor(baseline.resource.collection).filter(target => target.policy.compareUnseenText);
+  const targets = targetsFor(baseline.resource.collection);
   if (!targets.length) return {};
   const eligible = (request: CommitRequest) => request.owner === predecessor.owner && !request.atomic
     && request.baseline.value === null && request.baseline.metadata === null
@@ -599,6 +600,8 @@ function deriveCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData
         || authoredBirths.get(rowId) !== rowCreatedAt || (creationDraft && (birthAt(creationDraft, rowId, target) !== rowCreatedAt
           || !equalValues(fieldAt(creationDraft, rowId, target), after)))) return [];
       const scope = scopeAt(predecessor.value?.[field.field], rowId, target);
+      // A city typed within the same church is an edit of the city, not a choice of church.
+      if (target.stamp === 'preach-date-church' && changesCityOnly(before, after)) return [];
       const predecessorOperationId = knownRowDetailPredecessor(predecessor, chain, baseline, target.policy, request => {
         const previous = request.predecessor ? chain.get(request.predecessor) : undefined;
         if (request.predecessor && !previous) return;
@@ -607,7 +610,8 @@ function deriveCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData
         }
       }, target.field, rowId, rowCreatedAt, before, scope, undefined, knows);
       // The server still verifies that this exact operation last wrote the row.
-      return predecessorOperationId ? [{ rowId, rowCreatedAt, before, after, time: null, observedRevision: 1, predecessorOperationId }] : [];
+      return predecessorOperationId ? [{ rowId, rowCreatedAt, before, after, time: null, observedRevision: 1, predecessorOperationId,
+        ...(object(scope) && { scope }) }] : [];
     });
     if (actions.length) captured[target.action] = actions;
   }

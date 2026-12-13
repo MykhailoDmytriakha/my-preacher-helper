@@ -614,13 +614,13 @@ describe('generation bridge admission', () => {
 
 it.each([
   { name: 'no competing row save, current body', competing: false, oldWire: false,
-    digest: '3e5f9abec5050794a166b1aab0ea1c2ef719970eae6970e4262748904a92df80' },
+    digest: '722d5b5c82604e5b63b42fa6e5ef594809a49b6bcc741f31ce306311d60fdd44' },
   { name: 'no competing row save, previous body', competing: false, oldWire: true,
-    digest: 'd58505d42968e177fa129b0665442353fa0178ba871491315bfd88faf1a8eb42' },
+    digest: 'a60ebaf32c4c9f1a0d67d649ebcccb15d39f3ffce6eb9a9980bd78aee3a420c7' },
   { name: 'competing row save, current body', competing: true, oldWire: false,
-    digest: 'd4aa4fb80d7477864ae2ef044b4379c65cb0b1b0eda1386fb8bc4fa9aca967e0' },
+    digest: '219af1033d44b59e45eeec456eab86127f059c6574fd2edfd1becf0e5b8690ff' },
   { name: 'competing row save, previous body', competing: true, oldWire: true,
-    digest: '0c7c151982eb48ac1cb0a5eb489fe5da2239cbdf70ddbe4e1aea50522a34ac66' },
+    digest: 'c2c69a26fd577a3e70fe6a4b2b6f7974bfd9e7281ba9b7c93cff08ccc1ed0710' },
 ])('pins the row update after an acknowledged online creation ($name)', async ({ competing, oldWire, digest }) => {
   let id = 0;
   jest.mocked(newClientId).mockImplementation(() => 'stable-client-' + ++id);

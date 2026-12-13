@@ -40,7 +40,8 @@ export function knownRowDetailPredecessor<Field extends string, Value extends Ro
   const visited = new Set<string>();
   const target = policy.target(field);
   let checkedCreation = false;
-  let bridgeKnows = policy.compareUnseenText ? knows : undefined;
+  // Every row field may follow its own chain across the creation answer; `knows` admits only this opening's requests.
+  let bridgeKnows = knows;
   for (let request = predecessor; request && !visited.has(request.id);
     request = request.predecessor ? requests.get(request.predecessor) : undefined) {
     const saved = request.baseline;

@@ -53,7 +53,7 @@ import { capturePreachDateFields, compactPreachDateFields, PREACH_DATE_FIELD_POL
 import { capturePreachStatusActions, matchingPreachStatusActions, pendingPreachStatusActions, replacePreachStatuses } from './preachStatusAction';
 import { confirmedExistingDeletion, equalValues, isValidIdentifier, mergeDocumentAfterAcknowledgement, MAX_RELATION_RESOURCES } from './protocol';
 import { compactRowTextStamps } from './rowDetailAction';
-import { matchingRowDetailActions, pendingRowDetailRebases } from './rowDetailCapture';
+import { followsAcknowledgedCreation, matchingRowDetailActions, pendingRowDetailRebases } from './rowDetailCapture';
 import { existingRowField, replaceExistingRowField } from './rowFieldAction';
 import { captureQueuedCreationRowFields, captureRowFields, hasQueuedCreationRowFields, matchingRowFields, pendingAutosaveRowFieldRebases, sameAutosaveRowFieldCaptures } from './rowFieldAutosave';
 import { captureScratchPlacement, type ScratchPlacementAction } from './scratchPlacementAction';
@@ -1021,9 +1021,12 @@ export class CommitQueue {
       || (baseline.metadata?.generation ?? null) !== councilMove.generation)) {
       throw Object.assign(new Error('The council shown when moving the section has changed'), { code: 'generation-mismatch' });
     }
-    const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor
-      && predecessor.baseline.metadata?.generation === baseline.metadata?.generation
-      && sharesEditorOpening(predecessor.editorId, editorId) && predecessor.councilTopicQueue) || newClientId() : undefined;
+    const knowsRowTextRequest = frozenOptions?.knowsRowTextRequest ?? ((request: CommitRequest) => request.editorId === editorId);
+    // The creation answer does not end the queue that created the council.
+    const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor && sharesEditorOpening(predecessor.editorId, editorId)
+      && (predecessor.baseline.metadata?.generation === baseline.metadata?.generation
+        || followsAcknowledgedCreation(predecessor, new Map(records.map(record => [record.id, record])), baseline, knowsRowTextRequest))
+      && predecessor.councilTopicQueue) || newClientId() : undefined;
     const earlierCouncilMove = councilMove && councilTopicPlacementPredecessor(records, predecessor, councilMove);
     const councilPredecessor = earlierCouncilMove?.councilTopicQueue === councilTopicQueue ? earlierCouncilMove?.id : undefined;
     const planTextEvidence = baseline.resource.collection === 'sermons' ? captureSermonPlan(baseline, intent.draft, predecessor) : undefined;
@@ -1183,7 +1186,7 @@ export class CommitQueue {
     const autosaveFields = groupMove || councilMove ? {} : uncapturedAutosaveFields(intent, baseline, predecessor, records, editorId);
     const rowFields = groupMove || councilMove ? {}
       : captureRowFields(intent, baseline, predecessor, records, frozenOptions?.documentMetadataTime, frozenOptions?.thoughtPlacementIds, frozenOptions?.thoughtTextId,
-        { knows: frozenOptions?.knowsRowTextRequest ?? (request => request.editorId === editorId), receipts: frozenOptions?.rowTextReceipts });
+        { knows: knowsRowTextRequest, receipts: frozenOptions?.rowTextReceipts });
     const creationRowOpening = predecessor && baseline.value === null && baseline.metadata === null && hasQueuedCreationRowFields(baseline.resource.collection)
       && equalValues(intent.pending[predecessor.id]?.value, predecessor.value)
       ? captureQueuedCreationRowFields(baseline, intent.draft, predecessor, records) : undefined;

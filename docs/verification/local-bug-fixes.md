@@ -13899,3 +13899,13 @@ Both numbering schemes failed before the change and passed afterwards in `subpoi
 A sketch move must retain the history of earlier offline edits to the same sermon. Empty lists stored as null in an old plan are allowed. Other malformed lists are still refused. In `scratchPlacementOldSermon.test.ts` the title, sketch and point sequence and three old list shapes failed before the change. All seven cases passed afterwards.
 
 In hidden Chrome, two disposable sermons started without engine metadata. The sketch moved into a point with a null list of children. In the other sermon I added words, moved a sketch and moved a point offline. On reconnect, revision 3 contained all three changes. Structure showed them after a reload without asking which copy to keep. See `artifacts/dec12-old-sermon` in the same case.
+
+### Offline edits of a new document
+
+`BUG-20261203-own-chain-conflict-remains-outside-council-fields`, 2026-12-12. Consecutive edits now identify the previous request even when the response creating the document arrives during typing. A city change stays scoped to the same church. The council outcome keeps its original queue across the creation response.
+
+On `12ab7ddff`, 38 of 136 scenarios failed, plus 8 of 14 additional sermon and template subpoint cases. All 150 passed with the fix, along with 1,865 adjacent tests. These include both answers to a second device changing a field. Matching title values across devices, council section type and service steps are separate work.
+
+In headless Chrome with local Auth and Firestore emulators, create a sermon offline, add a point and rename it twelve times with Enter. The old server stopped at “Welcome 10” and the page asked which version to keep. With the fix, all 13 submitted commands were acknowledged. The server and reloaded structure both showed “Welcome 12”. Local evidence is in `artifacts/dec12-row-creation` in the October 15 bug case.
+
+Release check: verify the published revision. Repeat the offline sequence only with disposable data on an isolated account. A public health check alone cannot verify offline persistence.

@@ -39,6 +39,10 @@ const CITY: RowFieldTarget<string | null> = { field: 'preachDates', leaf: ['chur
 export const churchIdentity = (value: PreachDateFieldValue | undefined): DocumentData | undefined => isChurchValue(value)
   ? { id: value.id, name: value.name } : undefined;
 
+/** The city is a field of the shown church; another identity selects another church together with its city. */
+export const changesCityOnly = (before: unknown, after: unknown): boolean => isChurchValue(before) && isChurchValue(after)
+  && equalValues(churchIdentity(before), churchIdentity(after));
+
 export function preachDateFieldTarget(field: PreachDateField): RowFieldTarget<PreachDateFieldValue> {
   if (field === 'audience') return AUDIENCE;
   if (field === 'notes') return NOTES;
@@ -96,7 +100,7 @@ export function capturePreachDateFields(baseline: ResourceSnapshot, predecessor:
   if (fields?.church === true || fields?.churchCity === true) {
     const before = existingRowField(beforeRows, rowId, CHURCH), after = existingRowField(afterRows, rowId, CHURCH);
     if (before && after) {
-      if (equalValues(churchIdentity(before), churchIdentity(after))) captures.churchCity = { rowId, rowCreatedAt, time, after: after.city ?? null };
+      if (changesCityOnly(before, after)) captures.churchCity = { rowId, rowCreatedAt, time, after: after.city ?? null };
       else if (fields.church === true) captures.church = { rowId, rowCreatedAt, time, after };
     }
   }
