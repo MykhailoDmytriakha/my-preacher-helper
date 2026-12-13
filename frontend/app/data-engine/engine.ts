@@ -47,6 +47,7 @@ import { readHardQuestionPlacementReview } from './hardQuestionPlacementChoice';
 import { captureHardQuestionRanks, captureHardQuestionRankWitness, pendingRankScopeRequests } from './hardQuestionRankCapture';
 import { hardQuestionRankCollection, HARD_QUESTION_REORDER, type HardQuestionRankChange, type HardQuestionRankCollection, type HardQuestionRankScope, type HardQuestionRankWitness } from './hardQuestionRankOrder';
 import { readHardQuestionThemeOrderReview, type HardQuestionThemeOrderChoices } from './hardQuestionThemeOrderReview';
+import { hasHeldOutlineTitle, withSettledTitleReview } from './heldOutlineTitle';
 import { HOMILETIC_POSITION_PROJECTION, HOMILETIC_POSITION_REVIEW } from './homileticPlan';
 import { reviewedHomileticList } from './homileticPlanChoice';
 import { submittedEditorCheckpoint } from './liveSubmittedWork';
@@ -1822,7 +1823,8 @@ export class DataEngine {
     }
     const councilRequests = shownCopies.size ? new Map(requests.map(request => [request.id, request])) : undefined;
     return reconcileRecoveryRecords(candidates, requests)
-      .flatMap(({ source: { id, record }, reconciled }) => {
+      .flatMap(({ source: { id, record }, reconciled: settled }) => {
+        const reconciled = forRecoveryChoices ? withSettledTitleReview(settled) : settled;
         if (!isRecoverableCheckpoint(reconciled) || isPassiveManualContinuation(reconciled)) return [];
         const pendingIds = Object.keys(reconciled.checkpoint.pending);
         const answer = Object.values(reconciled.checkpoint.pending).some(intent => intent.borrowedManualScope)
@@ -2552,12 +2554,12 @@ export class DataEngine {
           const requests = await this.commits.list(); active();
           const retained = record?.retainedManualChoice;
           if (!retained) {
-            const reconciled = record && reconcileRecoveryRecord(record, requests);
+            const reconciled = record && withSettledTitleReview(reconcileRecoveryRecord(record, requests));
             const checkpoint = reconciled?.checkpoint;
             if (!checkpoint || Object.keys(checkpoint.pending).length) return reconciled;
             const heldAutosaveField = hasHeldAutosaveFields(checkpoint);
             const heldRemoval = unresolvedThoughtRemoval(checkpoint) || unresolvedScratchRemoval(checkpoint);
-            const review = heldAutosaveField || (['groups', 'councils', 'users'].includes(frozen.collection)
+            const review = heldAutosaveField || hasHeldOutlineTitle(checkpoint) || (['groups', 'councils', 'users'].includes(frozen.collection)
               ? checkpoint.unreadableRowProofs?.length || checkpoint.unreadableScalarProof?.length || checkpoint.privateFieldReview?.groupCopySources?.length
               : frozen.collection === 'sermons' ? checkpoint.unreadableExegeticalProofs?.length || hasUnreadableSermonText(checkpoint) || hasUnreadableSermonChurch(checkpoint) || hasUnreadablePreparationCheck(checkpoint) || unresolvedThoughtPlacement(checkpoint) || heldRemoval || checkpoint.guardedScratchText || unresolvedThoughtLock(checkpoint) || hasPrivateSermonPointMove(checkpoint)
                 : frozen.collection === 'serviceOrders' && (checkpoint.unreadableScalarProof?.length || checkpoint.unreadableServiceOrderStepPlacement
@@ -3971,7 +3973,7 @@ export class DataEngine {
         const queuedMove = compared && Object.keys(current.pending).length > 1
           && readThoughtPlacementComparison(current, this.getOpenAnswerScopes(), owner)?.queued;
         if (queuedMove || ((current.unreadableExegeticalProofs?.length || sermonTextReview || churchReview || checkReview || thoughtPlacement || heldRemoval || thoughtLock) && !Object.keys(current.pending).length) || removal
-          || (compared && (heldAutosaveField || sketchReview || thoughtText || frozen.collection === 'serviceOrders' || readSermonSettingComparison(current)))) {
+          || (compared && (heldAutosaveField || hasHeldOutlineTitle(current) || sketchReview || thoughtText || frozen.collection === 'serviceOrders' || readSermonSettingComparison(current)))) {
           const saved = await this.readWriteTarget(frozen).catch(() => null);
           active();
           const shown = current.remoteCandidate ?? current.confirmed;

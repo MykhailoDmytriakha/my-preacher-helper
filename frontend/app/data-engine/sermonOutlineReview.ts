@@ -3,6 +3,7 @@ import { chooseOutlineChanges, OutlineChoiceReviewRequiredError } from '@/utils/
 import { replaceSermonOutline } from '@/utils/sermonThoughtEdits';
 
 import { object, readField, writeField } from './fieldValues';
+import { HELD_OUTLINE_TITLE, projectHeldTitle } from './heldOutlineTitle';
 import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
 
 import type { SessionCheckpoint } from './session';
@@ -12,7 +13,7 @@ import type { Sermon, SermonOutline } from '@/models/models';
 const path = ['outline'];
 const OUTLINE_REVIEW = 'sermon-outline-review';
 const WHOLE_OUTLINE_REVIEW = 'sermon-outline-review-whole';
-const isReview = (item: ConflictDetail) => item.code === OUTLINE_REVIEW || item.code === WHOLE_OUTLINE_REVIEW;
+const isReview = (item: ConflictDetail) => item.code === OUTLINE_REVIEW || item.code === WHOLE_OUTLINE_REVIEW || item.code === HELD_OUTLINE_TITLE;
 const outline = (field: FieldValue) => (field.exists ? field.value : null) as unknown as SermonOutline | null;
 const value = (outline: SermonOutline | null): FieldValue => outline === null
   ? { exists: false } : { exists: true, value: outline as unknown as Json };
@@ -54,13 +55,20 @@ export function readSermonOutlineReview(checkpoint: SessionCheckpoint) {
   const stored = outline(review.theirs);
   const current = sameGeneration(checkpoint.confirmed, checkpoint.remoteCandidate);
   const base = outline(review.base);
-  const choices = current ? chooseOutlineVersion(base, mine, stored, review.code === WHOLE_OUTLINE_REVIEW) : null;
+  const choices = current ? chooseOutlineVersion(base, mine, stored, review, checkpoint.confirmed, checkpoint.remoteCandidate) : null;
   return { identity: JSON.stringify([checkpoint.remoteCandidate.metadata, review]), mine: choices?.outline ?? mine, stored,
-    canKeep: choices !== null, requiresWholeChoice: choices?.whole === true };
+    canKeep: choices !== null, requiresWholeChoice: choices?.whole === true,
+    heldTitle: choices?.heldTitle };
 }
 
-function chooseOutlineVersion(base: SermonOutline | null, mine: SermonOutline, stored: SermonOutline | null, full: boolean) {
-  if (!full) {
+function chooseOutlineVersion(base: SermonOutline | null, mine: SermonOutline, stored: SermonOutline | null,
+  review: ConflictDetail, confirmed: ResourceSnapshot, current: ResourceSnapshot): {
+    outline: SermonOutline; whole: boolean; heldTitle?: { mine: string; stored: string };
+  } | null {
+  if (review.code === HELD_OUTLINE_TITLE) {
+    return projectHeldTitle(base, mine, stored, confirmed, current) ?? null;
+  }
+  if (review.code !== WHOLE_OUTLINE_REVIEW) {
     try { return { outline: chooseOutlineChanges(base, mine, stored, mergeFields), whole: false }; }
     catch (failure) { if (!(failure instanceof OutlineChoiceReviewRequiredError)) throw failure; }
   }
@@ -91,7 +99,8 @@ export function projectSermonOutlineDecision(checkpoint: SessionCheckpoint, side
   let next = merged.value.value as DocumentData;
   if (side === 'local') {
     // Use the confirmed shape as the source of relationships, then update those affected by the choice.
-    const chosen = chooseOutlineVersion(outline(review.base), mine, saved, review.code === WHOLE_OUTLINE_REVIEW).outline;
+    const chosen = chooseOutlineVersion(outline(review.base), mine, saved, review, confirmed, stored)?.outline;
+    if (!chosen) throw changed();
     next = deepCleanUndefined(replaceSermonOutline(writeField(next, path, review.theirs) as unknown as Sermon, chosen)) as unknown as DocumentData;
   }
   return { confirmed: stored, draft: next, conflicts: merged.conflicts };

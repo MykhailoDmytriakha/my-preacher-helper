@@ -3,6 +3,7 @@ import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 import { editorSlot, isDocumentEditorSlot, isRetirableOrdinaryEditor } from './editorIdentity';
 import { mergeUnsentObservation } from './editorObservation';
 import { equalValues } from './fieldValues';
+import { settledTitleReview } from './heldOutlineTitle';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
 import { isUnfinishedServiceOrderReference, readServiceOrderInputValue, type ServiceOrderInput } from './serviceOrderInput';
 import { SERVICE_ORDER_INPUT_SLOT } from './serviceOrderInputReserve';
@@ -37,7 +38,7 @@ function reservedNoteCreation(record: EditorRecord): boolean {
 }
 
 function autosavingSource(record: EditorRecord): boolean {
-  return wasAutosaved(record) && safeAutosaveSource(record);
+  return wasAutosaved(record) && safeAutosaveSource(record) && !settledTitleReview(record);
 }
 
 function safeAutosaveSource(record: EditorRecord): boolean {

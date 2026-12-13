@@ -27,7 +27,7 @@ import { keepUncontestedDocumentTagFields } from './documentTagChoice';
 import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields, readDocumentTextChoice, retryPrayerTextChoice } from './documentTextChoice';
 import { requiredDomainTargets } from './domainPolicy';
 import { editedRowGone, goneRowsCopy } from './editedRowGone';
-import { areDifferentTabManualParents, editorSlot, manualChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
+import { areDifferentTabManualParents, editorSlot, manualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity } from './editorIdentity';
 import { hasLaterPendingExegeticalTitle } from './exegeticalPointCapture';
 import { readField, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
@@ -42,6 +42,7 @@ import { resolveHardQuestionPlacementReview } from './hardQuestionPlacementChoic
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { hardQuestionThemeListPath } from './hardQuestionThemeLists';
 import { resolveHardQuestionThemeOrderReview, type HardQuestionThemeOrderChoices } from './hardQuestionThemeOrderReview';
+import { heldTitleAfterPlacement } from './heldOutlineTitle';
 import { liveSubmittedWork, sameLiveAtomicProof } from './liveSubmittedWork';
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { outsideAnswer, projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
@@ -1983,7 +1984,10 @@ export class EditorController {
           const tail = latest ? anchoredPlacementChoiceTail(source, latest) : undefined;
           if (template) anchoredChoice = outlineRequest.id;
           if (!tail && !equalValues(submitted, decided.draft) && !equalValues(rebased, decided.draft)) {
-            throw Object.assign(new Error('Other changes need review'), { code: 'other-changes-first' });
+            const held = heldTitleAfterPlacement(source, source.pending[outlineRequest.id]);
+            if (!held) throw Object.assign(new Error('Other changes need review'), { code: 'other-changes-first' });
+            retainedPlacementTail = { owner: record.owner, editorId: recoveryEditorIdentity(record.editorId, outlineRequest.id),
+              checkpoint: held, prepared: null, unfinalized: [], autoSaveOnResume: false };
           }
           session.acceptRemote();
           if (choice === 'local') {

@@ -33,13 +33,13 @@ function useSavedOutlineChoices(document: OutlineDocument, enabled: boolean) {
       const move = readSermonPointMoveRecovery(source.record.checkpoint);
       if (!title && !note && !outline && !move) return [];
       const position = (source.record.retainedManualChoice?.outlinePointPlacement ?? source.record.checkpoint.outlinePointPlacementRetry)?.placement;
-      const label = t(title ? 'legacyRecovery.field.title' : note ? 'planEditor.note.label'
+      const label = t(title || outline?.heldTitle ? 'legacyRecovery.field.title' : note ? 'planEditor.note.label'
         : move ? 'planEditor.recoveredPointPosition' : 'structure.planQuestion.plan');
       const name = move?.mine && position
         ? [label, outlinePointText(move.mine, position.pointId), outlinePointPlacementWords(position.destination, move.mine, t)].filter(Boolean).join(' · ')
         : label;
       return [{ id: source.id, title: name,
-        preview: title?.mine ?? note?.mine ?? outlineWords(outline?.mine ?? move?.mine ?? null, t), wholeOutline: Boolean(outline || move),
+        preview: title?.mine ?? outline?.heldTitle?.mine ?? note?.mine ?? outlineWords(outline?.mine ?? move?.mine ?? null, t), wholeOutline: Boolean(outline || move),
         discard: () => document.discardRecovery(source) }];
     }),
     recover: document.recover,
@@ -89,9 +89,9 @@ function OutlineEditReview({ includeActiveOutline, className }: {
   const outline = includeActiveOutline && checkpoint ? readSermonOutlineReview(checkpoint) : undefined;
   const move = includeActiveOutline && checkpoint ? readSermonPointMoveRecovery(checkpoint) : undefined;
   const comparison = outline ? {
-    identity: outline.identity, title: t('structure.planQuestion.plan'), valueKind: 'field' as const, scopedChoice: true as const,
+    identity: outline.identity, title: t(outline.heldTitle ? 'legacyRecovery.field.title' : 'structure.planQuestion.plan'), valueKind: 'field' as const, scopedChoice: true as const,
     description: outline.requiresWholeChoice ? t('planEditor.wholeStructureDescription') : undefined,
-    mine: outlineWords(outline.mine, t), stored: outlineWords(outline.stored, t),
+    mine: outline.heldTitle?.mine ?? outlineWords(outline.mine, t), stored: outline.heldTitle?.stored ?? outlineWords(outline.stored, t),
     keepMineDisabled: !outline.canKeep,
     ...(outline.requiresWholeChoice && { actions: { local: t('planEditor.useWholeLocalStructure'), stored: t('dataSync.useStoredVersion') } }),
   } : move ? {

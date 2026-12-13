@@ -2,7 +2,7 @@ import { planModeComparison } from '@/components/sermon/planModeComparison';
 import { sermonConflictComparison } from '@/components/sermon/sermonConflictComparison';
 import { DocumentFieldHistory } from '@/components/ui/DocumentFieldHistory';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
-import { isSermonPlanMode, sermonSketchRecovery, useDataEngine, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { isSermonPlanMode, readSermonOutlineReview, sermonSketchRecovery, useDataEngine, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { liveNodeIds } from '@/utils/planText';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -63,7 +63,8 @@ export type PlanRecovery = ReturnType<typeof usePlanRecovery>;
 export function PlanModeStatus({ document, recovery }: { document: SermonDocument; recovery: PlanRecovery }) {
   const { t, language } = useTranslation();
   const checkpoint = document.state?.checkpoint;
-  if (document.readOnly) return null;
+  // OutlineEditReview already owns both buttons for this comparison.
+  if (document.readOnly || (checkpoint?.conflicts.length && readSermonOutlineReview(checkpoint))) return null;
   const comparison = checkpoint && (sermonConflictComparison(checkpoint, t, language, (side, titles) =>
     side === 'local' ? document.keepLocal(checkpoint, titles) : document.acceptRemote(checkpoint, titles)) ?? planModeComparison(checkpoint, t));
   const keepLocal = async () => {

@@ -27,6 +27,7 @@ import { GROUP_FLOW_COPY_CONTENT_MISSING, keepGroupFlowCopyContent } from './gro
 import { groupCopySourceIdsForReview, hasHeldGroupCopies, hasUnreviewedGroupCopy } from './groupPrivateCopyReview';
 import { carryAnchoredDraftChronology, groupPlacementMergeFrame, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, restoreGroupPlacementOrder } from './groupStepPlacement';
 import { preserveHardQuestionPlacementComparison, readHardQuestionPlacementConflict } from './hardQuestionPlacement';
+import { heldTitleAfterPlacement } from './heldOutlineTitle';
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { changedManualPaths, hasManualScalar, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
@@ -1344,6 +1345,8 @@ export class DataSession {
    * projection of closed ones, so one cannot settle while the other keeps waiting.
    */
   private settleDecided(submitted: SessionCheckpoint['pending'][string], placementChoice = false): void {
+    const held = heldTitleAfterPlacement(this.state, submitted);
+    if (held) { this.state = copy(held); return; }
     const anchored = placementChoice ? this.checkpoint() : undefined;
     if (this.state.remoteCandidate) this.state.confirmed = copy(this.state.remoteCandidate);
     this.state.remoteCandidate = null;

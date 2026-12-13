@@ -24,7 +24,7 @@ import { StructurePageSkeleton } from "@/components/skeletons/StructurePageSkele
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import { useThoughtTagComparison } from '@/components/thought/useThoughtTagComparison';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
-import { DataDocumentProvider, answersShownWords, PHASES_TAKING_CHANGES, equalValues, hasPrivateSermonPointMove, isWorkspaceRecoveryCopy, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { DataDocumentProvider, answersShownWords, PHASES_TAKING_CHANGES, equalValues, hasPrivateSermonPointMove, isWorkspaceRecoveryCopy, readSermonOutlineReview, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useAiUsage } from "@/hooks/useAiUsage";
 import { useConfirm } from '@/hooks/useConfirm';
 import { useRouteId } from "@/hooks/useRouteId";
@@ -223,7 +223,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
           <ThoughtPlacementHistory key={'placement:' + generation} owner={owner} sermonId={sermonId} generation={generation} thoughts={sermon.thoughts}
             disabled={!canChangeThoughtHistory} outline={sermon.outline} onRestore={outline.writer.setThoughtPlacement} />
         </>}
-        syncStatus={document.readOnly || (checkpoint && hasPrivateSermonPointMove(checkpoint)) ? null : <DataSyncStatus
+        syncStatus={document.readOnly || (checkpoint && (hasPrivateSermonPointMove(checkpoint) || readSermonOutlineReview(checkpoint))) ? null : <DataSyncStatus
           subject={document.recoveryIdentity} status={document.status} error={document.error} errorWords={document.errorWords} onRetry={document.retry}
           comparison={comparison} onKeepLocal={() => document.keepLocal(comparison ? checkpoint : undefined)}
           onAcceptRemote={() => document.acceptRemote(comparison ? checkpoint : undefined)}
