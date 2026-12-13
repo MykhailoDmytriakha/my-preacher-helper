@@ -104,22 +104,33 @@ describe('independent subpoint work through the ordinary outline writer', () => 
     expect(result.collisions).toEqual(['p']);
   });
 
-  it.each([{ text: 'New title' }, { note: 'Keep this reminder' }])('asks about changed words after a refused reparenting %j', async changed => {
+  it.each([
+    { changed: { text: 'New title' }, twice: false },
+    { changed: { note: 'Keep this reminder' }, twice: false },
+    { changed: { text: 'New title' }, twice: true },
+    { changed: { note: 'Keep this reminder' }, twice: true },
+  ])('asks about changed words after refused moves ($changed, twice $twice)', async ({ changed, twice }) => {
     const gift = sub('gift', 'Gift');
-    const base = outline([gift]);
-    const moved = outline([]);
+    const opening = (subPoints: SubPoint[]): SermonOutline => ({ ...outline(subPoints), conclusion: [{ id: 'last', text: 'Last' }] });
+    const base = opening([gift]);
+    const moved = opening([]);
     moved.main[0].subPoints = [gift];
-    const theirs = outline([{ ...gift, ...changed }]);
-    let current = document(theirs), first = true;
+    const again = opening([]);
+    again.conclusion[0].subPoints = [gift];
+    const theirs = opening([{ ...gift, ...changed }]);
+    let current = document(theirs), refusals = twice ? 2 : 1;
     const writer = createEngineStructureWriter({ update: async updater => {
-      if (first) { first = false; throw new Error('Move refused'); }
+      if (refusals > 0) { refusals -= 1; throw new Error('Move refused'); }
       current = updater(current)!;
     } }, 'outline-owner');
     const capture = new OutlineCapture(writer, 'sermon');
     const begin = () => ({ stored: jest.fn(), failed: jest.fn() });
-    const move = capture.schedule({ outline: moved, base, begin, storeBeforeShowing: true, subPointMove: { pointId: gift.id, before: base } });
-    const removal = capture.schedule({ outline: outline([]), base, begin });
-    await expect(move).rejects.toThrow('Move refused');
+    const move = (before: SermonOutline, after: SermonOutline) => capture.schedule({ outline: after, base, begin,
+      storeBeforeShowing: true, subPointMove: { pointId: gift.id, before } });
+    const refused = [move(base, moved)];
+    if (twice) refused.push(move(moved, again));
+    const removal = capture.schedule({ outline: opening([]), base, begin });
+    for (const attempt of refused) await expect(attempt).rejects.toThrow('Move refused');
     await expect(removal).rejects.toMatchObject({ baseline: { outline: base } });
     expect(current).toEqual(document(theirs));
   });

@@ -273,6 +273,48 @@ describe('the plan beside the sermon: edits one right after another', () => {
     expect(shownShape()).toEqual(result);
   });
 
+  it.each([
+    { refused: [], hand: true },
+    { refused: ['faith'], hand: false },
+    { refused: ['works'], hand: false },
+    { refused: ['faith', 'works'], hand: true },
+  ])('removes after two quick moves (refused $refused, by hand $hand)', async ({ refused, hand }) => {
+    const { harness, saved, finish } = await openPanel();
+    const failures: string[] = [];
+    harness.disk.writeFailureFor = (key, value) => {
+      if (!Array.isArray(key) || key[0] !== 'checkpoint') return false;
+      const draft = (value as { checkpoint?: { draft?: Sermon } })?.checkpoint?.draft;
+      const home = draft?.outline?.main.find(point => point.subPoints?.some(sub => sub.id === 'gift'))?.id;
+      if (!home || !refused.some(id => id === home) || failures.includes(home)) return false;
+      failures.push(home);
+      return true;
+    };
+    harness.disk.holdCommit = true;
+    try {
+      if (hand) await moveGiftByHand();
+      else await underFaith.make();
+      expect(shownShape()).toEqual(underFaith.moved);
+      if (hand) await carry('gift', [52, 127], [100, 165]);
+      else {
+        await moveWindow('gift');
+        await press(within(screen.getByRole('group', { name: 'Works' })).getAllByRole('button')[0]);
+      }
+      expect(shownShape()[1]).toEqual(['grace(free)', 'faith', 'works(gift)']);
+      await press(within(row('gift')).getByRole('button', { name: 'common.delete' }));
+      await press(within(row('works')).getByText('common.delete', { selector: 'button' }));
+      expect(row('gift')).toBeNull();
+      expect(failures).toEqual([]);
+    } finally {
+      await act(async () => { harness.disk.holdCommit = false; harness.disk.finishCommit?.(); await settleEngine(); });
+    }
+    await finish();
+    expect(failures).toEqual(refused);
+    expect(toast.error).toHaveBeenCalledTimes(refused.length);
+    const result = [['welcome'], ['grace(free)', 'faith', 'works'], []];
+    expect(planShape(saved().outline!)).toEqual(result);
+    expect(shownShape()).toEqual(result);
+  });
+
   it('retains a pending nesting when the next move fails while the title is open', async () => {
     const { harness, saved, finish } = await openPanel();
     fireEvent.click(within(row('gift')).getAllByRole('button', { name: 'common.edit' })[0]);
