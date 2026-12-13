@@ -18,7 +18,7 @@ import { rebaseSermonChurchFill } from './sermonChurchFill';
 import { privatePreparationCheck } from './sermonPreparationCheckRecovery';
 import { isPlanCellPath } from './sermonTextOpenings';
 import { readThoughtLockConflict, thoughtLockConflictId } from './thoughtLockAction';
-import { projectThoughtMoveFields, readThoughtPlacementChoice, thoughtPlacementConflictId } from './thoughtPlacementAction';
+import { projectThoughtMoveFields, readThoughtPlacementChoice, THOUGHT_PLACEMENT_POLICY, thoughtPlacementConflictId } from './thoughtPlacementAction';
 import { readThoughtTagChoice, restoreThoughtTag, thoughtTagIdentity } from './thoughtTagAction';
 import { readThoughtTextConflict, THOUGHT_TEXT_POLICY, thoughtTextConflictId } from './thoughtTextAction';
 import { hasUnreadableDraftProof, hasUnreadablePreparationCheck } from './unreadableDraftProof';
@@ -207,6 +207,41 @@ function withSelectedField(data: DocumentData, path: string[], selected: FieldVa
   const rows = data[field];
   if (!Array.isArray(rows) || !rows.some(value => isRow(value, id))) return undefined;
   return { ...data, [field]: rows.map(value => object(value) && isRow(value, id) ? writeField(value, leaf, selected) : value) };
+}
+
+/** The server compared the first queued move after creation. Retire the later moves only if the
+ * same editor captured one continuous sequence of locations for that exact thought. */
+export function queuedThoughtPlacementChoice(checkpoint: SessionCheckpoint, retired: readonly CommitRequest[]): ConflictDetail[] | undefined {
+  const { confirmed, draft, remoteCandidate, conflicts, pending } = checkpoint;
+  if (confirmed.resource.collection !== 'sermons' || !confirmed.value || !confirmed.metadata || !draft || !remoteCandidate?.value
+    || conflicts.length !== 1 || retired.length < 2 || retired.length !== Object.keys(pending).length) return;
+  const ordered = [...retired].sort((a, b) => a.editGeneration - b.editGeneration);
+  const first = ordered[0];
+  if (!first.value || first.result?.kind !== 'conflict' || first.result.operationId !== first.id
+    || !confirmed.metadata.operationId || first.working.metadata?.generation !== confirmed.metadata.generation
+    || !equalValues(first.result.snapshot, remoteCandidate) || !equalValues(first.result.conflicts, conflicts)) return;
+  const comparison = readThoughtPlacementChoice(conflicts[0], confirmed.value, first.value, remoteCandidate.value);
+  if (!comparison || comparison.mineUsesStoredOutline) return;
+  const { id } = comparison;
+  const { birth, target } = THOUGHT_PLACEMENT_POLICY;
+  const born = existingRowField(confirmed.value.thoughts, id, birth);
+  let previousId = confirmed.metadata.operationId;
+  let location = conflicts[0].base.value;
+  for (const request of ordered) {
+    const actions = request.creationRowOpening?.thoughtPlacementActions;
+    const move = actions?.length === 1 && actions[0];
+    if (!move || move.rowId !== id || move.rowCreatedAt !== born || request.editorId !== first.editorId || request.atomic
+      || request.baseline.value !== null || request.baseline.metadata !== null || !equalValues(request.baseline.resource, confirmed.resource)
+      || (request.creationFieldOpening && request.creationFieldOpening.generation !== confirmed.metadata.generation)
+      || request.predecessor !== previousId
+      || move.predecessorOperationId !== previousId || !equalValues(move.before, location)
+      || !request.value || !equalValues(request.value, pending[request.id]?.value)
+      || existingRowField(request.value.thoughts, id, birth) !== born
+      || !equalValues(existingRowField(request.value.thoughts, id, target('outlineLocation')), move.after)) return;
+    location = move.after;
+    previousId = request.id;
+  }
+  return [{ ...conflicts[0], mine: { exists: true, value: location } }];
 }
 
 function rebaseStoredThoughtPlacement(base: DocumentData, draft: DocumentData, stored: DocumentData,

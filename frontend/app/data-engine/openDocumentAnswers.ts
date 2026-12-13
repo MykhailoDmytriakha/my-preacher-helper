@@ -1,7 +1,7 @@
 import { equalValues } from './protocol';
 
 import type { EditorRecord } from './controller';
-import type { DocumentData, ResourceRef, ResourceSnapshot } from './types';
+import type { ConflictDetail, DocumentData, ResourceRef, ResourceSnapshot } from './types';
 
 /** The saved work a mounted document editor can speak for on its screen. A derived local view only. */
 export interface CoveredSavedAnswer {
@@ -21,6 +21,8 @@ export interface OpenDocumentAnswer {
   readonly resource: ResourceRef;
   readonly operationIds: readonly string[];
   readonly draft: Readonly<DocumentData> | null;
+  /** Only present for a verified sequence moving one thought in a newly created sermon. */
+  readonly queuedPlacement?: ConflictDetail;
   readonly laterSaves?: readonly CoveredSavedAnswer[];
   readonly councilRefusal?: CouncilRefusalCoverage;
 }

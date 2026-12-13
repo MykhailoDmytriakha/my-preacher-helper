@@ -26,6 +26,7 @@ import { readThoughtTagChoice } from './thoughtTagAction';
 import { thoughtTextConflictId } from './thoughtTextAction';
 
 import type { RowFieldTarget, RowValue } from './rowFieldAction';
+import type { OpenDocumentAnswer } from './openDocumentAnswers';
 import type { SessionCheckpoint } from './session';
 import type { DocumentData } from './types';
 
@@ -257,7 +258,7 @@ export function readThoughtLockComparison(checkpoint: SessionCheckpoint) {
 }
 
 
-export function readThoughtPlacementComparison(checkpoint: SessionCheckpoint) {
+export function readThoughtPlacementComparison(checkpoint: SessionCheckpoint, answers: readonly OpenDocumentAnswer[] = [], owner?: string) {
   const { confirmed, draft, remoteCandidate, conflicts, pending } = checkpoint;
   const base = confirmed.value, stored = remoteCandidate?.value;
   if (confirmed.resource.collection !== 'sermons' || !base || !draft || !stored || !conflicts.length
@@ -284,14 +285,24 @@ export function readThoughtPlacementComparison(checkpoint: SessionCheckpoint) {
       identity: JSON.stringify([checkpoint.editGeneration, remoteCandidate.metadata?.revision, locations, mineOrder, storedOrder]),
       recovered: true as const, keepMineDisabled: !placement.proposed };
   }
-  if (Object.keys(pending).length !== 1) return;
-  const locations = conflicts.flatMap(conflict => {
+  // The first response describes an earlier drop. Show the final position only for this exact pending draft.
+  const ids = Object.keys(pending);
+  const owned = owner ? answers.filter(answer => answer.owner === owner && answer.resource.collection === 'sermons'
+    && answer.resource.id === confirmed.resource.id && answer.operationIds.includes(ids[0])) : answers;
+  const scope = owned.length === 1 && owned[0];
+  const queued = ids.length > 1 && scope && scope.queuedPlacement && conflicts.length === 1
+    && scope.operationIds.length === ids.length && ids.every(id => scope.operationIds.includes(id))
+    && equalValues(scope.draft, draft) && equalValues({ ...scope.queuedPlacement, mine: conflicts[0].mine }, conflicts[0])
+    ? scope.queuedPlacement : undefined;
+  if (ids.length !== 1 && !queued) return;
+  const locations = (queued ? [queued] : conflicts).flatMap(conflict => {
     const placement = readThoughtPlacementChoice(conflict, base, draft, stored);
     const row = placement && Array.isArray(draft.thoughts) && draft.thoughts.find(value => object(value) && value.id === placement.id);
     return placement && object(row) && typeof row.text === 'string' ? [{ text: row.text, ...placement }] : [];
   });
   if (locations.length !== conflicts.length) return;
-  return { locations, identity: JSON.stringify([checkpoint.editGeneration, remoteCandidate?.metadata?.revision, locations]) };
+  return { locations, queued: Boolean(queued),
+    identity: JSON.stringify([checkpoint.editGeneration, remoteCandidate?.metadata?.revision, locations]) };
 }
 
 

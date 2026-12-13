@@ -236,7 +236,9 @@ export function readSermonOutlineReview(checkpoint: SessionCheckpoint) { return 
 export function readOutlineNoteConflict(checkpoint: SessionCheckpoint) { return outlineNoteConflict(checkpoint); }
 export function readSermonConflict(checkpoint: SessionCheckpoint) { return sermonConflict(checkpoint); }
 export function readThoughtLockComparison(checkpoint: SessionCheckpoint) { return thoughtLockComparison(checkpoint); }
-export function readThoughtPlacementComparison(checkpoint: SessionCheckpoint) { return thoughtPlacementComparison(checkpoint); }
+export function readThoughtPlacementComparison(checkpoint: SessionCheckpoint, owned?: readonly OpenDocumentAnswer[]) {
+  return thoughtPlacementComparison(checkpoint, owned);
+}
 export function readTagOpening(...args: Parameters<typeof observeDocumentTagBasis>) { return observeDocumentTagBasis(...args); }
 export function captureTagIntents(...args: Parameters<typeof makeDocumentTagIntents>) { return makeDocumentTagIntents(...args); }
 export function validTagIntents(...args: Parameters<typeof validDocumentTagIntents>) { return validDocumentTagIntents(...args); }
@@ -1980,7 +1982,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     acceptRemote: (compared?: SessionCheckpoint, titles?: readonly OutlineTitleDecision[]) => run(editor => editor.acceptRemote(undefined, compared, titles)),
     keepLocal: (compared?: SessionCheckpoint, titles?: readonly OutlineTitleDecision[]) => {
       const time = owner && (collection === 'series' || compared && (collection === 'serviceOrders' || compared.conflicts.some(unresolvedPreachDateField) || firstGroupMeetingReview(compared.conflicts) || accountPreferenceComparison(compared) || outlinePointPlacementComparison(compared) || readOutlineTitleComparison(compared)
-        || readSermonSettingComparison(compared) || readSermonTextDraftComparison(compared) || readRecoveredSermonChurch(compared) || thoughtPlacementComparison(compared)
+        || readSermonSettingComparison(compared) || readSermonTextDraftComparison(compared) || readRecoveredSermonChurch(compared) || thoughtPlacementComparison(compared, browser?.engine.getOpenAnswerScopes(), owner)
         || readGroupTextReview(compared) || sermonConflict(compared)?.kind === 'thought-text'
         || (compared.confirmed.resource.collection === 'councils' && compared.conflicts.some(({ path }) => councilTopicTextConflict(path) || councilTopicTitleRow(path)))
         || (['groups', 'councils'].includes(compared.confirmed.resource.collection) && compared.serviceOrderPlacementComparison)))

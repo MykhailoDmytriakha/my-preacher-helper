@@ -74,7 +74,7 @@ import { documentRecordPresence, type RecordPresence } from './recordPresence';
 import { forkCheckpoint, isOnlyQueuedCopy, resumesQueuedSaves, type RecoveryCheck, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
-import { readPlanTemplateNameConflict, readTagColorConflict } from './rowConflictDetails';
+import { readPlanTemplateNameConflict, readTagColorConflict, readThoughtPlacementComparison } from './rowConflictDetails';
 import { scratchAdditionDraft } from './scratchAdditionDraft';
 import { reviewedSeriesReorder, type SeriesReorderComparison } from './seriesReorder';
 import { readRecoveredSermonChurch } from './sermonChurchRecovery';
@@ -3899,7 +3899,9 @@ export class DataEngine {
         if (heldAutosaveField && !compared) {
           throw Object.assign(new Error('Read both versions of the field before choosing'), { code: 'decision-changed' });
         }
-        if (((current.unreadableExegeticalProofs?.length || sermonTextReview || churchReview || checkReview || thoughtPlacement || heldRemoval || thoughtLock) && !Object.keys(current.pending).length) || removal
+        const queuedMove = compared && Object.keys(current.pending).length > 1
+          && readThoughtPlacementComparison(current, this.getOpenAnswerScopes(), owner)?.queued;
+        if (queuedMove || ((current.unreadableExegeticalProofs?.length || sermonTextReview || churchReview || checkReview || thoughtPlacement || heldRemoval || thoughtLock) && !Object.keys(current.pending).length) || removal
           || (compared && (heldAutosaveField || sketchReview || thoughtText || frozen.collection === 'serviceOrders' || readSermonSettingComparison(current)))) {
           const saved = await this.readWriteTarget(frozen).catch(() => null);
           active();

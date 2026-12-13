@@ -121,8 +121,8 @@ export function useThoughtPlacementComparison(checkpoint: Parameters<typeof read
   const [operationId] = Object.keys(checkpoint.pending);
   const owned = answers.filter(answer => answer.owner === owner && answer.resource.collection === 'sermons'
     && answer.resource.id === sermon.id && answer.operationIds.includes(operationId));
-  const placement = readThoughtPlacementComparison(checkpoint);
-  if (!placement || (!placement.recovered && (!owned.length
+  const placement = readThoughtPlacementComparison(checkpoint, owned);
+  if (!placement || (!placement.recovered && !placement.queued && (!owned.length
     || owned.some(answer => answer.operationIds.length !== 1 || answer.laterSaves?.length)))) return;
   const label = (outline: SermonOutline | undefined, location: ThoughtLocation) =>
     thoughtLocationLabel(outline, location, t('structure.unassigned'), t('structure.thoughtPlacementUnavailable'));

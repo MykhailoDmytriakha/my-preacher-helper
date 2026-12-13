@@ -57,10 +57,10 @@ import { shouldRetainCheckpoint } from './recovery.client';
 import { recoveryChoiceFingerprint } from './recoveryChoice';
 import { separateRefusedSermonTail } from './refusedSermonSave';
 import { readServiceOrderTitleConflict, readTagColorConflict } from './rowConflictDetails';
-import { carryOrderedPreachDateFields, hasAutosaveRowFieldCaptures, isAutosaveRowFieldPath, missingAutosaveRowFieldTarget, withQueuedRowFieldProofs } from './rowFieldAutosave';
+import { carryOrderedPreachDateFields, hasAutosaveRowFieldCaptures, isAutosaveRowFieldPath, missingAutosaveRowFieldTarget, stageReviewedRowFields, withQueuedRowFieldProofs } from './rowFieldAutosave';
 import { readScratchPlacementReview } from './scratchPlacementAction';
 import { isReturnedSeriesField } from './seriesFieldAction';
-import { keepUncontestedSermonFields, readSermonSettingComparison } from './sermonFieldChoice';
+import { keepUncontestedSermonFields, queuedThoughtPlacementChoice, readSermonSettingComparison } from './sermonFieldChoice';
 import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview, guardedScratchTextSubmission, pendingGuardedScratchTextReview } from './sermonGuardedScratchText';
 import { matchesStoredSketchAppend } from './sermonPlacedSketchRecovery';
 import { canStagePlanCell, planCellOpening, readPlanCellText, removedConflictingPlanCells, settledPlanCellView, type PlanCellDraft, type PlanCellEdit, type PlanCellOpening, type StagedPlanCells } from './sermonPlanCellSession';
@@ -1750,7 +1750,8 @@ export class EditorController {
         const scriptureRow = !selection && !correction ? serviceStepScriptureConflict(decided) : undefined;
         const scriptureRows = scriptureRow ? [scriptureRow]
           : !selection && !correction ? reviewedServiceStepScriptureRows(decided) : [];
-        const session = DataSession.restore(decided);
+        const queuedMove = !selection && !ordinary && !correction ? queuedThoughtPlacementChoice(decided, retired) : undefined;
+        const session = DataSession.restore(queuedMove ? { ...decided, conflicts: queuedMove } : decided);
         const completed = new Set(record.completedCommits ?? []);
         for (const id of Object.keys(source.pending)) { session.release(id); completed.add(id); }
         if (reviewingText) {
@@ -2069,7 +2070,8 @@ export class EditorController {
             ?? (scriptureRow ? keepUncontestedServiceStepScripture(decided, local, scriptureRow) : undefined)
             ?? projectHardQuestionThemeOrders(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, 'remote')
             ?? keepUncontestedOutlineTitle(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
-            ?? keepUncontestedSermonFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
+            ?? keepUncontestedSermonFields(decided.confirmed, local, decided.remoteCandidate,
+              queuedMove ?? decided.conflicts)
             ?? keepUncontestedDocumentTagFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
             ?? keepUncontestedStudyNoteFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
             ?? keepUncontestedCommentFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
@@ -2108,6 +2110,20 @@ export class EditorController {
         const serviceChoiceIntent = (checkpoint: SessionCheckpoint) => serviceInput
           ? { ...checkpoint, draft: projectServiceOrderInput(checkpoint.confirmed.value, serviceInput) } : checkpoint;
         const replacements: CommitRequest[] = [];
+        if (choice === 'local' && queuedMove) {
+          // The answer is a new placement of this one thought. Capture it on the version just reviewed,
+          // even if the person returned to the point where the offline sequence had started.
+          const next = session.checkpoint();
+          const [move] = queuedMove;
+          stageReviewedRowFields(next, [move.path], choiceTime ?? null, ['thought-placement']);
+          const replacement = this.options.commits!.choiceReplacement(record.editorId, next);
+          const actions = replacement?.thoughtPlacementActions;
+          if (!replacement || actions?.length !== 1 || !equalValues(actions[0].before, move.theirs.value)
+            || !equalValues(actions[0].after, move.mine.value)) throw Object.assign(
+            new Error('The chosen placement changed before saving'), { code: 'decision-changed' });
+          session.applyCommit(replacement);
+          replacements.push(replacement);
+        }
         if (scratchPlacement?.retry) {
           const replacement = this.options.commits!.choiceReplacement(record.editorId, session.checkpoint(), {
             action: { kind: 'sermon-scratch-placement', move: scratchPlacement.retry },

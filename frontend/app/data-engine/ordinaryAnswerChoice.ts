@@ -9,6 +9,7 @@ import { projectSavedChoiceDependents } from './manualChoice';
 import { storedManualContinuation } from './manualReturnSources';
 import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
+import { queuedThoughtPlacementChoice } from './sermonFieldChoice';
 import { canReplaceSnapshot } from './snapshotFreshness';
 import { snapshotBelongsToOwner } from './snapshotIdentity';
 import { legacySourceNoteChange, SOURCE_NOTE_FIELD } from './sourceNoteLinkAction';
@@ -323,9 +324,12 @@ function composedManualCoverage(choice: OrdinaryAnswerChoice, sources: ManualCho
 
 /** The inline question covers proved copies of the same work, while unrelated or unsent words stay visible. */
 export function ordinaryAnswerCoverage(checkpoint: SessionCheckpoint, requests: readonly CommitRequest[],
-  sources?: ManualChoiceSources): Pick<OpenDocumentAnswer, 'laterSaves' | 'councilRefusal'> {
+  sources?: ManualChoiceSources): Pick<OpenDocumentAnswer, 'laterSaves' | 'councilRefusal' | 'queuedPlacement'> {
   const held = Object.keys(checkpoint.pending);
-  if (held.length !== 1) return {};
+  if (held.length !== 1) {
+    const queuedPlacement = queuedThoughtPlacementChoice(checkpoint, requests)?.[0];
+    return queuedPlacement ? { queuedPlacement } : {};
+  }
   const first = requests.find(request => request.id === held[0]);
   const choice = first && ordinaryAnswerChoice(first, requests, sources);
   if (!choice) return {};
