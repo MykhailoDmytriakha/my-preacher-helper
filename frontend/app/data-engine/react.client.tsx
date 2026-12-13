@@ -1474,7 +1474,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
   const requestedRecovery = useRef<RecoveryRequest | null>(null);
   const recovery = selection?.base === base ? selection : null;
   const identity = useMemo(() => ({ base, attempt, recovery }), [base, attempt, recovery]);
-  const [failure, setFailure] = useState<{ identity: object; words: FailureWords } | null>(null);
+  const [failure, setFailure] = useState<{ identity: object; words: FailureWords; closing?: DocumentData } | null>(null);
   const observedFailure = failure && (failure.identity === identity
     || (failure.identity === base && opened?.identity === identity)) ? failure : null;
   const error = say(observedFailure?.words);
@@ -1539,12 +1539,16 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         stopWaiting = browser.engine.onceReachable(() => { if (active) setAttempt(value => value + 1); });
         return;
       }
-      setError(failure, sourceId ? 'refused' : 'read');
+      // A refused closing Save keeps this opening behind it. Only that exact screen's frozen
+      // draft may appear, for reading only. A retry still goes through the original handoff.
+      const closing = !sourceId && !create && readOnlyCopy && browser.engine.peekClosingDraft?.(ref, slot);
+      if (closing) setFailure({ identity, closing, words: { key: 'dataSync.readOnly.pending' } });
+      else setError(failure, sourceId ? 'refused' : 'read');
     });
     // Leaving the screen is a moment to save, not to forget (BUG-20260919-engine-leaving-strands-last-edit):
     // with autosave, whatever the debounce had not sent yet becomes a durable request as the editor closes.
     return () => { active = false; cancellation.abort(); recovery?.reject(aborted()); stop?.(); stopWaiting?.(); editor?.close({ flush: autoSaveRef.current }); };
-  }, [browser, owner, collection, id, slot, create, key, attempt, setError, base, identity, recovery, recoverySourceId]);
+  }, [browser, owner, collection, id, slot, create, key, attempt, setError, base, identity, recovery, recoverySourceId, readOnlyCopy]);
 
   // Owner and resource identity gate rendering before effect cleanup can run.
   const current = opened?.identity === identity ? opened : null;
@@ -1602,13 +1606,15 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
   });
   useEffect(() => { if (current) setCopied(null); }, [current]);
   // Only while the screen still asks for it: a view that switches to editing must not inherit it.
-  const copy = readOnlyCopy && !current && copied?.base === base ? copied : null;
+  const closing = readOnlyCopy && !current ? observedFailure?.closing : undefined;
+  const copy = readOnlyCopy && !current && !closing && copied?.base === base ? copied : null;
   const editorError = current?.state.error ?? null, editorErrorCode = current?.state.errorCode ?? undefined;
   const editorRefusal = editorError === null ? null
     : say(refusalWords(Object.assign(new Error(editorError), { code: editorErrorCode }), DOCUMENT_FAILED));
   const isCurrent = useCallback(() => mounted.current && scope.current === identity, [identity]);
   const run = useCallback(async <T,>(action: (editor: ManagedEditor) => Promise<T>, options?: { allowClosedReceipt?: true; reportsOwnRefusal?: true }): Promise<T> => {
     if (!isCurrent()) throw new Error(EDITOR_CHANGED);
+    if (closing) throw readOnlyError('dataSync.readOnly.pending');
     if (!current) throw copy ? readOnlyError(readOnlyReasonKey()) : new Error('The editor is not ready');
     try {
       const result = await action(current.editor);
@@ -1616,10 +1622,16 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
       else if (!options?.allowClosedReceipt) throw new Error(EDITOR_CHANGED);
       return result;
     } catch (failure) {
-      if (isCurrent() && !options?.reportsOwnRefusal) setError(failure);
+      if (isCurrent() && !options?.reportsOwnRefusal) {
+        // The controller already publishes an unwritten edit's refusal. A duplicate in this
+        // hook would outlive a successful background retry, leaving Retry over a saved edit.
+        const state = current.editor.getState();
+        const mirrored = !state.durable && failure instanceof Error && state.error === failure.message;
+        setError(mirrored ? null : failure);
+      }
       throw failure;
     }
-  }, [current, copy, readOnlyReason, isCurrent, setError]);
+  }, [current, copy, closing, readOnlyReason, isCurrent, setError]);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelScheduledSave = useCallback(() => {
     if (saveTimer.current !== null) clearTimeout(saveTimer.current);
@@ -1672,10 +1684,11 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
 
   const manualEditor = current?.editor;
   const getManualForm = useCallback((formSlot: string, fields: readonly ManualPath[], recovery?: ManualRecoveryPolicy) => {
+    if (closing) throw readOnlyError('dataSync.readOnly.pending');
     if (!manualEditor && copy) throw readOnlyError(readOnlyReasonKey());
     if (!manualEditor || !isCurrent()) throw new Error(EDITOR_CHANGED);
     return manualEditor.form(formSlot, fields, recovery);
-  }, [manualEditor, copy, readOnlyReason, isCurrent]);
+  }, [manualEditor, copy, closing, readOnlyReason, isCurrent]);
 
   const startPlanCellAlternative = (nodeId: string, text: string) => {
     if (!isCurrent()) return;
@@ -1692,7 +1705,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     recoveryIdentity: identity as object,
     outlineReviewVersion,
     restored: Boolean(recovery && current),
-    data: current ? current.state.checkpoint.draft : copy?.snapshot.value ?? null,
+    data: current ? current.state.checkpoint.draft : closing ?? copy?.snapshot.value ?? null,
     presence: current?.presence ?? (copy ? documentRecordPresence(copy.snapshot.resource, { snapshot: copy.snapshot, source: copy.source === 'server' ? 'server' : 'cache', readiness: copy.source === 'server' ? 'server' : 'cache', checking: false, error: false }) : UNKNOWN_RECORD_PRESENCE),
     confirmed: current?.state.checkpoint.confirmed ?? null,
     /** What an edit made now is stamped with, also while the creation of the document is still queued. */
@@ -1702,9 +1715,9 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     status: current?.status ?? null,
     loading: Boolean(resource && owner && !current && !error && !copy),
     /** A copy is on the screen for reading; every change is refused with `readOnlyReason`. */
-    readOnly: Boolean(copy),
-    copySource: copy?.source ?? null,
-    readOnlyReason: copy ? readOnlyReason() : null,
+    readOnly: Boolean(copy || closing),
+    copySource: closing ? 'device' as const : copy?.source ?? null,
+    readOnlyReason: closing ? error : copy ? readOnlyReason() : null,
     // A background failure elsewhere in the engine never reaches an open document or a copy shown
     // for reading: pages treat `error` as "could not load" (see useBackgroundFailure).
     // The editor's own state error also holds refused actions (controller `enqueue`): a coded one is

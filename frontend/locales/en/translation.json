@@ -356,6 +356,7 @@
     "acceptRemote": "Use server version",
     "retry": "Retry",
     "refusedInputText": "Text that could not be saved",
+    "retryDrafts": "Check for drafts again",
     "recoveryLabel": "Unsaved changes",
     "unfinishedWork": "The current version is saved. Below are changes that were not saved earlier.",
     "chooseRecovery": "Choose a change",
@@ -375,6 +376,7 @@
     "keepRecord": "Keep it",
     "severalDrafts": "The server has another version of this record, and several of your changes wait here — the app cannot send them by itself yet. “Copy my text” puts your changes on the clipboard; “Use server version” keeps the server’s version and erases yours here. If you need them, copy first, then paste them back.",
     "readOnly": {
+      "pending": "This is your draft. Your device could not save the latest changes. Keep this page open and choose Retry to continue editing.",
       "storage": "View only right now: this device's storage is not responding. Editing comes back by itself once it does.",
       "opening": "This record is still opening — try again in a few seconds."
     },
@@ -409,6 +411,7 @@
       "notOnDeviceYet": "Your changes are not saved on this device yet. Try again.",
       "pendingDeliveryFirst": "Earlier changes are not finished yet: wait until they are delivered or decide them, then try again.",
       "otherChangesFirst": "Save or decide the other changes to this record first.",
+      "reserveWaiting": "A backup of your changes is still on this device. It could not be added to the drafts list yet.",
       "draftGone": "This draft is no longer available.",
       "tooLargeToSave": "This text is too large to save in one piece. Shorten it or split it in two — your draft is kept.",
       "draftDone": "This draft has nothing left to recover.",

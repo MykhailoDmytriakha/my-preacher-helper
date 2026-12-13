@@ -10,6 +10,7 @@ import { createOutlineTitleDraftStore } from '@/data-engine/outlineTitleDrafts.c
 import { localPlanCellEmergencyStorage } from '@/data-engine/planCellEmergency.client';
 import { applyCommand } from '@/data-engine/protocol';
 import { DataEngineRuntime } from '@/data-engine/runtime';
+import { localCheckpointReserveStorage } from '@/data-engine/checkpointReserve.client';
 import { localServiceOrderReserveStorage } from '@/data-engine/serviceOrderInputReserve.client';
 import { installStorageHarness } from '@/data-engine/__tests__/storageHarness';
 
@@ -100,7 +101,7 @@ export function documentEngineHarness(initial: ResourceSnapshot, { cached: onDev
     const instance = new DataEngine({ runtime, observer, transport, commits, checkpoints,
       manualScopes: options?.manualScopes ?? createIndexedDbManualScopes(), snapshots, collections, onError: options?.onError,
       recoveryPresence: options?.recoveryPresence, operationId: () => `operation-${++sequence}`,
-      planCellEmergencyStorage: localPlanCellEmergencyStorage, serviceOrderReserveStorage: localServiceOrderReserveStorage });
+      planCellEmergencyStorage: localPlanCellEmergencyStorage, serviceOrderReserveStorage: localServiceOrderReserveStorage, checkpointReserveStorage: localCheckpointReserveStorage });
     const stopEmergency = watchDraftReserves(instance);
     engine = instance;
     return { engine: instance, outlineTitleDrafts, dispose: () => { stopEmergency(); instance.dispose(); },

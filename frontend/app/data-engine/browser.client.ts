@@ -10,6 +10,7 @@ import { heldInSomeTab, holdWhileOpen } from '@/utils/openInTab';
 
 import { collectAbandonedOrdinaryEditors } from './abandonedOrdinaryEditors.client';
 import { createIndexedDbCheckpoints } from './checkpoint.client';
+import { localCheckpointReserveStorage } from './checkpointReserve.client';
 import { createIndexedDbCollectionCursors } from './collectionCursors.client';
 import { CollectionReader } from './collections';
 import { createIndexedDbCommitStore } from './commits.client';
@@ -68,7 +69,7 @@ export function createBrowserDataEngine({ onError }: { onError?: (error: unknown
   const engine = new DataEngine({
     runtime, observer, transport, checkpoints: createIndexedDbCheckpoints(commitCollection.collect), collections,
     snapshots, operationId: newClientId, onError: report, localWriteback: retiredWrites,
-    planCellEmergencyStorage: localPlanCellEmergencyStorage, serviceOrderReserveStorage: localServiceOrderReserveStorage,
+    planCellEmergencyStorage: localPlanCellEmergencyStorage, serviceOrderReserveStorage: localServiceOrderReserveStorage, checkpointReserveStorage: localCheckpointReserveStorage,
     recoveryPresence: {
       hold: (owner, kind, id) => holdWhileOpen(recoveryPresenceKey(owner, kind, id)),
       held: (owner, kind, id) => heldInSomeTab(recoveryPresenceKey(owner, kind, id)),

@@ -69,7 +69,7 @@ function EngineCouncilConductPage({ councilId }: { councilId: string }) {
     <DataSyncStatus subject={document.recoveryIdentity} status={document.status} error={document.error} errorWords={document.errorWords} className="mb-4"
       comparison={comparison} onRetry={() => document.refresh()} onKeepLocal={() => document.keepLocal(shownChoice)} onAcceptRemote={() => document.acceptRemote(shownChoice)}
       recoveryChoices={recovery.choices} onRecover={recovery.recover}
-      recoveryLoading={recovery.loading} recoveryError={recovery.error} onDiscardRecovery={recovery.discard} />
+      recoveryLoading={recovery.loading} onRetryRecovery={recovery.refresh} recoveryError={recovery.error} onDiscardRecovery={recovery.discard} />
     <CouncilConductContent councilId={councilId} source={{
       council: document.council, loading: document.loading,
       recordTopicOutcome: (id: string, outcome: TopicOutcome) => { void document.recordTopicOutcome(id, outcome, false).catch(report); },

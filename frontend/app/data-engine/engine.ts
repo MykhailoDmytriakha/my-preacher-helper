@@ -14,6 +14,7 @@ import { captureAnalysisReshape, type StudyAnalysisWrite } from './analysisResha
 import { ANALYSIS_RESHAPE_FIELDS, sameAnalysisFrame } from './analysisReshapeFields';
 import { isAnchoredPlacementRefusal } from './anchoredRowPlacement';
 import { originalAutosaveStillApplies, pendingAutosaveReceipts, PendingStartupAutosave, recoverableAutosaves, serviceInputWithUnchangedOpening, serviceOrderAutosaveSource } from './automaticDraftResume';
+import { CheckpointReserve, type CheckpointReserveStorage } from './checkpointReserve';
 import { closedCopySettlement } from './checkpointStorage.client';
 import { closedManualSave, canCheckClosedManualSave, latestMatchingManualSave, serverMatchesClosedManualSave } from './closedManualSave';
 import { collectionDocumentViews } from './collectionView';
@@ -167,6 +168,8 @@ export interface DataEngineOptions {
   localWriteback?: LocalWriteback;
   planCellEmergencyStorage?: PlanCellEmergencyStorage;
   serviceOrderReserveStorage?: ServiceOrderReserveStorage;
+  /** A second copy of an editor's words while the device's database refuses them. */
+  checkpointReserveStorage?: CheckpointReserveStorage;
   /** Optional device-local knowledge used only by recovery choice lists. */
   recoveryPresence?: RecoveryPresencePort;
   /** A failure of background work, with the document or collection it concerns when there is one. */
@@ -284,6 +287,7 @@ interface EditorEntry {
   autoSaveOnResume?: boolean;
   planCellEmergency?: PlanCellEmergency;
   serviceOrderInputReserve?: ServiceOrderInputReserve;
+  checkpointReserve?: CheckpointReserve;
   serviceOrderAutosave?: ServiceOrderAutosave;
   retirement?: { owner: string; generation: number; editorId: string; resource: ResourceRef };
   manualChoices?: ManualChoiceSources;
@@ -517,6 +521,8 @@ export class DataEngine {
     for (const entry of this.editors.values()) {
       entry.planCellEmergency?.preserve();
       entry.serviceOrderInputReserve?.preserve();
+      const unwritten = entry.controller && !entry.closed ? this.unwrittenRecord(entry.controller) : null;
+      if (unwritten) entry.checkpointReserve?.preserve(unwritten);
     }
   }
 
@@ -668,6 +674,14 @@ export class DataEngine {
     this.assertCurrent(owner, generation);
     if (cached && !sameResource(cached.resource, resource)) throw new Error(CACHED_IDENTITY_MISMATCH);
     return cached;
+  }
+
+  /** A failed handoff blocks reopening this screen. Its words are for reading, never a confirmed revision. */
+  peekClosingDraft(resource: ResourceRef, slot: string): DocumentData | null {
+    const owner = this.requireOwner();
+    this.validateResource(resource, owner);
+    return this.localWriteback.readOnlyDraft(owner, address => address.kind === 'closing-save'
+      && Boolean(address.resource && sameResource(address.resource, resource)) && isDocumentEditorSlot(address.id, resource, slot));
   }
 
   async peekRemote(resource: ResourceRef, options?: EngineReadOptions): Promise<ResourceSnapshot> {
@@ -1781,6 +1795,7 @@ export class DataEngine {
     const repairing = this.localWriteback.retry(owner, address => address.kind === 'checkpoint' && (!resource || Boolean(address.resource && sameResource(address.resource, resource))));
     if (repairing) await repairing;
     this.assertCurrent(owner, generation);
+    await this.importCheckpointReserves(owner, generation, resource, this.recoveryStore());
     const stored = await this.recoveryStore().listRecoverable(owner, resource && copy(resource));
     this.assertCurrent(owner, generation);
     return stored.filter(({ record }) => !this.editors.has(record.editorId) && (!matches || matches(record)));
@@ -1829,6 +1844,48 @@ export class DataEngine {
           ...(fieldAnswer?.kind === 'source-notes' && { sourceNoteChoiceEditorId: fieldAnswer.editorId }),
           ...(fieldAnswer?.kind === 'comment-place' && { commentPlaceChoiceEditorId: fieldAnswer.editorId }) }];
       });
+  }
+
+  /**
+   * The words an editor's device write was refused for, kept beside it in the draft layer (`CheckpointReserve`): once the database
+   * answers they become an ordinary recoverable draft of their own, and the reserve is given up. A live editor still owns its words.
+   */
+  private async importCheckpointReserves(owner: string, generation: number, resource: ResourceRef | undefined, store: CheckpointRecoveryStore): Promise<void> {
+    const storage = this.options.checkpointReserveStorage;
+    if (!storage) return;
+    for (const resourceId of resource ? [resource.id] : storage.documents(owner)) {
+      for (const reserve of storage.list(owner, resourceId)) {
+        const { record, editorId } = reserve;
+        const about = record.checkpoint.confirmed.resource;
+        if ((resource && !sameResource(about, resource)) || this.editors.has(editorId)) continue;
+        const held = await this.recoveryPresence.held(owner, 'checkpoint', recoveryCheckpointId(owner, editorId));
+        this.assertCurrent(owner, generation);
+        if (held === true) continue;
+        // With no presence information, release only after a durable copy exists. Retirement
+        // checks the exact capture token and contents, preserving a later edit in a live tab.
+        const stored = await store.listRecoverable(owner, copy(about));
+        this.assertCurrent(owner, generation);
+        const backupEditorId = editorIdentity('checkpoint-reserve', about, editorSlot(editorId) ?? 'default', reserve.token);
+        // Edit counters belong to one opening. Equal words in a separate tab can still change independently.
+        if (stored.some(({ record: kept }) => (kept.editorId === editorId || kept.editorId === backupEditorId)
+          && kept.checkpoint.editGeneration >= record.checkpoint.editGeneration
+          && equalValues(kept.checkpoint.draft, record.checkpoint.draft))) {
+          reserve.retire();
+          continue;
+        }
+        try {
+          await store.create({ ...record, editorId: backupEditorId, autoSaveOnResume: false });
+        } catch (error) {
+          this.assertCurrent(owner, generation);
+          // Two openings may bring the same reserve over; neither replaces the copy the other made.
+          if (!await store.read(owner, backupEditorId)) throw Object.assign(new Error('Could not import a reserved draft'), {
+            code: 'checkpoint-reserve-refused', cause: error,
+          });
+        }
+        this.assertCurrent(owner, generation);
+        reserve.retire();
+      }
+    }
   }
 
   /** Import only a closed writer's exact reserve. A live writer still owns its in-flight checkpoint. */
@@ -3283,12 +3340,15 @@ export class DataEngine {
     const frozen = copy(resource);
     const serviceInput = frozen.collection === 'serviceOrders' && isDocumentEditorSlot(editorId, frozen, SERVICE_ORDER_INPUT_SLOT);
     if (serviceInput) this.serviceOrderEditorsOpenedHere.add(editorId);
+    const planCellEmergency = frozen.collection === 'sermons' && this.options.planCellEmergencyStorage
+      ? new PlanCellEmergency(owner, editorId, this.options.planCellEmergencyStorage) : undefined;
+    const serviceOrderInputReserve = this.options.serviceOrderReserveStorage && serviceInput
+      ? new ServiceOrderInputReserve(owner, frozen.id, editorId, this.options.serviceOrderReserveStorage) : undefined;
     const entry: EditorEntry = {
-      autoSaveOnResume: options?.autoSaveOnResume,
-      planCellEmergency: frozen.collection === 'sermons' && this.options.planCellEmergencyStorage
-        ? new PlanCellEmergency(owner, editorId, this.options.planCellEmergencyStorage) : undefined,
-      serviceOrderInputReserve: this.options.serviceOrderReserveStorage && serviceInput
-        ? new ServiceOrderInputReserve(owner, frozen.id, editorId, this.options.serviceOrderReserveStorage) : undefined,
+      autoSaveOnResume: options?.autoSaveOnResume, planCellEmergency, serviceOrderInputReserve,
+      checkpointReserve: this.options.checkpointReserveStorage
+        ? new CheckpointReserve(owner, frozen.id, editorId, this.options.checkpointReserveStorage, planCellEmergency ?? serviceOrderInputReserve)
+        : undefined,
       presence: this.recoveryPresence.hold(owner, 'checkpoint', [recoveryCheckpointId(owner, editorId), ...recoverySourceIds]),
       initializing: null,
       controller: null, stopObservation: null, stopController: null, closed: false,
@@ -3515,6 +3575,13 @@ export class DataEngine {
         this.emit(entry);
       };
       entry.stopController = controller.subscribe(updateCache);
+      // Words the database refused: a second copy at once, and given up when the database has taken them.
+      const stopReserve = controller.subscribe(() => {
+        if (controller.hasRefusedWrite()) { const record = this.unwrittenRecord(controller); if (record) entry.checkpointReserve?.preserve(record); }
+        else if (!this.unwrittenRecord(controller)) entry.checkpointReserve?.retire();
+      });
+      const stopUpdates = entry.stopController;
+      entry.stopController = () => { stopUpdates?.(); stopReserve(); };
       updateCache();
       assertOpening();
       const active = () => {
@@ -4242,7 +4309,7 @@ export class DataEngine {
           // another opening of this resource, even if no checkpoint discovery has to read the queue.
           const pendingSaves = actions.length
             ? this.keepClosingActionSaves(owner, generation, editorId, controller.settled(), actions, record, closingRequests, leaving?.checkpoint, outlineStage)
-            : leaving ? this.keepClosingSave(owner, generation, editorId, controller.settled(), leaving.checkpoint, record, closingRequests, leaving.predecessorId) : undefined;
+            : leaving ? this.keepClosingSave(owner, generation, editorId, controller.settled(), leaving.checkpoint, record, closingRequests, leaving.predecessorId, entry.checkpointReserve) : undefined;
           const saving = flush && outlineStage ? Promise.all([outlineStage, pendingSaves]).then(([outline]) => {
             if (!this.current(owner, generation)) return;
             const latest = this.leavingCheckpoint(outline.record.checkpoint, outline.result);
@@ -4252,7 +4319,7 @@ export class DataEngine {
           // With no request taking the last words along, retain the unwritten checkpoint.
           const unwritten = stage ? this.closingRecord(controller) : current && !leaving ? this.unwrittenRecord(controller) : null;
           const keeping = unwritten ? this.keepUnwritten(unwritten, owner, generation,
-            Promise.allSettled([controller.settled(), saving]), frozen, closingRequests, entry.planCellEmergency, stage) : undefined;
+            Promise.allSettled([controller.settled(), saving]), frozen, closingRequests, entry.planCellEmergency, stage, entry.checkpointReserve) : undefined;
           const writing = saving && keeping ? Promise.all([saving, keeping]) : keeping ?? saving;
           this.close(entry, writing);
           if (this.editors.get(editorId) === entry) this.editors.delete(editorId);
@@ -4299,19 +4366,29 @@ export class DataEngine {
 
   /** A page being left writes its request and checkpoint and nothing more; the retention sweep waits for the next pass. */
   private keepClosingSave(owner: string, generation: number, editorId: string, settled: Promise<void>,
-    checkpoint: SessionCheckpoint, record: EditorRecord | null, closingRequests: CommitRequest[], predecessorId?: string): Promise<void> {
+    checkpoint: SessionCheckpoint, record: EditorRecord | null, closingRequests: CommitRequest[], predecessorId?: string,
+    reserve?: CheckpointReserve): Promise<void> {
     const capture = this.commits.admitSave(editorId, checkpoint);
     const project = record && ((request: CommitRequest) => reconcileRecoveryRecord(record, [...closingRequests, request]));
     const pending = this.retainLocal({ address: { owner, kind: 'closing-save', id: editorId, resource: checkpoint.confirmed.resource },
+      readOnlyDraft: () => copy(checkpoint.draft),
       persist: async () => {
         // The latest words were frozen on exit. An earlier Save can still be finishing its local transaction.
         await settled.catch(() => undefined);
-        const request = await capture({ ...(predecessorId && { predecessorId }), ...(project && { checkpoint: project }),
-          followClosingCapture: true, deferRetention: true });
-        if (request) {
-          closingRequests.push(request);
-          if (project && !this.options.commits.createWithCheckpoint) await this.options.checkpoints.put(project(request));
-        } else if (record && checkpoint.planCellDrafts) await this.options.checkpoints.put(record);
+        // Once the screen has left, this handoff owns any refusal and the retry that repairs it.
+        try {
+          const request = await capture({ ...(predecessorId && { predecessorId }), ...(project && { checkpoint: project }),
+            followClosingCapture: true, deferRetention: true });
+          if (request) {
+            closingRequests.push(request);
+            if (project && !this.options.commits.createWithCheckpoint) await this.options.checkpoints.put(project(request));
+          } else if (record && checkpoint.planCellDrafts) await this.options.checkpoints.put(record);
+          else return;
+        } catch (error) {
+          if (record) reserve?.preserve(record);
+          throw error;
+        }
+        reserve?.retire();
       } }, generation);
     void pending.then(() => { if (this.current(owner, generation)) this.backgroundDrain(); }, () => undefined);
     return pending;
@@ -4378,7 +4455,7 @@ export class DataEngine {
       ? this.keepClosingActionSaves(owner, generation, editorId, settled, actions, this.closingRecord(controller), requests, undefined, outlineStage)
       : undefined;
     const keeping = unwritten ? this.keepUnwritten(unwritten, owner, generation,
-      saving ? Promise.allSettled([settled, saving]) : settled, undefined, requests, entry.planCellEmergency, stage) : undefined;
+      saving ? Promise.allSettled([settled, saving]) : settled, undefined, requests, entry.planCellEmergency, stage, entry.checkpointReserve) : undefined;
     return saving && keeping ? Promise.all([saving, keeping]) : saving ?? keeping;
   }
 
@@ -4390,21 +4467,23 @@ export class DataEngine {
   /** The old queue finishes before its immutable last checkpoint can repair the same identity. */
   private keepUnwritten(record: EditorRecord, owner: string, generation: number, pending: Promise<unknown>, about?: FailureAddress,
     closingRequests: readonly CommitRequest[] = [], planCellEmergency?: PlanCellEmergency,
-    stage?: Promise<EditorRecord | null>): Promise<void> {
+    stage?: Promise<EditorRecord | null>, reserve?: CheckpointReserve): Promise<void> {
     return this.retainLocal({ address: { owner, kind: 'checkpoint', id: record.editorId, resource: record.checkpoint.confirmed.resource },
       persist: async () => {
         await pending.catch(() => undefined);
         const unwritten = stage ? await stage : record;
         if (!unwritten) return;
         const next = closingRequests.length ? reconcileRecoveryRecord(unwritten, closingRequests) : unwritten;
-        await this.options.checkpoints.put(next);
+        try { await this.options.checkpoints.put(next); }
+        catch (error) { reserve?.preserve(next); throw error; }
+        reserve?.retire();
         planCellEmergency?.stored(next.checkpoint);
       } }, generation, about);
   }
 
   private retainLocal(handoff: LocalWriteHandoff, generation: number, failureAddress?: FailureAddress): Promise<void> {
     const resource = failureAddress ?? handoff.address.resource ?? (handoff.address.kind === 'membership' ? { collection: 'series' } : undefined);
-    const pending = this.localWriteback.write(handoff.address, () => resource ? about(resource, handoff.persist()) : handoff.persist());
+    const pending = this.localWriteback.write(handoff.address, () => resource ? about(resource, handoff.persist()) : handoff.persist(), handoff.readOnlyDraft);
     this.background(pending, handoff.address.owner, generation, resource);
     return pending;
   }

@@ -195,7 +195,7 @@ function EngineCouncilDetailWorkspace({ councilId }: { councilId: string }) {
       <DataSyncStatus subject={document.recoveryIdentity} status={document.status} error={document.error} errorWords={document.errorWords} className="mb-4"
         comparison={comparison} onRetry={() => document.refresh()} onKeepLocal={() => document.keepLocal(shownChoice)} onAcceptRemote={() => document.acceptRemote(shownChoice)}
         recoveryChoices={recovery.choices} onRecover={recovery.recover}
-        recoveryLoading={recovery.loading} recoveryError={recovery.error} onDiscardRecovery={recovery.discard} />
+        recoveryLoading={recovery.loading} onRetryRecovery={recovery.refresh} recoveryError={recovery.error} onDiscardRecovery={recovery.discard} />
     </RecordReadSummary>
     {document.actions?.map(action => <DataMembershipStatus key={action.id} action={{ durable: true, phase: 'submitted',
       error: null, delivery: action.delivery, retry: document.refresh, discard: () => document.discardAction(action.id) }} />)}

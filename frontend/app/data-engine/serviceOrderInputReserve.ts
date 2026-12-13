@@ -1,6 +1,6 @@
 import { boundedCapturedActionTime } from './actionClock';
 import { equalValues } from './fieldValues';
-import { readServiceOrderInputValue, serviceOrderInputKey } from './serviceOrderInput';
+import { projectServiceOrderInput, readServiceOrderInputValue, serviceOrderInputKey } from './serviceOrderInput';
 
 import type { ServiceOrderInput } from './serviceOrderInput';
 import type { SessionCheckpoint } from './session';
@@ -68,6 +68,18 @@ export class ServiceOrderInputReserve {
     const copy = this.storage.write(this.owner, this.serviceId, this.editorId, payload);
     const previous = this.pending.get(key);
     this.pending.set(key, { payload, copy: copy ?? previous?.copy });
+  }
+
+  /** A matching opening and the latest input, including any unparsed references, must be stored. */
+  coversDraft(checkpoint: SessionCheckpoint): boolean {
+    if (!checkpoint.serviceOrderInputs || !checkpoint.draft || !this.pending.size) return false;
+    let projected = checkpoint.confirmed.value;
+    for (const key of Object.keys(checkpoint.serviceOrderInputs)) {
+      const held = this.pending.get(key);
+      if (!held?.copy || !equalValues(held.copy.payload, held.payload) || !includesServiceOrderReserve(checkpoint, held.payload)) return false;
+      projected = projectServiceOrderInput(projected, held.payload.input);
+    }
+    return equalValues(projected, checkpoint.draft);
   }
 
   preserve(): void {

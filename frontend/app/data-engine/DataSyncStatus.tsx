@@ -98,6 +98,8 @@ export interface DataSyncStatusProps {
   onDiscardRecovery?: (action: () => Promise<void>) => Promise<void>;
   recoveryLoading?: boolean;
   recoveryError?: string | null;
+  /** A failed draft search retries only the search, never the document's pending writes. */
+  onRetryRecovery?: () => Promise<void>;
   /** The one left choice is selected at once (a panel of actions that did not happen). */
   selectSingleChoice?: boolean;
   /** Names what this status is about when it stands apart from its screen (e.g. the settings). */
@@ -189,7 +191,7 @@ function OutlineVersionChoices({ comparison, busy, localAllowed, remoteAllowed, 
 const GONE = Symbol('gone');
 
 /** Present the engine's decisions; conflict detection and merge policy stay in the engine. */
-export function DataSyncStatus({ subject, status, deliveryCovered = false, error, errorWords, onKeepLocal, onAcceptRemote, onRetry, recoveryChoices = [], reviewRecoveryId, onRecover, onDiscardRecovery, recoveryLoading = false, recoveryError, selectSingleChoice = false, title, comparison, fieldReview, conflictCopy, workspaceNotice = false, className = '' }: DataSyncStatusProps) {
+export function DataSyncStatus({ subject, status, deliveryCovered = false, error, errorWords, onKeepLocal, onAcceptRemote, onRetry, recoveryChoices = [], reviewRecoveryId, onRecover, onDiscardRecovery, recoveryLoading = false, recoveryError, onRetryRecovery, selectSingleChoice = false, title, comparison, fieldReview, conflictCopy, workspaceNotice = false, className = '' }: DataSyncStatusProps) {
   const { t } = useTranslation();
   const outlet = useSyncOutlet(subject);
   const sayNotice = useFailureNotice();
@@ -352,7 +354,11 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
       {!fieldChoices && !outlineReview && !completeReview && !conflictBanner && accept && <button type="button" className={buttonClass} disabled={busy} onClick={() => run(deleting ? accept : () => chooseStored(accept))}>{deleting ? t('dataSync.keepRecord') : conflictPresentation?.actions?.stored ?? t('dataSync.acceptRemote')}</button>}
       {showRetry && onRetry && <button type="button" className={buttonClass} disabled={busy} onClick={() => run(onRetry)}>{t('dataSync.retry')}</button>}
     </div>}
-    {recoveryError && <p role="alert" className="text-rose-700 dark:text-rose-300">{recoveryError}</p>}
+    {recoveryError && <div className="space-y-2">
+      <p role="alert" className="text-rose-700 dark:text-rose-300">{recoveryError}</p>
+      {onRetryRecovery && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
+        onClick={() => run(onRetryRecovery)}>{t('dataSync.retryDrafts')}</button>}
+    </div>}
     {recoveryChoices.length > 0 && <div className="space-y-2 rounded-lg border border-gray-300 p-3 dark:border-gray-600">
       {!review && !confirmedOnly && <label className="block"><span>{selected?.pickerLabel ?? t('dataSync.recoveryLabel')}</span>
         <select className="mt-1 block w-full rounded border border-gray-300 bg-transparent px-2 py-1 dark:border-gray-600" value={selected?.id ?? ''} disabled={busy || recoveryLoading} onChange={event => setSelectedId(event.target.value)}>

@@ -34,6 +34,7 @@ export type FailureWords =
 const SAID = new Set(['read-only', 'said']);
 // A Map, not an object: a code such as 'constructor' must not find the prototype.
 const KNOWN = new Map<string, string>([
+  ['checkpoint-reserve-refused', 'dataSync.failure.reserveWaiting'],
   ['storage-silent', 'dataSync.readOnly.storage'],
   ['use-new-copy', 'dataSync.failure.deleted'],
   ['series-list-incomplete', 'dataSync.failure.seriesListIncomplete'],

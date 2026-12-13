@@ -61,6 +61,6 @@ export function StudyNoteSessionFeedback({ document, onRecover }: {
         comparison={comparison} onKeepLocal={() => document.keepLocal(checkpoint)}
         onAcceptRemote={() => document.acceptRemote(checkpoint)}
         recoveryChoices={canRecover ? recovery.choices : []} recoveryLoading={recovery.loading}
-        recoveryError={canRecover ? recovery.error : null} onRecover={recovery.recover}
+        onRetryRecovery={recovery.refresh} recoveryError={canRecover ? recovery.error : null} onRecover={recovery.recover}
         onDiscardRecovery={recovery.discard} />;
 }

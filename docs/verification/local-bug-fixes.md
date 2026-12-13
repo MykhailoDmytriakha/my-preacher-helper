@@ -14375,3 +14375,9 @@ The combined red and green ordering runs are in `dec13-editor-and-actions/runs/f
 The comparison previously disappeared whenever the request changed another field of the group as well. Use the existing single-field conflict and keep independent changes. A fixed example and generated histories exercise mixed saves.
 
 On the emulator the old group page asked for a choice without either number. Hidden Chrome on the new build showed 61 and 78 minutes. Taking 78 kept the laptop's block content after reload. See `dec13-editor-and-actions`, the failing and passing `groupDurationBody` runs on after-x and after-y and the focused tests in `f-orders-from-e-*`.
+
+### 2026-12-13 — Keep a device copy when the editor cannot save its checkpoint (BUG-20261204-general-editor-keeps-no-device-copy-when-store-refuses)
+
+The general editor relied on memory after a refused device write. Preserve a separate draft when possible, including a quick departure before the write returns. Import it once and wait for the person's choice when it is a recovery. A matching text in a different tab is insufficient to retire a copy. A plan or service field's own reserve covers the draft only when it contains the entire edit.
+
+Five baseline failures, the plan and service duplicates and a repeat offer without Web Locks are documented under `dec13-editor-and-actions/runs`. The reserve tests passed 23/23, with 1,830 combined checks on the candidate. Hidden Chrome on emulators covered note, council, service and plan. After a second forced IndexedDB refusal the note still offered to retry recovery. With space available the chosen words reached the server once. An additional reload showed no stale draft. The service and plan each kept one copy. No actual disk was filled. Simultaneous refusal by both stores or sudden loss of power before a departure signal cannot be covered by a browser-side fallback.

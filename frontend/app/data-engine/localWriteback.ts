@@ -1,6 +1,6 @@
 import { holdUnwrittenWork, releaseUnwrittenWork } from '@/utils/deviceStorage';
 
-import type { ResourceRef } from './types';
+import type { DocumentData, ResourceRef } from './types';
 
 export interface LocalWriteAddress {
   owner: string;
@@ -13,6 +13,8 @@ export interface LocalWriteAddress {
 export interface LocalWriteHandoff {
   address: LocalWriteAddress;
   persist(): Promise<void>;
+  /** An immutable closing Save can show its own words while the device refuses them. */
+  readOnlyDraft?: () => DocumentData | null;
 }
 
 /** Finish the admitted queue before repairing its last local copy. UI authority ends separately. */
@@ -29,6 +31,7 @@ export function retireLocalWrite(address: LocalWriteAddress, pending: Promise<un
 interface Attempt<T = unknown> {
   address: LocalWriteAddress;
   key: string;
+  readOnlyDraft?: LocalWriteHandoff['readOnlyDraft'];
   operation: () => Promise<T>;
   running: Promise<T> | null;
 }
@@ -38,14 +41,20 @@ export class LocalWriteback {
   private readonly pending = new Map<string, Attempt>();
   private readonly tails = new Map<string, Promise<unknown>>();
 
-  write<T>(address: LocalWriteAddress, operation: () => Promise<T>): Promise<T> {
+  write<T>(address: LocalWriteAddress, operation: () => Promise<T>, readOnlyDraft?: LocalWriteHandoff['readOnlyDraft']): Promise<T> {
     const key = JSON.stringify([address.owner, address.kind, address.id]);
-    const attempt: Attempt<T> = { address: { ...address, ...(address.resource ? { resource: { ...address.resource } } : {}) }, key, operation, running: null };
+    const attempt: Attempt<T> = { address: { ...address, ...(address.resource ? { resource: { ...address.resource } } : {}) }, key, operation, readOnlyDraft, running: null };
     const superseded = this.pending.get(key);
     if (superseded) releaseUnwrittenWork(superseded);
     this.pending.set(key, attempt);
     holdUnwrittenWork(attempt);
     return this.start(attempt);
+  }
+
+  /** A second candidate is a different action. Do not pick one for the person. */
+  readOnlyDraft(owner: string, matches: (address: LocalWriteAddress) => boolean): DocumentData | null {
+    const pending = [...this.pending.values()].filter(({ address }) => address.owner === owner && matches(address));
+    return pending.length === 1 ? pending[0].readOnlyDraft?.() ?? null : null;
   }
 
   retry(owner: string, matches: (address: LocalWriteAddress) => boolean = () => true): Promise<void> | undefined {

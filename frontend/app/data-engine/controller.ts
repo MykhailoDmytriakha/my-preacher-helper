@@ -1350,6 +1350,9 @@ export class EditorController {
     return this.durable ? null : this.record();
   }
 
+  /** The device's database refused the last write of these words. */
+  hasRefusedWrite(): boolean { return !this.durable && this.error !== null && this.error !== undefined; }
+
   private record(): EditorRecord {
     return { owner: this.options.owner, editorId: this.options.editorId, checkpoint: this.session.checkpoint(), prepared: this.prepared,
       ...(this.options.autoSaveOnResume !== undefined && { autoSaveOnResume: this.options.autoSaveOnResume }),

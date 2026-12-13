@@ -1,5 +1,6 @@
 import { liveNodeIds } from '@/utils/planTextStorage';
 
+import { equalValues, readField, writeField } from './fieldValues';
 import { matchesPlanCellVersion, planCellOpening, readPlanCellText, settledPlanCellView } from './sermonPlanCellSession';
 
 import type { PlanCellOpening } from './sermonPlanCellSession';
@@ -68,6 +69,21 @@ export class PlanCellEmergency {
 
   covers(nodeId: string, text: string): boolean {
     return this.cells.get(nodeId)?.text === text;
+  }
+
+  /** Replaying just the cells we hold must explain the complete change. */
+  coversDraft({ confirmed, draft, planCellDrafts }: SessionCheckpoint): boolean {
+    if (!confirmed.value || !draft || !planCellDrafts || !this.cells.size) return false;
+    let projected = confirmed.value;
+    for (const [id, proof] of Object.entries(planCellDrafts)) {
+      const cell = this.cells.get(id);
+      if (!cell || !matchesPlanCellVersion(confirmed, cell.opening) || cell.text !== proof.text
+        || readPlanCellText(draft, id) !== cell.text
+        || (cell.pending && (cell.renew || cell.backup?.text !== cell.text) && !cell.isSourceStored?.())) return false;
+      const path = ['planText', id];
+      projected = writeField(projected, path, readField(draft, path));
+    }
+    return equalValues(projected, draft);
   }
 
   preserve(): void {
