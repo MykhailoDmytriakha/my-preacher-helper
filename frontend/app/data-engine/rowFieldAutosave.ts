@@ -746,6 +746,31 @@ export function pendingAutosaveRowFieldRebases(record: CommitRequest) {
       ? pendingRowDetailRebases(record, { [target.field]: action }, target.policy) : []));
 }
 
+/**
+ * Every captured row action with `before === after` is an explicit repeat. A person chose the value that was already shown while their own earlier save of the same value still waited.
+ * The three-way merge sees "no change since the earlier save" and adopts whatever the server holds now, which can be
+ * another device's older action. Put the repeated value back so the server orders it by its own action time.
+ * Nothing changes when the stored value already equals the repeat, so a repeat with nothing in between stays silent.
+ */
+export function retainQueuedRepeats(merged: DocumentData | null, opening: DocumentData | null, draft: DocumentData | null,
+  stored: DocumentData | null, record: CommitRequest): DocumentData | null {
+  if (!merged || !opening || !draft || !stored) return merged;
+  let result = merged;
+  for (const target of targetsFor(record.baseline.resource.collection)) {
+    const field = target.policy.target(target.field);
+    for (const action of record[target.action] ?? []) {
+      if (!equalValues(action.before, action.after)) continue;
+      const shown = [opening, draft, stored, result].map(value => birthAt(value, action.rowId, target));
+      if (shown.some(born => born !== action.rowCreatedAt)) continue;
+      if (!equalValues(fieldAt(opening, action.rowId, target), action.after) || !equalValues(fieldAt(draft, action.rowId, target), action.after)
+        || equalValues(fieldAt(result, action.rowId, target), action.after)) continue;
+      const rows = replaceExistingRowField(result[field.field], action.rowId, action.after, field);
+      if (rows !== undefined) result = { ...result, [field.field]: rows };
+    }
+  }
+  return result;
+}
+
 /** Keep the observed pair whole until the server can compare it with the accepted outline. */
 export function retainQueuedThoughtPlacements(merged: DocumentData | null, opening: DocumentData | null, draft: DocumentData | null,
   stored: DocumentData | null, captured: CommitRequest['thoughtPlacementActions']): DocumentData | null {

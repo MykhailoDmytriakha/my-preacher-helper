@@ -14141,3 +14141,9 @@ No runtime change. No ordinary screen combines this precise synthetic request. T
 - Red on the previous engine in three council and two group scenarios. Three additional direct-rule checks needed the new helper name. All are green in the 335-test run. New unsubmitted words, separate branches, mismatched accounts and refused saves must remain recoverable.
 - Hidden Chrome, local emulators, council section title. Saved while offline, reloaded, renamed, reloaded again, and reconnected. Before the fix the prior title was offered twice. Afterward there was no duplicate on either reopening, both requests were acknowledged and the server retained the final title. Slow or failed local journal reads remain a separate case.
 - Local evidence in `dec12-queue-series/{before,after,proof}`. Production verification uses the public version and repeats the offline scenario only on the matching local build.
+
+### 2026-12-12 — Send an explicit repeat with its own action time (BUG-20261204-reselected-value-waiting-in-queue-is-never-sent)
+
+- Six failures before the fix. Eighteen cases now pass across group duration, step status and thought lock, including later phone actions, missing time, no intervening change, and reads without an edit. Restore only an explicitly captured repeat on the same row incarnation. Do not infer a new action from unchanged form fields.
+- Two hidden Chrome profiles and local Auth/Firestore. On a group block the laptop changed 5 to 10 offline. The phone saved 15. The laptop selected the field and typed 10 again. The second laptop action was present on disk on both builds. Previously the server and reloaded form ended at 15 (revision 3). Now both end at 10 (revision 4), with an empty queue. Compared the reopened forms visually. Unknown time is covered separately by engine tests.
+- Evidence in `dec12-queue-series/repeat` and `proof`. After rollout verify the live version publicly. Run this write scenario on emulators only.

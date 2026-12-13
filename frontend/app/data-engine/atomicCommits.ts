@@ -32,7 +32,7 @@ import { isCapturedPreachDateFieldConflict, preachDateRebaseChoices, retainAutho
 import { alignImplicitPreachStatuses, isCapturedPreachStatusConflict, replacedPreachStatusRows, retainPreachStatusIntent } from './preachStatusAction';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, MAX_RELATION_RESOURCES } from './protocol';
 import { isCapturedRowConflict } from './rowFieldAction';
-import { captureQueuedCreationRowFields, isCapturedAutosaveRowFieldConflict, retainQueuedThoughtPlacements } from './rowFieldAutosave';
+import { captureQueuedCreationRowFields, isCapturedAutosaveRowFieldConflict, retainQueuedRepeats, retainQueuedThoughtPlacements } from './rowFieldAutosave';
 import { projectScratchPlacement } from './scratchPlacementAction';
 import { rebaseSermonChurchFill } from './sermonChurchFill';
 import { planUndoFollowupOpening, SERMON_TEXT_ROOTS, sermonTextLeaves } from './sermonTextOpenings';
@@ -320,7 +320,8 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     const action = target && record[target.evidence];
     const isDateConflict = (conflict: typeof rebased.conflicts[number]) => target && action && isCapturedDateConflict(conflict, action, target);
     const combined = rebased.value.exists ? rebased.value.value as DocumentData : null;
-    const merged = sameGeneration ? retainQueuedThoughtPlacements(combined, ancestor, authored, snapshot.value, record.thoughtPlacementActions) : combined;
+    const placed = sameGeneration ? retainQueuedThoughtPlacements(combined, ancestor, authored, snapshot.value, record.thoughtPlacementActions) : combined;
+    const merged = sameGeneration ? retainQueuedRepeats(placed, ancestor, authored, snapshot.value, record) : placed;
     if (sameGeneration && record.baseline.resource.collection === 'councils' && !equalValues(predecessor.value?.topics, record.value?.topics)) {
       const code = councilTopicConflictCode(rebased.conflicts)
         ?? councilTopicTransitionRefusal(predecessor.value?.topics, record.value?.topics, snapshot.value?.topics, merged?.topics);
