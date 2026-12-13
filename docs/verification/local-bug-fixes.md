@@ -13993,3 +13993,9 @@ Four out of eight compatibility checks failed before the fix. All eight passed a
 `BUG-20261209-hand-move-plan-edges-shared-by-both-boards`, case 3, 2026-12-12. Drag Gift from Grace to Faith and immediately confirm deletion under Faith. The removal now compares with the location the device actually stored. If the move failed, it checks the old location. A change to the words or note still requires review.
 
 All six new checks failed before and passed after. In Chrome on emulators a delayed successful IndexedDB completion used to bring Gift back under Faith, and an aborted write brought it back under Grace. After the fix both paths removed Gift and left Free in place on the server and after reopening. See `artifacts/dec12-remove-during-move`. For release acceptance use a disposable plan and repeat the quick drag and delete.
+
+### Returning to an earlier title while offline
+
+`BUG-20261212-row-title-returns-to-earlier-words`, 2026-12-12. In a council with no calibrated clock, enter Welcome, clear it, enter Welcome again and finally enter Last. A match in an older pending request was making the third save look redundant. Only the latest queued edit of that row and field can cover the input. Tied generations must agree.
+
+Seven tests failed before the change. The client change on its own passed all 17 row tests and 20 additional checks. Coverage includes council sections, group blocks, thoughts, points and subpoints. In headless Chrome on local emulators the fourth save previously caused a version question. The fixed client received four acknowledgements from the unchanged server and reopened with Last. See `artifacts/dec12-repeated-titles`. Repeat on a disposable offline council after release. This test does not cover eviction of old server history.

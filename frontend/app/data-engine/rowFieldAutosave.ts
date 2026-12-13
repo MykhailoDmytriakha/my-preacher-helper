@@ -93,8 +93,22 @@ const sameCapture = (first: Action, second: Action) => first.rowId === second.ro
   && first.rowCreatedAt === second.rowCreatedAt && equalValues(first.before, second.before) && equalValues(first.after, second.after)
   && first.observedRevision === second.observedRevision && first.unseenRevision === second.unseenRevision
   && equalValues(first.time, second.time) && equalValues(first.scope, second.scope);
-const isCaptured = (checkpoint: SessionCheckpoint, action: Action, target: Target) => Object.values(checkpoint.pending)
-  .some(request => request[target.action]?.some(captured => sameCapture(action, captured)));
+
+/** Pending generations belong to this checkpoint, including chains adopted from another editor.
+ * A return to the same words is a new edit after an intervening change to this exact field. */
+function isCaptured(checkpoint: SessionCheckpoint, action: Action, target: Target): boolean {
+  let latest: number | undefined;
+  let covered = false;
+  for (const pending of Object.values(checkpoint.pending)) {
+    if (latest !== undefined && pending.generation < latest) continue;
+    const sent = pending[target.action]?.find(item => item.rowId === action.rowId);
+    if (!sent) continue;
+    // Tied generations must agree. Object keys do not establish an action order.
+    covered = (latest !== pending.generation || covered) && sameCapture(action, sent);
+    latest = pending.generation;
+  }
+  return covered;
+}
 
 export function hasRowProofTarget(collection: string, key: string): boolean {
   return targetsFor(collection).some(target => target.draft === key);
