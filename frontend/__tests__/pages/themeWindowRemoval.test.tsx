@@ -72,7 +72,7 @@ it('new basis window open with typed words, the theme is deleted on the other de
 });
 
 /** «New group» and «+ Question» of a theme deleted on the other device: «Save» writes nothing (no group, no question pointing at the theme). */
-it.each([['new group', 'hardQuestions.theme.actions'], ['new question', 'hardQuestions.addQuestion']])('%s window: «Save» on a deleted theme writes nothing and keeps the words', async (name, opener) => {
+it.each([['new group', 'hardQuestions.theme.actions']])('%s window: «Save» on a deleted theme writes nothing and keeps the words', async (name, opener) => {
   stand = await startPageStand({ resource, value: theme as never, setBrowser: browser => { mockBrowser = browser; }, page: () => <ThemePage /> });
   await stand.settle(1000);
   fireEvent.click(screen.getByRole('button', { name: opener }));
@@ -93,4 +93,32 @@ it.each([['new group', 'hardQuestions.theme.actions'], ['new question', 'hardQue
   expect(jest.mocked(toast.success)).not.toHaveBeenCalled();
   expect([...stand.world.server.documents.keys()].filter(path => path.startsWith('hardQuestions/'))).toEqual([]);
   expect(((await stand.world.snapshot(resource)).value as { groups?: unknown[] } | null)).toBeNull();
+});
+
+/**
+ * «+ Question» typed on a theme that is then deleted on the other device: the reason stands in the window itself, the deleted theme is no
+ * longer chosen (nor offered), the words stay, and «Save» writes the question without a theme only when the person presses it.
+ */
+it('new question window says in itself that its theme is gone, no longer chooses that theme, and keeps the words', async () => {
+  stand = await startPageStand({ resource, value: theme as never, setBrowser: browser => { mockBrowser = browser; }, page: () => <ThemePage /> });
+  await stand.settle(1000);
+  fireEvent.click(screen.getByRole('button', { name: 'hardQuestions.addQuestion' }));
+  await stand.settle(300);
+  act(() => { fireEvent.change(document.querySelector('#hq-new-question') as HTMLTextAreaElement, { target: { value: 'Words for a gone theme' } }); });
+  await stand.settle(100);
+  const chosen = () => (document.querySelector('[role=dialog] select') as HTMLSelectElement | null)?.value;
+  expect(chosen()).toBe('theme-x');
+  await stand.phone.open(resource);
+  await stand.phone.remove(resource);
+  await act(async () => { await stand.laptop.refresh(resource); });
+  await finish(stand);
+  const dialog = document.querySelector('[role=dialog]') as HTMLElement;
+  expect(dialog.textContent).toContain('hardQuestions.dialogs.themeGone');
+  expect(chosen()).toBe('');
+  expect([...dialog.querySelectorAll('select option')].map(option => (option as HTMLOptionElement).value)).not.toContain('theme-x');
+  expect((document.querySelector('#hq-new-question') as HTMLTextAreaElement).value).toBe('Words for a gone theme');
+  await act(async () => { fireEvent.submit(dialog.querySelector('form')!); });
+  await finish(stand);
+  const written = [...stand.world.server.documents.entries()].filter(([path]) => path.startsWith('hardQuestions/'));
+  expect(written.map(([, document_]) => (document_ as { themeId?: string }).themeId)).not.toContain('theme-x');
 });

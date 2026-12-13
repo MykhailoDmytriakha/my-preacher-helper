@@ -338,10 +338,10 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
       })}
 
       {dialog?.kind === 'question' && (
-        <NewQuestionDialog library={library} initialThemeId={themeId} initialGroupId={dialog.groupId ?? ''} currentTheme={theme} onClose={() => setDialog(null)}
+        <NewQuestionDialog library={library} goneThemeId={goneWhileOpen ? themeId : undefined} initialThemeId={themeId} initialGroupId={dialog.groupId ?? ''} currentTheme={theme} onClose={() => setDialog(null)}
           onCreate={async (input, then) => {
             // The theme is gone: nothing is written (not even a question pointing at it), the window keeps its words.
-            if (goneWhileOpen) { failed(); return false; }
+            if (goneWhileOpen && input.themeId === themeId) { failed(); return false; }
             try {
               const id = await section.createQuestion(input);
               setDialog(null);

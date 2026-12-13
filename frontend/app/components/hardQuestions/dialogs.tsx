@@ -1,7 +1,7 @@
 'use client';
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 
 import FormDialog, { FormActions, FormButton } from '@/components/ui/FormDialog';
@@ -117,18 +117,28 @@ function placeOfNew(themes: readonly HardQuestionTheme[], themeId: string, group
  * or a group named right here. Written down to be answered later (it waits on the section's first page), or opened
  * at once to answer.
  */
-export function NewQuestionDialog({ library, initialText = '', initialThemeId = NONE, initialGroupId = NONE, currentTheme = null, onClose, onCreate }: {
-  library: HardQuestionLibrary; initialText?: string; initialThemeId?: string; initialGroupId?: string; currentTheme?: HardQuestionTheme | null; onClose: () => void;
+export function NewQuestionDialog({ library, initialText = '', initialThemeId = NONE, initialGroupId = NONE, currentTheme = null, goneThemeId, onClose, onCreate }: {
+  library: HardQuestionLibrary; initialText?: string; initialThemeId?: string; initialGroupId?: string; currentTheme?: HardQuestionTheme | null;
+  /** A theme deleted on another device while this window is open: it is no longer offered, and the question says so in the window. */
+  goneThemeId?: string; onClose: () => void;
   /** Resolves `false` when the question was not written: the window stays with its words and its kept copy. */
   onCreate: (input: NewQuestion, then: 'later' | 'answer') => Promise<void | boolean>;
 }) {
   const { t } = useTranslation();
-  const themes = pickerThemes(library, currentTheme);
+  const themes = pickerThemes(library, currentTheme).filter(theme => theme.id !== goneThemeId);
   const [title, setTitle] = useState(initialText);
   const [themeId, setThemeId] = useState(library.themeById.has(initialThemeId) || currentTheme?.id === initialThemeId ? initialThemeId : NONE);
   const [groupId, setGroupId] = useState(initialGroupId);
   const [newGroupTitle, setNewGroupTitle] = useState<string | null>(null);
   const [saving, setSaving] = useState<'later' | 'answer' | null>(null);
+  // The theme this question was meant for is gone: leave it, keep the words, and say it where the person reads.
+  const themeGone = Boolean(goneThemeId) && (themeId === goneThemeId || initialThemeId === goneThemeId);
+  useEffect(() => {
+    if (!goneThemeId) return;
+    setThemeId(current => current === goneThemeId ? NONE : current);
+    setGroupId(current => themeId === goneThemeId ? NONE : current);
+    setNewGroupTitle(current => themeId === goneThemeId ? null : current);
+  }, [goneThemeId, themeId]);
   // «Отмена» asks before it drops what was typed, as the window's «×» does (`FormActions` asks the same way).
   const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
   const unsaved = title.trim() !== initialText.trim() || Boolean(newGroupTitle?.trim());
@@ -170,6 +180,7 @@ export function NewQuestionDialog({ library, initialText = '', initialThemeId = 
         {draft.offered && <UnsavedDraftOffer window preview={[draft.offered.title, draft.offered.newGroupTitle].filter(Boolean).join('\n')}
           onRestore={() => draft.restore(words => { setTitle(words.title); setThemeId(words.themeId); setGroupId(words.groupId); setNewGroupTitle(words.newGroupTitle); })} onDiscard={draft.discard} />}
         {draft.dialog}
+        {themeGone && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-50">{t('hardQuestions.dialogs.themeGone')}</p>}
         <div>
           <label className={labelClass} htmlFor="hq-new-question">{t('hardQuestions.dialogs.asked')}</label>
           <TextareaAutosize id="hq-new-question" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} minRows={2} maxRows={6}

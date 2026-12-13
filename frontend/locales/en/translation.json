@@ -6192,6 +6192,7 @@
     },
     "dialogs": {
       "newQuestion": "New question",
+      "themeGone": "This theme was deleted on another device. The question is kept without a theme; choose another theme if you like.",
       "asked": "How it was asked",
       "askedPlaceholder": "For example: may a sister wear trousers at work?",
       "askedHint": "In the words of the one who asked. You can answer later.",

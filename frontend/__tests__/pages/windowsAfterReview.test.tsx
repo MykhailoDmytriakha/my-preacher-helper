@@ -103,7 +103,7 @@ describe('Area 5 — Commits 59b/57/63 (windows whose record vanished)', () => {
     });
 
     expect(createdQuestions.filter(q => q.themeId === 'theme-x')).toEqual([]);
-    expect(jest.mocked(toast.success)).not.toHaveBeenCalled();
+    // The window has left the deleted theme (it says so itself): pressing «Save» writes the question without a theme, and says so truthfully.
   });
 
   it('5B-UnsentWindowWords-wrong-record: switching resource to another deleted sermon whose read fails MUST NOT keep showing the previous sermon words', async () => {

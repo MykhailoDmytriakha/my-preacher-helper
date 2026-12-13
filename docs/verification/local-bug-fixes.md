@@ -14635,3 +14635,7 @@ The workspace notice heard at once only of a question, a refusal and a deletion.
 ### 2026-12-13 — Follow the own chain in the lists of a question (BUG-20261213-question-lists-ask-about-own-chain)
 
 Places, other wordings and bases of a hard question did not say which save an edit follows, so without a known clock the person was asked about what he had just done himself. All eleven lists now pass the same test. A command of an older page is judged as before.
+
+### 2026-12-13 — Say in the window that the theme is gone (BUG-20261213-question-window-silent-on-deleted-theme)
+
+A window of a new question said nothing when its theme was deleted on another device: the reason stood on the page behind it. The window now says so itself, leaves the deleted theme out of the choice and keeps the words. The question is written without a theme only when the person presses the button.
