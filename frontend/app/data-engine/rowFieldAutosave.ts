@@ -825,7 +825,7 @@ export function restoreSavedRowFieldDrafts(request: CommitRequest, checkpoint: S
 }
 
 /** The same for the fields of rows, see `fieldDraftsFromOpening`. */
-export function rowDraftsFromOpening(checkpoint: SessionCheckpoint): Partial<SessionCheckpoint> {
+export function rowDraftsFromOpening(checkpoint: SessionCheckpoint, returned?: string[][]): Partial<SessionCheckpoint> {
   const { confirmed: { resource, value }, pending } = checkpoint;
   return Object.fromEntries(targetsFor(resource.collection).flatMap(target => {
     const drafts = checkpoint[target.draft];
@@ -836,7 +836,18 @@ export function rowDraftsFromOpening(checkpoint: SessionCheckpoint): Partial<Ses
       if (staged.reviewed || opening === undefined || birthAt(value, action.rowId, target) !== action.rowCreatedAt
         || !matchesScope(value?.[target.policy.birth.field], action, target)
         || (equalValues(opening, action.before) && !(predecessorOperationId && pending[predecessorOperationId]))) return [[id, staged]];
-      return equalValues(opening, action.after) ? [] : [[id, { ...staged, action: { ...action, before: opening } }]];
+      if (!equalValues(opening, action.after)) return [[id, { ...staged, action: { ...action, before: opening } }]];
+      // A → B → A after B was actually saved locally. A remote edit of the same row still has to
+      // meet that last action, with the real words B that the person changed, and its original time.
+      const other = checkpoint.remoteCandidate;
+      if (!returned || !other?.metadata || staged.generation !== other.metadata.generation
+        || staged.generation !== checkpoint.confirmed.metadata?.generation || !rowEditMatches(action, checkpoint.draft, target)
+        || action.unseenRevision !== undefined || equalValues(action.before, action.after) || equalValues(fieldAt(other.value, id, target), opening)
+        || birthAt(other.value, id, target) !== action.rowCreatedAt || !matchesScope(other.value?.[target.policy.birth.field], action, target)
+        || !Object.values(pending).some(save => save[target.action]?.some(edit => edit.rowId === id
+          && edit.rowCreatedAt === action.rowCreatedAt && equalValues(edit.after, action.before)))) return [];
+      returned.push(rowConflictPath(id, target.policy.target(target.field)));
+      return [[id, { ...staged, action }]];
     }))]];
   }));
 }

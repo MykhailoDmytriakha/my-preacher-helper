@@ -1057,7 +1057,7 @@ export function groupStatusOutsideChoice(source: SessionCheckpoint, requestId: s
  * step from the Save before («21 to 23»), a Save the server will now never see: it finds «5», takes the difference for
  * another device's change and asks the person about their own words. The step is told from what the person opened: «5 to 23».
  */
-export function fieldDraftsFromOpening(checkpoint: SessionCheckpoint): Partial<SessionCheckpoint> {
+export function fieldDraftsFromOpening(checkpoint: SessionCheckpoint, returned?: string[][]): Partial<SessionCheckpoint> {
   const { confirmed: { resource, value }, pending } = checkpoint;
   return Object.fromEntries(autosaveFieldTargets(resource.collection).flatMap(target => {
     const staged = checkpoint[target.draft];
@@ -1065,6 +1065,18 @@ export function fieldDraftsFromOpening(checkpoint: SessionCheckpoint): Partial<S
     const { predecessorOperationId, ...action } = staged.action;
     const opening = autosaveFieldValue(value, target);
     if (equalValues(opening, action.before) && !(predecessorOperationId && pending[predecessorOperationId])) return [];
+    const other = checkpoint.remoteCandidate;
+    // Keep the last real step back to the opening if the other device changed this field in the meantime.
+    if (returned && other?.metadata && other.metadata.generation === staged.generation && other.value
+      && autosaveDraftAction(checkpoint, target) && equalValues(opening, action.after) && !equalValues(action.before, action.after)
+      && !equalValues(autosaveFieldValue(other.value, target), opening)
+      && Object.values(pending).some(save => {
+        const prior = save[target.action];
+        return prior && equalValues(prior.after, action.before);
+      })) {
+      returned.push([target.field]);
+      return [[target.draft, { ...staged, action }]];
+    }
     return [[target.draft, equalValues(opening, action.after) ? undefined : { ...staged, action: { ...action, before: opening } }]];
   }));
 }

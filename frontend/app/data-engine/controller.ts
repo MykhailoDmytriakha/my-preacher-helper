@@ -45,7 +45,7 @@ import { liveSubmittedWork, sameLiveAtomicProof } from './liveSubmittedWork';
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { outsideAnswer, projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
 import { sameManualSources } from './manualReturnSources';
-import { manualConflictPath, projectManualSelection, type ManualPath } from './manualScope';
+import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { answersPlainFields, answersShownFields, besideComparedFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
@@ -1725,7 +1725,12 @@ export class EditorController {
         source = record.checkpoint;
         this.assertChoiceAuthority(source);
         this.assertManualResolution(selection, source);
-        if (ordinary && !ordinary.branched) source = { ...source, ...fieldDraftsFromOpening(source), ...rowDraftsFromOpening(source) };
+        const sameWriter = ordinary && ordinary.scope.every(request => request.editorId === ordinary.first.editorId);
+        const returned: string[][] = [];
+        if (ordinary && !ordinary.branched) {
+          const track = reviewingText && sameWriter ? returned : undefined;
+          source = { ...source, ...fieldDraftsFromOpening(source, track), ...rowDraftsFromOpening(source, track) };
+        }
         // Words typed while the question is open cannot be saved before it is answered, so they must not hold up the answer either.
         const typedSince = ordinary && !refusedPoint && !reviewingText && !selection && !correction && answersShownFields(ordinary)
           ? anchoredPlacementChoiceTail(source, ordinary.scope.findLast(request => source!.pending[request.id])?.id ?? ordinary.first.id) : undefined;
@@ -1784,7 +1789,6 @@ export class EditorController {
           const decisions = last ? [...review.decisions, last] : review.decisions;
           const chosen = council ? projectCouncilTopicTextDecisions(council, decisions) : projectGroupTextDecisions(group!, decisions);
           if (!chosen) throw Object.assign(new Error('The reviewed field changed'), { code: 'decision-changed' });
-          const sameWriter = ordinary && ordinary.scope.every(request => request.editorId === ordinary.first.editorId);
           const tailOpening = sameWriter ? source.pending[ordinary.first.id].value : null;
           // The answer is about its field alone. «Mine» is the latest wording the person sees, so later words follow a field
           // answered that way. A field answered with the stored version leaves its own later words behind, and only those.
@@ -1800,14 +1804,20 @@ export class EditorController {
             const later = councilTopicTextVersions(field.path, tailOpening, laterDraft, tailOpening);
             return later && equalValues(later.mine, later.stored);
           });
-          const tail = independent && mergeDocumentFields(tailOpening, laterDraft, chosen);
+          // A return to the opening words in another field is still an edit. Carry it through this
+          // merge so the server can compare the actual time against the other device's edit.
+          const repeats = independent ? returned.filter(path => !review.fields.some(field => equalValues(field.path, path))
+            && !review.settled.some(({ field }) => equalValues(field.path, path))).map(manualConflictPath)
+            .filter(path => sameManualSelection(tailOpening, laterDraft, path)) : [];
+          const mergeOpening = tailOpening && repeats.length ? projectManualSelection(tailOpening, chosen, repeats) : tailOpening;
+          const tail = independent && mergeDocumentFields(mergeOpening, laterDraft, chosen);
           // A later edit of another field can meet a change nobody has compared yet. That field alone stays out, in a copy
           // with its own question; the words of the field just answered never go back to an earlier Save because of it.
           const unseen = tail ? tail.conflicts.map(({ path }) => manualConflictPath(path)) : [];
           let keptTail = tail && tail.value.exists && !unseen.length ? tail.value.value as DocumentData : undefined;
           if (tail && unseen.length) {
             try {
-              const settled = mergeDocumentFields(tailOpening, projectManualSelection(laterDraft!, tailOpening!, unseen), chosen);
+              const settled = mergeDocumentFields(mergeOpening, projectManualSelection(laterDraft!, tailOpening!, unseen), chosen);
               if (settled.value.exists && !settled.conflicts.length) keptTail = settled.value.value as DocumentData;
             } catch { /* A later edit removed that row: the whole tail stays a separate copy. */ }
           }
