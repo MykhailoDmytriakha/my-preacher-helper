@@ -25,7 +25,7 @@ import { object, readField, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
 import { GROUP_FLOW_COPY_CONTENT_MISSING, keepGroupFlowCopyContent } from './groupFlowTopology';
 import { groupCopySourceIdsForReview, hasHeldGroupCopies, hasUnreviewedGroupCopy } from './groupPrivateCopyReview';
-import { carryAnchoredDraftChronology, groupPlacementMergeFrame, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, restoreGroupPlacementOrder } from './groupStepPlacement';
+import { carryAnchoredDraftChronology, chosenOver, groupPlacementMergeFrame, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, restoreGroupPlacementOrder } from './groupStepPlacement';
 import { preserveHardQuestionPlacementComparison, readHardQuestionPlacementConflict } from './hardQuestionPlacement';
 import { heldTitleAfterPlacement } from './heldOutlineTitle';
 import { isItemListPath, withAcceptedLists } from './itemLists';
@@ -1004,11 +1004,10 @@ export class DataSession {
         if (this.state.planCellDrafts?.[path[1]]) return true;
         const current = this.state.confirmed.value && readField(this.state.confirmed.value, path);
         if (current?.value !== '') return true;
-        return later.some(pending => {
-          const text = pending.value && readField(pending.value, path);
-          // A Save made after «Undo» carries the words it brought back. Only other words were typed later.
-          return text?.exists && !equalValues(current, text) && !equalValues(restored, text);
-        });
+        // The last Save made after «Undo» tells: it carries the words that came back, or other words typed later.
+        const last = later.reduce<typeof later[number] | undefined>((latest, pending) => !latest || pending.generation > latest.generation ? pending : latest, undefined);
+        const text = last?.value && readField(last.value, path);
+        return Boolean(text?.exists && !equalValues(current, text) && !equalValues(restored, text));
       });
     const sameSermon = accepted.resource.collection === 'sermons' && Boolean(accepted.metadata && accepted.metadata.generation === this.state.confirmed.metadata?.generation);
     const acceptedAncestor = returnedOrdersAncestor(accepted.resource.collection,
@@ -1854,9 +1853,10 @@ export class DataSession {
     });
     const independentPointProofs = pointChoices.length ? this.state.exegeticalPointDrafts : undefined;
     // The fields that were not compared keep the evidence of their own edits. A sermon does it by its own rules: its thought rows are reviewed by their own rule (`laterReturnStays.test.ts`).
-    // Without a list of compared fields the person was asked about the whole draft: every word of it is chosen now, and none may go with the time it was first typed.
-    const asksByField = Boolean(candidate) && (this.state.conflicts.length > 0 || reviewingUnreadableProof);
-    const carryFieldProofs = candidate && ((candidate.resource.collection !== 'sermons' && asksByField) || hasReviewedThoughtRows(this.state)) ? this.checkpoint() : undefined;
+    const keepsEvidence = candidate?.value && candidate.metadata && (candidate.resource.collection !== 'sermons' || hasReviewedThoughtRows(this.state));
+    // Without a list of compared fields the person was asked about the whole draft, and every word of it is chosen now.
+    const asksByField = this.state.conflicts.length > 0 || reviewingUnreadableProof || candidate?.resource.collection === 'sermons';
+    const carryFieldProofs = !keepsEvidence ? undefined : asksByField ? this.checkpoint() : chosenOver(this.checkpoint(), candidate, choiceTime ?? null);
     if (candidate?.value === null || candidate?.metadata?.deleted || this.state.confirmed.metadata?.deleted) {
       throw Object.assign(new Error('Remote document was deleted; use a new copy to preserve this draft'), { code: 'use-new-copy' });
     }

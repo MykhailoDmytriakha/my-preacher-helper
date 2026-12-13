@@ -939,6 +939,20 @@ export function rowDraftsFromOpening(checkpoint: SessionCheckpoint, returned?: s
   }));
 }
 
+/** See `chosenOver`: the fields of the rows. */
+export function rowDraftsChosenOver(source: SessionCheckpoint, shown: ResourceSnapshot, time: ActionTime | null): Partial<SessionCheckpoint> {
+  return Object.fromEntries(targetsFor(shown.resource.collection).flatMap(target => {
+    const rows = source[target.draft];
+    if (!rows) return [];
+    return [[target.draft, Object.fromEntries(Object.entries(rows).map(([rowId, staged]) => {
+      const before = fieldAt(shown.value, rowId, target);
+      if (before === undefined || equalValues(before, fieldAt(source.confirmed.value, rowId, target))) return [rowId, staged];
+      const { predecessorOperationId: _earlier, unseenRevision: _unseen, ...action } = staged.action;
+      return [rowId, { ...staged, action: { ...action, before, observedRevision: shown.metadata!.revision, time } }];
+    }))]];
+  }));
+}
+
 export function carryRowFieldDrafts(source: SessionCheckpoint, target: SessionCheckpoint,
   keep: (path: readonly string[]) => boolean): void {
   for (const field of targetsFor(target.confirmed.resource.collection)) {

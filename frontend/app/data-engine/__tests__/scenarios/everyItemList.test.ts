@@ -3,7 +3,7 @@ import { DeviceWorld } from '@test-utils/deviceWorld';
 import { everyField, fieldResource, initial, openField, seedField, writeEdit, type Field, type FieldWrite } from '@test-utils/newDocumentFields';
 
 import { writeField } from '@/data-engine/fieldValues';
-import { compatibleQuestionConfirmations } from '@/data-engine/hardQuestionListOrder.server';
+import { compatibleQuestionConfirmations, nextHardQuestionListMemberships, planHardQuestionList } from '@/data-engine/hardQuestionListOrder.server';
 import { captureSourceNoteChoices, projectSourceNoteChoices } from '@/data-engine/sourceNoteLinkCapture';
 import { repeatedWordsPath } from '@/utils/preparationFieldValues';
 
@@ -230,4 +230,22 @@ it('an item a person confirmed on an earlier copy is not known to be the last ac
   const time = { earliestMs: 10, latestMs: 20 }, full = { memberships: { floor: 2, changes: [] } };
   expect(compatibleQuestionConfirmations(['Words'], { observedRevision: 1, time }, full, 2)).toEqual([]);
   expect(compatibleQuestionConfirmations(['Words'], { observedRevision: 2, time }, full, 2)).toHaveLength(1);
+});
+
+// The answer to the long Save was lost, and the other device put one item in before the next Save came: it pushed one more item of that Save off the record.
+it('a long Save still knows its own items after another device pushed one of them off the record, and nothing of the other device', () => {
+  const field = (items: string[]) => ({ exists: true as const, value: items }), own = Array.from({ length: 65 }, (_, index) => `own ${index}`);
+  const saved = nextHardQuestionListMemberships(undefined, field(['a']), field(['a', ...own]), 2, 1, 'long', { time: null });
+  const after = nextHardQuestionListMemberships({ memberships: saved }, field(['a', ...own]), field(['a', ...own, 'phone']), 3, 2, 'phone', { time: null });
+  const plan = (item: string, predecessorOperationId: string) => {
+    const before = field(['a', ...own, 'phone']);
+    return planHardQuestionList({ path: ['list'], before, after: field(before.value.filter(entry => entry !== item)) }, before, { memberships: after }, 3,
+      { before, after: before, observedRevision: 1, time: null, predecessorOperationId }, {});
+  };
+  expect(after!.floor).toBe(2);
+  for (const item of [own[63], own[64]]) {
+    expect(plan(item, 'long')).toMatchObject({ value: { value: expect.not.arrayContaining([item]) } });
+    expect(plan(item, 'somebody else')).toMatchObject({ review: true });
+  }
+  expect(plan('phone', 'long')).toMatchObject({ review: true });
 });

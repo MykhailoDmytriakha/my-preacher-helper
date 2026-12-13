@@ -1,13 +1,14 @@
 import { projectServiceOrderStep, stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import { anchoredPlacementPredecessor, captureAnchoredRowPlacement } from './anchoredRowPlacement';
-import { autosaveAcknowledgementAncestor, carryAutosaveFieldDrafts } from './documentFieldAction';
+import { autosaveAcknowledgementAncestor, autosaveDraftsChosenOver, carryAutosaveFieldDrafts } from './documentFieldAction';
 import { equalValues, writeField } from './fieldValues';
 import { groupFlowCopySources, groupPlacementSteps, groupPlan, groupPlanFields, mergeGroupPlan } from './groupFlowTopology';
 import { mergeDocumentFields, mergeFields } from './protocol';
-import { carryRowFieldDrafts, rowFieldAckAncestor } from './rowFieldAutosave';
+import { carryRowFieldDrafts, rowDraftsChosenOver, rowFieldAckAncestor } from './rowFieldAutosave';
 import { placementSteps } from './serviceOrderStepPlacement';
 
+import type { ActionTime } from './actionClock';
 import type { CommitRequest } from './commits';
 import type { SessionCheckpoint } from './session';
 import type { ConflictDetail, DocumentData, GroupFlowStepPlacementCapture, ResourceSnapshot, ServiceOrderStepGap } from './types';
@@ -94,6 +95,13 @@ export function carryAnchoredDraftChronology(source: SessionCheckpoint, target: 
   carryAutosaveFieldDrafts(source, target, keep);
   carryRowFieldDrafts(source, target, keep);
 }
+
+/**
+ * The person kept his whole draft over the version he was shown. Where that version had other words, his are as late as this answer and know it;
+ * a field the other device left alone keeps the time of its own edit.
+ */
+export const chosenOver = (source: SessionCheckpoint, shown: ResourceSnapshot, time: ActionTime | null): SessionCheckpoint =>
+  ({ ...source, ...autosaveDraftsChosenOver(source, shown, time), ...rowDraftsChosenOver(source, shown, time) });
 
 export function retryGroupStepPlacement(snapshot: ResourceSnapshot, move: GroupFlowStepPlacementCapture,
   reviewed: ServiceOrderStepGap, time: GroupFlowStepPlacementCapture['placement']['time']) {

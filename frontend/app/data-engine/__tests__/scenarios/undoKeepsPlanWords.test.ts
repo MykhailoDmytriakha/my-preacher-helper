@@ -25,6 +25,8 @@ it.each<[string, Act[], Partial<typeof plan>]>([
   ['two more edits follow it', ['removes', 'brings back', 'another field', 'another field'], {}],
   ['the text of another point is edited after it', ['removes', 'brings back', ['mac', 'a', 'A1']], { a: 'A1' }],
   ['its own text is edited after it', ['removes', 'brings back', ['mac', 'b', 'B1'], 'another field'], { b: 'B1' }],
+  ['its own text is changed and then typed back as it was', ['removes', 'brings back', ['mac', 'b', 'B1'], ['mac', 'b', 'B0'], 'another field'], {}],
+  ['the same, and the page is reloaded', ['removes', 'brings back', ['mac', 'b', 'B1'], ['mac', 'b', 'B0'], 'another field', 'reload'], {}],
   ['removed and brought back twice', ['removes', 'brings back', 'another field', 'removes', 'brings back', 'another field'], {}],
   ['the whole plan is cleared and brought back', ['clears the plan', 'brings the plan back', 'another field'], {}],
   ['the page is reloaded between the two', ['removes', 'reload', 'brings back', 'another field'], {}],

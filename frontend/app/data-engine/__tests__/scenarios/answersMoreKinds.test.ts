@@ -278,6 +278,40 @@ it.each(unsentCases)('%s: «Keep mine» stores the unsent words of «%s» with %
   } finally { world.dispose(); }
 }, 30_000);
 
+/**
+ * That answer is as late as the moment it was given. What the other device saves AFTER it stays without a question, in the field the person chose
+ * and in the one beside it that he typed earlier.
+ */
+it.each([['group', 'title', 'blockTitle'], ['group', 'blockTitle', 'title'], ['noteWords', 'title', 'content'], ['noteWords', 'content', 'title']])(
+  '%s: «Keep mine» about «%s» gives way to what the other device saves later, «%s» beside it', async (name, id, besideId) => {
+    const { ref, opening, fields } = unsent[name], world = new DeviceWorld();
+    try {
+      await world.seed(ref, opening);
+      const laptop = await world.device('laptop'), phone = await world.device('phone');
+      const editor = await laptop.open(ref), other = await phone.open(ref), began = world.now - 600_000;
+      const moment = (second: number) => ({ earliestMs: began + second * 1000, latestMs: began + second * 1000 + 1 });
+      const type = (device: typeof laptop, target: typeof editor, field: string, words: string, second: number, save: boolean) => device.run(async () => {
+        const checkpoint = target.getState().checkpoint;
+        await target.edit(fields[field].set(JSON.parse(JSON.stringify(checkpoint.draft)), words), checkpoint, fields[field].stamp!(moment(second)) as never);
+        if (save) await target.save();
+      });
+      laptop.goOffline();
+      await type(laptop, editor, besideId, 'typed first', 10, false);
+      await type(phone, other, id, 'phone', 20, true);
+      await type(laptop, editor, id, 'chosen', 25, false);
+      await laptop.goOnline(); await laptop.refresh(ref); await world.settle(); await world.advance(3000);
+      laptop.goOffline();
+      await laptop.run(() => editor.keepLocal(undefined, editor.getState().checkpoint, moment(30)));
+      await world.settle();
+      if (laptop.shown(ref).status.canSave) await laptop.save(ref);
+      await world.settle();
+      await type(phone, other, besideId, 'phone, later', 40, true);
+      await laptop.goOnline(); await world.settle(); await world.advance(5000);
+      const stored = (await world.snapshot(ref)).value;
+      expect({ chosen: fields[id].get(stored), beside: fields[besideId].get(stored), questions: await world.questions() }).toEqual({ chosen: 'chosen', beside: 'phone, later', questions: [] });
+    } finally { world.dispose(); }
+  }, 30_000);
+
 /** Random histories over every kind and event; the failures are listed in the report with their shortest form. */
 const wordFor = (kind: string, id: string, n: number) => kinds[kind].words?.[id]?.[n % kinds[kind].words![id].length] ?? (id === 'tags' || id === 'thoughtTags' ? `a+t${n}` : `${id}-${n}`);
 

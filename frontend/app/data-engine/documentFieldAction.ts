@@ -1140,6 +1140,16 @@ export function editsOfShownWords(source: SessionCheckpoint, target: SessionChec
       ? [[field.draft, source[field.draft]]] : []));
 }
 
+/** See `chosenOver`: the fields of the document itself. */
+export function autosaveDraftsChosenOver(source: SessionCheckpoint, shown: ResourceSnapshot, time: ActionTime | null): Partial<SessionCheckpoint> {
+  return Object.fromEntries(autosaveFieldTargets(shown.resource.collection).flatMap(target => {
+    const staged = source[target.draft], before = autosaveFieldValue(shown.value, target);
+    if (!staged || !before || equalValues(before, autosaveFieldValue(source.confirmed.value, target))) return [];
+    const { predecessorOperationId: _earlier, ...action } = staged.action;
+    return [[target.draft, { ...staged, action: { ...action, before, observedRevision: shown.metadata!.revision, time } }]];
+  }));
+}
+
 export function carryAutosaveFieldDrafts(source: SessionCheckpoint, target: SessionCheckpoint,
   keep: (path: readonly string[]) => boolean): void {
   for (const field of autosaveFieldTargets(target.confirmed.resource.collection)) {

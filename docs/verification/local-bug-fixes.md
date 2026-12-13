@@ -14599,3 +14599,11 @@ Each correction was switched off in turn: 13 of 124 tests fail without them, and
 Offline a point of the plan was removed and brought back, then anything else was edited. The answer to the removal emptied the cell on the page; the answer to Undo had to fill it again, but the later Save carried the returned words too and was taken for new typing. The page stayed empty and refused to save, and after a reload the empty cell erased the text on the server. The same happened to sub-points and to the whole plan after "Clear structure". Only words that differ from the returned ones now count as typed later. Nine of ten new stories on the engine and both on the structure page fail without the correction; 5,653 tests of 149 related suites passed. The live version had the same loss.
 
 The tracker also records the defects of the live version that the second review found and this release does not correct.
+
+### 2026-12-13 — Give the chosen draft the time of its answer (BUG-20261213-keep-mine-loses-unsent-heading)
+
+A third, narrow review of the last three commits asked what happens after "Keep mine" when the other device saves once more. The chosen words went without any time, so its later edit raised a needless question. They now carry the time of the answer and the version it was given about, and a field that the other device had left alone keeps the time of its own edit.
+
+Two more corrections of the same review: the record of a long list keeps its writer when another device pushes one of that Save's items off the record, and the text of a plan point typed anew and then typed back after Undo is no longer taken for an empty cell.
+
+Rule for this release: 186 attack tests of the three reviews were run on this tree and on the live version. Not one is red here and green there; 55 are red here against 106 on the live version. One of them expects something else than the screen promises (both compared fields are answered at once); the other 54 are recorded as open in `BUGS.md`. Seven of the new tests fail without these corrections.

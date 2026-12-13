@@ -271,9 +271,10 @@ export function nextHardQuestionListMemberships(raw: unknown, before: FieldValue
     .map(entry => operationId && predecessorOperationId && entry.operationId === predecessorOperationId ? { ...entry, operationId } : entry)];
   const heir = operationId && previous.writer && previous.writer.operationId === predecessorOperationId ? { ...previous.writer, operationId } : previous.writer;
   const gone = combined.slice(MAX_MEMBERSHIPS);
-  const own = operationId !== undefined && gone.some(entry => entry.operationId === operationId);
+  const pushesOwn = operationId !== undefined && gone.some(entry => entry.operationId === operationId);
   const floorOf = (entries: readonly Membership[], start: number) => entries.reduce((highest, entry) => Math.max(highest, entry.revision), start);
-  const writer = own ? { operationId, floor: floorOf(gone.filter(entry => entry.operationId !== operationId), heir?.operationId === operationId ? heir.floor : previous.floor) }
-    : gone.length ? undefined : heir;
+  const kept = pushesOwn && heir?.operationId !== operationId ? { operationId, floor: previous.floor } : heir;
+  // Another device can push more of that Save's items off the record: its writer still knows them, and nothing else that went with them.
+  const writer = kept && { ...kept, floor: floorOf(gone.filter(entry => entry.operationId !== kept.operationId), kept.floor) };
   return { floor: floorOf(gone, previous.floor), changes: combined.slice(0, MAX_MEMBERSHIPS), ...(writer && { writer }) };
 }
