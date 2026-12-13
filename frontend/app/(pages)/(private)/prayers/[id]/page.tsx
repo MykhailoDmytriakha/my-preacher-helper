@@ -11,7 +11,7 @@ import {
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ScriptureText } from '@/components/bible/ScriptureLinks';
@@ -41,6 +41,7 @@ import { formatDateTimeForLocale } from '@/utils/dateFormatter';
 import {
   announceIfPersisted,
   awaitWriteOperation,
+  refusedWrite,
   skippedWrite,
 } from '@/utils/recoverableWrite';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
@@ -91,7 +92,7 @@ export default function PrayerDetailPage() {
 
   // Content and presence come from the same engine collection. An unread row is
   // unknown; only a complete successful server answer can establish absence.
-  const { prayer, isLoading: detailLoading, presence, refresh } = usePrayerDetail(
+  const { prayer: livePrayer, isLoading: detailLoading, presence, refresh } = usePrayerDetail(
     typeof id === 'string' ? id : '',
     user?.uid
   );
@@ -117,6 +118,17 @@ export default function PrayerDetailPage() {
   const [showAddUpdate, setShowAddUpdate] = useState(false);
   const [answerOpening, setAnswerOpening] = useState<{ prayer: PrayerRequest; status?: PrayerStatusOpening; text?: PrayerTextOpening } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // A window that is open when its prayer goes (deleted on another device) stays open on the prayer it was opened on: the words typed
+  // in it live only in that window, and a page that stops drawing it takes them away without a word.
+  const lastPrayer = useRef(livePrayer);
+  if (livePrayer) lastPrayer.current = livePrayer;
+  const windowOpen = showEdit || showAddUpdate || Boolean(answerOpening);
+  // Only the prayer of THIS address is held: a window left open from another prayer never shows it under a new address.
+  const held = lastPrayer.current?.id === id ? lastPrayer.current : null;
+  const prayer = livePrayer ?? (windowOpen ? held : null);
+  // «Deleted» is said only when a complete answer says so; while the list is read again, offline or after a failed read, the window just stays.
+  const goneWhileOpen = !livePrayer && Boolean(prayer) && presence?.kind === 'absent';
 
   const sortedUpdates = useMemo(
     () =>
@@ -200,7 +212,10 @@ export default function PrayerDetailPage() {
     return <RecordUnavailable presence={presence} onBack={() => router.push('/prayers')} onRetry={refresh} />;
   }
 
+  // The record is gone: nothing is written, the window keeps its words, and the person is told once, in words.
+  const refuseGone = () => refusedWrite('not-found', 'The prayer was deleted', t('prayer.detail.goneCannotSave'));
   const handleEdit = (payload: PrayerFormPayload) => {
+    if (goneWhileOpen) return refuseGone();
     // State the revision this edit was built from, so a save from a tab that never
     // saw another device's change is refused rather than replacing it.
     return updatePrayer(
@@ -229,6 +244,7 @@ export default function PrayerDetailPage() {
   };
 
   const handleAddUpdate = (text: string) => {
+    if (goneWhileOpen) return refuseGone();
     // The modal closes only after the engine has durably captured the update.
     return addUpdate(prayer.id, text);
   };
@@ -249,6 +265,7 @@ export default function PrayerDetailPage() {
   };
 
   const handleMarkAnswered = (answerText?: string) => {
+    if (goneWhileOpen) return refuseGone();
     if (!answerOpening) return skippedWrite();
     const { prayer: opening, status, text } = answerOpening;
     // The answer stays anchored to the text that was visible when the modal opened.
@@ -357,7 +374,7 @@ export default function PrayerDetailPage() {
         </div>
 
         {/* Actions row */}
-        <div className="flex flex-wrap items-center gap-2 pt-1">
+        <fieldset disabled={goneWhileOpen} className="m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0 pt-1">
           <button
             onClick={() => setShowAddUpdate(true)}
             className="flex items-center gap-1 px-3 py-1.5 text-sm bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors font-medium"
@@ -425,7 +442,7 @@ export default function PrayerDetailPage() {
               {confirmDelete ? t('prayer.delete.confirm_button') + '?' : t('prayer.actions.delete')}
             </button>
           </div>
-        </div>
+        </fieldset>
       </div>
 
       {/* God's Answer */}
@@ -443,7 +460,8 @@ export default function PrayerDetailPage() {
             </div>
             <button
               onClick={openAnswer}
-              className="text-xs text-green-600 dark:text-green-400 hover:text-green-800 dark:hover:text-green-200 transition-colors"
+              disabled={goneWhileOpen}
+              className="text-xs disabled:opacity-50 text-green-600 dark:text-green-400 hover:text-green-800 dark:hover:text-green-200 transition-colors"
             >
               {prayer.answerText ? t('prayer.answerText.edit') : t('prayer.answerText.add')}
             </button>
@@ -462,7 +480,7 @@ export default function PrayerDetailPage() {
 
       {user?.uid && tagHistory && <TagHistory<DocumentTagHistoryPage['entries'][number], DocumentTagHistoryPage>
         key={JSON.stringify(['tags', user.uid, prayer.id, tagHistory.generation])} owner={user.uid} id={prayer.id}
-        generation={tagHistory.generation} tags={prayer.tags ?? []} disabled={resolvingConflict || Boolean(saveConflict)}
+        generation={tagHistory.generation} tags={prayer.tags ?? []} disabled={goneWhileOpen || resolvingConflict || Boolean(saveConflict)}
         identify={page => page.documentId} path={'/api/data-engine/documents/prayerRequests/' + encodeURIComponent(prayer.id) + '/prayer-tag-history'}
         select={entries => entries.flatMap(entry => entry.tags.map(tag => ({ id: entry.id, ...tag })))}
         onRestore={(tag, present) => {
@@ -473,7 +491,7 @@ export default function PrayerDetailPage() {
         }} />}
       {user?.uid && titleHistory && <DocumentFieldHistory
         key={JSON.stringify(['title', user.uid, prayer.id, titleHistory.generation])}
-        current={prayer.title} disabled={resolvingConflict || Boolean(saveConflict)}
+        current={prayer.title} disabled={goneWhileOpen || resolvingConflict || Boolean(saveConflict)}
         session={{ owner: user.uid, prayerId: prayer.id, generation: titleHistory.generation,
           restore: (title: string) => updatePrayer(prayer.id, { title }, prayer.rev?.[PRAYER_CORE_AGGREGATE] ?? 0,
             { title: prayer.title }, titleHistory) }} />}
@@ -482,7 +500,7 @@ export default function PrayerDetailPage() {
         key={JSON.stringify(['status', user.uid, prayer.id, historyGeneration])}
         owner={user.uid} collection="prayerRequests" id={prayer.id} generation={historyGeneration}
         current={{ status: prayer.status, answeredAt: prayer.answeredAt }}
-        disabled={() => !statusHistory || resolvingConflict || Boolean(statusConflict)}
+        disabled={() => goneWhileOpen || !statusHistory || resolvingConflict || Boolean(statusConflict)}
         prefix="prayer.history" nullable={['answeredAt']}
         labels={{ status: 'prayer.history.status', answeredAt: 'prayer.detail.answeredOn' }}
         describeValue={(field, value) => {
@@ -528,6 +546,7 @@ export default function PrayerDetailPage() {
         )}
       </div>
 
+      {goneWhileOpen && <p role="status" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-50">{t('prayer.detail.goneWhileEditing')}</p>}
       {/* Modals */}
       {showEdit && (
         <CreatePrayerModal

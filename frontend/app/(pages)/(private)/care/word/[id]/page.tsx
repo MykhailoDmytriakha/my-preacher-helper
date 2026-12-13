@@ -67,13 +67,23 @@ export default function WordForOccasionSituationPage() {
   const id = useRouteId(2);
   const occasion = id ? occasionById(id) : undefined;
   const topics = useOccasionTopics();
-  const ownTopic = !occasion && id ? topics.byId(id) : undefined;
+  const liveTopic = !occasion && id ? topics.byId(id) : undefined;
+  const [adding, setAdding] = useState(false);
+  const [renamingOpen, setRenamingOpen] = useState(false);
+  // A window open on his topic when it goes (removed on another device) stays open on the topic it was opened on: the place or the name
+  // typed in it lives only there, and a page that stops drawing the topic takes it away without a word.
+  const lastTopic = useRef(liveTopic);
+  if (liveTopic) lastTopic.current = liveTopic;
+  // Only the topic of THIS address is held; «removed» is said only when the server's tombstone says so.
+  const ownTopic = liveTopic ?? (adding || renamingOpen ? (lastTopic.current?.id === id ? lastTopic.current : undefined) : undefined);
+  // The topic is gone: nothing is written into it, the window refuses in its own words and keeps what was typed.
+  const goneRefusal = () => Promise.reject(new Error('The topic was removed'));
+  const topicGoneWhileOpen = !liveTopic && Boolean(ownTopic) && Boolean(id) && topics.removedOnServer(id as string);
   const { t } = useTranslation();
   const { locale } = useAppLocale();
   const router = useRouter();
   const verseWindow = useVerseWindow();
   const { confirm, confirmDialog } = useConfirm();
-  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removalRequested, setRemovalRequested] = useState<string | null>(null);
   const confirmingRemoval = useRef(false);
@@ -195,9 +205,11 @@ export default function WordForOccasionSituationPage() {
           <TopicHeader
             title={view.title}
             summary={view.summary}
-            own={ownTopic ? { onRename: (name) => topics.rename(ownTopic.id, name), onRemove: () => { void removeTopic(ownTopic); }, canRemove: own.complete && !deletionPending } : null}
+            own={ownTopic ? { onRename: (name) => topicGoneWhileOpen ? goneRefusal() : topics.rename(ownTopic.id, name), onRemove: () => { void removeTopic(ownTopic); }, canRemove: own.complete && !deletionPending && !topicGoneWhileOpen } : null}
             onAdd={own.canAdd && !orphaned ? () => setAdding(true) : undefined}
+            onRenaming={setRenamingOpen}
           />
+          {topicGoneWhileOpen && <p role="status" className="mt-3 text-sm text-gray-700 dark:text-gray-300">{t('careWord.ownTopic.goneWhileTyping')}</p>}
           {ownTopic?.deletion && (
             <p role={deletionPending ? 'status' : 'alert'} className="mt-3 text-sm text-gray-600 dark:text-gray-300">
               {deletionPending ? t('careWord.ownTopic.removePending')
@@ -212,7 +224,7 @@ export default function WordForOccasionSituationPage() {
               readingBible={bible}
               locale={locale}
               isKnown={(places) => known.has(chainKey(places))}
-              onAdd={(places) => awaitWriteOperation(own.add(places), () => undefined).then(() => undefined)}
+              onAdd={(places) => topicGoneWhileOpen ? goneRefusal() : awaitWriteOperation(own.add(places), () => undefined).then(() => undefined)}
               onClose={() => setAdding(false)}
             />
           )}
@@ -437,16 +449,19 @@ function RemoveOwnPlace({ name, onRemove }: { name: string; onRemove: () => void
   );
 }
 
-function TopicHeader({ title, summary, own, onAdd }: {
+function TopicHeader({ title, summary, own, onAdd, onRenaming }: {
   title: string;
   summary: string;
   /** `canRemove` — its places are known whole: a list still loading would leave unseen places without their topic. */
   own: { onRename: (name: string) => Promise<void>; onRemove: () => void; canRemove: boolean } | null;
   /** «Add a place», at the right of the title (the owner, 2026-11-28: not at the bottom, under every place). */
   onAdd?: () => void;
+  /** Tells the page that the name is being typed, so the page keeps the topic while it is. */
+  onRenaming?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [renaming, setRenaming] = useState(false);
+  useEffect(() => { onRenaming?.(renaming); }, [renaming, onRenaming]);
   // Each opening of the editor is a session: a save finishing late closes only the session it was made in.
   const session = useRef(0);
   const open = () => { session.current += 1; setRenaming(true); };

@@ -34,6 +34,7 @@ import { SermonDetailSkeleton } from "@/components/skeletons/SermonDetailSkeleto
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import { useThoughtTagComparison } from '@/components/thought/useThoughtTagComparison';
 import { DocumentFieldHistory } from '@/components/ui/DocumentFieldHistory';
+import { UnsentWindowWords } from '@/components/UnsentWindowWords';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { DataDocumentProvider } from '@/data-engine/react.client';
 import { useAiUsage } from '@/hooks/useAiUsage';
@@ -678,6 +679,7 @@ function SermonPageContent({ id }: { id: string }) {
         <DataSyncStatus subject={core.syncSubject ?? core.recoveryIdentity} status={settledDeletion ? null : core.status} error={core.error} errorWords={core.errorWords}
           onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} />
         {settledDeletion && <EngineScratchWorkspace sermonId={id} isReadOnly recoveryOnly />}
+        {typeof id === 'string' && <UnsentWindowWords resource={{ collection: 'sermons', id }} />}
         <div className="p-6 bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 text-center">
           <h2 className="text-xl font-semibold mb-2">
             {isOnline ? t('sermon.notFound') : t('sermon.unavailableOffline')}

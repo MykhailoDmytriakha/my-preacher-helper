@@ -324,6 +324,10 @@
     "useLocalVersion": "Use my version",
     "editedItemDeleted": "This was deleted on another device while you were editing it here. Your words are shown above. Choose “Use saved version”: the words stay in “Unsaved changes”, and you can bring them back from there.",
     "editedItemWords": "Your words in the deleted item",
+    "unsentWindowWords": "Words typed in the windows of this record and not sent are still on this device.",
+    "unsentWindowWordsCopy": "Copy these words",
+    "unsentWindowWordsCopied": "Copied",
+    "unsentWindowWordsCopyFailed": "Could not copy: select the text by hand.",
     "keptCopy": {
       "thoughts": "Your thought, not in the saved version",
       "preachDates": "Your preaching date, not in the saved version",
@@ -4847,6 +4851,8 @@
       "cancel": "Cancel"
     },
     "detail": {
+      "goneWhileEditing": "This prayer was deleted on another device. What you typed is still in the window: copy it before you close it.",
+      "goneCannotSave": "This prayer was deleted on another device, so nothing was saved. Your words are still in the window: copy them.",
       "updates": "Updates",
       "noUpdates": "No updates yet",
       "answeredOn": "Answered on",
@@ -5529,6 +5535,7 @@
       "tooLong": "The name is longer than {{count}} characters — shorten it; what you typed stays in the field."
     },
     "ownTopic": {
+      "goneWhileTyping": "This topic was removed on another device. What you typed is still here: copy it before you close it.",
       "loading": "The topic is loading…",
       "summary_one": "Your topic · {{count}} place",
       "summary_other": "Your topic · {{count}} places",
@@ -6210,6 +6217,8 @@
       "leavesBases": "The bases the answer rests on belong to its old theme — after the move the links to them are dropped; the words of the answer stay."
     },
     "theme": {
+      "goneWhileTyping": "This theme was deleted on another device. What you typed is still in the window: copy it before you close it.",
+      "goneCannotSave": "This theme was deleted on another device, so nothing was saved. Your words are still in the window: copy them.",
       "basisOrder": "Order of bases",
       "groupOrder": "Order of groups",
       "rowContents": "Row contents",

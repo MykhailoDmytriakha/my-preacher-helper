@@ -1135,3 +1135,81 @@ describe('word for the occasion — changing his places by hand', () => {
     expect(screen.getByLabelText('careWord.own.fieldLabel')).toHaveValue('Мк 10:9');
   });
 });
+
+describe('word for the occasion — a topic of his own that goes while a window is open on it', () => {
+  beforeEach(() => {
+    mockRouteId = 'own-1';
+    mockOwnTopics = [{ id: 'own-1', name: 'Похороны в общине', createdAt: '2026-11-28T00:00:00Z' }];
+    mockTopicsComplete = true;
+    mockRemovedTopic = null;
+    mockOwn = [];
+    mockComplete = true;
+    mockTexts = new Map();
+  });
+  const goneThere = (view: ReturnType<typeof render>, removedOnServer: boolean) => {
+    mockOwnTopics = [];
+    mockRemovedTopic = removedOnServer ? 'own-1' : null;
+    view.rerender(<WordForOccasionSituationPage />);
+  };
+  const windows: [string, () => void, string][] = [
+    ['the place being typed', () => {
+      fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'careWord.own.add' }));
+      fireEvent.change(screen.getByPlaceholderText('careWord.own.placeholder'), { target: { value: 'Иоанна 3:16' } });
+    }, 'Иоанна 3:16'],
+    ['the new name being typed', () => {
+      fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.rename' }));
+      fireEvent.change(screen.getByLabelText('careWord.ownTopic.nameLabel'), { target: { value: 'Погребение' } });
+    }, 'Погребение'],
+  ];
+
+  it.each(windows)('keeps %s on the screen whatever happens to the list', (_name, type, words) => {
+    const view = render(<WordForOccasionSituationPage />);
+    type();
+    goneThere(view, false);
+    expect(screen.getByDisplayValue(words)).toBeInTheDocument();
+    // Without the server's word that it was removed (the list read again, offline, a failed read), nothing says «removed».
+    expect(screen.queryByText('careWord.ownTopic.goneWhileTyping')).toBeNull();
+  });
+
+  it.each(windows)('says the topic was removed only when the server says so, with %s still on the screen', (_name, type, words) => {
+    const view = render(<WordForOccasionSituationPage />);
+    type();
+    goneThere(view, true);
+    expect(screen.getByDisplayValue(words)).toBeInTheDocument();
+    expect(screen.getByText('careWord.ownTopic.goneWhileTyping')).toBeInTheDocument();
+  });
+
+  it('refuses «Save» of the place typed into a removed topic, in words, and keeps the place', async () => {
+    mockAdd.mockClear(); mockAddTo.mockClear();
+    const view = render(<WordForOccasionSituationPage />);
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'careWord.own.add' }));
+    fireEvent.change(screen.getByPlaceholderText('careWord.own.placeholder'), { target: { value: 'Иоанна 3:16' } });
+    goneThere(view, true);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.own.save' }));
+    expect(await screen.findByText('careWord.own.failed')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Иоанна 3:16')).toBeInTheDocument();
+    expect(mockAdd).not.toHaveBeenCalled();
+  });
+
+  it('refuses «Save» of the new name of a removed topic, in words, and keeps the name', async () => {
+    mockRenameTopic.mockClear();
+    const view = render(<WordForOccasionSituationPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.rename' }));
+    fireEvent.change(screen.getByLabelText('careWord.ownTopic.nameLabel'), { target: { value: 'Погребение' } });
+    goneThere(view, true);
+    fireEvent.click(screen.getByRole('button', { name: 'careWord.ownTopic.save' }));
+    expect(await screen.findByText('careWord.ownTopic.renameFailed')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Погребение')).toBeInTheDocument();
+    expect(mockRenameTopic).not.toHaveBeenCalled();
+  });
+
+  it('never holds the topic of another address', () => {
+    const view = render(<WordForOccasionSituationPage />);
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'careWord.own.add' }));
+    fireEvent.change(screen.getByPlaceholderText('careWord.own.placeholder'), { target: { value: 'Иоанна 3:16' } });
+    mockRouteId = 'own-2';
+    mockOwnTopics = [];
+    view.rerender(<WordForOccasionSituationPage />);
+    expect(screen.queryByRole('heading', { name: 'Похороны в общине' })).toBeNull();
+  });
+});

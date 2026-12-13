@@ -14549,3 +14549,7 @@ A field changed from a list, a window or a switch before the creation of its doc
 ### 2026-12-13 — Compare the earliest moment of a place edit with the server (BUG-20261119-merged-reference-lagging-writer-review)
 
 A measured action has a margin, so its latest possible moment lies after its arrival when it is delivered at once. Seventeen rules compare the earliest bound with the server clock; the places of a note compared the latest one and lost the time, and after an offline start this covered everything done in the last thirty seconds. The person was asked although the order was known. One guard was red before the change.
+
+### 2026-12-13 — Keep a window open when its record goes (BUG-20261213-prayer-window-words-vanish-when-prayer-deleted, BUG-20261213-theme-page-dialogs-lose-words-when-theme-deleted, BUG-20261213-sermon-deleted-takes-window-words-with-it)
+
+A prayer, a theme of "Hard questions" or an own topic deleted on another device took the open window with everything typed in it. The window now stays on the record it was opened on, says the reason once a complete answer proves the deletion, and refuses to save in words. Renaming a removed topic no longer closes as if it had succeeded. The page of a deleted sermon shows the words its windows still hold on the device. Comment, group meeting and template windows were checked and not affected. 1,962 tests of 103 suites passed.

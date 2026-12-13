@@ -3,7 +3,7 @@
 import { ArrowsUpDownIcon, PencilSquareIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { ScriptureLinksInWindow } from '@/components/bible/VerseWindow';
@@ -92,7 +92,7 @@ export default function HardQuestionThemePage() {
     <ScriptureLinksInWindow>
       {themeId ? (
         <DataDocumentProvider resource={{ collection: 'hardQuestionThemes', id: themeId }} options={hardQuestionThemeReviewOptions}>
-          <ThemeWorkspace themeId={themeId} />
+          <ThemeWorkspace key={themeId} themeId={themeId} />
         </DataDocumentProvider>
       ) : null}
     </ScriptureLinksInWindow>
@@ -108,17 +108,25 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
   // The theme from the list, else from its own document: a copy of the theme on the device is shown even
   // while the list is not read yet (Codex review, 2026-11-25).
   const docTheme = useMemo(() => (document.data ? readTheme(document.data, themeId) : null), [document.data, themeId]);
-  const view = library.themeById.get(themeId)
+  const liveView = library.themeById.get(themeId)
     ?? (docTheme ? buildLibrary([docTheme], [...library.questionById.values()]).themeById.get(themeId) ?? null : null);
   const [arranging, setArranging] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // A window typed in when the theme goes (deleted on another device) stays open on the theme it was opened on: a new question, group or
+  // basis lives only in that window, and a page that stops drawing it takes the words away without a word.
+  const lastView = useRef(liveView);
+  if (liveView) lastView.current = liveView;
+  const windowKept = dialog?.kind === 'group' || dialog?.kind === 'question' || dialog?.kind === 'basis' || dialog?.kind === 'edit-basis';
+  // Only the theme of THIS address is held, never one left from another address.
+  const view = liveView ?? (windowKept && lastView.current?.theme.id === themeId ? lastView.current : null);
   const [removing, setRemoving] = useState(false);
   const { confirm, confirmDialog } = useConfirm();
   const resource = useMemo(() => ({ collection: 'hardQuestionThemes', id: themeId }), [themeId]);
   const groupArrival = useGroupArrival((view?.theme.groups ?? []).map((group) => group.id));
   usePublishShellTitle('hardQuestionThemes', themeId, view?.theme ?? null);
 
-  const failed = () => toast.error(t('hardQuestions.saveFailed'));
+  // A theme that is gone says so in one sentence: nothing was saved, and the words are still in the window.
+  const failed = () => toast.error(t(gone ? 'hardQuestions.theme.goneCannotSave' : 'hardQuestions.saveFailed'));
   const attempt = (work: Promise<unknown>) => { void work.catch(failed); };
 
   const gone = document.presence.kind === 'absent';
@@ -129,7 +137,8 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
     </>
   );
 
-  if (gone || !view) {
+  const goneWhileOpen = gone && windowKept && Boolean(view);
+  if ((gone && !goneWhileOpen) || !view) {
     const absent = gone || document.presence.kind === 'deleting';
     return withThemeEditor(
       <div className="mx-auto w-full max-w-4xl">
@@ -169,11 +178,12 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
 
   let number = 0;
   return withThemeEditor(
-    <div className="mx-auto w-full max-w-4xl pb-10">
+    <fieldset disabled={goneWhileOpen} className="m-0 mx-auto block w-full min-w-0 max-w-4xl border-0 p-0 pb-10">
       <BackLink href={sectionPath}>{t('hardQuestions.title')}</BackLink>
       <EngineReadingStatus document={document} onReview={() => setDialog({ kind: 'edit' })}
         onReviewBasis={(basisId, requestId) => setDialog({ kind: 'edit-basis', basisId, requestId })}
         reviewing={dialog?.kind === 'edit' || dialog?.kind === 'edit-basis'} />
+      {goneWhileOpen && <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-50">{t('hardQuestions.theme.goneWhileTyping')}</p>}
       <DataCollectionStatus state={section.questionsState} />
       <ReturnedGroupQuestion themeId={themeId} />
       <ReturnedHardQuestionOrder themeId={themeId} />
@@ -330,6 +340,8 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
       {dialog?.kind === 'question' && (
         <NewQuestionDialog library={library} initialThemeId={themeId} initialGroupId={dialog.groupId ?? ''} currentTheme={theme} onClose={() => setDialog(null)}
           onCreate={async (input, then) => {
+            // The theme is gone: nothing is written (not even a question pointing at it), the window keeps its words.
+            if (goneWhileOpen) { failed(); return; }
             try {
               const id = await section.createQuestion(input);
               setDialog(null);
@@ -341,6 +353,7 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
       {dialog?.kind === 'edit-basis' && <EditBasisDialog themeId={themeId} basisId={dialog.basisId} reviewRequestId={dialog.requestId} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'group' && (
         <GroupDialog initialTitle={dialog.title} groupId={dialog.groupId} groups={theme.groups ?? []} onClose={() => setDialog(null)} onSave={async (title) => {
+          if (goneWhileOpen) { failed(); return; }
           try {
             if (dialog.groupId) {
               await section.renameGroup(themeId, dialog.groupId, title, dialog.title, dialog.opening);
@@ -355,6 +368,7 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
       )}
       {dialog?.kind === 'basis' && (
         <NewBasisDialog onClose={() => setDialog(null)} onCreate={async (basis) => {
+          if (goneWhileOpen) { failed(); return; }
           try {
             await section.saveBasis(themeId, basis);
             setDialog(null);
@@ -366,7 +380,7 @@ function ThemeWorkspace({ themeId }: { themeId: string }) {
         description={view.questions.length ? t('hardQuestions.theme.removeKeeps', { count: view.questions.length }) : t('hardQuestions.theme.removeEmpty')}
         confirmText={t('common.delete')} cancelText={t('common.cancel')} isDeleting={removing} closeDisabled={removing} />
       {confirmDialog}
-    </div>
+    </fieldset>
   );
 }
 

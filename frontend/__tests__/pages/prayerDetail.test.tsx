@@ -289,6 +289,48 @@ describe('PrayerDetailPage', () => {
     expect(mockPush).toHaveBeenCalledWith('/prayers');
   });
 
+  describe('a window open while the prayer goes out of the list', () => {
+    const absent = { kind: 'absent', source: 'server', snapshot: { resource: { collection: 'prayerRequests', id: 'p1' }, value: null, metadata: null } };
+    const detail = (prayer: unknown, presence?: unknown) => ({ prayer, isLoading: false, ...(presence ? { presence } : {}), refresh: jest.fn() });
+
+    it.each([
+      ['it is read again (unknown)', { kind: 'unknown', source: null, snapshot: null }, false],
+      ['the server answered that it is absent', absent, true],
+    ])('keeps the window; says «deleted» only when %s says so', (_name, presence, said) => {
+      mockUsePrayerDetail.mockReturnValue(detail(activePrayer));
+      const view = render(<PrayerDetailPage />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add Update' }));
+      expect(screen.getByTestId('add-update-modal')).toBeInTheDocument();
+      mockUsePrayerDetail.mockReturnValue(detail(null, presence));
+      view.rerender(<PrayerDetailPage />);
+      expect(screen.getByTestId('add-update-modal')).toBeInTheDocument();
+      expect(Boolean(screen.queryByText('prayer.detail.goneWhileEditing'))).toBe(said);
+    });
+
+    it('switches off «Edit answer» on the page behind the window while the prayer is known to be deleted', () => {
+      const answered = { ...activePrayer, status: 'answered', answerText: 'He answered', answeredAt: '2026-03-03T00:00:00.000Z' };
+      mockUsePrayerDetail.mockReturnValue(detail(answered));
+      const view = render(<PrayerDetailPage />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add Update' }));
+      expect(screen.getByRole('button', { name: 'Edit answer' })).toBeEnabled();
+      mockUsePrayerDetail.mockReturnValue(detail(null, absent));
+      view.rerender(<PrayerDetailPage />);
+      expect(screen.getByTestId('add-update-modal')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Edit answer' })).toBeDisabled();
+    });
+
+    it('never shows the old prayer under another address', () => {
+      mockUsePrayerDetail.mockReturnValue(detail(activePrayer));
+      const view = render(<PrayerDetailPage />);
+      fireEvent.click(screen.getByRole('button', { name: 'Add Update' }));
+      mockRouteParams = { id: 'p2' };
+      mockUsePrayerDetail.mockReturnValue(detail(null, { kind: 'unknown', source: null, snapshot: null }));
+      view.rerender(<PrayerDetailPage />);
+      expect(screen.queryByText('Pray for family')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('add-update-modal')).not.toBeInTheDocument();
+    });
+  });
+
   it('does not call a failed unread prayer missing and retries that prayer read', async () => {
     const refresh = jest.fn(async () => undefined);
     mockUsePrayerDetail.mockReturnValue({ prayer: null, isLoading: false,

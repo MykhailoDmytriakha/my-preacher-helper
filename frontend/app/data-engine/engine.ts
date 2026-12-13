@@ -369,6 +369,36 @@ const analysisCopyNeedsReview = (checkpoint: SessionCheckpoint, expected: readon
     && !expected.some(value => equalValues(value, checkpoint.draft)));
 
 /** Public lifecycle boundary: callers never manage replay, baselines, or transport choice. */
+/** The keys of a row in which words are written. */
+const ROW_TEXT_KEYS = ['text', 'title', 'body', 'notes', 'audience', 'summary', 'description', 'name', 'content', 'question'] as const;
+const isRow = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/** The texts of one row that are new or changed against the row the window opened on. */
+function changedRowTexts(row: Record<string, unknown>, before: Record<string, unknown> | undefined): string[] {
+  const church = isRow(row.church) && typeof row.church.name === 'string' && row.church.name.trim()
+    && (!before || !isRow(before.church) || before.church.name !== row.church.name) ? [row.church.name.trim()] : [];
+  return [...ROW_TEXT_KEYS.flatMap(key => {
+    const written = row[key];
+    return typeof written === 'string' && written.trim() && written !== before?.[key] ? [written.trim()] : [];
+  }), ...church];
+}
+
+/**
+ * The words a window's stage holds that it did not open with: a text, a list of texts, one row, or a list of rows compared by id with the
+ * rows it opened on (new rows and changed rows alike).
+ */
+function typedWords(value: unknown, saved: { exists: boolean; value?: unknown } | undefined): string[] {
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : [];
+  if (Array.isArray(value)) {
+    if (!value.length) return [];
+    if (value.every(item => typeof item === 'string')) return [value.join(', ')];
+    const opened = saved?.exists && Array.isArray(saved.value) ? saved.value : [];
+    return value.flatMap(row => isRow(row)
+      ? changedRowTexts(row, opened.find((item): item is Record<string, unknown> => isRow(item) && item.id === row.id)) : []);
+  }
+  return isRow(value) ? changedRowTexts(value, saved?.exists && isRow(saved.value) ? saved.value : undefined) : [];
+}
+
 export class DataEngine {
   private readonly localWriteback: LocalWriteback;
   private readonly recoveryPresence: RecoveryPresence;
@@ -1742,6 +1772,23 @@ export class DataEngine {
     this.assertCurrent(owner, generation);
     await this.commits.finishCancellation('', action.atomic!.participants); this.assertCurrent(owner, generation);
     await this.completeAcceptedProjections(owner, generation);
+  }
+
+  /**
+   * The words windows (manual forms) hold for a resource that were typed and not sent: read-only, whichever editor owns the form.
+   * A page whose record is gone offers them to copy, so a window that went with the record does not take its words with it.
+   */
+  async listUnsentFormWords(resource: ResourceRef): Promise<{ scopeId: string; slot: string; words: string[] }[]> {
+    const owner = this.requireOwner(), store = this.options.manualScopes;
+    if (!store) return [];
+    return (await store.list(owner, copy(resource))).flatMap(({ scopeId, slot, record }) => {
+      if (!record) return [];
+      const words = record.stage.flatMap((field, index) => {
+        if (!field.exists || equalValues(field, record.savedSelection[index])) return [];
+        return typedWords(field.value, record.savedSelection[index]);
+      });
+      return words.length ? [{ scopeId, slot, words }] : [];
+    });
   }
 
   /** Discovery never takes ownership of, rewrites or removes a saved editor. */

@@ -37,7 +37,7 @@ export default function HardQuestionBasisPage() {
     <ScriptureLinksInWindow>
       {themeId && basisId ? (
         <DataDocumentProvider resource={{ collection: 'hardQuestionThemes', id: themeId }} options={{ readOnlyCopy: true }}>
-          <BasisWorkspace themeId={themeId} basisId={basisId} />
+          <BasisWorkspace key={themeId + '/' + basisId} themeId={themeId} basisId={basisId} />
         </DataDocumentProvider>
       ) : null}
     </ScriptureLinksInWindow>
