@@ -953,6 +953,7 @@ export class EditorController {
           const session = DataSession.restore(checkpoint);
           const completed = [...(record.completedCommits ?? [])];
           if (session.applyCommit(request) && !completed.includes(request.id)) completed.push(request.id);
+          if (planCellSaveIds) session.leaveRestToNextSave(request);
           return { ...record, checkpoint: session.checkpoint(), completedCommits: completed };
         };
         const options = { ...captureSaveOptions(submission, pending, captureScope, pendingRemoval), checkpoint: projectCheckpoint,
@@ -972,6 +973,7 @@ export class EditorController {
         });
         captureComplete();
         if (capture) onCaptured!(capture.receipt);
+        if (request && planCellSaveIds) this.session.leaveRestToNextSave(request);
         if (request) await this.applyCommit(request);
         else await this.persist();
         return;

@@ -10,7 +10,7 @@ import { onCreatedDocument } from './creationFields';
 import { autosaveFieldTargets, isOrderedSermonMetadata } from './documentFieldAction';
 import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields } from './documentTextChoice';
 import { areSameTabManualParents, editorSlot, manualChoiceRecoveryIdentity, protectSermonRecoveryEditor, readManualScopeIdentity } from './editorIdentity';
-import { continuedEdit, object, writeField } from './fieldValues';
+import { continuedEdit, object, readField, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
 import { captureGroupMeetingReview } from './groupMeetingReview';
 import { captureGroupStepPlacement, carryAnchoredDraftChronology, groupPlacementSteps, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, projectGroupStepOnDocument } from './groupStepPlacement';
@@ -26,7 +26,7 @@ import { projectOutlineParentChoice, type OutlineTitleDecision } from './outline
 import { projectResourceOutlinePoint, retargetRefusedPointEdge, retryRetainedSermonPoint } from './outlinePointPlacement';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { preachDateNoteConflictId } from './preachDateFieldAction';
-import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
+import { diffFields, equalValues, mergeDocumentFields, mergeFields } from './protocol';
 import { carryOutlineTitleActions, carryOrderedPreachDateFields, PREACH_DATE_REVIEW_FIELDS, restoreSavedRowFieldDrafts, stageReviewedOutlineTitleIds, stageReviewedRowFields } from './rowFieldAutosave';
 import { isReturnedSeriesField, seriesReviewFrames } from './seriesFieldAction';
 import { isReturnedSermonTitle, isSermonChurchReview, isSermonVerseReview, keepUncontestedSermonFields, readSermonConflictField, reviewedSermonPreparationField, sermonHeaderReviewFrames, withReviewedSermonChurchDates } from './sermonFieldChoice';
@@ -178,6 +178,15 @@ export function manualChoiceFrames(request: CommitRequest, value: DocumentData, 
   return seriesReviewFrames(basis, reviewed, stored, conflicts);
 }
 
+/**
+ * The draft holds nothing of the person's beyond the submitted copy. An earlier Save answered meanwhile brings the saved document into
+ * the draft: its revision, its time, the fields another device changed. Those are not «other changes» that would have to be saved first.
+ */
+function addsOnlyStored(submitted: DocumentData | null, draft: DocumentData | null, stored: DocumentData | null): boolean {
+  return equalValues(submitted, draft) || Boolean(submitted && draft && stored
+    && diffFields(submitted, draft).every(({ path, after }) => equalValues(after, readField(stored, path))));
+}
+
 /** The comparison decides its one Save. Later branches remain separate drafts until explicitly recovered. */
 export function projectExactManualChoice(record: EditorRecord, decision: ExactManualChoice, retired: CommitRequest[]): EditorRecord[] {
   const { checkpoint } = record;
@@ -185,7 +194,7 @@ export function projectExactManualChoice(record: EditorRecord, decision: ExactMa
   const pending = Object.entries(checkpoint.pending);
   const latest = pending.reduce((generation, [, intent]) => Math.max(generation, intent.generation), -1);
   if (record.prepared || !checkpoint.pending[decision.request.id] || pending.some(([id]) => !ids.has(id))
-    || !pending.some(([, intent]) => intent.generation === latest && equalValues(intent.value, checkpoint.draft))) {
+    || !pending.some(([, intent]) => intent.generation === latest && addsOnlyStored(intent.value, checkpoint.draft, checkpoint.confirmed.value))) {
     throw Object.assign(new Error('Save or resolve other document changes before resolving this form'), { code: 'other-changes-first' });
   }
   if (decision.choice === 'local' && (!decision.stored.value || decision.stored.metadata?.deleted)) {

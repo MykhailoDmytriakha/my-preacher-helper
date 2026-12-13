@@ -219,6 +219,24 @@ describe.each(['title', 'thought'] as const)('sermon %s: «Keep my changes» on 
     expect(await field.stored()).toBe('Words Q');
     if (asked()) expect(questions()).toEqual({ mine: ['Words B'], saved: ['Words Q'] });
   });
+  // My first Save is answered on top of the phone's copy and brings that copy's revision, time and other fields into this draft.
+  // None of it is «other changes» of mine: with them taken for such, both buttons refused and the question never closed.
+  it.each([
+    ['keep', false], ['take', false], ['keep', true], ['take', true],
+  ] as const)('«%s» closes the question when the phone saved the same words as my first Save (the phone changed the verse too: %s)', async (choice, verseToo) => {
+    await open();
+    await field.save('Words P');
+    await field.save('Words B');
+    await stand.phoneSaves(value => ({ ...field.write(value, 'Words P'), ...(verseToo && { verse: 'John 2:2' }) }), field.stamp);
+    await act(async () => { await stand.laptop.goOnline(); });
+    await finish();
+    expect(questions()).toEqual({ mine: ['Words B'], saved: ['Words P'] });
+    await answer(choice);
+    expect(await field.stored()).toBe(choice === 'keep' ? 'Words B' : 'Words P');
+    expect(asked()).toBe(false);
+    expect(await stand.world.questions()).toEqual([]);
+    if (verseToo) expect((await stand.world.snapshot(resource)).value!.verse).toBe('John 2:2');
+  });
   it('lets a later save of the phone stand over words typed and then typed back (Opening, A, Opening)', async () => {
     await open();
     await field.save('Words A');

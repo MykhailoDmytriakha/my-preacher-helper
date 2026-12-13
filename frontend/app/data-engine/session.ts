@@ -40,7 +40,7 @@ import { refreshPlainFieldConflicts } from './plainFieldReview';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { privateFieldDecision, type PrivateFieldDecision } from './privateFieldReview';
-import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
+import { diffFields, equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
 import { compactRowTextStamps } from './rowDetailAction';
 import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, markBorrowedRowText, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, rowProofKeys, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
 import { keepReselectedRowFields } from './rowReselectionChoice';
@@ -402,6 +402,13 @@ export class DataSession {
       }
       delete this.state.unreadableExegeticalProofs;
     }
+  }
+
+  /** A Save of chosen plan points leaves the rest of the draft for a Save of its own: one generation cannot be captured twice. */
+  leaveRestToNextSave(request: CommitRequest): void {
+    if (this.state.editGeneration !== request.editGeneration || !request.value || !this.state.draft
+      || diffFields(request.value, this.state.draft).every(({ path }) => path[0] === 'updatedAt' || path[0] === 'rev')) return;
+    this.state.editGeneration = this.reserveEditGeneration();
   }
 
   checkpoint(): SessionCheckpoint { return copy(this.state); }

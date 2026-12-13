@@ -412,8 +412,9 @@ export function keepUncontestedSermonFields(basis: ResourceSnapshot, draft: Docu
       if (note.stored !== conflicts[0].theirs.value) throw changed();
       corrected = withSermonNoteText(draft, note.target, note.stored ?? null);
     } else if (isPlanCellPath(path)) {
-      const local = readField(draft, path), saved = readField(stored.value, path);
-      if (!equalValues(local, conflicts[0].mine) || !equalValues(saved, conflicts[0].theirs)) throw changed();
+      const saved = readField(stored.value, path);
+      // As with a sketch: the comparison shows the latest own words, the conflict may still name those of an earlier Save.
+      if (!equalValues(saved, conflicts[0].theirs)) throw changed();
       corrected = writeField(draft, path, saved);
     } else if (pointId) {
       const before = exegeticalPlan(basis.value.preparation), local = exegeticalPlan(draft.preparation), remote = exegeticalPlan(stored.value.preparation);
