@@ -125,6 +125,12 @@ const SermonOutline: React.FC<SermonOutlineProps> = (props) => {
   </OutlineTitleDraftScope>;
 };
 
+type AcceptedOutline = { parent: SermonOutline | null; value: SermonOutline | null };
+
+/** The list and the hand use the same accepted edit until the parent supplies a newer plan. */
+const currentOutline = (parent: SermonOutline | null, accepted: AcceptedOutline | null) =>
+  accepted?.parent === parent ? accepted.value : parent;
+
 const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   sermon,
   thoughtsPerSermonPoint = {},
@@ -169,10 +175,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   // The points whose sub-point title is being typed, as state: each new one redraws the rows (its point stays put).
   const [subPointDraftPoints, setSubPointDraftPoints] = useState<ReadonlySet<string>>(() => new Set());
   const hasSubPointDraft = subPointDraftPoints.size > 0;
-  const [acceptedOutline, setAcceptedOutline] = useState<{
-    parent: SermonOutline | null;
-    value: SermonOutline | null;
-  } | null>(null);
+  const [acceptedOutline, setAcceptedOutline] = useState<AcceptedOutline | null>(null);
   const acceptedRef = useRef(acceptedOutline);
   acceptedRef.current = acceptedOutline;
   const hasPointDraft = editingPointId !== null || addingNewToSection !== null;
@@ -248,7 +251,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     const parent = sermon.outline ?? null;
     // A locally accepted edit may be visible before its parent catches up. Once the parent
     // has changed, follow that new document rather than reapplying an older accepted copy.
-    const visible = acceptedOutline?.parent === parent ? acceptedOutline.value : parent;
+    const visible = currentOutline(parent, acceptedOutline);
     showDocumentPlan(visible);
     if (saveGenerationRef.current === 0) {
       setExpandedSections(previous => {
@@ -286,7 +289,10 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
   const moves = useOutlineMoves({
     sermonId: sermon.id,
     sermon: shownSermon,
-    live: () => liveSermon.current,
+    live: () => {
+      const live = liveSermon.current;
+      return { ...live, outline: currentOutline(live.outline ?? null, acceptedRef.current) ?? undefined };
+    },
     held: () => false,
     isSectionVisible: () => true,
     lockEdits: () => 0,
@@ -294,7 +300,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
     placeChanged: () => {
       // An open title keeps its own words while the rows return to the latest accepted order.
       const parent = parentOutlineRef.current;
-      showDocumentPlan(acceptedRef.current?.parent === parent ? acceptedRef.current.value : parent);
+      showDocumentPlan(currentOutline(parent, acceptedRef.current));
     },
     showHand: (_current, after) => {
       handShownOutline.current = after;
@@ -406,7 +412,7 @@ const SermonOutlineEditor: React.FC<SermonOutlineProps> = ({
         if (!mountedRef.current || generationAtRequest !== saveGenerationRef.current) return;
         settledGenerationRef.current = generationAtRequest;
         const parent = parentOutlineRef.current;
-        const visible = acceptedRef.current?.parent === parent ? acceptedRef.current.value : parent;
+        const visible = currentOutline(parent, acceptedRef.current);
         setAcceptedOutline({ parent, value: visible });
         if (heldParent.current === undefined) showDocumentPlan(visible);
         if (move) return; // useOutlineMoves owns the notice.

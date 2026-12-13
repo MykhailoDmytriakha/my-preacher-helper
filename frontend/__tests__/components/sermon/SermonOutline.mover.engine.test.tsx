@@ -3,7 +3,7 @@ import React from 'react';
 
 import '@testing-library/jest-dom';
 
-import { createEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
+import { createEngineStructureWriter, savedPlacementVersion } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
 import SermonOutline from '@/components/sermon/SermonOutline';
 import { StructureWriterContext } from '@/components/sermon/structureWriter';
 
@@ -95,6 +95,56 @@ afterEach(() => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { 
 
 // The review's own sequences (Codex, 2026-12-09, round 4), step by step.
 describe('the plan beside the sermon: edits made around a move by hand', () => {
+  const liftNewPoint = async () => {
+    const parent = documentCopy;
+    const commitOutlineMove = jest.fn();
+    const writer = createEngineStructureWriter({
+      ...fakeDocument, storeOutlineAddition: fakeDocument.update, commitOutlineMove,
+      outlinePlacementVersion: shown => savedPlacementVersion({ value: parent as unknown as DocumentData,
+        metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false } }, shown),
+    }, OWNER);
+    const panel = () => <StructureWriterContext.Provider value={writer}><SermonOutline sermon={documentCopy} /></StructureWriterContext.Provider>;
+    const view = render(panel());
+    fireEvent.click(within(screen.getByTestId('outline-section-introduction')).getByRole('button', { name: 'structure.addPointButton' }));
+    const field = screen.getByPlaceholderText('structure.addPointPlaceholder');
+    fireEvent.change(field, { target: { value: 'Hope' } });
+    await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+    const added = documentCopy.outline!.introduction[1];
+    expect(added.text).toBe('Hope');
+    expect(parent.outline!.introduction).toHaveLength(1);
+    lay();
+    list('introduction').getBoundingClientRect = () => rect(0, 300, 300, 80);
+    row(added.id).getBoundingClientRect = () => rect(0, 340, 300, 40);
+    act(() => { grip(added.id).dispatchEvent(pointer('pointerdown', 10, 360)); });
+    act(() => { window.dispatchEvent(pointer('pointermove', 18, 368)); });
+    act(() => { window.dispatchEvent(pointer('pointermove', 20, 110)); });
+    expect(list('main').querySelector('[data-mover-gap]')).toBeInTheDocument();
+    return { id: added.id, commitOutlineMove, show: () => view.rerender(panel()),
+      release: () => act(async () => { window.dispatchEvent(pointer('pointerup', 20, 110)); }) };
+  };
+
+  it('carries a new point as soon as the panel shows it, before its parent redraws', async () => {
+    const { id, release, commitOutlineMove } = await liftNewPoint();
+    await release();
+    expect(documentCopy.outline!.main.map(point => point.text)).toEqual(['Grace', 'Hope', 'Faith', 'Works']);
+    expect(ids(documentCopy.outline!.introduction)).toEqual(['welcome']);
+    expect(list('main')).toContainElement(row(id));
+    // The saved version did not contain this point. It cannot sign the move.
+    expect(commitOutlineMove).not.toHaveBeenCalled();
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
+  it('does not re-create a new point removed in a newer document while it was in hand', async () => {
+    const { id, show, release, commitOutlineMove } = await liftNewPoint();
+    documentCopy = { ...documentCopy, outline: { ...plan, conclusion: [{ id: 'phone', text: 'From the phone' }] } };
+    show();
+    await release();
+    expect(fakeDocument.update).toHaveBeenCalledTimes(1);
+    expect(commitOutlineMove).not.toHaveBeenCalled();
+    expect(row(id)).toBeNull();
+    expect(ids(documentCopy.outline!.conclusion)).toEqual(['phone']);
+  });
+
   it('moves the sub-point shown at the picked position when the saved array is out of order', async () => {
     const point = documentCopy.outline!.main[0];
     const [gift, free] = point.subPoints!;

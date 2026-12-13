@@ -13975,3 +13975,9 @@ The new two-device test failed before the change. The related runs passed 480 an
 `BUG-20261212-subpoint-move-one-neighbour-left` and case 4 of `BUG-20261207-subpoint-move-command-edges`, 2026-12-12. On a laptop offline, move a subpoint between two others. On the phone move one neighbour to another point. When the signed history confirms which neighbour left, the server can place the subpoint on the chosen side of the remaining neighbour. The original opening and destination are checked before replay. If both neighbours left or the remaining one also moved, a guess could overwrite the user's choice.
 
 Six of ten tests failed before the fix. All 50 targeted tests passed after it. A separate run of 12,000 seeds detected no lost words or unexpected shifts of unrelated rows. In two headless Chrome profiles on local emulators, a version question previously interrupted delivery. With either neighbour moved away, both screens now reopen in the chosen order. See `artifacts/dec12-remaining-neighbour`. Repeat both directions on an isolated release account.
+
+### Dragging a point just added in the sermon sidebar
+
+`BUG-20261209-hand-move-plan-edges-shared-by-both-boards`, case 2, 2026-12-12. The sidebar could show an accepted point before the surrounding page refreshed. The drag handle now reads the same accepted outline as the list. A newer parent document still takes precedence, including one in which the point has been removed.
+
+The new test failed before the fix and the removal control passed. All 13 tests passed afterwards. In Chrome on local emulators, add Hope to the introduction, then drag it between Grace and Faith. With a delayed parent render the old list silently put Hope back. The new list received both acknowledgements and kept Hope between Grace and Faith after reopening. The ordinary build also passed. See `artifacts/dec12-new-panel-point`. Repeat the quick addition and drag on an isolated account after release.
