@@ -674,21 +674,25 @@ it.each([1, 0, 2])('stores the latest available destination of a sub-point carri
   }
 });
 
+async function nestThenPromoteWorks() {
+  lay();
+  row('faith').querySelector<HTMLElement>('[data-mover-band-frame]')!.getBoundingClientRect = () => rect(0, 170, 300, 60);
+  await carry(screen.getByTestId('point-grip-works'), [10, 250], [100, 193]);
+  expect(shownShape()[1]).toEqual(['grace(gift,free)', 'faith(works)']);
+  lay();
+  place('[data-mover-container="points/introduction"]', rect(0, 425, 300, 100));
+  place('[data-mover-item="welcome"]', rect(0, 425, 300, 75));
+  place('[data-mover-item="works"]', rect(41, 198, 259, 24));
+  await carry(screen.getByTestId('subpoint-grip-works'), [61, 212], [10, 510]);
+  expect(shownShape()).toEqual([['welcome', 'works'], ['grace(gift,free)', 'faith'], []]);
+}
+
 it.each(['neither', 'promotion', 'nesting'])('keeps a second change of level on leaving before the first answer (refused %s)', async refusal => {
   const nested = [['welcome'], ['grace(gift,free)', 'faith(works)'], []];
   const promoted = [['welcome', 'works'], ['grace(gift,free)', 'faith'], []];
   const { harness, saved, settle, leave, comeBack } = await openBoard();
   const refused = await holdPlanWrites(harness.disk, async () => {
-    lay();
-    row('faith').querySelector<HTMLElement>('[data-mover-band-frame]')!.getBoundingClientRect = () => rect(0, 170, 300, 60);
-    await carry(screen.getByTestId('point-grip-works'), [10, 250], [100, 193]);
-    expect(shownShape()).toEqual(nested);
-    lay();
-    place('[data-mover-container="points/introduction"]', rect(0, 425, 300, 100));
-    place('[data-mover-item="welcome"]', rect(0, 425, 300, 75));
-    place('[data-mover-item="works"]', rect(41, 198, 259, 24));
-    await carry(screen.getByTestId('subpoint-grip-works'), [61, 212], [10, 510]);
-    expect(shownShape()).toEqual(promoted);
+    await nestThenPromoteWorks();
     await leave();
     expect(screen.getByText('List of sermons')).toBeInTheDocument();
   }, outline => refusal === 'promotion' ? outline.introduction.some(point => point.id === 'works')
@@ -705,4 +709,18 @@ it.each(['neither', 'promotion', 'nesting'])('keeps a second change of level on 
     expect(refused()).toBe(true);
     expect(toast.error).toHaveBeenCalledWith('structure.moveNotSavedAfterLeaving');
   }
+});
+
+it('names the refused move when a pending nesting succeeds and the next promotion fails', async () => {
+  const { harness, saved, settle } = await openBoard();
+  const refused = await holdPlanWrites(harness.disk, nestThenPromoteWorks,
+    outline => outline.introduction.some(point => point.id === 'works'));
+  await settle();
+  await pause(900);
+  await settle();
+  expect(refused()).toBe(true);
+  expect(toast.error).toHaveBeenCalledTimes(1);
+  expect(toast.error).toHaveBeenCalledWith('structure.followUpMoveNotSaved');
+  expect(planShape(saved().outline!)[1]).toEqual(['grace(gift,free)', 'faith(works)']);
+  expect(shownShape()).toEqual(planShape(saved().outline!));
 });

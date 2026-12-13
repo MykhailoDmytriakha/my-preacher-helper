@@ -211,6 +211,11 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
     if (boardOpen.current) saveFailed();
     else toast.error(t('structure.moveNotSavedAfterLeaving'));
   };
+  const followUpFailed = (shown: SermonOutline, id: string, gap: OutlinePointGap | OutlineSubpointGap) => {
+    if (!boardOpen.current) { moveFailed(); return; }
+    const place = 'parentId' in gap ? outlinePointText(shown, gap.parentId) : getSectionLabel(t, gap.section);
+    toast.error(t('structure.followUpMoveNotSaved', { text: outlinePointText(shown, id), place }));
+  };
   const waitToUndo = (...args: Parameters<NonNullable<OutlineMovesBoard['recording']>['deferUndo']>) => {
     board.recording?.deferUndo(...args);
     toast.info(t('structure.undoAfterRecording'));
@@ -260,6 +265,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
       }
     }
     if (byHand) showHandMove(current, after, pointId);
+    const followsMove = byHand && pendingHandOrigins.current.has(pointId);
     const version = versionSeenBy(before);
     return write({ kind: 'point', after, before, ...(version && { pointMove: { pointId, before, version } }) })
       .then(stored => {
@@ -272,7 +278,8 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
         if (undoable) offerUndo(offered);
       }, error => {
         // The queue restores rows only for its latest request. An older rejection must not reset a newer move.
-        if (boardOpen.current && board.placeChanged && error?.code === 'decision-changed') toast.error(t('structure.movePointPlaceChanged'));
+        if (followsMove) followUpFailed(before, pointId, gap);
+        else if (boardOpen.current && board.placeChanged && error?.code === 'decision-changed') toast.error(t('structure.movePointPlaceChanged'));
         else moveFailed();
         if (byHand) settleHandMove(false, after);
       });
@@ -369,7 +376,11 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
         if (byHand) settleHandMove(true, after, stored);
         if (!captured) notice?.show();
       }, () => {
-        if (!captured) { notice?.dismiss(); moveFailed(); }
+        if (!captured) {
+          notice?.dismiss();
+          if (projectLive) followUpFailed(before, subPointId, gap);
+          else moveFailed();
+        }
         if (byHand) settleHandMove(false, after);
       });
   };
@@ -434,7 +445,11 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
         if (!boardOpen.current) return;
         offerUndo(toast.success(said.words, { duration: UNDO_OFFER_MS,
           action: { label: t('structure.undo'), onClick: () => { void undoLevelChange(before, after, locksAtHandChange, said.canGoBack); } } }));
-      }, () => { moveFailed(); settleHandMove(false, after); });
+      }, () => {
+        if (hand.opening) followUpFailed(before, 'pointId' in change ? change.pointId : change.subPointId, change.gap);
+        else moveFailed();
+        settleHandMove(false, after);
+      });
       return;
     }
     const locked = lockedOutlinePointIds(current.thoughts);
@@ -500,12 +515,22 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
 
     if (wide && !source.parentId) {
       // Root-to-root carrying keeps the existing signed path, including its ordering against unseen root moves.
-      if (!findPointSection(now, carried.id) || !isSectionVisible(wide.section)) return;
+      if (!isSectionVisible(wide.section)) return;
+      if (!findPointSection(now, carried.id)) {
+        if (prior) followUpFailed(shown, carried.id, wide);
+        return;
+      }
       if (!canMoveOutlinePoint(carried.id, live.thoughts)) { pointLocked(); return; }
       writePointMove(carried.id, wide, true, true);
       return;
     }
-    if (!isSectionVisible(source.section) || (!present && !opening)) return;
+    if (!isSectionVisible(source.section)) return;
+    if (!present && !opening) {
+      // The hand has already carried this pending node past its previous destination.
+      const gap = wide ?? subPointGapFromMover(shown, place, carried.id);
+      if (prior && gap) followUpFailed(shown, carried.id, gap);
+      return;
+    }
     if (wide && source.parentId) {
       const parentId = source.parentId;
       const sameGap = (outline: SermonOutline) => equalValues(wide, pointGapFromMover(outline, place, carried.id));
@@ -531,7 +556,7 @@ export function useOutlineMoves(board: OutlineMovesBoard) {
       && equalValues(gap, subPointGapFromMover(outline, place, carried.id));
     if (!section || !isSectionVisible(section)) return;
     if (source.parentId && !present && (!prior?.subPointOpening
-      || !equalValues(outlineSubpointGap(now, carried.id), prior.subPointOpening))) { saveFailed(); return; }
+      || !equalValues(outlineSubpointGap(now, carried.id), prior.subPointOpening))) { followUpFailed(shown, carried.id, gap); return; }
     if (!sameGap(now)) return;
     if (source.parentId) {
       if (!canMoveOutlineSubPoint(source.parentId, gap.parentId, live.thoughts)) { pointLocked(); return; }

@@ -67,6 +67,7 @@ jest.mock('react-i18next', () => ({
     t: (key: string, options?: Record<string, unknown>) => {
       if (options?.defaultValue) return options.defaultValue as string;
       // A sentence naming a thought carries its text, as the real one does.
+      if (key === 'structure.followUpMoveNotSaved') return `${key}: ${options?.text} to ${options?.place}`;
       if (typeof options?.text === 'string') return `${key}: ${options.text}`;
       if (['structure.movePointNestUnder', 'structure.movePointNested'].includes(key)) return `${key}: ${options?.point}`;
       if (key === 'structure.moveSubPointPromoted') return `${key}: ${options?.section}`;
@@ -2188,6 +2189,53 @@ describe('StructurePage handlers', () => {
         }
       });
 
+      it('names the refused move after a just-added point is nested', async () => {
+        const page = openBoard();
+        await ready();
+        const add = holdWrite(), nest = holdWrite();
+        act(() => { void addOutlinePointHandler!('introduction', 1, 'New', 'new'); });
+        const added = updateSermonOutline.mock.calls[0][1];
+        carry(carried('new'), intoFaith);
+        arrive(page, added);
+        await add.resolve();
+        await nest.reject();
+        expect(shown().introduction).toEqual(['welcome', 'new']);
+        expect(toast.error).toHaveBeenCalledWith('structure.followUpMoveNotSaved: New to Faith');
+      });
+
+      it('names the refused move after a point was nested while its promotion was queued', async () => {
+        const page = openBoard();
+        await ready();
+        const nest = holdWrite(), promote = holdWrite();
+        carry(carried('welcome'), intoFaith);
+        const nested = updateSermonOutline.mock.calls[0][1];
+        carry(carried('welcome', SUBPOINT_KIND), beforeGrace);
+        arrive(page, nested);
+        await nest.resolve();
+        await promote.reject();
+        expect(subPointsShown('main', 'faith')).toEqual(['welcome', 'hook', 'question']);
+        expect(toast.error).toHaveBeenCalledWith('structure.followUpMoveNotSaved: Welcome to structure.mainPart');
+      });
+
+      it('names the refused move when the hand already carried the pending point to another section', async () => {
+        const page = openBoard();
+        await ready();
+        const nest = holdWrite(), promote = holdWrite(), move = holdWrite();
+        carry(carried('welcome'), intoFaith);
+        carry(carried('welcome', SUBPOINT_KIND), beforeGrace);
+        carry(carried('welcome'), { container: pointListId('conclusion'), previous: null, next: null });
+        expect(shown().conclusion).toEqual(['welcome']);
+        expect(updateSermonOutline).toHaveBeenCalledTimes(3);
+        carry(carried('welcome'), { ...intoFaith, next: 'hook' });
+        expect(updateSermonOutline).toHaveBeenCalledTimes(3);
+        expect(shown().conclusion).toEqual(['welcome']);
+        expect(toast.error).toHaveBeenCalledWith('structure.followUpMoveNotSaved: Welcome to Faith');
+        arrive(page, updateSermonOutline.mock.calls[2][1]);
+        await nest.resolve();
+        await promote.resolve();
+        await move.resolve();
+      });
+
       it('reports a refused sub-point reorder while its own nesting is still being captured', async () => {
         const page = openBoard();
         await ready();
@@ -2196,7 +2244,7 @@ describe('StructurePage handlers', () => {
         const nested = updateSermonOutline.mock.calls[0][1];
         carry(carried('welcome', SUBPOINT_KIND), { ...intoFaith, previous: 'hook', next: 'question' });
         expect(updateSermonOutline).toHaveBeenCalledTimes(1);
-        expect(toast.error).toHaveBeenCalledWith('Failed to save the outline');
+        expect(toast.error).toHaveBeenCalledWith('structure.followUpMoveNotSaved: Welcome to Faith');
         expect(subPointsShown('main', 'faith')).toEqual(['welcome', 'hook', 'question']);
         arrive(page, nested);
         await nest.resolve();
