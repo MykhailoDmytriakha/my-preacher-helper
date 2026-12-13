@@ -17,7 +17,7 @@ import { adoptAcknowledgedStudyNoteFields, registerCreationAutosaveFields, autos
 import { keepExactLocalDocumentTags } from './documentTagChoice';
 import { rebaseOptionalPrayerTags } from './documentTagMembership';
 import { prepareDomainCommand } from './domainPolicy';
-import { ACTION_SLOT, editorSlot } from './editorIdentity';
+import { ACTION_SLOT, editorSlot, isDocumentEditor } from './editorIdentity';
 import { mergeUnsentObservation } from './editorObservation';
 import { exegeticalPointConflictId } from './exegeticalPointAction';
 import { mergeExegeticalPointChoice, stageExegeticalPoint, UNREADABLE_EXEGETICAL_PROOF, unreadableExegeticalChoice, type UnreadableExegeticalProof } from './exegeticalPointCapture';
@@ -40,7 +40,7 @@ import { readPrivateDocumentReview } from './privateDocumentReview';
 import { privateFieldDecision, type PrivateFieldDecision } from './privateFieldReview';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
 import { compactRowTextStamps } from './rowDetailAction';
-import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
+import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, hasUncapturedAutosaveRowField, markBorrowedRowText, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
 import { keepReselectedRowFields } from './rowReselectionChoice';
 import { resolveScratchPlacementReview } from './scratchPlacementAction';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
@@ -117,7 +117,7 @@ export interface SessionCheckpoint extends AutosaveFieldDrafts, RowFieldDrafts {
   sermonChurchRecovery?: SermonChurchRecovery;
   sermonTextRetry?: import('./sermonTextRecovery').SermonTextRetry;
   sourceNoteLinkRetry?: SourceNoteLinkCapture;
-  pending: Record<string, { generation: number; value: DocumentData | null; operations?: string[]; borrowedManualScope?: string; amendedScratchAppend?: 'captured' | 'conflict'; scratchTextConflict?: { id: string; createdAt: string; words: string }; outlinePointPlacement?: OutlinePointPlacementCapture; groupFlowStepPlacement?: GroupFlowStepPlacementCapture; councilTopicPlacement?: CouncilTopicPlacementCapture; commentPlaceAction?: CommentPlaceObservation } & AutosaveFieldActions & AutosaveRowFieldActions>;
+  pending: Record<string, { generation: number; value: DocumentData | null; operations?: string[]; borrowedManualScope?: string; borrowedRowText?: true; amendedScratchAppend?: 'captured' | 'conflict'; scratchTextConflict?: { id: string; createdAt: string; words: string }; outlinePointPlacement?: OutlinePointPlacementCapture; groupFlowStepPlacement?: GroupFlowStepPlacementCapture; councilTopicPlacement?: CouncilTopicPlacementCapture; commentPlaceAction?: CommentPlaceObservation } & AutosaveFieldActions & AutosaveRowFieldActions>;
 }
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -607,6 +607,8 @@ export class DataSession {
     this.rowTextReceipts = undefined;
     this.edit(draft);
     this.registerCommit(request.id, this.state.editGeneration, request.value, request.command?.operationId, request);
+    // An editor with another field pending receives the follow-up here instead of on a clean return.
+    if (parent && isDocumentEditor(request.editorId, resource)) markBorrowedRowText(resource.collection, this.state.pending[request.id]);
     if (borrowedManualScope) this.state.pending[request.id].borrowedManualScope = borrowedManualScope;
     // Unsent sibling words still need their own autosave; the adopted action never captures them.
     if (!equalValues(draft, request.value)) this.edit(draft);

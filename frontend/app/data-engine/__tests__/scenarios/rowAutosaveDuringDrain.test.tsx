@@ -918,3 +918,48 @@ it.each(['before', 'after'] as const)('names the rendered predecessor when typin
   await expectQuiet(a, status);
   expect(surfaces[0].read((await world.snapshot(resource)).value)).toBe('Second title');
 });
+
+it.each([
+  { timed: false, rendered: false, undo: false },
+  { timed: false, rendered: false, undo: true },
+  { timed: true, rendered: false, undo: false },
+  { timed: false, rendered: true, undo: false },
+])('types over a queued title continued in another tab (clock: $timed, rendered: $rendered, undo: $undo)', async ({ timed, rendered, undo }) => {
+  await world.seed(resource, { ...common, ...councilTitleRow(openingWords) });
+  const a = await world.device('A');
+  const view = mount(a, () => useCouncilDataDocument(resource.id));
+  const { run, advance } = pageTimers(a);
+  await advance(0);
+  if (!timed) jest.spyOn(a.clock, 'capture').mockReturnValue(undefined);
+  await run(() => a.goOffline());
+  await run(() => view.result.current.renameTopic(topic.id, 'First title'));
+  await advance(750);
+  // This handler holds the title rendered before another tab continued the pending save.
+  const rename = view.result.current.renameTopic;
+  expect(view.result.current.council?.topics[0].title).toBe('First title');
+  const tab = await a.run(() => a.engine.openEditor(resource, editorIdentity('tab-2', resource, 'council', 'second')));
+  expect(surfaces[0].read(tab.getState().checkpoint.draft)).toBe('First title');
+  await run(async () => {
+    await saveCouncil(a, tab, adoptedWords);
+    await jest.advanceTimersByTimeAsync(150);
+    if (!rendered) await rename(topic.id, continuedWords);
+  });
+  if (rendered) {
+    expect(view.result.current.council?.topics[0].title).toBe(adoptedWords);
+    await run(() => view.result.current.renameTopic(topic.id, continuedWords));
+  }
+  if (undo) await run(() => view.result.current.renameTopic(topic.id, 'First title'));
+  await advance(750);
+  await run(() => a.goOnline());
+  expect(view.result.current.council?.topics[0].title).toBe(undo ? 'First title' : continuedWords);
+  const saved = surfaces[0].read((await world.snapshot(resource)).value);
+  if (!timed && !rendered) {
+    expect(saved).toBe(adoptedWords);
+    expect(view.result.current.status).toMatchObject({ phase: 'conflict', canAcceptRemote: true, canKeepLocal: true });
+  } else {
+    expect(saved).toBe(continuedWords);
+    await expectQuiet(a, view.result.current.status);
+    if (!rendered) expect(world.history(resource)).toMatchObject([{ fields: [{ value: adoptedWords, winnerValue: continuedWords }] }]);
+  }
+  await run(() => { tab.close({ flush: false }); view.unmount(); });
+});

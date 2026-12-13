@@ -71,7 +71,7 @@ function rowValues<T extends z.ZodTypeAny>(value: T) {
   return rowAction.extend({ before: value, after: value });
 }
 function rowDrafts<T extends z.ZodTypeAny>(action: T) {
-  return z.record(z.string().min(1), z.object({ generation: id, reviewed: z.literal(true).optional(), action }));
+  return z.record(z.string().min(1), z.object({ generation: id, reviewed: z.literal(true).optional(), unseenSuccessor: z.literal(true).optional(), action }));
 }
 const storedRowValue = z.union([z.string(), z.number().finite(), z.boolean(), z.null(), z.record(json)]);
 const storedRowAction = rowValues(storedRowValue);
@@ -107,6 +107,7 @@ const pendingShape = {
   groupFlowStepPlacement: groupPlacementCapture.optional(), councilTopicPlacement: councilPlacementCapture.optional(),
   generation: observedRevision, value: z.unknown(), operations: z.array(id).optional(), amendedScratchAppend: z.enum(['captured', 'conflict']).optional(),
   scratchTextConflict: z.object({ id, createdAt: z.string().min(1), words: z.string() }).optional(),
+  borrowedRowText: z.literal(true).optional(),
   borrowedManualScope: z.string().refine(value => readManualScopeIdentity(value) !== null).optional(),
   groupTitleAction: textAction.optional(), groupStatusAction: textAction.optional(), groupDescriptionAction: fieldValueAction.optional(),
   studyNoteContentAction: fieldValueAction.optional(), studyNoteTitleAction: fieldValueAction.optional(), studyNoteTypeAction: fieldValueAction.optional(),

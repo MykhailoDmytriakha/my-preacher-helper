@@ -97,6 +97,7 @@ const placementRetries = {
 type Pending = SessionCheckpoint['pending'][string];
 type PendingEvidenceKey = Exclude<keyof Pending, 'generation' | 'value' | 'operations' | 'borrowedManualScope'>;
 const pendingEvidence = {
+  borrowedRowText: true,
   groupTitleAction: observation, groupDescriptionAction: optionalObservation, groupStatusAction: observation, councilTitleAction: observation,
   councilDateAction: optionalObservation, councilLifecycleAction: optionalObservation, studyNoteContentAction: noteContentAction,
   studyNoteTitleAction: noteContentAction, studyNoteTypeAction: noteTypeAction,

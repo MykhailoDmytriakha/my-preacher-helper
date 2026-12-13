@@ -31,7 +31,7 @@ import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 type Value = string | number | boolean | null | DocumentData;
 type Action = RowDetailObservation<Value> & { scope?: DocumentData };
-type Draft = { generation: string; action: Action; reviewed?: true };
+type Draft = { generation: string; action: Action; reviewed?: true; unseenSuccessor?: true };
 type DraftKey = 'councilOutcomeDrafts' | 'councilTopicTitleDrafts' | 'councilTopicSummaryDrafts' | 'councilTopicTextDrafts' | 'groupBlockTitleDrafts' | 'groupStepTitleDrafts' | 'groupBlockContentDrafts' | 'groupStepNotesDrafts' | 'groupBlockStatusDrafts' | 'groupStepDurationDrafts' | 'thoughtLockDrafts' | 'thoughtTextDrafts' | 'thoughtPlacementDrafts' | 'outlineTitleDrafts' | 'preachDateNotesDrafts' | 'preachDateAudienceDrafts' | 'preachDateCityDrafts' | 'preachDateChurchDrafts';
 type ActionKey = 'councilOutcomeActions' | 'councilTopicTitleActions' | 'councilTopicSummaryActions' | 'councilTopicTextActions' | 'groupBlockTitleActions' | 'groupStepTitleActions' | 'groupBlockContentActions' | 'groupStepNotesActions' | 'groupBlockStatusActions' | 'groupStepDurationActions' | 'thoughtLockActions' | 'thoughtTextActions' | 'thoughtPlacementActions' | 'outlineTitleActions' | 'preachDateNotesActions' | 'preachDateAudienceActions' | 'preachDateCityActions' | 'preachDateChurchActions';
 export type RowFieldActionKind = 'council-topic-outcome' | 'council-topic-title' | 'council-topic-summary' | 'council-topic-text' | 'group-block-title' | 'group-step-title' | 'group-block-content' | 'group-step-notes' | 'group-block-status' | 'group-step-duration' | 'thought-lock' | 'thought-text' | 'thought-placement' | 'outline-title' | 'preach-date-notes' | 'preach-date-audience' | 'preach-date-city' | 'preach-date-church';
@@ -308,6 +308,23 @@ function stageCreationField(checkpoint: SessionCheckpoint, value: DocumentData |
   return staged;
 }
 
+/** Another editor can append to a displayed save before this screen renders its new words.
+ * The queued text is still the basis of the patch, but the edit did not see that text. */
+function followsUndisplayedText(checkpoint: SessionCheckpoint, displayed: ShownCopy | undefined, target: Target, action: Action): boolean {
+  if (!target.policy.compareUnseenText || !displayed?.draft || displayed.editGeneration >= checkpoint.editGeneration
+    || sameRowText(fieldAt(displayed.draft, action.rowId, target), action.before)) return false;
+  return Object.values(checkpoint.pending).some(pending => pending.generation > displayed.editGeneration
+    && pending[target.action]?.some(item => item.rowId === action.rowId && (item.predecessorOperationId || pending.borrowedRowText)
+      && rowEditMatches(item, checkpoint.draft, target)));
+}
+
+/** A returning tab can receive another tab's first save of a field. That save has no field predecessor. */
+export function markBorrowedRowText(collection: string, pending: SessionCheckpoint['pending'][string]): void {
+  if (targetsFor(collection).some(target => target.policy.compareUnseenText && pending[target.action]?.length)) {
+    pending.borrowedRowText = true;
+  }
+}
+
 function stageField(checkpoint: SessionCheckpoint, value: DocumentData | null, shown: ShownCopy | undefined,
   stamp: RowFieldStamp | undefined, target: Target): Draft[] {
   const staged = validDrafts(checkpoint, value, target);
@@ -329,7 +346,10 @@ function stageField(checkpoint: SessionCheckpoint, value: DocumentData | null, s
       && equalValues(fieldAt(checkpoint.draft, rowId, target), fieldAt(checkpoint.confirmed.value, rowId, target));
     const visible = displayed && (displayed.editGeneration === checkpoint.editGeneration || stillOnSavedField) ? displayed : checkpoint;
     const action = observeRowEdit(checkpoint, value, visible, target, rowId, time, prior, opening);
-    if (action) staged.push({ generation: metadata.generation, action });
+    if (!action) continue;
+    const unseenSuccessor = stagedBefore ? stagedBefore.unseenSuccessor && prior && !isCaptured(checkpoint, prior, target)
+      : followsUndisplayedText(checkpoint, displayed, target, action);
+    staged.push({ generation: metadata.generation, action, ...(unseenSuccessor && { unseenSuccessor: true }) });
   }
   return staged;
 }
@@ -596,6 +616,8 @@ export function captureRowFields(checkpoint: SessionCheckpoint, baseline: Resour
       .filter(action => birthAt(opening, action.rowId, target) === action.rowCreatedAt
         && matchesScope(opening?.[target.policy.birth.field], action, target))
       .map(action => {
+        // Let the server compare the actual action times. A queue link alone cannot order unseen edits.
+        if (autosavedIds.has(action.rowId) && checkpoint[target.draft]?.[action.rowId]?.unseenSuccessor) return action;
         const outcome = target.action === 'councilOutcomeActions';
         const policy: RowDetailPolicy<string, Value> = outcome
           ? { ...target.policy, scopes: rows => COUNCIL_OUTCOME_POLICY.scopes?.(rows, 'outcome') }

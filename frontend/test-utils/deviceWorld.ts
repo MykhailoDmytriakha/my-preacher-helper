@@ -55,6 +55,8 @@ function checkpointFields(cp: SessionCheckpoint): string[] {
 }
 
 interface WorldDevicePorts {
+  /** Separate engines can act as tabs sharing IndexedDB. */
+  storage?: DeviceStorage;
   source?: ObservationSource;
   recoveryPresence?: RecoveryPresencePort;
 }
@@ -160,7 +162,7 @@ export class DeviceWorld {
 }
 
 export class WorldDevice {
-  readonly storage = new DeviceStorage();
+  readonly storage: DeviceStorage;
   readonly editors = new Map<string, ManagedEditor>();
   readonly forms = new Map<string, { resource: ResourceRef; form: ManagedManualForm }>();
   readonly legacy = new Map<string, string>();
@@ -177,6 +179,7 @@ export class WorldDevice {
   clock!: ReturnType<typeof createActionClock>;
   private autoSave = new Map<string, { at: number; editor: ManagedEditor }>();
   constructor(readonly world: DeviceWorld, readonly name: string, public skew: number, private readonly ports: WorldDevicePorts = {}) {
+    this.storage = ports.storage ?? new DeviceStorage();
     this.loadAt = world.now;
   }
   run<T>(action: () => T): T { return context.run(this, action); }

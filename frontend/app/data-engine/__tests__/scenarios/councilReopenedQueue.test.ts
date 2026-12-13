@@ -34,6 +34,64 @@ describe('a council title saved again by the reopened editor', () => {
   const offered = async (device: WorldDevice) =>
     (await device.run(() => device.engine.listRecoveryChoices(ref))).map(choice => titleOf(choice.record.checkpoint.draft));
 
+  it('remembers an unseen change from another tab across a restart before autosave', async () => {
+    world = new DeviceWorld();
+    await world.seed(ref, initial);
+    const mac = await world.device('mac');
+    const first = await open(mac, 'first');
+    jest.spyOn(mac.clock, 'capture').mockReturnValue(undefined);
+    mac.goOffline();
+    await type(mac, first, 'First title');
+    const shown = first.getState().checkpoint;
+    const other = await mac.run(() => mac.engine.openEditor(ref, editorIdentity('tab-2', ref, 'council', 'other')));
+    await type(mac, other, 'Words in another tab');
+    await world.settle();
+    expect(titleOf(first.getState().checkpoint.draft)).toBe('Words in another tab');
+    await mac.run(() => first.edit({ ...shown.draft, ...row('Latest words') }, shown,
+      { field: 'council-topic-title', rowId: 'topic', time: null }));
+    expect(first.getState().checkpoint.councilTopicTitleDrafts?.topic?.unseenSuccessor).toBe(true);
+    await mac.reload();
+    const resumed = await open(mac, 'first');
+    expect(titleOf(resumed.getState().checkpoint.draft)).toBe('Latest words');
+    await mac.run(() => resumed.save());
+    await mac.goOnline();
+    expect(titleOf((await world.snapshot(ref)).value)).toBe('Words in another tab');
+    expect(resumed.getState().checkpoint.conflicts).toMatchObject([{ mine: { value: 'Latest words' }, theirs: { value: 'Words in another tab' } }]);
+  });
+
+  it.each([false, true])('keeps the first edit from another tab after a restart before autosave (other pending field: %s)', async otherField => {
+    world = new DeviceWorld();
+    await world.seed(ref, initial);
+    const mac = await world.device('mac');
+    const first = await open(mac, 'first');
+    mac.goOffline();
+    const tab = await world.device('other', 0, { storage: mac.storage });
+    tab.goOffline();
+    if (otherField) await mac.run(() => first.commit(value => ({ ...value!, title: 'Updated council title' })));
+    const shown = first.getState().checkpoint;
+    expect(titleOf(shown.draft)).toBe('Opening');
+    mac.run(() => mac.engine.setVisible(false));
+    jest.spyOn(tab.clock, 'capture').mockReturnValue(undefined);
+    const other = await tab.run(() => tab.engine.openEditor(ref, editorIdentity('tab-2', ref, 'council', 'other')));
+    await type(tab, other, 'Words in another tab');
+    await world.settle();
+    mac.run(() => mac.engine.setVisible(true));
+    await world.settle();
+    // The queue is visible to the engine before the next render replaces the original input.
+    expect(titleOf(first.getState().checkpoint.draft)).toBe('Words in another tab');
+    await mac.run(() => first.edit({ ...shown.draft, ...row('Latest words') }, shown,
+      { field: 'council-topic-title', rowId: 'topic', time: null }));
+    await mac.reload();
+    const resumed = await open(mac, 'first');
+    expect(titleOf(resumed.getState().checkpoint.draft)).toBe('Latest words');
+    await mac.run(() => resumed.save());
+    await mac.goOnline();
+    const saved = (await world.snapshot(ref)).value;
+    expect(titleOf(saved)).toBe('Words in another tab');
+    expect(saved?.title).toBe(otherField ? 'Updated council title' : 'Council');
+    expect(resumed.getState().checkpoint.conflicts).toMatchObject([{ mine: { value: 'Latest words' }, theirs: { value: 'Words in another tab' } }]);
+  });
+
   async function firstSaveThenReload() {
     world = new DeviceWorld();
     await world.seed(ref, initial);

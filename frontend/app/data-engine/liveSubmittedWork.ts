@@ -4,6 +4,7 @@ import { areDifferentTabEditors, areDifferentTabManualParents } from './editorId
 import { markBorrowedManualSources } from './manualReturnSources';
 import { commonOrdinaryAnswer, ordinaryAnswerChoice, type ManualChoiceSources } from './ordinaryAnswerChoice';
 import { equalValues } from './protocol';
+import { markBorrowedRowText } from './rowFieldAutosave';
 import { DataSession } from './session';
 import { canReplaceSnapshot } from './snapshotFreshness';
 import { snapshotBelongsToOwner } from './snapshotIdentity';
@@ -169,6 +170,12 @@ export function liveSubmittedWork(owner: string, editorId: string, current: Sess
     const previous = current.pending[id];
     pending.generation = previous?.generation ?? pending.generation + current.editGeneration;
     if (previous?.borrowedManualScope) pending.borrowedManualScope = previous.borrowedManualScope;
+  }
+  for (const request of chain) {
+    const pending = checkpoint.pending[request.id];
+    if (pending && !request.atomic && areDifferentTabEditors(request.editorId, editorId, resource)) {
+      markBorrowedRowText(resource.collection, pending);
+    }
   }
   markBorrowedManualSources(checkpoint, manualSources);
   return { checkpoint, acknowledged, atomicProof, answer };

@@ -616,7 +616,7 @@ it('says a retry that the server could not answer in the person\'s words', async
 
 it.each([
   ['saved label', 'Use saved version'],
-  ['comparison direction', 'This field has another version saved from your other device. Compare the versions above and choose which to keep.'],
+  ['comparison without guessing where the other version was saved', 'A different version of this field is already saved. Compare the versions above and choose which to keep.'],
 ])('names the field comparison with a clear %s', (_case, text) => {
   render(<DataSyncStatus subject="field-choice" status={status('conflict', { canKeepLocal: true, canAcceptRemote: true })}
     comparison={{ identity: 'copy-b', mine: 'Earlier words', stored: 'Later words' }} onKeepLocal={jest.fn()} onAcceptRemote={jest.fn()} />);
