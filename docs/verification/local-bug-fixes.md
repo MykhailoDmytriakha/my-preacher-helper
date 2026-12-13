@@ -14493,3 +14493,7 @@ On local Auth and Firestore in headless Chrome, a second writer changed the stro
 ### 2026-12-13 — Keep the whole thought when its window answers a deletion (BUG-20261016-engine-asks-instead-of-chronology)
 
 A tag or a place changed in the thought window has nowhere to go once the thought is deleted elsewhere. The window switches the impossible Keep action off, shows the thought itself instead of a point's internal id, and accepting the saved sermon keeps the changed thought as a separate copy. Three checks failed before the change; 540 tests of nine suites passed after it.
+
+### 2026-12-13 — Tell a refused answer from a failure of the device (BUG-20261213-refused-answer-looks-like-device-failure)
+
+An answer that stops before it changes anything (the row was deleted, the saved version changed, something else must be decided first) was shown as "could not save on this device" and the comparison disappeared with the words to copy. One rule replaces the list of cases: the stored state is unchanged and the code is not one of the device's own failures. A failed write stays a failure of the device and has its own test. A council section and a thought were red before the change; 1,748 tests of eight neighbouring suites passed.

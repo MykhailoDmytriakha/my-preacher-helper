@@ -1,4 +1,4 @@
-import { failureCode } from '@/utils/failureCode';
+import { failureCode, TECHNICAL_FAILURE } from '@/utils/failureCode';
 import { projectServiceOrderStep, stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import { readAccountPreferenceComparison, type AccountPreferenceResolution } from './accountPreference';
@@ -123,6 +123,14 @@ export class InactiveEditorError extends Error {
 export function isInactiveEditorError(error: unknown): error is InactiveEditorError {
   return error instanceof InactiveEditorError;
 }
+
+/** What the device's own storage says: nothing was written and nobody looked at the answer. Every other code is the engine's word about the answer itself. */
+const DEVICE_FAILURES: ReadonlySet<string> = new Set([TECHNICAL_FAILURE, 'storage-silent', 'commit-editor-lease-unavailable', 'checkpoint-reserve-refused',
+  'commit-editor-closed', 'commit-generation-complete', 'commit-reference-changed']);
+const refusesAnswer = (error: unknown) => {
+  const code = failureCode(error);
+  return code !== null && !DEVICE_FAILURES.has(code);
+};
 
 export interface EditorRecord extends VersionedRecovery {
   owner: string;
@@ -2544,11 +2552,12 @@ export class EditorController {
     this.choices += 1;
     this.emit();
     return this.enqueue(async () => {
+      const before = this.durable && this.session.checkpoint();
       try { await action(); }
       catch (error) {
-        // This decision stopped before changing the durable draft. Keep the comparison visible
-        // so the person can copy the note, and report the reason only to the caller.
-        if (failureCode(error) === 'preach-date-edits-retained') return { refusal: error };
+        // An answer refused before it changed anything says nothing about the device. The comparison stays on the screen, with the
+        // words to read and copy, and only the caller hears the reason. A failed write is still a failure of the device.
+        if (before && refusesAnswer(error) && this.durable && equalValues(before, this.session.checkpoint())) return { refusal: error };
         throw error;
       }
     }).then(result => { if (result) throw result.refusal; })
