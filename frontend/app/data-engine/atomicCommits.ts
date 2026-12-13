@@ -1,6 +1,7 @@
 import { explicitPreachedFlag } from '@/utils/preachDateStatus';
 import { projectServiceOrderStep } from '@/utils/serviceOrderStepPlacement';
 
+import { addedRowsOf } from './addedRows';
 import { sameAnalysisFrame } from './analysisReshapeFields';
 import { rebaseBibleMarkAncestor } from './bibleMarkStroke';
 import { pendingCommitRetirement, retireCommitJournal } from './commitJournal';
@@ -127,13 +128,15 @@ function ownRunAfter(predecessor: CommitRequest | undefined): { base: number; he
 /**
  * Prepares a queued command to be sent, and notes how far this device's own run of commits reaches behind it.
  * What an earlier preparation noted about the answer it stood on (`ownRun`, `outlineSubpointSeen`) is dropped
- * first: a command prepared again stands on another answer.
+ * first: a command prepared again stands on another answer. The rows its queue added are carried the same way (`addedRows`).
  */
 export function initializeCommit(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest | null {
-  const { ownRun: _run, outlineSubpointSeen: _seen, ...authored } = record;
+  const { ownRun: _run, outlineSubpointSeen: _seen, addedRows: _rows, ...authored } = record;
   const initialized = initializeAfterPredecessor(authored, records);
-  const run = ownRunAfter(record.predecessor ? records.find(candidate => candidate.id === record.predecessor) : undefined);
-  return initialized && run ? { ...initialized, ownRun: run } : initialized;
+  if (!initialized) return initialized;
+  const predecessor = record.predecessor ? records.find(candidate => candidate.id === record.predecessor) : undefined;
+  const run = ownRunAfter(predecessor), addedRows = addedRowsOf(initialized, predecessor);
+  return run || addedRows ? { ...initialized, ...(run && { ownRun: run }), ...(addedRows && { addedRows }) } : initialized;
 }
 
 function initializeAfterPredecessor(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest | null {

@@ -1,3 +1,4 @@
+import { councilTopicTextId } from '@/data-engine/councilTopicTextAction';
 import { editedVersion } from '@/data-engine/editedVersion';
 import { writeField } from '@/data-engine/fieldValues';
 
@@ -26,7 +27,7 @@ export const initial: Record<string, DocumentData> = {
     templates: [{ id: 'block', type: 'topic', title: 'Block', status: 'draft', content: 'Words', createdAt: day, updatedAt: day }],
     flow: [{ id: 'step', templateId: 'block', order: 1, instanceTitle: 'Step', instanceNotes: 'Notes', durationMin: 5 }] },
   councils: { ...common, title: 'Council', status: 'preparing', date: day,
-    topics: [{ id: 'topic', title: 'Topic', summary: 'Summary', kind: 'decision', questions: [], options: [] }] },
+    topics: [{ id: 'topic', title: 'Topic', summary: 'Summary', kind: 'decision', questions: [{ id: 'question', question: 'Question' }], options: [] }] },
   studyNotes: { ...common, title: 'Note', content: 'Words', type: 'note', tags: [], scriptureRefs: [], isDraft: false },
   tags: { userId: 'owner', name: 'Tag', color: '#000000', required: false, createdAt: day },
   prayerRequests: { ...common, title: 'Prayer', status: 'active', updates: [] },
@@ -97,6 +98,10 @@ export const fields: Field[] = [
   rowField('the duration of a step', 'groups', 'flow', 'step', 'durationMin', 'group-step-duration', index => 10 + index),
   rowField('the title of a council section', 'councils', 'topics', 'topic', 'title', 'council-topic-title'),
   rowField('the summary of a council section', 'councils', 'topics', 'topic', 'summary', 'council-topic-summary'),
+  { name: 'the words of a council question', collection: 'councils', rowId: councilTopicTextId('topic', 'question', 'question'), stamp: 'council-topic-text',
+    path: 'topics.id:topic.questions.id:question.question',
+    at: index => document => ({ ...document, topics: (document.topics as DocumentData[]).map(row => ({ ...row, questions: [{ id: 'question', question: `Words ${index}` }] })) }),
+    read: document => ((document.topics as DocumentData[])[0].questions as DocumentData[])[0].question },
   { ...rowField('the outcome of a council section', 'councils', 'topics', 'topic', 'decision', 'council-topic-outcome', undefined, 'outcome'), ownRule: 'asks' },
 ];
 

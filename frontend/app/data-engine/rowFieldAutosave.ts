@@ -852,7 +852,7 @@ export function rowFieldAckAncestor(ancestor: DocumentData | null, accepted: Res
     let rows = rebased[field];
     for (const { action } of created ? creationDrafts(checkpoint, checkpoint.draft, generation, target) : validDrafts(checkpoint, checkpoint.draft, target)) {
       const stored = fieldAt(accepted.value, action.rowId, target), opening = fieldAt(ancestor, action.rowId, target);
-      if (stored !== undefined && (created ? !equalValues(opening, stored) : equalValues(opening, action.before))
+      if (stored !== undefined && !equalValues(opening, stored) && (created || equalValues(opening, action.before))
         && birthAt(accepted.value, action.rowId, target) === action.rowCreatedAt
         && matchesScope(rows, action, target) && matchesScope(accepted.value?.[field], action, target)) {
         rows = replaceExistingRowField(rows, action.rowId, stored, target.policy.target(target.field)) ?? rows;

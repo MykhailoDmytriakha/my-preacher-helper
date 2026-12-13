@@ -138,7 +138,7 @@ exports[`keeps the queued addition of a new group block title after reload when 
     {
       "after": "After ACK",
       "before": "Opening",
-      "observedRevision": 1,
+      "observedRevision": 2,
       "predecessorOperationId": "A-5",
       "rowCreatedAt": "2026-11-12T12:00:00.000Z",
       "rowId": "block",
@@ -167,7 +167,7 @@ exports[`keeps the queued addition of a new group block title after reload when 
   "sha256": [
     "b7fca98749b172c63a5680cccca5c7f1978da5ea3be1f89fe2b2b984c3202221",
     "34608bb3ae67acb3ebeccc93c02e8922b8970fde2222d87b5bea237052c0d4f2",
-    "9124f965f086eb50eb2f68763d7bb49be7c44fe2c393943fbb970bf904429d3d",
+    "ad1bcf7ff28bd19739b66ae1fab756852a1b40e9da6920d8765a6a507ba483c0",
   ],
 }
 `;

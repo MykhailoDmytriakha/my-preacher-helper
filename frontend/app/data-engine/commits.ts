@@ -7,6 +7,7 @@ import { projectServiceOrderStep } from '@/utils/serviceOrderStepPlacement';
 
 import { accountPreferenceRetryFields, type AccountPreferenceObservations } from './accountPreference';
 import { boundedCapturedActionTime, type ActionTime } from './actionClock';
+import { nameAddedRows, type AddedRows } from './addedRows';
 import { sameAnalysisFrame } from './analysisReshapeFields';
 import { advanceAtomicCommit, atomicParticipants, cancellationScope, cancelActionCommits, canCancelSavedIntent, initializeCommit, orderActionProjections, type AtomicCommitIdentity } from './atomicCommits';
 import { isFirstBookMarksDraft } from './bibleMarksCreation';
@@ -171,6 +172,8 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   outlineRestore?: true;
   /** This device's own unbroken run of commits ending at the answer this command was prepared on: every revision in (base, head] is its own writing (`atomicCommits.ownRunAfter`). */
   ownRun?: { base: number; head: number };
+  /** The rows this queue itself added and the revision each was saved at (`addedRows.ts`). */
+  addedRows?: AddedRows;
   groupFlowStepPlacement?: GroupFlowStepPlacementCapture;
   councilTopicPlacement?: CouncilTopicPlacementCapture;
   serviceOrderTitleAction?: DocumentFieldObservation;
@@ -1061,12 +1064,8 @@ export class CommitQueue {
       throw Object.assign(new Error('The council shown when moving the section has changed'), { code: 'generation-mismatch' });
     }
     const knowsRowTextRequest = frozenOptions?.knowsRowTextRequest ?? ((request: CommitRequest) => request.editorId === editorId);
-    // A reloaded editor can continue the same pre-creation section only from the exact pending copy it opened.
-    const resumedSection = topicKind && predecessor && !baseline.metadata && !baseline.value
-      && predecessor.creationFieldOpening?.generation === topicKind.generation
-      && knowsRowTextRequest(predecessor) && equalValues(intent.pending[predecessor.id]?.value, predecessor.value);
     // The creation answer does not end the queue that created the council.
-    const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor && (sharesEditorOpening(predecessor.editorId, editorId) || resumedSection)
+    const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor && sharesEditorOpening(predecessor.editorId, editorId)
       && (predecessor.baseline.metadata?.generation === baseline.metadata?.generation
         || followsAcknowledgedCreation(predecessor, new Map(records.map(record => [record.id, record])), baseline, knowsRowTextRequest))
       && predecessor.councilTopicQueue) || newClientId() : undefined;
@@ -1231,8 +1230,10 @@ export class CommitQueue {
     const rowFields = groupMove || councilMove ? {}
       : captureRowFields(intent, baseline, predecessor, records, frozenOptions?.documentMetadataTime, frozenOptions?.thoughtPlacementIds, frozenOptions?.thoughtTextId,
         { knows: knowsRowTextRequest, receipts: frozenOptions?.rowTextReceipts });
+    // The queue supplied the copy this Save was made on: it is pending in the same checkpoint, or it is the one the form opened on.
     const followsCreation = baseline.value === null && baseline.metadata === null && predecessor
-      && (equalValues(intent.pending[predecessor.id]?.value, predecessor.value) || sharesEditorOpening(editorId, predecessor.editorId)) ? predecessor : undefined;
+      && (equalValues(intent.pending[predecessor.id]?.value, predecessor.value) || frozenOptions?.predecessorId === predecessor.id
+        || sharesEditorOpening(editorId, predecessor.editorId)) ? predecessor : undefined;
     const creationRowOpening = followsCreation && hasQueuedCreationRowFields(baseline.resource.collection)
       ? captureQueuedCreationRowFields(baseline, intent.draft, followsCreation, records, { checkpoint: intent, saved: frozenOptions }) : undefined;
     const creationFieldOpening = followsCreation && captureCreationFields(baseline, followsCreation, intent, records,
@@ -2154,7 +2155,7 @@ export class CommitQueue {
       return { ...record, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'decision-changed' } };
     }
     const timed = record.sequence === 0 ? withBibleMarkStroke(stamped, record.bibleMarkStroke) : command;
-    return { ...record, command: timed, submitted: prepared.submittedValue, state: 'prepared' };
+    return { ...record, command: nameAddedRows(timed, record.addedRows), submitted: prepared.submittedValue, state: 'prepared' };
   }
 
   private async advanceCommand(record: CommitRequest, owner: string, generation: number, trackAnswer?: TrackCommitAnswer): Promise<boolean> {

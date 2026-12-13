@@ -32,6 +32,12 @@ function readIdentity(id: string): { topicId: string; itemId: string; field: Cou
   return { topicId, itemId, field };
 }
 
+/** Only the section and its item are rows. The third part names the text field. */
+export function councilTextRowIds(id: string): readonly string[] | undefined {
+  const identity = readIdentity(id);
+  return identity && [identity.topicId, identity.itemId];
+}
+
 function acceptsId(value: unknown): value is string {
   return typeof value === 'string' && readIdentity(value) !== undefined;
 }

@@ -30,8 +30,6 @@ type Proof = RepairSource & {
   valueRevision?: number;
   previousRevision?: number;
   queueDigest?: string;
-  /** A section was added by this queue. It has not had a result entered or cleared since. */
-  creationQueueDigest?: string;
   priorFrames?: string[];
 };
 type RowRepair<Value extends RowValue> = { before: Value; after: Value };
@@ -81,7 +79,6 @@ function readProofs(raw: unknown, key: string, field: string) {
       ...(proofRevision(item.previousRevision) && item.previousRevision < item.revision && { previousRevision: item.previousRevision }),
       ...(proofRevision(item.valueRevision) && item.valueRevision <= item.revision && { valueRevision: item.valueRevision }),
       ...(proofDigest(item.queueDigest) && { queueDigest: item.queueDigest }),
-      ...(proofDigest(item.creationQueueDigest) && { creationQueueDigest: item.creationQueueDigest }),
       ...(Array.isArray(item.priorFrames) && item.priorFrames.length <= MAX_PRIOR_FRAMES && item.priorFrames.every(proofDigest)
         && { priorFrames: item.priorFrames }) }] : [];
   });
@@ -447,18 +444,12 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
         ? [digest(born, oldValue, oldScope)]
         : remembersOpenings ? nextPriorFrames(prior, hasOpening, changed || scopeChanged || reselected || reaffirmed === true) : undefined;
       const bound = policy.requireObserved && queueDigest && (changed || scopeChanged);
-      // Only a section added after the document was created needs this evidence. A type switch changes
-      // the scope of its result. It does not change which queue introduced the still untouched result.
-      const creationQueueDigest = policy.requireObserved && metadata.revision > 1
-        ? !previousBirths.has(rowId) ? queueDigest : !changed && scopeChanged ? prior?.creationQueueDigest : undefined
-        : undefined;
       // An unordered repeat advances the proof without authorizing a queued continuation.
       const causalRefresh = policy.rememberOpenings && !ambiguousRepeats.has(rowId)
         && (reselected || (reaffirmed && !unordered.has(rowId)));
       return [{ rowId: proofId, digest: digest(born, value, scope), revision: metadata.revision, time, operationId: metadata.operationId,
         ...(policy.rememberPreviousRevision && changed && time && prior && { previousRevision: prior.revision }),
         ...(valueRevision && { valueRevision }), ...(priorFrames && { priorFrames }), ...(bound && { queueDigest }),
-        ...(creationQueueDigest && { creationQueueDigest }),
         ...(retainedChoiceTime && { retainedChoiceTime }), ...(repeatTime && { repeatTime }),
         ...(policy.allowUnclocked && (changed || enteredScope || bound || causalRefresh) && { causal: true as const }) }];
     });

@@ -14268,3 +14268,9 @@ These checks establish the recovery behaviour. The original one-off network fail
 
 - Distinguish typing before a neighbouring save was actually shown from typing after it appeared. A new save from another tab must invalidate a confirmation about the old text. Keep the source of the draft when a third tab updates the same field and the other tabs close.
 - Exercised both timings in two Chrome tabs for the title and thought. For three tabs, the last change previously had no usable comparison for the thought. Two regressions failed, then all eight checks passed. With local emulators I reviewed the final comparison and the reopened screen. The title kept the first tab's words and the thought took the last saved text. Both choices survived reopening with no pending edits (after-third-observed).
+
+### 2026-12-13 — Carry the action time of a row added behind pending work
+
+- A section first added while earlier saves were still queued could lose the origin of its next change. Resolve the originating save from the row identity and the preceding accepted operation. The same rule handles an initial creation and later additions without another server field. Parse row identifiers with the existing path parser so an identifier equal to "question" cannot lend its time to a different field.
+- Eight of 72 selected ordering cases failed before the change, then all 72 passed. The identifier regression failed first and then all four parser cases passed. The six integrated queue and lock suites passed all 1,300 checks and 17 snapshots.
+- I reviewed local emulator Chrome runs. With known order, the later phone choice remained after four acknowledgements. With no reliable time the screen compared Decision and Announcement, accepted the saved choice and kept it after reload. Reopening an offline section between edits produced five acknowledgements (after-p/timedKind, kindUnknownChoice and reopenSection2).

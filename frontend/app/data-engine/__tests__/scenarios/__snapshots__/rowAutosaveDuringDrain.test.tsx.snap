@@ -904,13 +904,13 @@ exports[`pins the browser trace across separate creation and editing openings 1`
   "sha256": [
     "ce8650fda844ba8f828e9fd2ab93cd66c5a2c45eb3c2476937689b11737ab4b3",
     "44f199f7f168a9ccf64d7fcf0cc1ca48d8c7b5e054057e0e17b1aab115553f56",
-    "141f72fd83dff223f4851133eb7a0a7f67564dbe295e42f21da0dbca42f508f3",
-    "205ad1e227eeac61326a30888ac86bf2ddf93b7e8ac8830587c7bf11d6cbc22f",
-    "b88266acb20fecb2e815d818b4aee6137f03d2638f451566d0a2476fdbb6f2c4",
-    "ce70399f9911a100dbdc85fe9b90f6e77355943e72a2facf55f89c63b2074d3d",
-    "7c87b9b05d589aac3b8b186ca4e43f3a3f25df5cdfbaa4a5807d78a6d8a3a4fa",
-    "44ca0bd7578fc69b57a1eea75706f2fa6dcded7e947e888bfe6fac665a17260b",
-    "32b72271928bdf83f9f556174c3d8f01b15c73be08ab254e4b7e716b49269289",
+    "e03fc6e2ef41a883924699236c48787e58161dd72a0af230429912ac12660f2e",
+    "f6a736774cc1e930ef909a45a2d35a36ec7f1583d7df452fd18ce6c9b3824aea",
+    "9bcf8cc397cae4192c218f4c47385c36e5abfac51b283df797a0bd487857969a",
+    "e93739dd4cd3cfe6e9bdec9946de24b79fc565a9821b7ec901c235fd74193079",
+    "60661dbe94e5ce4d56e215ebe1f92c587f1a4cc78fa4d1e146a6593b2a041826",
+    "08646e3563cdc20683ad241e90383c24c525f43c16dd3607f2f52190328952f1",
+    "6d1bd62c9844fec0a25f642fd94c1e1bd092d9033d4d37975504fb530bd57ab9",
   ],
   "wire": [
     {
@@ -928,7 +928,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
         {
           "after": "wMX90FO8X1",
           "before": "",
-          "observed": 1,
+          "observed": 2,
           "predecessor": 2,
           "time": "timed",
           "unseen": undefined,
@@ -942,7 +942,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
         {
           "after": "wMX90FO8X1 wMX90FO8X2",
           "before": "wMX90FO8X1",
-          "observed": 1,
+          "observed": 2,
           "predecessor": 3,
           "time": "timed",
           "unseen": undefined,
@@ -956,7 +956,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
         {
           "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3",
           "before": "wMX90FO8X1 wMX90FO8X2",
-          "observed": 1,
+          "observed": 2,
           "predecessor": 4,
           "time": "timed",
           "unseen": undefined,
@@ -970,7 +970,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
         {
           "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4",
           "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3",
-          "observed": 1,
+          "observed": 2,
           "predecessor": 5,
           "time": "timed",
           "unseen": undefined,
@@ -984,7 +984,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
         {
           "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5",
           "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4",
-          "observed": 1,
+          "observed": 2,
           "predecessor": 6,
           "time": "timed",
           "unseen": undefined,
@@ -998,7 +998,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
         {
           "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6",
           "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5",
-          "observed": 1,
+          "observed": 2,
           "predecessor": 7,
           "time": "timed",
           "unseen": undefined,
@@ -1012,7 +1012,7 @@ exports[`pins the browser trace across separate creation and editing openings 1`
         {
           "after": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6 wMX90FO8X7",
           "before": "wMX90FO8X1 wMX90FO8X2 wMX90FO8X3 wMX90FO8X4 wMX90FO8X5 wMX90FO8X6",
-          "observed": 1,
+          "observed": 2,
           "predecessor": 8,
           "time": "timed",
           "unseen": 7,

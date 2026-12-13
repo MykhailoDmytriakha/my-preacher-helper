@@ -646,7 +646,9 @@ describe('Durable commit requests', () => {
     expect(next.preachStatusActions).toMatchObject([{ rowId: row.id, time: null, predecessorOperationId: first.id }]);
 
     await s.makeQueue().queue.drain(true);
-    expect(s.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: next.id, preachStatusActions: next.preachStatusActions }));
+    // The command names the version in which the date itself was added. Before that Save was answered, it had none.
+    const named = next.preachStatusActions!.map(action => ({ ...action, observedRevision: marked ? 1 : 2 }));
+    expect(s.transport.send).toHaveBeenCalledWith(expect.objectContaining({ operationId: next.id, preachStatusActions: named }));
   });
 
   it('preserves the exact title predecessor across an unrelated local Save and queue restart', async () => {

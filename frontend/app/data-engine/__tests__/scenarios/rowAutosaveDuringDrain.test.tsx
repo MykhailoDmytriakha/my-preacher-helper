@@ -291,8 +291,8 @@ it('replays the browser sequence with five queued titles and typing at reconnect
   expect(deliveries.slice(7).map(({ command }) => {
     const action = command.kind === 'update' ? command.councilTopicTitleActions?.[0] : undefined;
     return [action?.observedRevision, action?.unseenRevision, action?.predecessorOperationId];
-  })).toEqual([[1, undefined, deliveries[6].command.operationId], [1, 7, deliveries[7].command.operationId],
-    [1, 7, deliveries[8].command.operationId]]);
+  })).toEqual([[2, undefined, deliveries[6].command.operationId], [2, 7, deliveries[7].command.operationId],
+    [2, 7, deliveries[8].command.operationId]]);
 });
 
 it.each(surfaces.flatMap(surface => [0, 300, 800, 1500].flatMap(start =>
@@ -415,11 +415,13 @@ it.each([
     await advance(Math.max(0, 750 - delay));
   }
   const saved = await received(3);
+  // A Save stored behind the queued addition names the version that added the section. Stored after the answer, it keeps the one shown while typing.
+  const observed = delay < 750 ? 1 : 2;
   expect(trace(deliveries, 'councilTopicTitleActions')).toEqual([
     { kind: 'create', result: 'acknowledged', actions: null },
     { kind: 'update', result: 'acknowledged', actions: null },
     { kind: 'update', result: 'acknowledged', actions: [
-      expect.objectContaining({ before: '', after: title, observed: 1, predecessor: 2, unseen: staleRender ? 2 : undefined }),
+      expect.objectContaining({ before: '', after: title, observed, predecessor: 2, unseen: staleRender ? 2 : undefined }),
     ] },
   ]);
   await run(saved.release);
