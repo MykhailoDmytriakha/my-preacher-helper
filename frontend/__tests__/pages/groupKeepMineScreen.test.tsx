@@ -163,6 +163,25 @@ describe.each(fields)('group $name: «Keep my changes» on the page', field => {
     expect(await stored(stand, field)).toBe(field.words('P'));
   });
 
+  it.each([false, true])('takes exactly the saved field after typing again and keeps a neighbouring edit if present (%s)', async withNeighbour => {
+    const neighbour = fields.find(other => other !== field && other.leaf !== 'content')!;
+    await open(field);
+    type(field, field.words('A'));
+    await stand.settle(1600);
+    await phoneSaves(field, typed(field, 'P'));
+    await act(async () => { await stand.laptop.goOnline(); });
+    await finish(stand);
+    type(field, field.words('C'));
+    if (withNeighbour) type(neighbour, neighbour.words('N'));
+    await stand.settle(180);
+    expect(questions()).toMatchObject({ mine: [said(field, field.words('C'))], saved: [said(field, field.words('P'))] });
+    await answer(stand, 'take');
+    expect(await stored(stand, field)).toBe(field.words('P'));
+    expect(shown(field)).toBe(field.words('P'));
+    if (withNeighbour) expect(await stored(stand, neighbour)).toBe(neighbour.words('N'));
+    expect(await unsent(stand)).toEqual({ questions: [], recoverable: 0, panel: 0 });
+  });
+
   it('keeps B typed while the comparison is already on the screen', async () => {
     await reachComparison(field);
     expect(questions()).toMatchObject({ mine: [said(field, field.words('B'))], saved: [said(field, field.words('P'))] });

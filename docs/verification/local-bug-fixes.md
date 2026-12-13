@@ -14290,3 +14290,9 @@ These checks establish the recovery behaviour. The original one-off network fail
 
 - Reopening a recovery could show two identical Verse labels. Use the source and version relationship to label the original and the recovery separately. The regression failed before the change, then all four targeted checks passed.
 - After two reloads in local headless Chrome the choices were Verse · Recovery in progress and Verse · Original draft. Discarding only the recovery left the original draft, the phone edit and a live sibling tab intact. I inspected the selector and the original text when reopened (qa-chunks-safe-6142a236-7, frames 11 and 12).
+
+### 2026-12-13 — Answer only the displayed field (BUG-20261213-group-answer-restores-first-edit and BUG-20261213-note-reasks-untouched-body)
+
+- Remove the resolved field from both sides of a pending edit and from its evidence. Unrelated words continue from their real opening even when earlier queued saves have just been retired. Keep the comparison visible while typing elsewhere. The council case covers a second save waiting behind an answer to two fields.
+- Eight of ten engine tests failed before the fix. All ten passed afterwards. Eight additional screen examples failed on the build with draft restoration alone. They passed with this fix in the combined run of 214 checks, including a change beside the compared duration, block title or content.
+- In Chrome with local emulators I typed 71 minutes offline, saved 78 on the phone, typed 79 with a comparison open and chose the saved version. Before, both storage and a reopened page said 71. I verified 78 on both after the fix. For a note, the phone changed only the title. The laptop body changed again while the title comparison was open. The second question used to survive reload. Now the new body has a separate acknowledgement and the reopened note has the phone title and latest laptop text, with no prompt (after-s/groupDuration and studyAmended).

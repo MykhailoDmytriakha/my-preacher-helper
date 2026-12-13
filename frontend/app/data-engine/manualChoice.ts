@@ -315,18 +315,20 @@ function retainedChoiceDraft(owner: string, chosenId: string, draftId: string, s
 }
 
 export function retainedAnchoredPlacementDraft(owner: string, editorId: string, requestId: string, phase: 'unqueued' | 'during-choice' | 'removed-topic',
-  source: SessionCheckpoint, accepted: ResourceSnapshot, base: DocumentData, draft: DocumentData): EditorRecord {
+  source: SessionCheckpoint, accepted: ResourceSnapshot, base: DocumentData, draft: DocumentData, answered: readonly string[][] = []): EditorRecord {
   const record = retainedChoiceDraft(owner, requestId, JSON.stringify([phase, editorId]), accepted, base, draft, editorId);
-  return protectPlacementFields(record, source);
+  return protectPlacementFields(record, source, answered);
 }
 
-function protectPlacementFields(record: EditorRecord, source: SessionCheckpoint): EditorRecord {
+function protectPlacementFields(record: EditorRecord, source: SessionCheckpoint, answered: readonly string[][] = []): EditorRecord {
   const { collection } = record.checkpoint.confirmed.resource;
+  // Only these documents have a copy that carries its own evidence. Any other copy is the plain words over the accepted version.
+  if (!['groups', 'planTemplates', 'sermons', 'councils'].includes(collection)) return record;
   const field = collection === 'groups' ? 'groupFieldsGeneration' : collection === 'planTemplates' ? 'templateFieldsGeneration'
     : collection === 'sermons' ? 'sermonFieldsGeneration' : 'councilFieldsGeneration';
   if (collection === 'sermons') record.editorId = protectSermonRecoveryEditor(record.editorId, 'sermon-thought-removal');
   record.retainedManualChoice![field] = source.confirmed.metadata?.generation ?? null;
-  carryAnchoredDraftChronology(source, record.checkpoint);
+  carryAnchoredDraftChronology(source, record.checkpoint, answered.map(path => ({ path: [...path] })));
   return record;
 }
 
@@ -381,10 +383,10 @@ function unsignedPlacementFields(owner: string, request: CommitRequest, stored: 
  * The question showed the latest words of every compared field, so the answer settles those fields for all the person's later
  * Saves too. Only what those Saves changed elsewhere is still theirs to keep.
  */
-function outsideAnswer(before: DocumentData | null, after: DocumentData | null, answered: readonly ManualPath[]): DocumentData | null {
+export function outsideAnswer(before: DocumentData | null, after: DocumentData | null, answered: readonly string[][]): DocumentData | null {
   if (!before || !after || !answered.length) return after;
   try {
-    return projectManualSelection(after, before, answered);
+    return projectManualSelection(after, before, answered.map(manualConflictPath));
   } catch {
     // A later Save removed the compared row: nothing of it was shown, the whole later Save stays a copy.
     return after;
@@ -407,7 +409,7 @@ function rewrittenLater(request: CommitRequest, before: DocumentData | null, ret
 /** A choice retires blocked request identities while retaining each later branch's own delta. */
 export function projectSavedChoiceDependents(owner: string, chosen: CommitRequest, stored: ResourceSnapshot,
   draft: DocumentData | null, retired: readonly CommitRequest[], decidingEditorId?: string,
-  privateStage?: ExactManualChoice['privateStage'], formRequests?: ReadonlySet<string>, answered: readonly ManualPath[] = []): EditorRecord[] {
+  privateStage?: ExactManualChoice['privateStage'], formRequests?: ReadonlySet<string>, answered: readonly string[][] = []): EditorRecord[] {
   const byId = new Map(retired.map(request => [request.id, request]));
   const predecessors = new Set(retired.map(request => request.predecessor));
   const projected = new Map<string, DocumentData | null>([[chosen.id, draft]]);
@@ -469,7 +471,9 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
     const hasCouncilText = stored.resource.collection === 'councils' && request.councilTopicTextActions?.length;
     if ((separatePlacementSaves || hasCouncilText) && !formOwned) {
       if (equalValues(laterDraft, basis) || (!separatePlacementSaves && rewrittenLater(request, ancestor.value, retired))) return [];
-      return request.value && ancestor.value ? [protectPlacementFields(retain(request.id, request.value, ancestor.value), savedPlacementFields(request))]
+      // The copy stands on the answer in the fields already answered, on both of its sides: it speaks of the others alone.
+      return request.value && ancestor.value ? [protectPlacementFields(retain(request.id, outsideAnswer(draft, request.value, answered),
+        outsideAnswer(draft, ancestor.value, answered)), savedPlacementFields(request), answered)]
         : [retain(request.id, laterDraft, basis)];
     }
     const editor = formOwned ? editors.get(ancestor.id) : request.id;

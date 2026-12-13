@@ -22,7 +22,7 @@ import { onCreatedDocument } from './creationFields';
 import { deletionConflicts } from './deletionContent';
 import { canRemovePendingCreation, isDocumentDeletion, pendingRemovalOpening, pendingStandaloneCreation, type PendingRemovalOpening } from './deletionOrdering';
 import { isDirectLegacyDocumentIntent, type DocumentAnswer } from './documentDelivery';
-import { groupStatusOutsideChoice, withQueuedGroupScalarProofs, withSubmittedScalarProofs } from './documentFieldAction';
+import { fieldDraftsFromOpening, groupStatusOutsideChoice, withQueuedGroupScalarProofs, withSubmittedScalarProofs } from './documentFieldAction';
 import { keepUncontestedDocumentTagFields } from './documentTagChoice';
 import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields, readDocumentTextChoice, retryPrayerTextChoice } from './documentTextChoice';
 import { requiredDomainTargets } from './domainPolicy';
@@ -43,10 +43,10 @@ import { hardQuestionThemeListPath } from './hardQuestionThemeLists';
 import { resolveHardQuestionThemeOrderReview, type HardQuestionThemeOrderChoices } from './hardQuestionThemeOrderReview';
 import { liveSubmittedWork, sameLiveAtomicProof } from './liveSubmittedWork';
 import { chooseLocalPlacement } from './localPlacementChoice';
-import { projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
+import { outsideAnswer, projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
 import { sameManualSources } from './manualReturnSources';
 import { manualConflictPath, projectManualSelection, type ManualPath } from './manualScope';
-import { answersPlainFields, answersShownFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources } from './ordinaryAnswerChoice';
+import { answersPlainFields, answersShownFields, besideComparedFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
 import { keepUncontestedOutlineTitle, sameOutlineTitleInput } from './outlineTitleEdit';
@@ -57,7 +57,7 @@ import { shouldRetainCheckpoint } from './recovery.client';
 import { recoveryChoiceFingerprint } from './recoveryChoice';
 import { separateRefusedSermonTail } from './refusedSermonSave';
 import { readServiceOrderTitleConflict, readTagColorConflict } from './rowConflictDetails';
-import { carryOrderedPreachDateFields, hasAutosaveRowFieldCaptures, isAutosaveRowFieldPath, missingAutosaveRowFieldTarget, stageReviewedRowFields, withQueuedRowFieldProofs } from './rowFieldAutosave';
+import { carryOrderedPreachDateFields, hasAutosaveRowFieldCaptures, isAutosaveRowFieldPath, missingAutosaveRowFieldTarget, rowDraftsFromOpening, stageReviewedRowFields, withQueuedRowFieldProofs } from './rowFieldAutosave';
 import { readScratchPlacementReview } from './scratchPlacementAction';
 import { isReturnedSeriesField } from './seriesFieldAction';
 import { keepUncontestedSermonFields, queuedThoughtPlacementChoice, readSermonSettingComparison } from './sermonFieldChoice';
@@ -99,7 +99,7 @@ import type { SermonOutlineReviewInput } from './sermonOutlineReview';
 import type { ServiceOrderInputReserve } from './serviceOrderInputReserve';
 import type { SourceNoteLinkCapture } from './sourceNoteLinkCapture';
 import type { CouncilTopicPlacementCapture, EditorCommitAction, GroupFlowStepPlacementCapture, OutlinePointPlacementCapture } from './types';
-import type { CommandResult, DataCommand, DocumentData, ResourceRef, ResourceSnapshot, StudyNoteContentCapture } from './types';
+import type { CommandResult, ConflictDetail, DataCommand, DocumentData, ResourceRef, ResourceSnapshot, StudyNoteContentCapture } from './types';
 import type { OutlineTitleOpening, SermonNoteOpening } from '@/utils/sermonNoteText';
 
 const PENDING_DELIVERY_FIRST = 'pending-delivery-first';
@@ -286,13 +286,17 @@ function orderedQuestionActions(pending: readonly CommitRequest[]) {
   return pending.reduce<HardQuestionFieldObservations>((fields, entry) => ({ ...fields, ...entry.hardQuestionFieldActions }), {});
 }
 
-/** Unsaved words for a copy of their own: without the answered fields, and only the fields left out when the rest went on in the draft. */
-function unsavedOutsideAnswer(tail: { base: DocumentData; value: DocumentData }, only: readonly ManualPath[] | undefined,
-  answered: readonly ManualPath[]): { base: DocumentData; value: DocumentData } | undefined {
-  try {
-    const value = only ? projectManualSelection(tail.base, tail.value, only) : projectManualSelection(tail.value, tail.base, answered);
-    return equalValues(value, tail.base) ? undefined : { base: tail.base, value };
-  } catch { return tail; }
+/**
+ * Words typed while the question was open, without the answered fields. Both sides carry the ANSWER there: were the answered
+ * field left at the words of the earlier Save, that older value would count as a new edit and replace the answer.
+ * `only` keeps the rest to the fields that could not go on in the draft.
+ */
+function typedOutsideAnswer(tail: { base: DocumentData; value: DocumentData }, answer: DocumentData | null, answered: readonly string[][],
+  only?: readonly ManualPath[]): { base: DocumentData; value: DocumentData } | undefined {
+  const base = outsideAnswer(answer, tail.base, answered)!;
+  let value = outsideAnswer(answer, tail.value, answered)!;
+  if (only) try { value = projectManualSelection(base, value, only); } catch { /* A later edit removed that row: keep the whole tail. */ }
+  return equalValues(base, value) ? undefined : { base, value };
 }
 
 export class EditorController {
@@ -1719,6 +1723,7 @@ export class EditorController {
         source = record.checkpoint;
         this.assertChoiceAuthority(source);
         this.assertManualResolution(selection, source);
+        if (ordinary && !ordinary.branched) source = { ...source, ...fieldDraftsFromOpening(source), ...rowDraftsFromOpening(source) };
         // Words typed while the question is open cannot be saved before it is answered, so they must not hold up the answer either.
         const typedSince = ordinary && !refusedPoint && !reviewingText && !selection && !correction && answersShownFields(ordinary)
           ? anchoredPlacementChoiceTail(source, ordinary.scope.findLast(request => source!.pending[request.id])?.id ?? ordinary.first.id) : undefined;
@@ -1830,14 +1835,14 @@ export class EditorController {
           const replacement = this.options.commits!.choiceReplacement(record.editorId, intent, { action: action || undefined });
           if (replacement) session.applyCommit(replacement);
           projected = { ...record, checkpoint: session.checkpoint(), completedCommits: [...completed] };
-          const answeredFields = ordinary ? settledFields(ordinary, source, review.fields.map(({ path }) => path)) : [];
+          const answeredFields = ordinary ? settledFields(ordinary, source, review.fields.map(({ path }) => path), true) : [];
           const recovery = ordinary && separate ? projectOrdinaryChoiceDependents(record.owner, ordinary, projected.checkpoint.confirmed,
             projected.checkpoint.draft, retired, undefined, answeredFields) : undefined;
           const latest = ordinary && separate && ordinary.scope.findLast(request => source!.pending[request.id]);
           const typedSinceSave = latest && anchoredPlacementChoiceTail(source, latest.id);
-          const unsavedTail = typedSinceSave && unsavedOutsideAnswer(typedSinceSave, keptTail ? unseen : undefined, answeredFields);
+          const unsavedTail = typedSinceSave && typedOutsideAnswer(typedSinceSave, keptTail ?? chosen, answeredFields, keptTail ? unseen : undefined);
           const retained = unsavedTail && retainedAnchoredPlacementDraft(record.owner, record.editorId, review.requestId,
-            'unqueued', source, projected.checkpoint.confirmed, unsavedTail.base, unsavedTail.value);
+            'unqueued', source, projected.checkpoint.confirmed, unsavedTail.base, unsavedTail.value, answeredFields);
           const removed = council && retainedCouncilTopicWords(decided, council);
           const removedCopy = council && removed && retainedAnchoredPlacementDraft(record.owner, record.editorId, council.requestId,
             'removed-topic', decided, projected.checkpoint.confirmed, removed.base, removed.value);
@@ -1882,8 +1887,9 @@ export class EditorController {
         const councilMove = positionRequest?.councilTopicPlacement;
         const positionMove = groupMove ?? councilMove;
         let retainedPlacementTail: EditorRecord | undefined;
-        const preservePlacementTail = (requestId: string, tail?: { base: DocumentData; value: DocumentData }, separate = false) => {
-          if (tail && (separate || !session.retainAnchoredPlacementChoiceEdits(source!, tail.base, tail.value))) {
+        const preservePlacementTail = (requestId: string, tail?: { base: DocumentData; value: DocumentData }, separate = false,
+          settled?: readonly ConflictDetail[]) => {
+          if (tail && (separate || !session.retainAnchoredPlacementChoiceEdits(source!, tail.base, tail.value, settled))) {
             retainedPlacementTail = retainedAnchoredPlacementDraft(record.owner, record.editorId, requestId, 'unqueued',
               source!, session.checkpoint().confirmed, tail.base, tail.value);
           }
@@ -2103,7 +2109,12 @@ export class EditorController {
             ?? keepUncontestedCommentFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
             ?? keepUncontestedCommentPlace(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
             ?? keepUncontestedCommentText(decided)));
+          const beside = !retained && answersScreen && ordinary && answersShownFields(ordinary) ? besideComparedFields(decided) : undefined;
           session.acceptRemote(atChoice);
+          if (beside && !equalValues(beside, session.checkpoint().draft)) {
+            session.edit(beside);
+            session.retainUnreviewedAutosaveActions(decided, decided.conflicts);
+          }
           if (retained) {
             const accepted = session.checkpoint();
             const merged = mergeDocumentFields(accepted.confirmed.value, accepted.draft, retained);
@@ -2122,8 +2133,8 @@ export class EditorController {
         }
         if (typedSince && (choice === 'remote' || !answersPlainFields(ordinary!))) {
           // The answer is about the compared field alone. Everything else typed since goes on in its own field.
-          const compared = decided.conflicts.map(({ path }) => manualConflictPath(path));
-          preservePlacementTail(ordinary!.first.id, { base: typedSince.base, value: projectManualSelection(typedSince.value, typedSince.base, compared) });
+          preservePlacementTail(ordinary!.first.id, typedOutsideAnswer(typedSince, session.checkpoint().draft, decided.conflicts.map(({ path }) => path)),
+            false, decided.conflicts);
         }
         if (separateGroupStatus) {
           const { confirmed, draft } = session.checkpoint();

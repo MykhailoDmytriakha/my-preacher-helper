@@ -1922,14 +1922,15 @@ export class DataSession {
     this.state.dirty = true;
   }
 
-  retainAnchoredPlacementChoiceEdits(source: SessionCheckpoint, base: DocumentData, draft: DocumentData): boolean {
+  retainAnchoredPlacementChoiceEdits(source: SessionCheckpoint, base: DocumentData, draft: DocumentData,
+    answered: readonly Pick<ConflictDetail, 'path'>[] = []): boolean {
     const accepted = this.state.confirmed;
     if (source.confirmed.metadata?.generation !== accepted.metadata?.generation
       || accepted.resource.collection === 'councils' && accepted.value?.status === 'held') return false;
     const merged = mergeEditsAfterAnchoredPlacement(source, base, draft, this.state);
     if (merged.conflicts.length || !merged.value.exists) return false;
     this.edit(merged.value.value as DocumentData);
-    carryAnchoredDraftChronology(source, this.state);
+    carryAnchoredDraftChronology(source, this.state, answered);
     this.state.dirty ||= hasUncapturedAutosaveField(this.state) || hasUncapturedAutosaveRowField(this.state);
     return true;
   }

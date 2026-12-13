@@ -1542,17 +1542,18 @@ export class CommitQueue {
     const { owner, generation, records } = await this.planCancellation('', [root.id], false);
     const current = records.find(request => request.id === root.id);
     const collection = root.baseline.resource.collection;
-    if (!current || current.revision !== root.revision || root.state !== 'conflict'
-      || (collection === 'groups' ? records.length !== 1 : collection !== 'councils')) {
+    if (!current || current.revision !== root.revision || root.state !== 'conflict' || (collection !== 'groups' && collection !== 'councils')) {
       throw Object.assign(new Error('The shown saved copy changed'), { code: 'decision-changed' });
     }
-    const [saved] = await this.options.store.compareAndSetWithCheckpoint(
-      [{ previous: root, next: { ...root, groupTextReview: stage } }], ([request]) => {
+    // The store checks the decision against everything that waits behind this Save, so the Saves after it take part unchanged.
+    const saved = await this.options.store.compareAndSetWithCheckpoint(
+      [{ previous: root, next: { ...root, groupTextReview: stage } },
+        ...records.filter(request => request.id !== root.id).map(request => ({ previous: request, next: request }))], requests => {
         this.assertCurrent(owner, generation);
-        return project(request);
+        return project(requests.find(request => request.id === root.id)!);
       }, [root.id]);
     this.assertCurrent(owner, generation);
-    this.emit(saved);
+    saved.forEach(request => this.emit(request));
   }
 
   /** Only the action owner may retire a relation and its dependent local work. */

@@ -1052,6 +1052,23 @@ export function groupStatusOutsideChoice(source: SessionCheckpoint, requestId: s
   return { generation: metadata.generation, action };
 }
 
+/**
+ * AN ANSWER TAKES THE WAITING SAVES OFF THE QUEUE, and the words written after them go on alone. They were captured as the
+ * step from the Save before («21 to 23»), a Save the server will now never see: it finds «5», takes the difference for
+ * another device's change and asks the person about their own words. The step is told from what the person opened: «5 to 23».
+ */
+export function fieldDraftsFromOpening(checkpoint: SessionCheckpoint): Partial<SessionCheckpoint> {
+  const { confirmed: { resource, value }, pending } = checkpoint;
+  return Object.fromEntries(autosaveFieldTargets(resource.collection).flatMap(target => {
+    const staged = checkpoint[target.draft];
+    if (!staged || !value) return [];
+    const { predecessorOperationId, ...action } = staged.action;
+    const opening = autosaveFieldValue(value, target);
+    if (equalValues(opening, action.before) && !(predecessorOperationId && pending[predecessorOperationId])) return [];
+    return [[target.draft, equalValues(opening, action.after) ? undefined : { ...staged, action: { ...action, before: opening } }]];
+  }));
+}
+
 export function carryAutosaveFieldDrafts(source: SessionCheckpoint, target: SessionCheckpoint,
   keep: (path: readonly string[]) => boolean): void {
   for (const field of autosaveFieldTargets(target.confirmed.resource.collection)) {

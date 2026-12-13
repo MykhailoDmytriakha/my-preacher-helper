@@ -822,6 +822,23 @@ export function restoreSavedRowFieldDrafts(request: CommitRequest, checkpoint: S
   }
 }
 
+/** The same for the fields of rows, see `fieldDraftsFromOpening`. */
+export function rowDraftsFromOpening(checkpoint: SessionCheckpoint): Partial<SessionCheckpoint> {
+  const { confirmed: { resource, value }, pending } = checkpoint;
+  return Object.fromEntries(targetsFor(resource.collection).flatMap(target => {
+    const drafts = checkpoint[target.draft];
+    if (!drafts) return [];
+    return [[target.draft, Object.fromEntries(Object.entries(drafts).flatMap(([id, staged]) => {
+      const { predecessorOperationId, ...action } = staged.action;
+      const opening = fieldAt(value, action.rowId, target);
+      if (staged.reviewed || opening === undefined || birthAt(value, action.rowId, target) !== action.rowCreatedAt
+        || !matchesScope(value?.[target.policy.birth.field], action, target)
+        || (equalValues(opening, action.before) && !(predecessorOperationId && pending[predecessorOperationId]))) return [[id, staged]];
+      return equalValues(opening, action.after) ? [] : [[id, { ...staged, action: { ...action, before: opening } }]];
+    }))]];
+  }));
+}
+
 export function carryRowFieldDrafts(source: SessionCheckpoint, target: SessionCheckpoint,
   keep: (path: readonly string[]) => boolean): void {
   for (const field of targetsFor(target.confirmed.resource.collection)) {

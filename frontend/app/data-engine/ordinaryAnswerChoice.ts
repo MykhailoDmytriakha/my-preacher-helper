@@ -3,6 +3,7 @@ import { cancellationScope } from './atomicCommits';
 import { commentPlaceTextTail } from './commentPlaceChoice';
 import { orderCommitRequests } from './commits';
 import { isDocumentEditor, isResourceActionEditor, readManualScopeIdentity } from './editorIdentity';
+import { mergeGroupFlowRebase } from './groupStepPlacement';
 import { keepsOwnReview, latestOwnWords } from './latestOwnWords';
 import { chooseLocalPlacement } from './localPlacementChoice';
 import { projectSavedChoiceDependents } from './manualChoice';
@@ -226,11 +227,29 @@ export const answersShownFields = (choice: OrdinaryAnswerChoice) => !choice.bran
  * The fields an answer settles for the person's later Saves too. Only when this editor carries every one of them: then their
  * words were on the screen beside the stored ones. A later Save of another tab was not, and keeps its copy.
  */
-export function settledFields(choice: OrdinaryAnswerChoice, source: SessionCheckpoint, compared: readonly string[][]): readonly ManualPath[] {
-  if (!answersShownFields(choice) || !choice.scope.every(request => source.pending[request.id])) return [];
+export function settledFields(choice: OrdinaryAnswerChoice, source: SessionCheckpoint, compared: readonly string[][],
+  reviewed = false): readonly string[][] {
+  // A text compared in a review of its own is answered in that review: there the first Save may carry its own evidence.
+  const shown = reviewed ? !choice.branched && !choice.manual.length : answersShownFields(choice);
+  if (!shown || !choice.scope.every(request => source.pending[request.id])) return [];
   // A dictated transcript is gone with the body it was part of; the recording itself is a field of its own and stays.
   const transcript = choice.first.baseline.resource.collection === 'studyNotes' && compared.some(path => equalValues(path, ['content']));
-  return [...compared, ...(transcript ? [['dictationSourceIds']] : [])].map(manualConflictPath);
+  return [...compared, ...(transcript ? [['dictationSourceIds']] : [])];
+}
+
+/**
+ * «Take saved» gives the stored words of the compared fields. Everything else the person wrote goes on over the stored version.
+ * Undefined when another field met a change too: that one has to be compared first, and the later Saves keep their copies.
+ */
+export function besideComparedFields({ confirmed, draft, remoteCandidate, conflicts }: SessionCheckpoint): DocumentData | undefined {
+  if (!confirmed.value || !draft || !remoteCandidate?.value || !conflicts.length || conflicts.some(({ code }) => code)
+    || confirmed.metadata?.generation !== remoteCandidate.metadata?.generation) return undefined;
+  try {
+    const mine = projectManualSelection(draft, confirmed.value, conflicts.map(({ path }) => manualConflictPath(path)));
+    const merge = confirmed.resource.collection === 'groups' ? mergeGroupFlowRebase : mergeDocumentFields;
+    const merged = merge(confirmed.value, mine, remoteCandidate.value);
+    return merged.value.exists && !merged.conflicts.length ? merged.value.value as DocumentData : undefined;
+  } catch { return undefined; }
 }
 
 /** The answered Save with the compared fields alone as the person sees them now; undefined when a compared row is gone. */
@@ -268,7 +287,7 @@ export function withReturnedWords(source: SessionCheckpoint, saved: CommitReques
 
 /** Keep a later form Save in its own form, separate from the editor's retained copies. */
 export function projectOrdinaryChoiceDependents(owner: string, choice: OrdinaryAnswerChoice, stored: ResourceSnapshot,
-  draft: DocumentData | null, retired: CommitRequest[], decidingEditorId?: string, answered: readonly ManualPath[] = []) {
+  draft: DocumentData | null, retired: CommitRequest[], decidingEditorId?: string, answered: readonly string[][] = []) {
   const manual = new Map(choice.manual.map(request => [request.id, request.editorId]));
   const byId = new Map(choice.scope.map(request => [request.id, request]));
   const parents = new Set(choice.scope.map(request => request.predecessor));

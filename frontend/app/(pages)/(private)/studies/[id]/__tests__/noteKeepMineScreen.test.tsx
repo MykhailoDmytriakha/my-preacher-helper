@@ -128,6 +128,24 @@ describe.each<FieldName>(['title', 'text'])('note %s: «Keep my changes» on the
     expect(await server(field)).toBe('Words P');
   });
 
+  it('keeps the amended neighbouring text without a second comparison when only this field changed on the phone', async () => {
+    const neighbour: FieldName = field === 'title' ? 'text' : 'title';
+    await start(opening.text);
+    stand.laptop.goOffline();
+    type(field, 'Words A');
+    type(neighbour, 'Before the question');
+    await settle(2200);
+    await otherDeviceSaves(field, 'Words P');
+    await stand.laptop.goOnline();
+    await finish();
+    type(neighbour, 'After the question');
+    await settle(350);
+    await chooseNotice('take');
+    expect(await server(field)).toBe('Words P');
+    expect(await server(neighbour)).toBe('After the question');
+    expect(await unsent()).toEqual({ questions: [], recoverable: 0, panel: 0 });
+  });
+
   it('keeps B typed while the comparison is already on the screen', async () => {
     await reachComparison(field);
     expect(comparison()).toEqual({ mine: ['Words B'], saved: ['Words P'] });
