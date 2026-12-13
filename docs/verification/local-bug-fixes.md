@@ -14083,3 +14083,11 @@ Three new checks failed before the change, then all four passed. Local hidden Ch
 Add the transcript through the existing sketch creation command before releasing the recording. A repeated recording ID reuses the existing sketch. A refused local write must not be announced as a success. Three failing cases turned green, with 70 checks passing across five suites.
 
 Local production build and emulators, simulated microphone and transcription. Reloaded 179 ms after the success message online and closed the tab 278 ms after the message offline, both inside the previous 750 ms wait. Reopened and reloaded again. Each run showed the earlier sketch and one transcript, with a single server revision increment even after the online delivery retried under the same operation ID. Inspected the pool after reload. The initial browser setup that blocked service workers was discarded and retested with normal registration. No live audio service used. Evidence in dec12-voice-inline.
+
+### Keep the open sermon heading field through a separate choice
+
+2026-12-12 · BUG-20261203-inline-choice-affects-other-sermon-form.
+
+No defect reproduced. Added eight checks in both directions, including an additional phone edit to the open field. All 28 checks passed against existing behavior. An isolated mutation that bound an unrelated field to the chosen copy failed all eight new cases.
+
+Local production build and emulators. Simulated the first save refusal. Updated that same field through the emulator as the phone, reopened, edited the other field and kept the saved version of the first. Inspected the still open input and verified that the separate confirmation survived another reload. Ran both title and passage as the first field. No production behavior changed. Evidence in dec12-voice-inline.

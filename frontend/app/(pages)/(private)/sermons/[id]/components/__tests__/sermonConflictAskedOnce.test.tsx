@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
+import EditableTitle from '@/components/common/EditableTitle';
+import EditableVerse from '@/components/common/EditableVerse';
 import { PREACH_DATE_SELECTION } from '@/components/calendar/preachDateForm';
 import { createBrowserDataEngine } from '@/data-engine/browser.client';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
@@ -27,12 +29,14 @@ jest.mock('@/components/sermon/ScratchPanel', () => ({ __esModule: true, default
 const resource = { collection: 'sermons', id: 's1' };
 let core: ReturnType<typeof useSermonCoreDataDocument> | null = null;
 
-function SermonPageStandIn() {
+function SermonPageStandIn({ editing }: { editing?: 'title' | 'verse' }) {
   core = useSermonCoreDataDocument('s1');
   // The header's own block, as SermonHeader renders it from the page's core editor.
   return <>
     <DataSyncStatus subject={core.syncSubject ?? core.recoveryIdentity} status={core.status} comparison={core.syncComparison} error={core.error}
       onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} onRetry={core.retry} {...core.headerRecovery} />
+    {editing === 'title' && <EditableTitle initialTitle={core.coreValues.title} onSave={core.titleBinding.save} manual={core.titleBinding} />}
+    {editing === 'verse' && <EditableVerse initialVerse={core.coreValues.verse} onSave={core.verseBinding.save} manual={core.verseBinding} />}
     <EngineScratchWorkspace sermonId="s1" />
   </>;
 }
@@ -103,16 +107,13 @@ it('offers explicit title recovery on a fresh sermon page after a saved offline 
 });
 
 
-it.each([
-  ['title', 'refused', 'matches'], ['title', 'conflict', 'matches'], ['title', 'refused', 'server changes'],
-  ['title', 'refused', 'server changes during the choice'], ['title', 'refused', 'local source changes'],
-  ['verse', 'refused', 'matches'], ['verse', 'conflict', 'matches'], ['verse', 'refused', 'server changes'],
-  ['verse', 'refused', 'server changes during the choice'], ['verse', 'refused', 'local source changes'],
-] as const)('handles a closed %s Save with %s when %s', async (field, kind, condition) => {
+type HeadingField = 'title' | 'verse';
+async function closedHeading(field: HeadingField, kind: 'refused' | 'conflict', editing?: HeadingField) {
+  let opening = true;
   const words = field === 'title' ? 'Shared new sermon title' : 'Ruth 1:2';
   const harness = documentEngineHarness({ resource, metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false },
     value: { userId: 'owner', title: 'Earlier sermon title', verse: 'Ruth 1:1', scratch: [] } }, {
-    apply: (command, snapshot) => kind === 'refused'
+    apply: (command, snapshot) => kind === 'refused' && opening
       ? { kind: 'refused', operationId: command.operationId, code: 'invalid-document' } : applyCommand(command, snapshot),
   });
   const original = harness.createBrowser();
@@ -128,57 +129,93 @@ it.each([
     await original.engine.retry();
     await waitFor(async () => expect(await harness.commits.list('owner')).toEqual(
       expect.arrayContaining([expect.objectContaining({ state: kind })])));
-    original.dispose();
-    harness.silentRemote({ [field]: words });
-
-    const forms = createIndexedDbManualScopes();
-    const latestServerWords = field === 'title' ? 'A newer server title' : 'Ruth 1:4';
-    let changeDuringChoice = false;
-    jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
-      beforeSnapshotRead: async () => {
-        if (!changeDuringChoice) return;
-        changeDuringChoice = false;
-        harness.silentRemote({ [field]: latestServerWords });
-        await harness.refreshObservedResource();
-      },
-      manualScopes: forms, recoveryPresence: { held: async () => false, hold: () => () => undefined },
-    }));
-    render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
-      <SermonPageStandIn />
-    </DataDocumentProvider></DataEngineProvider>);
-    await waitFor(() => expect(core?.coreValues[field]).toBe(words));
-    const picker = await screen.findByRole('combobox', { name: 'dataSync.recoveryLabel' });
-    const old = await screen.findByRole('option', { name: 'Earlier sermon title' });
-    fireEvent.change(picker, { target: { value: (old as HTMLOptionElement).value } });
-    expect(within(picker.parentElement!.parentElement!).getByText(words)).toBeVisible();
-    const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
-    let expectedSource: unknown;
-    let sourceKey: string | undefined;
-    if (condition === 'server changes') harness.silentRemote({ [field]: latestServerWords });
-    if (condition === 'server changes during the choice') changeDuringChoice = true;
-    if (condition === 'local source changes') {
-      const [source] = await (field === 'title' ? core!.titleForm : core!.verseForm).listRecoverable();
-      sourceKey = JSON.stringify(['manual', 'owner', source.scopeId]);
-      expectedSource = { ...source, recoveryVersion: 'new-field-version', record: { ...source.record,
-        generation: source.record.generation + 1, stage: [{ exists: true, value: field === 'title' ? 'Later local title' : 'Ruth 1:5' }] } };
-      const native = harness.commits.compareAndSetWithCheckpoint!;
-      jest.spyOn(harness.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce((changes, project, ids) => {
-        harness.storage.rows.set(sourceKey!, expectedSource);
-        return native(changes, project, ids);
-      });
-    }
-    fireEvent.click(keep);
-    if (condition === 'matches') {
-      await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
-        expect.arrayContaining([expect.objectContaining({ state: kind })])));
-    } else {
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument());
-      expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: kind })]));
-    }
-    if (sourceKey) expect(harness.storage.rows.get(sourceKey)).toEqual(expectedSource);
-    expect(harness.server.value?.[field]).toBe(condition.startsWith('server changes') ? latestServerWords : words);
-    expect(harness.transport.send).toHaveBeenCalledTimes(1);
   } finally { original.dispose(); }
+  opening = false;
+  harness.silentRemote({ [field]: words });
+
+  const forms = createIndexedDbManualScopes();
+  const latestServerWords = field === 'title' ? 'A newer server title' : 'Ruth 1:4';
+  let changeDuringChoice = false;
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({
+    beforeSnapshotRead: async () => {
+      if (!changeDuringChoice) return;
+      changeDuringChoice = false;
+      harness.silentRemote({ [field]: latestServerWords });
+      await harness.refreshObservedResource();
+    },
+    manualScopes: forms, recoveryPresence: { held: async () => false, hold: () => () => undefined },
+  }));
+  render(<DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon', readOnlyCopy: true }}>
+    <SermonPageStandIn editing={editing} />
+  </DataDocumentProvider></DataEngineProvider>);
+  await waitFor(() => expect(core?.coreValues[field]).toBe(words));
+  const picker = await screen.findByRole('combobox', { name: 'dataSync.recoveryLabel' });
+  const old = await screen.findByRole('option', { name: 'Earlier sermon title' });
+  fireEvent.change(picker, { target: { value: (old as HTMLOptionElement).value } });
+  expect(within(picker.parentElement!.parentElement!).getByText(words)).toBeVisible();
+  const keep = await screen.findByRole('button', { name: 'dataSync.keepServerVersion' });
+  return { words, harness, keep, latestServerWords, changeServerDuringChoice: () => { changeDuringChoice = true; } };
+}
+
+describe.each([['title', 'verse'], ['verse', 'title']] as const)('choosing the saved %s while typing a %s', (field, editing) => {
+  it.each([
+    ['refused', false], ['refused', true], ['conflict', false], ['conflict', true],
+  ] as const)('keeps the open field after %s (changed on phone %s)', async (kind, changedOnPhone) => {
+    const { words, harness, keep } = await closedHeading(field, kind, editing);
+    const edited = editing === 'verse' ? 'Ruth 1:6' : 'New heading';
+    fireEvent.click(screen.getByTitle('common.edit'));
+    const input = await screen.findByRole('textbox');
+    fireEvent.change(input, { target: { value: edited } });
+    await act(settleEngine);
+    expect(input).toHaveValue(edited);
+    const phone = editing === 'verse' ? 'Ruth 1:8' : 'Heading edited on the phone';
+    if (changedOnPhone) harness.silentRemote({ [editing]: phone });
+    fireEvent.click(keep);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument());
+    expect(await harness.commits.list('owner')).not.toEqual(expect.arrayContaining([expect.objectContaining({ state: kind })]));
+    expect(screen.getByRole('textbox')).toHaveValue(edited);
+    expect(harness.server.value?.[editing]).not.toBe(edited);
+    fireEvent.click(screen.getByTitle('common.save'));
+    await act(settleEngine);
+    expect(harness.server.value).toMatchObject({ [field]: words, [editing]: changedOnPhone ? phone : edited });
+    if (changedOnPhone) expect((editing === 'verse' ? core!.verseBinding : core!.titleBinding).value).toBe(edited);
+    expect(harness.transport.send).toHaveBeenCalledTimes(2);
+  });
+});
+
+it.each([
+  ['title', 'refused', 'matches'], ['title', 'conflict', 'matches'], ['title', 'refused', 'server changes'],
+  ['title', 'refused', 'server changes during the choice'], ['title', 'refused', 'local source changes'],
+  ['verse', 'refused', 'matches'], ['verse', 'conflict', 'matches'], ['verse', 'refused', 'server changes'],
+  ['verse', 'refused', 'server changes during the choice'], ['verse', 'refused', 'local source changes'],
+] as const)('handles a closed %s Save with %s when %s', async (field, kind, condition) => {
+  const { words, harness, keep, latestServerWords, changeServerDuringChoice } = await closedHeading(field, kind);
+  let expectedSource: unknown;
+  let sourceKey: string | undefined;
+  if (condition === 'server changes') harness.silentRemote({ [field]: latestServerWords });
+  if (condition === 'server changes during the choice') changeServerDuringChoice();
+  if (condition === 'local source changes') {
+    const [source] = await (field === 'title' ? core!.titleForm : core!.verseForm).listRecoverable();
+    sourceKey = JSON.stringify(['manual', 'owner', source.scopeId]);
+    expectedSource = { ...source, recoveryVersion: 'new-field-version', record: { ...source.record,
+      generation: source.record.generation + 1, stage: [{ exists: true, value: field === 'title' ? 'Later local title' : 'Ruth 1:5' }] } };
+    const native = harness.commits.compareAndSetWithCheckpoint!;
+    jest.spyOn(harness.commits, 'compareAndSetWithCheckpoint').mockImplementationOnce((changes, project, ids) => {
+      harness.storage.rows.set(sourceKey!, expectedSource);
+      return native(changes, project, ids);
+    });
+  }
+  fireEvent.click(keep);
+  if (condition === 'matches') {
+    await waitFor(async () => expect(await harness.commits.list('owner')).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: kind })])));
+  } else {
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'dataSync.keepServerVersion' })).not.toBeInTheDocument());
+    expect(await harness.commits.list('owner')).toEqual(expect.arrayContaining([expect.objectContaining({ state: kind })]));
+  }
+  if (sourceKey) expect(harness.storage.rows.get(sourceKey)).toEqual(expectedSource);
+  expect(harness.server.value?.[field]).toBe(condition.startsWith('server changes') ? latestServerWords : words);
+  expect(harness.transport.send).toHaveBeenCalledTimes(1);
 });
 
 it.each(['title', 'verse'] as const)('updates the direct choice when the saved %s changes while the same recovery panel stays open', async field => {
