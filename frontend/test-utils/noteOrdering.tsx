@@ -274,6 +274,24 @@ export async function reloadPage() {
   observeSessionOpenings(laptop);
   await mountPage();
 }
+/**
+ * The browser dies with the page open (a phone or an iPad kills the tab; the process is killed). The storage is frozen first, so that
+ * nothing the page does while it is torn down reaches it: no flush, no close, no release of what the page held. Then the next page opens
+ * on the same storage, as `reloadPage` does for an ordinary close.
+ */
+export async function killPage() {
+  const dying = laptop;
+  dying.storage.kill();
+  view.unmount();
+  jest.advanceTimersByTime(1);
+  // The stand reads `laptop.storage` for every handle: until the next page exists, that is the page that opens, not the dead one.
+  jest.mocked(watchedStore).mockImplementation(database => world.devices.find(device => device.name === 'laptop')!.storage.store(database));
+  await act(async () => { laptop = await dying.kill(); });
+  jest.mocked(watchedStore).mockImplementation(database => laptop.storage.store(database));
+  mockBrowser.engine = laptop.engine;
+  observeSessionOpenings(laptop);
+  await mountPage();
+}
 async function settle(ms = 0) {
   await act(async () => { await world.settle(); });
   // Only now has React armed the timers of what was just typed. A clock moved before that leaves the pause without its autosave.

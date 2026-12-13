@@ -7,7 +7,21 @@ type Range = { lower: unknown[] | string; upper: unknown[] | string; lowerOpen?:
 
 /** Transactional map, based on the engine's storageHarness; each device owns this instance. */
 export class DeviceStorage {
-  readonly databases = new Map<string, Map<string, unknown>>();
+  readonly databases: Map<string, Map<string, unknown>>;
+  /** The process is dead: no transaction begins, none that is running commits, and nobody hears an answer. */
+  dead = false;
+  /** Called right after a write transaction has committed, before anything else hears of it. */
+  onCommit?: (database: string) => void;
+  constructor(databases: Map<string, Map<string, unknown>> = new Map()) { this.databases = databases; }
+  kill() { this.dead = true; }
+  /** A device whose storage is a dump of the real one: `{ [database]: [[key, value], ...] }`, keys as IndexedDB returns them. */
+  static fromDump(dump: Record<string, ReadonlyArray<readonly [unknown, unknown]>>): DeviceStorage {
+    return new DeviceStorage(new Map(Object.entries(dump).map(([name, rows]) => [name, new Map(rows.map(([key, value]) => [JSON.stringify(key), clone(value)]))])));
+  }
+  /** The same dump of this storage, to be read back by `fromDump` (or compared with the one the browser gave). */
+  toDump(): Record<string, Array<[unknown, unknown]>> {
+    return Object.fromEntries([...this.databases].map(([name, rows]) => [name, [...rows].map(([key, value]) => [JSON.parse(key), clone(value)] as [unknown, unknown])]));
+  }
   counts: StorageCounts = { transactions: 0, getAll: 0, rowsReturned: 0 };
   onFullRead?: (kind: unknown, mode: IDBTransactionMode, count: number) => void;
   activity = 0;
@@ -18,8 +32,10 @@ export class DeviceStorage {
   store(name: string): UseStore {
     if (!this.databases.has(name)) this.databases.set(name, new Map());
     return (mode, action) => {
+      if (this.dead) return new Promise(() => undefined);
       this.pending++;
       const beginning = this.tail.catch(() => undefined).then(() => {
+        if (this.dead) return new Promise<never>(() => undefined);
         this.counts.transactions++; this.activity++;
         const draft = new Map(this.databases.get(name));
         let requests = 0, finished = false;
@@ -30,8 +46,9 @@ export class DeviceStorage {
         const complete = () => {
           if (finished || requests) return;
           finished = true;
-          if (mode === 'readwrite') this.databases.set(name, draft);
-          this.pending--; release(); tx.oncomplete?.();
+          if (this.dead) { this.pending--; release(); return; }
+          if (mode === 'readwrite') { this.databases.set(name, draft); this.onCommit?.(name); }
+          this.pending--; release(); if (!this.dead) tx.oncomplete?.();
         };
         const read = (value: unknown) => {
           requests++;

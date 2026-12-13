@@ -14615,3 +14615,7 @@ A point added offline and moved at once raised a needless question when the othe
 ### 2026-12-13 — Edit a plan whose record is damaged (BUG-20261207-plan-commands-on-damaged-plan-shapes)
 
 Old sermons may hold one number twice, a thought outside its lists or the name of a missing thought. A note no longer moves under a foreign sub-point, a thought stays in the section of its removed point, names of missing thoughts are not written again (the server had refused the whole save), and a broken record of the lists is read as having no lists. Six of the new checks were red before. Such shapes are rare: one thought of the owner's data at the last count.
+
+### 2026-12-13 — Kill a tab in the middle of a question (test world)
+
+The test world can now stop a device without any farewell, with its locks released and its storage left as it was, also right after a record is stored and before the screen hears of it. Fourteen stories of a killed tab with an open question end well; the same was confirmed by six runs of real Chrome stopped with SIGKILL. The loader reads a dump of IndexedDB taken from a browser.

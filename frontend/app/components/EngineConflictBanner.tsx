@@ -312,7 +312,7 @@ const sameWaitingChoice = (current: Waiting | null | undefined, target: Waiting)
   && current.operationIds.every((id, index) => id === target.operationIds[index]));
 
 /** A matching route can own the decision while other draft words remain copyable. */
-function visibleWaiting(candidates: readonly Waiting[] | null | undefined, pathname: string | null | undefined,
+export function visibleWaiting(candidates: readonly Waiting[] | null | undefined, pathname: string | null | undefined,
   answers: readonly OpenDocumentAnswer[], search: string): Waiting | undefined {
   for (const candidate of candidates ?? []) {
     if (!isOnDocumentScreen(pathname, candidate.resource, candidate.screenValue, search)) return candidate;
@@ -372,7 +372,7 @@ function coveredBySettingsAnswer({ record, actionResolutionRequired, answer }: R
  * decided, the draft stops waiting (`reconcileRecoveryRecord`) and the entry goes
  * (BUG-20260813-late-refusal-silent-after-navigation).
  */
-function waitingDocuments(records: readonly RecoveryCheckpoint[], journal: readonly JournalEntry[], name: (field: string) => string, display: DisplayValue, settings: SettingsAnswer | null): Waiting[] {
+export function waitingDocuments(records: readonly RecoveryCheckpoint[], journal: readonly JournalEntry[], name: (field: string) => string, display: DisplayValue, settings: SettingsAnswer | null): Waiting[] {
   const refused = new Set(journal.filter(entry => entry.state === 'refused').map(entry => entry.command.operationId));
   for (const { record, answer } of records) if (answer === 'refused') Object.keys(record.checkpoint.pending).forEach(id => refused.add(id));
   // Why a draft was refused: each notice says only the reasons it lists (`ONE_SHOT_REFUSAL_REASONS`, `SIZE_REFUSAL_REASON`, `POINT_LOCK_REASON`).

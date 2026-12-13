@@ -4,14 +4,17 @@ import { createActionClock } from '@/data-engine/actionClock.client';
 import { createIndexedDbCheckpoints } from '@/data-engine/checkpoint.client';
 import { createIndexedDbCollectionCursors } from '@/data-engine/collectionCursors.client';
 import { CollectionReader } from '@/data-engine/collections';
+import { collectAbandonedOrdinaryEditors } from '@/data-engine/abandonedOrdinaryEditors.client';
 import { createIndexedDbCommitStore } from '@/data-engine/commits.client';
-import { editorIdentity } from '@/data-engine/editorIdentity';
+import { editorIdentity, retirableEditorIdentity } from '@/data-engine/editorIdentity';
 import { DataEngine, type ManagedEditor, type ManagedManualForm } from '@/data-engine/engine';
 import { createIndexedDbJournal } from '@/data-engine/journal.client';
 import { createIndexedDbManualScopes } from '@/data-engine/manualScopes.client';
 import { createIndexedDbMembershipScopes } from '@/data-engine/membershipScopes.client';
 import { discoverLegacyRecovery } from '@/data-engine/legacyRecovery.client';
 import { ResourceObserver } from '@/data-engine/observer';
+import { createOrdinaryEditorLeases } from '@/data-engine/ordinaryEditorLeases.client';
+import { recoveryPresenceKey } from '@/data-engine/recoveryPresence';
 import { diffFields } from '@/data-engine/protocol';
 import { createCommitCollectionWindow } from '@/data-engine/retention.client';
 import { DataEngineRuntime } from '@/data-engine/runtime';
@@ -21,8 +24,10 @@ import { describeSync, describeManualSync } from '@/data-engine/status';
 import { createHttpEngineTransport } from '@/data-engine/transport.client';
 import { requestOwnerJson } from '@/services/ownerHttpTransport.client';
 import { watchedStore } from '@/utils/deviceStorage';
+import { heldInSomeTab, holdWhileOpen } from '@/utils/openInTab';
 
 import { installWorldFirestore } from './deviceWorld/firestore';
+import { WorldLocks } from './deviceWorld/locks';
 import { clone, DeviceStorage } from './deviceWorld/storage';
 
 import type { CommitRequest } from '@/data-engine/commits';
@@ -69,7 +74,14 @@ export class DeviceWorld {
   readonly server = installWorldFirestore(() => this.now);
   readonly devices: WorldDevice[] = [];
   private sequence = 0;
-  constructor() {
+  /** The browser's Web Locks, shared by every device of this world (`new DeviceWorld({ locks: true })`). */
+  readonly locks = new WorldLocks(() => context.getStore());
+  constructor(readonly options: { locks?: boolean } = {}) {
+    if (options.locks) {
+      // A device's own code finds the locks of its browser as `navigator.locks`, as the page does.
+      Object.defineProperty(globalThis.navigator, 'locks', { configurable: true, value: {
+        request: (...args: Parameters<WorldLocks['request']>) => this.locks.request(...args), query: () => this.locks.query() } });
+    }
     jest.useFakeTimers({ now: Date.UTC(2026, 10, 12, 12) });
     Object.defineProperty(globalThis, 'IDBKeyRange', { configurable: true, value: { bound: (lower: unknown, upper: unknown, lowerOpen = false, upperOpen = false) => ({ lower, upper, lowerOpen, upperOpen }) } });
     jest.mocked(watchedStore).mockImplementation(database => {
@@ -170,11 +182,17 @@ export class DeviceWorld {
     });
     return result;
   }
-  dispose() { for (const device of this.devices) device.engine.dispose(); jest.clearAllTimers(); jest.useRealTimers(); }
+  dispose() {
+    for (const device of this.devices) device.engine.dispose();
+    if (this.options.locks) Reflect.deleteProperty(globalThis.navigator, 'locks');
+    jest.clearAllTimers(); jest.useRealTimers();
+  }
 }
 
 export class WorldDevice {
-  readonly storage: DeviceStorage;
+  storage: DeviceStorage;
+  /** A killed process: nothing of this device runs any more. */
+  dead = false;
   readonly editors = new Map<string, ManagedEditor>();
   readonly forms = new Map<string, { resource: ResourceRef; form: ManagedManualForm }>();
   readonly legacy = new Map<string, string>();
@@ -210,23 +228,31 @@ export class WorldDevice {
       };
       this.transport = transport;
       const journal = createIndexedDbJournal(), snapshots = createIndexedDbSnapshots(), cursors = createIndexedDbCollectionCursors();
-      const window = createCommitCollectionWindow();
-      const commits = createIndexedDbCommitStore(window.collect), checkpoints = createIndexedDbCheckpoints(window.collect);
+      const withLocks = Boolean(this.world.options.locks);
+      const leases = withLocks ? createOrdinaryEditorLeases(navigator.locks) : undefined;
+      const window = createCommitCollectionWindow(leases, leases && (owner => collectAbandonedOrdinaryEditors(owner, leases, 'one-shot')));
+      const commits = createIndexedDbCommitStore(window.collect, leases), checkpoints = createIndexedDbCheckpoints(window.collect);
       this.runtime = new DataEngineRuntime({ transport, journal });
       const observer = new ResourceObserver({ transport, source: this.ports.source ?? { listen: () => () => undefined } });
       const collections = new CollectionReader({ observer, transport, snapshots, cursors, onError: error => this.errors.push(error) });
       this.engine = new DataEngine({ runtime: this.runtime, observer, transport, snapshots, collections, commits, checkpoints,
         manualScopes: createIndexedDbManualScopes(window.collect), membershipScopes: createIndexedDbMembershipScopes(), deferCommitCollection: window.begin,
-        recoveryPresence: this.ports.recoveryPresence, operationId: () => this.world.id(this.name), onError: error => this.errors.push(error) });
+        recoveryPresence: this.ports.recoveryPresence ?? (withLocks ? {
+          hold: (owner, kind, id) => holdWhileOpen(recoveryPresenceKey(owner, kind, id)),
+          held: (owner, kind, id) => heldInSomeTab(recoveryPresenceKey(owner, kind, id)),
+        } : undefined), operationId: () => this.world.id(this.name), onError: error => this.errors.push(error) });
       this.engine.setOnline(this.online); this.engine.setOwner('owner');
       // Bind lazy database handles to this device before any timer can use them.
       await snapshots.list('owner', 'sermons'); await journal.list('owner'); await cursors.read('owner', 'sermons');
       await commits.list('owner'); await checkpoints.listRecoverable('owner');
+      // A page opened after another one died clears what the dead one left clean, as `browser.client.ts` does on its first account.
+      if (leases) await collectAbandonedOrdinaryEditors('owner', leases).catch(() => undefined);
     });
   }
   async open(resource: ResourceRef, create = false) {
     return this.run(async () => {
-      const id = editorIdentity(this.name, resource, 'default', this.world.id('editor'));
+      const suffix = this.world.id('editor');
+      const id = this.world.options.locks ? retirableEditorIdentity(this.name, resource, 'default', suffix) : editorIdentity(this.name, resource, 'default', suffix);
       const editor = create ? await this.engine.createEditor(resource, id) : await this.engine.openEditor(resource, id);
       this.editors.set(keyOf(resource), editor); await this.world.settle(); return editor;
     });
@@ -283,6 +309,23 @@ export class WorldDevice {
   async remove(resource: ResourceRef) { await this.perform(resource, () => this.required(resource).remove()); await this.world.settle(); }
   async leave(resource: ResourceRef, flush = true) {
     this.autoSave.delete(keyOf(resource)); this.run(() => this.required(resource).close({ flush })); this.editors.delete(keyOf(resource)); await this.world.settle();
+  }
+  /**
+   * DEATH WITHOUT GOODBYE (a phone or an iPad kills the tab; the browser is killed). Nothing runs: no flush, no close, no dispose
+   * handlers. The storage stays exactly as it was at this moment — editors' records, admissions, queued requests — and no more
+   * writes of this page reach it. Its Web Locks are released, as the browser does for a dead process. Returns the page that opens
+   * afterwards on the same storage, booted and settled.
+   */
+  async kill(): Promise<WorldDevice> {
+    this.dead = true; this.online = false;
+    this.storage.kill();
+    this.world.locks.releaseAll(this);
+    const index = this.world.devices.indexOf(this);
+    const next = new WorldDevice(this.world, this.name, this.skew, { ...this.ports, storage: new DeviceStorage(this.storage.databases) });
+    next.origin = this.origin + 1;
+    this.world.devices.splice(index, 1, next);
+    await next.boot(); await this.world.settle();
+    return next;
   }
   goOffline() { this.online = false; this.run(() => this.engine.setOnline(false)); }
   async goOnline() { this.online = true; this.run(() => this.engine.setOnline(true)); await this.world.settle(); }
