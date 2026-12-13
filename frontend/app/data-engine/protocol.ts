@@ -21,6 +21,7 @@ import { readHardQuestionGroup } from './hardQuestionGroupCreation';
 import { hardQuestionRankCollection, HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { HARD_QUESTION_BASIS_SCRIPTURE, hardQuestionThemeListPath, reviewMergedBasisScripture } from './hardQuestionThemeLists';
 import { mergeIdentityTree } from './identityTreeMerge';
+import { isItemListPath, mergeItemList } from './itemLists';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { MAX_OUTLINE_SUBPOINT_MOVES } from './outlineSubpointMove';
 import { preferredTopologicalOrder } from './preferredTopologicalOrder';
@@ -811,7 +812,7 @@ function mergeArrayFields(base: FieldValue, mine: FieldValue, theirs: FieldValue
   const children = identityTreeChildren(path);
   const tree = children && mergeIdentityTree(base.value as Json[], mine.value as Json[], theirs.value as Json[], path, children, mergeFields);
   if (tree) return tree;
-  const merged = mergeArrays(base.value as Json[], mine.value as Json[], theirs.value as Json[], path);
+  const merged = mergeArrays(base.value as Json[], mine.value as Json[], theirs.value as Json[], path) ?? (isItemListPath(path) ? mergeItemList(base, mine, theirs) : null);
   if (!merged && hardQuestionThemeListPath(path)) {
     const preview = mergeArrays(base.value as Json[], mine.value as Json[], theirs.value as Json[], path, 'local');
     if (preview) return { value: preview.value, conflicts: [{ path, base, mine, theirs }, ...preview.conflicts] };

@@ -16,7 +16,7 @@ import { admitCommandActionTimes, validatedClockAdmission, type ActionClockAdmis
 import { isCollectionServed, isLegacyOpen, mayBeRetiredByCascade } from './activation';
 import { metadataAfterAnalysisFrame, orderAnalysisFrame } from './analysisFrameOrder.server';
 import { ANALYSIS_RESHAPE_FRAME } from './analysisReshapeFields';
-import { metadataAfterAuthoredListRemovals, orderAuthoredListAdditions } from './authoredListOrder.server';
+import { metadataAfterAuthoredLists, orderAuthoredLists } from './authoredListOrder.server';
 import { isAuthoredListComparison } from './authoredStringList';
 import { BIBLE_MARK_HISTORY, BIBLE_MARK_PROOFS, bibleMarkProofVerses, bibleMarkTracking, metadataAfterBibleMarks, orderBibleMarks } from './bibleMarkOrder.server';
 import { MAX_COMMAND_BYTES } from './commandSize';
@@ -828,7 +828,7 @@ async function persistAcceptedCommand(transaction: Transaction, { owner, command
   snapshot: ResourceSnapshot;
   effects: ResourceSnapshot[];
   rawDocuments: ReadonlyMap<string, Record<string, unknown> | undefined>;
-  listOrder?: ReturnType<typeof orderAuthoredListAdditions>;
+  listOrder?: ReturnType<typeof orderAuthoredLists>;
   dateOrder?: ReturnType<typeof orderDatedRow>;
   meetingOrder?: ReturnType<typeof orderGroupMeetingFields>;
   groupFlowOrder?: ReturnType<typeof orderGroupFlowFields>;
@@ -940,14 +940,9 @@ async function persistAcceptedCommand(transaction: Transaction, { owner, command
     const groupStepMetadata = metadataAfterGroupStepPlacement({ ...snapshot, metadata: serviceStepMetadata }, raw, primary ? groupFlowStepPlacement : undefined);
     const councilMetadata = metadataAfterCouncilTopicPlacement({ ...snapshot, metadata: groupStepMetadata }, raw, primary ? councilTopicPlacement : undefined);
     const finalMetadata = metadataAfterSeriesItemPlacement({ ...snapshot, metadata: councilMetadata }, raw, primary ? seriesItemPlacement : undefined);
-    const listMetadata = metadataAfterAuthoredListRemovals({ ...snapshot, metadata: finalMetadata }, raw, primary ? listOrder : undefined, edit => {
-      const time = edit.observation?.time;
-      if (!time) return false;
-      const stamp = edit.rowId === undefined
-        ? fieldOrder?.fields.find(entry => entry.target.action === 'sermonRepeatedWordsAction')?.order.stamp
-        : serviceStepScriptureOrder?.fields.get('scriptureRefs')?.find(entry => entry.stamp?.rowId === edit.rowId)?.stamp?.time;
-      return equalValues(stamp, time);
-    });
+    const listMetadata = metadataAfterAuthoredLists({ ...snapshot, metadata: finalMetadata }, raw,
+      raw && (snapshot.resource.collection === 'sermons' || snapshot.resource.collection === 'serviceOrders') ? snapshotFromRaw(snapshot.resource, raw) : undefined,
+      primary ? listOrder?.writes : undefined);
     const seriesDeletionVersion = snapshot.resource.collection === 'series' && snapshot.value === null
       ? acceptedSeriesCatalogVersion(feedWrites) : undefined;
     const groupPlanBefore = snapshot.resource.collection === 'groups' && primary && command.kind === 'update'
@@ -1198,7 +1193,7 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
     let cachedSeriesHead: Promise<DocumentData | undefined> | undefined;
     const readSeriesHead = () => cachedSeriesHead ??= transaction.get(adminDb.collection(HEADS_COLLECTION).doc(collectionHeadId(owner, 'series')))
       .then(head => head.exists ? head.data() as DocumentData : undefined);
-    let listOrder: ReturnType<typeof orderAuthoredListAdditions> | undefined;
+    let listOrder: ReturnType<typeof orderAuthoredLists> | undefined;
     let dateOrder: ReturnType<typeof orderDatedRow> | undefined;
     let meetingOrder: ReturnType<typeof orderGroupMeetingFields> | undefined;
     let groupFlowOrder: ReturnType<typeof orderGroupFlowFields> | undefined;
@@ -1251,7 +1246,7 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
       const current = snapshotFromRaw(command.resource, raw);
       const serverMs = stored.readTime?.toMillis();
       const compatible = adoptLegacyFirstGroupMeeting(command, current, raw?._dataEngine);
-      listOrder = orderAuthoredListAdditions(compatible, current, raw?._dataEngine, serverMs);
+      listOrder = orderAuthoredLists(compatible, current, raw?._dataEngine, serverMs);
       const initialMeeting = prepareFirstGroupMeetingOrder(listOrder.command, current);
       const meetingOpening = initialMeeting?.current ?? current;
       dateOrder = orderDatedRow(initialMeeting?.command ?? listOrder.command, meetingOpening, raw?._dataEngine, serverMs, initialMeeting?.rowId);

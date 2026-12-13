@@ -1,4 +1,3 @@
-import { documentProofHeadroom } from './documentProofBudget.server';
 import { equalValues, object } from './fieldValues';
 import { nextRowLists, planHardQuestionList, readRowLists, type MembershipConfirmation } from './hardQuestionListOrder.server';
 import { matchesRowDetailBirth } from './rowDetailAction';
@@ -32,7 +31,7 @@ export function orderThoughtFragments(command: DataCommand, current: ResourceSna
     const after = requested.get(id), live = existingRowField(saved.thoughts, id, target), born = existingRowField(saved.thoughts, id, policy.birth);
     if (!before || !after || !live || !born || equalValues(before, after) || !matchesRowDetailBirth(command.changes, { rowId: id, rowCreatedAt: born }, policy.birth)) continue;
     const stamp = submitted.get(id), list = { path: ['thoughts', 'id:' + id, 'keyFragments'], before: asList(before), after: asList(after) };
-    const plan = planHardQuestionList(list, asList(live), proofs.of(id, born), metadata.revision, stamp && { ...stamp, ...list }, undefined, true);
+    const plan = planHardQuestionList(list, asList(live), proofs.of(id, born), metadata.revision, stamp && { ...stamp, ...list }, { keepsUnordered: true });
     if (!plan || 'review' in plan) continue;
     if (stamp) writes.set(id, { time: stamp.time, reaffirmed: plan.reaffirmed, predecessorOperationId: stamp.predecessorOperationId });
     const marked = Array.isArray(plan.value.value) ? plan.value.value as string[] : [];
@@ -48,10 +47,8 @@ export function metadataAfterThoughtFragments(snapshot: ResourceSnapshot, raw: R
     || previous.generation !== metadata.generation || !proofRevision(previous.revision)) return metadata;
   const lists = [...existingRowFields(value.thoughts, target)].flatMap(([id, after]) => {
     const born = existingRowField(value.thoughts, id, policy.birth), before = existingRowField(raw.thoughts, id, target);
-    return born && before && after && (before.length || after.length) && existingRowField(raw.thoughts, id, policy.birth) === born
+    return born && before && after && existingRowField(raw.thoughts, id, policy.birth) === born
       ? [{ id, born, before: asList(before), after: asList(after), write: writes?.get(id) }] : [];
   });
-  const recorded = nextRowLists(metadata, previous, policy.proofs, previous.revision, lists);
-  // Without room the record starts again: a fragment of unknown order stays.
-  return documentProofHeadroom(value, recorded) >= 0 ? recorded : metadata;
+  return nextRowLists(metadata, value, previous, policy.proofs, previous.revision, lists);
 }

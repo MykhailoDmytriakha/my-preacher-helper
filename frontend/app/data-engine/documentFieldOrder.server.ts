@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
-import { competingStringListEdits, isAuthoredStringList, singleStringListEdit } from './authoredStringList';
+import { isAuthoredStringList } from './authoredStringList';
 import { hadProvisionalActionTime } from './commandActionTimes';
 import { matchesCommentKindPlace } from './commentKindAction';
 import { matchesCommentPlaceScope, placeOfCommentChange } from './commentPlaceAction';
@@ -39,15 +39,12 @@ export const SERMON_GOAL_TYPE_HISTORY = '_goalTypeHistory';
 export const SERMON_PLAN_MODE_HISTORY = '_planModeHistory';
 export const SERMON_CHURCH_HISTORY = '_churchHistory';
 export const DOCUMENT_METADATA_HISTORY = '_metadataHistory';
-type ListOpening = { digest: string; removed?: string; added?: string };
-type FieldProof = { value: FieldValue; revision: number; time: ActionTime | null; operationId?: string; initialized?: true; listOpening?: ListOpening };
+type FieldProof = { value: FieldValue; revision: number; time: ActionTime | null; operationId?: string; initialized?: true };
 type DocumentFieldOrder = {
   command: DataCommand;
   stamp?: ActionTime | null;
   initialized?: true;
   previous?: FieldProof;
-  listOpening?: { basis: ListOpening; intended: FieldValue };
-  acknowledgedListChoice?: true;
   reaffirmedOpening?: true;
   hardQuestionListProjection?: ConflictDetail;
   reaffirmedQuestionItems?: MembershipConfirmation[];
@@ -96,22 +93,6 @@ const tracksScalarReturns = (target: DocumentFieldTarget) =>
 const tracksOpeningReturns = (target: DocumentFieldTarget) =>
   tracksScalarReturns(target) || target.action === 'sermonRepeatedWordsAction' || isLongTextDocumentField(target);
 
-const wordDigest = (word: string | undefined) => word === undefined ? undefined
-  : createHash('sha256').update(JSON.stringify(word)).digest('base64url');
-const digestText = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(value);
-
-function listOpeningFor(change: FieldChange, target: DocumentFieldTarget): ListOpening | undefined {
-  const edit = singleStringListEdit(change.before.exists ? change.before.value : [], change.after.value);
-  if (!edit) return;
-  const removed = wordDigest(edit.removed), added = wordDigest(edit.added);
-  return { digest: fieldDigest(change.before, target), ...(removed && { removed }), ...(added && { added }) };
-}
-
-function readListOpening(value: unknown): ListOpening | undefined {
-  if (!object(value) || !digestText(value.digest)) return;
-  return { digest: value.digest, ...(digestText(value.removed) && { removed: value.removed }),
-    ...(digestText(value.added) && { added: value.added }) };
-}
 
 function previousField(raw: unknown, current: ResourceSnapshot, target: DocumentFieldTarget): FieldProof | undefined {
   const proof = object(raw) ? raw[target.proof] : undefined;
@@ -121,9 +102,7 @@ function previousField(raw: unknown, current: ResourceSnapshot, target: Document
   if (!value || !acceptsDocumentField(value, target) || !proofRevision(proof.revision) || proof.revision > (current.metadata?.revision ?? 0)
     || (usesDigest(target) ? proof.digest !== fieldDigest(value, target) : proof[target.field] !== value.value)) return undefined;
   const time = proof.time === null ? null : boundedActionTime(proof.time);
-  const listOpening = target.action === 'sermonRepeatedWordsAction' ? readListOpening(proof.listOpening) : undefined;
   return time !== undefined ? { value, revision: proof.revision, time,
-    ...(listOpening && { listOpening }),
     ...(typeof proof.operationId === 'string' && { operationId: proof.operationId }),
     ...(target.action === 'sermonPlanModeAction' && proof.initialized === true && { initialized: true as const }) } : undefined;
 }
@@ -159,49 +138,21 @@ export function repeatedWordsObservation(command: Extract<DataCommand, { kind: '
   return readAction(command, change, revision, serverMs, SERMON_REPEATED_WORDS);
 }
 
-export function previousRepeatedWordRemovals(raw: unknown, current: ResourceSnapshot) {
-  const proof = previousField(raw, current, SERMON_REPEATED_WORDS);
-  if (!proof) return;
-  const earlier = pastFieldOpenings(raw, SERMON_REPEATED_WORDS);
-  return (word: string) => {
-    if (proof.listOpening?.removed === wordDigest(word)) {
-      return { revision: proof.revision, time: proof.time, operationId: proof.operationId };
-    }
-    if (earlier?.includes(fieldDigest({ exists: true, value: [word] }, SERMON_REPEATED_WORDS))) {
-      return { revision: proof.revision, time: null };
-    }
-  };
-}
+/** The revision this line stands at unchanged, when a server before the record of its items wrote it. */
+export const repeatedWordsRevision = (raw: unknown, current: ResourceSnapshot) => previousField(raw, current, SERMON_REPEATED_WORDS)?.revision;
 
 function decideUnobservedField(command: Extract<DataCommand, { kind: 'update' }>, change: FieldChange, action: DocumentFieldObservation<FieldValue>,
   previous: FieldProof, target: DocumentFieldTarget, commentText: boolean): DocumentFieldOrder {
   const { value, time } = previous;
-  const before = action.before.value, after = action.after.value, stored = value.value;
-  const repeatedWords = target.action === 'sermonRepeatedWordsAction';
-  if (repeatedWords) {
-    const same = sameFieldOpening(action.after, value, target), returned = sameFieldOpening(action.before, value, target);
-    const competing = competingStringListEdits(before, after, stored);
-    if (!same && !returned && !competing) return { command, stamp: null };
-    const opening = listOpeningFor(change, target), savedOpening = previous.listOpening;
-    const sharedSlot = opening && savedOpening && opening.digest === savedOpening.digest
-      && opening.removed === savedOpening.removed && (opening.removed !== undefined || same);
-    const returnedSlot = returned && opening && savedOpening
-      && ((opening.removed !== undefined && opening.removed === savedOpening.added)
-        || (opening.added !== undefined && opening.added === savedOpening.removed));
-    if (!sharedSlot && !returnedSlot) {
-      return same ? { command, stamp: null, acknowledgedListChoice: true } : { command, uncertain: [{ path: change.path, base: change.before, mine: change.after, theirs: value }] };
-    }
-  }
   const order = time && action.time ? compareActionTime(action.time, time) : 0;
   if (sameFieldOpening(action.after, value, target)) {
     if (order < 0) return { command, previous };
     return { command, stamp: order > 0 ? action.time : null,
-      ...(!order && repeatedWords && { acknowledgedListChoice: true }),
       ...((target.action === 'sermonPreparationTextActions' || tracksScalarReturns(target)) && { reaffirmedOpening: true }) };
   }
   if (!order || !time || !action.time) {
     const prayer = target.action === 'prayerStatusAction' || target.action === 'prayerAnsweredAtAction';
-    const needsReview = commentText || prayer || repeatedWords || target.action === 'sermonPreparationTextActions' || equalValues(action.before, value)
+    const needsReview = commentText || prayer || target.action === 'sermonPreparationTextActions' || equalValues(action.before, value)
       || (target.action === 'sermonPlanModeAction' && equalValues(action.before, action.after));
     const uncertain = needsReview ? [{ path: change.path, ...(prayer && { code: PRAYER_STATUS_REVIEW }),
       ...(commentText && { code: COMMENT_TEXT_REVIEW }), base: change.before, mine: change.after, theirs: value }] : undefined;
@@ -290,7 +241,7 @@ function orderDocumentField(command: DataCommand, current: ResourceSnapshot, raw
       const revision = current.metadata.revision;
       const carried = 'list' in target ? readCarriedQuestionItems(hardQuestionListStamp?.carriedItems, change, revision, serverMs) : [];
       const candidate = 'list' in target && action ? planHardQuestionList(change, stored, questionListProof, revision, action, {
-        carried, confirmed: hardQuestionListStamp?.confirmedItems ?? [],
+        review: { carried, confirmed: hardQuestionListStamp?.confirmedItems ?? [] },
       }) : undefined;
       if (action && candidate && 'value' in candidate) {
         const { value } = candidate;
@@ -441,12 +392,8 @@ function alignCouncilLifecycle(order: DocumentFieldOrder, current: ResourceSnaps
 export function orderDocumentFields(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs: number,
   repeatedWordsResolved = false) {
   const fields = documentFieldTargets(command.resource.collection).map(target => {
-    const planned = repeatedWordsResolved && target.action === 'sermonRepeatedWordsAction'
+    const order = repeatedWordsResolved && target.action === 'sermonRepeatedWordsAction'
       ? { command } : orderDocumentField(command, current, raw, serverMs, target);
-    const change = target.action === 'sermonRepeatedWordsAction' && planned.stamp && command.kind === 'update'
-      ? documentFieldChange(command.changes, target) : undefined;
-    const basis = change && listOpeningFor(change, target);
-    const order = basis && change ? { ...planned, listOpening: { basis, intended: change.after } } : planned;
     if (target.field === 'church') command = resolvePlannedChurchFill(command, order.command, current);
     else if (target.action === 'seriesFieldActions' && target.field === 'title') command = resolveSeriesTitleMirror(command, order, current);
     else if (target.field === 'heldAt') command = alignCouncilLifecycle(order, current);
@@ -603,13 +550,10 @@ export function metadataAfterDocumentFields(snapshot: ResourceSnapshot, raw: Rec
     const revision = target.causal && !changed && order?.stamp === undefined && object(rawMetadata)
       && rawMetadata.generation === metadata.generation && proofRevision(rawMetadata.revision)
       ? rawMetadata.revision : metadata.revision;
-    const sameWordWon = tracksOpeningReturns(target) && (order?.stamp != null || order?.acknowledgedListChoice
+    const sameWordWon = tracksOpeningReturns(target) && (order?.stamp != null
       || (target.action === 'sermonPreparationTextActions' && order?.reaffirmedOpening));
-    const listOpening = order?.listOpening && equalValues(order.listOpening.intended, value) ? order.listOpening.basis : undefined;
-    const time = target.action === 'sermonRepeatedWordsAction' && !listOpening ? null : order?.stamp ?? null;
     const proof: FieldProof = order?.stamp === undefined && previous ? previous : {
-      value, revision, time,
-      ...(listOpening && { listOpening }),
+      value, revision, time: order?.stamp ?? null,
       ...((changed || sameWordWon || ((target.action === 'sermonPlanModeAction' || target.action === 'commentPlaceAction') && order?.stamp !== undefined)) && metadata.operationId
         && { operationId: metadata.operationId }),
       ...(order?.initialized && { initialized: true as const }),
@@ -630,7 +574,6 @@ export function metadataAfterDocumentFields(snapshot: ResourceSnapshot, raw: Rec
       ...(memberships && { memberships }),
       ...(target.causal && proof.operationId && { operationId: proof.operationId }),
       ...(proof.initialized && { initialized: true as const }),
-      ...(proof.listOpening && { listOpening: proof.listOpening }),
       ...(pastOpenings !== undefined && { pastOpenings }) }]] as const;
   });
   const commentPlaceFrames = nextCommentPlaceFrames(snapshot, raw as DocumentData | undefined);

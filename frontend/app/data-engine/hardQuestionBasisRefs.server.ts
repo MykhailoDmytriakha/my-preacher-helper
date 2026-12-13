@@ -77,7 +77,7 @@ export function orderBasisReferences(command: DataCommand, current: ResourceSnap
     // The list planner resolves membership first. The basis invariant is applied to the result.
     const observed = stamp && { ...stamp, ...openings, predecessorOperationId: rawAction?.predecessorOperationId };
     const result = planHardQuestionList(openings, field(live), previous, revision, observed,
-      review ? { carried, confirmed, ...(fresh && { confirmedOpening: true }) } : undefined);
+      { review: review ? { carried, confirmed, ...(fresh && { confirmedOpening: true }) } : undefined });
     if (result && 'review' in result) {
       const versions = result.versions;
       uncertain.push({ path: ['bases', 'id:' + rowId, 'scriptureRefs'], code: BASIS_FIELD_REVIEW,
@@ -134,5 +134,5 @@ export function metadataAfterBasisReferences(snapshot: ResourceSnapshot, raw: Re
     return Array.isArray(values) && before.exists
       ? [{ id, before, after: readHardQuestionBasisField(snapshot.value!, id, 'scriptureRefs'), write: writes.get(id) }] : [];
   });
-  return nextRowLists(metadata, previous, PROOFS, old, lists);
+  return nextRowLists(metadata, snapshot.value, previous, PROOFS, old, lists);
 }

@@ -54,7 +54,7 @@ export function isSingleServiceStepScripture(value: unknown): value is string[] 
 }
 
 export const SERVICE_ORDER_STEP_SCRIPTURE_LIST: RowFieldTarget<string[]> = {
-  field: 'steps', leaf: 'scriptureRefs', missing: [], accepts: isAuthoredStringList,
+  field: 'steps', leaf: 'scriptureRefs', missing: [], accepts: isAuthoredStringList, items: true,
 };
 export const SERVICE_ORDER_STEP_SCRIPTURE_TARGET = { ...SERVICE_ORDER_STEP_SCRIPTURE_LIST, accepts: isSingleServiceStepScripture };
 
@@ -91,6 +91,10 @@ export const SERVICE_ORDER_STEP_SCRIPTURE_POLICY: RowDetailPolicy<'scriptureRefs
   mergesIndependently: (before, after, stored) => !before.length && after.length > 0 && stored.length > 0 && !equalValues(after, stored),
 };
 
+/** The whole line, with any number of references in it. */
+export const SERVICE_ORDER_STEP_SCRIPTURE_LINE_POLICY: typeof SERVICE_ORDER_STEP_SCRIPTURE_POLICY = {
+  ...SERVICE_ORDER_STEP_SCRIPTURE_POLICY, target: () => SERVICE_ORDER_STEP_SCRIPTURE_LIST };
+
 export function serviceOrderStepField(path: readonly string[] | undefined): { id: string; field: 'flagged' | 'title' | 'body' | 'scriptureRefs' } | undefined {
   if (path?.length !== 3 || path[0] !== 'steps' || !path[1].startsWith('id:')
     || (path[2] !== 'flagged' && path[2] !== 'title' && path[2] !== 'body' && path[2] !== 'scriptureRefs')) return undefined;
@@ -118,7 +122,7 @@ export function captureServiceOrderStep(baseline: ResourceSnapshot, predecessor:
   if (capture?.field === 'scriptureRefs' || capture?.field === 'scriptureReview') {
     const captureScripture = (change: ServiceOrderStepScriptureCapture) =>
       captureSeenRowDetail(baseline, predecessor, draft, change, records, 'scriptureRefs',
-        { ...SERVICE_ORDER_STEP_SCRIPTURE_POLICY, target: () => SERVICE_ORDER_STEP_SCRIPTURE_LIST },
+        SERVICE_ORDER_STEP_SCRIPTURE_LINE_POLICY,
         request => request.serviceOrderStepScriptureActions?.reviewed?.find(action => action.rowId === change.rowId)
           ?? request.serviceOrderStepScriptureActions?.scriptureRefs, acceptsServiceOrderStepId);
     if (capture.field === 'scriptureRefs') {

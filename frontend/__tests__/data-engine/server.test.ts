@@ -5479,7 +5479,7 @@ describe('transactional DataEngine server', () => {
       const independent = sermon ? 'hope' : 'John 3:19';
       const saved = clear || overflow ? [] : extra ? [replacement, independent] : [replacement];
       if (overflow) {
-        const many = [replacement, ...Array.from({ length: 33 }, (_, index) => 'Other item ' + index)];
+        const many = [replacement, ...Array.from({ length: 70 }, (_, index) => 'Other item ' + index)];
         for (const request of [update('add-many', [replacement], many, 3, null),
           update('remove-many', many, [replacement], 4, null), update('clear-replacement', [replacement], [], 5, 40)]) {
           expect(await processCommand(base.owner, request)).toMatchObject({ kind: 'acknowledged' });
@@ -5636,7 +5636,8 @@ describe('transactional DataEngine server', () => {
     const history = [...documents.entries()].filter(([path]) => path.startsWith('serviceOrders/step-scripture-timed/_stepScriptureHistory/'));
     const displaced = phoneAt < 65 ? incoming : stored;
     expect(history).toHaveLength(1);
-    expect(history[0][1]).toMatchObject({ fields: [{ rowId: opening.id, field: 'scriptureRefs', value: displaced, winnerValue: expected }] });
+    expect(history[0][1]).toMatchObject({ discardedAddition: { path: ['steps', 'id:' + opening.id, 'scriptureRefs'], item: displaced[0],
+      actionTime: { earliestMs: 1_800_000_000_000 + Math.min(phoneAt, 65) }, winnerActionTime: { earliestMs: 1_800_000_000_000 + Math.max(phoneAt, 65) } } });
   });
 
   it.each([false, true])('merges two service step Scripture additions on an older omitted field (clocked: %s)', async clocked => {
@@ -7800,9 +7801,9 @@ describe('transactional DataEngine server', () => {
         edit('different-opening-same-result', original, saved, laterTime, 1)]) {
         expect(await processCommand(command.owner, action)).toMatchObject({ kind: 'acknowledged' });
       }
+      // "faith" was chosen again later, from another opening, so the word written over "peace" stands beside it.
       expect(await processCommand(command.owner, edit('delayed-other-word', middle, ['mercy'], 60, 2))).toMatchObject({
-        kind: 'conflict', conflicts: [{ path: ['preparation', 'textContext', 'repeatedWords'] }],
-        snapshot: { value: { preparation: words(saved) } },
+        kind: 'acknowledged', snapshot: { value: { preparation: words(['faith', 'mercy']) } },
       });
     });
 
@@ -7845,7 +7846,7 @@ describe('transactional DataEngine server', () => {
       expect(await processCommand(command.owner, delayed)).toEqual(answer);
     });
 
-    it('does not lend an unrelated list edit clock to an earlier replacement', async () => {
+    it('compares a replaced word with the replacement of the same word, not with later edits of the list', async () => {
       const generation = 'repeated-words-unrelated-clock';
       const original = ['grace', 'faith'], stored = ['peace', 'faith'], extra = [...stored, 'hope'];
       const command = create(generation) as Extract<DataCommand, { kind: 'create' }>;
@@ -7860,8 +7861,7 @@ describe('transactional DataEngine server', () => {
         expect(await processCommand(command.owner, action)).toMatchObject({ kind: 'acknowledged' });
       }
       expect(await processCommand(command.owner, edit('old-phone', original, ['mercy', 'faith'], 50, 1))).toMatchObject({
-        kind: 'conflict', conflicts: [{ path: ['preparation', 'textContext', 'repeatedWords'] }],
-        snapshot: { value: { preparation: words(stored) } },
+        kind: 'acknowledged', snapshot: { value: { preparation: words(['mercy', 'faith']) } },
       });
     });
 

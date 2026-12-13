@@ -14565,3 +14565,7 @@ Every fragment remembers the time of its last action, with the rule already used
 ### 2026-12-13 — Merge the Scripture of a basis by place (BUG-20261213-basis-scripture-return-asks)
 
 Returning to the earlier list while the phone added another place asked a question. Places are ordered one by one, the same places added in another order are no dispute, and a place removed elsewhere no longer stays on the page as unsent.
+
+### 2026-12-13 — Decide every typed list by the last action on each item (BUG-20261213-repeated-word-marked-later-is-lost)
+
+The repeated words of a sermon and the Scripture of a service step remembered only removals and lost an item added again later, with the clock known and without a question. They now share the rule of the other lists: the last action about an item decides, a word written over another keeps that link, and the order of items is never a reason to ask. The record is limited to 64 items and starts again when there is no room. 45 random queues for each of twelve lists lose nothing; the full run passed 24,599 tests.

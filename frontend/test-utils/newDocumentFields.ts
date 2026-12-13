@@ -559,8 +559,8 @@ const note: DocumentData = { ...common, title: 'Note', content: 'Words', type: '
 const comment: DocumentData = { ...note, type: 'comment', tags: [], paragraph: false };
 const analysis = (index: number) => ({ analysis: { bible: 'kjv', words: 12, cuts: index ? [index + 1] : [], links: {} }, content: `Analysis ${index}` });
 const tagged = (index: number) => index % 2 ? ['kept', 'grace'] : ['kept'];
-const tagMembership = ({ draft, index, time, version }: FieldWrite) => ({ kind: 'document-tags' as const,
-  tagMembership: makeDocumentTagIntents(draft.tags, tagged(index), version, time)! });
+const tagMembership = ({ draft, field, index, time, version }: FieldWrite) => ({ kind: 'document-tags' as const,
+  tagMembership: makeDocumentTagIntents(draft.tags, field.at(index)(draft).tags, version, time)! });
 /** `/studies/[id]`, the comment window of the Bible and the analysis of a passage. */
 export const moreNoteFields: Field[] = [
   { name: 'a tag of a note', collection: 'studyNotes', rowId: '', path: 'tags', opening: note, at: index => document => ({ ...document, tags: tagged(index) }), read: document => document.tags,
@@ -636,7 +636,7 @@ const serviceInput = (name: string, input: 'orderTitle' | 'title' | 'body' | 'sc
   return { name, collection: 'serviceOrders', rowId: 'step', path: input === 'orderTitle' ? 'title' : `steps.id:step.${leaf}`, slot: 'service-order-input', opening: service, read,
     at: index => document => input === 'orderTitle' ? { ...document, title: value(index) } : patchRow(document, 'steps', 'step', { [leaf]: value(index) }),
     write: async ({ editor, field, index, time, shown, draft, version }) => { // useServiceOrderInputDraft.stage and flush
-      const typed = value(index), scope = { before: read(draft), value: typed, time, version: { generation: version.generation, observedRevision: version.revision },
+      const typed = read(field.at(index)(draft)) as Json, scope = { before: read(draft), value: typed, time, version: { generation: version.generation, observedRevision: version.revision },
         ...(input === 'scriptureRefs' && { raw: (typed as string[]).join(', ') }), ...(input !== 'orderTitle' && { stepId: 'step' }) };
       await editor.stageServiceOrderInput(field.at(index)(draft), shown, { field: input, ...scope } as never);
       await editor.flushServiceOrderInputs();
@@ -646,7 +646,8 @@ const besideServices = [1000, 2000, 3000].map((rank, index) => ({ ref: { collect
 /** `/care/orders` and `/care/orders/[id]`. */
 export const serviceFields: Field[] = [
   serviceInput('the name of a service', 'orderTitle', words), serviceInput('the title of a service step', 'title', words), serviceInput('the words of a service step', 'body', words),
-  serviceInput('the Scripture of a service step', 'scriptureRefs', index => [`John 1:${index + 1}`]),
+  { ...serviceInput('the Scripture of a service step', 'scriptureRefs', index => [`John 1:${index + 1}`]),
+    keeps: (entry, value) => (value as string[]).includes(entry.item as string) },
   { name: 'the reminder mark of a service step', collection: 'serviceOrders', rowId: 'step', path: 'steps.id:step.flagged', opening: service, // setStepFlag
     at: index => document => patchRow(document, 'steps', 'step', { flagged: index % 2 === 1 }), read: document => rowOf(document, 'steps', 'step')?.flagged ?? false,
     write: committed(({ draft, index, version, time }) => ({ kind: 'service-order-flag', flag: { rowId: 'step', before: Boolean(rowOf(draft, 'steps', 'step')?.flagged), after: index % 2 === 1,

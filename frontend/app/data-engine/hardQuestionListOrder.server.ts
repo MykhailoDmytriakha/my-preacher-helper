@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 
 import { boundedActionTime, compareActionTime } from './actionClock';
-import { isAuthoredStringList } from './authoredStringList';
+import { isAuthoredStringList, singleStringListEdit } from './authoredStringList';
+import { documentProofHeadroom } from './documentProofBudget.server';
 import { equalValues, object } from './fieldValues';
 import { hardQuestionListItemChanges } from './hardQuestionFieldAction';
 import { mergeFields } from './protocol';
@@ -11,15 +12,22 @@ import type { ActionTime } from './actionClock';
 import type { DocumentFieldObservation, DocumentFieldStamp } from './documentFieldAction';
 import type { ConflictDetail, DocumentData, EngineMetadata, FieldChange, FieldValue } from './types';
 
-type Membership = { item: string; revision: number; time: ActionTime | null; operationId?: string; returned?: true };
-export type MembershipConfirmation = Pick<Membership, 'item' | 'time'>;
+/** `replacedBy`: the action that took this item out put that one in its place. */
+type Membership = { item: string; revision: number; time: ActionTime | null; operationId?: string; returned?: true; replacedBy?: string };
+/** `contested`: nobody knows whether this action was before or after the last one, so nothing can be said to follow it. */
+export type MembershipConfirmation = Pick<Membership, 'item' | 'time'> & { contested?: true };
 type CarriedMembership = MembershipConfirmation & DocumentFieldStamp;
 type ListReview = { carried: readonly CarriedMembership[]; confirmed: readonly string[]; confirmedOpening?: true };
 type Proof = { floor: number; changes: Membership[] };
-type MembershipWrite = { time: ActionTime | null; reaffirmed?: readonly MembershipConfirmation[]; carried?: readonly MembershipConfirmation[];
+type Replacement = { removed: string; added: string };
+export type MembershipWrite = { time: ActionTime | null; reaffirmed?: readonly MembershipConfirmation[]; carried?: readonly MembershipConfirmation[]; replacement?: Replacement;
+  /** Words that never got into the list: a later action had already written over the word they replaced. */
+  settled?: readonly Membership[];
   /** The Save this one was made after on the same device: what that Save knew, this one knows too. */
   predecessorOperationId?: string };
-type ListPlan = { value: FieldValue; reaffirmed: MembershipConfirmation[] }
+/** An item one action put in and a later one left out. */
+export type DiscardedItem = { item: string; actionTime: ActionTime; winnerActionTime: ActionTime };
+type ListPlan = { value: FieldValue; reaffirmed: MembershipConfirmation[]; discarded: DiscardedItem[]; replacement?: Replacement; settled?: Membership[] }
   | { review: true; versions?: ConflictDetail['hardQuestionListVersions'] };
 
 const MAX_MEMBERSHIPS = 64;
@@ -38,7 +46,8 @@ function readMemberships(raw: unknown, revision: number): Proof {
     const time = item.time === null ? null : boundedActionTime(item.time);
     return time === undefined ? [] : [{ item: item.item, revision: item.revision, time,
       ...(typeof item.operationId === 'string' && { operationId: item.operationId }),
-      ...(item.returned === true && { returned: true as const }) }];
+      ...(item.returned === true && { returned: true as const }),
+      ...(typeof item.replacedBy === 'string' && /^[\w-]{43}$/.test(item.replacedBy) && { replacedBy: item.replacedBy }) }];
   });
   if (changes.length !== proof.changes.length || new Set(changes.map(entry => entry.item)).size !== changes.length) {
     return { floor: revision, changes: [] };
@@ -51,10 +60,15 @@ function changesBetween(before: string[], after: string[]) {
   return { opening, removes: before.filter(item => !requested.has(item)), adds: after.filter(item => !opening.has(item)) };
 }
 
-const keepsOrder = (before: string[], after: string[]) => equalValues(before.filter(item => after.includes(item)), after.filter(item => before.includes(item)));
-
+/**
+ * The last action about an item decides whether the list has it.
+ * `keepsUnordered`: nobody is asked about this list, an item of unknown order stays.
+ * `replaces`: the list is typed as a line, so one item taken out and one put in is a word written over another. Of two words written over the same
+ * one only the later stays.
+ */
 export function planHardQuestionList(change: FieldChange, stored: FieldValue, raw: unknown, revision: number,
-  action: DocumentFieldObservation<FieldValue> | undefined, review?: ListReview, keepsUnordered = false): ListPlan | undefined {
+  action: DocumentFieldObservation<FieldValue> | undefined,
+  { review, keepsUnordered = false, replaces = false }: { review?: ListReview; keepsUnordered?: boolean; replaces?: boolean } = {}): ListPlan | undefined {
   const prior = words(change.before), requested = words(change.after), saved = words(stored);
   if (!prior || !requested || !saved || [prior, requested, saved].some(list => new Set(list).size !== list.length)) return;
 
@@ -73,8 +87,9 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
   const { opening: originalItems, removes, adds } = changesBetween([...opening], requested);
   const carried = new Map(review?.carried.map(item => [item.item, item]));
   const reviewedOpening = new Set(review?.confirmedOpening ? review.confirmed : []);
-  const rejected = new Set<string>();
+  const rejected = new Set<string>(), outdated = new Set<string>();
   const uncertain: string[] = [];
+  const discarded: DiscardedItem[] = [], settled: Membership[] = [];
   const reaffirmed: MembershipConfirmation[] = [];
   for (const item of [...removes, ...adds]) {
     const key = digest(item);
@@ -92,34 +107,62 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
     }
     const follows = previous ? observed.observedRevision >= previous.revision
       || (previous.operationId && observed.predecessorOperationId === previous.operationId)
-      : observed.observedRevision >= floor || observed.observedRevision + 1 >= revision;
+      : observed.observedRevision >= floor;
     const order = observed.time && previous?.time ? compareActionTime(observed.time, previous.time) : 0;
     if (!changesSaved) {
       // A later explicit action can agree with today's array and still outrank an earlier pending removal or addition.
-      // In a list nobody is asked about, an action of unknown order does not take the item over: its own later removal would drop the other one.
-      if (follows || order > 0 || (!order && !keepsUnordered)) reaffirmed.push({ item: key, time: follows || order > 0 ? observed.time : null });
+      // An action of unknown order does not take the item over: its own later removal would drop the other one.
+      if (follows || order > 0) reaffirmed.push({ item: key, time: observed.time });
+      else if (!order && !keepsUnordered) reaffirmed.push({ item: key, time: null, contested: true });
     } else if (!follows) {
       if (!order) uncertain.push(item);
-      else if (order < 0) rejected.add(item);
+      else if (order < 0) {
+        rejected.add(item);
+        if (!originalItems.has(item) && observed.time && previous?.time) discarded.push({ item, actionTime: observed.time, winnerActionTime: previous.time });
+      }
     }
   }
+  const written = replaces && action ? singleStringListEdit([...originalItems], requested) : undefined;
+  const over = written?.removed === undefined ? undefined : history.get(digest(written.removed));
+  if (written?.removed !== undefined && over && action) {
+    const { removed, added } = written, adds = added !== undefined && !savedItems.has(added) && !rejected.has(added);
+    const order = action.time && over.time ? compareActionTime(action.time, over.time) : 0;
+    const follows = action.observedRevision >= over.revision || Boolean(over.operationId && over.operationId === action.predecessorOperationId);
+    const other = saved.find(item => digest(item) === over.replacedBy && history.get(over.replacedBy)?.revision === over.revision);
+    if (!follows && (order < 0 || (savedItems.has(removed) && rejected.has(removed)))) {
+      if (adds) {
+        rejected.add(added);
+        // The next word typed over this one stands against the same later action.
+        if (!savedItems.has(removed)) settled.push({ ...over, item: digest(added) });
+        if (action.time && over.time) discarded.push({ item: added, actionTime: action.time, winnerActionTime: over.time });
+      }
+    } else if (!follows && !savedItems.has(removed) && other !== undefined && other !== added) {
+      if (!order) uncertain.push(other);
+      else {
+        outdated.add(other);
+        if (action.time && over.time) discarded.push({ item: other, actionTime: over.time, winnerActionTime: action.time });
+      }
+    } else if (!follows && !order && adds && !uncertain.includes(added)) uncertain.push(added);
+  }
+  const replacement = written?.removed !== undefined && written.added !== undefined
+    ? { removed: digest(written.removed), added: digest(written.added) } : undefined;
   /** The saved list with what this edit took out and put in, each item where the saved list has it. */
   const intoSaved = (discard: ReadonlySet<string>): FieldValue => {
     const dropped = new Set(removes.filter(item => !discard.has(item)));
-    const items = [...saved.filter(item => !dropped.has(item)), ...adds.filter(item => !savedItems.has(item) && !discard.has(item))];
+    const items = [...saved.filter(item => !dropped.has(item) && !outdated.has(item)), ...adds.filter(item => !savedItems.has(item) && !discard.has(item))];
     return items.length ? asField(items) : { exists: false };
   };
   // A list nobody is asked about: an item whose last action is not known stays.
-  if (keepsUnordered) return { value: intoSaved(new Set([...rejected, ...uncertain.filter(item => originalItems.has(item))])), reaffirmed } as const;
+  if (keepsUnordered) return { value: intoSaved(new Set([...rejected, ...uncertain.filter(item => originalItems.has(item))])), reaffirmed, discarded } as const;
   if (!action && !uncertain.length) return;
 
   const project = (discard: ReadonlySet<string>): FieldValue | undefined => {
     // A rejected removal becomes an addition on the saved side of the three-way comparison.
-    const basis = [...opening].filter(item => !discard.has(item));
+    // An item both devices took out is settled: it must not make what each put in look like a dispute.
+    const basis = [...opening].filter(item => !discard.has(item) && (requestedItems.has(item) || savedItems.has(item)));
     const mine = requested.filter(item => originalItems.has(item) || !discard.has(item));
-    const merged = mergeFields(asField(basis), asField(mine), asField(saved), change.path);
-    // The same places put in on two devices in another order are no dispute. A list this edit itself rearranged is.
-    if (merged.conflicts.length) return action && !review && keepsOrder(prior, requested) ? intoSaved(discard) : undefined;
+    const merged = mergeFields(asField(basis), asField(mine), asField(saved.filter(item => !outdated.has(item))), change.path);
+    if (merged.conflicts.length) return;
     return Array.isArray(merged.value.value) && merged.value.value.length ? merged.value : { exists: false };
   };
   const value = project(rejected);
@@ -128,7 +171,7 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
     const keep = project(new Set([...rejected, ...uncertain]));
     return { review: true, ...(keep && { versions: { local: value, remote: keep, undecided: uncertain } }) } as const;
   }
-  return { value, reaffirmed } as const;
+  return { value, reaffirmed, discarded, ...(replacement && { replacement }), ...(settled.length && { settled }) } as const;
 }
 
 const MAX_ROWS = 24;
@@ -136,18 +179,20 @@ type RowList = { id: string; born?: string; before: FieldValue; after: FieldValu
 
 /**
  * The lists that rows of a document hold, one record per row. `<key>Since` names the revision from which every change of these lists is on record,
- * so a row without a record is a row nobody touched since then. Before that, and for a document this server has not written yet, nothing is claimed.
+ * so a row without a record is a row nobody touched since then. A document this server has not written yet claims nothing, unless the caller
+ * knows since when the list is `untracked`: an action made on an earlier copy has an unknown order there, however exact its own time is.
  */
-export function readRowLists(raw: unknown, key: string, revision: number) {
+export function readRowLists(raw: unknown, key: string, revision: number, untracked = revision) {
   const data = object(raw) ? raw : {}, stored = data[key], since = data[`${key}Since`];
   const rows: DocumentData[] = Array.isArray(stored) ? stored.slice(0, MAX_ROWS).filter(object) : [];
-  const floor = proofRevision(since) && since <= revision ? since : revision;
+  const floor = proofRevision(since) && since <= revision ? since : untracked;
   const known = (id: string, born?: string) => rows.find(row => row.id === id && (born === undefined || row.born === born));
   return { floor, known, of: (id: string, born?: string): DocumentData => known(id, born) ?? { memberships: { floor, changes: [] } } };
 }
 
-export function nextRowLists(metadata: EngineMetadata, raw: unknown, key: string, previousRevision: number, lists: readonly RowList[]): EngineMetadata {
-  const earlier = readRowLists(raw, key, previousRevision);
+export function nextRowLists(metadata: EngineMetadata, document: DocumentData, raw: unknown, key: string, previousRevision: number, lists: readonly RowList[],
+  untracked = previousRevision): EngineMetadata {
+  const earlier = readRowLists(raw, key, previousRevision, untracked);
   if (!lists.length && !(object(raw) && raw[`${key}Since`])) return metadata;
   const rows = lists.flatMap(({ id, born, before, after, write }) => {
     const prior = earlier.known(id, born), changed = write || !equalValues(before, after);
@@ -156,7 +201,9 @@ export function nextRowLists(metadata: EngineMetadata, raw: unknown, key: string
     return memberships ? [{ id, ...(born !== undefined && { born }), memberships, changed: changed ? metadata.revision : Number(prior?.changed ?? previousRevision) }] : [];
   }).sort((first, second) => second.changed - first.changed);
   const since = Math.max(earlier.floor, rows[MAX_ROWS]?.changed ?? 0), kept = rows.slice(0, MAX_ROWS);
-  return { ...metadata, ...(kept.length > 0 && { [key]: kept }), [`${key}Since`]: since };
+  const recorded = { ...metadata, ...(kept.length > 0 && { [key]: kept }), [`${key}Since`]: since };
+  // Without room the record starts again from a later revision, and an action made before that has an unknown order.
+  return documentProofHeadroom(document, recorded) >= 0 ? recorded : metadata;
 }
 
 export function hasUnseenQuestionListItems(items: readonly string[], raw: unknown, observedRevision: number, revision: number): boolean {
@@ -174,7 +221,7 @@ export function compatibleQuestionConfirmations(items: unknown, action: Document
   const existing = new Map(changes.map(entry => [entry.item, entry]));
   return confirmQuestionItems(items, action.time).filter(({ item }) => {
     const previous = existing.get(item);
-    if (!previous) return action.observedRevision >= floor || action.observedRevision + 1 >= revision;
+    if (!previous) return action.observedRevision >= floor;
     return action.observedRevision >= previous.revision
       || Boolean(action.time && previous.time && compareActionTime(action.time, previous.time) > 0);
   });
@@ -192,20 +239,22 @@ export function readCarriedQuestionItems(raw: unknown, change: FieldChange, revi
 }
 
 export function nextHardQuestionListMemberships(raw: unknown, before: FieldValue, after: FieldValue, revision: number,
-  previousRevision: number, operationId: string | undefined, { time, reaffirmed = [], carried = [], predecessorOperationId }: MembershipWrite) {
+  previousRevision: number, operationId: string | undefined, { time, reaffirmed = [], carried = [], predecessorOperationId, replacement, settled = [] }: MembershipWrite) {
   const opening = words(before), saved = words(after);
   if (!opening || !saved) return;
   const previous = readMemberships(raw, previousRevision);
   const { removes, adds } = changesBetween(opening, saved);
   const earlier = new Map(previous.changes.map(entry => [entry.item, entry]));
   const changed = [...removes, ...adds].map(digest);
-  const changedKeys = new Set(changed);
+  const changedKeys = new Set(changed), savedKeys = new Set(replacement ? saved.map(digest) : []);
   const inherited = new Map(carried.map(entry => [entry.item, entry]));
-  const fresh = [...changed.map(item => inherited.get(item) ?? { item, time }), ...reaffirmed.filter(entry => !changedKeys.has(entry.item))]
-    .map(entry => ({ item: entry.item, time: entry.time, revision, ...(operationId && { operationId }),
+  const fresh = [...changed.map((item): MembershipConfirmation => inherited.get(item) ?? { item, time }), ...reaffirmed.filter(entry => !changedKeys.has(entry.item))]
+    .map(entry => ({ item: entry.item, time: entry.time, revision, ...(operationId && !entry.contested && { operationId }),
+      ...(replacement && savedKeys.has(replacement.added) && !savedKeys.has(entry.item) && { replacedBy: replacement.added }),
       ...(earlier.get(entry.item) && (changedKeys.has(entry.item) || earlier.get(entry.item)?.returned) && { returned: true as const }) }));
-  const updated = new Set(fresh.map(entry => entry.item));
-  const combined = [...fresh, ...previous.changes.filter(entry => !updated.has(entry.item))
+  const beside = settled.filter(entry => !fresh.some(item => item.item === entry.item));
+  const updated = new Set([...fresh, ...beside].map(entry => entry.item));
+  const combined = [...fresh, ...beside, ...previous.changes.filter(entry => !updated.has(entry.item))
     .map(entry => operationId && predecessorOperationId && entry.operationId === predecessorOperationId ? { ...entry, operationId } : entry)];
   return { floor: Math.max(previous.floor, combined[MAX_MEMBERSHIPS]?.revision ?? 0),
     changes: combined.slice(0, MAX_MEMBERSHIPS) };
