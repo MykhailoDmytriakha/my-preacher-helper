@@ -2444,6 +2444,7 @@ export class EditorController {
     const current = this.session.checkpoint();
     const laterTyping = current.editGeneration !== source.editGeneration;
     const session = DataSession.restore(projected.checkpoint);
+    session.inheritRowTextReceipts(this.session.getRowTextReceipts());
     if (laterTyping && anchoredChoice && source.draft && current.draft) {
       const templateRetry = projected.checkpoint.confirmed.resource.collection === 'planTemplates' && projected.checkpoint.outlinePointPlacementRetry;
       if (templateRetry || !session.retainAnchoredPlacementChoiceEdits(current, source.draft, current.draft)) {

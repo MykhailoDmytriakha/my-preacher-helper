@@ -713,6 +713,9 @@ export class DataSession {
 
   getRowTextReceipts(): RowTextReceipts | undefined { return this.rowTextReceipts; }
 
+  /** An answer replaces the session of an editor; the receipts of its own accepted Saves go on in the new one. */
+  inheritRowTextReceipts(receipts: RowTextReceipts | undefined): void { this.rowTextReceipts ??= receipts; }
+
   /** One projection rule for mounted editors and recovery of editors that already closed. */
   applyCommit(request: CommitRequest, knownRequest = false): boolean {
     if (request.state === 'cancelled') {

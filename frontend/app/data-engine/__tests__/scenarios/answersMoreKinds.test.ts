@@ -106,7 +106,8 @@ async function broken(history: History): Promise<string[]> {
     const write = (device: typeof laptop, target: typeof editor, words: Words, save: boolean) => device.run(async () => {
       for (const [id, text] of Object.entries(words)) {
         const checkpoint = target.getState().checkpoint;
-        const time = history.clocks ? { earliestMs: world.now - 600_000 + (tick += 1000), latestMs: world.now - 600_000 + tick + 1 } : null;
+        // The compared field carries no time, so that the other device's change of it is a question; the other fields carry theirs.
+        const time = history.clocks && id !== history.compared ? { earliestMs: world.now - 600_000 + (tick += 1000), latestMs: world.now - 600_000 + tick + 1 } : null;
         await target.edit(fields[id].set(JSON.parse(JSON.stringify(checkpoint.draft)), text), checkpoint, fields[id].stamp?.(time) as never);
       }
       if (save) await target.save();
@@ -203,6 +204,8 @@ async function broken(history: History): Promise<string[]> {
         if (!fields[id].list && copies.some(copy => { try { return fields[id].get(copy) !== saved; } catch { return false; } })) problems.push(`${id} is answered and offered again`);
       } else if (answers[id] === 'keep') { if (!has(fields[id], saved, words)) problems.push(`${id}: ${words} expected, the server holds ${saved}`); }
       else if (!has(fields[id], saved, words) && !has(fields[id], saved, contested[id] ?? '\u0000') && !history.clocks) problems.push(`${id}: ${words} is not on the server (${saved})`);
+      // A field nobody asked about gives way only to a later edit: the other device wrote it after the laptop's Saves, with known times.
+      if (history.clocks && !(id in answers) && id in contested && !history.typing?.[id] && !has(fields[id], saved, contested[id])) problems.push(`${id}: the later ${contested[id]} of the other device was replaced by ${saved}`);
     }
     if (process.env.REPLAY) { const st = laptop.shown(kind.ref).status; const cp = editor.getState().checkpoint; problems.push('STATUS ' + JSON.stringify({ phase: st.phase, keep: st.canKeepLocal, take: st.canAcceptRemote, save: st.canSave, conflicts: cp.conflicts.map(c => c.path.join('.')), pending: Object.keys(cp.pending).length, draft: Object.fromEntries(Object.keys(fields).map(id => { try { return [id, fields[id].get(cp.draft)]; } catch { return [id, '(gone)']; } })) })); }
     if (process.env.REPLAY) problems.push('SERVER ' + JSON.stringify(Object.fromEntries(Object.keys(fields).map(id => { try { return [id, fields[id].get(server)]; } catch { return [id, '(gone)']; } }))) + ' COPIES ' + JSON.stringify(copies.map(copy => Object.fromEntries(Object.keys(fields).map(id => { try { return [id, fields[id].get(copy)]; } catch { return [id, '(gone)']; } })))));
@@ -406,4 +409,86 @@ it('«Take saved» on a place of a note made offline keeps the tag written after
     expect({ place: (stored.scriptureRefs as { fromVerse: number }[])[0].fromVerse, tagKept: (stored.tags as string[]).includes('b') || copies.length > 0 })
       .toEqual({ place: 18, tagKept: true });
   } finally { world.dispose(); jest.restoreAllMocks(); }
+}, 30_000);
+
+/**
+ * AN OWN ACCEPTED TEXT, TYPED ON, MEETS NOBODY. A block text is saved and accepted (the other device's change of the duration came
+ * between, so the accepted copy is two revisions after the one the editor held), the duration is saved, the block text is typed on, and
+ * the person takes the saved duration. The typed text goes on over its own accepted words without a question about them.
+ */
+it('«Take saved» on the duration does not ask about the own block text typed on after its accepted Save', async () => {
+  const world = new DeviceWorld();
+  try {
+    const day = '2026-11-12T12:00:00.000Z', ref: ResourceRef = { collection: 'groups', id: 'g-own-text' };
+    await world.seed(ref, { userId: 'owner', createdAt: day, updatedAt: day, title: 'G0', status: 'draft', meetingDates: [],
+      templates: [{ id: 'block', type: 'topic', title: 'B0', status: 'draft', content: 'K0', createdAt: day, updatedAt: day }],
+      flow: [{ id: 'step', templateId: 'block', order: 1, durationMin: 5 }] });
+    const laptop = await world.device('laptop'), phone = await world.device('phone');
+    const editor = await laptop.open(ref), other = await phone.open(ref);
+    const content = (value: DocumentData, text: string) => ({ ...value, templates: (value.templates as DocumentData[]).map(row => ({ ...row, content: text })) });
+    const duration = (value: DocumentData, minutes: number) => ({ ...value, flow: (value.flow as DocumentData[]).map(row => ({ ...row, durationMin: minutes })) });
+    const type = (device: typeof laptop, target: typeof editor, change: (value: DocumentData) => DocumentData, stamp: object, save: boolean) => device.run(async () => {
+      const checkpoint = target.getState().checkpoint;
+      await target.edit(change(checkpoint.draft!), checkpoint, stamp as never);
+      if (save) await target.save();
+    });
+    laptop.goOffline();
+    await type(laptop, editor, value => content(value, 'K1'), { field: 'group-block-content', rowId: 'block', time: null }, true);
+    await type(laptop, editor, value => duration(value, 20), { field: 'group-step-duration', rowId: 'step', time: null }, true);
+    await type(laptop, editor, value => content(value, 'K2'), { field: 'group-block-content', rowId: 'block', time: null }, false);
+    await type(phone, other, value => duration(value, 45), { field: 'group-step-duration', rowId: 'step', time: null }, true);
+    await world.settle();
+    await laptop.goOnline();
+    await world.settle();
+    await world.advance(3000);
+    await laptop.run(() => editor.acceptRemote(undefined, editor.getState().checkpoint));
+    await world.settle();
+    await world.advance(5000);
+    for (let turn = 0; turn < 4 && laptop.shown(ref).status.canSave; turn += 1) { await laptop.save(ref); await world.settle(); await world.advance(5000); }
+    const stored = (await world.snapshot(ref)).value!;
+    expect({ content: (stored.templates as DocumentData[])[0].content, duration: (stored.flow as DocumentData[])[0].durationMin, questions: await world.questions() })
+      .toEqual({ content: 'K2', duration: 45, questions: [] });
+  } finally { world.dispose(); }
+}, 30_000);
+
+/**
+ * A SERMON'S TITLE AND VERSE ARE SAVED BY FORMS, EACH WITH THE TIME OF ITS OWN SAVE. The laptop saves both without a network; the phone changes both
+ * later, the title without a time (so that it is a question) and the verse with one. «Keep mine» on the title leaves the later verse of the phone alone.
+ */
+it.each([[1, 'keep'], [2, 'keep'], [1, 'take']] as const)('a sermon with %s Save(s) of the verse: the answer about the title leaves the later verse of the other device alone (%s)', async (verses, choice) => {
+  const world = new DeviceWorld();
+  try {
+    const ref: ResourceRef = { collection: 'sermons', id: 'sermon-forms' };
+    await world.seed(ref, kinds.sermon.opening);
+    const laptop = await world.device('laptop'), phone = await world.device('phone');
+    const editor = await laptop.open(ref), other = await phone.open(ref);
+    let tick = 0;
+    const timed = () => ({ earliestMs: world.now - 600_000 + (tick += 1000), latestMs: world.now - 600_000 + tick + 1 });
+    const form = (device: typeof laptop, target: typeof editor, field: 'title' | 'verse', value: string, time: ReturnType<typeof timed> | null) => device.run(async () => {
+      const saving = target.form(`field:${field}`, [[field]]);
+      await saving.begin();
+      await saving.update(draft => ({ ...draft, [field]: value }));
+      await saving.save(undefined, { documentMetadata: { time } });
+    });
+    laptop.goOffline();
+    await form(laptop, editor, 'title', 'T1', null);
+    await form(laptop, editor, 'verse', 'V1', timed());
+    if (verses === 2) await form(laptop, editor, 'verse', 'V2', timed());
+    await form(phone, other, 'title', 'TP', null);
+    await form(phone, other, 'verse', 'VP', timed());
+    await world.settle();
+    await laptop.goOnline();
+    await world.settle();
+    await world.advance(5000);
+    for (let turn = 0; turn < 6 && (laptop.shown(ref).status.canKeepLocal || laptop.shown(ref).status.canAcceptRemote); turn += 1) {
+      const checkpoint = editor.getState().checkpoint;
+      await laptop.run(() => choice === 'keep' ? editor.keepLocal(undefined, checkpoint) : editor.acceptRemote(undefined, checkpoint));
+      await world.settle();
+      await world.advance(5000);
+    }
+    for (let turn = 0; turn < 4 && laptop.shown(ref).status.canSave; turn += 1) { await laptop.save(ref); await world.settle(); await world.advance(5000); }
+    const stored = (await world.snapshot(ref)).value!;
+    expect({ title: stored.title, verse: stored.verse, questions: await world.questions() })
+      .toEqual({ title: choice === 'keep' ? 'T1' : 'TP', verse: 'VP', questions: [] });
+  } finally { world.dispose(); }
 }, 30_000);

@@ -14647,3 +14647,7 @@ Without a known clock a place taken out and put back in a row asked the person a
 ### 2026-12-13 — Keep the sweeps short by default (test time)
 
 The two widest sweeps play one representative of each family by default, 43 seconds together; `EQUAL_SWEEP=1 OWN_CHAIN_WIDE=1` plays all 2,425 cases, green on this base. A chain that begins with another, already accepted field is part of the default now.
+
+### 2026-12-13 — Do not ask a group about two texts of one person (BUG-20261213-group-asks-about-own-accepted-text)
+
+The proof that the words of a block are the person's own was refused when another device had saved in between, and it was lost with the session that an answer replaces. Both links are kept now, and taking the saved duration no longer compares the block's text with its own earlier version. The same loss was looked for in the title, the verse and the preparation of a sermon and does not exist there; the stories are kept.

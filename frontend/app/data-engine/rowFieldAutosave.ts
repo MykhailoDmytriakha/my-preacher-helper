@@ -873,9 +873,11 @@ export function carryRowTextReceipts(checkpoint: SessionCheckpoint, accepted: Re
   if (!knownRequest || !head || head.deleted || !request || request.atomic || request.sequence !== 1 || request.id !== head.operationId
     || request.result?.kind !== 'acknowledged' || !equalValues(request.result.committed ?? request.result.snapshot.metadata, head)
     || accepted.value?.userId !== request.owner || !equalValues(request.baseline.resource, accepted.resource)
-    || (prior ? prior.generation !== head.generation || prior.revision + 1 !== head.revision
+    // Another device's revisions may stand between the two copies: what this request wrote is still told by its own effect on the row.
+    || (prior ? prior.generation !== head.generation || head.revision <= prior.revision
       : head.generation !== request.id || head.revision !== 1)) return;
-  const preceding = equalValues(previous?.head, prior) ? previous : undefined;
+  const contiguous = Boolean(prior) && prior!.revision + 1 === head.revision;
+  const preceding = contiguous && equalValues(previous?.head, prior) ? previous : undefined;
   // A submitted successor can still depend on a different editor's save.
   if (request.predecessor && request.predecessor !== preceding?.head.operationId) return;
   const rows: RowTextReceipts['rows'] = {};
