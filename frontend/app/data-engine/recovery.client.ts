@@ -171,7 +171,8 @@ const recordSchema = z.object({
     groupStepPlacement: groupPlacementCapture.optional(), groupFieldsGeneration: id.nullable().optional(),
     councilTopicPlacement: councilPlacementCapture.optional(), councilFieldsGeneration: id.nullable().optional(),
     outlinePointPlacement: outlinePlacement.optional(), templateFieldsGeneration: id.nullable().optional(),
-    sourceNoteLinks: sourceNoteLinkCapture.optional(), sermonNoteText: sermonNoteOpening.optional(), sermonFieldsGeneration: id.nullable().optional(), commentText: z.literal(true).optional() }).optional(),
+    sourceNoteLinks: sourceNoteLinkCapture.optional(), sermonNoteText: sermonNoteOpening.optional(), sermonFieldsGeneration: id.nullable().optional(), commentText: z.literal(true).optional(),
+    fieldsGeneration: id.nullable().optional() }).optional(),
   recoveryOrigins: z.array(z.object({ id: z.string().min(1), version: z.string().min(1) })).optional(),
   recoverySources: z.array(z.object({ id: z.string().min(1) })).optional(),
   checkpoint: z.object({

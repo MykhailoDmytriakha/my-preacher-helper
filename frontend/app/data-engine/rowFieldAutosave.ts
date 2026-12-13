@@ -4,7 +4,7 @@ import { COUNCIL_TOPIC_KIND, councilTopicKindRow } from './councilTopicKindActio
 import { COUNCIL_TOPIC_TEXT_POLICY } from './councilTopicTextAction';
 import { COUNCIL_TOPIC_SUMMARY_POLICY, COUNCIL_TOPIC_TITLE_POLICY } from './councilTopicTitleAction';
 import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
-import { equalValues, object } from './fieldValues';
+import { continuedEdit, equalValues, object } from './fieldValues';
 import { GROUP_BLOCK_STATUS_POLICY } from './groupBlockStatusAction';
 import { GROUP_BLOCK_CONTENT_POLICY, GROUP_BLOCK_TITLE_POLICY, GROUP_STEP_NOTES_POLICY, GROUP_STEP_TITLE_POLICY } from './groupFlowTitleAction';
 import { GROUP_STEP_DURATION_POLICY } from './groupStepDurationAction';
@@ -813,12 +813,14 @@ export function carryRowTextReceipts(checkpoint: SessionCheckpoint, accepted: Re
   return { base: preceding?.base ?? prior?.revision ?? 0, head, rows, creationDraft: prior ? preceding?.creationDraft : checkpoint.draft };
 }
 
+/** Adds the edits of a saved request to those an earlier one of the same branch left there. */
 export function restoreSavedRowFieldDrafts(request: CommitRequest, checkpoint: SessionCheckpoint): void {
   const generation = checkpoint.confirmed.metadata?.generation;
   if (!generation) return;
   for (const { draft, action } of targetsFor(checkpoint.confirmed.resource.collection)) {
     const saved = request[action];
-    if (saved?.length) checkpoint[draft] = Object.fromEntries(saved.map(item => [item.rowId, { generation, action: item }]));
+    if (saved?.length) checkpoint[draft] = { ...checkpoint[draft],
+      ...Object.fromEntries(saved.map(item => [item.rowId, { generation, action: continuedEdit(checkpoint[draft]?.[item.rowId]?.action, item) }])) };
   }
 }
 

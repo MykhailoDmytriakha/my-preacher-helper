@@ -234,28 +234,30 @@ describe('group page: several fields wait for a decision, each is compared on it
   /** Answers every question the screen asks, one after another, and returns what each one showed. */
   async function walk(choose: (step: number) => 'keep' | 'take') {
     const steps: { mine: (string | null)[]; saved: (string | null)[] }[] = [];
+    let restored = 0;
     for (let step = 0; step < 6; step += 1) {
-      // Fields saved separately wait as unsent words of their own. Restoring them puts them over the saved ones at once,
-      // without a comparison (BUG-20261213-restored-group-words-replace-without-comparison).
+      // The fields saved after the compared one wait together as unsent words. Restored, they are compared with the saved ones.
       const copies = screen.queryByRole('combobox', { name: 'dataSync.recoveryLabel' }) as HTMLSelectElement | null;
       if (!asked() && copies) {
         await act(async () => { fireEvent.change(copies, { target: { value: copies.options[copies.options.length - 1].value } }); });
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'dataSync.recover' })); });
         await finish(stand);
+        restored += 1;
       }
       if (!asked()) break;
       const { mine, saved } = questions();
       steps.push({ mine, saved });
       await answer(stand, choose(step));
     }
-    return steps;
+    return { steps, restored };
   }
   const bWords = fields.map(field => said(field, field.words('B'))), pWords = fields.map(field => said(field, field.words('P')));
 
   it('compares the field of the first Save, and keeps B in every field', async () => {
     await reachSeveral();
-    const steps = await walk(() => 'keep');
-    expect(steps).toEqual([{ mine: [bWords[0]], saved: [pWords[0]] }]);
+    const { steps, restored } = await walk(() => 'keep');
+    expect(restored).toBe(1);
+    expect(steps).toEqual([0, 2, 1].map(index => ({ mine: [bWords[index]], saved: [pWords[index]] })));
     for (const field of fields) expect(await stored(stand, field)).toBe(field.words('B'));
     expect(asked()).toBe(false);
     expect(await unsent(stand)).toEqual({ questions: [], recoverable: 0, panel: 0 });
@@ -263,8 +265,8 @@ describe('group page: several fields wait for a decision, each is compared on it
 
   it('takes the saved words in the first step and keeps B in the others', async () => {
     await reachSeveral();
-    const steps = await walk(step => step === 0 ? 'take' : 'keep');
-    expect(steps).toHaveLength(1);
+    const { steps } = await walk(step => step === 0 ? 'take' : 'keep');
+    expect(steps.map(step => step.saved)).toEqual([0, 2, 1].map(index => [pWords[index]]));
     const taken = fields.filter(field => steps[0].saved.includes(said(field, field.words('P'))));
     expect(taken).toHaveLength(1);
     for (const field of fields) expect(await stored(stand, field)).toBe(field === taken[0] ? field.words('P') : field.words('B'));

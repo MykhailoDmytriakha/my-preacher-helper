@@ -1249,14 +1249,14 @@ function adoptAcknowledgedStudyNoteField(checkpoint: SessionCheckpoint, target: 
 }
 
 export function autosaveAcknowledgementAncestor(ancestor: DocumentData | null, accepted: ResourceSnapshot,
-  checkpoint: SessionCheckpoint): DocumentData | null {
+  checkpoint: SessionCheckpoint, restoring = false): DocumentData | null {
   if (!ancestor) return ancestor;
   // The answer to a creation can already carry another device's words. The edits still queued here keep their own until the server orders them.
   const created = beforeCreation(checkpoint.confirmed);
   const edited = created ? { ...checkpoint, confirmed: accepted } : checkpoint;
   return autosaveFieldTargets(checkpoint.confirmed.resource.collection).reduce((before, target) => {
     // A returned note field can differ from the predecessor the person kept editing.
-    if (isStudyNoteDraftField(target) && !created) return before;
+    if (isStudyNoteDraftField(target) && !created && !restoring) return before;
     const action = autosaveDraftAction(edited, target);
     const value = autosaveFieldValue(accepted.value, target);
     if (!action || (!created && !equalValues(action.before, autosaveFieldValue(before, target)))

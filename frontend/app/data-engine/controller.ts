@@ -139,7 +139,9 @@ export interface EditorRecord extends VersionedRecovery {
   retainedManualChoice?: { base: DocumentData | null; decidingEditorId?: string; groupStepPlacement?: GroupFlowStepPlacementCapture; groupFieldsGeneration?: string | null;
     councilTopicPlacement?: CouncilTopicPlacementCapture; councilFieldsGeneration?: string | null;
     outlinePointPlacement?: OutlinePointPlacementCapture; templateFieldsGeneration?: string | null; sourceNoteLinks?: SourceNoteLinkCapture;
-    sermonNoteText?: SermonNoteOpening; sermonFieldsGeneration?: string | null; commentText?: true };
+    sermonNoteText?: SermonNoteOpening; sermonFieldsGeneration?: string | null; commentText?: true;
+    /** The same for the other collections. */
+    fieldsGeneration?: string | null };
 }
 
 export interface CheckpointStore {

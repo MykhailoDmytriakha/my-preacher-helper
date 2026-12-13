@@ -82,7 +82,7 @@ export function mergeGroupFlowRebase(base: DocumentData | null, draft: DocumentD
 
 export function mergeEditsAfterAnchoredPlacement(source: SessionCheckpoint, base: DocumentData, draft: DocumentData,
   target: SessionCheckpoint) {
-  const ancestor = autosaveAcknowledgementAncestor(base, target.confirmed, source);
+  const ancestor = autosaveAcknowledgementAncestor(base, target.confirmed, source, true);
   const merge = target.confirmed.resource.collection === 'groups' ? mergeGroupFlowRebase : mergeDocumentFields;
   return merge(rowFieldAckAncestor(ancestor, target.confirmed, source), draft, target.draft);
 }

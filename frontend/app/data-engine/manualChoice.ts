@@ -1,4 +1,3 @@
-import { DOCUMENT_BOOKKEEPING_FIELDS } from '@/utils/documentBookkeeping';
 import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { matchesSermonNoteOpening, sermonNoteChanged, withSermonNoteText } from '@/utils/sermonNoteText';
 
@@ -7,11 +6,11 @@ import { keepReviewedAuthoredLists } from './authoredListChoice';
 import { isAuthoredListComparison } from './authoredStringList';
 import { orderCommitRequests } from './commits';
 import { captureCouncilTopicPlacement, projectCouncilTopicOnDocument } from './councilTopicPlacement';
-import { councilTopicTextPath } from './councilTopicTextAction';
+import { onCreatedDocument } from './creationFields';
 import { autosaveFieldTargets, isOrderedSermonMetadata } from './documentFieldAction';
 import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields } from './documentTextChoice';
 import { areSameTabManualParents, editorSlot, manualChoiceRecoveryIdentity, protectSermonRecoveryEditor, readManualScopeIdentity } from './editorIdentity';
-import { object, writeField } from './fieldValues';
+import { continuedEdit, object, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
 import { captureGroupMeetingReview } from './groupMeetingReview';
 import { captureGroupStepPlacement, carryAnchoredDraftChronology, groupPlacementSteps, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, projectGroupStepOnDocument } from './groupStepPlacement';
@@ -27,7 +26,7 @@ import { projectOutlineParentChoice, type OutlineTitleDecision } from './outline
 import { projectResourceOutlinePoint, retargetRefusedPointEdge, retryRetainedSermonPoint } from './outlinePointPlacement';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { preachDateNoteConflictId } from './preachDateFieldAction';
-import { diffFields, equalValues, mergeDocumentFields, mergeFields } from './protocol';
+import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
 import { carryOutlineTitleActions, carryOrderedPreachDateFields, PREACH_DATE_REVIEW_FIELDS, restoreSavedRowFieldDrafts, stageReviewedOutlineTitleIds, stageReviewedRowFields } from './rowFieldAutosave';
 import { isReturnedSeriesField, seriesReviewFrames } from './seriesFieldAction';
 import { isReturnedSermonTitle, isSermonChurchReview, isSermonVerseReview, keepUncontestedSermonFields, readSermonConflictField, reviewedSermonPreparationField, sermonHeaderReviewFrames, withReviewedSermonChurchDates } from './sermonFieldChoice';
@@ -317,30 +316,33 @@ function retainedChoiceDraft(owner: string, chosenId: string, draftId: string, s
 export function retainedAnchoredPlacementDraft(owner: string, editorId: string, requestId: string, phase: 'unqueued' | 'during-choice' | 'removed-topic',
   source: SessionCheckpoint, accepted: ResourceSnapshot, base: DocumentData, draft: DocumentData, answered: readonly string[][] = []): EditorRecord {
   const record = retainedChoiceDraft(owner, requestId, JSON.stringify([phase, editorId]), accepted, base, draft, editorId);
-  return protectPlacementFields(record, source, answered);
+  if (accepted.resource.collection === 'sermons') record.editorId = protectSermonRecoveryEditor(record.editorId, 'sermon-thought-removal');
+  return compareWhenRestored(record, source, answered, accepted.resource.collection === 'sermons' ? 'sermonFieldsGeneration' : undefined);
 }
 
-function protectPlacementFields(record: EditorRecord, source: SessionCheckpoint, answered: readonly string[][] = []): EditorRecord {
+/** The copy keeps the words its edits were made on and their times: «Restore» compares them with whatever was saved since. */
+function compareWhenRestored(record: EditorRecord, source: SessionCheckpoint, answered: readonly string[][] = [], field?: 'sermonFieldsGeneration'): EditorRecord {
   const { collection } = record.checkpoint.confirmed.resource;
-  // Only these documents have a copy that carries its own evidence. Any other copy is the plain words over the accepted version.
-  if (!['groups', 'planTemplates', 'sermons', 'councils'].includes(collection)) return record;
-  const field = collection === 'groups' ? 'groupFieldsGeneration' : collection === 'planTemplates' ? 'templateFieldsGeneration'
-    : collection === 'sermons' ? 'sermonFieldsGeneration' : 'councilFieldsGeneration';
-  if (collection === 'sermons') record.editorId = protectSermonRecoveryEditor(record.editorId, 'sermon-thought-removal');
-  record.retainedManualChoice![field] = source.confirmed.metadata?.generation ?? null;
+  const generation = field ?? (collection === 'groups' ? 'groupFieldsGeneration' : collection === 'planTemplates' ? 'templateFieldsGeneration'
+    : collection === 'councils' ? 'councilFieldsGeneration' : 'fieldsGeneration');
+  record.retainedManualChoice![generation] = source.confirmed.metadata?.generation ?? null;
   carryAnchoredDraftChronology(source, record.checkpoint, answered.map(path => ({ path: [...path] })));
   return record;
 }
 
-function savedPlacementFields(request: CommitRequest): SessionCheckpoint {
-  const source = afterChoice(request.baseline, request.value, request.editGeneration);
-  const generation = request.baseline.metadata?.generation;
+/** The timed edits of consecutive Saves, each field from its first edit to its last. */
+function savedEdits(branch: readonly CommitRequest[], stored: ResourceSnapshot): SessionCheckpoint {
+  const requests = branch.map(request => onCreatedDocument(request, stored.metadata)), last = requests[requests.length - 1];
+  const source = afterChoice(last.baseline, last.value, last.editGeneration);
+  const generation = last.baseline.metadata?.generation;
   if (!generation) return source;
-  for (const { action, draft } of autosaveFieldTargets(request.baseline.resource.collection)) {
-    const saved = request[action];
-    if (saved) source[draft] = { generation, action: saved };
+  for (const request of requests) {
+    for (const { action, draft } of autosaveFieldTargets(request.baseline.resource.collection)) {
+      const saved = request[action];
+      if (saved) source[draft] = { generation, action: continuedEdit(source[draft]?.action, saved) };
+    }
+    restoreSavedRowFieldDrafts(request, source);
   }
-  restoreSavedRowFieldDrafts(request, source);
   return source;
 }
 
@@ -376,7 +378,7 @@ function unsignedPlacementFields(owner: string, request: CommitRequest, stored: 
   }
   if (equalValues(base, draft)) return [];
   const copy = retainedChoiceDraft(owner, request.id, 'unsigned-placement-fields', stored, base, draft, decidingEditorId);
-  return [protectPlacementFields(copy, { ...savedPlacementFields(request), confirmed: working })];
+  return [compareWhenRestored(copy, { ...savedEdits([request], stored), confirmed: working })];
 }
 
 /**
@@ -393,19 +395,6 @@ export function outsideAnswer(before: DocumentData | null, after: DocumentData |
   }
 }
 
-/** The person's next Save rewrote the same texts of a council section, and this one changed nothing else: its words are not a copy of their own. */
-function rewrittenLater(request: CommitRequest, before: DocumentData | null, retired: readonly CommitRequest[]): boolean {
-  const next = retired.filter(item => item.predecessor === request.id);
-  const texts = request.councilTopicTextActions ?? [];
-  if (next.length !== 1 || !next[0].retainedAfterChoice || !before || !request.value
-    || !texts.every(({ rowId }) => next[0].councilTopicTextActions?.some(item => item.rowId === rowId))) return false;
-  const paths = texts.flatMap(({ rowId }) => { const path = councilTopicTextPath(rowId); return path ? [manualConflictPath(path)] : []; });
-  try {
-    const rest = projectManualSelection(request.value, before, paths);
-    return diffFields(before, rest).every(({ path: [field] }) => DOCUMENT_BOOKKEEPING_FIELDS.has(field));
-  } catch { return false; }
-}
-
 /** A choice retires blocked request identities while retaining each later branch's own delta. */
 export function projectSavedChoiceDependents(owner: string, chosen: CommitRequest, stored: ResourceSnapshot,
   draft: DocumentData | null, retired: readonly CommitRequest[], decidingEditorId?: string,
@@ -415,6 +404,8 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
   const projected = new Map<string, DocumentData | null>([[chosen.id, draft]]);
   const editors = new Map<string, string>();
   const retained = new Set<string>();
+  // The person's own words of each later branch, over the words they were written on, and the Saves that wrote them.
+  const branches = new Map<string, { words: DocumentData | null; saves: CommitRequest[] }>([[chosen.id, { words: chosen.value, saves: [] }]]);
   const retain = (id: string, value: DocumentData | null, base = draft,
     action?: RetainedAction) => retainedChoiceDraft(owner, chosen.id, id, stored, base, value, decidingEditorId, action);
   // A later gesture belongs to the same person, but not to the position the server refused.
@@ -433,7 +424,8 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
     if (!request.retainedAfterChoice || !request.predecessor) return [];
     const ancestor = byId.get(request.predecessor);
     if (!ancestor || !projected.has(ancestor.id)) throw new Error('The later Save lost its reviewed ancestor');
-    const basis = projected.get(ancestor.id)!;
+    const basis = projected.get(ancestor.id)!, branch = branches.get(ancestor.id)!;
+    branches.set(request.id, branch);
     const formOwned = formRequests?.has(request.id);
     const groupMove = formOwned ? undefined : request.groupFlowStepPlacement;
     const councilMove = formOwned ? undefined : request.councilTopicPlacement;
@@ -462,27 +454,31 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
       return [retain(request.id, placed === basis ? request.value : placed, basis,
         groupMove ? { groupStepPlacement: groupMove } : { councilTopicPlacement: councilMove })];
     }
-    const laterDraft = formOwned ? basis
-      : replaySavedChoiceDelta(stored.resource, ancestor.value, outsideAnswer(ancestor.value, request.value, answered), basis);
+    const own = outsideAnswer(ancestor.value, request.value, answered);
+    const laterDraft = formOwned ? basis : replaySavedChoiceDelta(stored.resource, ancestor.value, own, basis);
     projected.set(request.id, laterDraft);
     if (!formOwned && request.sermonNoteText && !equalValues(laterDraft, basis)) {
       return [retain(request.id, laterDraft, basis, { sermonNoteText: request.sermonNoteText })];
     }
-    const hasCouncilText = stored.resource.collection === 'councils' && request.councilTopicTextActions?.length;
-    if ((separatePlacementSaves || hasCouncilText) && !formOwned) {
-      if (equalValues(laterDraft, basis) || (!separatePlacementSaves && rewrittenLater(request, ancestor.value, retired))) return [];
+    if (separatePlacementSaves && !formOwned) {
+      if (equalValues(laterDraft, basis)) return [];
       // The copy stands on the answer in the fields already answered, on both of its sides: it speaks of the others alone.
-      return request.value && ancestor.value ? [protectPlacementFields(retain(request.id, outsideAnswer(draft, request.value, answered),
-        outsideAnswer(draft, ancestor.value, answered)), savedPlacementFields(request), answered)]
+      return request.value && ancestor.value ? [compareWhenRestored(retain(request.id, outsideAnswer(draft, request.value, answered),
+        outsideAnswer(draft, ancestor.value, answered)), savedEdits([request], stored), answered)]
         : [retain(request.id, laterDraft, basis)];
     }
+    if (!formOwned) branches.set(request.id, { words: replaySavedChoiceDelta(stored.resource, ancestor.value, own, branch.words), saves: [...branch.saves, request] });
     const editor = formOwned ? editors.get(ancestor.id) : request.id;
     if (editor) editors.set(request.id, editor);
     if (!editor || predecessors.has(request.id) || retained.has(editor) || equalValues(draft, laterDraft)) return [];
     retained.add(editor);
     const commentText = (chosen.commentPlaceAction || chosen.commentTextOpening) && typeof laterDraft?.content === 'string'
       && !equalValues(draft?.content, laterDraft.content);
-    return [retain(editor, laterDraft, draft, commentText ? { commentText: true } : undefined)];
+    const { words, saves } = branches.get(request.id)!;
+    // The copy shows the person's words over the answer. Its basis is the same document with the words they were written on.
+    const opening = commentText || !chosen.value || !words || !saves.length ? undefined : replaySavedChoiceDelta(stored.resource, words, chosen.value, laterDraft);
+    return [opening ? compareWhenRestored(retain(editor, laterDraft, opening), savedEdits(saves, stored), answered)
+      : retain(editor, laterDraft, draft, commentText ? { commentText: true } : undefined)];
   });
   if (privateStage) {
     const basis = projected.get(privateStage.predecessorId);
@@ -562,7 +558,7 @@ export function recoverManualChoiceCopy(record: EditorRecord, known?: ResourceSn
     return { ...record, checkpoint };
   }
   const fieldsGeneration = [retained.groupFieldsGeneration, retained.councilFieldsGeneration,
-    retained.templateFieldsGeneration, retained.sermonFieldsGeneration].find(value => value !== undefined);
+    retained.templateFieldsGeneration, retained.sermonFieldsGeneration, retained.fieldsGeneration].find(value => value !== undefined);
   if (fieldsGeneration !== undefined && retained.base && record.checkpoint.draft) {
     const generation = confirmed.metadata?.generation ?? null;
     if (!confirmed.value || confirmed.metadata?.deleted || generation !== fieldsGeneration) {

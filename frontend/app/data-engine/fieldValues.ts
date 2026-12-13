@@ -49,3 +49,12 @@ export function restoreStoredField(document: DocumentData, saved: DocumentData, 
   }
   return result;
 }
+
+type Edit = { before: unknown; after: unknown; observedRevision: number; scope?: unknown; predecessorOperationId?: string };
+/** Two edits of one field made in a row: the words and the time of the last, the words and the version the first was made on. */
+export function continuedEdit<Action extends Edit>(prior: Action | undefined, next: Action): Action {
+  if (!prior || !equalValues(prior.after, next.before) || !equalValues(prior.scope ?? null, next.scope ?? null)) return next;
+  const { predecessorOperationId: _replaced, ...last } = next;
+  return { ...last, before: prior.before, observedRevision: prior.observedRevision,
+    ...(prior.predecessorOperationId && { predecessorOperationId: prior.predecessorOperationId }) } as Action;
+}
