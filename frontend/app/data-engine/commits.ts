@@ -167,10 +167,6 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   ownRun?: { base: number; head: number };
   groupFlowStepPlacement?: GroupFlowStepPlacementCapture;
   councilTopicPlacement?: CouncilTopicPlacementCapture;
-  groupFlowPlacementLegacyRevision?: number;
-  councilTopicPlacementLegacyRevision?: number;
-  outlinePointPlacementLegacyRevision?: number;
-  outlinePointPlacementBirthRevision?: number;
   serviceOrderTitleAction?: DocumentFieldObservation;
   serviceOrderFlagActions?: ServiceOrderFlagActions;
   councilTopicQueue?: string;
@@ -629,6 +625,14 @@ function selectSavePredecessor(records: readonly CommitRequest[], owner: string,
   }
   return records.filter(record => record.editorId === editorId && record.state !== 'cancelled')
     .sort((a, b) => b.editGeneration - a.editGeneration)[0];
+}
+
+/**
+ * Every revision after the one this gesture named is this device's own writing (`ownRunAfter`), and the rows still stand as the
+ * gesture saw them: it was made on the latest copy, before the server had numbered it.
+ */
+function seenThroughOwnRun({ ownRun }: CommitRequest, observedRevision: number, stillShown: boolean): number {
+  return stillShown && ownRun && observedRevision >= ownRun.base ? Math.max(observedRevision, ownRun.head) : observedRevision;
 }
 
 function outlineMovePredecessor(records: readonly CommitRequest[], predecessor: CommitRequest | undefined,
@@ -1792,30 +1796,27 @@ export class CommitQueue {
     const groupMove = record.sequence === 0 ? record.groupFlowStepPlacement : undefined;
     if (groupMove && record.working.value && groupMove.placement.queueId) {
       const { predecessorOperationId, queueId } = groupMove.placement;
-      const legacyRevision = groupMove.generation === null && groupMove.placement.observedRevision === 0
-        && equalValues(groupStepWitness(record.working.value.flow), groupMove.before) ? record.groupFlowPlacementLegacyRevision : undefined;
       const command: DataCommand = {
         protocol: 1, kind: 'update', operationId, owner, resource: record.working.resource,
         generation: record.working.metadata?.generation ?? null, dependsOn: predecessorOperationId ? [predecessorOperationId] : [],
         changes: [{ path: ['flow'], before: { exists: true, value: groupMove.before },
           after: { exists: true, value: groupMove.after } }],
-        groupFlowStepPlacement: { ...groupMove.placement, queueId,
-          ...(legacyRevision && { observedRevision: legacyRevision }) },
+        groupFlowStepPlacement: { ...groupMove.placement, queueId, observedRevision: seenThroughOwnRun(record,
+          groupMove.placement.observedRevision, equalValues(groupStepWitness(record.working.value.flow), groupMove.before)) },
       };
       return { ...record, command, submitted: record.intended, state: 'prepared' };
     }
     const councilMove = record.sequence === 0 ? record.councilTopicPlacement : undefined;
     if (councilMove && record.working.value && record.councilTopicQueue) {
       const previous = councilMove.placement.predecessorOperationId;
-      const legacyRevision = councilMove.generation === null && councilMove.placement.observedRevision === 0
-        && equalValues(councilTopicWitness(record.working.value.topics), councilMove.before) ? record.councilTopicPlacementLegacyRevision : undefined;
       const command: DataCommand = {
         protocol: 1, kind: 'update', operationId, owner, resource: record.working.resource,
         generation: record.working.metadata?.generation ?? null, dependsOn: previous ? [previous] : [],
         changes: [{ path: ['topics'], before: { exists: true, value: councilMove.before },
           after: { exists: true, value: councilMove.after } }],
         councilTopicQueue: record.councilTopicQueue,
-        councilTopicPlacement: legacyRevision ? { ...councilMove.placement, observedRevision: legacyRevision } : councilMove.placement,
+        councilTopicPlacement: { ...councilMove.placement, observedRevision: seenThroughOwnRun(record,
+          councilMove.placement.observedRevision, equalValues(councilTopicWitness(record.working.value.topics), councilMove.before)) },
       };
       return { ...record, command, submitted: record.intended, state: 'prepared' };
     }
@@ -1823,15 +1824,13 @@ export class CommitQueue {
     const outlineField = outlinePlacementField(record.working.resource.collection);
     if (outlineMove && outlineField && record.working.value) {
       const previous = outlineMove.placement.predecessorOperationId;
-      const legacyRevision = outlineMove.generation === null && outlineMove.placement.observedRevision === 0
-        && hasOutlinePointOrder(record.working.value[outlineField], outlineMove.before) ? record.outlinePointPlacementLegacyRevision : undefined;
-      const provenRevision = record.outlinePointPlacementBirthRevision ?? legacyRevision;
       const command: DataCommand = {
         protocol: 1, kind: 'update', operationId, owner, resource: record.working.resource,
         generation: record.working.metadata?.generation ?? null, dependsOn: previous ? [previous] : [],
         changes: [{ path: [outlineField], before: { exists: true, value: outlineMove.before },
           after: { exists: true, value: outlineMove.after } }],
-        outlinePointPlacement: provenRevision ? { ...outlineMove.placement, observedRevision: provenRevision } : outlineMove.placement,
+        outlinePointPlacement: { ...outlineMove.placement, observedRevision: seenThroughOwnRun(record,
+          outlineMove.placement.observedRevision, hasOutlinePointOrder(record.working.value[outlineField], outlineMove.before)) },
       };
       const submitted = projectResourceOutlinePoint(record.working.resource.collection, record.working.value, outlineMove) ?? record.working.value;
       return { ...record, command, submitted, state: 'prepared' };
@@ -1941,8 +1940,7 @@ export class CommitQueue {
         // The server clears an inline field only if it still owns the exact reminder being converted.
         if (scratchPlacement.reminders) command.changes = command.changes.filter(change => change.path[0] !== 'outline');
         command.scratchPlacement = { ...scratchPlacement,
-          observedRevision: record.ownRun && scratchPlacement.observedRevision >= record.ownRun.base
-            ? Math.max(scratchPlacement.observedRevision, record.ownRun.head) : scratchPlacement.observedRevision };
+          observedRevision: seenThroughOwnRun(record, scratchPlacement.observedRevision, true) };
       }
       if (record.sermonTextPredecessorRevision !== undefined && command.sermonTextObservedRevision !== undefined) {
         command.sermonTextObservedRevision = record.sermonTextPredecessorRevision;

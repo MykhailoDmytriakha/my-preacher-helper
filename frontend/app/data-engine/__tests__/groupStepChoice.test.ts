@@ -73,9 +73,9 @@ it.each([false, true])('only carries the first versionless placement revision fr
     groupFlowStepPlacement: captureGroupStepPlacement(legacy.value!.flow, flow('bacd'), 'b', null, 0, time) };
   expect(initializeCommit(second, [{ ...first, result }, second])).toMatchObject({
     working: result.snapshot, intended: value('bacd', newer ? 50 : 40),
-    ...(newer ? {} : { groupFlowPlacementLegacyRevision: 1 }),
+    ...(newer ? {} : { ownRun: { base: 0, head: 1 } }),
   });
-  if (newer) expect(initializeCommit(second, [{ ...first, result }, second])).not.toHaveProperty('groupFlowPlacementLegacyRevision');
+  if (newer) expect(initializeCommit(second, [{ ...first, result }, second])).not.toHaveProperty('ownRun');
 });
 
 it('binds an archived versionless move to its first known generation without advancing its opening revision', () => {

@@ -89,7 +89,7 @@ it.each([false, true])('carries a versionless opening only across the exact ackn
     councilTopicPlacement: captureCouncilTopicPlacement(legacy.value!.topics, topics('bacd'), 'b', null, 0, time) };
   const queued = initializeCommit(second, [{ ...first, result }, second]);
   expect(queued?.intended).toEqual(value('bacd', newer ? 'Still newer words' : 'Own prior words'));
-  expect(queued?.councilTopicPlacementLegacyRevision).toBe(newer ? undefined : 1);
+  expect(queued?.ownRun).toEqual(newer ? undefined : { base: 0, head: 1 });
 });
 
 function retireUnsignedCouncilOrder(edited: DocumentData, stored: ResourceSnapshot) {

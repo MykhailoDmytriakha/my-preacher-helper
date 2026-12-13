@@ -1,4 +1,3 @@
-import { hasOutlinePointOrder, SECTION_KEYS } from '@/utils/outlineDnd';
 import { explicitPreachedFlag } from '@/utils/preachDateStatus';
 import { projectServiceOrderStep } from '@/utils/serviceOrderStepPlacement';
 
@@ -46,7 +45,6 @@ import { captureStudyNoteReferenceChange, hasStudyNoteReferenceReview } from './
 import type { CommitRequest, CommitStore, ExactMembershipChoice, TrackCommitAnswer } from './commits';
 import type { DataEngineRuntime } from './runtime';
 import type { CommandResult, DocumentData, EngineMetadata, JournalEntry, ResourceRef, ResourceSnapshot } from './types';
-import type { SermonOutline } from '@/models/models';
 
 export interface AtomicCommitIdentity { id: string; participants: string[]; kind?: 'create-member' | 'council-carry' | 'analysis-reshape' | typeof HARD_QUESTION_GROUP_CREATE | typeof HARD_QUESTION_REORDER;
   hardQuestionRankWitnesses?: CapturedHardQuestionRankWitness[]; hardQuestionRankScope?: HardQuestionRankScope | null;
@@ -77,43 +75,6 @@ export function orderActionProjections(requests: readonly CommitRequest[]): read
 }
 
 /** The same predecessor rebase is used for ordinary and atomic saved intent. */
-/** Carry the legacy marker across consecutive acknowledgements from this editor. */
-function legacyPlacementField(collection: string) {
-  if (collection === 'groups') return 'groupFlowPlacementLegacyRevision';
-  if (collection === 'councils') return 'councilTopicPlacementLegacyRevision';
-  if (outlinePlacementField(collection)) return 'outlinePointPlacementLegacyRevision';
-}
-
-function legacyPlacementObservedRevision(record: CommitRequest, predecessor: CommitRequest, snapshot: ResourceSnapshot,
-  field: NonNullable<ReturnType<typeof legacyPlacementField>>): number | undefined {
-  const head = snapshot.metadata, answer = predecessor.result;
-  const effect = answer?.kind === 'acknowledged' ? answer.committed ?? answer.snapshot.metadata : null;
-  if (!record.baseline.value || record.baseline.metadata !== null
-    || predecessor.editorId !== record.editorId || predecessor.owner !== record.owner
-    || !equalValues(predecessor.baseline.resource, record.baseline.resource)
-    || !head || effect?.generation !== head.generation || effect.revision !== head.revision
-    || effect.operationId !== (predecessor.command?.operationId ?? predecessor.id)) return undefined;
-  if (head.revision === 1) return predecessor.baseline.value && !predecessor.baseline.metadata ? 1 : undefined;
-  const earlier = predecessor[field];
-  if (earlier === head.revision - 1 && predecessor.working.metadata?.generation === head.generation) return head.revision;
-}
-
-/** Advance only past this editor's exact receipt introducing one of the shown point IDs. */
-function templatePlacementBirthRevision(record: CommitRequest, predecessor: CommitRequest, snapshot: ResourceSnapshot): number | undefined {
-  const move = record.outlinePointPlacement, head = snapshot.metadata, prior = predecessor.baseline.metadata;
-  if (!move || snapshot.resource.collection !== 'planTemplates' || predecessor.outlinePointPlacement
-    || predecessor.editorId !== record.editorId || predecessor.owner !== record.owner || !head || !prior
-    || prior.generation !== move.generation || prior.revision !== move.placement.observedRevision
-    || head.generation !== prior.generation || head.revision !== prior.revision + 1
-    || head.operationId !== (predecessor.command?.operationId ?? predecessor.id)
-    || !hasOutlinePointOrder(predecessor.value?.structure, move.before) || !hasOutlinePointOrder(snapshot.value?.structure, move.before)) return undefined;
-  const opening = predecessor.baseline.value?.structure as unknown as SermonOutline | undefined;
-  if (!opening) return undefined;
-  const ids = new Set(SECTION_KEYS.flatMap(section => (opening[section] ?? []).map(row => row.id)));
-  const { pointId, destination } = move.placement;
-  return [pointId, destination.previous, destination.next].some(id => id !== null && !ids.has(id)) ? head.revision : undefined;
-}
-
 /** Rebase words that belong to the same Save after projecting its position on both copies. */
 function initializePlacement(record: CommitRequest, snapshot: ResourceSnapshot,
   basis: DocumentData | null, placed: DocumentData | null): CommitRequest {
@@ -196,9 +157,6 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
   if (record.predecessor && (!predecessor || predecessor.state !== 'acknowledged')) return null;
   if (predecessor && predecessor.result?.kind === 'acknowledged') {
     const snapshot = predecessor.result.snapshot;
-    const field = legacyPlacementField(record.baseline.resource.collection);
-    const legacyRevision = field && legacyPlacementObservedRevision(record, predecessor, snapshot, field);
-    const legacyLineage = field && legacyRevision ? { [field]: legacyRevision } : {};
     if (record.serviceOrderPlacement && snapshot.value) {
       if ((snapshot.metadata?.generation ?? null) !== record.serviceOrderPlacement.generation) {
         return { ...record, initialized: true, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'generation-mismatch' } };
@@ -224,14 +182,14 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       if (move.generation !== null && snapshot.metadata?.generation !== move.generation) {
         return { ...record, initialized: true, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'generation-mismatch' } };
       }
-      return { ...record, initialized: true, working: snapshot, ...legacyLineage, intended: projectCouncilTopicOnDocument(snapshot.value, move) };
+      return { ...record, initialized: true, working: snapshot, intended: projectCouncilTopicOnDocument(snapshot.value, move) };
     }
     if (record.groupFlowStepPlacement && snapshot.value) {
       const move = record.groupFlowStepPlacement;
       if (move.generation !== null && snapshot.metadata?.generation !== move.generation) {
         return { ...record, initialized: true, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'generation-mismatch' } };
       }
-      return { ...record, initialized: true, working: snapshot, ...legacyLineage, intended: projectGroupStepOnDocument(snapshot.value, move) };
+      return { ...record, initialized: true, working: snapshot, intended: projectGroupStepOnDocument(snapshot.value, move) };
     }
     if (record.scratchPlacement && snapshot.value) {
       const generation = record.baseline.metadata?.generation;
@@ -240,7 +198,7 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       // Keep the acknowledged scratch list as the field basis, without projecting a stale copy over it.
       const intended = sameGeneration ? (projectScratchPlacement(snapshot.value, record.scratchPlacement)
         ?? (record.scratchPlacement.anchor ? snapshot.value : null)) : null;
-      return intended ? { ...record, initialized: true, working: snapshot, ...legacyLineage, intended }
+      return intended ? { ...record, initialized: true, working: snapshot, intended }
         : { ...record, initialized: true, state: 'refused',
           result: { kind: 'refused', operationId: record.id, code: 'decision-changed' } };
     }
@@ -249,11 +207,9 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       if (move.generation !== null && snapshot.metadata?.generation !== move.generation) {
         return { ...record, initialized: true, state: 'refused', result: { kind: 'refused', operationId: record.id, code: 'generation-mismatch' } };
       }
-      const birthRevision = templatePlacementBirthRevision(record, predecessor, snapshot);
       const placePoint = (document: DocumentData | null) =>
         projectResourceOutlinePoint(snapshot.resource.collection, document, move) ?? document;
-      return { ...initializePlacement(record, snapshot, placePoint(predecessor.value), placePoint(snapshot.value)),
-        ...legacyLineage, ...(birthRevision && { outlinePointPlacementBirthRevision: birthRevision }) };
+      return initializePlacement(record, snapshot, placePoint(predecessor.value), placePoint(snapshot.value));
     }
     if (record.seriesMembership && record.value && predecessor.value && snapshot.value) {
       if (record.baseline.metadata && snapshot.metadata?.generation !== record.baseline.metadata.generation) {
@@ -439,7 +395,7 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
     const creationRowOpening = record.baseline.value === null && !record.creationRowOpening && predecessor.owner === record.owner
       && sharesEditorOpening(record.editorId, predecessor.editorId)
       ? captureQueuedCreationRowFields(record.baseline, record.value, predecessor, records) : undefined;
-    return { ...record, initialized: true, working: snapshot, ...legacyLineage,
+    return { ...record, initialized: true, working: snapshot,
       ...(creationRowOpening && Object.keys(creationRowOpening).length && { creationRowOpening }),
       ...(sermonTextPredecessorRevision !== undefined && { sermonTextPredecessorRevision }),
       ...(sermonTextContinuation && Object.keys(sermonTextContinuation).length && { sermonTextContinuation }),
