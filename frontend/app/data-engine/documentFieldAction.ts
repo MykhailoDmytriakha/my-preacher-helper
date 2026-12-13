@@ -9,7 +9,7 @@ import { isSermonChurch } from './churchFieldValue';
 import { commentPlaceValue, leadingReferenceValue, placeOfCommentChange, replaceCommentReference } from './commentPlaceAction';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, matchesCouncilLifecycle, withCouncilLifecycle, type CouncilFieldActions, type CouncilFieldTarget } from './councilFieldAction';
 import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
-import { equalValues, object, own, readField, writeField } from './fieldValues';
+import { acceptedOwnOpening, equalValues, object, own, readField, writeField } from './fieldValues';
 import { carriedHardQuestionListItems, HARD_QUESTION_THEME_RANK, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionRankTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
 import { OCCASION_PASSAGES, occasionPassages, occasionPassagesChange, replaceOccasionPassages, withOccasionPassages } from './occasionPassagesField';
 import { PRAYER_STATUS_FIELDS } from './prayerStatusAction';
@@ -1083,12 +1083,15 @@ export function groupStatusOutsideChoice(source: SessionCheckpoint, requestId: s
  */
 export function fieldDraftsFromOpening(checkpoint: SessionCheckpoint, returned?: string[][]): Partial<SessionCheckpoint> {
   const { confirmed: { resource, value }, pending } = checkpoint;
-  return Object.fromEntries(autosaveFieldTargets(resource.collection).flatMap(target => {
+  return Object.fromEntries(autosaveFieldTargets(resource.collection).flatMap((target): [string, AutosaveFieldDraft | undefined][] => {
     const staged = checkpoint[target.draft];
-    if (!staged || !value) return [];
-    const { predecessorOperationId, ...action } = staged.action;
     const opening = autosaveFieldValue(value, target);
-    if (equalValues(opening, action.before) && !(predecessorOperationId && pending[predecessorOperationId])) return [];
+    if (!staged || opening === undefined) return [];
+    const { predecessorOperationId, ...action } = staged.action;
+    const accepted = acceptedOwnOpening(pending, opening, save => save[target.action]);
+    if (equalValues(opening, action.before) && !(predecessorOperationId && pending[predecessorOperationId])) {
+      return accepted ? [[target.draft, { ...staged, action: { ...staged.action, ...accepted } }]] : [];
+    }
     const other = checkpoint.remoteCandidate;
     // Keep the last real step back to the opening if the other device changed this field in the meantime.
     if (returned && other?.metadata && other.metadata.generation === staged.generation && other.value
@@ -1101,7 +1104,7 @@ export function fieldDraftsFromOpening(checkpoint: SessionCheckpoint, returned?:
       returned.push([target.field]);
       return [[target.draft, { ...staged, action }]];
     }
-    return [[target.draft, equalValues(opening, action.after) ? undefined : { ...staged, action: { ...action, before: opening } }]];
+    return [[target.draft, equalValues(opening, action.after) ? undefined : { ...staged, action: { ...action, before: opening, ...accepted } }]];
   }));
 }
 

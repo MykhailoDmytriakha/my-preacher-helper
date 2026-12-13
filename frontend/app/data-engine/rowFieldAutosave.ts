@@ -4,7 +4,7 @@ import { COUNCIL_TOPIC_KIND, councilTopicKindRow } from './councilTopicKindActio
 import { COUNCIL_TOPIC_TEXT_POLICY } from './councilTopicTextAction';
 import { COUNCIL_TOPIC_SUMMARY_POLICY, COUNCIL_TOPIC_TITLE_POLICY } from './councilTopicTitleAction';
 import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
-import { continuedEdit, equalValues, object } from './fieldValues';
+import { acceptedOwnOpening, continuedEdit, equalValues, object } from './fieldValues';
 import { GROUP_BLOCK_STATUS_POLICY } from './groupBlockStatusAction';
 import { GROUP_BLOCK_CONTENT_POLICY, GROUP_BLOCK_TITLE_POLICY, GROUP_STEP_NOTES_POLICY, GROUP_STEP_TITLE_POLICY } from './groupFlowTitleAction';
 import { GROUP_STEP_DURATION_POLICY } from './groupStepDurationAction';
@@ -856,9 +856,12 @@ export function rowDraftsFromOpening(checkpoint: SessionCheckpoint, returned?: s
       const { predecessorOperationId, ...action } = staged.action;
       const opening = fieldAt(value, action.rowId, target);
       if (staged.reviewed || opening === undefined || birthAt(value, action.rowId, target) !== action.rowCreatedAt
-        || !matchesScope(value?.[target.policy.birth.field], action, target)
-        || (equalValues(opening, action.before) && !(predecessorOperationId && pending[predecessorOperationId]))) return [[id, staged]];
-      if (!equalValues(opening, action.after)) return [[id, { ...staged, action: { ...action, before: opening } }]];
+        || !matchesScope(value?.[target.policy.birth.field], action, target)) return [[id, staged]];
+      const accepted = acceptedOwnOpening(pending, opening, save => save[target.action]?.find(edit => edit.rowId === id && edit.rowCreatedAt === action.rowCreatedAt));
+      if (equalValues(opening, action.before) && !(predecessorOperationId && pending[predecessorOperationId])) {
+        return [[id, accepted ? { ...staged, action: { ...staged.action, ...accepted } } : staged]];
+      }
+      if (!equalValues(opening, action.after)) return [[id, { ...staged, action: { ...action, before: opening, ...accepted } }]];
       // A → B → A after B was actually saved locally. A remote edit of the same row still has to
       // meet that last action, with the real words B that the person changed, and its original time.
       const other = checkpoint.remoteCandidate;

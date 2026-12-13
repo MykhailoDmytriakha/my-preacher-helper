@@ -142,6 +142,17 @@ it.each<[string, History]>([
     { kind: 'group', compared: 'duration', saves: [{ duration: '66' }, { block: 'B1' }], phone: '73', choice: 'take' }],
   ['a copy of another field does not offer the answered one again',
     { kind: 'council', compared: 'question', saves: [{ question: 'Q1' }, { topic: 'S1' }], phone: 'QP', phoneAlso: { topic: 'SP' }, choice: 'take' }],
+  // A field saved and accepted first is the person's own opening of what he writes there next: it is never another device's change.
+  ['another field saved first: the comparison still has words, note',
+    { kind: 'note', compared: 'title', saves: [{ content: 'C1' }, { title: 'T1' }, { title: 'T2' }], phone: 'TP', choice: 'keep' }],
+  ['another field saved first and in the answered Save again, note',
+    { kind: 'note', compared: 'title', saves: [{ content: 'C1' }, { title: 'T1', content: 'C2' }, { title: 'T2' }], phone: 'TP', choice: 'take' }],
+  ['another field saved three times around the answered Save, note',
+    { kind: 'note', compared: 'title', saves: [{ content: 'C1' }, { title: 'T1', content: 'C2' }, { content: 'C3' }], phone: 'TP', choice: 'take' }],
+  ['another field saved three times around the answered Save, group',
+    { kind: 'group', compared: 'duration', saves: [{ content: 'K1' }, { duration: '72' }, { content: 'K2' }, { content: 'K3' }], phone: '78', choice: 'keep' }],
+  ['another field saved three times around the answered Save, council',
+    { kind: 'council', compared: 'question', saves: [{ topic: 'S1' }, { topic: 'S2', question: 'Q1' }, { topic: 'S3' }], phone: 'QP', choice: 'take' }],
 ])('%s', async (_name, history) => {
   expect(await broken(history)).toEqual([]);
 }, 30_000);
@@ -152,11 +163,13 @@ it('keeps every promise over random histories', async () => {
   const pick = <T,>(items: readonly T[]) => items[Math.floor(random() * items.length)];
   const word = (id: string) => id === 'duration' ? String(20 + (count++ % 70)) : `${id}-${++count}`;
   const failures: { history: History; problems: string[] }[] = [];
-  for (let index = 0; index < 40; index += 1) {
+  for (let index = 0; index < 60; index += 1) {
     const kind = pick(['note', 'group', 'council'] as const), ids = Object.keys(kinds[kind].fields), first = pick(ids);
     const saves = Array.from({ length: pick([2, 3, 6]) }, (_, step) => Object.fromEntries(
       [step ? pick(ids) : first, ...(random() < 0.3 ? [pick(ids)] : [])].map(id => [id, word(id)])));
-    const history: History = { kind, compared: first, saves, phone: word(first), choice: pick(['keep', 'take'] as const), clocks: random() < 0.3,
+    // Half of the sittings begin with some other field: its Save is accepted before the one that meets the other device's change.
+    const compared = random() < 0.5 ? first : pick(Object.keys(saves[saves.length - 1]));
+    const history: History = { kind, compared, saves, phone: word(compared), choice: pick(['keep', 'take'] as const), clocks: random() < 0.3,
       ...(random() < 0.35 && { typing: (id => ({ [id]: word(id) }))(pick(ids)) }) };
     const problems = await broken(history);
     if (problems.length) failures.push({ history, problems });

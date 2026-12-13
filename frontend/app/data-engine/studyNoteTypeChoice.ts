@@ -64,11 +64,14 @@ function latestNoteWords(checkpoint: SessionCheckpoint, conflict: ConflictDetail
   const key = field === 'title' ? 'studyNoteTitleAction' : 'studyNoteContentAction';
   const queue = Object.entries(pending).filter(([, item]) => item[key]).sort(([, a], [, b]) => a.generation - b.generation);
   if (!queue.length || !equalValues(queue[0][1][key]?.after, conflict.mine)) return conflict;
-  let previous = queue[0][1][key]?.predecessorOperationId;
+  const first = queue[0][1][key];
+  // An earlier Save of another field may have been accepted since: the whole chain was still written over one version.
+  if (!first || first.observedRevision > confirmed.metadata.revision) return conflict;
+  let previous = first.predecessorOperationId;
   let words = conflict.base;
   for (const [id, item] of queue) {
     const action = item[key];
-    if (!action || action.predecessorOperationId !== previous || action.observedRevision !== confirmed.metadata.revision
+    if (!action || action.predecessorOperationId !== previous || action.observedRevision !== first.observedRevision
       || !equalValues(action.before, words) || !item.value || !equalValues(action.after, readField(item.value, [field]))) return conflict;
     previous = id;
     words = action.after;

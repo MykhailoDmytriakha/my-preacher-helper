@@ -58,3 +58,13 @@ export function continuedEdit<Action extends Edit>(prior: Action | undefined, ne
   return { ...last, before: prior.before, observedRevision: prior.observedRevision,
     ...(prior.predecessorOperationId && { predecessorOperationId: prior.predecessorOperationId }) } as Action;
 }
+
+/**
+ * The own Save whose accepted words opened the first of these waiting edits. Once an answer takes the waiting Saves off the queue, it is the only
+ * evidence that the stored words are the person's own; without it the server takes them for another device's change.
+ */
+export function acceptedOwnOpening<Save extends { generation: number }>(waiting: Record<string, Save>, opening: unknown, edit: (save: Save) => Edit | undefined) {
+  const [first] = Object.values(waiting).sort((one, other) => one.generation - other.generation).flatMap(save => edit(save) ?? []);
+  const id = first?.predecessorOperationId;
+  return id && !own(waiting, id) && equalValues(first.before, opening) ? { predecessorOperationId: id } : undefined;
+}

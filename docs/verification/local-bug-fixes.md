@@ -14529,3 +14529,7 @@ A short Cyrillic note may carry none of the letters that tell Ukrainian from Rus
 ### 2026-12-13 — Order the names of an own topic by action (BUG-20261213-own-topic-name-asks)
 
 A rename in "Word for an occasion" carries the time and the version it was made on. The later name stays without a question and the earlier one goes to the history. 2,247 tests of 18 suites passed.
+
+### 2026-12-13 — Do not ask about two texts of the same person (BUG-20261213-question-about-own-accepted-words, BUG-20261213-note-question-without-words)
+
+An answer takes the waiting saves off the queue and their words go on as one edit. The link to an own save accepted before them was lost, so the server took those words for another device's change and the person was asked a second time about two texts of their own. The note's comparison also lost both texts after an earlier accepted save. Over 600 random histories that begin with another field, the second question fell from 32 to 0 and the question without words from 22 to 0. 8,179 tests of 345 engine and screen suites passed.
