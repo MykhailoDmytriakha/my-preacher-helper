@@ -5,7 +5,9 @@ import type { CommandResult, DataCommand, EngineTransport, JournalEntry, Journal
 
 export type RuntimeEvent =
   | { kind: 'journal'; owner: string; entries: JournalEntry[] }
-  | { kind: 'result'; owner: string; result: CommandResult };
+  | { kind: 'result'; owner: string; result: CommandResult }
+  /** A send ended without an answer: the command stays in the journal as `unknown`. Said at once, before the journal of the whole pass is published. */
+  | { kind: 'undelivered'; owner: string; operationId: string; attempts: number };
 
 interface RuntimeOptions {
   journal: JournalStore;
@@ -172,6 +174,7 @@ export class DataEngineRuntime {
       if (result.operationId !== entry.command.operationId) throw new Error('Unexpected operation result');
     } catch {
       await this.options.journal.put({ ...sending, state: 'unknown' });
+      this.emit({ kind: 'undelivered', owner, operationId: entry.command.operationId, attempts: sending.attempts }, generation);
       return;
     }
     // Persist the old owner's outcome, but never publish it to another account.

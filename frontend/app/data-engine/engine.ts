@@ -3300,13 +3300,22 @@ export class DataEngine {
       previous = next;
       if (changed) listener(); else progress();
     });
-    // The journal saves one document's answer before publishing the whole batch.
-    // Another document may still be waiting for the network. Ignore replayed answers.
+    // The journal saves one document's answer before publishing the whole batch, and another document may still be waiting for the
+    // network. A document whose standing in the banner changes is heard at once: a question it raises (conflict, refused, deleted),
+    // a failure without an answer (newly unknown), or an answer that clears what the banner held for it (accepted after a failure,
+    // after a block or a question). An ordinary accepted Save changes nothing in the banner and waits for the end of the pass, so a
+    // long queue is read once. Replayed answers are ignored.
     const stopResult = this.options.runtime.subscribe(event => {
-      if (event.kind !== 'result' || event.owner !== this.owner
-        || !['conflict', 'refused', 'deleted'].includes(event.result.kind)) return;
-      const [previous] = this.pendingByOperation.forOperations([event.result.operationId]);
-      if (previous?.state !== 'conflict' && previous?.state !== 'refused') listener();
+      if (event.owner !== this.owner || event.kind === 'journal') return;
+      const operationId = event.kind === 'result' ? event.result.operationId : event.operationId;
+      const [previous] = this.pendingByOperation.forOperations([operationId]);
+      if (event.kind === 'undelivered') {
+        // An unanswered delivery is said only once its retries are spent (`shownDeliveryState`): the first failures change nothing.
+        const shownNow = journalNeedsRecovery({ ...previous, state: 'unknown', attempts: event.attempts } as JournalEntry);
+        if (shownNow && !(previous && journalNeedsRecovery(previous))) listener();
+      } else if (['conflict', 'refused', 'deleted'].includes(event.result.kind)) {
+        if (previous?.state !== 'conflict' && previous?.state !== 'refused') listener();
+      } else if (previous && journalNeedsRecovery(previous)) listener();
     });
     const decision = (request: CommitRequest) => ['conflict', 'refused', 'cancelled'].includes(request.state);
     const stopDecision = this.subscribeCommitViewChanges(listener, decision);
@@ -5291,7 +5300,7 @@ export class DataEngine {
   }
 
   private onRuntime(event: RuntimeEvent): void {
-    if (this.disposed || event.owner !== this.owner) return;
+    if (this.disposed || event.owner !== this.owner || event.kind === 'undelivered') return;
     if (event.kind === 'journal') {
       this.publishPending(event.entries);
       this.scheduleRedelivery(event.entries);

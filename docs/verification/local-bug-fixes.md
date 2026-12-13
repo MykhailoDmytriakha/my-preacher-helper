@@ -14627,3 +14627,7 @@ The windows of a prayer, an answer to it, a feedback letter, a new question, the
 ### 2026-12-13 — Rename a service whose creation is not answered yet (BUG-20261213-order-renamed-in-list-before-confirmed)
 
 The list did not count a rename made before the creation was answered as an edit of the document that creation makes, so its time was lost and a later name of the other device raised a question. The suspicion about the status of a prayer in the same position was disproved by a story and is kept as a test.
+
+### 2026-12-13 — Refresh the notice while another record hangs (BUG-20261213-notice-waits-for-a-slow-neighbour)
+
+The workspace notice heard at once only of a question, a refusal and a deletion. It now also hears when a record has spent its retries and when a record that it was showing is accepted. An ordinary save still waits for the end of the pass: a queue of forty saves refreshes the notice once, as before.
