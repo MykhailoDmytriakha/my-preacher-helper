@@ -326,6 +326,39 @@ describe('DashboardNav on a sermon page after the bar has measured its words', (
     expect(onBar(APP_NAME)).toBe(true);
   });
 
+  /**
+   * BUG-20261016-structure-resize-update-loop: a sermon's structure board died with React error 185 after a run of
+   * window widths. The page has no width-dependent state of its own; the bar above it does. Walk every pair of
+   * widths — measure the bar on a regular page at one width, open the structure page, resize to another — and
+   * count the walks that end in "Maximum update depth exceeded" or in the bar giving up.
+   */
+  it('survives a width walk onto a sermon page across widths from 300 to 1900 px (1170 and below included)', () => {
+    const room = (width: number): Bar => ({ regularRoom: Math.max(0, width - 735), sermonRoom: Math.max(0, width - 346) });
+    const named = [320, 390, 768, 820, 834, 1024, 1170, 1200];
+    const starts = [...new Set([...named, ...Array.from({ length: 5 }, (_unused, index) => 300 + index * 400)])];
+    const ends = [...new Set([...named, ...Array.from({ length: 9 }, (_unused, index) => 300 + index * 200)])];
+    const crashes: string[] = [];
+    for (const from of starts) {
+      for (const to of ends) {
+        walkTo('/dashboard');
+        layOut(room(from));
+        try {
+          walkTo('/sermons/s1/structure');
+          layOut(room(from));
+          layOut(room(to));
+          walkTo('/sermons/s1');
+          layOut(room(to));
+        } catch (error) {
+          crashes.push(`${from}->${to}: ${String(error).slice(0, 60)}`);
+          view.unmount();
+          view = render(<TestProviders><DashboardNav /></TestProviders>);
+        }
+      }
+    }
+    expect(crashes).toEqual([]);
+    expect(barFitEvents()).toEqual([]);
+  }, 120000);
+
   it('does not take the same answer, asked many times before it is drawn, for a loop', () => {
     layOut({ regularRoom: 1300, sermonRoom: 1700 });
     expect(onBar(APP_NAME)).toBe(true);

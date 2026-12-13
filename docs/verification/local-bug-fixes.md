@@ -14513,3 +14513,7 @@ The notice read every recoverable copy after each delivered save. During an ordi
 ### 2026-12-13 — Stop reconfiguring the note editor on every keystroke (BUG-20261013-note-editor-update-loop)
 
 The owned editor rebuilt its extensions and properties on every render, and a note page renders on every keystroke: 20 keys made 20 `Editor.setOptions` calls, now none. The historical update loop was never reproduced in jsdom, so its record stays open for a physical device.
+
+### 2026-12-13 — Walk every pair of widths through the top bar (BUG-20261016-structure-resize-update-loop)
+
+The fall of the structure board during a series of resizes is the mechanism already fixed in BUG-20261208-structure-page-crashes-in-installed-ipad-app: the ladder of `measureNavFit`. The walk over widths fails with "Maximum update depth exceeded" on 98 paths before that fix, 320, 390, 768, 820 and 834 to 1024 among them, and on none now. The width model of the test comes from one pair of measurements at 1200 px.
