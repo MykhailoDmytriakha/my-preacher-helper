@@ -954,3 +954,82 @@ it.each(['unknown', 'intact'] as const)('reopens the %s point move on the actual
   } else expect(commands).toHaveLength(1);
   expect(commands.at(-1)).not.toHaveProperty('outlinePointPlacement');
 });
+
+async function reviewPoint(delay?: Promise<void>) {
+  mockFocus = true;
+  const first = { ...thought, outlinePointId: 'point' };
+  const second = { ...first, id: 'second', text: 'Second thought in the point' };
+  const held = { ...thought, id: 'held', text: 'Unassigned thought' };
+  const last = { ...thought, id: 'last', text: 'Last unassigned thought' };
+  const placement = { ...structure, main: [first.id, second.id, held.id, last.id] };
+  const harness = documentEngineHarness({
+    resource, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false },
+    value: { userId: 'owner', title: 'Test sermon', verse: '', date: thought.date, thoughts: [first, second, held, last],
+      structure: placement, thoughtsBySection: placement,
+      outline: { introduction: [], main: [{ id: 'point', text: 'Main point' }], conclusion: [] } },
+  });
+  jest.mocked(createBrowserDataEngine).mockImplementation(() => harness.createBrowser({ withCollections: true }));
+  jest.mocked(sortItemsWithAI).mockImplementationOnce(async (_section, items) => {
+    await delay;
+    return [...items].reverse();
+  });
+  render(<TestProviders><DataEngineProvider><StructurePage /></DataEngineProvider></TestProviders>);
+  fireEvent.click(await screen.findByTestId('outline-point-ai-sort-point'));
+  if (!delay) await waitFor(() => expect(screen.getAllByTitle('structure.keepChanges')).toHaveLength(2));
+  return { first, second, held, last, placement, harness };
+}
+
+it.each(['during sorting', 'after sorting'] as const)('retires a proposal when a new card has the same id and words %s', async timing => {
+  let answer!: () => void;
+  const waiting = new Promise<void>(resolve => { answer = resolve; });
+  const { first, second, held, last, harness } = await reviewPoint(timing === 'during sorting' ? waiting : undefined);
+  const replacement = { ...first, date: '2026-12-09' };
+  await act(async () => harness.remote({ thoughts: [replacement, second, held, last] }));
+  await act(async () => { answer(); });
+  const card = screen.getByText(first.text).closest<HTMLElement>('[data-mover-item]')!;
+  expect(within(card).queryByTitle('structure.keepChanges')).not.toBeInTheDocument();
+  expect(screen.queryAllByTitle('structure.keepChanges')).toHaveLength(timing === 'during sorting' ? 0 : 1);
+  expect(harness.transport.send).not.toHaveBeenCalled();
+});
+
+it.each(['a replacement', 'new words'] as const)('checks the unassigned card held during AI review after another device sent %s', async change => {
+  const { first, second, held, last, placement, harness } = await reviewPoint();
+  const updated = { ...held, text: 'Words from the phone', date: change === 'a replacement' ? '2026-12-09' : held.date };
+  const announce = jest.spyOn(toast, 'error').mockReturnValue('toast');
+  try {
+    // Two loose thoughts below the point being reviewed. Give the lane and cards their jsdom layout.
+    const card = screen.getByText(held.text).closest<HTMLElement>('[data-mover-item]')!;
+    const next = screen.getByText(last.text).closest<HTMLElement>('[data-mover-item]')!;
+    const lane = card.closest<HTMLElement>('[data-mover-container]')!;
+    const rect = (top: number, height: number) => ({ left: 0, top, width: 300, height, right: 300,
+      bottom: top + height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    lane.getBoundingClientRect = () => rect(200, 300);
+    card.getBoundingClientRect = () => rect(200, 100);
+    next.getBoundingClientRect = () => rect(300, 100);
+    const pointer = (type: string, y: number) => Object.assign(new MouseEvent(type, {
+      clientX: 150, clientY: y, bubbles: true, cancelable: true, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+    }), { pointerId: 1, pointerType: 'mouse' });
+    act(() => { card.dispatchEvent(pointer('pointerdown', 250)); });
+    act(() => { window.dispatchEvent(pointer('pointermove', 270)); });
+    await act(async () => harness.remote({ thoughts: [first, second, updated, last] }));
+    expect(document.querySelector('[data-mover-copy]')).toHaveTextContent(held.text);
+    act(() => { window.dispatchEvent(pointer('pointermove', 420)); });
+    await act(async () => { window.dispatchEvent(pointer('pointerup', 420)); });
+
+    expect(await screen.findByText(updated.text)).toBeVisible();
+    await waitFor(() => expect(announce.mock.calls.some(([key]) => key === 'errors.dragDropUpdateFailed')
+      || jest.mocked(harness.transport.send).mock.calls.length > 0).toBe(true));
+    await act(async () => { await harness.engine.retry(); });
+    const expected = change === 'a replacement' ? placement : { ...placement, main: [first.id, second.id, last.id, held.id] };
+    expect(harness.server.value?.structure).toEqual(expected);
+    expect(harness.server.value?.thoughtsBySection).toEqual(expected);
+    if (change === 'a replacement') {
+      expect(announce).toHaveBeenCalledWith('errors.dragDropUpdateFailed');
+      expect(harness.transport.send).not.toHaveBeenCalled();
+    }
+    expect([...lane.querySelectorAll<HTMLElement>('[data-mover-item]')].map(item => item.dataset.moverItem)).toEqual(expected.main.slice(2));
+    expect(screen.getAllByTitle('structure.keepChanges')).toHaveLength(2);
+  } finally {
+    announce.mockRestore();
+  }
+});

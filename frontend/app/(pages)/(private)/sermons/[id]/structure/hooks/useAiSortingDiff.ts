@@ -429,11 +429,10 @@ export const useAiSortingDiff = ({
     const previous = lastCaptured.current;
     lastCaptured.current = capturedSermon;
     if (!isDiffModeActive || !previous || previous === capturedSermon) return;
-    const board = projectBoard(capturedSermon);
-    const changes = capturedReviewChanges(projectBoard(previous), board);
+    const changes = capturedReviewChanges(previous, capturedSermon, projectBoard);
     if (!changes.words.size && !changes.placements.length) return;
-    setContainers(current => reflectCapturedReviewChanges(current, board, changes));
-    setPreSortState(current => current && reflectCapturedReviewChanges(current, board, changes));
+    setContainers(current => reflectCapturedReviewChanges(current, changes));
+    setPreSortState(current => current && reflectCapturedReviewChanges(current, changes));
     setSermon?.(current => current && {
       ...current, thoughts: capturedSermon.thoughts,
       structure: capturedSermon.structure, thoughtsBySection: capturedSermon.thoughtsBySection,

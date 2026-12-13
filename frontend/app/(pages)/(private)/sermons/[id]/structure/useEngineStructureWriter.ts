@@ -80,7 +80,7 @@ function shownSketch(sermon: Sermon, opening: Parameters<NonNullable<StructureWr
 const changesLocation = (before: Thought | null, after: Thought) => before !== null
   && ((before.outlinePointId ?? null) !== (after.outlinePointId ?? null) || (before.subPointId ?? null) !== (after.subPointId ?? null));
 
-const applyThoughtUpdate = (current: Sermon, thought: Thought, baseThought: Thought | null, fromReview?: true): Sermon => {
+const applyThoughtUpdate = (current: Sermon, thought: Thought, baseThought: Thought | null, fromReview = false): Sermon => {
   const placement = changesLocation(baseThought, thought);
   if (placement || fromReview) {
     const live = current.thoughts.find(item => item.id === thought.id && item.date === baseThought?.date);
@@ -186,9 +186,12 @@ export function createEngineStructureWriter(document: StructureDocument, owner: 
       const apply = (current: Sermon) => {
         const origin = options?.handMove?.source;
         const destination = options?.thoughtPlace;
+        // While reviewing an AI order the hand omits the preview's neighbours. Its move still belongs
+        // to the card the person saw, even if both the old and the new place have no outline point.
+        const fromReview = options?.captureReview || Boolean(options?.handMove && !destination);
         const edited = (options?.thoughtUpdates ?? []).reduce((next, update) => origin && destination
           ? applyCarriedThought(next, update.thought, update.baseThought, origin, destination)
-          : applyThoughtUpdate(next, update.thought, update.baseThought, options?.captureReview), current);
+          : applyThoughtUpdate(next, update.thought, update.baseThought, fromReview), current);
         if (options?.handMove?.orderChanged === false) return { next: edited, result: edited };
         const thoughtIds = options?.thoughtIds;
         let intended: ThoughtsBySection;

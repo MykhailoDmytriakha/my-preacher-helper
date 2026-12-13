@@ -133,7 +133,9 @@ export function useThoughtMover({ setContainers, containersRef, pendingThoughtPl
       const restored = restoreMovedThought(move, placed, live);
       if (restored !== live) {
         containersRef.current = restored;
-        setContainers(restored);
+        // The AI review can already have queued a replacement that the page ref has not seen.
+        // Roll back only our own projection in the state React actually applies.
+        setContainers(current => current === live ? restored : restoreMovedThought(move, placed, current));
       }
       toast.error(t('errors.dragDropUpdateFailed', { defaultValue: 'Could not save the move immediately.' }));
       throw error;

@@ -528,6 +528,21 @@ describe('the place the release reads', () => {
 });
 
 describe('a refused or pending write', () => {
+  it('keeps the replacement queued for display before a refused AI review drop reaches the page ref', async () => {
+    const board = sections({ main: [item('held'), item('last')] });
+    const { result } = setup(board);
+    updateStructure.mockRejectedValueOnce(new Error('The card has been replaced'));
+    const replacement = item('held', { content: 'New words from the phone' });
+    await act(async () => {
+      const operation = result.current.mover.onPlace(carried('held'), at(lane('main'), 'last', null), true);
+      // Releasing a card also unfreezes the review. React can batch that repaint with the refusal.
+      result.current.setContainers(current => ({ ...current, main: [replacement, board.main[1]] }));
+      await expect(awaitWriteOperation(operation, () => undefined)).rejects.toThrow('The card has been replaced');
+    });
+    expect(result.current.containers.main).toEqual([replacement, board.main[1]]);
+    expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses the assignment and its order together without removing a thought that arrived after the drop', async () => {
     const board = sections({
       introduction: [item('moving', { outlinePointId: 'intro-1' })],

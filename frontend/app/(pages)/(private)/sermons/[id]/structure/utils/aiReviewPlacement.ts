@@ -7,6 +7,12 @@ import type { Item, Sermon } from '@/models/models';
 
 type Board = Record<string, Item[]>;
 
+// Board items omit the creation date. A replacement can even show exactly the same words.
+function replacedThoughtIds(before: Sermon, after: Sermon): Set<string> {
+  const dates = new Map(before.thoughts.map(item => [item.id, item.date]));
+  return new Set(after.thoughts.filter(item => dates.has(item.id) && dates.get(item.id) !== item.date).map(item => item.id));
+}
+
 /** A gesture can hold the visible board while the engine accepts a more recent edit. */
 export function hasNewerCapturedSortScope(
   columnId: string,
@@ -16,6 +22,8 @@ export function hasNewerCapturedSortScope(
   projectBoard: ((sermon: Sermon) => Board) | undefined,
 ): boolean {
   if (!before || !latest || before === latest || !projectBoard) return false;
+  const replaced = replacedThoughtIds(before, latest);
+  if (requested.some(item => replaced.has(item.id))) return true;
   const latestItems = projectBoard(latest)[columnId] ?? [];
   if (isAiSortScopeCurrent(requested, latestItems)) return false;
   const requestedIds = new Set(requested.map(item => item.id));
@@ -39,15 +47,17 @@ export function advanceReviewBaseline(baseline: Board, board: Board, thoughtIds:
 }
 
 /** The saved card's words are independent of the placement shown in a proposal. */
-export function capturedReviewChanges(before: Board, after: Board) {
-  const previous = new Map(Object.entries(before).flatMap(([section, items]) =>
+export function capturedReviewChanges(before: Sermon, after: Sermon, projectBoard: (sermon: Sermon) => Board) {
+  const replaced = replacedThoughtIds(before, after);
+  const captured = projectBoard(after);
+  const previous = new Map(Object.entries(projectBoard(before)).flatMap(([section, items]) =>
     items.map(item => [item.id, { section, item }] as const)));
   const words = new Map<string, Item>();
   const placements: string[] = [];
-  for (const [section, items] of Object.entries(after)) {
+  for (const [section, items] of Object.entries(captured)) {
     for (const item of items) {
       const old = previous.get(item.id);
-      if (!old || old.section !== section
+      if (!old || replaced.has(item.id) || old.section !== section
         || (old.item.outlinePointId ?? null) !== (item.outlinePointId ?? null)
         || (old.item.subPointId ?? null) !== (item.subPointId ?? null)) {
         placements.push(item.id);
@@ -56,13 +66,13 @@ export function capturedReviewChanges(before: Board, after: Board) {
       }
     }
   }
-  return { words, placements };
+  return { captured, words, placements };
 }
 
-export function reflectCapturedReviewChanges(board: Board, captured: Board, changes: ReturnType<typeof capturedReviewChanges>): Board {
+export function reflectCapturedReviewChanges(board: Board, changes: ReturnType<typeof capturedReviewChanges>): Board {
   const painted = changes.words.size ? Object.fromEntries(Object.entries(board).map(([section, items]) => [section, items.map(item => {
     const updated = changes.words.get(item.id);
     return updated ? { ...item, content: updated.content, customTagNames: updated.customTagNames } : item;
   })])) : board;
-  return changes.placements.length ? advanceReviewBaseline(painted, captured, changes.placements) : painted;
+  return changes.placements.length ? advanceReviewBaseline(painted, changes.captured, changes.placements) : painted;
 }
