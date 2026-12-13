@@ -6,7 +6,7 @@ import "@locales/i18n";
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import Select from '@/components/ui/Select';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
-import { buildDiagnosticReport } from '@/utils/appDiagnostics';
+import { buildDiagnosticReport, refreshBrowserStorage } from '@/utils/appDiagnostics';
 import { clipboardHasText, extractClipboardImageFiles } from '@/utils/clipboardImages';
 import {
   getFeedbackPayloadByteLength,
@@ -136,6 +136,10 @@ export default function FeedbackForm({ onSubmit, onCancel }: FeedbackFormProps) 
 
     addImageFiles(pastedImages);
   }, [addImageFiles, isSubmitting]);
+
+  // The report is collected once, at the press of Send, and cannot wait then: what the browser says about its storage is asked for
+  // while the person is still writing.
+  useEffect(() => { void refreshBrowserStorage(); }, []);
 
   // The form handler covers pastes into its own fields; this covers Ctrl+V while the modal is open
   // but nothing inside it has focus — which is exactly how someone pastes a fresh screenshot.

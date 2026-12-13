@@ -14517,3 +14517,7 @@ The owned editor rebuilt its extensions and properties on every render, and a no
 ### 2026-12-13 — Walk every pair of widths through the top bar (BUG-20261016-structure-resize-update-loop)
 
 The fall of the structure board during a series of resizes is the mechanism already fixed in BUG-20261208-structure-page-crashes-in-installed-ipad-app: the ladder of `measureNavFit`. The walk over widths fails with "Maximum update depth exceeded" on 98 paths before that fix, 320, 390, 768, 820 and 834 to 1024 among them, and on none now. The width model of the test comes from one pair of measurements at 1200 px.
+
+### 2026-12-13 — Report the browser storage promise and usage (BUG-20261203-undelivered-work-waits-for-the-app-to-be-opened)
+
+The technical report carries whether the storage is persistent, how much is used and allowed. Numbers and one flag, never words of the person, and it never asks for the promise itself. The measurement starts when the feedback form opens: a report is collected once at the press of Send, so a measurement started then would always arrive empty.

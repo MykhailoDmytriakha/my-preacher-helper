@@ -252,6 +252,55 @@ function editQueueSummary() {
   };
 }
 
+/**
+ * WHAT THE BROWSER PROMISED ABOUT THIS SITE'S STORAGE (BUG-20261203-undelivered-work-waits-for-the-app-to-be-opened).
+ * Work done without a network waits on this device until the app is opened with one, so the report says whether the
+ * browser keeps the storage (`persisted()`), how much is used and allowed (`estimate()`). Numbers and one flag, never a
+ * word of the person. It only DESCRIBES: asking for the promise (`persist()`) is the owner's decision.
+ * The answers are asynchronous and the report is not, so they are measured ahead and the report reads the last one.
+ */
+const STORAGE_PROBE_TIMEOUT_MS = 1000;
+const STORAGE_PROBE_REPEAT_MS = 30_000;
+interface BrowserStorageFacts { persisted: boolean | null; usageBytes: number | null; quotaBytes: number | null; at: number }
+let browserStorageFacts: BrowserStorageFacts | null = null;
+let browserStorageProbe: Promise<void> | null = null;
+let browserStorageProbedAt = 0;
+const wholeBytes = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+
+/** Never rejects and never takes longer than a moment, whatever the browser does. */
+export function refreshBrowserStorage(): Promise<void> {
+  if (browserStorageProbe) return browserStorageProbe;
+  browserStorageProbedAt = Date.now();
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  const ask = async <T,>(read: (() => Promise<T>) | undefined, manager: StorageManager | undefined): Promise<T | null> => {
+    if (!read) return null;
+    const limit = new Promise<null>(resolve => { timers.push(setTimeout(() => resolve(null), STORAGE_PROBE_TIMEOUT_MS)); });
+    try { return await Promise.race([Promise.resolve().then(() => read.call(manager)), limit]); } catch { return null; }
+  };
+  const answer = async () => {
+    const manager = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    const [persisted, estimate] = await Promise.all([ask(manager?.persisted, manager), ask(manager?.estimate, manager)]);
+    browserStorageFacts = {
+      persisted: typeof persisted === 'boolean' ? persisted : null,
+      usageBytes: wholeBytes(estimate?.usage),
+      quotaBytes: wholeBytes(estimate?.quota),
+      at: Date.now(),
+    };
+  };
+  browserStorageProbe = answer().catch(() => undefined).finally(() => {
+    timers.forEach(clearTimeout);
+    browserStorageProbe = null;
+  });
+  return browserStorageProbe;
+}
+
+function browserStorageSummary() {
+  if (Date.now() - browserStorageProbedAt >= STORAGE_PROBE_REPEAT_MS) void refreshBrowserStorage();
+  if (!browserStorageFacts) return null;
+  const { at, ...facts } = browserStorageFacts;
+  return { ...facts, probedAgoMs: Math.max(0, Date.now() - at) };
+}
+
 export function buildDiagnosticReport() {
   const path = window.location.pathname;
   const doc = routeDocument(path);
@@ -276,6 +325,7 @@ export function buildDiagnosticReport() {
     },
     retention: { ...DIAGNOSTIC_RETENTION, perKind: PER_KIND },
     storage: { silent: getDeviceStorageHealth().silent.map(({ database, since }) => ({ database, silentForMs: Math.max(0, Date.now() - since) })) },
+    browserStorage: browserStorageSummary(),
     edits: editQueueSummary(),
     events: diagnosticEvents(),
   };

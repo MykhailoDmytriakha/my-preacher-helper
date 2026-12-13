@@ -239,3 +239,44 @@ it('does not count an edit the server already took as waiting to be sent', () =>
   expect(report.edits?.pending).toBe(1);
   expect(report.edits?.byState).toEqual({ acknowledged: 1, queued: 1 });
 });
+
+describe('the browser\'s promise about this site\'s storage (BUG-20261203-undelivered-work-waits-for-the-app-to-be-opened)', () => {
+  const setStorage = (value: unknown) => Object.defineProperty(navigator, 'storage', { configurable: true, value });
+  afterEach(() => { Reflect.deleteProperty(navigator, 'storage'); });
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  it('reports whether the storage is persistent and how much is used and allowed, as numbers only', async () => {
+    const persist = jest.fn();
+    setStorage({ persisted: jest.fn(async () => true), estimate: jest.fn(async () => ({ usage: 1234.7, quota: 987_654_321, usageDetails: { indexedDB: 5 } })), persist });
+    expect(diagnostics.buildDiagnosticReport().browserStorage).toBeNull();
+    await diagnostics.refreshBrowserStorage();
+    expect(diagnostics.buildDiagnosticReport().browserStorage).toEqual({ persisted: true, usageBytes: 1235, quotaBytes: 987_654_321, probedAgoMs: expect.any(Number) });
+    // Describing the promise is not asking for it: that is the owner's decision.
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('starts the measurement on its own, so a report taken a moment later already carries it', async () => {
+    setStorage({ persisted: async () => false, estimate: async () => ({ usage: 1, quota: 2 }) });
+    diagnostics.buildDiagnosticReport();
+    await settle();
+    expect(diagnostics.buildDiagnosticReport().browserStorage).toMatchObject({ persisted: false, usageBytes: 1, quotaBytes: 2 });
+  });
+
+  it('never throws and never waits for a browser that refuses or does not answer', async () => {
+    jest.useFakeTimers();
+    setStorage({ persisted: () => { throw new Error('private mode'); }, estimate: () => new Promise(() => undefined) });
+    const done = diagnostics.refreshBrowserStorage();
+    await jest.advanceTimersByTimeAsync(2000);
+    await done;
+    expect(diagnostics.buildDiagnosticReport().browserStorage).toMatchObject({ persisted: null, usageBytes: null, quotaBytes: null });
+    Reflect.deleteProperty(navigator, 'storage');
+    expect(() => diagnostics.buildDiagnosticReport()).not.toThrow();
+    await expect(diagnostics.refreshBrowserStorage()).resolves.toBeUndefined();
+  });
+
+  it('keeps junk answers out of the report', async () => {
+    setStorage({ persisted: async () => 'yes', estimate: async () => ({ usage: -5, quota: 'lots' }) });
+    await diagnostics.refreshBrowserStorage();
+    expect(diagnostics.buildDiagnosticReport().browserStorage).toMatchObject({ persisted: null, usageBytes: null, quotaBytes: null });
+  });
+});

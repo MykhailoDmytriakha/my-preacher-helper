@@ -14,6 +14,7 @@ import * as feedbackPayload from '@/utils/feedbackPayload';
  */
 jest.mock('@/utils/appDiagnostics', () => ({
   buildDiagnosticReport: jest.fn(() => ({ schema: 1 })),
+  refreshBrowserStorage: jest.fn(async () => undefined),
 }));
 
 let mockFeedbackPayloadSizer: jest.Mock | undefined;

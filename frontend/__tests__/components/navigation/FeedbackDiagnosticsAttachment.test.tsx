@@ -23,6 +23,7 @@ jest.mock('@locales/i18n', () => ({}), { virtual: true });
 
 jest.mock('@/utils/appDiagnostics', () => ({
   buildDiagnosticReport: jest.fn(() => ({ schema: 1, route: '/sermons/:id' })),
+  refreshBrowserStorage: jest.fn(async () => undefined),
 }));
 
 const typeMessage = (text: string) => {
