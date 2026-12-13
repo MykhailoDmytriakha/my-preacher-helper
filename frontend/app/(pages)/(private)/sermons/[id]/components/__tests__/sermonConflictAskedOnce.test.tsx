@@ -373,6 +373,10 @@ it.each([false, true])('shows the draft note when its preaching date was deleted
   expect(comparison).not.toHaveTextContent('Jan 3, 2027');
   fireEvent.click(screen.getByRole('button', { name: 'dataSync.keepDraft' }));
   await screen.findByText('dataSync.failure.preachDateEditsRetained');
+  // The person must still be able to read and copy the note after choosing to keep it.
+  expect(screen.getByRole('region', { name: 'dataSync.versionComparison' })).toHaveTextContent(note);
+  expect(core!.state?.durable).toBe(true);
+  expect(core!.status?.phase).toBe('conflict');
   expect(harness.server.value?.preachDates).toEqual([other]);
   expect(core!.state?.checkpoint.draft?.preachDates).toContainEqual(expect.objectContaining({ id: date.id, notes: note }));
 });

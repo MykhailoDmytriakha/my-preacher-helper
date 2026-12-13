@@ -14477,3 +14477,9 @@ Use explicit predecessors from one opening to order saves made in separate dialo
 The generic missing-thought decision disabled the calendar's own Keep draft action. Separate the comparison from the copy made when someone accepts the saved document. A service step can be restored or kept separately. Council sections must also remain recoverable. The hook test looks up the document recovery by identity now that the preparation fields have their own lookup.
 
 Two calendar component cases and two mixed-row checks failed before the change. Narrowing both consumers together also lost the last words in three recovery scenarios. All six affected suites passed (129 passed, 2 skipped). Headless Chrome with local Auth and Firestore confirmed the disabled action before and an enabled action after, on edit and when marking preached. Chrome also exposed a separate display problem after Keep. See dec13-editor-and-actions, before-fix-date and after-f1.
+
+### 2026-12-13 — Leave the preaching note visible after Keep draft (BUG-20261016-engine-asks-instead-of-chronology)
+
+Choosing Keep cannot restore a removed date over a newer calendar. The decision stops before writing and the draft is already durable. Return this specific refusal to the caller while leaving the comparison open and the editor queue settled. Storage errors still use the failure path.
+
+Two new assertions failed when the comparison disappeared. Both passed after the change. On the local Auth and Firestore stand in headless Chrome, edit, mark as preached and the 390 px layout retained the note on screen and after reload. The server held only the other date and no successful replacement write. Deleted and replaced thought copies also reopened separately. See dec13-editor-and-actions, after-f1 and after-f2.

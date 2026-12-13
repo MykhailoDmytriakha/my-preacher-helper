@@ -2543,7 +2543,16 @@ export class EditorController {
   private enqueueChoice(action: () => Promise<void>): Promise<void> {
     this.choices += 1;
     this.emit();
-    return this.enqueue(action).finally(() => { this.choices -= 1; this.emit(); });
+    return this.enqueue(async () => {
+      try { await action(); }
+      catch (error) {
+        // This decision stopped before changing the durable draft. Keep the comparison visible
+        // so the person can copy the note, and report the reason only to the caller.
+        if (failureCode(error) === 'preach-date-edits-retained') return { refusal: error };
+        throw error;
+      }
+    }).then(result => { if (result) throw result.refusal; })
+      .finally(() => { this.choices -= 1; this.emit(); });
   }
 
   private enqueue<T>(action: () => Promise<T>, finishOnClose?: () => boolean, reportFailure = true): Promise<T> {
