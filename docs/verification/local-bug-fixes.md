@@ -14643,3 +14643,7 @@ A window of a new question said nothing when its theme was deleted on another de
 ### 2026-12-13 — Follow the own chain in the places of a note (BUG-20261119-merged-reference-lagging-writer-review)
 
 Without a known clock a place taken out and put back in a row asked the person about his own edits. A save now names the own saves before it, and the server counts them as known. Old pages and old records behave as before. Each of the four parts was switched off in turn and turned its test red.
+
+### 2026-12-13 — Keep the sweeps short by default (test time)
+
+The two widest sweeps play one representative of each family by default, 43 seconds together; `EQUAL_SWEEP=1 OWN_CHAIN_WIDE=1` plays all 2,425 cases, green on this base. A chain that begins with another, already accepted field is part of the default now.
