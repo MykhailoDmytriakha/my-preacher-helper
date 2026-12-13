@@ -1,7 +1,7 @@
 import { boundedCapturedActionTime } from './actionClock';
 import { isAuthoredStringList } from './authoredStringList';
-import { equalValues } from './fieldValues';
-import { carriedHardQuestionListItems, hardQuestionListItemChanges, type HardQuestionReviewStamp } from './hardQuestionFieldAction';
+import { equalValues, readField, writeField } from './fieldValues';
+import { carriedHardQuestionListItems, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionReviewStamp } from './hardQuestionFieldAction';
 import { HARD_QUESTION_BASIS_SCRIPTURE } from './hardQuestionThemeLists';
 import { captureRowDetailActions } from './rowDetailCapture';
 import { boundedRowId, existingRowField, existingRowFields, isCapturedRowConflict, replaceExistingRowField, rowConflictValue } from './rowFieldAction';
@@ -32,7 +32,7 @@ const title: RowFieldTarget<string> = { field: 'bases', leaf: 'title',
 const optional = (leaf: 'label' | 'text'): RowFieldTarget<string | null> => ({ field: 'bases', leaf, missing: null,
   accepts: (value): value is string | null => value === null || typeof value === 'string' });
 const targets = { title, label: optional('label'), text: optional('text'),
-  scriptureRefs: { field: 'bases', leaf: 'scriptureRefs', accepts: isAuthoredStringList, missing: [] } satisfies RowFieldTarget<string[]> };
+  scriptureRefs: { field: 'bases', leaf: 'scriptureRefs', accepts: isAuthoredStringList, missing: [], items: true } satisfies RowFieldTarget<string[]> };
 
 export const HARD_QUESTION_BASIS_POLICY: RowDetailPolicy<HardQuestionBasisField, BasisValue> = {
   collection: 'hardQuestionThemes', fields: HARD_QUESTION_BASIS_FIELDS, birth: basisRow, target: field => targets[field],
@@ -93,6 +93,23 @@ export function writeBasisReferences(document: DocumentData, id: string, value: 
   if (!isAuthoredStringList(value.value)) return document;
   const bases = replaceExistingRowField(document.bases, id, value.value, targets.scriptureRefs);
   return bases === undefined ? document : { ...document, bases };
+}
+
+/**
+ * The lists of a question and of a basis, as a page shows them once its last Save is answered. The server put both devices' items together one by one; merging
+ * its answer with the page again would take an item of the other device, added and removed here too in the same queue, for an unsent addition.
+ */
+export function withAcceptedQuestionLists(collection: string, draft: DocumentData | null, accepted: DocumentData | null): DocumentData | null {
+  if (!draft || !accepted) return draft;
+  if (collection !== HARD_QUESTION_BASIS_POLICY.collection) return hardQuestionFieldTargets(collection).reduce((value, target) => {
+    const stored = readField(accepted, [target.field]);
+    return 'list' in target && !equalValues(readField(value, [target.field]), stored) ? writeField(value, [target.field], stored) : value;
+  }, draft);
+  let bases = draft.bases;
+  for (const [id, stored] of existingRowFields(accepted.bases, targets.scriptureRefs)) {
+    if (stored && !equalValues(existingRowField(bases, id, targets.scriptureRefs), stored)) bases = replaceExistingRowField(bases, id, stored, targets.scriptureRefs) ?? bases;
+  }
+  return bases === draft.bases ? draft : { ...draft, bases };
 }
 
 export function captureHardQuestionBasisFields(baseline: ResourceSnapshot, predecessor: CommitRequest | undefined,

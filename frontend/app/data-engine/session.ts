@@ -26,6 +26,7 @@ import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './group
 import { GROUP_FLOW_COPY_CONTENT_MISSING, keepGroupFlowCopyContent } from './groupFlowTopology';
 import { groupCopySourceIdsForReview, hasHeldGroupCopies, hasUnreviewedGroupCopy } from './groupPrivateCopyReview';
 import { carryAnchoredDraftChronology, groupPlacementMergeFrame, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, restoreGroupPlacementOrder } from './groupStepPlacement';
+import { withAcceptedQuestionLists } from './hardQuestionBasisFields';
 import { preserveHardQuestionPlacementComparison, readHardQuestionPlacementConflict } from './hardQuestionPlacement';
 import { heldTitleAfterPlacement } from './heldOutlineTitle';
 import { chooseLocalPlacement } from './localPlacementChoice';
@@ -1051,7 +1052,9 @@ export class DataSession {
     const effect = result.committed ?? result.snapshot.metadata;
     const ownReceipt = effect?.operationId === (request?.command?.operationId ?? result.operationId) && equalValues(effect, accepted.metadata);
     rebased.conflicts = carryDividedPlanCellDrafts(this.state, outlineAncestor, accepted, mergedDraft, rebased.conflicts, ownReceipt);
-    const nextDraft = withRowItems(retainReplacedThoughtPlacementReturns(this.state, accepted, mergedDraft));
+    const lastSave = !newerSubmitted && !later.length && this.state.editGeneration === submitted.generation && !rebased.conflicts.length;
+    const shownDraft = withRowItems(retainReplacedThoughtPlacementReturns(this.state, accepted, mergedDraft));
+    const nextDraft = lastSave ? withAcceptedQuestionLists(accepted.resource.collection, shownDraft, accepted.value) : shownDraft;
     const canReviewAppendedSketch = accepted.resource.collection === 'sermons'
       && rebased.conflicts.some(({ path }) => path[0] === 'scratch')
       && !this.state.guardedScratchText && !Object.keys(this.state.pending).length

@@ -14561,3 +14561,7 @@ A waiting save that met another device's change right after the previous save wa
 ### 2026-12-13 — Order key fragments by the last action on each (BUG-20261213-fragment-marked-again-is-lost)
 
 Every fragment remembers the time of its last action, with the rule already used by the lists of "Hard questions". A fragment removed and marked again stays marked. Without a known order it stays and nothing is asked.
+
+### 2026-12-13 — Merge the Scripture of a basis by place (BUG-20261213-basis-scripture-return-asks)
+
+Returning to the earlier list while the phone added another place asked a question. Places are ordered one by one, the same places added in another order are no dispute, and a place removed elsewhere no longer stays on the page as unsent.

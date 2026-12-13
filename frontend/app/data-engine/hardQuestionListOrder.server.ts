@@ -51,6 +51,8 @@ function changesBetween(before: string[], after: string[]) {
   return { opening, removes: before.filter(item => !requested.has(item)), adds: after.filter(item => !opening.has(item)) };
 }
 
+const keepsOrder = (before: string[], after: string[]) => equalValues(before.filter(item => after.includes(item)), after.filter(item => before.includes(item)));
+
 export function planHardQuestionList(change: FieldChange, stored: FieldValue, raw: unknown, revision: number,
   action: DocumentFieldObservation<FieldValue> | undefined, review?: ListReview, keepsUnordered = false): ListPlan | undefined {
   const prior = words(change.before), requested = words(change.after), saved = words(stored);
@@ -116,7 +118,8 @@ export function planHardQuestionList(change: FieldChange, stored: FieldValue, ra
     const basis = [...opening].filter(item => !discard.has(item));
     const mine = requested.filter(item => originalItems.has(item) || !discard.has(item));
     const merged = mergeFields(asField(basis), asField(mine), asField(saved), change.path);
-    if (merged.conflicts.length) return;
+    // The same places put in on two devices in another order are no dispute. A list this edit itself rearranged is.
+    if (merged.conflicts.length) return action && !review && keepsOrder(prior, requested) ? intoSaved(discard) : undefined;
     return Array.isArray(merged.value.value) && merged.value.value.length ? merged.value : { exists: false };
   };
   const value = project(rejected);

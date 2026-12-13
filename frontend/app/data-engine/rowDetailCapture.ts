@@ -104,10 +104,11 @@ export function matchingRowDetailActions<Field extends string, Value extends Row
 
 /**
  * The rebased copy still carries this edit. A list of items can hold more than the person left in it: another device added beside them.
+ * A version chosen in a comparison is exact.
  */
 function keepsEdit<Value extends RowValue>(value: Value | undefined, action: RowDetailObservation<Value>, target: RowFieldTarget<Value>): boolean {
   const { before, after } = action;
-  if (!target.items || !isAuthoredStringList(value) || !isAuthoredStringList(before) || !isAuthoredStringList(after)) {
+  if (!target.items || 'reviewed' in action || !isAuthoredStringList(value) || !isAuthoredStringList(before) || !isAuthoredStringList(after)) {
     return equalValues(value, after);
   }
   return after.every(item => before.includes(item) || value.includes(item)) && before.every(item => after.includes(item) || !value.includes(item));

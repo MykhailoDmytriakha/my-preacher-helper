@@ -2,7 +2,7 @@ import { isAuthoredStringList } from './authoredStringList';
 import { equalValues, object } from './fieldValues';
 import { BASIS_FIELD_REVIEW, BASIS_REFERENCE_PROJECTION, HARD_QUESTION_BASIS_POLICY, hardQuestionBasisActionsForField, readHardQuestionBasisField } from './hardQuestionBasisFields';
 import { hardQuestionListItemChanges } from './hardQuestionFieldAction';
-import { compatibleQuestionConfirmations, hasUnseenQuestionListItems, nextHardQuestionListMemberships, planHardQuestionList, readCarriedQuestionItems } from './hardQuestionListOrder.server';
+import { compatibleQuestionConfirmations, hasUnseenQuestionListItems, nextRowLists, planHardQuestionList, readCarriedQuestionItems, readRowLists } from './hardQuestionListOrder.server';
 import { hasBasisScripture } from './hardQuestionThemeLists';
 import { matchesRowDetailBirth } from './rowDetailAction';
 import { readRowDetailProof } from './rowDetailOrder.server';
@@ -14,15 +14,10 @@ import type { MembershipConfirmation } from './hardQuestionListOrder.server';
 import type { ConflictDetail, DataCommand, DocumentData, FieldValue, ResourceSnapshot } from './types';
 
 const PROOFS = 'hardQuestionBasisReferenceProofs';
-const MAX_ROWS = 24;
 const refs = HARD_QUESTION_BASIS_POLICY.target('scriptureRefs');
 const field = (value: string[]): FieldValue => ({ exists: true, value });
 
-type ReferenceWrite = { rowId: string; time: ActionTime | null; reaffirmed: MembershipConfirmation[]; carried?: MembershipConfirmation[] };
-
-function storedProofs(raw: unknown) {
-  return object(raw) && Array.isArray(raw[PROOFS]) ? raw[PROOFS].slice(0, MAX_ROWS).filter(object) : [];
-}
+type ReferenceWrite = { rowId: string; time: ActionTime | null; reaffirmed: MembershipConfirmation[]; carried?: MembershipConfirmation[]; predecessorOperationId?: string };
 
 /** Keep the time of an individual removal or addition even when the same Save affected other places. */
 export function orderBasisReferences(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs: number) {
@@ -48,13 +43,13 @@ export function orderBasisReferences(command: DataCommand, current: ResourceSnap
   const processed = new Set<string>();
   const before = existingRowFields(change.before.value, refs), after = existingRowFields(change.after.value, refs);
   const saved = existingRowFields(current.value.bases, refs);
-  const proofs = storedProofs(raw);
+  const proofs = readRowLists(raw, PROOFS, revision);
   for (const [rowId, from] of before) {
     const to = after.get(rowId), live = saved.get(rowId);
     if (!Array.isArray(from) || !Array.isArray(to) || !Array.isArray(live) || !hasBasisScripture(to)) continue;
     const entry = actions.get(rowId);
     const rawAction = entry?.raw, stamp = entry?.stamp;
-    const previous = proofs.find(item => item.id === rowId);
+    const previous = proofs.of(rowId);
     const openings = { path: ['scriptureRefs'], before: field(from), after: field(to) };
     const review = stamp && rawAction?.reviewed === true;
     if (!review && equalValues(from, to)) continue;
@@ -92,7 +87,7 @@ export function orderBasisReferences(command: DataCommand, current: ResourceSnap
     } else if (result && stamp && isAuthoredStringList(result.value.value) && hasBasisScripture(result.value.value)) {
       const references = result.value.value;
       const reaffirmed = review ? compatibleQuestionConfirmations(confirmed, stamp, previous, revision) : [];
-      writes.push({ rowId, time: stamp.time, carried,
+      writes.push({ rowId, time: stamp.time, carried, predecessorOperationId: rawAction?.predecessorOperationId,
         reaffirmed: [...new Map([...result.reaffirmed, ...reaffirmed].map(item => [item.item, item])).values()] });
       if (review) resolvedReviews.add(rowId);
       if (!equalValues(references, to)) {
@@ -134,18 +129,10 @@ export function metadataAfterBasisReferences(snapshot: ResourceSnapshot, raw: Re
   const previous = raw?._dataEngine;
   const old = object(previous) && previous.generation === metadata.generation && proofRevision(previous.revision) ? previous.revision : undefined;
   if (!raw || old === undefined) return metadata;
-  const stored = storedProofs(previous);
-  const rows = existingRowFields(snapshot.value.bases, refs);
-  const live = [...rows].flatMap(([id, values]) => {
-    const after = readHardQuestionBasisField(snapshot.value!, id, 'scriptureRefs');
+  const lists = [...existingRowFields(snapshot.value.bases, refs)].flatMap(([id, values]) => {
     const before = readHardQuestionBasisField(raw as DocumentData, id, 'scriptureRefs');
-    if (!Array.isArray(values) || !before.exists) return [];
-    const prior = stored.find(item => item.id === id);
-    const action = writes.get(id);
-    if (!prior && !action && equalValues(before, after)) return [];
-    const memberships = nextHardQuestionListMemberships(prior, before, after, metadata.revision, old, metadata.operationId,
-      { time: action?.time ?? null, reaffirmed: action?.reaffirmed, carried: action?.carried });
-    return memberships ? [{ id, memberships, changed: action || !equalValues(before, after) ? metadata.revision : Number(prior?.changed ?? old) }] : [];
-  }).sort((a, b) => b.changed - a.changed).slice(0, MAX_ROWS);
-  return live.length > 0 ? { ...metadata, [PROOFS]: live } : metadata;
+    return Array.isArray(values) && before.exists
+      ? [{ id, before, after: readHardQuestionBasisField(snapshot.value!, id, 'scriptureRefs'), write: writes.get(id) }] : [];
+  });
+  return nextRowLists(metadata, previous, PROOFS, old, lists);
 }

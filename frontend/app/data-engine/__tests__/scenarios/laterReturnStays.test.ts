@@ -100,3 +100,51 @@ it('a chain made one passage and a passage made a chain are one choice', async (
   const { value } = await world.snapshot(place);
   expect({ ref: value!.ref, refs: value!.refs, questions: await world.questions() }).toEqual({ ref: undefined, refs: [passage(1), passage(5)], questions: [] });
 });
+
+/** A list keeps what either device put in it, one item at a time. `turns` name the items a device leaves, Words 1 to 3, besides what the list had at first. */
+const lists = ['the Scripture of a basis', 'the Scripture of a question', 'another wording of a question', 'the key fragments of a thought'];
+const queues: [string, ['mac' | 'phone', number[] | 'another field'][], number[], 'both offline'?][] = [
+  ['a queue that returns to its own earlier list joins what the other device added between', [['mac', [1]], ['mac', [3]], ['phone', [2]], ['mac', [1]]], [1, 2]],
+  ['the same two items added in another order are no question', [['phone', [1]], ['mac', [2]], ['phone', [1, 2]], ['phone', [1, 2, 3]]], [1, 2, 3], 'both offline'],
+  ['an item added while other fields were edited on the other device',
+    [['mac', [1]], ['phone', 'another field'], ['phone', 'another field'], ['phone', [2]], ['phone', 'another field'], ['mac', [1, 3]]], [1, 2, 3]],
+  ['an item removed while other fields were edited on the other device',
+    [['mac', [1]], ['phone', 'another field'], ['phone', 'another field'], ['mac', [1, 2]], ['phone', 'another field'], ['mac', [2]]], [2]],
+  ['an item of the other device, added here too and removed in the same queue, leaves the page', [['phone', [1]], ['phone', []], ['mac', [2]], ['mac', [2, 3]], ['phone', [3]], ['phone', []]], [2], 'both offline'],
+];
+it.each(lists.flatMap(name => queues.map(([story, turns, left, offline]) => [name, story, turns, left, offline] as const)))('%s: %s', async (name, _story, turns, left, offline) => {
+  const field = everyField.find(item => item.name === name)!, ref = fieldResource(field);
+  world = new DeviceWorld();
+  await seedField(world, field);
+  const devices = { mac: await world.device('mac'), phone: await world.device('phone') };
+  const editors = { mac: await openField(world, devices.mac, field), phone: await openField(world, devices.phone, field) };
+  const items = (document: DocumentData | null) => [...field.read(document!) as string[] ?? []];
+  const opening = items(field.opening!), item = (index: number) => items(field.at(index)(field.opening!)).at(-1)!;
+  const own = [1, 2, 3].map(item), kept = opening.filter(value => !own.includes(value) && items(field.at(1)(field.opening!)).includes(value));
+  devices.mac.goOffline();
+  if (offline) devices.phone.goOffline();
+  for (const [name, indexes] of turns) {
+    if (indexes === 'another field') {
+      const words = `Words at ${world.now}`, beside = ref.collection === 'sermons' ? 'verse' : 'title';
+      await devices[name].run(() => editors[name].commit(draft => ({ ...draft!, [beside]: words }), { kind: 'document-metadata', time: devices[name].clock.capture('owner') ?? null }));
+      await world.advance(65_000);
+      continue;
+    }
+    const listed = { ...field, at: () => (document: DocumentData) => withItems(field.name, document, [...kept, ...indexes.map(item)]) };
+    await writeEdit(devices[name], editors[name], listed, 0);
+    await world.settle();
+    await world.advance(65_000);
+  }
+  for (const device of [devices.mac, devices.phone]) { await device.goOnline(); await world.settle(); }
+  for (const device of Object.values(devices)) await device.refresh(ref);
+  expect(await world.questions()).toEqual([]);
+  const expected = [...kept, ...left.map(item)].sort();
+  for (const document of [(await world.snapshot(ref)).value, ...Object.values(devices).map(device => device.shown(ref).draft)]) expect(items(document).sort()).toEqual(expected);
+});
+
+function withItems(name: string, document: DocumentData, items: string[]): DocumentData {
+  const inRow = (list: string, id: string, leaf: string) => ({ ...document, [list]: (document[list] as DocumentData[]).map(row => row.id === id ? { ...row, [leaf]: items } : row) });
+  if (name === 'the Scripture of a basis') return inRow('bases', 'basis', 'scriptureRefs');
+  if (name === 'the key fragments of a thought') return inRow('thoughts', 'card', 'keyFragments');
+  return { ...document, [name === 'another wording of a question' ? 'alternates' : 'scriptureRefs']: items };
+}
