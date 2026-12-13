@@ -10,6 +10,7 @@ import { preparationConfirmationPaths, type PreparationConfirmation } from '@/ut
 import { fieldLabel } from '@/utils/storedFieldLabel';
 import { useTranslation } from '@locales/useTranslation';
 
+import { headingDraftLabels } from './headingDraftLabels';
 import { useSermonPreparationFields } from './useSermonPreparationFields';
 
 import type { ManualTextBinding } from '@/components/common/manualTextBinding';
@@ -176,14 +177,16 @@ export function useSermonCoreDataDocument(sermonId: string | null) {
       const forms = Object.values(headerForms).map(async form => {
         const reviewing = recoveringHeader && form.borrowedRecoveryIds?.length;
         if (!reviewing && !offerHeadingDrafts) return [];
-        return (await form.listRecoverable()).filter(source => reviewing
+        const copies = (await form.listRecoverable()).filter(source => reviewing
           ? form.borrowedRecoveryIds.includes(source.scopeId)
-          : !equalValues(source.record.stage, source.record.savedSelection)).map(source => {
+          : !equalValues(source.record.stage, source.record.savedSelection));
+        const labels = reviewing ? undefined : headingDraftLabels(copies, t);
+        return copies.map(source => {
           const details = reviewing && form.matchingSavedCopyDetails(source);
           return { id: source.scopeId,
             title: reviewing ? String(source.record.baseline.value?.title ?? sermonId ?? '') : fieldLabel(t, source.slot),
             preview: source.record.stage[0]?.exists ? String(source.record.stage[0].value ?? '') : '',
-            ...(!reviewing && { headingDraft: source, discard: () => form.discardRecovery(source) }),
+            ...(!reviewing && { headingDraft: source, discard: () => form.discardRecovery(source), ...labels?.get(source.scopeId) }),
             ...(details && { closedManual: { source, ...details } }) };
         });
       });

@@ -35,6 +35,7 @@ export interface RecoveryChoice {
   title: string;
   preview?: string;
   pickerLabel?: string;
+  discardHint?: string;
   /** The surface can apply the saved copy but has no editor for opening this action. */
   canOpen?: boolean;
   /** Closes over the exact listed copy; only its engine owns removal authority. */
@@ -362,7 +363,7 @@ export function DataSyncStatus({ subject, status, deliveryCovered = false, error
       {selected?.preview && <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-gray-600 dark:text-gray-300">{selected.preview}</p>}
       {selected?.keepServer && <p className="text-gray-700 dark:text-gray-200">{t('dataSync.serverAlreadyHolds')}</p>}
       {selected?.canOpen !== false && <p className="text-xs text-gray-500 dark:text-gray-400">{t('dataSync.recoveryHint')}
-        {onDiscardRecovery && recoveryChoices.some(choice => choice.discard) && <> {t('dataSync.recoveryDiscardHint')}</>}</p>}
+        {onDiscardRecovery && recoveryChoices.some(choice => choice.discard) && <> {selected?.discardHint ?? t('dataSync.recoveryDiscardHint')}</>}</p>}
       <div className="flex flex-wrap gap-2">
         {reviewable && !review && onRecover && <button type="button" className={buttonClass} disabled={busy || recoveryLoading}
           onClick={() => run(() => onRecover(reviewable.id))}>{t('dataSync.reviewSavedChange')}</button>}

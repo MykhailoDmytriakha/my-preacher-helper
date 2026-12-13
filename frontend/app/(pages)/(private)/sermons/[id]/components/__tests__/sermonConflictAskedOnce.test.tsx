@@ -481,10 +481,11 @@ describe('typing in the heading without pressing Save before the page is lost', 
       held: async (_owner, _kind, id) => held.has(id),
     } });
     jest.mocked(createBrowserDataEngine).mockImplementation(create);
+    let sequence = 0;
     const type = async (field: HeadingField, words: string) => {
       const tab = create();
       tab.engine.setOwner('owner');
-      const editor = await tab.engine.openEditor(resource, editorIdentity('earlier-tab', resource, 'sermon', words));
+      const editor = await tab.engine.openEditor(resource, editorIdentity('earlier-tab', resource, 'sermon', String(++sequence)));
       const form = editor.form(field, [[field]]);
       await form.begin();
       await form.update(value => ({ ...value, [field]: words }));
@@ -587,5 +588,58 @@ describe('typing in the heading without pressing Save before the page is lost', 
     fireEvent.click(screen.getByTitle('common.save'));
     await screen.findByRole('region', { name: 'dataSync.versionComparison' });
     expect(harness.server.value?.title).toBe('Phone revision');
+  });
+
+  it.each(['title', 'verse'] as const)('distinguishes the initial %s from an interrupted recovery, keeps both until the chosen one is deleted', async field => {
+    const { type, harness } = browserTabs();
+    const words = field === 'title' ? 'Interrupted title' : 'Ruth 1:6';
+    (await type(field, words)).tab.dispose();
+    const page = await openPage(field);
+    await choose(field, words);
+    page.unmount();
+    await act(async () => { await settleEngine(); });
+    await openPage(field);
+    const original = await screen.findByRole('option', { name: 'legacyRecovery.field.' + field + ' · dataSync.originalDraft' });
+    const continuation = screen.getByRole('option', { name: 'legacyRecovery.field.' + field + ' · dataSync.startedRecovery' });
+    const picker = screen.getByRole('combobox', { name: 'dataSync.recoveryLabel' });
+    for (const option of [original, continuation]) {
+      fireEvent.change(picker, { target: { value: (option as HTMLOptionElement).value } });
+      expect(screen.getByText(words)).toBeVisible();
+      expect(screen.getByText(/dataSync.deleteOnlySelectedCopy/)).toBeVisible();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'dataSync.discardRecovery' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'common.discardText.confirm' }));
+    const remaining = await screen.findByRole('option', { name: 'legacyRecovery.field.' + field });
+    expect((remaining as HTMLOptionElement).value).toBe((original as HTMLOptionElement).value);
+    await choose(field, words);
+    expect(harness.transport.send).not.toHaveBeenCalled();
+  });
+
+  it('preserves a corrected continuation as separate words when the initial draft is discarded', async () => {
+    const { type, harness } = browserTabs();
+    (await type('title', 'Initial draft')).tab.dispose();
+    const page = await openPage('title');
+    const input = await choose('title', 'Initial draft');
+    fireEvent.change(input, { target: { value: 'Further corrections' } });
+    await waitFor(() => expect(core!.titleForm.durable).toBe(true));
+    page.unmount();
+    await act(async () => { await settleEngine(); });
+    await openPage('title');
+    const source = await screen.findByRole('option', { name: 'legacyRecovery.field.title · dataSync.originalDraft' });
+    fireEvent.change(screen.getByRole('combobox', { name: 'dataSync.recoveryLabel' }), { target: { value: (source as HTMLOptionElement).value } });
+    expect(screen.getByText('Initial draft')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'dataSync.discardRecovery' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'common.discardText.confirm' }));
+    await choose('title', 'Further corrections');
+    expect(harness.transport.send).not.toHaveBeenCalled();
+  });
+
+  it('does not infer recovery from equal text in two independent drafts', async () => {
+    const { type } = browserTabs();
+    (await type('title', 'Independent words')).tab.dispose();
+    (await type('title', 'Independent words')).tab.dispose();
+    await openPage('title');
+    await waitFor(() => expect(screen.getAllByRole('option', { name: 'legacyRecovery.field.title' })).toHaveLength(2));
+    expect(screen.queryByRole('option', { name: /dataSync.startedRecovery/ })).not.toBeInTheDocument();
   });
 });
