@@ -66,6 +66,18 @@ it('names nothing when the answer shows a sub-point elsewhere than the gesture f
   expect(ready).not.toHaveProperty('outlineSubpointSeen');
 });
 
+it.each([
+  ['a save by another device', saved(1, swappedValue, 'phone')],
+  ['an intervening save', saved(2, swappedValue, 'swap')],
+  ['a different order', saved(1, opening.value!, 'swap')],
+] as const)('does not claim an own adoption on %s', (_label, answer) => {
+  const old = { ...opening, metadata: null };
+  const first = request('swap', swappedValue, old);
+  const ready = prepared(answered(first, answer), { ...move(0), baseline: old });
+  expect(ready).not.toHaveProperty('outlineSubpointSeen');
+  expect(ready.baseline.metadata).toBeNull();
+});
+
 describe('a run of several own commands', () => {
   // A third step before the move: a sub-point is added. The command before the move was itself prepared on an answer.
   const addedValue = value(['question', 'hook'], ['given', 'kept']), finalValue = value(['hook'], ['given', 'kept', 'question']);

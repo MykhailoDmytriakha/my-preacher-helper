@@ -2038,6 +2038,19 @@ export class CommitQueue {
         command[dateTarget.evidence] = action;
       }
     }
+    if (subpointMoves?.length && outlineField && command.kind === 'update'
+      && (command.generation === record.baseline.metadata?.generation
+        || (record.baseline.metadata === null && record.outlineSubpointSeen !== undefined
+          && command.generation === record.working.metadata?.generation && record.outlineSubpointSeen === record.working.metadata?.revision))
+      && command.changes.some(change => change.path[0] === outlineField)) {
+      const preceding = record.outlineSubpointPredecessor, seen = record.outlineSubpointSeen;
+      command.outlineSubpointMoves = subpointMoves.map(move => ({ ...clone(move),
+        // The saved copy the hand worked on got its number after the gesture (`atomicCommits`): the command names it.
+        ...(seen !== undefined && move.observedRevision < seen && { observedRevision: seen }),
+        ...(preceding?.childIds.includes(move.subPointId) && { predecessorOperationId: preceding.operationId }) }));
+      command.dependsOn = [...new Set([...command.dependsOn, ...command.outlineSubpointMoves.flatMap(move =>
+        move.predecessorOperationId ? [move.predecessorOperationId] : [])])];
+    }
     if (command.kind === 'update' && record.sequence === 0 && command.generation === record.baseline.metadata?.generation) {
       const meetingActions = matchingMeetingFieldActions(command.changes, record.groupMeetingFieldActions);
       if (meetingActions) command.groupMeetingFieldActions = meetingActions;
@@ -2070,16 +2083,6 @@ export class CommitQueue {
       if (homileticTitles) command.homileticTitleActions = homileticTitles;
       const homileticMoves = matchingHomileticMoves(command.changes, record.homileticMoveActions);
       if (homileticMoves) command.homileticMoveActions = homileticMoves;
-      const outlineField = outlinePlacementField(command.resource.collection);
-      if (record.outlineSubpointMoves?.length && outlineField && command.changes.some(change => change.path[0] === outlineField)) {
-        const preceding = record.outlineSubpointPredecessor, seen = record.outlineSubpointSeen;
-        command.outlineSubpointMoves = record.outlineSubpointMoves.map(move => ({ ...clone(move),
-          // The saved copy the hand worked on got its number after the gesture (`atomicCommits`): the command names it.
-          ...(seen !== undefined && move.observedRevision < seen && { observedRevision: seen }),
-          ...(preceding?.childIds.includes(move.subPointId) && { predecessorOperationId: preceding.operationId }) }));
-        command.dependsOn = [...new Set([...command.dependsOn, ...command.outlineSubpointMoves.flatMap(move =>
-          move.predecessorOperationId ? [move.predecessorOperationId] : [])])];
-      }
       const homileticReviews = matchingHomileticPositionReviews(command.changes, record);
       if (homileticReviews) command.homileticPositionReviews = homileticReviews;
       if (record.thoughtBoardRepair && command.resource.collection === 'sermons'

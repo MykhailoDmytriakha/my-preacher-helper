@@ -53,7 +53,7 @@ describe('a sub-point moved right after the person\'s own change of the plan', (
   /** The signed move, as the structure writer makes it: the plan shown, the place, and the version of the saved copy. */
   const move = (mac: WorldDevice, editor: ManagedEditor, subPointId: string, gap: OutlineSubpointGap, position?: number) => mac.run(async () => {
     const before = shownPlan(editor), after = placeOutlineSubpoint(before, subPointId, gap, position)!;
-    const stamp = captureOutlineSubpointMove(before, after, subPointId, editor.getState().checkpoint.confirmed.metadata!.revision, mac.clock.capture('owner') ?? null)!;
+    const stamp = captureOutlineSubpointMove(before, after, subPointId, editor.getState().checkpoint.confirmed.metadata?.revision ?? 0, mac.clock.capture('owner') ?? null)!;
     await editor.commit(value => replaceSermonOutline(value as unknown as Sermon, after) as unknown as DocumentData, { kind: 'outline-subpoint-placement', move: stamp });
     return after;
   });
@@ -65,6 +65,72 @@ describe('a sub-point moved right after the person\'s own change of the plan', (
   };
   const swapped = (plan: SermonOutline): SermonOutline => ({ ...plan, introduction: [{ ...plan.introduction[0], subPoints: [sub('question', 1000), sub('hook', 2750)] }] });
   const underGrace: OutlineSubpointGap = { parentId: 'grace', previous: 'given', next: 'received' };
+
+  it.each(['old sermon', 'old sermon then reopen', 'move twice', 'new sermon'] as const)(
+    'keeps a move made before the answer that first names the sermon (%s)', async mode => {
+      world = new DeviceWorld();
+      if (mode !== 'new sermon') world.server.documents.set('sermons/sermon-x', JSON.parse(JSON.stringify(seed())));
+      const mac = await world.device('mac');
+      let editor = await mac.open(sermonRef, mode === 'new sermon');
+      expect(editor.getState().checkpoint.confirmed.metadata).toBeNull();
+      mac.goOffline();
+      jest.mocked(requestOwnerJson).mock.calls.length = 0;
+      await mac.run(() => editor.commit(() => ({ ...seed(), title: 'Prepared while offline' })));
+      if (mode === 'old sermon then reopen') {
+        await mac.leave(sermonRef, false);
+        await mac.reload();
+        mac.goOffline();
+        editor = await mac.open(sermonRef);
+      }
+      const first = await move(mac, editor, 'question', underGrace);
+      const last = mode === 'move twice'
+        ? await move(mac, editor, 'question', { parentId: 'faith', previous: null, next: null })
+        : first;
+      await mac.goOnline();
+      expect(await world.questions()).toEqual([]);
+      expect(await stored()).toEqual(last);
+      expect(await kept()).toEqual({ under: mode === 'move twice' ? ['faith', 'faith'] : ['grace', 'grace'],
+        writes: mode === 'move twice' ? 2 : 1 });
+      expect(named()).toEqual(mode === 'new sermon' ? [[1]] : mode === 'move twice' ? [[], [1], [2]] : [[], [1]]);
+    });
+
+  it.each([true, false])('respects the later move on the phone during the first save of an old sermon (clock %s)', async clock => {
+    world = new DeviceWorld();
+    world.server.documents.set('sermons/sermon-x', JSON.parse(JSON.stringify(seed())));
+    const mac = await world.device('mac');
+    const editor = await mac.open(sermonRef);
+    expect(editor.getState().checkpoint.confirmed.metadata).toBeNull();
+    if (!clock) jest.spyOn(mac.clock, 'capture').mockReturnValue(undefined);
+    mac.goOffline();
+    await mac.run(() => editor.commit(value => ({ ...value!, title: 'New heading' })));
+    await move(mac, editor, 'question', underGrace);
+    // Only the title has reached the server when the phone reads the plan.
+    const send = mac.transport.send;
+    mac.transport.send = async command => {
+      const result = await send(command);
+      mac.goOffline();
+      mac.transport.send = send;
+      return result;
+    };
+    await mac.goOnline();
+    expect((await world.snapshot(sermonRef)).metadata?.revision).toBe(1);
+    await world.advance(60_000);
+    const phone = await world.device('phone');
+    const other = await phone.open(sermonRef);
+    phone.goOffline();
+    const last = await move(phone, other, 'question', { parentId: 'faith', previous: null, next: null });
+    await mac.goOnline();
+    expect(await kept()).toEqual({ under: ['grace', 'grace'], writes: 1 });
+    await phone.goOnline();
+    if (!clock) {
+      expect(await world.questions()).toMatchObject([{ device: 'phone', kind: 'conflict' }]);
+      expect(await kept()).toEqual({ under: ['grace', 'grace'], writes: 1 });
+      return;
+    }
+    expect(await world.questions()).toEqual([]);
+    expect(await stored()).toEqual(last);
+    expect(await kept()).toEqual({ under: ['faith', 'faith'], writes: 2 });
+  });
 
   it('does not restore a point removed while an earlier sub-point move was waiting to be delivered', async () => {
     const { mac, editor } = await open();

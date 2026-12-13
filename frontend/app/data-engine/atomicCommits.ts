@@ -258,8 +258,14 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       // The server needs the original section lists to tell an already repaired companion from the card the person moved.
       return { ...record, initialized: true, working: { ...snapshot, value: ancestor }, intended: record.value };
     }
-    if (sameGeneration && record.outlineSubpointMoves?.length && ancestor && record.value && snapshot.value
-      && outlinePlacementField(snapshot.resource.collection)) {
+    const field = record.outlineSubpointMoves?.length ? outlinePlacementField(snapshot.resource.collection) : undefined;
+    const ownSince = field ? ownRunAfter(predecessor)?.base : undefined;
+    const samePlaces = field && showsOutlineSubpoints(snapshot.value?.[field], predecessor.value?.[field]);
+    // An old sermon gets its first generation with its first save. Only this device's entire run
+    // from that save can name it. A new document also has to match its queued creation.
+    const firstSave = snapshot.resource.collection === 'sermons' && record.baseline.metadata === null
+      && (record.baseline.value !== null || ordered) && ownSince === 0 && samePlaces;
+    if ((sameGeneration || firstSave) && record.outlineSubpointMoves?.length && field && ancestor && record.value && snapshot.value) {
       // The prior ACK may already show the desired placement through a different
       // gesture. Preserve the actual authored frames for the server's comparison.
       const predecessorId = predecessor.result.committed?.operationId ?? predecessor.result.operationId;
@@ -274,10 +280,8 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       // the rule a gesture made after the answer uses). So a chain of the person's own steps is taken as made,
       // with no question about a step of their own. The stamps stay as authored. A write of another device in
       // between, or sub-points standing elsewhere, names nothing, and the server compares as before.
-      const field = outlinePlacementField(snapshot.resource.collection)!;
-      const ownSince = ownRunAfter(predecessor)?.base;
-      const seen = snapshot.metadata && ownSince !== undefined && record.outlineSubpointMoves.every(move => move.observedRevision >= ownSince)
-        && showsOutlineSubpoints(snapshot.value[field], predecessor.value?.[field]) ? snapshot.metadata.revision : undefined;
+      const seen = snapshot.metadata && samePlaces && ownSince !== undefined
+        && record.outlineSubpointMoves.every(move => move.observedRevision >= ownSince) ? snapshot.metadata.revision : undefined;
       // A move captured during delivery may already show a newer server revision
       // than its queued predecessor. The gesture owns the rows, never the counters.
       const revision = readField(snapshot.value, ['rev']);
