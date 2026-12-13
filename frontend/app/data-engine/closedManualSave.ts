@@ -1,10 +1,11 @@
-import { preparationTextField, preparationTextPathForSlot } from '@/utils/preparationFieldValues';
+import { preparationSavePathForSlot, preparationVersePath } from '@/utils/preparationFieldValues';
 
 import { isSermonChurch } from './churchFieldValue';
 import { closedCalendarSave } from './closedCalendarSave';
 import { closedSermonCalendarProof, readClosedSermonCalendarField } from './closedSermonDate';
 import { restoreCommandActionTimes } from './commandActionTimes';
 import { plainPreachDateSave, PREACH_DATE_SELECTION } from './datedRowAction';
+import { capturedDocumentField, documentFieldTargets } from './documentFieldAction';
 import { readManualScopeIdentity } from './editorIdentity';
 import { writeField } from './fieldValues';
 import { diffFields, equalValues, readField } from './protocol';
@@ -28,7 +29,9 @@ export function readClosedManualField(value: DocumentData, { path, calendarRow }
 
 const SERIES_TEXT_FIELDS = ['bookOrTopic', 'description'];
 const UPDATE_COMMAND_KEYS = ['protocol', 'kind', 'operationId', 'owner', 'resource', 'generation', 'dependsOn', 'changes', 'provisionalActionTimes'];
-const PREPARATION_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'sermonPreparationTextActions']);
+const preparationFields = documentFieldTargets('sermons').filter(target =>
+  target.action === 'sermonPreparationTextActions' || target.action === 'sermonThesisFieldActions'
+    || target.action === 'sermonGoalTypeAction' || target.action === 'sermonRepeatedWordsAction');
 const SERIES_UPDATE_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'seriesFieldActions']);
 const PREACH_DATE_EDITOR_COMMAND_KEYS = new Set([...UPDATE_COMMAND_KEYS, 'preachDateAction', 'preachDateFieldActions', 'preachStatusActions', 'sermonTextObservedRevision']);
 const SERMON_TEXT_FIELDS = ['title', 'verse'];
@@ -41,8 +44,8 @@ const SERMON_METADATA_UPDATE_COMMAND_KEYS = new Set([
 
 export function canCheckClosedManualSave(resource: ResourceRef, slot: string, selection: readonly ManualPath[]): boolean {
   if (resource.collection === 'sermons') {
-    const text = preparationTextPathForSlot(slot);
-    if (text) return equalValues(selection, [text]);
+    const preparation = preparationSavePathForSlot(slot);
+    if (preparation) return equalValues(selection, [preparation]);
     if (plainPreachDateSave(slot)) return equalValues(selection, PREACH_DATE_SELECTION);
     return slot === 'sermon-metadata'
       ? SERMON_TEXT_FIELDS.every(field => selection.some(path => equalValues(path, [field])))
@@ -72,23 +75,43 @@ function matchesSeriesMetadataField(change: FieldChange, pairedTitle: boolean): 
   return !!policy && (change.after.exists ? policy.accepts(change.after.value) : 'optional' in policy);
 }
 
-/** The transport writes preparation as a whole. Rebuild it from just this one field before trusting a match. */
-function closedPreparationText(path: readonly string[], stage: readonly FieldChange['after'][], changes: FieldChange[], submitted: FieldChange[],
-  request: CommitRequest, command: Extract<NonNullable<CommitRequest['command']>, { kind: 'update' }>): ClosedManualField[] | undefined {
-  const field = preparationTextField(path);
+type SavedUpdate = Extract<NonNullable<CommitRequest['command']>, { kind: 'update' }>;
+
+function preparationAction(path: readonly string[], after: FieldChange['after'], request: CommitRequest, command: SavedUpdate) {
+  // The passage is a document field. Its command carries strings, while nested fields carry FieldValue.
+  if (equalValues(path, preparationVersePath)) {
+    const verse = request.sermonVerseAction;
+    if (!verse || typeof verse.before !== 'string' || typeof verse.after !== 'string' || !verse.after.trim()) return;
+    return { action: 'sermonVerseAction', sent: command.sermonVerseAction, timePath: ['sermonVerseAction', 'time'],
+      captured: { ...verse, before: { exists: true, value: verse.before }, after: { exists: true, value: verse.after } } };
+  }
+  const target = preparationFields.find(item => equalValues(item.path, path));
+  if (!target || !target.accepts(after.value)) return;
+  const { action, field } = target;
+  const grouped = action === 'sermonThesisFieldActions' || action === 'sermonPreparationTextActions';
+  if (grouped && (Object.keys(command[action] ?? {}).length !== 1 || Object.keys(request[action] ?? {}).length !== 1)) return;
+  const sent = action === 'sermonThesisFieldActions' ? command.sermonThesisFieldActions?.[field]
+    : action === 'sermonPreparationTextActions' ? command.sermonPreparationTextActions?.[field] : command[action];
+  return { action, sent, captured: capturedDocumentField(request, target), timePath: grouped ? [action, field, 'time'] : [action, 'time'] };
+}
+
+/** Rebuild the submitted root from just this one field before trusting a match. */
+function closedPreparationField(path: readonly string[], stage: readonly FieldChange['after'][], changes: FieldChange[], submitted: FieldChange[],
+  request: CommitRequest, command: SavedUpdate): ClosedManualField[] | undefined {
   const [change] = changes, [after] = stage;
-  if (!field || !request.baseline.value || changes.length !== 1 || !equalValues(change.path, ['preparation'])
-    || !equalValues(changes, submitted) || stage.length !== 1 || !after.exists || typeof after.value !== 'string'
-    || !equalValues(readField(writeField(request.baseline.value, path, after), change.path), change.after)
-    || Object.entries(command).some(([key, value]) => value !== undefined && !PREPARATION_UPDATE_COMMAND_KEYS.has(key))) return;
-  const sent = command.sermonPreparationTextActions?.[field], captured = request.sermonPreparationTextActions?.[field];
-  if (!sent || !captured || Object.keys(command.sermonPreparationTextActions ?? {}).length !== 1
-    || Object.keys(request.sermonPreparationTextActions ?? {}).length !== 1
+  if (!request.baseline.value || changes.length !== 1 || !equalValues(change.path, [path[0]])
+    || !equalValues(changes, submitted) || stage.length !== 1 || !after.exists
+    || !equalValues(readField(writeField(request.baseline.value, path, after), change.path), change.after)) return;
+  const proof = preparationAction(path, after, request, command);
+  if (!proof || Object.entries(command).some(([key, value]) => value !== undefined && key !== proof.action && !UPDATE_COMMAND_KEYS.includes(key))) return;
+  const { sent, captured, timePath } = proof;
+  // A deliberate answer to a comparison has its own semantics, even if the words coincide.
+  if (!sent || !captured || ('reviewed' in sent && sent.reviewed) || ('reviewed' in captured && captured.reviewed)
     || sent.predecessorOperationId || captured.predecessorOperationId || sent.observedRevision !== request.baseline.metadata?.revision
     || captured.observedRevision !== sent.observedRevision || !equalValues(captured.after, after)
     || !equalValues(captured.before, readField(request.baseline.value, path))) return;
   if (command.provisionalActionTimes !== undefined && (restoreCommandActionTimes(command, () => undefined) !== command
-    || !command.provisionalActionTimes.every(item => equalValues(item.path, ['sermonPreparationTextActions', field, 'time'])))) return;
+    || !command.provisionalActionTimes.every(item => equalValues(item.path, timePath)))) return;
   if (request.result?.kind === 'conflict' && !request.result.conflicts.every(detail =>
     equalValues(detail.path, path) && equalValues(detail.mine, after) && equalValues(detail.base, captured.before))) return;
   return [{ path: [...path], after }];
@@ -117,8 +140,8 @@ export function closedManualSave(source: StoredManualScope, request: CommitReque
   const changes = diffFields(request.baseline.value, request.value).filter(authored);
   const submitted = command.changes.filter(authored);
   const plainDate = plainPreachDateSave(source.slot);
-  const preparation = preparationTextPathForSlot(source.slot);
-  const compared = preparation ? closedPreparationText(preparation, record.stage, changes, submitted, request, command)
+  const preparation = preparationSavePathForSlot(source.slot);
+  const compared = preparation ? closedPreparationField(preparation, record.stage, changes, submitted, request, command)
     : plainDate ? closedPreachDateEditorSave(plainDate, record.stage, changes, submitted, request, command)
     : closedDocumentSaveFields(source, request, command, changes, submitted);
   if (compared) return { request, compared, generation, value: request.value };

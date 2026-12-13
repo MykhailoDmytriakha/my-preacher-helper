@@ -38,10 +38,6 @@ export function preparationTextField(path: readonly string[]): PreparationTextFi
   return target.length === path.length && target.every((part, index) => part === path[index]) ? field : undefined;
 }
 
-export const preparationSlot = (path: readonly string[]) => `prep-${path.slice(1).join('-')}`;
-const textSlots = new Map(Object.values(preparationTextPaths).map(path => [preparationSlot(path), path]));
-export const preparationTextPathForSlot = (slot: string) => textSlots.get(slot);
-
 export const preparationThesisPaths = {
   questionWord: ['preparation', 'thesis', 'questionWord'],
   pluralKey: ['preparation', 'thesis', 'pluralKey'],
@@ -53,6 +49,16 @@ export function preparationThesisField(path: readonly string[]): SermonThesisFie
   if (path.length !== 3 || !Object.hasOwn(preparationThesisPaths, field)) return undefined;
   return preparationThesisPaths[field].every((part, index) => part === path[index]) ? field : undefined;
 }
+
+export const preparationGoalTypePath = ['preparation', 'preachingGoal', 'type'] as const;
+export const repeatedWordsPath = ['preparation', 'textContext', 'repeatedWords'] as const;
+export const preparationVersePath = ['verse'] as const;
+// The passage lives at the document root. Its original preparation slot is "prep-".
+export const preparationSlot = (path: readonly string[]) => `prep-${path.slice(1).join('-')}`;
+const savedFields = [...Object.values(preparationTextPaths), ...Object.values(preparationThesisPaths),
+  preparationGoalTypePath, repeatedWordsPath, preparationVersePath];
+const savedSlots = new Map(savedFields.map(path => [preparationSlot(path), path]));
+export const preparationSavePathForSlot = (slot: string) => savedSlots.get(slot);
 
 export const preparationConfirmationPaths = {
   readAndPrayedConfirmed: ['preparation', 'spiritual', 'readAndPrayedConfirmed'],
@@ -82,7 +88,6 @@ export type PreparationPlanItem = { id: string; title: string };
 export const trimmedPreparationText: PreparationValue<string> = {
   read: value => typeof value === 'string' ? value : '', save: value => value.trim(), describe: value => value,
 };
-export const repeatedWordsPath = ['preparation', 'textContext', 'repeatedWords'] as const;
 export const preparationWords: PreparationValue<string> = {
   read: value => typeof value === 'string' ? value : Array.isArray(value) ? value.join(', ') : '',
   save: value => value.split(',').map(word => word.trim()).filter(Boolean), describe: value => value,

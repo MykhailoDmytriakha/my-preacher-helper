@@ -1,5 +1,5 @@
 import { isGroupStatus } from '@/utils/groupDocument';
-import { isSermonGoalType, preparationConfirmationPaths, preparationTextPaths, preparationThesisPaths, repeatedWordsPath, type PreparationConfirmation, type PreparationTextField, type SermonGoalType, type SermonThesisField } from '@/utils/preparationFieldValues';
+import { isSermonGoalType, preparationConfirmationPaths, preparationGoalTypePath, preparationTextPaths, preparationThesisPaths, repeatedWordsPath, type PreparationConfirmation, type PreparationTextField, type SermonGoalType, type SermonThesisField } from '@/utils/preparationFieldValues';
 import { isOrdinaryStudyNote, isOrdinaryStudyNoteType, isStudyNoteBodyDocument, type OrdinaryStudyNoteType } from '@/utils/studyNoteType';
 
 import { ACCOUNT_PREFERENCE_TARGETS, type AccountPreferenceField, type AccountPreferenceTarget } from './accountPreference';
@@ -124,7 +124,7 @@ export type GroupStatusHistoryPage = {
 
 const SERMON_CHURCH = { field: 'church', action: 'sermonChurchAction', proof: 'sermonChurch', causal: true } as const;
 
-export const SERMON_GOAL_TYPE = { field: 'type', path: ['preparation', 'preachingGoal', 'type'],
+export const SERMON_GOAL_TYPE = { field: 'type', path: preparationGoalTypePath,
   action: 'sermonGoalTypeAction', proof: 'sermonGoalType', causal: true, optional: true, accepts: isSermonGoalType } as const;
 
 export type { SermonThesisField } from '@/utils/preparationFieldValues';

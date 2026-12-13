@@ -1,5 +1,5 @@
 import { usePreparationField, usePreparationTextField } from '@/hooks/usePreparationTextField';
-import { isSermonGoalType, preparationPlan, preparationTextPaths, preparationThesisPaths, preparationWords, repeatedWordsPath, trimmedPreparationText } from '@/utils/preparationFieldValues';
+import { isSermonGoalType, preparationGoalTypePath, preparationPlan, preparationTextPaths, preparationThesisPaths, preparationVersePath, preparationWords, repeatedWordsPath, trimmedPreparationText } from '@/utils/preparationFieldValues';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { ResourceRef } from '@/data-engine/types';
@@ -7,7 +7,7 @@ import type { ResourceRef } from '@/data-engine/types';
 const captureMetadataTime = { captureMetadataTime: true } as const;
 
 /** The preparation's 25 independently staged fields share the page's canonical document. */
-export function useSermonPreparationFields(prepResource: ResourceRef | null, shownText?: string) {
+export function useSermonPreparationFields(prepResource: ResourceRef | null, shownCopy?: string) {
   const { t } = useTranslation();
   const mainIdeaContext = usePreparationTextField(prepResource, preparationTextPaths.contextIdea, 'wizard.steps.mainIdea.contextIdea.title');
   const mainIdeaText = usePreparationTextField(prepResource, preparationTextPaths.textIdea, 'wizard.steps.mainIdea.textIdea.title');
@@ -27,11 +27,11 @@ export function useSermonPreparationFields(prepResource: ResourceRef | null, sho
   const thesisSermonInOneSentence = usePreparationTextField(prepResource, preparationTextPaths.sermonInOneSentence, 'wizard.steps.thesis.oneSentence.sermonLabel');
   const authorIntentField = usePreparationTextField(prepResource, preparationTextPaths.authorIntent, 'wizard.steps.exegeticalPlan.authorIntent.title');
   const modernTranslationField = usePreparationTextField(prepResource, preparationTextPaths.modernTranslation, 'wizard.steps.homileticPlan.fields.modernTranslation.label', { valid: value => value.trim().length > 0 });
-  const contextVerse = usePreparationField(prepResource, ['verse'], 'wizard.steps.textContext.passageInput.label', { ...trimmedPreparationText, valid: value => value.trim().length > 0 }, captureMetadataTime);
+  const contextVerse = usePreparationField(prepResource, preparationVersePath, 'wizard.steps.textContext.passageInput.label', { ...trimmedPreparationText, valid: value => value.trim().length > 0 }, captureMetadataTime);
   const passageSummary = usePreparationField(prepResource, preparationTextPaths.passageSummary, 'wizard.steps.textContext.passageSummary.title', trimmedPreparationText);
   const contextNotes = usePreparationTextField(prepResource, preparationTextPaths.contextNotes, 'wizard.steps.textContext.actions.findContext');
   const repeatedWords = usePreparationField(prepResource, repeatedWordsPath, 'wizard.steps.textContext.actions.findRepeatedWords', preparationWords, captureMetadataTime);
-  const goalType = usePreparationField<string>(prepResource, ['preparation', 'preachingGoal', 'type'], 'wizard.steps.goals.goal.typeLabel', {
+  const goalType = usePreparationField<string>(prepResource, preparationGoalTypePath, 'wizard.steps.goals.goal.typeLabel', {
     ...trimmedPreparationText, valid: isSermonGoalType,
     describe: value => t(value ? `wizard.steps.goals.goal.types.${value}` : 'wizard.steps.goals.goal.typePlaceholder'),
   }, captureMetadataTime);
@@ -51,15 +51,15 @@ export function useSermonPreparationFields(prepResource: ResourceRef | null, sho
     ?? thesisSermonInOneSentence.decision ?? authorIntentField.decision ?? modernTranslationField.decision ?? contextVerse.decision ?? passageSummary.decision ?? contextNotes.decision ?? repeatedWords.decision ?? goalType.decision ?? updatedPlan.decision ?? sermonPlan.decision;
   // The header already offers this exact copy. Distinct drafts remain available next to their fields.
   const visible = <T extends typeof mainIdeaContext>(binding: T) => {
-    if (!shownText || decision || !binding.recovery.choices.some(item => item.id === shownText)) return binding;
-    return { ...binding, recovery: { ...binding.recovery, choices: binding.recovery.choices.filter(item => item.id !== shownText) } };
+    if (!shownCopy || decision || !binding.recovery.choices.some(item => item.id === shownCopy)) return binding;
+    return { ...binding, recovery: { ...binding.recovery, choices: binding.recovery.choices.filter(item => item.id !== shownCopy) } };
   };
   return { decision,
     mainIdeaFields: { contextIdea: visible(mainIdeaContext), textIdea: visible(mainIdeaText), argumentation: visible(mainIdeaArgumentation) },
     authorIntentField: visible(authorIntentField), modernTranslationField: visible(modernTranslationField),
     homileticPlanFields: { updatedPlan, sermonPlan },
-    textContextFields: { verse: contextVerse, passageSummary: visible(passageSummary), contextNotes: visible(contextNotes), repeatedWords },
-    thesisFields: { exegetical: visible(thesisExegetical), whyPreach: visible(thesisWhyPreach), impactOnChurch: visible(thesisImpactOnChurch), practicalQuestions: visible(thesisPracticalQuestions), homiletical: visible(thesisHomiletical), questionWord: thesisQuestionWord, pluralKey: thesisPluralKey, transitionSentence: visible(thesisTransitionSentence), oneSentence: visible(thesisOneSentence), sermonInOneSentence: visible(thesisSermonInOneSentence) },
-    goalFields: { timelessTruth: visible(timelessTruth), christConnection: visible(christConnection), statement: visible(goalStatement), type: goalType },
+    textContextFields: { verse: visible(contextVerse), passageSummary: visible(passageSummary), contextNotes: visible(contextNotes), repeatedWords: visible(repeatedWords) },
+    thesisFields: { exegetical: visible(thesisExegetical), whyPreach: visible(thesisWhyPreach), impactOnChurch: visible(thesisImpactOnChurch), practicalQuestions: visible(thesisPracticalQuestions), homiletical: visible(thesisHomiletical), questionWord: visible(thesisQuestionWord), pluralKey: visible(thesisPluralKey), transitionSentence: visible(thesisTransitionSentence), oneSentence: visible(thesisOneSentence), sermonInOneSentence: visible(thesisSermonInOneSentence) },
+    goalFields: { timelessTruth: visible(timelessTruth), christConnection: visible(christConnection), statement: visible(goalStatement), type: visible(goalType) },
   };
 }

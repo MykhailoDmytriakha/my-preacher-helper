@@ -4,7 +4,7 @@ import { v5 as uuidV5 } from 'uuid';
 import { isConnectionFailure } from '@/utils/connectionFailure';
 import { answerWithin } from '@/utils/deviceStorage';
 import { noteCaptureWriter } from '@/utils/draftCaptureRecovery.client';
-import { preparationTextPathForSlot } from '@/utils/preparationFieldValues';
+import { preparationSavePathForSlot } from '@/utils/preparationFieldValues';
 import { isOrdinaryStudyNote } from '@/utils/studyNoteType';
 
 import { ATOMIC_PROJECTION_KINDS } from './acceptedProjectionIndex';
@@ -4936,7 +4936,7 @@ export class DataEngine {
       }, GROUP_MEETING_SAVE_DELAY);
     }
     const canChooseMatchingSavedCopy = canCheckClosedManualSave(resource, slot, selection) && this.options.commits.validatesClosedManualSource && store.pinRecovery;
-    const preparation = resource.collection === 'sermons' && preparationTextPathForSlot(slot);
+    const preparation = resource.collection === 'sermons' && preparationSavePathForSlot(slot);
     const protectsOtherManualStages = slot === 'sermon-metadata' || Boolean(plainPreachDateSave(slot));
     const matchingSaveSource = (source: StoredManualScope) => {
       const checkpoint = parent.controller?.getState().checkpoint;

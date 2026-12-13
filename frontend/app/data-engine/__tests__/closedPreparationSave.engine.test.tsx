@@ -3,6 +3,9 @@ import { deferred } from '@test-utils/deferred';
 import { documentEngineHarness, settleEngine } from '@test-utils/documentEngineHarness';
 
 import { useSermonCoreDataDocument } from '@/(pages)/(private)/sermons/[id]/hooks/useSermonCoreDataDocument';
+import GoalsStepContent from '@/components/sermon/prep/GoalsStepContent';
+import TextContextStepContent from '@/components/sermon/prep/TextContextStepContent';
+import ThesisStepContent from '@/components/sermon/prep/ThesisStepContent';
 import MainIdeaStepContent from '@/components/sermon/prep/MainIdeaStepContent';
 
 import { createBrowserDataEngine } from '../browser.client';
@@ -12,6 +15,8 @@ import { DataSyncStatus } from '../DataSyncStatus';
 import { retirableEditorIdentity } from '../editorIdentity';
 import { createIndexedDbManualScopes } from '../manualScopes.client';
 import { DataDocumentProvider, DataEngineProvider } from '../react.client';
+
+import type { DocumentData } from '../types';
 
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' } }) }));
@@ -27,18 +32,27 @@ const context = 'wizard.steps.mainIdea.contextIdea.placeholder';
 const other = 'wizard.steps.mainIdea.textIdea.placeholder';
 const keep = { name: 'dataSync.keepServerVersion' };
 
-function Preparation({ folded }: { folded?: boolean }) {
+type Section = 'mainIdea' | 'thesis' | 'preachingGoal' | 'textContext';
+
+function Preparation({ folded, section }: { folded?: boolean; section: Section }) {
   const core = useSermonCoreDataDocument(resource.id);
   return <>
     <DataSyncStatus subject={core.syncSubject ?? core.recoveryIdentity} status={core.status} comparison={core.syncComparison}
       onRetry={core.retry} onKeepLocal={core.keepLocal} onAcceptRemote={core.acceptRemote} {...core.headerRecovery} />
-    {!folded && <MainIdeaStepContent contextIdea={core.mainIdeaFields.contextIdea} textIdea={core.mainIdeaFields.textIdea} />}
+    {!folded && section === 'textContext' && <TextContextStepContent fields={core.textContextFields} />}
+    {section === 'thesis' && <ThesisStepContent fields={core.thesisFields} />}
+    {section === 'preachingGoal' && <GoalsStepContent goalType={core.goalFields.type} goalStatement={core.goalFields.statement} />}
+    {!folded && section === 'mainIdea' && <MainIdeaStepContent contextIdea={core.mainIdeaFields.contextIdea} textIdea={core.mainIdeaFields.textIdea} />}
   </>;
 }
 
-function prepare() {
+function prepare(section: Section = 'mainIdea') {
   let sequence = 0;
-  const h = documentEngineHarness({ resource, value: initial,
+  const opening: DocumentData = section === 'thesis' ? { thesis: { questionWord: 'When?', pluralKey: 'Promises', transitionSentence: 'First thought' } }
+    : section === 'preachingGoal' ? { preachingGoal: { type: 'informative', statement: 'First thought' } }
+    : section === 'textContext' ? { textContext: textOpening }
+    : initial.preparation;
+  const h = documentEngineHarness({ resource, value: { ...initial, preparation: opening },
     metadata: { protocol: 1, generation: 'original', revision: 1, deleted: false } },
   { editorLeases: { acquire: async () => ({ id: 'lease-' + (++sequence), release: async () => undefined }) } });
   jest.mocked(createBrowserDataEngine).mockImplementation(() => ({
@@ -46,7 +60,7 @@ function prepare() {
     editorId: (ref, slot = 'default') => retirableEditorIdentity('one-tab', ref, slot, String(++sequence)),
   }));
   const page = (collapsed = false) => <DataEngineProvider><DataDocumentProvider resource={resource} options={{ slot: 'sermon' }}>
-    <Preparation folded={collapsed} />
+    <Preparation folded={collapsed} section={section} />
   </DataDocumentProvider></DataEngineProvider>;
   return { h, page };
 }
@@ -253,4 +267,188 @@ it('keeps both deliberate Saves of the very same words in two earlier editors', 
     await waitFor(() => expect(Array.from(list.options, option => option.value).filter(Boolean).sort()).toEqual(sources.map(row => row.scopeId).sort()));
     expect(h.transport.send).toHaveBeenCalledTimes(2);
   } finally { reopened.unmount(); await act(settleEngine); }
+});
+
+const briefFields = [
+  { field: 'questionWord', word: 'How?', other: 'Why?', placeholder: 'questionPh' },
+  { field: 'pluralKey', word: 'Gifts', other: 'Gift', placeholder: 'pluralKeyPh' },
+  { field: 'type', word: 'didactic', other: 'proclamation', placeholder: '' },
+] as const;
+
+async function reopenBrief({ field, word, placeholder }: typeof briefFields[number]) {
+  const goal = field === 'type';
+  const section = goal ? 'preachingGoal' : 'thesis';
+  const { h, page } = prepare(section);
+  const input = () => goal ? screen.getByLabelText('wizard.steps.goals.goal.typeLabel')
+    : screen.getByPlaceholderText('wizard.steps.thesis.oneSentence.' + placeholder);
+  const first = render(page());
+  try {
+    await waitFor(() => expect(input()).toBeEnabled());
+    jest.mocked(h.transport.send).mockImplementationOnce(async command => ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+    fireEvent.change(input(), { target: { value: word } });
+    fireEvent.click(screen.getByTitle('actions.save'));
+    await waitFor(async () => expect((await h.commits.list('owner'))[0]?.state).toBe('refused'));
+  } finally { first.unmount(); await act(settleEngine); }
+  const [request] = await h.commits.list('owner');
+  const source = (await createIndexedDbManualScopes().list('owner', resource)).find(row => row.scopeId === request.editorId);
+  expect(source?.record).toMatchObject({ active: false, stage: [{ exists: true, value: word }], predecessor: { id: request.id } });
+  if (!source || request.command?.kind !== 'update') throw new Error('The closed Save is missing');
+  const later = 'New thought written on the phone';
+  const preparation = (value: string): DocumentData => goal ? { preachingGoal: { type: value, statement: later } }
+    : { thesis: { questionWord: 'When?', pluralKey: 'Promises', transitionSentence: later, [field]: value } };
+  const stored = preparation(word);
+  h.silentRemote({ preparation: stored });
+  const returned = render(page());
+  await act(settleEngine);
+  return { h, source, request, returned, input, stored, preparation, later };
+}
+
+it.each(briefFields)('checks a closed short field ($field) without replacing a later sentence', async row => {
+  const { h, source, request, returned, input, stored, later } = await reopenBrief(row);
+  const { field, word } = row;
+  try {
+    const button = await screen.findByRole('button', keep);
+    const label = field === 'type' ? 'wizard.steps.goals.goal.typeLabel'
+      : 'wizard.steps.thesis.oneSentence.' + (field === 'questionWord' ? 'questionLabel' : 'pluralKeyLabel');
+    expect(button.parentElement?.parentElement).toHaveTextContent(label);
+    expect(button.parentElement?.parentElement).toHaveTextContent(field === 'type' ? 'wizard.steps.goals.goal.types.didactic' : word);
+    expect(screen.queryByLabelText('dataSync.recoveryLabel')).not.toBeInTheDocument();
+    const command = request.command;
+    if (command?.kind !== 'update') throw new Error('Missing command');
+    const reviewed = field === 'type'
+      ? { ...command, sermonGoalTypeAction: { ...command.sermonGoalTypeAction!, reviewed: true as const } }
+      : { ...command, sermonThesisFieldActions: { [field]: { ...command.sermonThesisFieldActions![field]!, reviewed: true as const } } };
+    expect(closedManualSave(source, { ...request, command: reviewed })).toBeUndefined();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('button', keep)).not.toBeInTheDocument());
+    await act(settleEngine);
+    expect(input()).toHaveValue(word);
+    expect(await screen.findByDisplayValue(later)).toBeVisible();
+    expect(h.server.value?.preparation).toEqual(stored);
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect((await h.commits.list('owner')).some(item => item.state === 'refused')).toBe(false);
+  } finally { returned.unmount(); await act(settleEngine); }
+});
+
+it.each(briefFields)('rechecks $field if the phone saved a different choice after the button appeared', async row => {
+  const { h, request, returned, preparation } = await reopenBrief(row);
+  try {
+    const button = await screen.findByRole('button', keep);
+    const latest = preparation(row.other);
+    h.silentRemote({ preparation: latest });
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('button', keep)).not.toBeInTheDocument());
+    await act(settleEngine);
+    expect(h.server.value?.preparation).toEqual(latest);
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect((await h.commits.list('owner')).find(item => item.id === request.id)?.state).toBe('refused');
+    expect(await screen.findByLabelText('dataSync.recoveryLabel')).toBeVisible();
+  } finally { returned.unmount(); await act(settleEngine); }
+});
+
+it.each(briefFields)('keeps a new local edit of $field made during the final check', async row => {
+  const { h, returned, request, input, stored } = await reopenBrief(row);
+  const started = deferred(), paused = deferred();
+  try {
+    const button = await screen.findByRole('button', keep);
+    jest.mocked(h.transport.read).mockImplementationOnce(async () => { started.resolve(); await paused.promise; return h.server; });
+    fireEvent.click(button);
+    await act(async () => { await started.promise; });
+    fireEvent.change(input(), { target: { value: row.other } });
+    await act(async () => { paused.resolve(); await settleEngine(); });
+    expect(input()).toHaveValue(row.other);
+    expect(h.server.value?.preparation).toEqual(stored);
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect((await h.commits.list('owner')).find(item => item.id === request.id)?.state).toBe('refused');
+    expect((await createIndexedDbManualScopes().list('owner', resource)).some(entry => entry.record.stage[0].value === row.other)).toBe(true);
+  } finally { paused.resolve(); returned.unmount(); await act(settleEngine); }
+});
+
+const textOpening = { contextNotes: 'The words were read', passageSummary: 'In a letter', repeatedWords: ['Original'] };
+const textContextInput = (label: string) => screen.getByPlaceholderText('wizard.steps.textContext.' + label + '.placeholder');
+
+type TextEdit = { field: keyof typeof textOpening | 'verse'; label: string; raw: string; stored: string | string[] };
+const repeated: TextEdit = { field: 'repeatedWords', label: 'repeatedInput', raw: '  grace, ,peace, grace  ', stored: ['grace', 'peace', 'grace'] };
+const textCases: TextEdit[] = [
+  repeated,
+  { field: 'repeatedWords', label: 'repeatedInput', raw: '', stored: [] },
+  { field: 'contextNotes', label: 'contextInput', raw: 'Written later', stored: 'Written later' },
+  { field: 'passageSummary', label: 'passageSummary', raw: '  Many promises  ', stored: 'Many promises' },
+  { field: 'verse', label: 'passageInput', raw: '  Acts 16  ', stored: 'Acts 16' },
+];
+
+async function reopenTextContext({ field, label, raw, stored }: TextEdit) {
+  const { h, page } = prepare('textContext');
+  const first = render(page());
+  try {
+    await waitFor(() => expect(textContextInput(label)).toBeEnabled());
+    jest.mocked(h.transport.send).mockImplementationOnce(async command => ({ kind: 'refused', operationId: command.operationId, code: 'invalid-document' }));
+    fireEvent.change(textContextInput(label), { target: { value: raw } });
+    fireEvent.click(screen.getByTitle('actions.save'));
+    await waitFor(async () => expect((await h.commits.list('owner'))[0]?.state).toBe('refused'));
+  } finally { first.unmount(); await act(settleEngine); }
+  const [request] = await h.commits.list('owner');
+  const source = (await createIndexedDbManualScopes().list('owner', resource)).find(row => row.scopeId === request.editorId);
+  expect(source?.record).toMatchObject({ active: false, stage: [{ exists: true, value: stored }] });
+  const context = { ...textOpening, ...(field === 'verse' ? {} : { [field]: stored }) };
+  const server = { verse: field === 'verse' ? stored : 'Acts 16:3', preparation: { textContext: context, authorIntent: 'Another sentence' } };
+  h.silentRemote(server);
+  const returned = render(page());
+  await act(settleEngine);
+  return { h, request, returned, server };
+}
+
+it.each(textCases)('confirms only the saved text and context value ($field, "$raw")', async edit => {
+  const { h, returned, server } = await reopenTextContext(edit);
+  try {
+    const button = await screen.findByRole('button', keep);
+    const saved = typeof edit.stored === 'string' ? edit.stored : edit.stored.join(', ');
+    expect(button.parentElement?.parentElement).toHaveTextContent('wizard.steps.textContext.' + edit.label + '.label');
+    expect(button.parentElement?.parentElement).toHaveTextContent(saved || 'dataSync.emptyField');
+    expect(screen.queryByLabelText('dataSync.recoveryLabel')).not.toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('button', keep)).not.toBeInTheDocument());
+    await waitFor(() => expect(textContextInput('passageInput')).toHaveValue(server.verse));
+    expect(textContextInput(edit.label)).toHaveValue(saved);
+    expect(h.server.value).toMatchObject(server);
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect((await h.commits.list('owner')).some(item => item.state === 'refused')).toBe(false);
+  } finally { returned.unmount(); await act(settleEngine); }
+});
+
+it.each([
+  { newer: ['peace', 'grace', 'grace'] },
+  { newer: ['grace', 'peace'] },
+  { newer: ['grace, peace', 'grace'] },
+])('does not retire a changed list, even if the displayed words look alike ($newer)', async ({ newer }) => {
+  const { h, request, returned, server } = await reopenTextContext(repeated);
+  try {
+    const button = await screen.findByRole('button', keep);
+    const preparation = { ...server.preparation, textContext: { ...textOpening, repeatedWords: newer } };
+    h.silentRemote({ preparation });
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('button', keep)).not.toBeInTheDocument());
+    expect(h.server.value?.preparation).toEqual(preparation);
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect((await h.commits.list('owner')).find(item => item.id === request.id)?.state).toBe('refused');
+  } finally { returned.unmount(); await act(settleEngine); }
+});
+
+it('preserves a passage typed while confirming repeated words', async () => {
+  const { h, returned, request, server } = await reopenTextContext(repeated);
+  const started = deferred(), paused = deferred();
+  try {
+    const button = await screen.findByRole('button', keep);
+    jest.mocked(h.transport.read).mockImplementationOnce(async () => { started.resolve(); await paused.promise; return h.server; });
+    fireEvent.click(button);
+    await act(async () => { await started.promise; });
+    const later = 'Acts 18:1';
+    fireEvent.change(textContextInput('passageInput'), { target: { value: later } });
+    await act(async () => { paused.resolve(); await settleEngine(); });
+    expect(textContextInput('passageInput')).toHaveValue(later);
+    expect(h.server.value).toMatchObject(server);
+    expect(h.transport.send).toHaveBeenCalledTimes(1);
+    expect((await h.commits.list('owner')).find(item => item.id === request.id)?.state).toBe('refused');
+    expect((await createIndexedDbManualScopes().list('owner', resource)).some(entry => entry.record.stage[0].value === later)).toBe(true);
+  } finally { paused.resolve(); returned.unmount(); await act(settleEngine); }
 });

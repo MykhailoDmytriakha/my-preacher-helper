@@ -1,7 +1,9 @@
 import { isEmptyGroupMeetingDefault } from '@/utils/groupMeeting';
+import { preparationSlot, preparationVersePath } from '@/utils/preparationFieldValues';
 
 import { CaptureContinuations } from './captureContinuations';
 import { datedRowTarget, stagedMeetingDate, stageMeetingDate } from './datedRowAction';
+import { readManualScopeIdentity } from './editorIdentity';
 import { groupMeetingForm, hasMeetingDraft, normalizeGroupMeetingDraft, readyMeetingAutosave } from './groupMeetingAutosave';
 import { stageMeetingFieldCaptures } from './groupMeetingFieldAction';
 import { MAX_HOMILETIC_MOVES, stageHomileticMove } from './homileticPlanMoves';
@@ -222,9 +224,12 @@ export class ManualScope {
    * Never drop a live stage, a borrowed draft, or a Save still being captured. */
   canFollowClosedPreparationSave(): boolean {
     const { active, selection, generation, openingGeneration, savedGeneration, recoverySources } = this.record;
-    return !this.closed && this.durable && !this.captures.pending && !this.captures.failed && !this.hasChanges()
-      && (!active || (selection[0]?.[0] === 'preparation' && generation === openingGeneration
-        && savedGeneration === null && !recoverySources?.length));
+    if (this.closed || !this.durable || this.captures.pending || this.captures.failed || this.hasChanges()) return false;
+    if (!active) return true;
+    if (generation !== openingGeneration || savedGeneration !== null || recoverySources?.length) return false;
+    // Text & Context opens a reader of the passage automatically. The heading editor is a separate form.
+    return selection[0]?.[0] === 'preparation' || (equalValues(selection, [preparationVersePath])
+      && readManualScopeIdentity(this.record.scopeId)?.slot === preparationSlot(preparationVersePath));
   }
 
   getState() {

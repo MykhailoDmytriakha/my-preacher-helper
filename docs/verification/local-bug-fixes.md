@@ -14497,3 +14497,7 @@ A tag or a place changed in the thought window has nowhere to go once the though
 ### 2026-12-13 — Tell a refused answer from a failure of the device (BUG-20261213-refused-answer-looks-like-device-failure)
 
 An answer that stops before it changes anything (the row was deleted, the saved version changed, something else must be decided first) was shown as "could not save on this device" and the comparison disappeared with the words to copy. One rule replaces the list of cases: the stored state is unchanged and the code is not one of the device's own failures. A failed write stays a failure of the device and has its own test. A council section and a thought were red before the change; 1,748 tests of eight neighbouring suites passed.
+
+### 2026-12-13 — Verify every closed preparation field on return (BUG-20261202-refused-document-edit-offered-when-server-equal)
+
+The check that retires an already saved preparation text now covers the thesis choices, the goal type, the repeated words and the passage. Each compares exactly one submitted field. A deliberate answer to a comparison is never retired by coincidence, and an unedited reader that opened on return does not stand for a separate draft.
