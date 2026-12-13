@@ -210,6 +210,12 @@ describe.each(['title', 'thought'] as const)('sermon %s: «Keep my changes» on 
     expect(asked()).toBe(false);
     expect(await stand.world.questions()).toEqual([]);
   });
+  it('never replaces them with words nobody saw: the other device saves again between «Take saved» and its confirmation', async () => {
+    await reachComparison();
+    await answer('take', async () => { await phoneSaves(field, 'Words Q'); });
+    expect(await field.stored()).toBe('Words Q');
+    if (asked()) expect(questions()).toEqual({ mine: ['Words B'], saved: ['Words Q'] });
+  });
   it('lets a later save of the phone stand over words typed and then typed back (Opening, A, Opening)', async () => {
     await open();
     await field.save('Words A');

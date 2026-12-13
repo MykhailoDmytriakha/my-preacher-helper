@@ -1,6 +1,7 @@
 import { equalValues } from './protocol';
 
 import type { EditorRecord } from './controller';
+import type { SessionCheckpoint } from './session';
 import type { ConflictDetail, DocumentData, ResourceRef, ResourceSnapshot } from './types';
 
 /** The saved work a mounted document editor can speak for on its screen. A derived local view only. */
@@ -25,6 +26,14 @@ export interface OpenDocumentAnswer {
   readonly queuedPlacement?: ConflictDetail;
   readonly laterSaves?: readonly CoveredSavedAnswer[];
   readonly councilRefusal?: CouncilRefusalCoverage;
+}
+
+/**
+ * The question on this screen may compare the latest own words: the screen carries the answered Save and every Save after it.
+ * A later Save of another tab is not what this screen shows; the document's choice keeps it.
+ */
+export function answersShownWords(answer: OpenDocumentAnswer, shown: Pick<SessionCheckpoint, 'pending'>): boolean {
+  return [answer.operationIds, ...(answer.laterSaves ?? []).map(save => save.operationIds)].flat().every(id => shown.pending[id]);
 }
 
 /** A carry can refresh the council's update time while preserving the earlier authored fields. */

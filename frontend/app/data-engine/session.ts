@@ -35,6 +35,7 @@ import { projectOutlineParentChoice, type OutlineTitleDecision } from './outline
 import { outlinePlacementField } from './outlinePlacementResource';
 import { alignPendingOutlinePointPlacements, sameOutlinePointGesture } from './outlinePointPlacement';
 import { outlineTitleChoiceFrames, prepareOutlineTitleEdit, readOutlineTitleComparison, unresolvedOutlineTitleConflicts } from './outlineTitleEdit';
+import { refreshPlainFieldConflicts } from './plainFieldReview';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { privateFieldDecision, type PrivateFieldDecision } from './privateFieldReview';
@@ -1173,6 +1174,13 @@ export class DataSession {
           else this.state.remoteCandidate = copy(snapshot);
           return;
         }
+      }
+      const plain = source === 'server' ? refreshPlainFieldConflicts(this.state, snapshot) : undefined;
+      if (plain) {
+        this.state.conflicts = plain.conflicts;
+        if (plain.agreedDraft) this.adoptUnsentObservation(snapshot, plain.agreedDraft);
+        else this.state.remoteCandidate = copy(snapshot);
+        return;
       }
       if (!awaiting && this.refreshGuardedScratchText(snapshot, authoritative)) return;
       if (!awaiting && source === 'cache' && matchingSketch) {

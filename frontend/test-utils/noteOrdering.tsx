@@ -275,7 +275,9 @@ export async function reloadPage() {
   await mountPage();
 }
 async function settle(ms = 0) {
-  await act(async () => { if (ms) await world.advance(ms); else await world.settle(); });
+  await act(async () => { await world.settle(); });
+  // Only now has React armed the timers of what was just typed. A clock moved before that leaves the pause without its autosave.
+  if (ms) await act(async () => { await world.advance(ms); });
   captureNotices();
 }
 async function start(initialContent = original, allowEquivalentSerialization = false) {

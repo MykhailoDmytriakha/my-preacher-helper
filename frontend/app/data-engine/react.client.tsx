@@ -64,7 +64,7 @@ import { seriesMembershipRefusalReason, type MembershipDelivery } from './member
 import { memberKey as seriesMemberKey, membershipItems as seriesMembershipItems } from './membershipIntent';
 import { membershipStageErasable as erasableMembershipStage } from './membershipScopes.client';
 import { occasionPlaceDeletionOpening, OCCASION_TOPIC_PLACES_CHANGED } from './occasionTopicDeletion';
-import { councilRefusalHeldOpen as refusalHeldOpen, recoveryHeldOpen as heldOpen, type OpenDocumentAnswer } from './openDocumentAnswers';
+import { answersShownWords as shownWordsAnswered, councilRefusalHeldOpen as refusalHeldOpen, recoveryHeldOpen as heldOpen, type OpenDocumentAnswer } from './openDocumentAnswers';
 import { hasOutlineParentChoice, readOutlineParentComparison as outlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { captureOutlinePointPlacement as captureOutlinePlacement, projectResourceOutlinePoint as projectOutlinePlacement, readOutlinePointPlacementComparison as outlinePointPlacementComparison } from './outlinePointPlacement';
 import { captureOutlineSubpointMove as captureSubpointMove, showsOutlineSubpoints as showsSubpoints } from './outlineSubpointMove';
@@ -207,6 +207,7 @@ export function normalizeGroupMeetingDraft(value: DocumentData, initial: Documen
   return normalizeMeetingDraft(value, initial);
 }
 export function readGroupFlowFieldConflict(checkpoint: SessionCheckpoint) { return groupFlowFieldConflict(checkpoint); }
+export function answersShownWords(...args: Parameters<typeof shownWordsAnswered>) { return shownWordsAnswered(...args); }
 export const captureOutlinePointPlacement = captureOutlinePlacement;
 export const captureOutlineSubpointMove = captureSubpointMove;
 export const showsOutlineSubpoints = showsSubpoints;

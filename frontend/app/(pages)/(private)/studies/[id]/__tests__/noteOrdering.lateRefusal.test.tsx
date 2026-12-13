@@ -1,6 +1,5 @@
 import { appendFileSync } from 'node:fs';
-import { act, fireEvent, within } from '@testing-library/react';
-import { noteRef } from '@test-utils/deviceWorld';
+import { act } from '@testing-library/react';
 import { runHistory, stand, insert, finish, md, stored, hasNoteQuestion, hasInlineQuestion,
   hasGlobalNotice, chooseNotice, reloadPage, start, settle, pulse, original, type OrderingEvent } from '@test-utils/noteOrdering';
 
@@ -15,27 +14,8 @@ const histories: { name: string; events: OrderingEvent[] }[] = [
 ];
 const choices = ['keep', 'take'] as const;
 const firstA = original + ' Local0';
-const laterA = {
-  content: firstA + ' Local3K\n\nLocal3D',
-  recordingSourceIds: ['source-Local3D'],
-  dictationSourceIds: ['source-Local3D'],
-};
+const latestA = firstA + ' Local3K\n\nLocal3D';
 
-async function restoreLaterA() {
-  // Taking the saved text answers the submitted Save. Its already captured successor has its own copy.
-  const sources = await stand.session!.listRecoverable();
-  expect(sources).toHaveLength(1);
-  expect(sources[0].record.checkpoint.draft).toMatchObject(laterA);
-  const workspace = within(document.querySelector<HTMLElement>('[data-note-workspace]')!);
-  fireEvent.change(workspace.getByRole('combobox'), { target: { value: sources[0].id } });
-  fireEvent.click(workspace.getByRole('button', { name: 'dataSync.recover' }));
-  await finish();
-  expect(md()).toBe(laterA.content);
-  if (hasNoteQuestion()) await chooseNotice('keep');
-  expect((await stand.world.snapshot(noteRef)).value).toMatchObject(laterA);
-  expect(await stand.session!.listRecoverable()).toEqual([]);
-  expectConfirmed(laterA.content);
-}
 function expectChosen(content: string) {
   expect(stand.autosave.content).toBe(content);
   expect(md()).toBe(content);
@@ -54,7 +34,7 @@ it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice
     expect(hasInlineQuestion()).toBe(true);
     expect(hasGlobalNotice()).toBe(false);
     const beforeChoice = md();
-    if (name === 'A') expect(beforeChoice).toBe(laterA.content);
+    if (name === 'A') expect(beforeChoice).toBe(latestA);
     // «Mine» is the text on the screen, with the later dictation in it. Nothing is left to recover.
     const chosen = choice === 'keep' ? beforeChoice : String(await stored());
     const shown: string[] = [];
@@ -75,7 +55,7 @@ it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice
     const receipts = row.final.pageValues.recordingSourceIds?.filter(
       id => !row.final.storedValues.recordingSourceIds?.includes(id),
     ) ?? [];
-    if (choice === 'take' && name !== 'A' && receipts.length) {
+    if (choice === 'take' && receipts.length) {
       // Taking the saved text keeps the recording itself, independently of its transcript.
       expect(choiceSends).toBe(before + 1);
       expect(jest.mocked(stand.laptop.transport.send).mock.calls[before][0]).toMatchObject({
@@ -87,8 +67,8 @@ it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice
     } else {
       expect(choiceSends).toBe(before + Number(choice === 'keep'));
     }
-    if (name === 'A' && choice === 'take') await restoreLaterA();
-    else if (choice === 'keep') expect(await stand.session!.listRecoverable()).toEqual([]);
+    // «Mine» on the screen held every word of both Saves, so either answer settles them all.
+    if (name === 'A' || choice === 'keep') expect(await stand.session!.listRecoverable()).toEqual([]);
     const textAfterChoice = md();
     const writesAfterChoice = jest.mocked(stand.laptop.transport.send).mock.calls.length;
     act(() => insert(' Nextword'));
@@ -134,7 +114,7 @@ it.each(choices.flatMap(choice => [false, true].map(reload => ({ choice, reload 
 it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice }))))(
   '$name reload after late refusal: $choice follows the existing recovery path', async ({ name, events, choice }) => {
   await runHistory(events, `reload:${name}:${choice}`, { keepMounted: true });
-  if (name === 'A') expect(md()).toBe(laterA.content);
+  if (name === 'A') expect(md()).toBe(latestA);
   const chosen = choice === 'keep' ? md() : String(await stored());
   const oldEngine = stand.laptop.engine;
   await reloadPage();
@@ -145,8 +125,7 @@ it.each(histories.flatMap(history => choices.map(choice => ({ ...history, choice
   expect(await stored()).toBe(chosen);
   expectChosen(chosen);
   if (choice === 'take') expect(stand.confirmed?.content).toBe(chosen);
-  if (name === 'A' && choice === 'take') await restoreLaterA();
-  else if (choice === 'keep') expect(await stand.session!.listRecoverable()).toEqual([]);
+  if (name === 'A' || choice === 'keep') expect(await stand.session!.listRecoverable()).toEqual([]);
   const textAfterChoice = md();
   act(() => insert(' Nextword'));
   await finish();

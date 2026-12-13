@@ -1,6 +1,6 @@
 import { isOrdinaryStudyNote, isOrdinaryStudyNoteType, isStudyNoteBodyDocument } from '@/utils/studyNoteType';
 
-import { readField, writeField } from './fieldValues';
+import { equalValues, readField, writeField } from './fieldValues';
 import { mergeDocumentFields } from './protocol';
 
 import type { SessionCheckpoint } from './session';
@@ -54,12 +54,37 @@ function comparedStudyNoteFields(basis: ResourceSnapshot, draft: DocumentData | 
   return compared;
 }
 
+/** A reply describes the first Save, while the page already shows what the person wrote after it: saved again, or still being typed.
+ * Follow one unbroken chain of Saves of this field. The original receipt stays as it is for the answer. */
+function latestNoteWords(checkpoint: SessionCheckpoint, conflict: ConflictDetail) {
+  const { confirmed, pending, draft } = checkpoint;
+  const [field] = conflict.path;
+  if (!draft || !confirmed.metadata || conflict.code || conflict.path.length !== 1
+    || (field !== 'title' && field !== 'content')) return conflict;
+  const key = field === 'title' ? 'studyNoteTitleAction' : 'studyNoteContentAction';
+  const queue = Object.entries(pending).filter(([, item]) => item[key]).sort(([, a], [, b]) => a.generation - b.generation);
+  if (!queue.length || !equalValues(queue[0][1][key]?.after, conflict.mine)) return conflict;
+  let previous = queue[0][1][key]?.predecessorOperationId;
+  let words = conflict.base;
+  for (const [id, item] of queue) {
+    const action = item[key];
+    if (!action || action.predecessorOperationId !== previous || action.observedRevision !== confirmed.metadata.revision
+      || !equalValues(action.before, words) || !item.value || !equalValues(action.after, readField(item.value, [field]))) return conflict;
+    previous = id;
+    words = action.after;
+  }
+  return { ...conflict, mine: readField(draft, [field]) };
+}
+
 export function readStudyNoteFieldsComparison(checkpoint: SessionCheckpoint) {
-  return comparedStudyNoteFields(checkpoint.confirmed, checkpoint.draft, checkpoint.remoteCandidate, checkpoint.conflicts);
+  const { confirmed, draft, remoteCandidate, conflicts } = checkpoint;
+  // A checkpoint stored by an older version may have no list of conflicts at all.
+  return comparedStudyNoteFields(confirmed, draft, remoteCandidate, conflicts)
+    ?? comparedStudyNoteFields(confirmed, draft, remoteCandidate, (conflicts ?? []).map(item => latestNoteWords(checkpoint, item)));
 }
 
 export function readStudyNoteReturnComparison(checkpoint: SessionCheckpoint) {
-  return readStudyNoteFieldsComparison(checkpoint)?.find(({ field, mine }) => field === 'content'
+  return comparedStudyNoteFields(checkpoint.confirmed, checkpoint.draft, checkpoint.remoteCandidate, checkpoint.conflicts)?.find(({ field, mine }) => field === 'content'
     && (checkpoint.studyNoteContentDraft?.noteReturn || mine === checkpoint.confirmed.value?.content));
 }
 

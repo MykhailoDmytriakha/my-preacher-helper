@@ -1,5 +1,5 @@
 import { anchoredStepComparison } from '@/components/care/serviceOrderPlacementWords';
-import { readGroupFlowFieldConflict, useOpenDocumentAnswerScopes } from '@/data-engine/react.client';
+import { answersShownWords, readGroupFlowFieldConflict, useOpenDocumentAnswerScopes } from '@/data-engine/react.client';
 import { storedFieldValue } from '@/utils/storedFieldValue';
 
 import type { TextComparison } from '@/data-engine/DataSyncStatus';
@@ -41,10 +41,9 @@ export function useGroupFlowComparison(checkpoint: SessionCheckpoint | undefined
   const [operationId] = Object.keys(checkpoint.pending);
   const owned = answers.filter(answer => answer.owner === value?.userId && answer.resource.collection === resource.collection
     && answer.resource.id === resource.id && answer.operationIds.includes(operationId));
-  // A common answer with queued descendants must use the document choice, which retains those saves.
   const privateFields = Boolean((checkpoint.unreadableRowProofs?.length || checkpoint.unreadableScalarProof?.length
     || checkpoint.privateFieldReview?.groupCopySources?.length) && !Object.keys(checkpoint.pending).length);
-  if (!privateFields && (!owned.length || owned.some(answer => answer.operationIds.length !== 1 || answer.laterSaves?.length))) return undefined;
+  if (!privateFields && !(owned.length && owned.every(answer => answersShownWords(answer, checkpoint)))) return undefined;
   const { field, mine, stored, identity } = comparison;
   if (field === 'copiedSteps') {
     const steps = comparison.steps.map(step => [

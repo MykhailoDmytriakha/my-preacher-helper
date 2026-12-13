@@ -19,7 +19,7 @@ import type { EditorRecord } from './controller';
 import type { ManualScopeStore } from './manualScopes.client';
 import type { CouncilRefusalCoverage, CoveredSavedAnswer, OpenDocumentAnswer } from './openDocumentAnswers';
 import type { SessionCheckpoint } from './session';
-import type { CommandResult, DocumentData, ResourceRef, ResourceSnapshot } from './types';
+import type { CommandResult, ConflictDetail, DocumentData, ResourceRef, ResourceSnapshot } from './types';
 
 export type ManualChoiceSources = ReadonlyMap<string, { scopeId: string; selection: readonly ManualPath[] }>;
 
@@ -217,13 +217,36 @@ export function ordinaryChoiceCheckpoint(choice: OrdinaryAnswerChoice, source: S
 }
 
 /** One line of this editor's own Saves about ordinary fields: no form, no second branch, no gesture with a review of its own. */
-export const answersPlainFields = (choice: OrdinaryAnswerChoice) => !choice.branched && !choice.manual.length && !choice.scope.some(keepsOwnReview);
+export const answersPlainFields = (choice: OrdinaryAnswerChoice) => answersShownFields(choice) && !choice.scope.some(keepsOwnReview);
+
+/** The answered Save is about ordinary fields, whatever this editor did after it: a later gesture keeps its own review and its own copy. */
+export const answersShownFields = (choice: OrdinaryAnswerChoice) => !choice.branched && !choice.manual.length && !keepsOwnReview(choice.first);
+
+/**
+ * The fields an answer settles for the person's later Saves too. Only when this editor carries every one of them: then their
+ * words were on the screen beside the stored ones. A later Save of another tab was not, and keeps its copy.
+ */
+export function settledFields(choice: OrdinaryAnswerChoice, source: SessionCheckpoint, compared: readonly string[][]): readonly ManualPath[] {
+  if (!answersShownFields(choice) || !choice.scope.every(request => source.pending[request.id])) return [];
+  // A dictated transcript is gone with the body it was part of; the recording itself is a field of its own and stays.
+  const transcript = choice.first.baseline.resource.collection === 'studyNotes' && compared.some(path => equalValues(path, ['content']));
+  return [...compared, ...(transcript ? [['dictationSourceIds']] : [])].map(manualConflictPath);
+}
+
+/** The answered Save with the compared fields alone as the person sees them now; undefined when a compared row is gone. */
+function withShownFields(submitted: DocumentData | null, latest: DocumentData | null, conflicts: readonly ConflictDetail[]) {
+  if (!submitted || !latest) return undefined;
+  try {
+    return projectManualSelection(submitted, latest, conflicts.map(({ path }) => manualConflictPath(path)));
+  } catch { return undefined; }
+}
 
 /** «Mine» is what the person sees: the latest wording of every compared field, see `latestOwnWords`. */
 export function withLatestOwnWords(choice: OrdinaryAnswerChoice, source: SessionCheckpoint, answered: SessionCheckpoint): SessionCheckpoint {
   const { confirmed, draft: submitted, conflicts } = answered;
-  if (!answersPlainFields(choice)) return answered;
-  const words = latestOwnWords({ opening: confirmed.value, submitted, latest: source.draft, stored: answered.remoteCandidate?.value ?? null, conflicts });
+  if (!answersShownFields(choice)) return answered;
+  const latest = answersPlainFields(choice) ? source.draft : withShownFields(submitted, source.draft, conflicts) ?? null;
+  const words = latestOwnWords({ opening: confirmed.value, submitted, latest, stored: answered.remoteCandidate?.value ?? null, conflicts });
   return words ? { ...answered, draft: words.draft, confirmed: { ...confirmed, value: words.opening }, conflicts: words.conflicts } : answered;
 }
 
@@ -245,7 +268,7 @@ export function withReturnedWords(source: SessionCheckpoint, saved: CommitReques
 
 /** Keep a later form Save in its own form, separate from the editor's retained copies. */
 export function projectOrdinaryChoiceDependents(owner: string, choice: OrdinaryAnswerChoice, stored: ResourceSnapshot,
-  draft: DocumentData | null, retired: CommitRequest[], decidingEditorId?: string) {
+  draft: DocumentData | null, retired: CommitRequest[], decidingEditorId?: string, answered: readonly ManualPath[] = []) {
   const manual = new Map(choice.manual.map(request => [request.id, request.editorId]));
   const byId = new Map(choice.scope.map(request => [request.id, request]));
   const parents = new Set(choice.scope.map(request => request.predecessor));
@@ -258,7 +281,8 @@ export function projectOrdinaryChoiceDependents(owner: string, choice: OrdinaryA
     return [...forms.values()].map(requestIds => ({ rootId: choice.first.id, requestIds, tipId: tip.id, stored }));
   }) : [];
   return {
-    editorRecords: projectSavedChoiceDependents(owner, choice.first, stored, draft, retired, decidingEditorId, undefined, new Set(manual.keys())),
+    editorRecords: projectSavedChoiceDependents(owner, choice.first, stored, draft, retired, decidingEditorId, undefined, new Set(manual.keys()),
+      answered),
     manualRecoveries,
   };
 }

@@ -46,7 +46,7 @@ export function councilTopicTextConflict(path: readonly string[]) {
   return { topicId, itemId, field, id: councilTopicTextId(topicId, itemId, field) } as const;
 }
 
-function councilTopicTextPath(id: string): string[] | undefined {
+export function councilTopicTextPath(id: string): string[] | undefined {
   const address = readIdentity(id);
   if (!address) return undefined;
   const { topicId, itemId, field } = address;

@@ -1,3 +1,4 @@
+import { DOCUMENT_BOOKKEEPING_FIELDS } from '@/utils/documentBookkeeping';
 import { lockedOutlinePointIds } from '@/utils/outlineLocks';
 import { matchesSermonNoteOpening, sermonNoteChanged, withSermonNoteText } from '@/utils/sermonNoteText';
 
@@ -6,6 +7,7 @@ import { keepReviewedAuthoredLists } from './authoredListChoice';
 import { isAuthoredListComparison } from './authoredStringList';
 import { orderCommitRequests } from './commits';
 import { captureCouncilTopicPlacement, projectCouncilTopicOnDocument } from './councilTopicPlacement';
+import { councilTopicTextPath } from './councilTopicTextAction';
 import { autosaveFieldTargets, isOrderedSermonMetadata } from './documentFieldAction';
 import { keepUncontestedDocumentText, manualSeriesTextChoiceFields } from './documentTextChoice';
 import { areSameTabManualParents, editorSlot, manualChoiceRecoveryIdentity, protectSermonRecoveryEditor, readManualScopeIdentity } from './editorIdentity';
@@ -25,7 +27,7 @@ import { projectOutlineParentChoice, type OutlineTitleDecision } from './outline
 import { projectResourceOutlinePoint, retargetRefusedPointEdge, retryRetainedSermonPoint } from './outlinePointPlacement';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { preachDateNoteConflictId } from './preachDateFieldAction';
-import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
+import { diffFields, equalValues, mergeDocumentFields, mergeFields } from './protocol';
 import { carryOutlineTitleActions, carryOrderedPreachDateFields, PREACH_DATE_REVIEW_FIELDS, restoreSavedRowFieldDrafts, stageReviewedOutlineTitleIds, stageReviewedRowFields } from './rowFieldAutosave';
 import { isReturnedSeriesField, seriesReviewFrames } from './seriesFieldAction';
 import { isReturnedSermonTitle, isSermonChurchReview, isSermonVerseReview, keepUncontestedSermonFields, readSermonConflictField, reviewedSermonPreparationField, sermonHeaderReviewFrames, withReviewedSermonChurchDates } from './sermonFieldChoice';
@@ -375,10 +377,37 @@ function unsignedPlacementFields(owner: string, request: CommitRequest, stored: 
   return [protectPlacementFields(copy, { ...savedPlacementFields(request), confirmed: working })];
 }
 
+/**
+ * The question showed the latest words of every compared field, so the answer settles those fields for all the person's later
+ * Saves too. Only what those Saves changed elsewhere is still theirs to keep.
+ */
+function outsideAnswer(before: DocumentData | null, after: DocumentData | null, answered: readonly ManualPath[]): DocumentData | null {
+  if (!before || !after || !answered.length) return after;
+  try {
+    return projectManualSelection(after, before, answered);
+  } catch {
+    // A later Save removed the compared row: nothing of it was shown, the whole later Save stays a copy.
+    return after;
+  }
+}
+
+/** The person's next Save rewrote the same texts of a council section, and this one changed nothing else: its words are not a copy of their own. */
+function rewrittenLater(request: CommitRequest, before: DocumentData | null, retired: readonly CommitRequest[]): boolean {
+  const next = retired.filter(item => item.predecessor === request.id);
+  const texts = request.councilTopicTextActions ?? [];
+  if (next.length !== 1 || !next[0].retainedAfterChoice || !before || !request.value
+    || !texts.every(({ rowId }) => next[0].councilTopicTextActions?.some(item => item.rowId === rowId))) return false;
+  const paths = texts.flatMap(({ rowId }) => { const path = councilTopicTextPath(rowId); return path ? [manualConflictPath(path)] : []; });
+  try {
+    const rest = projectManualSelection(request.value, before, paths);
+    return diffFields(before, rest).every(({ path: [field] }) => DOCUMENT_BOOKKEEPING_FIELDS.has(field));
+  } catch { return false; }
+}
+
 /** A choice retires blocked request identities while retaining each later branch's own delta. */
 export function projectSavedChoiceDependents(owner: string, chosen: CommitRequest, stored: ResourceSnapshot,
   draft: DocumentData | null, retired: readonly CommitRequest[], decidingEditorId?: string,
-  privateStage?: ExactManualChoice['privateStage'], formRequests?: ReadonlySet<string>): EditorRecord[] {
+  privateStage?: ExactManualChoice['privateStage'], formRequests?: ReadonlySet<string>, answered: readonly ManualPath[] = []): EditorRecord[] {
   const byId = new Map(retired.map(request => [request.id, request]));
   const predecessors = new Set(retired.map(request => request.predecessor));
   const projected = new Map<string, DocumentData | null>([[chosen.id, draft]]);
@@ -431,14 +460,15 @@ export function projectSavedChoiceDependents(owner: string, chosen: CommitReques
       return [retain(request.id, placed === basis ? request.value : placed, basis,
         groupMove ? { groupStepPlacement: groupMove } : { councilTopicPlacement: councilMove })];
     }
-    const laterDraft = formOwned ? basis : replaySavedChoiceDelta(stored.resource, ancestor.value, request.value, basis);
+    const laterDraft = formOwned ? basis
+      : replaySavedChoiceDelta(stored.resource, ancestor.value, outsideAnswer(ancestor.value, request.value, answered), basis);
     projected.set(request.id, laterDraft);
     if (!formOwned && request.sermonNoteText && !equalValues(laterDraft, basis)) {
       return [retain(request.id, laterDraft, basis, { sermonNoteText: request.sermonNoteText })];
     }
     const hasCouncilText = stored.resource.collection === 'councils' && request.councilTopicTextActions?.length;
     if ((separatePlacementSaves || hasCouncilText) && !formOwned) {
-      if (equalValues(laterDraft, basis)) return [];
+      if (equalValues(laterDraft, basis) || (!separatePlacementSaves && rewrittenLater(request, ancestor.value, retired))) return [];
       return request.value && ancestor.value ? [protectPlacementFields(retain(request.id, request.value, ancestor.value), savedPlacementFields(request))]
         : [retain(request.id, laterDraft, basis)];
     }

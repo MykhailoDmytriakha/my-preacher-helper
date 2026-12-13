@@ -47,7 +47,11 @@ export async function startPageStand(options: {
   jest.mocked(watchedStore).mockImplementation((...args: Parameters<typeof watchedStore>) => { try { return worldStore(...args); } catch { return laptop.storage.store(args[0]); } });
   options.setBrowser({ engine: laptop.engine, dispose: () => undefined,
     editorId: (resource, slot = 'default') => editorIdentity('laptop', resource, slot, world.id('opening')) });
-  const settle = async (ms = 0) => { await act(async () => { if (ms) await world.advance(ms); else await world.settle(); }); };
+  const settle = async (ms = 0) => {
+    await act(async () => { await world.settle(); });
+    // Only now has React armed the timers of what was just typed. A clock moved before that leaves the pause without its autosave.
+    if (ms) await act(async () => { await world.advance(ms); });
+  };
   let view: ReturnType<typeof render> | null = null;
   await act(async () => {
     view = laptop.run(() => render(<DataEngineProvider>{options.page()}</DataEngineProvider>));

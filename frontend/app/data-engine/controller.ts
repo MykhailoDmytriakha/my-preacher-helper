@@ -46,7 +46,7 @@ import { chooseLocalPlacement } from './localPlacementChoice';
 import { projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
 import { sameManualSources } from './manualReturnSources';
 import { manualConflictPath, projectManualSelection, type ManualPath } from './manualScope';
-import { answersPlainFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources } from './ordinaryAnswerChoice';
+import { answersPlainFields, answersShownFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
 import { keepUncontestedOutlineTitle, sameOutlineTitleInput } from './outlineTitleEdit';
@@ -284,6 +284,15 @@ function orderedQuestionRequests(source: SessionCheckpoint, pending: readonly Co
 
 function orderedQuestionActions(pending: readonly CommitRequest[]) {
   return pending.reduce<HardQuestionFieldObservations>((fields, entry) => ({ ...fields, ...entry.hardQuestionFieldActions }), {});
+}
+
+/** Unsaved words for a copy of their own: without the answered fields, and only the fields left out when the rest went on in the draft. */
+function unsavedOutsideAnswer(tail: { base: DocumentData; value: DocumentData }, only: readonly ManualPath[] | undefined,
+  answered: readonly ManualPath[]): { base: DocumentData; value: DocumentData } | undefined {
+  try {
+    const value = only ? projectManualSelection(tail.base, tail.value, only) : projectManualSelection(tail.value, tail.base, answered);
+    return equalValues(value, tail.base) ? undefined : { base: tail.base, value };
+  } catch { return tail; }
 }
 
 export class EditorController {
@@ -1711,12 +1720,14 @@ export class EditorController {
         this.assertChoiceAuthority(source);
         this.assertManualResolution(selection, source);
         // Words typed while the question is open cannot be saved before it is answered, so they must not hold up the answer either.
-        const typedSince = ordinary && !refusedPoint && !reviewingText && !selection && !correction && answersPlainFields(ordinary)
+        const typedSince = ordinary && !refusedPoint && !reviewingText && !selection && !correction && answersShownFields(ordinary)
           ? anchoredPlacementChoiceTail(source, ordinary.scope.findLast(request => source!.pending[request.id])?.id ?? ordinary.first.id) : undefined;
         const submitted = ordinary && !refusedPoint ? ordinaryChoiceCheckpoint(ordinary, source, reviewingText || Boolean(typedSince)) : source;
         const keepsMine = choice === 'local' && !reviewingText && !selection && !correction && !refusedPoint;
-        const answered = !keepsMine ? submitted : ordinary && submitted !== source ? withLatestOwnWords(ordinary, source, submitted)
-          : withReturnedWords(submitted, ordinary?.first ?? retired.filter(request => source!.pending[request.id])
+        // Several waiting Saves answer like one: both versions on the screen are the latest, and so is everything beside them.
+        const answersScreen = !reviewingText && !selection && !correction && !refusedPoint;
+        const answered = answersScreen && ordinary && submitted !== source ? withLatestOwnWords(ordinary, source, submitted)
+          : !keepsMine ? submitted : withReturnedWords(submitted, ordinary?.first ?? retired.filter(request => source!.pending[request.id])
             .sort((first, second) => source!.pending[first.id].generation - source!.pending[second.id].generation)[0]);
         const reviewedSeriesText = selection && choice === 'remote'
           && manualSeriesTextChoiceFields(answered.confirmed, answered.remoteCandidate, answered.conflicts, selection, answered.draft);
@@ -1783,7 +1794,17 @@ export class EditorController {
             return later && equalValues(later.mine, later.stored);
           });
           const tail = independent && mergeDocumentFields(tailOpening, laterDraft, chosen);
-          const keptTail = tail && tail.value.exists && !tail.conflicts.length ? tail.value.value as DocumentData : undefined;
+          // A later edit of another field can meet a change nobody has compared yet. That field alone stays out, in a copy
+          // with its own question; the words of the field just answered never go back to an earlier Save because of it.
+          const unseen = tail ? tail.conflicts.map(({ path }) => manualConflictPath(path)) : [];
+          let keptTail = tail && tail.value.exists && !unseen.length ? tail.value.value as DocumentData : undefined;
+          if (tail && unseen.length) {
+            try {
+              const settled = mergeDocumentFields(tailOpening, projectManualSelection(laterDraft!, tailOpening!, unseen), chosen);
+              if (settled.value.exists && !settled.conflicts.length) keptTail = settled.value.value as DocumentData;
+            } catch { /* A later edit removed that row: the whole tail stays a separate copy. */ }
+          }
+          const separate = !keptTail || unseen.length > 0;
           session.acceptRemote();
           session.clearGroupTextReview();
           session.edit(keptTail ?? chosen);
@@ -1809,10 +1830,12 @@ export class EditorController {
           const replacement = this.options.commits!.choiceReplacement(record.editorId, intent, { action: action || undefined });
           if (replacement) session.applyCommit(replacement);
           projected = { ...record, checkpoint: session.checkpoint(), completedCommits: [...completed] };
-          const recovery = ordinary && !keptTail ? projectOrdinaryChoiceDependents(
-            record.owner, ordinary, projected.checkpoint.confirmed, projected.checkpoint.draft, retired) : undefined;
-          const latest = ordinary && !keptTail && ordinary.scope.findLast(request => source!.pending[request.id]);
-          const unsavedTail = latest && anchoredPlacementChoiceTail(source, latest.id);
+          const answeredFields = ordinary ? settledFields(ordinary, source, review.fields.map(({ path }) => path)) : [];
+          const recovery = ordinary && separate ? projectOrdinaryChoiceDependents(record.owner, ordinary, projected.checkpoint.confirmed,
+            projected.checkpoint.draft, retired, undefined, answeredFields) : undefined;
+          const latest = ordinary && separate && ordinary.scope.findLast(request => source!.pending[request.id]);
+          const typedSinceSave = latest && anchoredPlacementChoiceTail(source, latest.id);
+          const unsavedTail = typedSinceSave && unsavedOutsideAnswer(typedSinceSave, keptTail ? unseen : undefined, answeredFields);
           const retained = unsavedTail && retainedAnchoredPlacementDraft(record.owner, record.editorId, review.requestId,
             'unqueued', source, projected.checkpoint.confirmed, unsavedTail.base, unsavedTail.value);
           const removed = council && retainedCouncilTopicWords(decided, council);
@@ -2094,8 +2117,8 @@ export class EditorController {
             session.retainStudyNoteBodyAfterChoice(ordinary.first.value, source.draft, ordinary.answer.conflicts);
           }
         }
-        if (typedSince && choice === 'remote') {
-          // The stored version replaces the compared field alone. Everything else typed since goes on in its own field.
+        if (typedSince && (choice === 'remote' || !answersPlainFields(ordinary!))) {
+          // The answer is about the compared field alone. Everything else typed since goes on in its own field.
           const compared = decided.conflicts.map(({ path }) => manualConflictPath(path));
           preservePlacementTail(ordinary!.first.id, { base: typedSince.base, value: projectManualSelection(typedSince.value, typedSince.base, compared) });
         }
@@ -2321,7 +2344,7 @@ export class EditorController {
           : retainedPlacementTail ? { editorRecords: [projected, retainedPlacementTail], manualRecoveries: [] } : projected;
         const { confirmed, draft } = projected.checkpoint;
         const recovery = projectOrdinaryChoiceDependents(record.owner, ordinary, confirmed, draft,
-          retired, choice === 'local' ? record.editorId : undefined);
+          retired, choice === 'local' ? record.editorId : undefined, selection || correction ? [] : settledFields(ordinary, source, decided.conflicts.map(({ path }) => path)));
         return { ...recovery, editorRecords: [projected, ...recovery.editorRecords, ...retainedPlacementTail ? [retainedPlacementTail] : []], replacements };
       }, ordinary ? { roots: [ordinary.first], ...((sourceNoteTail || placeTail) && { retained: new Set<string>() }), ...(savedOrder && { placementChoice: new Map([[ordinary.first.id, savedOrder]]) }), ...(reviewingText && { groupTextReview: true as const }) }
         : selection ? { assertScope: requests => requireDocumentChoiceForBranch(cancelled, requests) } : undefined);
