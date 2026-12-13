@@ -174,13 +174,14 @@ export function useScratchDataDocument(sermonId: string | null) {
     if (!text.trim() || !recordingId) return null;
     const candidate: ScratchNote = { id: `audio:${recordingId}`, text: text.trim(), createdAt: new Date().toISOString() };
     let accepted: ScratchNote | null = null;
-    await document.update(current => {
+    // The recorder can discard its audio as soon as this resolves. Queue the note before that happens.
+    await document.commit(current => {
       const sermon = existing(current);
       const notes = notesOf(sermon);
       const prior = notes.find(note => note.id === candidate.id);
       accepted = prior ?? candidate;
-      return prior ? sermon : { ...sermon, scratch: [candidate, ...notes] as unknown as Json };
-    });
+      return prior ? sermon : withNotes(sermon, [candidate, ...notes]);
+    }, { kind: 'sermon-scratch-add' });
     return accepted;
   };
   const updateScratchNote = (noteId: string, patch: ScratchPatch) => {

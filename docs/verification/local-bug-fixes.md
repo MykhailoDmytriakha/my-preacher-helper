@@ -14075,3 +14075,11 @@ The board keeps the first change and names the node and intended destination whe
 Check the original creation date even for drops without an outline point. Refresh the preview and its undo baseline from the same captured change. On refusal undo only the gesture on the current React state so a queued repaint cannot restore stale words.
 
 Three new checks failed before the change, then all four passed. Local hidden Chrome exposed an additional failure before reload despite correct persisted data. A new batched repaint check caught it and the focused nine passed after the correction. Visually inspected the local production build on Auth and Firestore emulators with synthetic AI suggestions. A replacement kept its order and showed the phone text immediately and on reopen with zero writes. Only its own stale suggestion disappeared. Editing the words of the same card still allowed the move in one write. Rechecked refusal of a follow-up move on this build too. Evidence in dec12-refused-card.
+
+### A dictated sketch survives immediate reload
+
+2026-12-12 · BUG-20261203-dictated-scratch-before-autosave.
+
+Add the transcript through the existing sketch creation command before releasing the recording. A repeated recording ID reuses the existing sketch. A refused local write must not be announced as a success. Three failing cases turned green, with 70 checks passing across five suites.
+
+Local production build and emulators, simulated microphone and transcription. Reloaded 179 ms after the success message online and closed the tab 278 ms after the message offline, both inside the previous 750 ms wait. Reopened and reloaded again. Each run showed the earlier sketch and one transcript, with a single server revision increment even after the online delivery retried under the same operation ID. Inspected the pool after reload. The initial browser setup that blocked service workers was discarded and retested with normal registration. No live audio service used. Evidence in dec12-voice-inline.
