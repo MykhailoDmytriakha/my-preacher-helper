@@ -1,6 +1,8 @@
 import { commands as coreCommands, createDocument, Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 
+import { spliceBlock } from './markdownInlineChanges';
+
 import type { Editor } from '@tiptap/core';
 import type { Node as DocumentNode } from '@tiptap/pm/model';
 
@@ -150,101 +152,6 @@ function register(editor: Editor, parser: Parser, parse: Parser['parse'], entry:
     return { byStart: new Map(pieces.map(piece => [piece.start, piece])), pieces, definitions };
 }
 
-
-/** What a node shows, in order: its text, with a line break where it has one. */
-function visibleOfJson(node: { type?: string; text?: string; content?: unknown[] }): string {
-    if (node.type === 'text') return node.text ?? '';
-    if (node.type === 'hardBreak') return '\n';
-    return (node.content ?? []).map(child => visibleOfJson(child as { type?: string; text?: string; content?: unknown[] })).join('');
-}
-function visibleOfNode(node: DocumentNode): string {
-    let text = '';
-    node.descendants(child => { if (child.isText) text += child.text; else if (child.type.name === 'hardBreak') text += '\n'; });
-    return text;
-}
-
-const ENTITY = /^&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/i;
-const TAG = /^(?:<!--[\s\S]*?-->|<\/?[a-z][^>]*>)/i;
-const LINK_TAIL = /^\](?:\((?:[^()\\]|\\.)*\)|\[[^\]]*\])/;
-const MARKUP_CHARACTERS = '*_~`[]()!#>-+|:=';
-
-/**
- * Where each visible character stands in the source: its first and last-plus-one index. Markup between characters (tags,
- * comments, entities that stand for one character, escapes, link and emphasis marks) is walked over, never guessed at as
- * words. This is a map for choosing places to try, nothing relies on it: the result is always proved by reading.
- */
-function locate(source: string, visible: string): Array<[number, number]> | null {
-    const places: Array<[number, number]> = [];
-    let at = 0;
-    for (const want of visible) {
-        for (;;) {
-            if (at >= source.length) return null;
-            const ch = source[at];
-            const rest = source.slice(at, at + 400);
-            if (ch === '\\' && rest[1] === want) { places.push([at, at + 2]); at += 2; break; }
-            if (ch === '\r' && rest[1] === '\n' && want === '\n') { places.push([at, at + 2]); at += 2; break; }
-            if (ch === '<' && want !== '<') { const tag = TAG.exec(rest); if (tag) { at += tag[0].length; continue; } }
-            if (ch === '&') {
-                const entity = ENTITY.exec(rest);
-                if (entity && (want !== '&' || entity[0] === '&amp;')) { places.push([at, at + entity[0].length]); at += entity[0].length; break; }
-            }
-            if (ch === ']' && want !== ']') { const tail = LINK_TAIL.exec(rest); if (tail) { at += tail[0].length; continue; } }
-            if (ch === want) { places.push([at, at + 1]); at += 1; break; }
-            if (MARKUP_CHARACTERS.includes(ch) || /\s/.test(ch) || ch === '\\') { at += 1; continue; }
-            return null;
-        }
-    }
-    return places;
-}
-
-const PARSES_PER_BLOCK = 8;
-
-/**
- * Put the one range a person changed inside a block into that block's own source. The old and the new visible text are
- * cut at their common beginning and end; the old range is found in the source; the new words go there, as written and
- * as the serializer would escape them. The first result that READS exactly as the node now in the document is the
- * answer; none proves itself, then null, and the serializer writes the block as it always did.
- */
-function spliceBlock(piece: Piece, oldKey: string, node: DocumentNode, readHead: (text: string) => string[],
-    escape: (text: string) => string): string | null {
-    const before = visibleOfJson(JSON.parse(oldKey)), after = visibleOfNode(node);
-    let prefix = 0;
-    while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix]) prefix++;
-    let suffix = 0;
-    while (suffix < before.length - prefix && suffix < after.length - prefix
-        && before[before.length - 1 - suffix] === after[after.length - 1 - suffix]) suffix++;
-    const removed = before.length - prefix - suffix, added = after.slice(prefix, after.length - suffix);
-    // Only the marks changed (bold over a word): nothing of the words moved, the serializer knows that syntax.
-    if (!removed && !added) return null;
-    const places = locate(piece.head, before);
-    if (!places) return null;
-    const startOf = (index: number) => places[index]?.[0], endOf = (index: number) => places[index]?.[1];
-    // Tight to the changed characters first, then widened over the markup around them.
-    const starts = removed
-        ? [startOf(prefix), prefix > 0 ? endOf(prefix - 1) : undefined]
-        : [prefix > 0 ? endOf(prefix - 1) : undefined, prefix < before.length ? startOf(prefix) : undefined];
-    const ends = removed
-        ? [endOf(prefix + removed - 1), prefix + removed < before.length ? startOf(prefix + removed) : undefined]
-        : starts;
-    const escaped = added ? escape(added) : added;
-    const variants = [added, ...(escaped !== added ? [escaped] : [])];
-    const expected = nodeKey(node);
-    const tried = new Set<string>();
-    let parses = 0;
-    for (const [from, to] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
-        const start = starts[from], end = removed ? ends[to] : start;
-        if (start === undefined || end === undefined || end < start) continue;
-        for (const text of variants) {
-            const head = piece.head.slice(0, start) + text + piece.head.slice(end);
-            if (tried.has(head)) continue;
-            tried.add(head);
-            if (parses++ >= PARSES_PER_BLOCK) return null;
-            const read = readHead(head);
-            if (read.length === 1 && read[0] === expected) return head;
-        }
-    }
-    return null;
-}
 
 interface Item { text: string; gap: string; index: number | null; entry?: Entry; last?: boolean; at: number; count: number; piece?: Piece }
 
@@ -486,8 +393,9 @@ export const MarkdownSourceKeeper = Extension.create<Record<string, never>, Keep
                     const definitions = resolve(entry).definitions;
                     busy = true;
                     try {
-                        known.set(piece, spliceBlock(piece, wholeOf(entry)[piece.start], node,
-                            text => readKeys(editor, parser, parse, definitions ? text.replace(NEWLINES, '') + '\n\n' + definitions : text), escapeText));
+                        known.set(piece, spliceBlock(piece, wholeOf(entry)[piece.start], node, nodeKey(node),
+                            text => readKeys(editor, parser, parse, definitions ? text.replace(NEWLINES, '') + '\n\n' + definitions : text), escapeText,
+                            old => serialize.call(this, content.type.create(null, old ? editor.schema.nodeFromJSON(JSON.parse(old)) : node))));
                     } finally { busy = false; }
                 }
                 return known.get(piece)!;

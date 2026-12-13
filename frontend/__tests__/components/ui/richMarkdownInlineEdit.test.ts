@@ -19,6 +19,38 @@ const findText = (editor: Editor, needle: string) => {
   return found;
 };
 const insertAfter = (editor: Editor, needle: string, text: string) => editor.view.dispatch(editor.state.tr.insertText(text, findText(editor, needle) + needle.length));
+it.each(['bold', 'two edits', 'two with save', 'italic', 'link'])('untouched inline title, %s', kind => {
+  const editor = open('Start <span title="a">one</span> middle <!-- note --> end');
+  try {
+    if (kind.startsWith('two')) {
+      insertAfter(editor, 'Start ', 'Q');
+      if (kind.includes('save')) expect(markdown(editor)).toContain('title="a"');
+      insertAfter(editor, ' end', 'Z');
+    } else {
+      const p = findText(editor,'middle'), s=editor.chain().setTextSelection({from:p, to:p+3});
+      if(kind==='bold')s.toggleBold().run();
+      else if(kind==='italic')s.toggleItalic().run();
+      else s.setLink({href:'https://example.com'}).run();
+    }
+    const text=markdown(editor);
+    expect(reload(text)).toEqual(docOf(editor));
+    expect(text).toContain('<span title="a">one</span>');
+    expect(text).toContain('<!-- note -->');
+  } finally { editor.destroy(); }
+});
+
+it.each(['🌿', '🎵 😀', '😃😃'])('keeps inline source after an astral character %s', symbol => {
+  const source = symbol + ' <span title="a">one</span> middle end';
+  const editor = open(source);
+  try {
+    insertAfter(editor, ' end', 'Z');
+    expect(markdown(editor)).toBe(source + 'Z');
+    insertAfter(editor, symbol, ' Q');
+    expect(markdown(editor)).toBe(source.replace(symbol, symbol + ' Q') + 'Z');
+    expect(reload(markdown(editor))).toEqual(docOf(editor));
+  } finally { editor.destroy(); }
+});
+
 const insertBefore = (editor: Editor, needle: string, text: string) => editor.view.dispatch(editor.state.tr.insertText(text, findText(editor, needle)));
 const removeWord = (editor: Editor, word: string) => { const from = findText(editor, word); editor.view.dispatch(editor.state.tr.delete(from, from + word.length)); };
 const readsAsShown = (editor: Editor) => expect(reload(markdown(editor))).toBe(docOf(editor));

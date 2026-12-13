@@ -14435,3 +14435,9 @@ Four initial failures, four more boundary cases, and two failing properties in t
 ### 2026-12-13 — Preserve a block around one local edit (BUG-20261114-editor-drops-unshown-markdown-on-edit)
 
 Locate the changed part in the original block, keep the surrounding source and retain a candidate only if parsing produces the requested node. Preserve leading definitions. The original writer failed 23 of 32 checks and six of seven independent examples. Both sets passed on this build. Chrome on the emulator reproduced the loss of a title and a reference-style link. Inspected stored source after typing, undo, editing the label, Russian input and reopening. The remaining cases of changing marks or typing on both sides were reproduced separately. See `dec13-editor-and-actions/proof/after-ac`.
+
+### 2026-12-13 — Keep surrounding source when styling or editing several words (BUG-20261114-editor-drops-unshown-markdown-on-edit)
+
+Use the existing bounded sequence alignment for changes between the two serializer outputs. Project only runs anchored to visible text, retaining gaps with unrecognized markup. Reparse before accepting the candidate. Match text and source offsets in UTF-16 units, including after emoji. The dedicated inline module keeps this work out of document tracking.
+
+Five formatting or separated-edit regressions and three emoji cases failed before the corresponding change. All 143 editor checks passed. In Chrome a paragraph with an abbreviation title and a reference link previously lost both forms after bold or two spaced edits. Compared the stored source and the reopened page for both changes. The first bold shortcut run produced no command. Rechecking the actual selected word, resulting strong element and saved markup confirmed the change. This does not cover arbitrary structural replacements. See `dec13-editor-and-actions/proof/after-ad` and `proof/after-ae`.
