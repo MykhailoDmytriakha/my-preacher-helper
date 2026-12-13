@@ -69,7 +69,7 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { getResourcePolicy, equalValues, isValidIdentifier, MAX_RELATION_RESOURCES, readField } from './protocol';
 import { documentRecordPresence, type RecordPresence } from './recordPresence';
-import { forkCheckpoint, isOnlyQueuedCouncilCopy, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
+import { forkCheckpoint, isOnlyQueuedCopy, resumesQueuedSaves, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
 import { readPlanTemplateNameConflict, readTagColorConflict } from './rowConflictDetails';
@@ -1757,7 +1757,7 @@ export class DataEngine {
     const requests = scopedRequests ?? await this.commits.list();
     this.assertCurrent(owner, generation);
     let councilJournal: OpenEditorJournal | undefined;
-    if (forRecoveryChoices && resource?.collection === 'councils'
+    if (forRecoveryChoices && resumesQueuedSaves(resource?.collection)
       && records.some(({ record }) => record.autoSaveOnResume)
       && requests.some(request => request.command && (request.state === 'prepared' || request.state === 'queued')
         && sameResource(request.baseline.resource, resource))) {
@@ -1788,18 +1788,18 @@ export class DataEngine {
       .map(request => [request.id, request])) : undefined;
     const candidates = records.filter(({ record }) => !this.editors.has(record.editorId)
       && (!removingCreations?.size || !isOnlyRemovedCreationCopy(record, removingCreations)));
-    const shownCouncils = new Map<string, SessionCheckpoint[]>();
-    if (queued?.size && candidates.some(({ record }) => record.checkpoint.confirmed.resource.collection === 'councils')) {
+    const shownCopies = new Map<string, SessionCheckpoint[]>();
+    if (queued?.size && candidates.some(({ record }) => resumesQueuedSaves(record.checkpoint.confirmed.resource.collection))) {
       for (const [editorId, { closed, controller }] of this.editors) {
         if (closed || !controller) continue;
         const resource = editorResourceFromIdentity(editorId);
-        if (resource?.collection !== 'councils' || !isDocumentEditor(editorId, resource)) continue;
-        const copies = shownCouncils.get(resource.id) ?? [];
+        if (!resource || !resumesQueuedSaves(resource.collection) || !isDocumentEditor(editorId, resource)) continue;
+        const copies = shownCopies.get(resource.collection + '/' + resource.id) ?? [];
         copies.push(controller.getState().checkpoint);
-        shownCouncils.set(resource.id, copies);
+        shownCopies.set(resource.collection + '/' + resource.id, copies);
       }
     }
-    const councilRequests = shownCouncils.size ? new Map(requests.map(request => [request.id, request])) : undefined;
+    const councilRequests = shownCopies.size ? new Map(requests.map(request => [request.id, request])) : undefined;
     return reconcileRecoveryRecords(candidates, requests)
       .flatMap(({ source: { id, record }, reconciled }) => {
         if (!isRecoverableCheckpoint(reconciled) || isPassiveManualContinuation(reconciled)) return [];
@@ -1810,8 +1810,8 @@ export class DataEngine {
         if (queued?.size && !answer && action !== 'resolution-required') {
           if (isOnlyQueuedCreationCopy(reconciled, queued)) return [];
           const resource = reconciled.checkpoint.confirmed.resource;
-          const shown = resource.collection === 'councils' ? shownCouncils.get(resource.id) : undefined;
-          if (councilRequests && shown?.some(checkpoint => isOnlyQueuedCouncilCopy(reconciled, checkpoint, queued, councilRequests, operationId => {
+          const shown = shownCopies.get(resource.collection + '/' + resource.id);
+          if (councilRequests && shown?.some(checkpoint => isOnlyQueuedCopy(reconciled, checkpoint, queued, councilRequests, operationId => {
             if (!councilJournal) return true;
             const entries = [...this.pendingByOperation.forOperations([operationId]), ...councilJournal.forOperations([operationId])];
             return entries.some(entry => entry.command.owner === owner && journalNeedsRecovery(entry));

@@ -2,7 +2,7 @@ import { readAccountPreferenceComparison, readAccountPreferenceReview } from '..
 import { EditorController, type CheckpointRecoveryStore, type EditorRecord } from '../controller';
 import { uncapturedAutosaveFields } from '../documentFieldAction';
 import { captureExegeticalPointActions } from '../exegeticalPointCapture';
-import { forkCheckpoint, isOnlyQueuedCouncilCopy, isRecoverableCheckpoint, recoveryCheckpointId, selectRecoverableCheckpoints, validateRecoveryRecord } from '../recovery.client';
+import { forkCheckpoint, isOnlyQueuedCopy, isRecoverableCheckpoint, recoveryCheckpointId, selectRecoverableCheckpoints, validateRecoveryRecord } from '../recovery.client';
 import { DataEngineRuntime } from '../runtime';
 import { readSermonPreparationConfirmation } from '../sermonFieldChoice';
 import { DataSession } from '../session';
@@ -57,7 +57,7 @@ describe('Explicit checkpoint recovery', () => {
       checkpoint.pending[id] = { value, generation: checkpoint.editGeneration };
       const source: EditorRecord = { owner, editorId, checkpoint, autoSaveOnResume: true, prepared: null, unfinalized: [] };
       const requests = new Map([[id, request]]);
-      expect(isOnlyQueuedCouncilCopy(source, checkpoint, requests, requests, () => scenario === 'interrupted'))
+      expect(isOnlyQueuedCopy(source, checkpoint, requests, requests, () => scenario === 'interrupted'))
         .toBe(scenario === 'matching');
     });
 

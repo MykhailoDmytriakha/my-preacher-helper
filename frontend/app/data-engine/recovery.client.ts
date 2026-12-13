@@ -776,27 +776,37 @@ function councilCreationQueue(record: EditorRecord, requests: ReadonlyMap<string
   return proven;
 }
 
+/** The reopened page of these documents continues its queued Saves, so a closed copy of them repeats what is on the screen. */
+export const resumesQueuedSaves = (collection: string | undefined) => collection === 'councils' || collection === 'groups';
+
 /**
- * Suppress only a closed council copy that the open editor has already resumed.
+ * Suppress only a closed copy that the open editor has already resumed.
  * Independent branches are still offered when neither is shown in the returning editor.
  */
-export function isOnlyQueuedCouncilCopy(record: EditorRecord, shown: SessionCheckpoint, queued: ReadonlyMap<string, CommitRequest>,
+export function isOnlyQueuedCopy(record: EditorRecord, shown: SessionCheckpoint, queued: ReadonlyMap<string, CommitRequest>,
   requests: ReadonlyMap<string, CommitRequest>,
   needsRecovery: (operationId: string) => boolean): boolean {
   const { checkpoint, retainedManualChoice } = record;
   const { confirmed, conflicts, remoteCandidate, pending } = checkpoint;
-  if (confirmed.resource.collection !== 'councils' || !confirmed.value || confirmed.metadata?.deleted
+  if (!resumesQueuedSaves(confirmed.resource.collection) || checkpoint.groupMeetingReview || checkpoint.groupTextReview || !confirmed.value || confirmed.metadata?.deleted
     || !record.autoSaveOnResume || conflicts.length || remoteCandidate || retainedManualChoice || hasUnreadableDraftProof(checkpoint)
     || checkpoint.councilTopicPlacementRetry || checkpoint.serviceOrderPlacementComparison
     || !sameResource(shown.confirmed.resource, confirmed.resource) || shown.confirmed.metadata?.generation !== confirmed.metadata?.generation
-    || shown.conflicts.length || shown.remoteCandidate || !equalValues(shown.draft, checkpoint.draft)) return false;
+    || shown.conflicts.length || shown.remoteCandidate) return false;
+  // The shown copy may have moved on from this record, but only by continuing it: it still holds every one of this
+  // record's submitted saves and each later save it added is itself waiting for delivery. A refused or answered
+  // successor, or a copy that does not hold these saves, leaves the earlier words on offer.
+  const continued = Object.keys(pending).every(id => shown.pending[id])
+    && Object.keys(shown.pending).every(id => pending[id] || queued.has(id));
+  if (!continued && !equalValues(shown.draft, checkpoint.draft)) return false;
 
   const stored = confirmed.value;
   const generation = confirmed.metadata?.generation;
   let creationQueue: ReadonlySet<string> | undefined;
   return isOnlySubmittedCopy(record, id => {
     const request = queued.get(id);
-    return Boolean(request && request.owner === record.owner && request.editorId === record.editorId
+    // An earlier reload may have handed this record a save made by the editor before it; the shown copy holding it is the proof.
+    return Boolean(request && request.owner === record.owner && (request.editorId === record.editorId || shown.pending[id])
       && sameResource(request.baseline.resource, confirmed.resource)
       && !request.atomic && !request.retentionScope && !request.result && !request.unfinalized.length && !pending[id].borrowedManualScope
       && request.value !== null && equalValues(request.value, pending[id].value) && equalValues(request.value, shown.pending[id]?.value)
