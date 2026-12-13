@@ -1,5 +1,6 @@
 import { boundedCapturedActionTime } from './actionClock';
 import { equalValues, object } from './fieldValues';
+import { hasOwnWaitingSaves } from './ownSaveLine';
 import { serviceOrderStepField } from './serviceOrderStepAction';
 
 import type { ActionTime } from './actionClock';
@@ -140,7 +141,7 @@ export function readServiceOrderInputComparison(snapshot: ResourceSnapshot | nul
 
 export function isReturnedServiceOrderInput(checkpoint: SessionCheckpoint, input: ServiceOrderInput): boolean {
   const { pending, conflicts, remoteCandidate } = checkpoint;
-  if (Object.keys(pending).length !== 1 || conflicts.length !== 1 || !remoteCandidate?.value
+  if ((input.field === 'scriptureRefs' ? Object.keys(pending).length !== 1 : !hasOwnWaitingSaves(checkpoint)) || conflicts.length !== 1 || !remoteCandidate?.value
     || remoteCandidate.metadata?.deleted || remoteCandidate.metadata?.generation !== checkpoint.confirmed.metadata?.generation) return false;
   const { path } = conflicts[0];
   if (input.field === 'orderTitle') return path.length === 1 && path[0] === 'title';

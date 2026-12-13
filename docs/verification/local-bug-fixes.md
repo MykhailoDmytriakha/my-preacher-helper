@@ -14302,3 +14302,9 @@ These checks establish the recovery behaviour. The original one-off network fail
 - A saved group title could mask another edit waiting behind it. Opening that edit used to replace the phone's block text immediately. Preserve the basis and timing for the other field through the answer. Compare each recovered field with the latest saved document and exclude any fields already answered.
 - The isolated restoration tests and group screen had 61 failures out of 117, then all passed. In the combined run with the later answer rules all 214 tests passed. The emulator runs in Chrome showed the laptop and phone words together before writing either choice. I checked the title and body after reopening the group and the equivalent section question in a council (after-r and after-s, groupTwoRestoreQuick and councilTwoOpen).
 - A separate regression check tracks an adjacent edit that deliberately returns to the original words while a question is pending.
+
+### 2026-12-13 — Compare the latest field when more than one save is waiting
+
+- A second pause while offline could hide a field comparison. Accept distinct successive saves of the same writer for display. Keep the existing restrictions on borrowed edits, tied generations, deletions and the exact identity of thought placements. The controller checks the actual chain when the user answers.
+- Before the fix 27 of 55 checks failed. All 55 passed with the shared answer fix, without an additional override. The combined run passed 214 checks.
+- I reviewed the local headless Chrome council sequence before and after. With two offline summaries, a phone edit, more typing and a new council name, the old page offered to discard text without comparing the summaries, then saved the earlier lunch time. The new page showed both evening and morning. Choosing the phone's morning summary sent only the new council name. I verified the reopened page, stored values and empty queue (after-council).

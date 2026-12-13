@@ -9,6 +9,7 @@ import { COUNCIL_TOPIC_TITLE, councilTopicTitleRow } from './councilTopicTitleAc
 import { exegeticalPlan, exegeticalPointConflictId, readExegeticalPointChoice } from './exegeticalPointAction';
 import { readUnreadableExegeticalChoice, UNREADABLE_EXEGETICAL_PROOF } from './exegeticalPointCapture';
 import { equalValues, object } from './fieldValues';
+import { hasOwnWaitingSaves } from './ownSaveLine';
 import { preachDateReviewConflicts } from './preachDateChoice';
 import { readPreachDateFieldVersions } from './preachDateFieldAction';
 import { existingRowField, replaceExistingRowField, rowConflictValue } from './rowFieldAction';
@@ -58,7 +59,7 @@ function compareTopicField<Value extends RowValue>(checkpoint: SessionCheckpoint
 
 export function readCouncilTopicConflict(checkpoint: SessionCheckpoint) {
   if (checkpoint.conflicts.length !== 1
-    || Object.keys(checkpoint.pending).length !== (checkpoint.unreadableRowProofs?.length ? 0 : 1)) return undefined;
+    || (checkpoint.unreadableRowProofs?.length ? Object.keys(checkpoint.pending).length !== 0 : !hasOwnWaitingSaves(checkpoint))) return undefined;
   const path = checkpoint.conflicts[0].path;
   const outcome = councilOutcomeRow(path);
   if (outcome) {
@@ -83,11 +84,11 @@ export function readCouncilTopicConflict(checkpoint: SessionCheckpoint) {
 }
 
 function readExactTextConflict(checkpoint: SessionCheckpoint, collection: string, field: 'name' | 'color' | 'title') {
-  const { confirmed, draft, remoteCandidate, conflicts, pending } = checkpoint;
+  const { confirmed, draft, remoteCandidate, conflicts } = checkpoint;
   const path = conflicts[0]?.path;
   const mine = draft?.[field], stored = remoteCandidate?.value?.[field];
   if (confirmed.resource.collection !== collection || !confirmed.value || !draft
-    || conflicts.length !== 1 || path?.length !== 1 || path[0] !== field || Object.keys(pending).length !== 1
+    || conflicts.length !== 1 || path?.length !== 1 || path[0] !== field || !hasOwnWaitingSaves(checkpoint)
     || typeof mine !== 'string' || typeof stored !== 'string' || mine === stored
     || remoteCandidate?.metadata?.generation !== confirmed.metadata?.generation) return undefined;
   const otherFields = (value: DocumentData) =>
@@ -113,12 +114,13 @@ export function readServiceOrderTitleConflict(checkpoint: SessionCheckpoint) {
 export function readServiceStepConflict(checkpoint: SessionCheckpoint) {
   const { confirmed, draft, remoteCandidate, conflicts, pending } = checkpoint;
   const target = serviceOrderStepField(conflicts[0]?.path);
-  if (!target || !draft || !confirmed.value || !remoteCandidate?.value || conflicts.length !== 1 || Object.keys(pending).length !== 1) return undefined;
+  if (!target || !draft || !confirmed.value || !remoteCandidate?.value || conflicts.length !== 1) return undefined;
   const { id, field } = target;
   if (field === 'body' || field === 'title') {
     const comparison = readServiceStepTextChoice(checkpoint);
     return comparison && { field, mine: comparison.mine, stored: comparison.stored };
   }
+  if (Object.keys(pending).length !== 1) return undefined;
   if (field === 'scriptureRefs') {
     const conflict = conflicts[0];
     const mine = isAuthoredListComparison(conflict.code) && isAuthoredStringList(conflict.mine.value)
@@ -242,10 +244,10 @@ export function readSermonConflict(checkpoint: SessionCheckpoint) {
 }
 
 export function readThoughtLockComparison(checkpoint: SessionCheckpoint) {
-  const { confirmed, draft, remoteCandidate, conflicts, pending } = checkpoint;
+  const { confirmed, draft, remoteCandidate, conflicts } = checkpoint;
   const base = confirmed.value, stored = remoteCandidate?.value;
   if (confirmed.resource.collection !== 'sermons' || !base || !draft || !stored || !conflicts.length
-    || confirmed.metadata?.generation !== remoteCandidate?.metadata?.generation || Object.keys(pending).length !== 1) return undefined;
+    || confirmed.metadata?.generation !== remoteCandidate?.metadata?.generation || !hasOwnWaitingSaves(checkpoint)) return undefined;
   const locks = conflicts.flatMap(({ path }) => {
     const id = thoughtLockConflictId(path);
     if (!id) return [];
@@ -307,10 +309,10 @@ export function readThoughtPlacementComparison(checkpoint: SessionCheckpoint, an
 
 
 export function readThoughtTagComparison(checkpoint: SessionCheckpoint) {
-  const { confirmed, draft, remoteCandidate, conflicts, pending } = checkpoint;
+  const { confirmed, draft, remoteCandidate, conflicts } = checkpoint;
   const base = confirmed.value, stored = remoteCandidate?.value;
   if (confirmed.resource.collection !== 'sermons' || !base || !draft || !stored || !conflicts.length
-    || confirmed.metadata?.generation !== remoteCandidate?.metadata?.generation || Object.keys(pending).length !== 1) return undefined;
+    || confirmed.metadata?.generation !== remoteCandidate?.metadata?.generation || !hasOwnWaitingSaves(checkpoint)) return undefined;
   const tags = conflicts.flatMap(conflict => readThoughtTagChoice(conflict, base, draft, stored) ?? []);
   if (tags.length !== conflicts.length) return undefined;
   return { tags, identity: JSON.stringify([checkpoint.editGeneration, remoteCandidate?.metadata?.revision, tags]) };

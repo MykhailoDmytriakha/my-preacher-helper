@@ -3,6 +3,7 @@ import { isPrayerStatus } from '@/utils/prayerStatus';
 import { acceptsDocumentField } from './documentFieldAction';
 import { rebaseOptionalPrayerTags, tagField, tagMembership } from './documentTagMembership';
 import { equalValues, readField, writeField } from './fieldValues';
+import { hasOwnWaitingSaves } from './ownSaveLine';
 import { prayerStatusReviewTarget, PRAYER_STATUS_FIELDS, PRAYER_STATUS_REVIEW, PRAYER_STATUS_SETTLED } from './prayerStatusAction';
 import { orderedPrayerTextField, prayerTextEditAction, PRAYER_TEXT_SETTLED, PRAYER_TEXT_TARGETS } from './prayerTextAction';
 import { mergeDocumentFields } from './protocol';
@@ -110,12 +111,12 @@ export function readDocumentTextChoice(source: SessionCheckpoint) {
   const template = collection === 'planTemplates';
   const targets = collection === 'prayerRequests' ? PRAYER_TEXT_TARGETS : collection === 'series' ? seriesDescription : [];
   const titleField = template ? 'name' : collection === 'prayerRequests' ? 'title' : undefined;
-  if ((!targets.length && !titleField) || (template && Object.keys(checkpoint.pending).length !== 1)) return;
+  if ((!targets.length && !titleField) || (template && !hasOwnWaitingSaves(checkpoint))) return;
   const metadata = remoteCandidate?.metadata;
   const saved = remoteCandidate?.value;
   if (!confirmed.value || !draft || !saved || !metadata || metadata.deleted
     || confirmed.metadata?.generation !== metadata.generation || !conflicts.length) return;
-  if (collection === 'series' && conflicts.some(isReturnedSeriesField) && Object.keys(checkpoint.pending).length === 1) {
+  if (collection === 'series' && conflicts.some(isReturnedSeriesField) && hasOwnWaitingSaves(checkpoint)) {
     const series = seriesReviewFrames(confirmed, draft, remoteCandidate, conflicts);
     const revised = series.reviewed!;
     const observed = mergeDocumentFields(series.basis.value, revised, saved).conflicts;

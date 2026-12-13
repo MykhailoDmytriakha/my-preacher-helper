@@ -3,6 +3,7 @@ import { COUNCIL_OUTCOME, COUNCIL_OUTCOME_FIELDS, councilOutcomeRow, incompatibl
 import { COUNCIL_TOPIC_KIND } from './councilTopicKindAction';
 import { COUNCIL_TOPIC_SUMMARY_POLICY, COUNCIL_TOPIC_TITLE, councilTopicTitleRow } from './councilTopicTitleAction';
 import { equalValues, object, readField, writeField } from './fieldValues';
+import { hasOwnWaitingSaves } from './ownSaveLine';
 import { privateFieldsForPaths, readPrivateFieldReview } from './privateFieldReview';
 import { existingRowField, replaceExistingRowField } from './rowFieldAction';
 
@@ -122,10 +123,10 @@ export function projectCouncilPrivateFields(review: NonNullable<ReturnType<typeo
 }
 
 export function readCouncilSummaryChoice(checkpoint: SessionCheckpoint, draft = checkpoint.draft) {
-  const { confirmed, remoteCandidate, conflicts, pending } = checkpoint;
+  const { confirmed, remoteCandidate, conflicts } = checkpoint;
   if (confirmed.resource.collection !== 'councils' || !confirmed.metadata
     || confirmed.metadata.generation !== remoteCandidate?.metadata?.generation || !draft || !confirmed.value
-    || conflicts.length !== 1 || Object.keys(pending).length !== 1) return undefined;
+    || conflicts.length !== 1 || !hasOwnWaitingSaves(checkpoint)) return undefined;
   const choice = readCouncilField({ ...checkpoint, draft }, conflicts[0].path);
   if (choice?.field !== 'summary' || choice.mine === choice.stored) return undefined;
   return { ...choice, before: existingRowField(confirmed.value.topics, choice.birth, COUNCIL_TOPIC_SUMMARY_POLICY.target('summary')) ?? null,

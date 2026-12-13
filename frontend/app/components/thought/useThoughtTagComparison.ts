@@ -1,4 +1,4 @@
-import { readThoughtTagComparison, useOpenDocumentAnswerScopes } from '@/data-engine/react.client';
+import { answersShownWords, readThoughtTagComparison, useOpenDocumentAnswerScopes } from '@/data-engine/react.client';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { TextComparison } from '@/data-engine/DataSyncStatus';
@@ -11,7 +11,7 @@ export function useThoughtTagComparison(checkpoint: Parameters<typeof readThough
   const [operationId] = Object.keys(checkpoint.pending);
   const owned = answers.filter(answer => answer.owner === owner && answer.resource.collection === 'sermons'
     && answer.resource.id === sermonId && answer.operationIds.includes(operationId));
-  if (!owned.length || owned.some(answer => answer.operationIds.length !== 1 || answer.laterSaves?.length)) return undefined;
+  if (!owned.length || !owned.every(answer => answersShownWords(answer, checkpoint))) return undefined;
   const comparison = readThoughtTagComparison(checkpoint);
   if (!comparison) return undefined;
   const [first] = comparison.tags;

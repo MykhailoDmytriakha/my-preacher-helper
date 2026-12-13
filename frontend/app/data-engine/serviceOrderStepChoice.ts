@@ -1,5 +1,6 @@
 import { isAuthoredListComparison } from './authoredStringList';
 import { equalValues } from './fieldValues';
+import { hasOwnWaitingSaves } from './ownSaveLine';
 import { mergeDocumentFields } from './protocol';
 import { existingRowField, replaceExistingRowField } from './rowFieldAction';
 import { SERVICE_ORDER_STEP_BODY_TARGET, SERVICE_ORDER_STEP_SCRIPTURE_LIST, SERVICE_ORDER_STEP_TITLE_TARGET, serviceOrderStepField } from './serviceOrderStepAction';
@@ -38,10 +39,10 @@ const STEP_TEXT_TARGETS = { title: SERVICE_ORDER_STEP_TITLE_TARGET, body: SERVIC
 type StepTextField = keyof typeof STEP_TEXT_TARGETS;
 
 export function readServiceStepTextChoice(checkpoint: SessionCheckpoint, local = checkpoint.draft) {
-  const { confirmed, remoteCandidate, conflicts, pending } = checkpoint;
+  const { confirmed, remoteCandidate, conflicts } = checkpoint;
   if (confirmed.resource.collection !== 'serviceOrders' || !confirmed.metadata
     || confirmed.metadata.generation !== remoteCandidate?.metadata?.generation || remoteCandidate.metadata.deleted
-    || conflicts.length !== 1 || Object.keys(pending).length !== 1) return undefined;
+    || conflicts.length !== 1 || !hasOwnWaitingSaves(checkpoint)) return undefined;
   const row = serviceOrderStepField(conflicts[0].path);
   if (row?.field !== 'body' && row?.field !== 'title') return undefined;
   const target = STEP_TEXT_TARGETS[row.field];

@@ -23,7 +23,7 @@ import { StructurePageSkeleton } from "@/components/skeletons/StructurePageSkele
 import { EngineThoughtModal } from '@/components/thought/EngineThoughtModal';
 import { useThoughtTagComparison } from '@/components/thought/useThoughtTagComparison';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
-import { DataDocumentProvider, PHASES_TAKING_CHANGES, equalValues, hasPrivateSermonPointMove, isWorkspaceRecoveryCopy, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
+import { DataDocumentProvider, answersShownWords, PHASES_TAKING_CHANGES, equalValues, hasPrivateSermonPointMove, isWorkspaceRecoveryCopy, readThoughtLockComparison, sermonSketchRecovery, sermonThoughtLockDraft, sermonThoughtRemovalDraft, useDataEngine, useOpenDocumentAnswerScopes, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useAiUsage } from "@/hooks/useAiUsage";
 import { useConfirm } from '@/hooks/useConfirm';
 import { useRouteId } from "@/hooks/useRouteId";
@@ -141,8 +141,7 @@ function EngineStructureBoard({ sermonId }: { sermonId: string }) {
   const [operationId] = Object.keys(checkpoint?.pending ?? {});
   const owned = answers.filter(answer => answer.owner === owner && answer.resource.collection === 'sermons'
     && answer.resource.id === sermonId && answer.operationIds.includes(operationId));
-  // A document choice keeps queued descendants. A field choice is valid only for one shown Save.
-  const conflict = checkpoint && owned.length && owned.every(answer => answer.operationIds.length === 1 && !answer.laterSaves?.length)
+  const conflict = checkpoint && owned.length && owned.every(answer => answersShownWords(answer, checkpoint))
     ? readThoughtLockComparison(checkpoint) : undefined;
   const lockText = (locked: boolean) => t(locked ? 'structure.locked' : 'structure.unlocked');
   const canRecover = Boolean(owner && document.state?.durable && !document.readOnly && document.status?.phase === 'saved');

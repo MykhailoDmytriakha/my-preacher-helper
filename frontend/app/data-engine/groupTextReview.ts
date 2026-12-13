@@ -8,6 +8,7 @@ import { GROUP_FLOW_COPY_CONTENT_MISSING, groupPlacementSteps } from './groupFlo
 import { privateGroupCopyFields, projectPrivateGroupCopies, type PrivateGroupCopy } from './groupPrivateCopyReview';
 import { GROUP_STEP_DURATION_POLICY } from './groupStepDurationAction';
 import { mergeGroupFlowRebase, restoreGroupPlacementOrder } from './groupStepPlacement';
+import { hasOwnWaitingSaves } from './ownSaveLine';
 import { privateFieldsForPaths, readPrivateFieldReview } from './privateFieldReview';
 import { mergeDocumentFields } from './protocol';
 import { existingRowField, replaceExistingRowField, rowConflictValue } from './rowFieldAction';
@@ -112,7 +113,7 @@ export function readGroupFlowFieldConflict(checkpoint: SessionCheckpoint) {
   // A return to the opening title is an explicit server comparison even though an ordinary value merge sees equality.
   if (confirmed.resource.collection === 'groups' && confirmed.metadata
     && confirmed.metadata.generation === remoteCandidate?.metadata?.generation && remoteCandidate.value && draft
-    && Object.keys(checkpoint.pending).length === 1 && returnedGroupTitle(conflict)) {
+    && hasOwnWaitingSaves(checkpoint) && returnedGroupTitle(conflict)) {
     const { title: mine } = draft;
     const { title: stored } = remoteCandidate.value;
     if (typeof mine === 'string' && typeof stored === 'string' && mine !== stored) {
@@ -146,10 +147,10 @@ export function isGroupStatusComparison({ path, code }: ConflictDetail): boolean
 }
 
 function readGroupScalarTextChoice(checkpoint: SessionCheckpoint, draft: DocumentData | null): GroupScalar | undefined {
-  const { confirmed, remoteCandidate, conflicts, pending } = checkpoint;
+  const { confirmed, remoteCandidate, conflicts } = checkpoint;
   if (confirmed.resource.collection !== 'groups' || !confirmed.value || !draft || !remoteCandidate?.value
     || !confirmed.metadata || confirmed.metadata.generation !== remoteCandidate.metadata?.generation
-    || Object.keys(pending).length !== 1 || conflicts.length !== 1) return;
+    || !hasOwnWaitingSaves(checkpoint) || conflicts.length !== 1) return;
   const [conflict] = conflicts;
   const field = textAt({ ...checkpoint, draft }, conflict.path);
   if ((field?.field === 'description' || (field?.field === 'title' && returnedGroupTitle(conflict))
