@@ -42,7 +42,7 @@ const PAYLOAD_TOO_LARGE_KEY = 'feedback.payloadTooLarge';
 
 interface FeedbackFormProps {
   /** What the window needs to know to ask before it closes, and to let the kept words go once the person agrees. */
-  controller?: React.MutableRefObject<{ dirty: boolean; forget: () => void }>;
+  controller?: React.MutableRefObject<{ dirty: boolean; busy: boolean; forget: () => void }>;
   onSubmit: (text: string, type: string, images: string[], diagnostics?: Record<string, unknown>) => Promise<boolean | void>;
   onCancel: () => void;
 }
@@ -63,7 +63,7 @@ export default function FeedbackForm({ onSubmit, onCancel, controller }: Feedbac
   // The words stay on the device until the letter is accepted. Pictures are not kept (too big for a draft): the offer says so.
   const draft = useWindowDraft({ place: 'feedback', record: 'feedback', value: { text: feedbackText, type: feedbackType, hadImages: images.length > 0 },
     opening: { text: '', type: 'suggestion', hadImages: false } });
-  if (controller) controller.current = { dirty: feedbackText.trim().length > 0 || images.length > 0, forget: draft.forget };
+  if (controller) controller.current = { dirty: feedbackText.trim().length > 0 || images.length > 0, busy: isSubmitting, forget: draft.forget };
   const [imageError, setImageError] = useState<FailureWords | null>(null);
   const [payloadError, setPayloadError] = useState<FailureWords | null>(null);
   const [submissionError, setSubmissionError] = useState<FailureWords | null>(null);

@@ -137,13 +137,15 @@ export function NewQuestionDialog({ library, initialText = '', initialThemeId = 
     if (!goneThemeId) return;
     setThemeId(current => current === goneThemeId ? NONE : current);
     setGroupId(current => themeId === goneThemeId ? NONE : current);
-    setNewGroupTitle(current => themeId === goneThemeId ? null : current);
+    // A group name typed here stays: it is offered again as soon as another theme is chosen.
   }, [goneThemeId, themeId]);
   // «Отмена» asks before it drops what was typed, as the window's «×» does (`FormActions` asks the same way).
   const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
   const unsaved = title.trim() !== initialText.trim() || Boolean(newGroupTitle?.trim());
   // The words stay on the device until the question is written (`useWindowDraft`).
-  const draft = useWindowDraft({ place: 'hq-question', record: initialThemeId || 'none', value: { title, themeId, groupId, newGroupTitle },
+  // The theme that left by itself is no change of the person: an untouched window writes nothing.
+  const place = goneThemeId && initialThemeId === goneThemeId && themeId === NONE ? { themeId: initialThemeId, groupId: initialGroupId } : { themeId, groupId };
+  const draft = useWindowDraft({ place: 'hq-question', record: initialThemeId || 'none', value: { title, ...place, newGroupTitle },
     opening: { title: initialText, themeId: library.themeById.has(initialThemeId) || currentTheme?.id === initialThemeId ? initialThemeId : NONE, groupId: initialGroupId, newGroupTitle: null as string | null } });
   const leave = () => { draft.forget(); onClose(); };
   // «+ Новая группа…» chosen and left unnamed: the question waits for the name rather than go without a group.
@@ -154,7 +156,7 @@ export function NewQuestionDialog({ library, initialText = '', initialThemeId = 
     setSaving(then);
     try {
       const written = await onCreate({ title, ...placeOfNew(themes, themeId, groupId, newGroupTitle) }, then);
-      if (written !== false) draft.saved({ title, themeId, groupId, newGroupTitle });
+      if (written !== false) draft.saved({ title, ...place, newGroupTitle });
     } finally {
       setSaving(null);
     }
@@ -178,7 +180,7 @@ export function NewQuestionDialog({ library, initialText = '', initialThemeId = 
       {/* Frozen while it is being kept: words typed after the press would close with the window, unkept. */}
       <fieldset disabled={saving !== null} className="flex min-w-0 flex-col gap-5">
         {draft.offered && <UnsavedDraftOffer window preview={[draft.offered.title, draft.offered.newGroupTitle].filter(Boolean).join('\n')}
-          onRestore={() => draft.restore(words => { setTitle(words.title); setThemeId(words.themeId); setGroupId(words.groupId); setNewGroupTitle(words.newGroupTitle); })} onDiscard={draft.discard} />}
+          onRestore={() => draft.restore(words => { setTitle(words.title); if (themes.some(theme => theme.id === words.themeId)) { setThemeId(words.themeId); setGroupId(words.groupId); } setNewGroupTitle(words.newGroupTitle); })} onDiscard={draft.discard} />}
         {draft.dialog}
         {themeGone && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-50">{t('hardQuestions.dialogs.themeGone')}</p>}
         <div>

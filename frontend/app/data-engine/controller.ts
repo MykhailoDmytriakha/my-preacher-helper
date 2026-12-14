@@ -2301,7 +2301,8 @@ export class EditorController {
           const accepted = session.checkpoint();
           // Words typed with the time of their edit go on with that evidence, and the server orders them (`keepOrderedLeftovers`);
           // sent again as a later Save of their own they would lose it and be asked about as a fresh edit over the later words.
-          const timedWords = choice === 'remote' && decided.studyNoteContentDraft?.action.time && equalValues(decided.studyNoteContentDraft.action.after, readField(decided.draft ?? {}, ['content']));
+          // Words of a later Save are not in that evidence, so they keep a Save of their own.
+          const timedWords = choice === 'remote' && !placeTail?.content && decided.studyNoteContentDraft?.action.time && equalValues(decided.studyNoteContentDraft.action.after, readField(decided.draft ?? {}, ['content']));
           const text = placeOpening && !timedWords ? commentPlaceTextChange(decided, placeTail?.content) : undefined;
           if (text && accepted.draft && accepted.confirmed.value) {
             session.edit(writeField(accepted.draft, text.path, readField(accepted.confirmed.value, text.path)));

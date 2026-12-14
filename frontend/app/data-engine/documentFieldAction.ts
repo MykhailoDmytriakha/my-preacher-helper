@@ -1123,7 +1123,8 @@ export function savedFieldDrafts(checkpoint: SessionCheckpoint, requests: readon
     let edit: ReturnType<typeof continuedEdit> | undefined;
     let generation: string | null | undefined;
     for (const request of requests) {
-      const saved = checkpoint.pending[request.id] && request[action];
+      // A Save queued behind a creation keeps the evidence of its fields beside that creation.
+      const saved = checkpoint.pending[request.id] && (request[action] ?? (request.creationFieldOpening?.actions as AutosaveFieldActions | undefined)?.[action]);
       if (!saved) continue;
       edit = continuedEdit(edit as typeof saved | undefined, saved);
       generation = request.baseline.metadata?.generation ?? checkpoint.confirmed.metadata?.generation;

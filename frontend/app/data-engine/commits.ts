@@ -749,12 +749,15 @@ function captureSermonPlan(baseline: ResourceSnapshot, draft: DocumentData | nul
 }
 
 const MAX_OWN_ANCESTORS = 64;
-/** The requests of this queue that stand before a new one, newest first; the first one that is gone from the queue is named and ends the list. */
+/**
+ * The requests of this queue that stand before a new one and could change the places of a note, newest first; the first one that is gone from
+ * the queue is named and ends the list. A long sitting saves other fields many times, and those say nothing about a place.
+ */
 function ownAncestors(records: readonly CommitRequest[], predecessor: CommitRequest | undefined): string[] {
   const byId = new Map(records.map(record => [record.id, record]));
   const ids: string[] = [];
   for (let cursor = predecessor; cursor && ids.length < MAX_OWN_ANCESTORS;) {
-    ids.push(cursor.id);
+    if (cursor.studyNoteReferenceEvidence || !cursor.baseline.metadata) ids.push(cursor.id);
     if (cursor.predecessor && !byId.has(cursor.predecessor)) ids.push(cursor.predecessor);
     cursor = cursor.predecessor ? byId.get(cursor.predecessor) : undefined;
   }

@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import FormDialog from '@/components/ui/FormDialog';
 import { FORM_INPUT_CLASS } from '@/components/ui/FormField';
 import { UnsavedDraftOffer } from '@/components/UnsavedDraftOffer';
+import { useDiscardQuestion } from '@/hooks/useConfirm';
 import { useWindowDraft } from '@/hooks/useWindowDraft';
 import { isStaleWriteError } from '@/services/conflictSafeUpdate.client';
 import { announceIfPersisted, awaitWriteOperation, type WriteOperation } from '@/utils/recoverableWrite';
@@ -28,6 +29,8 @@ export default function MarkAnsweredModal({ onClose, onSubmit, answerToEdit, pra
   const [answerText, setAnswerText] = useState(opening);
   // The words stay on the device until the write is accepted; a refusal keeps them (`useWindowDraft`).
   const draft = useWindowDraft({ place: 'prayer-answer', record: prayerId, value: { text: answerText }, opening: { text: opening } });
+  // «Skip» marks the prayer without an answer: typed words are asked about before they go.
+  const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
   const title = answerToEdit ? t(answerToEdit.text ? 'prayer.answerText.edit' : 'prayer.answerText.add') : t('prayer.markAnswered.title');
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -76,11 +79,12 @@ export default function MarkAnsweredModal({ onClose, onSubmit, answerToEdit, pra
       <div className="mt-6 space-y-5">
         {draft.offered && <UnsavedDraftOffer window preview={draft.offered.text} onRestore={() => draft.restore(words => setAnswerText(words.text))} onDiscard={draft.discard} />}
         {draft.dialog}
+        {discardDialog}
         <TextareaAutosize disabled={saving} value={answerText} onChange={event => setAnswerText(event.target.value)}
           placeholder={t('prayer.markAnswered.placeholder')} aria-label={t('prayer.markAnswered.placeholder')}
           className={FORM_INPUT_CLASS} minRows={3} autoFocus />
         <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-          {!answerToEdit && <button type="button" onClick={() => handleSubmit(undefined)} disabled={saving}
+          {!answerToEdit && <button type="button" onClick={() => { void askBeforeDiscard(answerText.trim() !== opening.trim(), () => { void handleSubmit(undefined); }); }} disabled={saving}
             className="rounded-xl border border-gray-200 px-4 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">
             {t('prayer.markAnswered.skip')}
           </button>}

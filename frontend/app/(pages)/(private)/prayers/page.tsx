@@ -818,6 +818,7 @@ export default function PrayerPage() {
       )}
       {markingAnswered && (
         <MarkAnsweredModal
+          prayerId={markingAnswered.id}
           onClose={() => setMarkingAnswered(null)}
           onSubmit={handleMarkAnswered}
         />

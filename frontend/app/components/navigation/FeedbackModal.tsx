@@ -18,8 +18,12 @@ interface FeedbackModalProps {
 export default function FeedbackModal({ isOpen, onClose, onSubmit }: FeedbackModalProps) {
   // Words typed here are asked about before they go: Escape, Back, the press beside the window, ✕ and «Cancel» all come through this.
   const { askBeforeDiscard, discardDialog } = useDiscardQuestion();
-  const controller = useRef({ dirty: false, forget: () => undefined as void });
-  const leave = () => { void askBeforeDiscard(controller.current.dirty, () => { controller.current.forget(); onClose(); }); };
+  const controller = useRef({ dirty: false, busy: false, forget: () => undefined as void });
+  // While the letter is being sent the window stays: a refused letter must find its words here.
+  const leave = () => {
+    if (controller.current.busy) return;
+    void askBeforeDiscard(controller.current.dirty, () => { if (controller.current.busy) return; controller.current.forget(); onClose(); });
+  };
   /* Holds the page still and answers Escape — one rule for every window (`useModalLayer`). */
   const layer = useModalLayer({ onClose: leave, active: isOpen });
   const { t } = useTranslation();

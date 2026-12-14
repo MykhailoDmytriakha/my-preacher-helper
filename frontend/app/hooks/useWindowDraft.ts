@@ -76,18 +76,28 @@ export function useWindowDraft<T>({ place, record, value, opening, enabled = tru
   ownKeyRef.current = ownKey;
   useEffect(() => () => { if (forgotten.current && ownKeyRef.current) clearDraft(ownKeyRef.current); }, []);
 
-  const { recovered, acceptRecovered, discardRecovered, markSaved } = draft;
+  const { recovered, acceptRecovered, discardRecovered, captureRecoveredDiscard, markSaved } = draft;
+  // The copy the person took into the window: it is done when these words are written or dropped, also when it was never written again under this window's key.
+  const retireRestored = useRef<() => void>(() => undefined);
   const restore = useCallback((apply: (words: T) => void) => {
     if (recovered === null) return;
     const typedNow = serializeContent(valueRef.current) !== serializeContent(openingRef.current);
     void askBeforeDiscard(typedNow, () => {
+      retireRestored.current = captureRecoveredDiscard();
       acceptRecovered({ transferToWriter: true });
       apply(recovered);
     });
-  }, [recovered, acceptRecovered, askBeforeDiscard]);
-  const saved = useCallback((words?: T) => markSaved(words ?? valueRef.current), [markSaved]);
+  }, [recovered, acceptRecovered, askBeforeDiscard, captureRecoveredDiscard]);
+  const saved = useCallback((words?: T) => {
+    const written = words ?? valueRef.current;
+    markSaved(written);
+    retireRestored.current();
+    // The same words, typed again instead of restored: the offer has nothing left to say.
+    if (recovered !== null && serializeContent(recovered) === serializeContent(written)) discardRecovered();
+  }, [markSaved, recovered, discardRecovered]);
   const forget = useCallback(() => {
     forgotten.current = true;
+    retireRestored.current();
     if (ownKeyRef.current) clearDraft(ownKeyRef.current);
   }, []);
 

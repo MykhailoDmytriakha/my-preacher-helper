@@ -14663,3 +14663,9 @@ The chain of own saves after an offline creation was recognised for notes alone,
 ### 2026-12-13 — Take the saved kind or place of a comment (BUG-20261213-take-saved-refused-beside-ordered-field)
 
 Beside a text whose order the server knows, taking the saved kind or place of a comment was refused for ever. What still differs after the answer now goes on when its words carry the time of their edit, and the server orders them: one rule for a note's title and text, a comment's kind and its place. A note's title beside a Scripture place of known order is still refused; a test marks it.
+
+### 2026-12-13 — Correct what an independent review found in this release (BUG-20261214-words-of-windows-live-only-in-the-component, BUG-20261213-offline-created-record-loses-last-save, BUG-20261213-take-saved-refused-beside-ordered-field)
+
+The review broke ten places of the first fourteen commits, and they were corrected before the release. Windows: the answer to one prayer was offered on another in the list, a letter could be closed while it was being sent, words written or dropped came back once more, a deleted theme took the typed name of a new group with it, and "Skip" threw a typed answer away. Answers: the place of a comment dropped the words of a later save, an answer about a group created offline could replace the phone's later description after a reload, and accepted saves vouched for an order that another device had changed between them. A note kept offline for a long sitting no longer asks about its own places, and the notice is read a few times instead of once for each of many records.
+
+Fourteen of the new tests fail without the corrections. Of 44 attack tests on the engine 24 are red on the live version and 8 here, none of them only here; the remaining ones are recorded as open.

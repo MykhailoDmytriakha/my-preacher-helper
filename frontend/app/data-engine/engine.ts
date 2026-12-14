@@ -3292,6 +3292,19 @@ export class DataEngine {
       };
       void pass.then(finish, finish);
     };
+    // Many records can fail or come through in one pass: the first is told at once, the rest together a moment later.
+    let quiet: ReturnType<typeof setTimeout> | undefined, missed = false;
+    const standing = () => {
+      if (quiet) { missed = true; return; }
+      const generation = this.generation;
+      quiet = setTimeout(() => {
+        quiet = undefined;
+        if (!missed || generation !== this.generation || this.disposed) { missed = false; return; }
+        missed = false;
+        standing();
+      }, 500);
+      listener();
+    };
     const problems = () => this.pending.filter(journalNeedsRecovery).map(entry => [entry.command.operationId, entry.state]);
     let previous = problems();
     const stopPending = this.subscribePending(() => {
@@ -3312,15 +3325,15 @@ export class DataEngine {
       if (event.kind === 'undelivered') {
         // An unanswered delivery is said only once its retries are spent (`shownDeliveryState`): the first failures change nothing.
         const shownNow = journalNeedsRecovery({ ...previous, state: 'unknown', attempts: event.attempts } as JournalEntry);
-        if (shownNow && !(previous && journalNeedsRecovery(previous))) listener();
+        if (shownNow && !(previous && journalNeedsRecovery(previous))) standing();
       } else if (['conflict', 'refused', 'deleted'].includes(event.result.kind)) {
         if (previous?.state !== 'conflict' && previous?.state !== 'refused') listener();
-      } else if (previous && journalNeedsRecovery(previous)) listener();
+      } else if (previous && journalNeedsRecovery(previous)) standing();
     });
     const decision = (request: CommitRequest) => ['conflict', 'refused', 'cancelled'].includes(request.state);
     const stopDecision = this.subscribeCommitViewChanges(listener, decision);
     const stopProgress = this.subscribeCommitViewChanges(progress, request => !decision(request));
-    return () => { scheduled = null; stopPending(); stopResult(); stopDecision(); stopProgress(); };
+    return () => { scheduled = null; if (quiet) clearTimeout(quiet); stopPending(); stopResult(); stopDecision(); stopProgress(); };
   }
 
   /** Durable answers and reported delivery problems can change which local copies to show. */

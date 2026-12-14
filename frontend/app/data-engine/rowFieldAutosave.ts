@@ -896,7 +896,8 @@ export function carryRowTextReceipts(checkpoint: SessionCheckpoint, accepted: Re
     if (carried.length) rows[target.action] = carried;
   }
   // The draft at the create ACK shows which row words were already here before confirmation.
-  return { base: preceding?.base ?? prior?.revision ?? 0, head, rows, creationDraft: prior ? preceding?.creationDraft : checkpoint.draft };
+  // Revisions of another device in between were not seen: the run of own ones begins with this request.
+  return { base: preceding?.base ?? (prior && !contiguous ? head.revision : prior?.revision ?? 0), head, rows, creationDraft: prior ? preceding?.creationDraft : checkpoint.draft };
 }
 
 /** Adds the edits of a saved request to those an earlier one of the same branch left there. */
