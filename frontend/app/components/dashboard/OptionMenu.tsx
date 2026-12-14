@@ -292,7 +292,7 @@ export default function OptionMenu({
                     type="button"
                     role="menuitem"
                     onClick={answerMissedDate('mark')}
-                    className="min-h-10 flex-1 whitespace-nowrap rounded-md bg-green-600 px-3 text-sm font-semibold text-white hover:bg-green-700"
+                    className="min-h-10 flex-1 whitespace-nowrap rounded-md bg-green-700 px-3 text-sm font-semibold text-white hover:bg-green-800"
                   >
                     {t('optionMenu.yesPreached')}
                   </button>

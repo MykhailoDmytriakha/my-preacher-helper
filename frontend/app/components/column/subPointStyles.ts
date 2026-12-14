@@ -28,7 +28,7 @@ export const getSubPointStyles = (isSidebar: boolean) => ({
     : "flex items-center gap-2 py-1.5 px-2 mt-1 rounded bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50 text-xs",
   confirmDeleteMessageClass: isSidebar ? "text-blue-100 flex-1" : "text-red-600 dark:text-red-400 flex-1",
   confirmDeleteBtnClass: isSidebar
-    ? "px-2 py-0.5 rounded bg-red-500/80 hover:bg-red-500 text-white font-medium transition-colors"
+    ? "px-2 py-0.5 rounded bg-red-600/80 hover:bg-red-700 text-white font-medium transition-colors"
     : "px-2 py-0.5 rounded bg-red-100 hover:bg-red-200 dark:bg-red-800/40 dark:hover:bg-red-800/60 text-red-700 dark:text-red-300 font-medium transition-colors",
   confirmDeleteCancelBtnClass: isSidebar ? SIDEBAR_CANCEL_ICON_BTN_CLASS : SECONDARY_ICON_BUTTON_CLASS,
   addButtonClass: isSidebar

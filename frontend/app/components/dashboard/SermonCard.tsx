@@ -360,7 +360,7 @@ export default function SermonCard({
               {preachNow && (
                 <Link
                   href={preachingRoute(sermon.id)}
-                  className="relative z-10 -mr-1 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-green-600 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-green-700 dark:hover:bg-green-500"
+                  className="relative z-10 -mr-1 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-green-700 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-green-800 dark:hover:bg-green-800"
                 >
                   <ScrollText className="h-4 w-4" aria-hidden="true" />
                   {t("plan.preachButton")}

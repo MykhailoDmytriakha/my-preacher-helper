@@ -12,6 +12,6 @@ export const TOOLTIP_POSITION_BY_ORIENTATION: Record<Orientation, string> = {
   vertical: "tooltiptext-right",
 };
 
-export const ACTIVE_BUTTON_CLASS = "bg-blue-500 text-white shadow-sm";
+export const ACTIVE_BUTTON_CLASS = "bg-blue-600 text-white shadow-sm";
 export const INACTIVE_BUTTON_CLASS =
   "text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600";

@@ -19,6 +19,13 @@ export const EMERALD_SURFACE = `${EMERALD_BACKGROUND} ${TEXT_WHITE}`;
 export const EMERALD_ACTION = `${EMERALD_SURFACE} ${EMERALD_HOVER}`;
 export const BLUE_SURFACE = `${BLUE_BACKGROUND} ${TEXT_WHITE}`;
 export const BLUE_ACTION = `${BLUE_SURFACE} ${BLUE_HOVER}`;
+/**
+ * The main button of a section wears the colour of that section, the one it has on the home page and in the menu: series are violet, groups amber
+ * (owner, 14.12.2026). White words on violet-600 are 5.7:1, on amber-700 5.0:1.
+ */
+export const SERIES_ACTION = `bg-violet-600 ${TEXT_WHITE} hover:bg-violet-700`;
+export const SERIES_BADGE = 'bg-violet-50 text-violet-700 ring-1 ring-violet-100 dark:bg-violet-950 dark:text-violet-100 dark:ring-violet-800/60';
+export const GROUPS_ACTION = `bg-amber-700 ${TEXT_WHITE} hover:bg-amber-800`;
 const SUBTLE_CAPTION = 'text-gray-500 dark:text-gray-400';
 export const NEUTRAL_CAPTION = 'text-gray-600 dark:text-gray-300';
 
@@ -69,8 +76,11 @@ export const BIBLE_READER_COLORS = {
   arrival: '[--arrival-color:#e8e8fd] dark:[--arrival-color:#272f51]',
 } as const;
 
+/** `action`: the ground of a button with white words or a white icon, dark enough to read them (4.5:1); `actionHover`: the same under the pointer. */
 export const SERMON_SECTION_COLORS = {
   introduction: {
+    action: "#b45309",     // Amber-700
+    actionHover: "#92400e", // Amber-800
     base: "#d97706",       // Amber-600
     light: "#f59e0b",      // Amber-500
     dark: "#b45309",       // Amber-700
@@ -84,6 +94,8 @@ export const SERMON_SECTION_COLORS = {
     darkText: "text-amber-200",
   },
   mainPart: {
+    action: "#2563eb",     // Blue-600
+    actionHover: "#1d4ed8", // Blue-700
     base: "#2563eb",       // Blue-600
     light: "#3b82f6",      // Blue-500
     dark: "#1d4ed8",       // Blue-700
@@ -97,6 +109,8 @@ export const SERMON_SECTION_COLORS = {
     darkText: "text-blue-200",
   },
   conclusion: {
+    action: "#15803d",     // Green-700
+    actionHover: "#166534", // Green-800
     base: "#16a34a",       // Green-600
     light: "#22c55e",      // Green-500
     dark: "#15803d",       // Green-700
@@ -152,22 +166,22 @@ export const UI_COLORS = {
     primary: {
       bg: "bg-violet-600",
       hover: "hover:bg-violet-700",
-      darkBg: "bg-violet-500",
-      darkHover: "hover:bg-violet-400",
+      darkBg: "bg-violet-600",
+      darkHover: "hover:bg-violet-700",
       text: TEXT_WHITE,
     },
     structure: {
-      bg: "bg-amber-600",
-      hover: "hover:bg-amber-700",
-      darkBg: "bg-amber-500",
-      darkHover: "hover:bg-amber-400",
+      bg: "bg-amber-700",
+      hover: "hover:bg-amber-800",
+      darkBg: "bg-amber-700",
+      darkHover: "hover:bg-amber-800",
       text: TEXT_WHITE,
     },
     plan: {
       bg: "bg-blue-600",
       hover: "hover:bg-blue-700",
-      darkBg: "bg-blue-500",
-      darkHover: "hover:bg-blue-400",
+      darkBg: "bg-blue-600",
+      darkHover: "hover:bg-blue-700",
       text: TEXT_WHITE,
     },
     switcher: {
@@ -239,11 +253,11 @@ export const TIMER_CONTROL_COLORS = {
 
 export const FLAT_RECORDER_COLORS = {
   active: {
-    root: "border-rose-300 bg-rose-500 text-white shadow-sm shadow-rose-500/25 dark:border-rose-300/70 dark:bg-rose-500",
+    root: "border-rose-300 bg-rose-600 text-white shadow-sm shadow-rose-500/25 dark:border-rose-300/70 dark:bg-rose-600",
     pause: "bg-amber-400 text-slate-950 hover:bg-amber-300 focus-visible:ring-amber-200",
-    resume: "bg-sky-500 text-white hover:bg-sky-400 focus-visible:ring-sky-200",
+    resume: "bg-sky-700 text-white hover:bg-sky-800 focus-visible:ring-sky-200",
     cancel: "border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100 hover:text-rose-700 focus-visible:ring-rose-300 dark:border-rose-200/80 dark:bg-rose-100 dark:text-rose-700 dark:hover:bg-rose-200",
-    finish: "border-emerald-300/70 bg-emerald-500 text-white shadow-sm shadow-emerald-500/20 hover:bg-emerald-400 focus-visible:ring-emerald-200",
+    finish: "border-emerald-300/70 bg-emerald-700 text-white shadow-sm shadow-emerald-500/20 hover:bg-emerald-800 focus-visible:ring-emerald-200",
     divider: "border-white/25",
   },
 } as const;
@@ -408,20 +422,12 @@ export function getTagStyling(section: 'introduction' | 'mainPart' | 'conclusion
 }
 
 // Helper function to get Focus mode button colors
-export function getFocusModeButtonColors(section: 'introduction' | 'mainPart' | 'conclusion') {
-  // Map section to Tailwind color names
-  const colorMap = {
-    introduction: 'amber',
-    mainPart: 'blue',
-    conclusion: 'green'
-  };
-  const colorName = colorMap[section];
-  return {
-    bg: `bg-${colorName}-500`,
-    hover: `hover:bg-${colorName}-600`,
-    text: TEXT_WHITE
-  };
-} 
+const FOCUS_BUTTONS = {
+  introduction: { bg: 'bg-amber-700', hover: 'hover:bg-amber-800', text: TEXT_WHITE },
+  mainPart: { bg: BLUE_BACKGROUND, hover: BLUE_HOVER, text: TEXT_WHITE },
+  conclusion: { bg: 'bg-green-700', hover: 'hover:bg-green-800', text: TEXT_WHITE },
+} as const;
+export const getFocusModeButtonColors = (section: keyof typeof FOCUS_BUTTONS) => FOCUS_BUTTONS[section];
 
 /**
  * THE CHIP — one pill, every screen.
@@ -657,7 +663,7 @@ export const FORM_COLORS = {
   field: 'border-gray-200 bg-white focus:border-blue-400 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:focus:border-blue-500 dark:focus:ring-blue-900/40',
   blue: { gradient: 'from-blue-600 via-indigo-600 to-sky-500', action: 'bg-blue-600 hover:bg-blue-700' },
   emerald: { gradient: 'from-emerald-600 via-cyan-600 to-blue-600', action: `${EMERALD_BACKGROUND} ${EMERALD_HOVER}` },
-  rose: { gradient: 'from-rose-500 via-pink-500 to-rose-400', action: 'bg-rose-500 hover:bg-rose-600' },
+  rose: { gradient: 'from-rose-500 via-pink-500 to-rose-400', action: 'bg-rose-600 hover:bg-rose-700' },
 } as const;
 
 export const SERIES_COLOR_PRESETS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#6B7280', '#000000'] as const;

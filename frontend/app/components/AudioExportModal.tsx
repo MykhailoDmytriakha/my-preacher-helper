@@ -99,7 +99,7 @@ export default function AudioExportModal({
                             const on = currentStep === n;
                             const done = currentStep > n;
                             const dot = on
-                                ? 'bg-orange-500 text-white'
+                                ? 'bg-orange-700 text-white'
                                 : done ? 'bg-orange-100 text-orange-600 dark:bg-orange-900/40 dark:text-orange-300'
                                     : `bg-gray-200 ${NEUTRAL_CAPTION} dark:bg-gray-700`;
                             const txt = on ? 'font-semibold text-gray-900 dark:text-gray-100' : NEUTRAL_CAPTION;

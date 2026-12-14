@@ -449,7 +449,7 @@ export default function PrayerPage() {
 
         <button
           onClick={() => setShowCreate(true)}
-          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-rose-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rose-600"
+          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-rose-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-rose-700"
         >
           <PlusIcon className="h-4 w-4" />
           {t('prayer.add')}
@@ -652,7 +652,7 @@ export default function PrayerPage() {
                   >
                     <ArrowsUpDownIcon className="h-5 w-5" />
                     {activeFilterCount > 0 && (
-                      <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-white dark:ring-gray-900">
+                      <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-white dark:ring-gray-900">
                         {activeFilterCount}
                       </span>
                     )}

@@ -1135,7 +1135,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
             <button
               type="button"
               onClick={handleSwitchToStructure}
-              className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700"
+              className="rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800"
             >
               {t("plan.unassignedNotice.sortAction")}
             </button>

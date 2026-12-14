@@ -63,9 +63,9 @@ const getRootClasses = (disabled: boolean, recordingState: RecordingState) => {
     case "paused":
       return FLAT_RECORDER_COLORS.active.root;
     case "processing":
-      return "border-blue-300 bg-blue-500 text-white shadow-sm shadow-blue-500/20 dark:border-blue-300/70 dark:bg-blue-500";
+      return "border-blue-300 bg-blue-600 text-white shadow-sm shadow-blue-500/20 dark:border-blue-300/70 dark:bg-blue-600";
     case "initializing":
-      return "border-yellow-300 bg-yellow-500 text-white shadow-sm shadow-yellow-500/20 dark:border-yellow-300/70 dark:bg-yellow-500";
+      return "border-yellow-300 bg-amber-700 text-white shadow-sm shadow-yellow-500/20 dark:border-yellow-300/70 dark:bg-amber-700";
     default:
       return "border-slate-300/80 bg-white/70 text-slate-600 hover:border-green-300 hover:bg-green-50 hover:text-green-700 dark:border-blue-100/30 dark:bg-white/10 dark:text-blue-50/85 dark:hover:border-green-300/60 dark:hover:bg-green-400/15 dark:hover:text-green-100";
   }

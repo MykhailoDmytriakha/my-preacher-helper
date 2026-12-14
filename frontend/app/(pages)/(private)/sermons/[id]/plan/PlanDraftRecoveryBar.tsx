@@ -107,7 +107,7 @@ export function PlanDraftRecoveryBar({
             type="button"
             onClick={() => void restore()}
             disabled={restoreDisabled || restoring}
-            className="inline-flex items-center rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t("plan.draftRecoveryRestore")}
           </button>

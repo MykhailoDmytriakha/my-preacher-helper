@@ -145,8 +145,8 @@ it('keeps other point buttons available while one or both requests are running',
     <h3 data-testid="next-heading"><NotePointGenerateButton point={next} section="main" /></h3>
   </NotePlanWorkspace>);
   const [first, second] = screen.getAllByRole('button', { name: /plan.fromNote.generatePoint/ });
-  expect(first).toHaveStyle({ backgroundColor: '#f59e0b' });
-  expect(second).toHaveStyle({ backgroundColor: '#3b82f6' });
+  expect(first).toHaveStyle({ backgroundColor: '#b45309' });
+  expect(second).toHaveStyle({ backgroundColor: '#2563eb' });
   expect(first).toHaveClass('section-button', 'h-8');
   fireEvent.click(first);
   expect(first).toBeDisabled();

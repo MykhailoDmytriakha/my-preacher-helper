@@ -235,7 +235,7 @@ function LegacyConflictBanner() {
             <button
               type="button"
               onClick={() => { void copyToClipboard(recoverableText); }}
-              className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700"
+              className="rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800"
             >
               {t('freshness.copyTextAction')}
             </button>
@@ -299,7 +299,7 @@ function LegacyConflictBanner() {
           <p className="font-medium text-amber-900 dark:text-amber-200">{t('freshness.theirsNowTitle')}</p>
           <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-gray-900 dark:text-gray-100">{theirsText}</pre>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => { void confirmTheirs(); }} className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-60">
+            <button type="button" disabled={busy} onClick={() => { void confirmTheirs(); }} className="rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800 disabled:opacity-60">
               {t('freshness.confirmTakeTheirs')}
             </button>
             <button type="button" disabled={busy} onClick={() => setTheirs(null)} className="rounded-lg border border-amber-300 px-3 py-1.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-200 dark:hover:bg-amber-500/20">

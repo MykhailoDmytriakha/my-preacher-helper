@@ -20,7 +20,7 @@ describe("export-buttons constants", () => {
   });
 
   it("keeps the active and inactive button class contracts intact", () => {
-    expect(ACTIVE_BUTTON_CLASS).toContain("bg-blue-500");
+    expect(ACTIVE_BUTTON_CLASS).toContain("bg-blue-600");
     expect(ACTIVE_BUTTON_CLASS).toContain("text-white");
     expect(INACTIVE_BUTTON_CLASS).toContain("text-gray-700");
     expect(INACTIVE_BUTTON_CLASS).toContain("hover:bg-gray-200");

@@ -130,10 +130,10 @@ describe('FlatRecorderButton', () => {
 
     const { rerender } = render(<FlatRecorderButton onRecordingComplete={jest.fn()} maxDuration={30} />);
 
-    expect(screen.getByTestId('flat-recorder-button')).toHaveClass('bg-rose-500');
+    expect(screen.getByTestId('flat-recorder-button')).toHaveClass('bg-rose-600');
     expect(screen.getByRole('button', { name: 'audio.pauseRecording' })).toHaveClass('bg-amber-400');
     expect(screen.getByRole('button', { name: 'audio.cancelRecording' })).toHaveClass('bg-rose-50');
-    expect(screen.getByRole('button', { name: 'audio.stopRecording' })).toHaveClass('bg-emerald-500');
+    expect(screen.getByRole('button', { name: 'audio.stopRecording' })).toHaveClass('bg-emerald-700');
 
     mockUseAudioRecorderLifecycle.mockReturnValue(makeLifecycle({
       recordingTime: 5,
@@ -143,6 +143,6 @@ describe('FlatRecorderButton', () => {
     }));
     rerender(<FlatRecorderButton onRecordingComplete={jest.fn()} maxDuration={30} />);
 
-    expect(screen.getByRole('button', { name: 'audio.resumeRecording' })).toHaveClass('bg-sky-500');
+    expect(screen.getByRole('button', { name: 'audio.resumeRecording' })).toHaveClass('bg-sky-700');
   });
 });

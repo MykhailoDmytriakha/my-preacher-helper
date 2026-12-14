@@ -44,12 +44,12 @@ export const MainRecordButton = ({
       case "processing":
         return `${baseStyles} ${scaleStyles} bg-blue-600 hover:bg-blue-700 text-white focus-visible:ring-blue-500 cursor-wait`;
       case "initializing":
-        return `${baseStyles} ${scaleStyles} bg-yellow-500 hover:bg-yellow-600 text-white focus-visible:ring-yellow-500 cursor-wait`;
+        return `${baseStyles} ${scaleStyles} bg-amber-700 hover:bg-amber-800 text-white focus-visible:ring-yellow-500 cursor-wait`;
       case "recording":
       case "paused":
-        return `${baseStyles} ${scaleStyles} bg-red-500 hover:bg-red-600 text-white focus-visible:ring-red-500 shadow-lg shadow-red-500/25`;
+        return `${baseStyles} ${scaleStyles} bg-red-600 hover:bg-red-700 text-white focus-visible:ring-red-500 shadow-lg shadow-red-500/25`;
       default:
-        return `${baseStyles} ${scaleStyles} bg-green-600 hover:bg-green-700 text-white focus-visible:ring-green-500 shadow-lg hover:shadow-green-500/25`;
+        return `${baseStyles} ${scaleStyles} bg-green-700 hover:bg-green-800 text-white focus-visible:ring-green-500 shadow-lg hover:shadow-green-500/25`;
     }
   };
 
@@ -131,7 +131,7 @@ const MiniRecordingControls = ({
       <button
         type="button"
         onClick={onStop}
-        className="flex-1 rounded-xl bg-rose-500 px-4 py-3 text-sm font-medium text-white shadow-lg shadow-rose-500/25 transition-all duration-200 hover:bg-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
+        className="flex-1 rounded-xl bg-rose-600 px-4 py-3 text-sm font-medium text-white shadow-lg shadow-rose-500/25 transition-all duration-200 hover:bg-rose-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2"
         aria-label={t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}
         title={t(AUDIO_TRANSLATION_KEYS.STOP_RECORDING)}
       >
@@ -157,7 +157,7 @@ const MiniRecordingControls = ({
           console.log("AudioRecorder: Mini variant Pause button clicked");
           onPause();
         }}
-        className={`rounded-xl px-3.5 py-3 transition-all duration-200 hover:scale-110 active:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${isPaused ? "bg-green-500 text-white hover:bg-green-600 focus-visible:ring-green-500" : "bg-yellow-500 text-white hover:bg-yellow-600 focus-visible:ring-yellow-500"}`}
+        className={`rounded-xl px-3.5 py-3 transition-all duration-200 hover:scale-110 active:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${isPaused ? "bg-green-700 text-white hover:bg-green-800 focus-visible:ring-green-500" : "bg-amber-700 text-white hover:bg-amber-800 focus-visible:ring-yellow-500"}`}
         aria-label={isPaused ? t(AUDIO_TRANSLATION_KEYS.RESUME_RECORDING) : t(AUDIO_TRANSLATION_KEYS.PAUSE_RECORDING)}
         title={isPaused ? t(AUDIO_TRANSLATION_KEYS.RESUME_RECORDING) : t(AUDIO_TRANSLATION_KEYS.PAUSE_RECORDING)}
       >
@@ -569,7 +569,7 @@ export const SplitRecordButton = ({
           type="button"
           onClick={onStart}
           disabled={isButtonDisabled}
-          className={`flex-1 bg-green-600 px-6 py-3 font-medium text-white transition-all duration-200 active:scale-[0.98] hover:bg-green-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-green-600 disabled:active:scale-100 ${separate ? "rounded-xl shadow-lg" : ""}`}
+          className={`flex-1 bg-green-700 px-6 py-3 font-medium text-white transition-all duration-200 active:scale-[0.98] hover:bg-green-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-green-600 disabled:active:scale-100 ${separate ? "rounded-xl shadow-lg" : ""}`}
           aria-label={t(AUDIO_TRANSLATION_KEYS.NEW_RECORDING)}
           title={title ?? `${t(AUDIO_TRANSLATION_KEYS.NEW_RECORDING)} (Ctrl+Space)`}
         >

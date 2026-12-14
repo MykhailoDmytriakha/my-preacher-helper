@@ -43,7 +43,7 @@ export default function AudioCorrectionConflict({ conflict, busy, saveDisabled, 
           </div>}
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => { if (target !== null) onSave(target); }} disabled={busy || saveDisabled || !selected}
-              className="min-w-0 flex-1 rounded-lg bg-orange-600 px-3 py-2 text-white disabled:opacity-50">
+              className="min-w-0 flex-1 rounded-lg bg-orange-700 px-3 py-2 text-white disabled:opacity-50">
               {t('audioExport.correctionSaveMine', { defaultValue: 'Save my text' })}
             </button>
             <button type="button" onClick={() => { if (target !== null) onUseStored(target); }} disabled={busy || !selected}

@@ -30,7 +30,7 @@ export function UnsavedDraftOffer({ preview, onRestore, onDiscard, className = '
         {preview ? <div className="mt-2 max-h-28 overflow-auto rounded-lg bg-white/70 px-3 py-2 dark:bg-black/20">{preview}</div> : null}
       </div>
       <div className="flex shrink-0 gap-2">
-        <button type="button" onClick={onRestore} className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700">
+        <button type="button" onClick={onRestore} className="rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800">
           {t('unsavedDraft.restore')}
         </button>
         <button type="button" onClick={onDiscard} className="rounded-lg border border-amber-300 px-3 py-1.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-200 dark:hover:bg-amber-500/20">

@@ -116,7 +116,7 @@ export function PlaceChainEditor({ start, draft, onDraft, readingBible, typedBib
           return (
             <div className={`flex items-start gap-1.5 py-1.5 ${overlay ? 'rounded-xl bg-white shadow-lg dark:bg-gray-900' : ''}`}>
               <DragHandle label={t('careWord.chain.drag', { place: shown.name })} handle={handle} />
-              <span aria-hidden="true" className="mt-2.5 flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white dark:bg-emerald-600">{index + 1}</span>
+              <span aria-hidden="true" className="mt-2.5 flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">{index + 1}</span>
               <div className="min-w-0 flex-1 pl-1.5 pt-3">
                 <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">{shown.name}</span>
                 <p lang={words ? BIBLES[readingBible].language : undefined} className="mt-1 font-serif text-[17px] leading-relaxed text-gray-800 dark:text-gray-200">

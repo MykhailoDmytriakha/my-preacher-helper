@@ -29,7 +29,7 @@ export function NoteDraftRecovery({ draft, copies, selectedKey, onSelect, onRest
         <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">{t('unsavedDraft.description')}</p>
       </div>
       {!readOnly && <div className="flex shrink-0 gap-2">
-        <button type="button" onClick={onRestore} className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700">{t('unsavedDraft.restore')}</button>
+        <button type="button" onClick={onRestore} className="rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800">{t('unsavedDraft.restore')}</button>
         <button type="button" onClick={onDiscard} className="rounded-lg border border-amber-300 px-3 py-1.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-500/40 dark:text-amber-200 dark:hover:bg-amber-500/20">{t('unsavedDraft.discard')}</button>
       </div>}
     </div>

@@ -234,7 +234,7 @@ describe('FocusRecorderButton', () => {
 
       await waitFor(() => {
         expect(button).toBeDisabled();
-        expect(button).toHaveClass('bg-yellow-500');
+        expect(button).toHaveClass('bg-amber-700');
       });
 
       const initializingIcon = container.querySelector('svg.animate-pulse');
@@ -595,7 +595,7 @@ describe('FocusRecorderButton', () => {
       const cancelButton = screen.queryByRole('button', { name: 'audio.cancelRecording' });
       if (cancelButton) fireEvent.click(cancelButton);
       const resetAfterCancel = !recordButton.hasAttribute('disabled') &&
-        !recordButton.classList.contains('bg-yellow-500') &&
+        !recordButton.classList.contains('bg-amber-700') &&
         !recordButton.classList.contains('bg-red-500');
 
       await act(async () => {
@@ -662,7 +662,7 @@ describe('FocusRecorderButton', () => {
       const sourceWhilePending = screen.queryByLabelText('audio.playRecording')?.getAttribute('src') ?? null;
       if (cancelButton) fireEvent.click(cancelButton);
       const resetAfterCancel = !screen.getByRole('button', { name: 'audio.newRecording' }).hasAttribute('disabled') &&
-        !screen.getByRole('button', { name: 'audio.newRecording' }).classList.contains('bg-yellow-500') &&
+        !screen.getByRole('button', { name: 'audio.newRecording' }).classList.contains('bg-amber-700') &&
         !screen.getByRole('button', { name: 'audio.newRecording' }).classList.contains('bg-red-500');
 
       await act(async () => {

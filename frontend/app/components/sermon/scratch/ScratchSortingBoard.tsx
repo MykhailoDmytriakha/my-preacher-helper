@@ -29,9 +29,9 @@ import type { OutlineNoteTarget } from '@/utils/sermonNoteText';
 /** The parts' colours, the same as on the structure page; literal classes so Tailwind compiles them. */
 /** Each part's colour; `radioOn` / `radioOff` are its pill in «which part?», chosen and not chosen. */
 const SECTION_LOOK: Record<SectionKey, { bar: string; title: string; tint: string; dot: string; radioOn: string; radioOff: string }> = {
-  introduction: { bar: SERMON_SECTION_COLORS.introduction.base, title: 'text-amber-800 dark:text-amber-200', tint: 'bg-amber-50/50 dark:bg-amber-900/10', dot: 'bg-amber-600', radioOn: 'border-amber-600 bg-amber-600 text-white shadow-sm', radioOff: 'border-amber-200 bg-amber-50 text-amber-800 hover:border-amber-300 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-900/20 dark:text-amber-200 dark:hover:bg-amber-900/40' },
+  introduction: { bar: SERMON_SECTION_COLORS.introduction.base, title: 'text-amber-800 dark:text-amber-200', tint: 'bg-amber-50/50 dark:bg-amber-900/10', dot: 'bg-amber-600', radioOn: 'border-amber-600 bg-amber-700 text-white shadow-sm', radioOff: 'border-amber-200 bg-amber-50 text-amber-800 hover:border-amber-300 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-900/20 dark:text-amber-200 dark:hover:bg-amber-900/40' },
   main: { bar: SERMON_SECTION_COLORS.mainPart.base, title: 'text-blue-800 dark:text-blue-200', tint: 'bg-blue-50/50 dark:bg-blue-900/10', dot: 'bg-blue-600', radioOn: 'border-blue-600 bg-blue-600 text-white shadow-sm', radioOff: 'border-blue-200 bg-blue-50 text-blue-800 hover:border-blue-300 hover:bg-blue-100 dark:border-blue-800/60 dark:bg-blue-900/20 dark:text-blue-200 dark:hover:bg-blue-900/40' },
-  conclusion: { bar: SERMON_SECTION_COLORS.conclusion.base, title: 'text-green-800 dark:text-green-200', tint: 'bg-green-50/50 dark:bg-green-900/10', dot: 'bg-green-600', radioOn: 'border-green-600 bg-green-600 text-white shadow-sm', radioOff: 'border-green-200 bg-green-50 text-green-800 hover:border-green-300 hover:bg-green-100 dark:border-green-800/60 dark:bg-green-900/20 dark:text-green-200 dark:hover:bg-green-900/40' },
+  conclusion: { bar: SERMON_SECTION_COLORS.conclusion.base, title: 'text-green-800 dark:text-green-200', tint: 'bg-green-50/50 dark:bg-green-900/10', dot: 'bg-green-600', radioOn: 'border-green-600 bg-green-700 text-white shadow-sm', radioOff: 'border-green-200 bg-green-50 text-green-800 hover:border-green-300 hover:bg-green-100 dark:border-green-800/60 dark:bg-green-900/20 dark:text-green-200 dark:hover:bg-green-900/40' },
 };
 const WIDE = '(min-width: 768px)';
 /** Where a note in the hand would land: the place, the card it goes before (none: the end), and the card the line stands by. */
@@ -723,7 +723,7 @@ export default function ScratchSortingBoard({
                 title={t('scratch.sort.tabPool', { count: displayed.pool.length })}>{displayed.pool.length}</span>
               <button type="button" onClick={() => startFromRail('voice')} disabled={isReadOnly || Boolean(railVoiceUnavailable)}
                 aria-label={t('audio.newRecording')} title={railVoiceUnavailable || t('audio.newRecording')}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-green-600 text-white transition-colors hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50">
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-green-700 text-white transition-colors hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-50">
                 <MicrophoneIcon className="h-5 w-5" aria-hidden="true" />
               </button>
               <button type="button" onClick={() => startFromRail('write')} disabled={isReadOnly} aria-label={t('scratch.capture.manualAdd')} title={t('scratch.capture.manualAdd')}

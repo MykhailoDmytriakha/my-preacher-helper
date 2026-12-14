@@ -819,7 +819,7 @@ export default function StepByStepWizard({
                                     onClick={() => toggleSection(s.id)}
                                     className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${on ? 'border-gray-300 bg-white text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200' : `border-gray-200 bg-gray-50 ${NEUTRAL_CAPTION} dark:border-gray-800 dark:bg-gray-800/40`}`}
                                 >
-                                    <span className={`flex h-4 w-4 items-center justify-center rounded border ${on ? 'border-orange-500 bg-orange-500 text-white' : 'border-gray-300 dark:border-gray-600'}`}>
+                                    <span className={`flex h-4 w-4 items-center justify-center rounded border ${on ? 'border-orange-500 bg-orange-700 text-white' : 'border-gray-300 dark:border-gray-600'}`}>
                                         {on && <Check className="h-3 w-3" />}
                                     </span>
                                     <span className="inline-flex items-center gap-1.5">
@@ -1023,7 +1023,7 @@ export default function StepByStepWizard({
                                         onClick={() => prepareSource('ai')}
                                         disabled={isLoading || aiBlocked}
                                         title={aiBlocked ? t('settings.usage.aiUsageExhausted') : undefined}
-                                        className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-700 disabled:opacity-50"
+                                        className="inline-flex items-center gap-2 rounded-xl bg-orange-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-800 disabled:opacity-50"
                                     >
                                         <Sparkles className="h-4 w-4" />
                                         {t('audioExport.generateOptimized', { defaultValue: 'Сгенерировать оптимизированный текст' })}
@@ -1161,7 +1161,7 @@ export default function StepByStepWizard({
                     <a
                         href={generatedFile.url}
                         download={generatedFile.filename}
-                        className="mb-6 flex w-full items-center justify-center gap-2 rounded-xl bg-orange-600 px-6 py-3 font-bold text-white shadow-sm transition-colors hover:bg-orange-700"
+                        className="mb-6 flex w-full items-center justify-center gap-2 rounded-xl bg-orange-700 px-6 py-3 font-bold text-white shadow-sm transition-colors hover:bg-orange-800"
                     >
                         <Download className="h-5 w-5" />
                         {t('audioExport.downloadAgain', { defaultValue: 'Download Again' })}
@@ -1189,7 +1189,7 @@ export default function StepByStepWizard({
                     <button
                         onClick={goToStep2}
                         disabled={sections.length === 0 || entitlementLoading || entitlementError || !userEntitlement?.functions?.tts}
-                        className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-2 rounded-xl bg-orange-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-800 disabled:opacity-50"
                     >
                         {t('audioExport.nextSource', { defaultValue: 'Далее: источник текста' })}<ArrowRight className="h-4 w-4" />
                     </button>
@@ -1205,7 +1205,7 @@ export default function StepByStepWizard({
                     <button
                         onClick={() => setStep(3)}
                         disabled={isLoading}
-                        className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-2 rounded-xl bg-orange-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-800 disabled:opacity-50"
                     >
                         {t('audioExport.nextPreview', { defaultValue: 'Далее: предпросмотр' })}<ArrowRight className="h-4 w-4" />
                     </button>
@@ -1223,7 +1223,7 @@ export default function StepByStepWizard({
                     onClick={handleGenerate}
                     disabled={isLoading || !canGenerateAudio}
                     title={audioGenerationBlockedKey && !mayResumeGeneration ? t(audioGenerationBlockedKey) : undefined}
-                    className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-700 disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-xl bg-orange-700 px-6 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-orange-800 disabled:opacity-50"
                 >
                     <AudioLines className="h-4 w-4" />{t('audioExport.generateAudioButton', { defaultValue: 'Generate Audio' })}
                 </button>

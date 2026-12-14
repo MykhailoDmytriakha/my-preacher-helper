@@ -102,7 +102,7 @@ describe('themeColors', () => {
           {
             name: 'structure button colors',
             run: () => {
-              expect(UI_COLORS.button.structure.bg).toBe('bg-amber-600');
+              expect(UI_COLORS.button.structure.bg).toBe('bg-amber-700');
               expect(UI_COLORS.button.structure.text).toBe('text-white');
             }
           },
@@ -110,7 +110,7 @@ describe('themeColors', () => {
             name: 'plan button colors',
             run: () => {
               expect(UI_COLORS.button.plan.bg).toBe('bg-blue-600');
-              expect(UI_COLORS.button.plan.darkHover).toBe('hover:bg-blue-400');
+              expect(UI_COLORS.button.plan.darkHover).toBe('hover:bg-blue-700');
             }
           },
           {
@@ -135,11 +135,11 @@ describe('themeColors', () => {
 
   describe('FLAT_RECORDER_COLORS', () => {
     it('defines balanced active recorder colors', () => {
-      expect(FLAT_RECORDER_COLORS.active.root).toContain('bg-rose-500');
+      expect(FLAT_RECORDER_COLORS.active.root).toContain('bg-rose-600');
       expect(FLAT_RECORDER_COLORS.active.pause).toContain('bg-amber-400');
       expect(FLAT_RECORDER_COLORS.active.cancel).toContain('bg-rose-50');
-      expect(FLAT_RECORDER_COLORS.active.finish).toContain('bg-emerald-500');
-      expect(FLAT_RECORDER_COLORS.active.resume).toContain('bg-sky-500');
+      expect(FLAT_RECORDER_COLORS.active.finish).toContain('bg-emerald-700');
+      expect(FLAT_RECORDER_COLORS.active.resume).toContain('bg-sky-700');
     });
   });
 

@@ -26,7 +26,7 @@ export function OutdatedTabNotice({ refused, className = '' }: { refused: boolea
     <div role="alert" className={`rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200 ${className}`}>
       <p>{t('dataSync.outdatedTab.body')}</p>
       <button type="button" onClick={reloadPage}
-        className="mt-2 rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700">
+        className="mt-2 rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800">
         {t('dataSync.outdatedTab.action')}
       </button>
     </div>

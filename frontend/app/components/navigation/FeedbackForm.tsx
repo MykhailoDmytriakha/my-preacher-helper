@@ -466,7 +466,7 @@ export default function FeedbackForm({ onSubmit, onCancel, controller }: Feedbac
           className={`px-4 py-2 text-sm font-medium text-white rounded-md transition-colors ${
             isSubmitting
               ? 'bg-gray-400 cursor-not-allowed'
-              : 'bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700'
+              : 'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700'
           }`}
           suppressHydrationWarning={true}
           disabled={isSubmitting}

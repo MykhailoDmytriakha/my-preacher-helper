@@ -168,7 +168,7 @@ export default function AudioRecorderPortalBridge({
     <button
       type="button"
       onClick={onOpenCreateModal}
-      className="bg-amber-500 hover:bg-amber-600 px-4 self-stretch flex items-center justify-center shrink-0 transition-colors disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:bg-amber-500"
+      className="bg-amber-700 hover:bg-amber-800 px-4 self-stretch flex items-center justify-center shrink-0 transition-colors disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:bg-amber-700"
       disabled={manualDisabled}
       title={manualThoughtTitle}
       aria-label={manualThoughtTitle}

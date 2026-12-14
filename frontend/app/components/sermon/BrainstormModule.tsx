@@ -100,7 +100,7 @@ export default function BrainstormModule({
               </div>
               {!isLoading && (
                 <div className="flex-shrink-0">
-                  <div className="px-4 py-2 bg-amber-400 dark:bg-amber-600 text-white rounded-lg font-medium text-sm shadow group-hover:bg-amber-500 dark:group-hover:bg-amber-700 transition-colors">
+                  <div className="px-4 py-2 bg-amber-700 dark:bg-amber-700 text-white rounded-lg font-medium text-sm shadow group-hover:bg-amber-800 dark:group-hover:bg-amber-800 transition-colors">
                     {quotaUnavailableLabel || t('brainstorm.generateButton')}
                   </div>
                 </div>
@@ -159,7 +159,7 @@ export default function BrainstormModule({
                   onClick={handleGenerateSuggestion}
                   disabled={isLoading || aiBlocked}
                   title={quotaUnavailableLabel}
-                    className="inline-flex items-center gap-2 px-4 py-1.5 text-sm font-medium bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-600 hover:to-yellow-600 text-white rounded-lg shadow-sm hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex items-center gap-2 px-4 py-1.5 text-sm font-medium bg-amber-700 hover:bg-amber-800 text-white rounded-lg shadow-sm hover:shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isLoading ? (
                       <>

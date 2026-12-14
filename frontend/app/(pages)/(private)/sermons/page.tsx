@@ -347,7 +347,7 @@ export default function SermonsPage() {
                   >
                     <ArrowsUpDownIcon className="w-5 h-5" />
                     {activeFilterCount > 0 && (
-                      <span className="absolute -top-1.5 -right-1.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-blue-500 text-white text-[10px] font-bold shadow-sm ring-2 ring-white dark:ring-gray-900">
+                      <span className="absolute -top-1.5 -right-1.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold shadow-sm ring-2 ring-white dark:ring-gray-900">
                         {activeFilterCount}
                       </span>
                     )}

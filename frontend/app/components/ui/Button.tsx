@@ -7,7 +7,7 @@ type ButtonVariant = "default" | "primary" | "secondary" | "section" | "plan" | 
 interface ButtonProps {
   onClick?: () => unknown;
   variant?: ButtonVariant;
-  sectionColor?: { base: string; light: string; dark: string };
+  sectionColor?: { action: string; actionHover: string };
   className?: string;
   disabled?: boolean;
   children: React.ReactNode;
@@ -30,7 +30,7 @@ const VARIANT_CLASSES: Record<Exclude<ButtonVariant, "section">, string> = {
   primary: "bg-blue-600 text-white hover:bg-blue-700",
   secondary: "bg-gray-600 text-white hover:bg-gray-700",
   plan: "bg-blue-600 text-white hover:bg-blue-700",
-  structure: "bg-amber-600 text-white hover:bg-amber-700",
+  structure: "bg-amber-700 text-white hover:bg-amber-800",
 };
 
 export const Button = ({
@@ -55,10 +55,10 @@ export const Button = ({
       className={`${baseClasses} ${variantClass} ${disabled ? "opacity-50 cursor-not-allowed" : ""} ${className || ""}`}
       style={sectioned
         ? ({
-          backgroundColor: sectionColor.light,
-          "--hover-bg": sectionColor.dark,
-          "--active-bg": sectionColor.base,
-          borderColor: sectionColor.dark,
+          backgroundColor: sectionColor.action,
+          "--hover-bg": sectionColor.actionHover,
+          "--active-bg": sectionColor.actionHover,
+          borderColor: sectionColor.actionHover,
         } as React.CSSProperties)
         : undefined}
       title={title}

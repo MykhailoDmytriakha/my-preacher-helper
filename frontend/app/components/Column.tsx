@@ -498,7 +498,7 @@ export default function Column({
             <button
               onClick={() => onKeepAll?.(id)}
               disabled={isApplyingSort}
-              className="w-full px-4 py-2 text-sm font-medium rounded-md bg-green-600 dark:bg-green-700 text-white hover:bg-green-500 dark:hover:bg-green-600 transition-colors shadow-sm flex items-center justify-center"
+              className="w-full px-4 py-2 text-sm font-medium rounded-md bg-green-700 dark:bg-green-700 text-white hover:bg-green-800 dark:hover:bg-green-800 transition-colors shadow-sm flex items-center justify-center"
             >
               <CheckIcon className="h-4 w-4 mr-2" />
               {t('structure.acceptAllChanges', { defaultValue: 'Accept all remaining' })}
@@ -508,7 +508,7 @@ export default function Column({
             <button
               onClick={() => onRevertAll?.(id)}
               disabled={isApplyingSort}
-              className="w-full px-4 py-2 text-sm font-medium rounded-md bg-orange-600 dark:bg-orange-700 text-white hover:bg-orange-500 dark:hover:bg-orange-600 transition-colors shadow-sm flex items-center justify-center"
+              className="w-full px-4 py-2 text-sm font-medium rounded-md bg-orange-700 dark:bg-orange-700 text-white hover:bg-orange-800 dark:hover:bg-orange-800 transition-colors shadow-sm flex items-center justify-center"
             >
               <ArrowUturnLeftIcon className="h-4 w-4 mr-2" />
               {t('structure.rejectAllChanges', { defaultValue: 'Reject all suggestions' })}
@@ -947,7 +947,7 @@ export default function Column({
             <button
               onClick={() => onRevertAll?.(id)}
               disabled={isApplyingSort}
-              className="px-2 py-1 text-xs font-medium rounded bg-orange-600 dark:bg-orange-700 text-white hover:bg-orange-500 dark:hover:bg-orange-600 transition-colors shadow-sm flex items-center"
+              className="px-2 py-1 text-xs font-medium rounded bg-orange-700 dark:bg-orange-700 text-white hover:bg-orange-800 dark:hover:bg-orange-800 transition-colors shadow-sm flex items-center"
             >
               <ArrowUturnLeftIcon className="h-3 w-3 mr-1" />
               {t('structure.rejectAll', { defaultValue: 'Reject all' })}

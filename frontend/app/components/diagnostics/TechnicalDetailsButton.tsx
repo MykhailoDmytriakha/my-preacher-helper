@@ -62,7 +62,7 @@ export function TechnicalDetailsDialog() {
             <p role="status" className="mt-2 text-sm text-slate-600 dark:text-slate-300">{copyError ? t('diagnostics.copyFailed') : t('diagnostics.localOnly', DIAGNOSTIC_RETENTION)}</p>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:text-slate-100">{t('common.close')}</button>
-              <button type="button" onClick={() => { void copyToClipboard(report); }} disabled={collecting} className={`grid items-center rounded-lg px-4 py-2 text-center text-sm font-medium text-white transition-colors ${isCopied ? 'bg-green-600' : 'bg-blue-600'}`}>
+              <button type="button" onClick={() => { void copyToClipboard(report); }} disabled={collecting} className={`grid items-center rounded-lg px-4 py-2 text-center text-sm font-medium text-white transition-colors ${isCopied ? 'bg-green-700' : 'bg-blue-600'}`}>
                 <span aria-hidden="true" className="invisible col-start-1 row-start-1">{t('diagnostics.copy')}</span>
                 <span aria-live="polite" className="col-start-1 row-start-1">{t(collecting ? 'diagnostics.collecting' : isCopied ? 'diagnostics.copied' : 'diagnostics.copy')}</span>
               </button>

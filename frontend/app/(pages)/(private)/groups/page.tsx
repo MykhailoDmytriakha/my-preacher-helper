@@ -25,7 +25,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { newClientId } from '@/utils/clientId';
 import { listReadState, type ListReadSource } from '@/utils/listReadState';
-import { EMERALD_ACTION } from '@/utils/themeColors';
+import { GROUPS_ACTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { ReactNode } from 'react';
@@ -98,7 +98,7 @@ function GroupsView({ source, onCreate, onDelete, feedback }: {
         <div className="mt-3"><TechnicalDetailsButton /></div>
       </div>}
       <header className="space-y-3">
-        <p className="text-sm font-semibold uppercase tracking-wide text-emerald-500">
+        <p className="text-sm font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
           {t('workspaces.groups.badge', { defaultValue: 'Workspace' })}
         </p>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -121,7 +121,7 @@ function GroupsView({ source, onCreate, onDelete, feedback }: {
             </button>
             <button
               onClick={onCreate}
-              className={`${EMERALD_ACTION} inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition`}
+              className={`${GROUPS_ACTION} inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition`}
             >
               <PlusIcon className="h-4 w-4" />
               {t('workspaces.groups.actions.newGroup', { defaultValue: 'New group' })}
@@ -216,7 +216,7 @@ function GroupsView({ source, onCreate, onDelete, feedback }: {
           </p>
           <button
             onClick={onCreate}
-            className={`${EMERALD_ACTION} mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition`}
+            className={`${GROUPS_ACTION} mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition`}
           >
             <PlusIcon className="h-4 w-4" />
             {t('workspaces.groups.actions.newGroup', { defaultValue: 'New group' })}

@@ -246,7 +246,7 @@ export function NoteTagsOverview({ note, notes, initialTags, readState = 'ready'
                           aria-pressed={match === option}
                           onClick={() => setMatch(option)}
                           className={`inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold transition-colors ${match === option
-                            ? 'bg-emerald-600 text-white dark:bg-emerald-800 dark:text-emerald-50'
+                            ? 'bg-emerald-700 text-white dark:bg-emerald-800 dark:text-emerald-50'
                             : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100'}`}
                         >
                           {t(option === 'all' ? 'studiesWorkspace.tagOverview.matchAll' : 'studiesWorkspace.tagOverview.matchAny')}

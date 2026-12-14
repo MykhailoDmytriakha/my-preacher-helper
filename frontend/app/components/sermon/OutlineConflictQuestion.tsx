@@ -24,7 +24,7 @@ import type { OutlinePoint, SermonOutline } from '@/models/models';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
 const ALERT = 'mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10';
-const PRIMARY = 'rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-50';
+const PRIMARY = 'rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800 disabled:opacity-50';
 const SECONDARY = 'rounded-lg border border-amber-300 px-3 py-1.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50 dark:border-amber-500/40 dark:text-amber-200 dark:hover:bg-amber-500/20';
 
 interface OutlineConflictQuestionProps {

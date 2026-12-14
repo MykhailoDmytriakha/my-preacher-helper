@@ -53,7 +53,7 @@ export function PlaceChainSteps({ places, reading, onOpen }: { places: readonly 
         return (
           <li key={`${index}:${shown.name}`} className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-3">
             <div className="flex flex-col items-center" aria-hidden="true">
-              <span className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white dark:bg-emerald-600">{index + 1}</span>
+              <span className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-emerald-700 text-xs font-bold text-white">{index + 1}</span>
               {more && <span className="my-1 min-h-4 w-0.5 flex-1 bg-emerald-200 dark:bg-emerald-800" />}
             </div>
             <div className={more ? 'pb-4' : ''}>

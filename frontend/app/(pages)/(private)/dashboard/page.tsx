@@ -508,7 +508,7 @@ function SermonsPanel({ sermons, readState }: { sermons: SermonRow[]; readState:
               <Chip
                 tone={sermon.tone === 'emerald' ? 'blue' : 'custom'}
                 size="sm"
-                className={`self-start ${sermon.tone === 'emerald' ? '' : 'bg-blue-600 text-white dark:bg-blue-500'}`}
+                className={`self-start ${sermon.tone === 'emerald' ? '' : 'bg-blue-600 text-white'}`}
               >
                 {sermon.status}
               </Chip>
@@ -754,7 +754,7 @@ function LatestGroupsPanel({ groups, readState }: { groups: GroupItem[]; readSta
               <Chip
                 tone={group.tone === 'emerald' ? 'custom' : 'amber'}
                 size="sm"
-                className={`self-start ${group.tone === 'emerald' ? 'bg-amber-500 text-white dark:bg-amber-500' : ''}`}
+                className={`self-start ${group.tone === 'emerald' ? 'bg-amber-700 text-white' : ''}`}
               >
                 {group.status}
               </Chip>

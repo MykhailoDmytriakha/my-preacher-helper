@@ -233,7 +233,7 @@ describe('the save button on the hand-written screen', () => {
 
     await waitFor(() => expect(saveButton()).toBeEnabled());
     // Introduction's tone — literal classes, because Tailwind cannot see a computed one.
-    expect(saveButton().className).toContain('bg-amber-600');
+    expect(saveButton().className).toContain('bg-amber-700');
   });
 });
 

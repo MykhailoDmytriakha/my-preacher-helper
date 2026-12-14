@@ -163,7 +163,7 @@ const StructurePlanToggle: React.FC<{
     <div className="relative inline-flex items-center rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 overflow-hidden w-full shadow-sm hover:shadow-md transition-shadow duration-200">
       {/* Gradient background that spans both buttons */}
       <span
-        className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 dark:from-violet-500 dark:to-fuchsia-500 transition-all duration-300 ease-in-out"
+        className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 transition-all duration-300 ease-in-out"
         style={{
           width: '100%',
           opacity: hasInconsistentThoughts ? 0.3 : 1,

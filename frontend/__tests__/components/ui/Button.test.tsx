@@ -11,7 +11,7 @@ describe('Button Component', () => {
 
   describe('Rendering', () => {
     it('covers variant rendering scenarios', async () => {
-      const sectionColor = { base: '#3B82F6', light: '#93C5FD', dark: '#1E40AF' };
+      const sectionColor = { action: '#1E40AF', actionHover: '#1E3A8A' };
 
       await runScenarios(
         [
@@ -43,7 +43,7 @@ describe('Button Component', () => {
             name: 'section variant uses custom colors',
             run: () => {
               render(<Button {...defaultProps} variant="section" sectionColor={sectionColor} />);
-              expect(screen.getByRole('button', { name: 'Test Button' })).toHaveStyle({ backgroundColor: '#93C5FD' });
+              expect(screen.getByRole('button', { name: 'Test Button' })).toHaveStyle({ backgroundColor: '#1E40AF' });
             }
           },
           {
@@ -149,7 +149,7 @@ describe('Button Component', () => {
           {
             name: 'section variant sets css variables',
             run: () => {
-              render(<Button {...defaultProps} variant="section" sectionColor={{ base: '#10B981', light: '#6EE7B7', dark: '#047857' }} />);
+              render(<Button {...defaultProps} variant="section" sectionColor={{ action: '#059669', actionHover: '#047857' }} />);
               expect(screen.getByRole('button', { name: 'Test Button' })).toHaveStyle({ '--hover-bg': '#047857' });
             }
           },
@@ -161,7 +161,7 @@ describe('Button Component', () => {
                   <Button
                     {...defaultProps}
                     variant={variant}
-                    sectionColor={variant === 'section' ? { base: '#000', light: '#333', dark: '#666' } : undefined}
+                    sectionColor={variant === 'section' ? { action: '#333', actionHover: '#000' } : undefined}
                   />
                 );
                 expect(screen.getByRole('button', { name: 'Test Button' })).toHaveClass('px-4', 'py-2');

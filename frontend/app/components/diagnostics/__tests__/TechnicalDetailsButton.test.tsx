@@ -70,9 +70,9 @@ it('confirms copying inside the same button and resets after three seconds', asy
     const button = screen.getByRole('button', { name: 'diagnostics.copy' });
     await act(async () => { fireEvent.click(button); });
     expect(screen.getByRole('button', { name: 'diagnostics.copied' })).toBe(button);
-    expect(button).toHaveClass('bg-green-600');
+    expect(button).toHaveClass('bg-green-700');
     await act(async () => { jest.advanceTimersByTime(3000); });
     expect(screen.getByRole('button', { name: 'diagnostics.copy' })).toBe(button);
-    expect(button).not.toHaveClass('bg-green-600');
+    expect(button).not.toHaveClass('bg-green-700');
   } finally { jest.useRealTimers(); }
 });

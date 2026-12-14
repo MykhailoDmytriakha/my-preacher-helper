@@ -152,7 +152,7 @@ const ITEM_NAMES = ['text', 'title', 'instanceTitle', 'name', 'question', 'decis
 
 const ACTION_FAILED = 'legacyRecovery.actionFailed';
 const BUTTON = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:opacity-60 dark:focus-visible:ring-offset-gray-900';
-const ACCEPT = `${BUTTON} bg-green-600 text-white hover:bg-green-700 focus-visible:ring-green-500`;
+const ACCEPT = `${BUTTON} bg-green-700 text-white hover:bg-green-800 focus-visible:ring-green-500`;
 const OUTLINE = `${BUTTON} border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 focus-visible:ring-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700`;
 const DANGER = `${BUTTON} bg-rose-600 text-white hover:bg-rose-700 focus-visible:ring-rose-500`;
 const DARK = `${BUTTON} bg-gray-900 text-white hover:bg-gray-800 focus-visible:ring-gray-500 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white`;
@@ -391,7 +391,7 @@ export function LegacyQueryCopies({ owner }: { owner: string }) {
       {current.failed && <p role="alert" className="mb-2 text-sm text-rose-700 dark:text-rose-300">{t(ACTION_FAILED)}</p>}
       <button type="button" onClick={() => setOpen(true)}
         className="mb-3 flex min-h-[44px] w-full items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 text-left text-sm text-orange-900 transition-colors hover:bg-orange-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:border-orange-500/30 dark:bg-orange-500/10 dark:text-orange-100 dark:hover:bg-orange-500/20">
-        <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-600 text-xs font-extrabold text-white">!</span>
+        <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-orange-700 text-xs font-extrabold text-white">!</span>
         <span className="min-w-0 flex-1 py-2 leading-snug sm:truncate sm:py-0">{t('legacyRecovery.strip', { count })}</span>
         <span className="shrink-0 font-semibold text-orange-800 dark:text-orange-200">{t('legacyRecovery.review')} ›</span>
       </button>

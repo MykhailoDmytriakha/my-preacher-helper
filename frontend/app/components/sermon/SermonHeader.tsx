@@ -226,7 +226,7 @@ const SermonHeader: React.FC<SermonHeaderProps> = ({ sermon, series = [], editor
             <div className={PREACH_SLOT_CLASS}>
               <ActionButton
                 onClick={handleStartPreaching}
-                className="bg-green-600 text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 font-medium"
+                className="bg-green-700 text-white hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-800 font-medium"
                 title={t('plan.preachButton')}
               >
                 <ScrollText className="h-4 w-4 flex-shrink-0" />

@@ -26,6 +26,7 @@ import { useSeriesDataCollection } from '@/hooks/useSeriesDataCollection';
 import { useAuth } from '@/providers/AuthProvider';
 import { newClientId } from '@/utils/clientId';
 import { listReadState, type ListReadSource } from '@/utils/listReadState';
+import { SERIES_ACTION, SERIES_BADGE } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 import '@locales/i18n';
 
@@ -126,7 +127,7 @@ function SeriesView({ source, onCreate, feedback }: {
       {Boolean(error) && <p role="alert" className="text-rose-700 dark:text-rose-300">{t('dataSync.readFailed')}</p>}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="space-y-2 max-w-3xl">
-          <span className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-blue-700 ring-1 ring-blue-100 dark:bg-blue-900/40 dark:text-blue-100 dark:ring-blue-800/60">
+          <span className={`${SERIES_BADGE} inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide`}>
             <SparklesIcon className="h-4 w-4" />
             {t('navigation.series')}
           </span>
@@ -147,7 +148,7 @@ function SeriesView({ source, onCreate, feedback }: {
           </button>
           <button
             onClick={onCreate}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700"
+            className={`${SERIES_ACTION} inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold shadow-sm transition-colors`}
           >
             <PlusIcon className="h-5 w-5" />
             {t('workspaces.series.newSeries')}
@@ -282,7 +283,7 @@ function SeriesView({ source, onCreate, feedback }: {
         <SeriesGridSkeleton />
       ) : filteredSeries.length === 0 ? (
         canDescribeSeries && <div className="rounded-xl border border-dashed border-gray-200 bg-white px-6 py-14 text-center shadow-sm dark:border-gray-700 dark:bg-gray-800">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-blue-50 text-blue-600 dark:bg-blue-900/40 dark:text-blue-200">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-violet-50 text-violet-700 dark:bg-violet-950 dark:text-violet-200">
             <PlusIcon className="h-7 w-7" />
           </div>
           <h3 className="mt-4 text-lg font-semibold text-gray-900 dark:text-gray-100">
@@ -294,7 +295,7 @@ function SeriesView({ source, onCreate, feedback }: {
           <div className="mt-5 flex justify-center">
             <button
               onClick={onCreate}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700"
+              className={`${SERIES_ACTION} inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold shadow-sm transition-colors`}
             >
               <PlusIcon className="h-5 w-5" />
               {t('workspaces.series.newSeries')}

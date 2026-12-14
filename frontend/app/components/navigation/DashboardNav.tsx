@@ -582,7 +582,7 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
             {/* Feedback button for desktop */}
             <button
               onClick={handleFeedbackClick}
-              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/10 transition-all hover:from-blue-700 hover:to-indigo-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:from-blue-500 dark:to-indigo-500 dark:hover:from-blue-400 dark:hover:to-indigo-400 dark:focus:ring-offset-gray-950"
+              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-sm font-semibold text-white shadow-sm shadow-blue-950/10 transition-all hover:from-blue-700 hover:to-indigo-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-950"
               // The word beside the bubble is the first thing this bar gives up, so the name has
               // to live on the button itself — and in the reader's language, not in English.
               aria-label={feedbackLabelText}
