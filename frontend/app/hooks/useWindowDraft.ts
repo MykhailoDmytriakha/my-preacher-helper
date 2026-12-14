@@ -69,21 +69,27 @@ export function useWindowDraft<T>({ place, record, value, opening, enabled = tru
   const openingRef = useRef(opening);
   openingRef.current = opening;
 
-  // «Forget» must outlive the hook's own flush on leaving: it writes the words once more as the window unmounts.
-  const forgotten = useRef(false);
   const ownKey = uid ? draftKey(uid, record, aggregate, writerId) : null;
   const ownKeyRef = useRef(ownKey);
   ownKeyRef.current = ownKey;
+  // The copy the person took into the window: it is done when these words are written or dropped, also when it was never written again under this
+  // window's key. It belongs to the record and the account it was taken for, and to nothing the window shows later.
+  const restored = useRef<{ key: string | null; retire: () => void } | null>(null);
+  const retireRestored = useCallback(() => {
+    if (restored.current?.key === ownKeyRef.current) restored.current?.retire();
+    restored.current = null;
+  }, []);
+
+  // «Forget» must outlive the hook's own flush on leaving: it writes the words once more as the window unmounts.
+  const forgotten = useRef(false);
   useEffect(() => () => { if (forgotten.current && ownKeyRef.current) clearDraft(ownKeyRef.current); }, []);
 
   const { recovered, acceptRecovered, discardRecovered, captureRecoveredDiscard, markSaved } = draft;
-  // The copy the person took into the window: it is done when these words are written or dropped, also when it was never written again under this window's key.
-  const retireRestored = useRef<() => void>(() => undefined);
   const restore = useCallback((apply: (words: T) => void) => {
     if (recovered === null) return;
     const typedNow = serializeContent(valueRef.current) !== serializeContent(openingRef.current);
     void askBeforeDiscard(typedNow, () => {
-      retireRestored.current = captureRecoveredDiscard();
+      restored.current = { key: ownKeyRef.current, retire: captureRecoveredDiscard() };
       acceptRecovered({ transferToWriter: true });
       apply(recovered);
     });
@@ -91,15 +97,15 @@ export function useWindowDraft<T>({ place, record, value, opening, enabled = tru
   const saved = useCallback((words?: T) => {
     const written = words ?? valueRef.current;
     markSaved(written);
-    retireRestored.current();
+    retireRestored();
     // The same words, typed again instead of restored: the offer has nothing left to say.
     if (recovered !== null && serializeContent(recovered) === serializeContent(written)) discardRecovered();
-  }, [markSaved, recovered, discardRecovered]);
+  }, [markSaved, recovered, discardRecovered, retireRestored]);
   const forget = useCallback(() => {
     forgotten.current = true;
-    retireRestored.current();
+    retireRestored();
     if (ownKeyRef.current) clearDraft(ownKeyRef.current);
-  }, []);
+  }, [retireRestored]);
 
   return { offered: recovered, restore, discard: discardRecovered, saved, forget, dialog: discardDialog };
 }

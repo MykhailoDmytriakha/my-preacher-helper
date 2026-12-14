@@ -757,7 +757,9 @@ function ownAncestors(records: readonly CommitRequest[], predecessor: CommitRequ
   const byId = new Map(records.map(record => [record.id, record]));
   const ids: string[] = [];
   for (let cursor = predecessor; cursor && ids.length < MAX_OWN_ANCESTORS;) {
-    if (cursor.studyNoteReferenceEvidence || !cursor.baseline.metadata) ids.push(cursor.id);
+    const places = (value: DocumentData | null | undefined) => value?.scriptureRefs ?? [];
+    const before = cursor.predecessor && byId.has(cursor.predecessor) ? byId.get(cursor.predecessor)!.value : cursor.baseline.value;
+    if (cursor.studyNoteReferenceEvidence || !cursor.baseline.metadata || !equalValues(places(cursor.value), places(before))) ids.push(cursor.id);
     if (cursor.predecessor && !byId.has(cursor.predecessor)) ids.push(cursor.predecessor);
     cursor = cursor.predecessor ? byId.get(cursor.predecessor) : undefined;
   }

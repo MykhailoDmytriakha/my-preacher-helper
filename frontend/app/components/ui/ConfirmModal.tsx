@@ -107,7 +107,7 @@ export default function ConfirmModal({
                             type="button"
                             disabled={isDeleting || confirmDisabled}
                             className={`inline-flex w-full justify-center rounded-xl px-3 py-2 text-sm font-semibold shadow-sm sm:ml-3 sm:w-auto transition disabled:opacity-60 disabled:cursor-not-allowed ${isDestructive
-                                ? 'bg-red-600 text-white hover:bg-red-500'
+                                ? 'bg-red-600 text-white hover:bg-red-700'
                                 : EMERALD_ACTION
                                 }`}
                             onClick={onConfirm}

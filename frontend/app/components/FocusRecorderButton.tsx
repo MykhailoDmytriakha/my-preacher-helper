@@ -75,11 +75,11 @@ const SIZE_CONFIG: Record<SizeVariant, SizeConfig> = {
 };
 
 const MAIN_BUTTON_STATE_STYLES: Record<ButtonState, string> = {
-  idle: 'bg-gray-400 hover:bg-green-500 focus:ring-green-400',
-  recording: 'bg-red-500 animate-pulse focus:ring-red-400 shadow-lg shadow-red-500/50',
-  paused: 'bg-red-500 focus:ring-red-400 shadow-lg shadow-red-500/50',
+  idle: 'bg-gray-500 hover:bg-green-700 focus:ring-green-400',
+  recording: 'bg-red-600 animate-pulse focus:ring-red-400 shadow-lg shadow-red-500/50',
+  paused: 'bg-red-600 focus:ring-red-400 shadow-lg shadow-red-500/50',
   initializing: 'bg-amber-700 focus:ring-yellow-400',
-  processing: 'bg-blue-500 focus:ring-blue-400',
+  processing: 'bg-blue-600 focus:ring-blue-400',
 };
 
 const MAIN_BUTTON_LABEL_KEYS: Record<ButtonState, string> = {

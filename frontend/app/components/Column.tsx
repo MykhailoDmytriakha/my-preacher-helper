@@ -1020,7 +1020,7 @@ export default function Column({
               <button
                 onClick={() => handleInsertSave(localSermonPoints.length, newPointText)}
                 disabled={!newPointText.trim()}
-                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 dark:bg-blue-600 dark:hover:bg-blue-500 text-white rounded-md text-sm font-medium transition-colors"
+                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 dark:bg-blue-600 dark:hover:bg-blue-700 text-white rounded-md text-sm font-medium transition-colors"
               >
                 {t(TRANSLATION_COMMON_SAVE, { defaultValue: 'Save' })}
               </button>
@@ -1074,7 +1074,7 @@ export default function Column({
                               <button
                                 onClick={() => handleInsertSave(index)}
                                 disabled={!insertPointText.trim()}
-                                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 dark:bg-blue-600 dark:hover:bg-blue-500 text-white rounded-md text-sm font-medium transition-colors"
+                                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 dark:bg-blue-600 dark:hover:bg-blue-700 text-white rounded-md text-sm font-medium transition-colors"
                               >
                                 {t(TRANSLATION_COMMON_SAVE, { defaultValue: 'Save' })}
                               </button>

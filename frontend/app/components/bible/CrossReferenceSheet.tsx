@@ -195,7 +195,7 @@ function ReferenceInContext({ reference, label, text, bible, locale, titleId, on
         <button
           type="button"
           onClick={onOpen}
-          className="mt-3 min-h-12 w-full shrink-0 rounded-xl bg-indigo-600 px-4 text-base font-semibold text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400"
+          className="mt-3 min-h-12 w-full shrink-0 rounded-xl bg-indigo-600 px-4 text-base font-semibold text-white hover:bg-indigo-700"
         >
           {t('bible.crossRefs.open', { place: label })}
         </button>

@@ -3293,10 +3293,14 @@ export class DataEngine {
       void pass.then(finish, finish);
     };
     // Many records can fail or come through in one pass: the first is told at once, the rest together a moment later.
-    let quiet: ReturnType<typeof setTimeout> | undefined, missed = false;
+    let quiet: ReturnType<typeof setTimeout> | undefined, missed = false, quietFor = -1;
     const standing = () => {
-      if (quiet) { missed = true; return; }
       const generation = this.generation;
+      if (quiet && quietFor === generation) { missed = true; return; }
+      // The quiet moment of one account says nothing about the next.
+      if (quiet) clearTimeout(quiet);
+      missed = false;
+      quietFor = generation;
       quiet = setTimeout(() => {
         quiet = undefined;
         if (!missed || generation !== this.generation || this.disposed) { missed = false; return; }

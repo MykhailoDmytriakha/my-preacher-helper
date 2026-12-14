@@ -128,7 +128,7 @@ function GenericOfflineCard({ requestedPath, pending = false }: { requestedPath:
         <div className="flex flex-col gap-3">
           <a
             href="/dashboard"
-            className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-500"
+            className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700"
           >
             {t('connection.offlinePage.home')}
           </a>

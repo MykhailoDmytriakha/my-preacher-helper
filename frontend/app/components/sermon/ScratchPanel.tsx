@@ -367,7 +367,7 @@ export default function ScratchPanel({
             <button
               type="submit"
               disabled={!manualDraft.text.trim() || isCaptureLocked || manualSaving}
-              className="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-violet-500 dark:hover:bg-violet-400"
+              className="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {t("scratch.capture.add")}
             </button>

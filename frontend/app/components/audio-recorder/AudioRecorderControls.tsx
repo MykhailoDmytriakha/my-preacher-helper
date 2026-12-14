@@ -377,7 +377,7 @@ export const AudioRecoveryPanel = ({
           type="button"
           onClick={onRetry}
           disabled={!canRetry}
-          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           aria-label={t(AUDIO_TRANSLATION_KEYS.RETRY_TRANSCRIPTION)}
         >
           {t(AUDIO_TRANSLATION_KEYS.RETRY_TRANSCRIPTION)}
@@ -569,7 +569,7 @@ export const SplitRecordButton = ({
           type="button"
           onClick={onStart}
           disabled={isButtonDisabled}
-          className={`flex-1 bg-green-700 px-6 py-3 font-medium text-white transition-all duration-200 active:scale-[0.98] hover:bg-green-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-green-600 disabled:active:scale-100 ${separate ? "rounded-xl shadow-lg" : ""}`}
+          className={`flex-1 bg-green-700 px-6 py-3 font-medium text-white transition-all duration-200 active:scale-[0.98] hover:bg-green-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-green-700 disabled:active:scale-100 ${separate ? "rounded-xl shadow-lg" : ""}`}
           aria-label={t(AUDIO_TRANSLATION_KEYS.NEW_RECORDING)}
           title={title ?? `${t(AUDIO_TRANSLATION_KEYS.NEW_RECORDING)} (Ctrl+Space)`}
         >

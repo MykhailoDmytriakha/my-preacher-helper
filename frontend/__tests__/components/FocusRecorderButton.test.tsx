@@ -159,7 +159,7 @@ describe('FocusRecorderButton', () => {
 
       const button = screen.getByRole('button');
       expect(button).toBeInTheDocument();
-      expect(button).toHaveClass('bg-gray-400');
+      expect(button).toHaveClass('bg-gray-500');
       expect(button).toHaveAttribute('aria-label', 'audio.newRecording');
     });
 
@@ -248,7 +248,7 @@ describe('FocusRecorderButton', () => {
       });
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
 
       unmount();
@@ -272,7 +272,7 @@ describe('FocusRecorderButton', () => {
       });
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
         expect(button).toHaveAttribute('aria-label', 'audio.stopRecording');
       });
     });
@@ -296,7 +296,7 @@ describe('FocusRecorderButton', () => {
       fireEvent.click(button);
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
 
       // Timer should show remaining time (90 seconds initially)
@@ -394,7 +394,7 @@ describe('FocusRecorderButton', () => {
       fireEvent.click(button);
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
 
       // Stop recording
@@ -419,7 +419,7 @@ describe('FocusRecorderButton', () => {
       fireEvent.click(button);
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
 
       fireEvent.click(button);
@@ -462,7 +462,7 @@ describe('FocusRecorderButton', () => {
       const button = screen.getByRole('button', { name: 'audio.newRecording' });
       fireEvent.click(button);
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
       fireEvent.click(button);
       await waitFor(() => {
@@ -499,7 +499,7 @@ describe('FocusRecorderButton', () => {
       fireEvent.click(button);
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
 
       // Fast-forward time through maxDuration (5s) + grace period + buffer
@@ -563,7 +563,7 @@ describe('FocusRecorderButton', () => {
       fireEvent.click(button);
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
 
       // Check for SVG progress circle
@@ -596,7 +596,7 @@ describe('FocusRecorderButton', () => {
       if (cancelButton) fireEvent.click(cancelButton);
       const resetAfterCancel = !recordButton.hasAttribute('disabled') &&
         !recordButton.classList.contains('bg-amber-700') &&
-        !recordButton.classList.contains('bg-red-500');
+        !recordButton.classList.contains('bg-red-600');
 
       await act(async () => {
         resolveStream?.({ getTracks: () => [{ stop: lateTrackStop }] } as unknown as MediaStream);
@@ -636,7 +636,7 @@ describe('FocusRecorderButton', () => {
       );
       const recordButton = screen.getByRole('button', { name: 'audio.newRecording' });
       fireEvent.click(recordButton);
-      await waitFor(() => expect(recordButton).toHaveClass('bg-red-500'));
+      await waitFor(() => expect(recordButton).toHaveClass('bg-red-600'));
       fireEvent.click(recordButton);
       await waitFor(() => expect(onRecordingComplete).toHaveBeenCalledTimes(1));
       const originalBlob = onRecordingComplete.mock.calls[0][0] as Blob;
@@ -663,7 +663,7 @@ describe('FocusRecorderButton', () => {
       if (cancelButton) fireEvent.click(cancelButton);
       const resetAfterCancel = !screen.getByRole('button', { name: 'audio.newRecording' }).hasAttribute('disabled') &&
         !screen.getByRole('button', { name: 'audio.newRecording' }).classList.contains('bg-amber-700') &&
-        !screen.getByRole('button', { name: 'audio.newRecording' }).classList.contains('bg-red-500');
+        !screen.getByRole('button', { name: 'audio.newRecording' }).classList.contains('bg-red-600');
 
       await act(async () => {
         resolveStream?.({ getTracks: () => [{ stop: lateTrackStop }] } as unknown as MediaStream);
@@ -758,7 +758,7 @@ describe('FocusRecorderButton', () => {
         );
         const recordButton = screen.getByRole('button', { name: 'audio.newRecording' });
         fireEvent.click(recordButton);
-        await waitFor(() => expect(recordButton).toHaveClass('bg-red-500'));
+        await waitFor(() => expect(recordButton).toHaveClass('bg-red-600'));
         fireEvent.click(recordButton);
         await waitFor(() => expect(onRecordingComplete).toHaveBeenCalledTimes(1));
         const originalBlob = onRecordingComplete.mock.calls[0][0] as Blob;
@@ -847,7 +847,7 @@ describe('FocusRecorderButton', () => {
       fireEvent.click(button);
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
 
       unmount();
@@ -866,7 +866,7 @@ describe('FocusRecorderButton', () => {
       fireEvent.click(button);
 
       await waitFor(() => {
-        expect(button).toHaveClass('bg-red-500');
+        expect(button).toHaveClass('bg-red-600');
       });
 
       unmount();
@@ -885,7 +885,7 @@ describe('FocusRecorderButton', () => {
       );
 
       const button = screen.getByRole('button');
-      expect(button).toHaveClass('bg-blue-500');
+      expect(button).toHaveClass('bg-blue-600');
 
       // Check for spinner
       const spinner = container.querySelector('.animate-spin');

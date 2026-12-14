@@ -46,6 +46,15 @@ function createdCopyStands(first: CommitRequest): boolean {
   return answer?.kind === 'conflict' && answer.conflicts.length > 0 && answer.conflicts.every(({ path }) => path.length === 1);
 }
 
+/**
+ * A later Save of the chain edited rows of a document that this device created. The times of those edits live beside the creation and are not given
+ * back to the editor yet, so one answer for the whole chain could put earlier row words over later ones: such a chain is answered as before.
+ */
+function carriesRowsOfCreation(first: CommitRequest, requests: readonly CommitRequest[]): boolean {
+  return !first.baseline.metadata && first.baseline.resource.collection !== 'studyNotes' && answerScope(first, requests).some(request => request.id !== first.id
+    && Object.values(request.creationRowOpening ?? {}).some(actions => Array.isArray(actions) && actions.length > 0));
+}
+
 function ordinaryUpdate(request: CommitRequest, commentPlaceContinuation = false, behindProvedSave = false, created = createdCopyStands(request)): boolean {
   const { baseline, value, command } = request;
   // A Save made on a document that this device created without the network stands on the copy that creation produced, not on the empty baseline:
@@ -188,7 +197,7 @@ function lineage(byId: ReadonlyMap<string, CommitRequest>, tip: CommitRequest): 
 /** A different kind of saved action cannot be swept by an ordinary answer choice. */
 export function reviewOrdinaryAnswerChoice(first: CommitRequest, requests: readonly CommitRequest[],
   sources?: ManualChoiceSources): OrdinaryAnswerChoice | null {
-  if (!ordinaryAnswer(first)) return null;
+  if (!ordinaryAnswer(first) || carriesRowsOfCreation(first, requests)) return null;
   const choice = ordinaryAnswerChoice(first, requests, sources);
   if (!choice) throw Object.assign(new Error('The later saved work needs its own review'), { code: 'decision-changed' });
   return choice;

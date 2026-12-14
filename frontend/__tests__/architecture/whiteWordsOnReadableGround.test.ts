@@ -10,7 +10,7 @@ import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
  * in the sun and from a step away. A colour that answers the pointer is a button too, wherever its label is written. The round pictures of the home
  * page are no labels.
  */
-const PALE = /(?<![\w-])(dark:)?bg-(?:(?:amber|yellow|orange|green|emerald|teal|cyan|sky)-[3-6]00|(?:rose|red|pink|blue|purple)-[3-5]00|(?:indigo|violet)-[34]00)(?![\w/-])/;
+const PALE = /(?<![\w-])(dark:)?bg-(?:(?:amber|yellow|orange|green|emerald|teal|cyan|sky)-[3-6]00|(?:rose|red|pink|blue|purple)-[3-5]00|indigo-[34]00|violet-[345]00)(?![\w/-])/;
 const PICTURES = ["'bg-emerald-600 text-white'", "'bg-amber-500 text-white'", "'bg-rose-500 text-white'", "'bg-cyan-600 text-white'"];
 const root = join(__dirname, '../..');
 const files = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap(entry => entry.isDirectory()

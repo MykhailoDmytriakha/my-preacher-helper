@@ -264,7 +264,7 @@ const PointNote: React.FC<PointNoteProps> = ({
               {editActions.cancel}
             </button>
             <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => commit(true)} disabled={capturing}
-              className="inline-flex h-9 items-center rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white hover:bg-violet-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:opacity-50 dark:bg-violet-500 dark:hover:bg-violet-400">
+              className="inline-flex h-9 items-center rounded-lg bg-violet-600 px-3 text-sm font-semibold text-white hover:bg-violet-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:opacity-50">
               {editActions.save}
             </button>
           </div>
