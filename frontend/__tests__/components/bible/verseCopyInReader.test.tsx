@@ -71,6 +71,13 @@ const renderRuth = async (showReferences = true) => {
 };
 const verseText = (key: string) => document.querySelector(`[data-verse="${key}"] [data-verse-text]`) as HTMLElement;
 const row = (key: string) => document.querySelector(`[data-verse="${key}"]`) as HTMLElement;
+/** The verses chosen, by their rows' lights. */
+const chosenKeys = () => Array.from(document.querySelectorAll('[data-verse-chosen]')).map((node) => node.getAttribute('data-verse'));
+/** The place the menu of the verses chosen names at its top. */
+const menuPlace = () => screen.getByRole('menu', { name: 'bible.copy.chosenMenu' }).querySelector('[data-menu-place]')?.textContent;
+const menuItem = (name: string) => within(screen.getByRole('menu')).getByRole('menuitem', { name });
+/** The menu a hold opened let go — a tap beside it, Escape here — before more verses are pressed; the choice stays. */
+const dismiss = async () => { await userEvent.keyboard('{Escape}'); expect(screen.queryByRole('menu')).toBeNull(); };
 
 function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointerup', pointerType: 'touch' | 'mouse' | 'pen' = 'touch', clientY = 40, pointerId = 1) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 40, clientY, button: 0 });
@@ -87,14 +94,13 @@ async function hold(target: Element) {
 }
 
 describe('a Pencil\'s hold and the system\'s selection (the owner\'s iPad, 31.10)', () => {
-  it('a Pencil held still on a verse starts the choice as a finger does: the verse chosen, the bar up', async () => {
+  it('a Pencil held still on a verse starts the choice as a finger does: the verse chosen, its menu open', async () => {
     await renderRuth();
     pointer(verseText('1:16'), 'pointerdown', 'pen');
     await wait(LONG_PRESS_MS + 30);
     pointer(verseText('1:16'), 'pointerup', 'pen');
     await wait(460);
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Руф 1:16' })).toBeInTheDocument();
+    expect(menuPlace()).toBe('Руф 1:16');
     expect(row('1:16')).toHaveAttribute('data-verse-chosen');
   });
 
@@ -108,7 +114,7 @@ describe('a Pencil\'s hold and the system\'s selection (the owner\'s iPad, 31.10
     await wait(LONG_PRESS_MS + 30);
     pointer(verseText('1:16'), 'pointerup', 'pen');
     await wait(460);
-    expect(screen.getByRole('region', { name: 'Руф 1:16' })).toBeInTheDocument();
+    expect(menuPlace()).toBe('Руф 1:16');
     expect(row('1:19')).not.toHaveAttribute('data-verse-chosen');
   });
 
@@ -196,26 +202,27 @@ describe('taking verses out of the reader', () => {
     await user.keyboard(key);
     const menu = await screen.findByRole('menu', { name: 'bible.copy.menu' });
     expect(menuButton).toHaveAttribute('aria-expanded', 'true');
-    expect(within(menu).getByRole('menuitem', { name: 'bible.copy.copy' })).toHaveFocus();
+    expect(within(menu).getByRole('menuitem', { name: 'bible.copy.copyQuote' })).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu', { name: 'bible.copy.menu' })).toBeNull();
     expect(menuButton).toHaveAttribute('aria-expanded', 'false');
     expect(menuButton).toHaveFocus();
   }, 15000);
 
-  // The owner, 2026-11-06: «долгий тап на стихе начинает выбирать» — the bar, not a menu, says what to do with it.
-  it('a verse held is chosen; the bar’s Copy puts the verse, its place and its Bible in the clipboard', async () => {
+  // The owner, 2026-11-06: «долгий тап на стихе начинает выбирать»; since 2026-12-14 the menu of the verses chosen, not a
+  // bar, says what to do with them («убери это меню… проверь, что для телефона и iPad будет похожее»).
+  it('a verse held is chosen and its menu opens; its Copy puts the verse, its place and its Bible in the clipboard', async () => {
     await renderRuth();
     await hold(verseText('1:16'));
-    expect(screen.queryByRole('menu')).toBeNull();
-    const bar = screen.getByRole('region', { name: 'Руф 1:16' });
-    // The phone has no share window here, so no «Поделиться».
-    expect(within(bar).queryByRole('button', { name: 'bible.copy.share' })).toBeNull();
-    await userEvent.click(within(bar).getByRole('button', { name: 'bible.copy.copy' }));
+    expect(menuPlace()).toBe('Руф 1:16');
+    expect(screen.queryByRole('region', { name: /Руф/ })).toBeNull();
+    // The phone has no share window here, so no «Отправить».
+    expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'bible.copy.share' })).toBeNull();
+    await userEvent.click(menuItem('bible.copy.copyQuote'));
     expect(writeText).toHaveBeenCalledWith(quote(16));
     // Ruth 1:16 stops at a semicolon, so the quote ends with «…».
     expect(writeText.mock.calls[0][0]).toBe(`Руф 1:16 (${MARK}): "${words(1, 16).slice(0, -1)}…"`);
-    expect(screen.queryByRole('region', { name: /Руф/ })).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(row('1:16')).not.toHaveAttribute('data-verse-chosen');
   });
 
@@ -225,7 +232,8 @@ describe('taking verses out of the reader', () => {
     render(<BibleBookReader bible="kjv" initialBible="kjv" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={{ chapter: 1, verse: 16 }} onOpenBook={jest.fn()} />);
     await screen.findByTestId('cross-refs-1:16');
     await hold(verseText('1:16'));
-    await userEvent.click(within(screen.getByRole('region', { name: 'Ruth 1:16' })).getByRole('button', { name: 'bible.copy.copy' }));
+    expect(menuPlace()).toBe('Ruth 1:16');
+    await userEvent.click(menuItem('bible.copy.copyQuote'));
     const copied = writeText.mock.calls[0][0] as string;
     expect(copied).toBe(verseCopyText([{ chapter: 1, verse: 16, words: verseWords(kjvRuth.chapters[0][15]) }], 'quote', { book: 'Ruth' }));
     expect(copied.startsWith('Ruth 1:16: "')).toBe(true);
@@ -262,36 +270,50 @@ describe('taking verses out of the reader', () => {
       act(() => jest.advanceTimersByTime(650));
       fireEvent(first, click);
       expect(row('1:16')).toHaveAttribute('data-verse-chosen');
+      // The menu the hold opened is let go before the next press; the choice stays.
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      expect(screen.queryByRole('menu')).toBeNull();
 
       const second = verseText('1:17');
       pointer(second, 'pointerdown');
       pointer(second, 'pointerup');
       fireEvent.click(second, { detail: 1 });
-      expect(screen.getByRole('region', { name: 'Руф 1:16–17' })).toBeInTheDocument();
+      expect(chosenKeys()).toEqual(['1:16', '1:17']);
     } finally {
       jest.useRealTimers();
     }
   });
 
-  // Codex review r2: the lift's click may go to the verse (its press's target); a press begun in the bar is a choice.
-  it('a press begun in the bar right after a hold is a choice', async () => {
+  // Codex review r2: the lift's click may go to the verse (its press's target); a press begun in the menu is a choice.
+  it('a press begun in the menu right after a hold is a choice', async () => {
     await renderRuth();
     pointer(verseText('1:16'), 'pointerdown');
     await wait(LONG_PRESS_MS + 30);
     pointer(verseText('1:16'), 'pointerup');
-    const copyButton = within(screen.getByRole('region', { name: 'Руф 1:16' })).getByRole('button', { name: 'bible.copy.copy' });
-    pointer(copyButton, 'pointerdown', 'mouse');
-    fireEvent.click(copyButton, { detail: 1 });
+    const copyItem = menuItem('bible.copy.copyQuote');
+    pointer(copyItem, 'pointerdown', 'mouse');
+    fireEvent.click(copyItem, { detail: 1 });
     expect(writeText).toHaveBeenCalledWith(quote(16));
+  });
+
+  // The lift's own click lands on the menu the hold opened: it chooses nothing there.
+  it('the click that ends a hold chooses nothing in the menu it opened', async () => {
+    await renderRuth();
+    pointer(verseText('1:16'), 'pointerdown');
+    await wait(LONG_PRESS_MS + 30);
+    pointer(verseText('1:16'), 'pointerup');
+    fireEvent.click(menuItem('bible.copy.copyQuote'), { detail: 1 });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
   it('after the right button the menu answers at once — a click, or Enter on its first item', async () => {
     await renderRuth();
     fireEvent.contextMenu(verseText('1:17'), { clientX: 200, clientY: 300 });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'bible.copy.copy' }), { detail: 1 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'bible.copy.copyQuote' }), { detail: 1 });
     expect(writeText).toHaveBeenCalledWith(quote(17));
     fireEvent.contextMenu(verseText('1:18'), { clientX: 200, clientY: 300 });
-    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'bible.copy.copy' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'bible.copy.copyQuote' })).toHaveFocus());
     await userEvent.keyboard('{Enter}');
     expect(writeText).toHaveBeenLastCalledWith(quote(18));
   });
@@ -314,22 +336,24 @@ describe('taking verses out of the reader', () => {
     window.getSelection()!.removeAllRanges();
   });
 
-  it('a hold chooses, presses add verses, Shift chooses a passage, the bar copies them as a quote', async () => {
+  it('a hold chooses, presses add verses, Shift chooses a passage, the menu copies them as a quote', async () => {
     await renderRuth();
     await hold(verseText('1:16'));
+    await dismiss();
     await userEvent.click(verseText('1:17'));
     // A press on a verse's number chooses it too, and does not open its links.
     await userEvent.click(screen.getByTestId('cross-refs-1:19'));
     expect(screen.queryByRole('dialog')).toBeNull();
-    const bar = screen.getByRole('region', { name: 'Руф 1:16–17, 19' });
-    expect(['1:16', '1:17', '1:19'].map((key) => row(key).hasAttribute('data-verse-chosen'))).toEqual([true, true, true]);
+    expect(chosenKeys()).toEqual(['1:16', '1:17', '1:19']);
     await userEvent.click(screen.getByTestId('cross-refs-1:19'));
     fireEvent.click(verseText('1:20'), { shiftKey: true });
-    expect(within(bar).getByText('Руф 1:16–20')).toBeInTheDocument();
-    await userEvent.click(within(bar).getByRole('button', { name: 'bible.copy.copy' }));
+    expect(chosenKeys()).toEqual(['1:16', '1:17', '1:18', '1:19', '1:20']);
+    fireEvent.contextMenu(verseText('1:20'), { clientX: 200, clientY: 300 });
+    expect(menuPlace()).toBe('Руф 1:16–20');
+    await userEvent.click(menuItem('bible.copy.copyQuote'));
     // The owner, 2026-10-27: a quote by default, several verses too.
     expect(writeText).toHaveBeenCalledWith(quote(16, 17, 18, 19, 20));
-    expect(screen.queryByRole('region', { name: /Руф/ })).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(document.querySelector('[data-verse-chosen]')).toBeNull();
   });
 
@@ -337,13 +361,16 @@ describe('taking verses out of the reader', () => {
   it('choosing several, a press given up chooses nothing, and a hold on a chip chooses the passage', async () => {
     await renderRuth();
     await hold(verseText('1:16'));
+    await dismiss();
     pointer(verseText('1:18'), 'pointerdown', 'mouse');
     pointer(verseText('1:18'), 'pointermove', 'mouse', 80);
     pointer(verseText('1:18'), 'pointerup', 'mouse');
     fireEvent.click(verseText('1:18'), { detail: 1 });
     expect(row('1:18')).not.toHaveAttribute('data-verse-chosen');
     await hold(screen.getByTestId('cross-refs-1:20'));
-    expect(screen.getByRole('region', { name: 'Руф 1:16–20' })).toBeInTheDocument();
+    expect(chosenKeys()).toEqual(['1:16', '1:17', '1:18', '1:19', '1:20']);
+    // A hold that takes the passage opens the menu of all of it.
+    expect(menuPlace()).toBe('Руф 1:16–20');
   });
 
   // Codex review r2: a copy that answers late lets go only the choice it was made from; a key on a chip chooses.
@@ -352,13 +379,13 @@ describe('taking verses out of the reader', () => {
     writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { answer = resolve; }));
     await renderRuth();
     await hold(verseText('1:16'));
-    await userEvent.click(screen.getByRole('button', { name: 'bible.copy.copy' }));
+    await userEvent.click(menuItem('bible.copy.copyQuote'));
     screen.getByTestId('cross-refs-1:19').focus();
     fireEvent.keyDown(screen.getByTestId('cross-refs-1:19'), { key: 'Enter' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(row('1:19')).toHaveAttribute('data-verse-chosen');
     await act(async () => { answer(); });
-    expect(screen.getByRole('region', { name: 'Руф 1:16, 19' })).toBeInTheDocument();
+    expect(chosenKeys()).toEqual(['1:16', '1:19']);
   });
 
   it('chooses the next verse with a new tap immediately after the menu’s «Выбрать несколько»', async () => {
@@ -371,23 +398,26 @@ describe('taking verses out of the reader', () => {
     pointer(verseText('1:17'), 'pointerdown');
     pointer(verseText('1:17'), 'pointerup');
     fireEvent.click(verseText('1:17'), { detail: 1 });
-    expect(screen.getByRole('region', { name: 'Руф 1:16–17' })).toBeInTheDocument();
+    expect(chosenKeys()).toEqual(['1:16', '1:17']);
     expect(row('1:16')).toHaveAttribute('data-verse-chosen');
     expect(row('1:17')).toHaveAttribute('data-verse-chosen');
   });
 
-  it('the bar copies numbered when asked, and Escape lets the choice go', async () => {
+  it('the menu copies numbered, and Escape lets the menu go, then the choice', async () => {
     await renderRuth();
     await hold(verseText('1:16'));
+    await dismiss();
     await userEvent.click(verseText('1:17'));
-    await userEvent.click(screen.getByRole('button', { name: 'bible.copy.numbered' }));
-    await userEvent.click(screen.getByRole('button', { name: 'bible.copy.copy' }));
+    await hold(verseText('1:17'));
+    expect(menuPlace()).toBe('Руф 1:16–17');
+    await userEvent.click(menuItem('bible.copy.copyNumbered'));
     expect(writeText).toHaveBeenCalledWith([`Руф 1:16–17 (${MARK}):`, `16 ${words(1, 16)}`, `17 ${words(1, 17)}`].join('\n'));
 
     await hold(verseText('1:16'));
     expect(row('1:16')).toHaveAttribute('data-verse-chosen');
+    await dismiss();
+    expect(row('1:16')).toHaveAttribute('data-verse-chosen');
     await userEvent.keyboard('{Escape}');
-    expect(screen.queryByRole('region', { name: /Руф/ })).toBeNull();
     expect(row('1:16')).not.toHaveAttribute('data-verse-chosen');
   });
 
@@ -396,7 +426,7 @@ describe('taking verses out of the reader', () => {
     Object.defineProperty(navigator, 'share', { value: share, configurable: true });
     await renderRuth();
     await hold(verseText('1:16'));
-    await userEvent.click(within(screen.getByRole('region', { name: 'Руф 1:16' })).getByRole('button', { name: 'bible.copy.share' }));
+    await userEvent.click(menuItem('bible.copy.share'));
     expect(share).toHaveBeenCalledWith({ text: quote(16) });
   });
 
@@ -442,14 +472,18 @@ describe('taking verses out of the reader', () => {
     expect(points()).toEqual(['1:16']);
     await hold(verseText('1:18'));
     expect(points()).toEqual(['1:16', '1:18']);
+    // Escape lets the menu go, then the choice.
+    await dismiss();
     await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getByTestId('cross-refs-1:19'));
     expect(points()).toEqual(['1:16', '1:18', '1:19']);
     await userEvent.keyboard('{Escape}');
     await hold(verseText('2:3'));
+    await dismiss();
     await userEvent.click(verseText('1:5'));
     await userEvent.click(verseText('1:6'));
-    await userEvent.click(screen.getByRole('button', { name: 'bible.copy.copy' }));
+    fireEvent.contextMenu(verseText('1:6'), { clientX: 200, clientY: 300 });
+    await userEvent.click(menuItem('bible.copy.copyQuote'));
     expect(points()).toEqual(['1:16', '1:18', '1:19', '2:3', '1:5']);
   });
 
@@ -459,12 +493,14 @@ describe('taking verses out of the reader', () => {
     writeText.mockImplementationOnce(() => new Promise<void>((resolve) => { answer = resolve; }));
     await renderRuth();
     await hold(verseText('1:18'));
-    await userEvent.click(within(screen.getByRole('region', { name: 'Руф 1:18' })).getByRole('button', { name: 'bible.copy.copy' }));
+    await userEvent.click(menuItem('bible.copy.copyQuote'));
     expect(writeText).toHaveBeenCalledTimes(1);
-    // The copy is still on its way, so the choice is still up: let go, a new hold is a new act on 1:20.
-    await userEvent.click(within(screen.getByRole('region', { name: 'Руф 1:18' })).getByRole('button', { name: 'bible.copy.clear' }));
+    // The copy is still on its way, so the choice is still up: a hold on it brings its menu back; let go, a new hold is a
+    // new act on 1:20.
+    await hold(verseText('1:18'));
+    await userEvent.click(menuItem('bible.copy.clear'));
     await hold(verseText('1:20'));
-    expect(screen.getByRole('region', { name: 'Руф 1:20' })).toBeInTheDocument();
+    expect(menuPlace()).toBe('Руф 1:20');
     await act(async () => { answer(); });
     const trail = readPlaceTrail();
     expect(`${trail.links[trail.at].chapter}:${trail.links[trail.at].verse}`).toBe('1:20');

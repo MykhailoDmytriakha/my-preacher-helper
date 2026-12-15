@@ -11,7 +11,6 @@ jest.mock('@/hooks/useResolvedUid', () => ({ useResolvedUid: () => ({ uid: 'owne
 jest.mock('@/components/bible/analysis/useAnalysisReshape', () => ({ useAnalysisReshape: jest.fn() }));
 jest.mock('@/components/bible/analysis/AnalysisEditor', () => ({ AnalysisEditor: ({ onEditVerses }: { onEditVerses: (id: string, passage: object) => void }) =>
   <button onClick={() => onEditVerses('source', { chapter: 1, fromVerse: 1, toChapter: 1, toVerse: 2 })}>Change verses</button> }));
-jest.mock('@/components/bible/verseCopy/VerseCopyBar', () => ({ VerseCopyBar: () => null }));
 const deferred = () => { let resolve!: (value: string | null) => void, reject!: (error: unknown) => void;
   const promise = new Promise<string | null>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const props = () => ({ copy: { purpose: 'analysis', picking: true, picked: [{ chapter: 1, verse: 1 }],

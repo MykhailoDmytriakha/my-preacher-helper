@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
 
 import { useReaderMarks } from '@/components/bible/marks/useReaderMarks';
-import { VerseCopyBar } from '@/components/bible/verseCopy/VerseCopyBar';
+import { VerseMenu } from '@/components/bible/verseCopy/VerseMenu';
 import { VerseHoldSurface } from '@/components/bible/verseCopy/VerseHoldSurface';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
 import { LONG_PRESS_MS } from '@/hooks/useLongPress';
@@ -88,7 +88,7 @@ it.each(['tool', 'color'])('keeps a new %s selection made after the Pencil armed
         <VerseHoldSurface copy={copy} articleRef={textRef} className="" onPenHold={marks.penHold}>
           <p data-verse="1:1"><span data-verse-text="">In the beginning</span></p>
         </VerseHoldSurface>
-        <VerseCopyBar copy={copy} wide />
+        <VerseMenu copy={copy} />
       </>
     );
   }
@@ -111,7 +111,7 @@ it.each(['tool', 'color'])('keeps a new %s selection made after the Pencil armed
     pencil('pointerup');
     expect(marker).toHaveAttribute('aria-pressed', 'true');
     expect(choice).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   } finally {
     jest.useRealTimers();
   }

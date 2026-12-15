@@ -1079,7 +1079,10 @@
     },
     "copy": {
       "menu": "Verse {{place}}",
+      "chosenMenu": "Chosen verses {{place}}",
       "copy": "Copy",
+      "copyQuote": "Copy as a quote",
+      "copyNumbered": "Copy numbered",
       "share": "Share",
       "several": "Select several",
       "links": "Links",
@@ -1090,16 +1093,15 @@
       "shareFailed": "Couldn’t share",
       "severalHint": "Tap more verses · hold for a passage",
       "severalHintMouse": "Click more verses · Shift+click for a passage",
-      "format": "How to copy",
-      "asQuote": "As a quote",
-      "numbered": "Numbered",
       "clear": "Clear selection",
+      "addVerse": "Add {{place}} to the choice",
+      "dropVerse": "Take {{place}} off the choice",
       "copyVerse": "Copy verse {{place}}",
       "copiedVerse": "Copied: {{place}}",
       "writeComment": "Comment",
       "writeParagraph": "Paragraph",
       "analyse": "Analyze",
-      "onlyInRow": "Comment, paragraph and analysis — for verses in a row"
+      "onlyInRow": "Comment, paragraph, analysis and Occasion — for verses in a row"
     },
     "found": {
       "position": "{{at}} of {{count}}",

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 
 import { useTranslation } from '@locales/useTranslation';
 
@@ -215,6 +215,8 @@ export function PassageGrips({ root, copy, text, drawn }: {
     if (scrolled) frame.current = requestAnimationFrame(tick);
   };
   const onPointerDown = (grip: Grip, spot: Spot) => (event: PointerEvent<HTMLButtonElement>) => {
+    // A mouse's other buttons do not pull: the right one asks for the menu (`onContextMenu`).
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     // The grip's own press: no verse is pressed under it, and the page does not scroll or select while it is pulled.
     event.preventDefault();
     event.stopPropagation();
@@ -271,6 +273,18 @@ export function PassageGrips({ root, copy, text, drawn }: {
     setRefocus({ end, anchor, at: next, source: event.currentTarget });
     copy.moveEnd(grip.end, next, 'arrow', grip.piece);
   };
+  // The right button on a grip of verses chosen to copy is the right button on the choice: its menu, by the grip's verse
+  // (the owner, 2026-12-14). A grip being pulled takes no menu; a passage chosen for an analysis or a comment keeps the browser's.
+  const onContextMenu = (grip: Grip) => (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    if (pull.current) { event.preventDefault(); return; }
+    if (!copy.picking || copy.purpose !== 'copy') return;
+    const row = root.current?.querySelector<HTMLElement>(`[data-verse="${verseKey(grip.at)}"]`);
+    if (!row) return;
+    event.preventDefault();
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    copy.openChosenMenu(grip.at, row, keyboard ? undefined : { x: event.clientX, y: event.clientY, touch: false, held: false });
+  };
   const button = (grip: Grip, spot: Spot, pulled: boolean, element = grip.key) => (
     <button
       key={element}
@@ -280,6 +294,7 @@ export function PassageGrips({ root, copy, text, drawn }: {
       aria-label={t(grip.end === 'first' ? 'bible.passageGripFirst' : 'bible.passageGripLast')}
       title={t(grip.end === 'first' ? 'bible.passageGripFirst' : 'bible.passageGripLast')}
       onPointerDown={onPointerDown(grip, spot)}
+      onContextMenu={onContextMenu(grip)}
       onKeyDown={onKeyDown(grip)}
       onClick={(event) => event.stopPropagation()}
       style={{ left: spot.x, top: spot.y }}

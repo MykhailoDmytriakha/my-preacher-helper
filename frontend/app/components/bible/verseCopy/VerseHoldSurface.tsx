@@ -23,7 +23,8 @@ const onControl = (target: EventTarget | null) => target instanceof Element && B
  * THE READER'S TEXT, ANSWERING A HOLD — the hold of `useLongPress`, the app's one rule of pressing and holding,
  * on the whole text at once: the verse under the press is taken when it starts, and the hold opens that verse's
  * menu when the finger lifts. A computer's right button opens the same menu at once, unless text is selected —
- * then the browser's own menu stays. A press on a control of a verse (its number, its chip) is that control's.
+ * then the browser's own menu stays; while verses are chosen to copy, it opens the menu of all of them. A press on a
+ * control of a verse (its number, its chip) is that control's.
  *
  * Choosing several, every press on a verse — its words, its number or its chip — is the hook's to judge: a press
  * chooses the verse (with Shift, the passage up to it), a hold chooses the passage, and a press given up by moving
@@ -74,15 +75,18 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       else copy.toggle(click.at);
     },
     // A hold chooses (the owner, 2026-11-06: «долгий тап на стихе начинает выбирать, потом долгий тап на стихе — это выбор
-    // до текущего стиха, короткий тап — это выбор только одного стиха»): reading, it starts the choice on this verse and the
-    // bar of what to do with the verses comes; choosing, it takes every verse up to this one. The verse's menu stays the
-    // mouse's right button and the keyboard's.
+    // до текущего стиха, короткий тап — это выбор только одного стиха»): reading, it starts the choice on this verse;
+    // choosing, it takes every verse up to this one. Then it opens the menu of the verses chosen — the place of what to do
+    // with them since the bar went (the owner, 2026-12-14: «убери это меню… проверь, что для телефона и iPad будет
+    // похожее»): a finger or a Pencil has no right button. A passage chosen for an analysis or a comment keeps its own bar.
     onLongPress: () => {
       const press = pressRef.current;
       const pen = penPress.current !== null;
       if (!press || (!copy.enabled && (!pen || !onPenHold))) return;
       if (copy.picking) copy.rangeTo(press);
       else copy.startPicking(press, press.touch);
+      if (copy.picking && copy.purpose !== 'copy') return;
+      copy.openChosenMenu(press, press.row, { x: press.x, y: press.y, touch: press.touch, held: true });
     },
   });
   /*
@@ -177,15 +181,27 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   const onContextMenu = (event: MouseEvent<HTMLElement>) => {
     const press = pressAt(event);
     if (!press) return;
+    // The menu key or Shift+F10 asks with no point: the menu then stands by the verse, and the keyboard is its hand.
+    const keyboard = event.clientX === 0 && event.clientY === 0;
     // A finger's long press is ours (the hold), never the system's menu or selection.
-    if (lastTouch.current) {
+    if (lastTouch.current && !keyboard) {
       event.preventDefault();
       return;
     }
+    const pointer = keyboard ? undefined : { x: press.x, y: press.y, touch: false, held: false };
+    // Choosing verses to copy, the right button is the menu of all the verses chosen (the owner, 2026-12-14: «правый клик
+    // по выделению должен открывать то же контекстное меню приложения, а не меню браузера»). A passage chosen for an
+    // analysis or a comment keeps its own bar and the browser's menu.
+    if (copy.picking) {
+      if (copy.purpose !== 'copy') return;
+      event.preventDefault();
+      copy.openChosenMenu(press, press.row, pointer, keyboard);
+      return;
+    }
     const selection = window.getSelection();
-    if (copy.picking || (selection && !selection.isCollapsed)) return;
+    if (selection && !selection.isCollapsed) return;
     event.preventDefault();
-    copy.openMenu(press, press.row, { x: press.x, y: press.y, touch: false, held: false });
+    copy.openMenu(press, press.row, pointer, keyboard);
   };
   // Choosing several, a press on a verse is judged before its number, chip or badge can act on it.
   const onClickCapture = (event: MouseEvent<HTMLElement>) => {
@@ -200,6 +216,8 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       return;
     }
     if (!at) return;
+    // Choosing to copy, a verse's keyboard button opens the menu of the verses chosen (`useVerseCopy().ribbonMenu`).
+    if (copy.purpose === 'copy' && event.target instanceof Element && event.target.closest('[data-verse-menu]')) return;
     event.preventDefault();
     event.stopPropagation();
     clickRef.current = { at, shift: event.shiftKey };

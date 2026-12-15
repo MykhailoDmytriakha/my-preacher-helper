@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
 import { toast } from 'sonner';
 
-import { VerseCopyBar } from '@/components/bible/verseCopy/VerseCopyBar';
 import { VerseHoldSurface } from '@/components/bible/verseCopy/VerseHoldSurface';
 import { VerseMenu } from '@/components/bible/verseCopy/VerseMenu';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
@@ -23,7 +22,6 @@ function Reader({ enabled = true }: { enabled?: boolean }) {
         <p data-verse="1:2"><span data-verse-text="">Second verse.</span></p>
       </VerseHoldSurface>
       <VerseMenu copy={copy} />
-      <VerseCopyBar copy={copy} wide />
     </>
   );
 }
@@ -35,6 +33,7 @@ function pointer(target: Element, type: string, pointerType = 'touch') {
 }
 const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
 const verse = () => screen.getByText('First verse.');
+const chosen = () => Array.from(document.querySelectorAll('[data-verse-chosen]')).map((row) => row.getAttribute('data-verse'));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -60,30 +59,31 @@ describe('the current owner of a held verse', () => {
     const { rerender } = render(<Reader />);
     fireEvent.contextMenu(verse());
     fireEvent.click(screen.getByRole('menuitem', { name: 'bible.copy.several' }));
-    expect(screen.getByRole('region')).toBeInTheDocument();
+    expect(chosen()).toEqual(['1:1']);
     const second = screen.getByText('Second verse.');
     pointer(second, 'pointerdown');
     advance(LONG_PRESS_MS + 30);
     rerender(<Reader enabled={false} />);
-    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(chosen()).toEqual([]);
     pointer(second, 'pointerup');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(chosen()).toEqual([]);
   });
 
-  // The owner, 2026-11-06: «долгий тап на стихе начинает выбирать» — a hold chooses the verse and brings the bar. How to
-  // add more is said in the bar, in the words of the hand that held (visual pass, 2026-11-07): no toast over the text.
-  it.each([['touch', 'bible.copy.severalHint'], ['mouse', 'bible.copy.severalHintMouse']])('starts the choice of verses on an ordinary %s hold: the bar with its hint, no menu', (kind, hint) => {
+  // The owner, 2026-11-06: «долгий тап на стихе начинает выбирать» — a hold chooses the verse; since 2026-12-14 («убери это
+  // меню… проверь, что для телефона и iPad будет похожее») it opens the menu of the verses chosen, the bar gone. How to add
+  // more is said in the menu's head, in the words of the hand that held (visual pass, 2026-11-07): no toast over the text.
+  it.each([['touch', 'bible.copy.severalHint'], ['mouse', 'bible.copy.severalHintMouse']])('starts the choice of verses on an ordinary %s hold and opens its menu, with the hint', (kind, hint) => {
     render(<Reader />);
     const words = verse();
     pointer(words, 'pointerdown', kind);
     advance(LONG_PRESS_MS + 30);
     pointer(words, 'pointerup', kind);
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    const bar = screen.getByRole('region');
-    expect(bar.querySelector('[data-copy-hint]')).toHaveTextContent(new RegExp(`^${hint}$`));
+    expect(chosen()).toEqual(['1:1']);
+    const menu = screen.getByRole('menu', { name: 'bible.copy.chosenMenu' });
+    expect(menu.querySelector('[data-copy-hint]')).toHaveTextContent(new RegExp(`^${hint}$`));
     expect(toast).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'bible.copy.copy' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'bible.copy.copyQuote' })).toBeInTheDocument();
   });
 
   it.each(['touch', 'mouse'])('takes no %s hold that starts with a tool already in hand', (kind) => {
@@ -121,6 +121,7 @@ describe('the current owner of a held verse', () => {
     pointer(words, 'pointerdown');
     advance(LONG_PRESS_MS + 30);
     pointer(words, 'pointerup');
-    expect(screen.getByRole('region')).toBeInTheDocument();
+    expect(chosen()).toEqual(['1:1']);
+    expect(screen.getByRole('menu', { name: 'bible.copy.chosenMenu' })).toBeInTheDocument();
   });
 });

@@ -1,6 +1,5 @@
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 
-import { VerseCopyBar } from '@/components/bible/verseCopy/VerseCopyBar';
 import { useVerseCopy, type PassageLimit, type VerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
 
 import type { BookText } from '@/utils/bibleText';
@@ -145,28 +144,5 @@ describe('a grip of a piece of the verses chosen', () => {
     pull(result, 'first', piece(2, 3), [4, 6]);
     expect(chosen(result.current.picked)).toEqual([3, 4, 5, 6]);
     expect(result.current.passage).toEqual({ chapter: 1, fromVerse: 3, toChapter: 1, toVerse: 6 });
-  });
-});
-
-jest.mock('@locales/useTranslation', () => ({ useTranslation: () => ({ t: (key: string, options?: { count?: number }) => (options?.count ? `${key}:${options.count}` : key), language: 'ru' }) }));
-
-// BUG-20261129-verse-bar-hint-column-collapses: from 1280 px the bar stood on one row and the place was left 15 px — «И.»
-// and its line a word wide. The owner chose two rows on the canvas (30.11): the writing has its own row at every width.
-describe('the bar of the verses chosen on a wide screen', () => {
-  it('keeps the writing on its own row at every width, so the place keeps the first row', () => {
-    const { result } = picker();
-    act(() => result.current.startPicking(v(5), false));
-    render(<VerseCopyBar copy={result.current} wide text={book} onWrite={jest.fn()} onAnalyse={jest.fn()} onToOccasion={jest.fn()} />);
-    const bar = screen.getByRole('region');
-    const writing = screen.getByRole('button', { name: /bible\.copy\.writeComment/ }).parentElement!;
-    expect(writing.className.split(' ')).toContain('w-full');
-    // Tab goes as the eye does: the first row — ✕ at its end — then the second (Codex review 30.11).
-    const order = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent);
-    expect(order.indexOf('bible.copy.clear')).toBeLessThan(order.indexOf('bible.copy.writeComment'));
-    expect(order.indexOf('bible.copy.clear')).toBe(order.indexOf('bible.copy.writeComment') - 1);
-    // No width of the screen puts the writing back on the place's row, nor lets the place's row stop wrapping.
-    const oneRow = [bar, ...bar.querySelectorAll('*')].flatMap((node) => String(node.getAttribute('class') ?? '').split(' ')).filter((name) => /^(xl|2xl|lg):/.test(name));
-    expect(oneRow).toEqual([]);
-    expect(screen.getByText('Руф 1:5')).toBeTruthy();
   });
 });

@@ -28,7 +28,7 @@ it('focuses the first item after the positioned menu becomes visible and restore
     opener.focus();
     fireEvent.contextMenu(screen.getByText('First verse.'), { clientX: 40, clientY: 40 });
     const menu = await screen.findByRole('menu', { name: 'bible.copy.menu' });
-    await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'bible.copy.copy' })).toHaveFocus());
+    await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'bible.copy.copyQuote' })).toHaveFocus());
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(opener).toHaveFocus();

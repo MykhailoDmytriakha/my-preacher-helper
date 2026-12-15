@@ -29,7 +29,6 @@ jest.mock('@/components/bible/analysis/AnalysisEditor', () => ({
   },
 }));
 jest.mock('@/components/bible/analysis/useAnalysisReshape', () => ({ useAnalysisReshape: () => jest.fn() }));
-jest.mock('@/components/bible/verseCopy/VerseCopyBar', () => ({ VerseCopyBar: () => null }));
 jest.mock('@/components/bible/verseCopy/PassagePickBar', () => ({ PassagePickBar: () => null }));
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/utils/bibleText', () => ({ ...jest.requireActual('@/utils/bibleText'), fetchBookText: jest.fn() }));

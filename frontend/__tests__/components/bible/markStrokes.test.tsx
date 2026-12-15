@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 
 import { useMarkStrokes, type TakeForHold } from '@/components/bible/marks/useMarkStrokes';
 import { wordAtPoint } from '@/components/bible/marks/verseWordDom';
-import { VerseCopyBar } from '@/components/bible/verseCopy/VerseCopyBar';
+import { VerseMenu } from '@/components/bible/verseCopy/VerseMenu';
 import { VerseHoldSurface } from '@/components/bible/verseCopy/VerseHoldSurface';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
 import { LONG_PRESS_MS } from '@/hooks/useLongPress';
@@ -169,7 +169,7 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
         }}>
           <p data-verse="1:1"><span data-verse-text="">one two three</span></p>
         </VerseHoldSurface>
-        <VerseCopyBar copy={copy} wide />
+        <VerseMenu copy={copy} />
       </>
     );
   }
@@ -194,7 +194,7 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     advance(LONG_PRESS_MS);
     pointer('pointerup', lift, verse, 'pen');
 
-    expect(screen.getByRole('region')).toBeInTheDocument();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Marker' })).toHaveAttribute('aria-pressed', 'false');
     expect(save).not.toHaveBeenCalled();
     expect(paint.release).toHaveBeenLastCalledWith(null);
@@ -215,7 +215,7 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     advance(duration - 16);
     pointer('pointerup', lift, verse, 'pen');
 
-    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0][0]({})).toEqual(expected);
   });
@@ -234,7 +234,7 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     }
     pointer('pointerup', 20, verse, 'pen');
 
-    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Marker' })).toHaveAttribute('aria-pressed', 'true');
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0][0]({})).toEqual({ '1:1': { m: [[0, 1, 'red']] } });
@@ -252,7 +252,7 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     pointer('pointerup', 0, verse, 'pen');
     pointer('pointerup', 2, verse, 'touch', 2);
 
-    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Marker' })).toHaveAttribute('aria-pressed', 'true');
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0][0]({})).toEqual({ '1:1': { m: [[1, 1, 'red']] } });

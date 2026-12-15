@@ -18,16 +18,17 @@ import { useTranslation } from '@locales/useTranslation';
 
 import { VERSE_CHOSEN_ATTRIBUTE, VERSE_HELD_ATTRIBUTE, type RibbonCrossRefs, type RibbonVerseMenu } from '../BookRibbon';
 
-import { bookIndex, pickedPassage, pulledPiece, stretchPassage, versesBetween, type ChosenPiece } from './passagePick';
+import { bookIndex, inOneRun, pickedPassage, pulledPiece, stretchPassage, versesBetween, type ChosenPiece, type PickedPassage } from './passagePick';
 import { selectedVerses, verseKey, type VerseAt } from './selectedVerses';
 
 import type { TFunction } from 'i18next';
 
 /**
  * Where the verse's menu was asked for: the press, the row as it stood, whether a finger asked, and whether a hold
- * opened it — the click that ends a hold may land on the menu.
+ * opened it — the click that ends a hold may land on the menu. `chosen` — the menu is of the verses chosen, as they were
+ * when it opened, not of the verse pressed (a right button while choosing).
  */
-export type VerseMenuAt = VerseAt & { x: number; y: number; touch: boolean; held: boolean; keyboard: boolean; opener?: HTMLElement | null; row: { top: number; left: number; width: number; height: number } };
+export type VerseMenuAt = VerseAt & { x: number; y: number; touch: boolean; held: boolean; keyboard: boolean; opener?: HTMLElement | null; row: { top: number; left: number; width: number; height: number }; chosen?: VerseAt[] };
 
 /**
  * The book named in the Bible's own language, whatever the interface speaks: the words copied are that Bible's. The Bible
@@ -128,7 +129,6 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   // What the verses are chosen for: a copy, or a passage to analyse — one running piece of text (case
   // 2026-10-12-block-diagram, 3.4). One choosing for both, so the rows' lights and the presses are the same.
   const [purpose, setPurpose] = useState<'copy' | PassagePurpose>('copy');
-  const [format, setFormat] = useState<CopyFormat | null>(null);
   const [held, setHeld] = useState<VerseAt | null>(null);
   // What the comment whose verses are chosen is: a paragraph, a comment, or not said (an analysis, a copy).
   const [asParagraph, setAsParagraph] = useState<boolean | undefined>(undefined);
@@ -180,7 +180,6 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     if (purposeRef.current !== 'copy') toast.dismiss(PASSAGE_HINT);
     forgetPull();
     publishChoice(null);
-    setFormat(null);
     setPurpose('copy');
     setAsParagraph(undefined);
   }, [forgetPull, publishChoice]);
@@ -203,6 +202,30 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     setMenu({ chapter: at.chapter, verse: at.verse, ...position, keyboard, opener, row: { top: box.top, left: box.left, width: box.width, height: box.height } });
     acted([{ chapter: at.chapter, verse: at.verse }]);
   }, [acted, enabled]);
+  /**
+   * The menu of the verses chosen, opened over one of the rows (a right button while choosing): it acts on all of them,
+   * whichever verse was pressed — one outside the choice too, so a stray press never lets a choice go. The verses are
+   * taken as they stand now.
+   */
+  const openChosenMenu = useCallback((at: VerseAt, row: HTMLElement, pointer?: Pick<VerseMenuAt, 'x' | 'y' | 'touch' | 'held'>, keyboard = false) => {
+    // A Pencil's hold with a tool in hand chooses all the same (`VerseHoldSurface`): its menu comes with it.
+    const chosen = pickedRef.current;
+    if (!chosen?.length) return;
+    const box = row.getBoundingClientRect();
+    const position = pointer ?? { x: box.left + Math.min(24, box.width / 2), y: box.top + Math.min(24, box.height / 2), touch: false, held: false };
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setMenu({ chapter: at.chapter, verse: at.verse, ...position, keyboard, opener, row: { top: box.top, left: box.left, width: box.width, height: box.height }, chosen: [...chosen] });
+    // Nothing goes on the trail for a look at the menu: a hold reopens it as often as the person likes, and the trail and
+    // Back would fill with the same verses (Codex review r2, 2026-12-14). The choice's first verse went there when it began,
+    // and what the menu does — copy, send, write — puts its verses there.
+  }, []);
+  // The choice changed under its menu — a copy that answered late let it go, a grip still held moved it: the menu goes,
+  // so it never acts on verses no longer chosen (Codex review, 2026-12-14). A menu opened by the very press that chose
+  // (a hold) holds the choice as it is and stays.
+  useEffect(() => {
+    const now = new Set((picked ?? []).map(verseKey));
+    setMenu((open) => (open?.chosen && (open.chosen.length !== now.size || open.chosen.some((at) => !now.has(verseKey(at)))) ? null : open));
+  }, [picked]);
   const done = useCallback(() => {
     setMenu(null);
     clear();
@@ -221,15 +244,27 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     [chapterLength, names, wordsOf]
   );
   const placeOf = useCallback((verses: VerseAt[]) => copiedPlace(names.book, verses), [names.book]);
+  /**
+   * The verses as one passage, when they make one — the one rule for every door that writes on verses in a row (a comment,
+   * a paragraph, an analysis, the word for the occasion): the bar and the menu alike. Verses with a gap make none: no
+   * door fills the gap for them (the owner, 2026-12-14: «не подменяй несмежный выбор непрерывным»).
+   */
+  const runOf = useCallback((verses: readonly VerseAt[]): PickedPassage | null => (
+    text && verses.length && inOneRun(text, verses) ? pickedPassage(text, [...verses]) : null
+  ), [text]);
   /** The verse as the interface names it, for its menu. */
   const labelOf = useCallback((at: VerseAt) => `${getLocalizedAbbrev(bookId, locale)} ${at.chapter}:${at.verse}`, [bookId, locale]);
 
-  // Expose the reader capability; each row owns space for its visible keyboard button.
+  // Expose the reader capability; each row owns space for its visible keyboard button. While verses are chosen to copy, the
+  // button is the keyboard's way to their menu — the bar's place since it went (Codex review r2, 2026-12-14): that menu then
+  // offers to add or take off the verse whose button it is.
   const ribbonMenu = useMemo<RibbonVerseMenu>(() => ({
     enabled,
     label: (chapter, verse) => t('bible.copy.menu', { place: labelOf({ chapter, verse }) }),
-    open: (chapter, verse, row, keyboard) => openMenu({ chapter, verse }, row, undefined, keyboard),
-  }), [enabled, labelOf, openMenu, t]);
+    open: (chapter, verse, row, keyboard) => (pickedRef.current && purposeRef.current === 'copy'
+      ? openChosenMenu({ chapter, verse }, row, undefined, true)
+      : openMenu({ chapter, verse }, row, undefined, keyboard)),
+  }), [enabled, labelOf, openChosenMenu, openMenu, t]);
 
   // The choice as it is now: a copy or a send that answers late lets go only the choice it was made from.
   const clearIfStill = useCallback((from: VerseAt[] | null) => {
@@ -276,7 +311,6 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     setMenu(null);
     forgetPull();
     publishChoice([at]);
-    setFormat(null);
     setPurpose('copy');
     setAsParagraph(undefined);
     setByTouch(touch);
@@ -299,7 +333,6 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     setAsParagraph(forWhat === 'comment' ? asParagraph : undefined);
     setMenu(null);
     publishChoice(to && text ? versesBetween(text, at, to) : [at]);
-    setFormat(null);
     setPurpose(forWhat);
     toast(t(forWhat === 'comment' && asParagraph ? PARAGRAPH_HINT : PASSAGE_HINTS[forWhat]), { id: PASSAGE_HINT });
   }, [forgetPull, publishChoice, rememberSelectionOrigin, t, text]);
@@ -398,7 +431,11 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     const near = chosen.reduce((best, verse) => (Math.abs(bookIndex(text, verse) - target) < Math.abs(bookIndex(text, best) - target) ? verse : best), chosen[0]);
     const added = bookIndex(text, near) < target ? versesBetween(text, near, at) : versesBetween(text, at, near);
     const keys = new Set(chosen.map(verseKey));
-    editChoice([...chosen, ...added.filter((verse) => !keys.has(verseKey(verse)))]);
+    const more = added.filter((verse) => !keys.has(verseKey(verse)));
+    // Nothing new (a hold on a verse already chosen): the choice stays the very one it was, so a copy under way still lets it
+    // go when it answers (Codex review r2).
+    if (!more.length) return;
+    editChoice([...chosen, ...more]);
   }, [editChoice, stretch, text]);
   /** How many links the verse's menu offers: null — the verse has none. */
   const linksOf = useCallback((at: VerseAt) => {
@@ -411,8 +448,9 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     crossRefs?.onOpen(at.chapter, at.verse);
   }, [crossRefs]);
 
-  // The lights on the rows: the verses chosen, and the one held or whose menu is open.
-  const heldAt = held ?? menu;
+  // The lights on the rows: the verses chosen, and the one held or whose menu is open — a menu of the verses chosen lights
+  // none of its own: they are lit already.
+  const heldAt = held ?? (menu && !menu.chosen ? menu : null);
   useEffect(() => {
     setOnRows(textRef.current, VERSE_CHOSEN_ATTRIBUTE, new Set((picked ?? []).map(verseKey)));
   }, [picked, drawn, text, textRef]);
@@ -424,7 +462,7 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   useEffect(() => {
     for (const button of textRef.current?.querySelectorAll('[data-verse-menu]') ?? []) {
       const row = button.closest('[data-verse]');
-      button.setAttribute('aria-expanded', String(Boolean(menu && row?.getAttribute('data-verse') === verseKey(menu))));
+      button.setAttribute('aria-expanded', String(Boolean(menu && !menu.chosen && row?.getAttribute('data-verse') === verseKey(menu))));
     }
   }, [menu, drawn, text, textRef]);
 
@@ -476,13 +514,12 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
   return {
     enabled,
     ribbonMenu,
-    menu, openMenu, closeMenu: useCallback(() => setMenu(null), []),
+    menu, openMenu, openChosenMenu, closeMenu: useCallback(() => setMenu(null), []),
     hold: setHeld,
     picked, picking: choosing, byTouch, startPicking, toggle, rangeTo, clear, cancelSelection,
     purpose, asParagraph, startPassage, moveEnd, pullStarted, pullEnded, isPulling, takesPullClick, forgetPullClick, passage: purpose !== 'copy' && picked && text ? pickedPassage(text, picked) : null,
-    format: format ?? DEFAULT_COPY_FORMAT, setFormat,
     copy, share, canShare,
-    wordsOf, labelOf, placeOf, linksOf, openLinks,
+    wordsOf, labelOf, placeOf, runOf, linksOf, openLinks,
   };
 }
 

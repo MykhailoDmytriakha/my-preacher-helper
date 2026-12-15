@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { AddToOccasionDialog, placeOfPassage } from '@/components/care/word/AddToOccasionDialog';
 import { AnalysisIcon } from '@/components/Icons';
 import { useResolvedUid } from '@/hooks/useResolvedUid';
 import { refusalMessage } from '@/utils/actionFailureMessage';
@@ -11,7 +10,6 @@ import { useTranslation } from '@locales/useTranslation';
 
 
 import { PassagePickBar } from '../verseCopy/PassagePickBar';
-import { VerseCopyBar, type VerseWriting } from '../verseCopy/VerseCopyBar';
 
 import { analysesListHref, readAnalysisAddress, readNewAnalysisStep } from './analysisAddress';
 import { AnalysisEditor, type AnalysisOpening } from './AnalysisEditor';
@@ -29,12 +27,14 @@ import type { BookText } from '@/utils/bibleText';
 const ANALYSES_DOOR: AnalysisDoor = { home: 'analyses', href: analysesListHref };
 
 /**
- * WHAT THE READER SHOWS FOR CHOSEN VERSES AND FOR AN ANALYSIS (case 2026-10-12-block-diagram, 3.4): the copy bar, or —
- * when the verses are chosen for an analysis — the analysis bar; and the analysis screen over the text once it is open.
+ * WHAT THE READER SHOWS FOR VERSES CHOSEN FOR AN ANALYSIS AND FOR THE ANALYSIS (case 2026-10-12-block-diagram, 3.4): the
+ * analysis bar while its verses are chosen, and the analysis screen over the text once it is open. Verses chosen to copy
+ * have no bar since 2026-12-14: their menu does everything (`VerseMenu`, the owner: «убери это меню, в нём больше нету
+ * необходимости»).
  * The analysis's verses are changed by choosing them again, its own chosen to start with (the owner, 2026-10-29). Its door
  * «Все разборы» leads to Studies' list opened at it, and Back returns to it open over the text (the owner, 03.11).
  */
-export function ReaderAnalysis({ copy, text, wide, bookId, bible, locale, opening, onOpening, marks, onOpenScreen, onUseBible, onWrite }: {
+export function ReaderAnalysis({ copy, text, wide, bookId, bible, locale, opening, onOpening, marks, onOpenScreen, onUseBible }: {
   copy: VerseCopy;
   text: BookText | null;
   wide: boolean;
@@ -49,8 +49,6 @@ export function ReaderAnalysis({ copy, text, wide, bookId, bible, locale, openin
   onOpenScreen?: (href: string) => void;
   /** An analysis made in another Bible: the reader turns to that Bible (`OtherBibleNotice`). */
   onUseBible?: (bible: BibleId) => void;
-  /** The chosen verses' bar writes a comment or a paragraph on them: the reader's comment window. */
-  onWrite?: (kind: VerseWriting, passage: PickedPassage) => void;
 }) {
   const { t } = useTranslation();
   const { uid } = useResolvedUid();
@@ -66,18 +64,6 @@ export function ReaderAnalysis({ copy, text, wide, bookId, bible, locale, openin
   useEffect(() => { setReshaping(null); }, [scope]);
   useEffect(() => { if (!copy.picking) setReshaping(null); }, [copy.picking]);
   const reshape = useAnalysisReshape({ text, bookId, bible, locale });
-  // The verses chosen as a place of the word for the occasion: the window that puts them into a topic.
-  const [occasionPlace, setOccasionPlace] = useState<PickedPassage | null>(null);
-  useEffect(() => { setOccasionPlace(null); }, [scope]);
-  // The verse the place begins at: the keyboard comes back to it when the window closes after the place went in
-  // (the bar that opened the window is gone by then).
-  const occasionVerse = useRef<HTMLElement | null>(null);
-  const openOccasion = (passage: PickedPassage) => {
-    const verse = `[data-verse="${passage.chapter}:${passage.fromVerse}"]`;
-    occasionVerse.current = document.querySelector<HTMLElement>(`${verse} [data-verse-menu]`)
-      ?? document.querySelector<HTMLElement>(`${verse} button`) ?? document.querySelector<HTMLElement>(verse);
-    setOccasionPlace(passage);
-  };
   // An analysis the address names — a reload while it was open — opens again, in the mode it was in.
   const fromAddress = useRef(true);
   useEffect(() => {
@@ -135,9 +121,7 @@ export function ReaderAnalysis({ copy, text, wide, bookId, bible, locale, openin
       {/* Verses chosen for a comment have the comment's own bar (`ReaderCommentDialog.tsx`). */}
       {choosing ? (
         <PassagePickBar copy={copy} wide={wide} onOpen={open} busy={busy} action={t(reshaping ? 'analysis.pick.apply' : 'analysis.pick.open')} icon={<AnalysisIcon className="h-5 w-5" />} cancelLabel={t('analysis.pick.cancel')} />
-      ) : copy.purpose === 'comment' ? null : <VerseCopyBar copy={copy} wide={wide} text={text} onWrite={onWrite} onAnalyse={(passage) => { copy.clear(); onOpening({ kind: 'new', passage }); }} onToOccasion={uid ? openOccasion : undefined} />}
-      {/* The verses stay chosen under the window, so closing it returns to them; put into a topic, they are let go. */}
-      {occasionPlace ? <AddToOccasionDialog place={placeOfPassage(occasionPlace, bookId, bible)} locale={locale} onClose={() => setOccasionPlace(null)} onAdded={copy.clear} returnFocusTo={occasionVerse} /> : null}
+      ) : null}
       {opening && text ? <AnalysisEditor opening={opening} text={text} bookId={bookId} bible={bible} locale={locale} marks={marks} onClose={() => onOpening(null)} onEditVerses={editVerses} door={ANALYSES_DOOR} onOpenScreen={onOpenScreen} onUseBible={onUseBible} /> : null}
     </>
   );

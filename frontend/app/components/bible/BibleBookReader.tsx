@@ -51,6 +51,7 @@ import { useBookOpening, type BookOpeningStatus } from './useBookOpening';
 import { useBookUsage } from './useBookUsage';
 import { chapterAtLine, useChapterWindow } from './useChapterWindow';
 import { useFollowAfterClose } from './useFollowAfterClose';
+import { useOccasionDoor } from './useOccasionDoor';
 import { PassageGrips } from './verseCopy/PassageGrips';
 import { useCopyNames, useVerseCopy } from './verseCopy/useVerseCopy';
 import { VerseHoldSurface } from './verseCopy/VerseHoldSurface';
@@ -58,6 +59,7 @@ import { VerseMenu } from './verseCopy/VerseMenu';
 import { passageKeys as scripturePassageKeys } from './verseSheetGeometry';
 import { ScriptureLinksInWindow } from './VerseWindow';
 
+import type { PassageDoings } from './verseCopy/passageDoings';
 import type { AppLocale } from '@/utils/appLocale';
 import type { CrossReference } from '@/utils/crossReferences';
 import type { Passage } from '@/utils/scriptureReferenceNumbering';
@@ -486,6 +488,14 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
     startPassage({ chapter, verse }, { purpose: 'comment', asParagraph: true, returnToVerse });
   }, [startPassage]);
   const writeOnVerses = useWriteOnVerses({ setCommenting, bookId, bible, laid: mine.commentLaid, bodyOf: mine.commentBody, clear: verseCopy.clear });
+  // What verses in a row may become — the doors of the menu of a verse and of the verses chosen.
+  const occasion = useOccasionDoor({ bookId, bible, locale, onAdded: verseCopy.clear });
+  const clearChoice = verseCopy.clear;
+  const passageDoings = useMemo<PassageDoings>(() => ({
+    onWrite: writeOnVerses,
+    onAnalyse: (passage) => { clearChoice(); setAnalysing({ kind: 'new', passage }); },
+    onToOccasion: occasion.open,
+  }), [clearChoice, occasion.open, writeOnVerses]);
   // The verse just chosen never hides under the bar of the verses chosen, and a comment just written stands in sight
   // (`readerSight.ts`, visual pass 2026-11-07).
   useChosenVerseInSight({ picked: verseCopy.picked, textRef, surfaceRef, readingInsetRef });
@@ -1170,14 +1180,16 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
         onClose={marks.elsewhere.close}
         onOpenBible={openInBible}
       />
-      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis />
-      <ReaderAnalysis copy={verseCopy} text={text} wide={wide} bookId={bookId} bible={bible} locale={locale} opening={analysing} onOpening={setAnalysing} marks={marks.analysisMarks} onOpenScreen={goToScreen} onUseBible={changeBible} onWrite={writeOnVerses} />
+      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis doings={passageDoings} />
+      <ReaderAnalysis copy={verseCopy} text={text} wide={wide} bookId={bookId} bible={bible} locale={locale} opening={analysing} onOpening={setAnalysing} marks={marks.analysisMarks} onOpenScreen={goToScreen} onUseBible={changeBible} />
+      {occasion.dialog}
       {/* The found verses where no column fits beside the text: a bar over the tools, the list as a sheet. It waits while
           verses are chosen and, on a phone, while a marker's or pencil's colours stand over its tools, where the bar is; a
           tablet's colours open in its book line (Codex review, 2026-11-30, rounds 1–2). */}
       {verseCopy.picking || (!wide && marks.phoneTool?.palette) ? null : found.bar}
       {found.sheet}
-      {/* While verses are chosen their bar stands where the tools are: the tools wait. */}
+      {/* While verses are chosen the tools wait: a passage's bar stands where they are, and a tool taken in hand mid-choice
+          would let the whole choice go (verses chosen to copy have no bar since 2026-12-14; Codex review r2). */}
       {verseCopy.picking ? null : wide ? (
         <FloatingTextScaleControls>
           {marks.legend}

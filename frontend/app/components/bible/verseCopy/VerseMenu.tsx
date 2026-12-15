@@ -1,7 +1,7 @@
 'use client';
 
-import { ArrowsRightLeftIcon, ArrowUpOnSquareIcon, CheckCircleIcon, DocumentDuplicateIcon } from '@heroicons/react/24/outline';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type SVGProps } from 'react';
+import { ArrowsRightLeftIcon, ArrowUpOnSquareIcon, BookOpenIcon, CheckCircleIcon, DocumentDuplicateIcon, MinusCircleIcon, NumberedListIcon, PlusCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 
 
@@ -11,6 +11,8 @@ import { useTranslation } from '@locales/useTranslation';
 
 import { VERSE_TEXT_STYLE } from '../BookRibbon';
 
+import type { PassageDoings } from './passageDoings';
+import type { VerseAt } from './passagePick';
 import type { VerseCopy, VerseMenuAt } from './useVerseCopy';
 
 /** A verse's door to one kind of comment: «Комментарий» or «Абзац», «Изменить …» where one of that kind starts at the verse. */
@@ -29,18 +31,30 @@ const GAP = 10;
 
 type Spot = { menuTop: number; menuLeft: number; cardTop?: number; cardLeft?: number; cardWidth?: number };
 
-function MenuItem({ icon: Icon, label, strong = false, touch, onSelect }: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; strong?: boolean; touch: boolean; onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+/**
+ * A row of the menu. One that cannot act on these verses stays in its place, greyed, and says why by the line it points
+ * to (`describedBy`): a press on it does nothing and the menu stays (the owner, 2026-12-14: «если действие неприменимо,
+ * понятно покажи это»). It keeps its place in the arrows' way, as a menu's unavailable rows do.
+ */
+function MenuItem({ icon: Icon, label, strong = false, touch, disabled = false, describedBy, onSelect }: {
+  icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; strong?: boolean; touch: boolean; disabled?: boolean; describedBy?: string;
+  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
+  const press = disabled ? undefined : onSelect;
+  const state = { 'aria-disabled': disabled || undefined, 'aria-describedby': describedBy };
   return touch ? (
-    <button type="button" role="menuitem" onClick={onSelect} className={`flex h-12 w-full items-center justify-between gap-4 border-b border-gray-200 px-4 text-left text-base text-gray-900 last:border-b-0 active:bg-gray-100 dark:border-gray-700 dark:text-gray-100 dark:active:bg-white/10 ${strong ? 'font-semibold' : ''}`}>
+    <button type="button" role="menuitem" {...state} onClick={press} className={`flex h-12 w-full items-center justify-between gap-4 border-b border-gray-200 px-4 text-left text-base last:border-b-0 dark:border-gray-700 ${disabled
+      ? 'cursor-default text-gray-400 dark:text-gray-500'
+      : 'text-gray-900 active:bg-gray-100 dark:text-gray-100 dark:active:bg-white/10'} ${strong ? 'font-semibold' : ''}`}>
       {label}
       <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
     </button>
   ) : (
     // Under a mouse the row under it lights — in the dark theme a step lighter than the menu, not a hint of white (the
     // owner, 01.11: «ховер не работает»).
-    <button type="button" role="menuitem" onClick={onSelect} className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm text-gray-700 transition-colors hover:bg-gray-100 focus-visible:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700 dark:focus-visible:bg-gray-700 ${strong ? 'font-semibold text-gray-900 dark:text-white' : ''}`}>
+    <button type="button" role="menuitem" {...state} onClick={press} className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors ${disabled
+      ? 'cursor-default text-gray-400 focus-visible:bg-gray-50 dark:text-gray-500 dark:focus-visible:bg-gray-700/50'
+      : `text-gray-700 hover:bg-gray-100 focus-visible:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700 dark:focus-visible:bg-gray-700 ${strong ? 'font-semibold text-gray-900 dark:text-white' : ''}`}`}>
       <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
       {label}
     </button>
@@ -75,7 +89,158 @@ function placeMenu(at: VerseMenuAt, menu: DOMRect, card: DOMRect | null): Spot {
   return { menuTop, menuLeft, cardTop, cardLeft, cardWidth };
 }
 
-function OpenVerseMenu({ copy, at, comment, paragraph, analysis }: { copy: VerseCopy; at: VerseMenuAt; comment?: VerseComment; paragraph?: VerseComment; analysis: boolean }) {
+type Choose = (action: () => void) => (event: MouseEvent) => void;
+type Passage = NonNullable<ReturnType<VerseCopy['runOf']>>;
+
+/** What the menu acts on, at its top: the verse, or the verses chosen as their place is written — «Притч 16:21–22, 24». */
+function MenuHead({ label, words, count, touch, hint }: { label: string; words: string | null; count: number; touch: boolean; hint?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className={`border-b border-gray-100 dark:border-gray-700 ${touch ? 'px-4 py-3' : 'mb-1 px-2.5 pb-2 pt-1.5'}`}>
+      <div data-menu-place="" className="text-sm font-bold text-gray-900 dark:text-white">{label}</div>
+      {words !== null ? (
+        <div className="line-clamp-2 font-serif text-[13px] leading-snug text-gray-500 dark:text-gray-400">{words}</div>
+      ) : (
+        <div className="text-xs text-gray-500 dark:text-gray-400">{t('bible.verseCount', { count })}</div>
+      )}
+      {hint ? <div data-copy-hint="" className="mt-1 text-xs leading-snug text-indigo-600 dark:text-indigo-300">{hint}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * What is written on the verses chosen — the bar's own doors (`PassageDoings`), on verses in a row only. A choice with a gap
+ * keeps them in their places, greyed, and the line under them says why: no door fills the gap.
+ */
+function ChosenWrites({ doings, run, touch, choose, closeMenu, whyNot }: {
+  doings: PassageDoings; run: Passage | null; touch: boolean; choose: Choose; closeMenu: () => void; whyNot: string;
+}) {
+  const { t } = useTranslation();
+  const apart = !run;
+  const why = apart ? whyNot : undefined;
+  const onPassage = (doing: (passage: Passage) => void) => choose(() => {
+    if (!run) return;
+    closeMenu();
+    doing(run);
+  });
+  const { onWrite, onAnalyse, onToOccasion } = doings;
+  const rows: { key: string; icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; doing: (passage: Passage) => void }[] = [
+    ...(onWrite ? [
+      { key: 'comment', icon: CommentIcon, label: t('bible.copy.writeComment'), doing: (passage: Passage) => onWrite('comment', passage) },
+      { key: 'paragraph', icon: ParagraphIcon, label: t('bible.copy.writeParagraph'), doing: (passage: Passage) => onWrite('paragraph', passage) },
+    ] : []),
+    // The analysis's blue mark goes grey with its row when the row cannot act.
+    ...(onAnalyse ? [{ key: 'analyse', icon: apart ? AnalysisIcon : AnalysisMenuIcon, label: t('bible.copy.analyse'), doing: onAnalyse }] : []),
+    ...(onToOccasion ? [{ key: 'occasion', icon: BookOpenIcon, label: t('careWord.door.action'), doing: onToOccasion }] : []),
+  ];
+  return (
+    <>
+      {rows.map((row) => <MenuItem key={row.key} icon={row.icon} label={row.label} touch={touch} disabled={apart} describedBy={why} onSelect={onPassage(row.doing)} />)}
+      {apart && rows.length ? (
+        <p id={whyNot} data-menu-not-in-row="" className={`text-xs leading-snug text-gray-500 dark:text-gray-400 ${touch ? 'px-4 py-2.5' : 'px-2.5 pb-1.5 pt-1'}`}>{t('bible.copy.onlyInRow')}</p>
+      ) : null}
+    </>
+  );
+}
+
+/** What is written on one verse — three things the person does, each its own way in (the owner, 2026-11-12) — and its place for the word for the occasion. */
+function VerseWrites({ copy, at, comment, paragraph, analysis, onToOccasion, run, choose }: {
+  copy: VerseCopy; at: VerseMenuAt; comment?: VerseComment; paragraph?: VerseComment; analysis: boolean;
+  onToOccasion?: (passage: Passage) => void; run: Passage | null; choose: Choose;
+}) {
+  const { t } = useTranslation();
+  const verse = { chapter: at.chapter, verse: at.verse };
+  const door = (kind: VerseComment) => choose(() => {
+    copy.closeMenu();
+    kind.open(verse, at);
+  });
+  return (
+    <>
+      {comment ? <MenuItem icon={CommentIcon} label={comment.labelOf(verse)} touch={at.touch} onSelect={door(comment)} /> : null}
+      {paragraph ? <MenuItem icon={ParagraphIcon} label={paragraph.labelOf(verse)} touch={at.touch} onSelect={door(paragraph)} /> : null}
+      {analysis ? (
+        <MenuItem icon={AnalysisMenuIcon} label={t('analysis.verseMenu')} touch={at.touch} onSelect={choose(() => copy.startPassage(verse, { returnToVerse: at.keyboard }))} />
+      ) : null}
+      {onToOccasion && run ? (
+        <MenuItem icon={BookOpenIcon} label={t('careWord.door.action')} touch={at.touch} onSelect={choose(() => { copy.closeMenu(); onToOccasion(run); })} />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Two ways of copying, each its own row: one press copies (the owner, 2026-12-14: «перенеси… «Цитатой» и «С номерами»,
+ * отправку»). Sending goes as a quote — a message is read, not studied.
+ */
+function CopyRows({ copy, verses, touch, choose }: { copy: VerseCopy; verses: VerseAt[]; touch: boolean; choose: Choose }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <MenuItem icon={DocumentDuplicateIcon} label={t('bible.copy.copyQuote')} strong touch={touch} onSelect={choose(() => { void copy.copy(verses, 'quote'); })} />
+      <MenuItem icon={NumberedListIcon} label={t('bible.copy.copyNumbered')} touch={touch} onSelect={choose(() => { void copy.copy(verses, 'numbered'); })} />
+      {copy.canShare ? (
+        <MenuItem icon={ArrowUpOnSquareIcon} label={t('bible.copy.share')} touch={touch} onSelect={choose(() => { void copy.share(verses, 'quote'); })} />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Choosing: «Выбрать несколько» on a verse, «Снять выбор» on the verses chosen; and the links of a single verse. Opened by
+ * the keyboard over the choice, the menu adds or takes off the verse whose button opened it — the keyboard's press on a
+ * verse while choosing (Codex review r2, 2026-12-14).
+ */
+function ChoiceRows({ copy, at, one, choose }: { copy: VerseCopy; at: VerseMenuAt; one: VerseAt | null; choose: Choose }) {
+  const { t } = useTranslation();
+  const links = one ? copy.linksOf(one) : null;
+  const pressed = { chapter: at.chapter, verse: at.verse };
+  const isIn = Boolean(at.chosen?.some((verse) => verse.chapter === pressed.chapter && verse.verse === pressed.verse));
+  return (
+    <>
+      {at.chosen && at.keyboard ? (
+        <MenuItem
+          icon={isIn ? MinusCircleIcon : PlusCircleIcon}
+          label={t(isIn ? 'bible.copy.dropVerse' : 'bible.copy.addVerse', { place: copy.labelOf(pressed) })}
+          touch={at.touch}
+          onSelect={choose(() => { copy.closeMenu(); copy.toggle(pressed); })}
+        />
+      ) : null}
+      {at.chosen ? (
+        <MenuItem icon={XMarkIcon} label={t('bible.copy.clear')} touch={at.touch} onSelect={choose(() => { copy.closeMenu(); copy.cancelSelection(); })} />
+      ) : (
+        <MenuItem icon={CheckCircleIcon} label={t('bible.copy.several')} touch={at.touch} onSelect={choose(() => copy.startPicking({ chapter: at.chapter, verse: at.verse }, at.touch, at.keyboard))} />
+      )}
+      {one && links !== null ? (
+        <MenuItem
+          icon={ArrowsRightLeftIcon}
+          label={links > 0 ? t('bible.copy.linksCount', { count: links }) : t('bible.copy.links')}
+          touch={at.touch}
+          onSelect={choose(() => copy.openLinks(one))}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * What the menu is about: the verse pressed, or — opened while verses are chosen — all of them, gaps kept as gaps; the
+ * passage they make, none when they have a gap (what is written on verses in a row cannot take them then); and, while one
+ * verse is chosen, how to add more, in the words of the hand that chose (the bar's line until 2026-12-14).
+ */
+function subjectOf(copy: VerseCopy, at: VerseMenuAt, t: (key: string) => string) {
+  const verse = { chapter: at.chapter, verse: at.verse };
+  const chosen = at.chosen ?? null;
+  const verses = chosen ?? [verse];
+  const one = verses.length === 1 ? verses[0] : null;
+  return {
+    verse, chosen, verses, one,
+    label: chosen ? copy.placeOf(chosen) : copy.labelOf(verse),
+    run: copy.runOf(verses),
+    hint: chosen && one ? t(copy.byTouch ? 'bible.copy.severalHint' : 'bible.copy.severalHintMouse') : undefined,
+  };
+}
+
+function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { copy: VerseCopy; at: VerseMenuAt; comment?: VerseComment; paragraph?: VerseComment; analysis: boolean; doings?: PassageDoings }) {
   const { t } = useTranslation();
   const { closeMenu } = copy;
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -86,6 +251,7 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis }: { copy: Verse
   // A duration on the page's own clock: it never jumps with the wall clock.
   const opened = useRef(performance.now());
   const holdClick = useRef(at.held);
+  const whyNot = useId();
 
   const place = useCallback(() => {
     if (!menuRef.current) return;
@@ -116,15 +282,13 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis }: { copy: Verse
     items[(index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
   };
 
-  const verse = { chapter: at.chapter, verse: at.verse };
-  const links = copy.linksOf(verse);
-  const label = copy.labelOf(verse);
+  const { verse, chosen, verses, one, label, run, hint } = subjectOf(copy, at, t);
   const shown = spot ? 'visible' : 'hidden';
   const divider = <div aria-hidden="true" className={at.touch ? 'h-2 bg-gray-100 dark:bg-black/30' : 'mx-1.5 my-1 h-px bg-gray-100 dark:bg-gray-700'} />;
-  const door = (kind: VerseComment) => choose(() => {
-    closeMenu();
-    kind.open(verse, at);
-  });
+  const occasion = doings?.onToOccasion;
+  const writes = chosen ? Boolean(doings?.onWrite || doings?.onAnalyse || occasion) : Boolean(comment || paragraph || analysis || (occasion && run));
+  // Under a finger the lifted verse names it; elsewhere the menu's top does.
+  const lifted = at.touch && !chosen;
   return createPortal(
     // No system selection or callout over the menu: the lifted verse stands outside the text's card, and the owner's iPad put its
     // selection handle on it (31.10).
@@ -137,7 +301,7 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis }: { copy: Verse
         onContextMenu={(event) => { event.preventDefault(); closeMenu(); }}
         className={`absolute inset-0 cursor-default ${at.touch ? 'bg-gray-900/20 backdrop-blur-[6px] dark:bg-black/50' : ''}`}
       />
-      {at.touch ? (
+      {lifted ? (
         // The verse lifted where it stood, over the dimmed page: the one the menu is about.
         <div
           ref={cardRef}
@@ -152,38 +316,23 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis }: { copy: Verse
       <div
         ref={menuRef}
         role="menu"
-        aria-label={t('bible.copy.menu', { place: label })}
+        aria-label={t(chosen ? 'bible.copy.chosenMenu' : 'bible.copy.menu', { place: label })}
         onKeyDown={arrows}
+        data-verse-menu-of={chosen ? 'chosen' : 'verse'}
         className={`fixed max-h-[calc(100dvh-16px)] overflow-y-auto shadow-2xl ring-1 ring-gray-900/10 dark:ring-white/10 ${at.touch
           ? 'w-64 rounded-2xl bg-white/95 dark:bg-gray-800/95'
           : 'w-72 rounded-xl bg-white p-1.5 dark:bg-gray-800'}`}
         style={{ top: spot?.menuTop ?? at.y, left: spot?.menuLeft ?? at.x, visibility: shown }}
       >
-        {at.touch ? null : (
-          <div className="mb-1 border-b border-gray-100 px-2.5 pb-2 pt-1.5 dark:border-gray-700">
-            <div className="text-sm font-bold text-gray-900 dark:text-white">{label}</div>
-            <div className="line-clamp-2 font-serif text-[13px] leading-snug text-gray-500 dark:text-gray-400">{copy.wordsOf(verse)}</div>
-          </div>
-        )}
-        <MenuItem icon={DocumentDuplicateIcon} label={t('bible.copy.copy')} strong touch={at.touch} onSelect={choose(() => { void copy.copy([verse], 'quote'); })} />
-        {copy.canShare ? <MenuItem icon={ArrowUpOnSquareIcon} label={t('bible.copy.share')} touch={at.touch} onSelect={choose(() => { void copy.share([verse], 'quote'); })} /> : null}
+        {/* One verse chosen: how to add more, in the words of the hand that chose (the bar's line until 2026-12-14). */}
+        {lifted ? null : <MenuHead label={label} words={one ? copy.wordsOf(one) : null} count={verses.length} touch={at.touch} hint={hint} />}
+        <CopyRows copy={copy} verses={verses} touch={at.touch} choose={choose} />
         {divider}
-        <MenuItem icon={CheckCircleIcon} label={t('bible.copy.several')} touch={at.touch} onSelect={choose(() => copy.startPicking(verse, at.touch, at.keyboard))} />
-        {links !== null ? (
-          <MenuItem
-            icon={ArrowsRightLeftIcon}
-            label={links > 0 ? t('bible.copy.linksCount', { count: links }) : t('bible.copy.links')}
-            touch={at.touch}
-            onSelect={choose(() => copy.openLinks(verse))}
-          />
-        ) : null}
-        {/* What is written on the verse — three things the person does, each its own way in (the owner, 2026-11-12). */}
-        {comment || paragraph || analysis ? divider : null}
-        {comment ? <MenuItem icon={CommentIcon} label={comment.labelOf(verse)} touch={at.touch} onSelect={door(comment)} /> : null}
-        {paragraph ? <MenuItem icon={ParagraphIcon} label={paragraph.labelOf(verse)} touch={at.touch} onSelect={door(paragraph)} /> : null}
-        {analysis ? (
-          <MenuItem icon={AnalysisMenuIcon} label={t('analysis.verseMenu')} touch={at.touch} onSelect={choose(() => copy.startPassage(verse, { returnToVerse: at.keyboard }))} />
-        ) : null}
+        <ChoiceRows copy={copy} at={at} one={one} choose={choose} />
+        {/* What is written on the verses, and their place for the word for the occasion. */}
+        {writes ? divider : null}
+        {chosen && doings ? <ChosenWrites doings={doings} run={run} touch={at.touch} choose={choose} closeMenu={closeMenu} whyNot={whyNot} /> : null}
+        {chosen ? null : <VerseWrites copy={copy} at={at} comment={comment} paragraph={paragraph} analysis={analysis} onToOccasion={occasion} run={run} choose={choose} />}
       </div>
     </div>,
     document.body
@@ -191,13 +340,17 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis }: { copy: Verse
 }
 
 /**
- * THE MENU OF ONE VERSE — opened by a hold, or by a computer's right button (`VerseHoldSurface`). Under a finger
- * the verse lifts over the dimmed page and the menu stands under it, as the phone's own menus do; under a mouse
- * the menu opens at the pointer with the verse named at its top. Copy · Send (where the device can) · Choose
- * several · the verse's links · its comment · its paragraph · the passage's analysis.
+ * THE MENU OF A VERSE, OR OF THE VERSES CHOSEN — opened by a hold, or by a computer's right button (`VerseHoldSurface`).
+ * Under a finger the verse lifts over the dimmed page and the menu stands under it, as the phone's own menus do; under a
+ * mouse the menu opens at the pointer with what it acts on named at its top. Copy as a quote or numbered · Send (where the
+ * device can) · Choose several, or let the choice go · the verse's links · its comment · its paragraph · the passage's
+ * analysis · the word for the occasion. While verses are chosen the right button opens it for all of them (the owner,
+ * 2026-12-14): its doors are the bar's (`PassageDoings`), and those that write on verses in a row stand greyed, with the
+ * reason, when the choice has a gap.
  */
-export function VerseMenu({ copy, comment, paragraph, analysis = false }: { copy: VerseCopy; comment?: VerseComment; paragraph?: VerseComment; analysis?: boolean }) {
+export function VerseMenu({ copy, comment, paragraph, analysis = false, doings }: { copy: VerseCopy; comment?: VerseComment; paragraph?: VerseComment; analysis?: boolean; doings?: PassageDoings }) {
   if (!copy.menu || typeof document === 'undefined') return null;
   const at = copy.menu;
-  return <OpenVerseMenu key={`${at.chapter}:${at.verse}:${at.x}:${at.y}`} copy={copy} at={at} comment={comment} paragraph={paragraph} analysis={analysis} />;
+  const of = at.chosen ? at.chosen.map((one) => `${one.chapter}:${one.verse}`).join(',') : '';
+  return <OpenVerseMenu key={`${at.chapter}:${at.verse}:${at.x}:${at.y}:${of}`} copy={copy} at={at} comment={comment} paragraph={paragraph} analysis={analysis} doings={doings} />;
 }

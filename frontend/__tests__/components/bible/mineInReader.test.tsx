@@ -470,6 +470,7 @@ describe('cached paragraphs in a comment destination', () => {
 describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () => {
   const comment = (id: string, content: string, ref: Record<string, unknown>) => row(id, { type: 'comment', content, scriptureRefs: [{ id: `r-${id}`, bible: 'rst', book: 'Ruth', ...ref }], tags: [] });
   const verseText = (key: string) => document.querySelector(`[data-verse="${key}"] [data-verse-text]`) as HTMLElement;
+  const chosenKeys = () => Array.from(document.querySelectorAll('[data-verse-chosen]')).map((node) => node.getAttribute('data-verse'));
   const rowOf = (key: string) => document.querySelector(`[data-verse="${key}"]`) as HTMLElement;
 
   it('draws a comment on a run of verses as a paragraph — its words above the first verse — and one on a verse under it, against the right edge', async () => {
@@ -505,28 +506,33 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     expect(screen.getByTestId('paragraph-lines').querySelectorAll('[data-piece="ring"]').length).toBeGreaterThan(0);
   });
 
-  // The owner, 2026-11-06: «сначала выбирать стихи, а потом что с ними делать» — one choice of verses, and the bar's
-  // «Комментарий» or «Абзац» writes what the person chose on verses in a row. The owner, 30.11 (canvas «Ручки на краях
-  // выбранных стихов»): every piece of that choice has its grips — the 06.11 choice without grips is revised.
-  it('chooses the verses first — a press adds one, Shift takes a run — and the bar\'s «Абзац» writes a paragraph on them', async () => {
+  // The owner, 2026-11-06: «сначала выбирать стихи, а потом что с ними делать» — one choice of verses, and its «Комментарий»
+  // or «Абзац» writes what the person chose on verses in a row — the bar's until 2026-12-14, the menu of the choice since.
+  // The owner, 30.11 (canvas «Ручки на краях выбранных стихов»): every piece of that choice has its grips.
+  it('chooses the verses first — a press adds one, Shift takes a run — and the menu\'s «Абзац» writes a paragraph on them', async () => {
     mockRows = { studyNotes: [] };
     renderRuth();
     await waitFor(() => expect(verseText('1:16')).toBeTruthy());
     fireEvent.contextMenu(verseText('1:16'), { clientX: 200, clientY: 300 });
     await userEvent.click(await screen.findByRole('menuitem', { name: 'bible.copy.several' }));
-    expect(await screen.findByRole('region', { name: 'Руф 1:16' })).toBeInTheDocument();
+    await waitFor(() => expect(chosenKeys()).toEqual(['1:16']));
     const gripsOf = () => [...screen.getByTestId('passage-grips').querySelectorAll<HTMLElement>('[data-passage-grip]')].map((one) => one.dataset.gripKey);
     expect(gripsOf()).toEqual(['first:1:16', 'last:1:16']);
     // Not in a row: a copy may take them, a comment, a paragraph and an analysis wait; each piece has its grips.
     fireEvent.click(verseText('1:20'), { detail: 1 });
     expect(gripsOf()).toEqual(['first:1:16', 'last:1:16', 'first:1:20', 'last:1:20']);
-    const apart = screen.getByRole('region', { name: 'Руф 1:16, 20' });
-    expect(within(apart).queryByRole('button', { name: 'bible.copy.writeParagraph' })).not.toBeInTheDocument();
+    fireEvent.contextMenu(verseText('1:20'), { clientX: 200, clientY: 300 });
+    const apart = screen.getByRole('menu', { name: 'bible.copy.chosenMenu' });
+    expect(apart.querySelector('[data-menu-place]')).toHaveTextContent(/^Руф 1:16, 20$/);
+    expect(within(apart).getByRole('menuitem', { name: 'bible.copy.writeParagraph' })).toHaveAttribute('aria-disabled', 'true');
     expect(within(apart).getByText('bible.copy.onlyInRow')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
     fireEvent.click(verseText('1:20'), { detail: 1 });
     fireEvent.click(verseText('1:20'), { detail: 1, shiftKey: true });
-    const bar = screen.getByRole('region', { name: 'Руф 1:16–20' });
-    await userEvent.click(within(bar).getByRole('button', { name: 'bible.copy.writeParagraph' }));
+    fireEvent.contextMenu(verseText('1:20'), { clientX: 200, clientY: 300 });
+    const menu = screen.getByRole('menu', { name: 'bible.copy.chosenMenu' });
+    expect(menu.querySelector('[data-menu-place]')).toHaveTextContent(/^Руф 1:16–20$/);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'bible.copy.writeParagraph' }));
     expect(screen.getByRole('button', { name: 'comment.kind.paragraph' })).toHaveAttribute('aria-pressed', 'true');
     await userEvent.type(await screen.findByLabelText('comment-editor'), 'Верность');
     await userEvent.click(screen.getByRole('button', { name: 'common.done' }));
@@ -543,7 +549,8 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     await waitFor(() => expect(verseText('1:16')).toBeTruthy());
     fireEvent.contextMenu(verseText('1:16'), { clientX: 200, clientY: 300 });
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent).slice(-3)).toEqual(['comment.verseMenu', 'comment.verseMenuParagraph', 'analysis.verseMenu']);
+    // The word for the occasion follows them, its own door (the owner, 2026-12-14).
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent).slice(-4)).toEqual(['comment.verseMenu', 'comment.verseMenuParagraph', 'analysis.verseMenu', 'careWord.door.action']);
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'comment.verseMenu' }));
     expect(await screen.findByRole('button', { name: 'comment.kind.comment' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('region', { name: 'Руф 1:16' })).not.toBeInTheDocument();
@@ -583,8 +590,6 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     { action: 'comment.verseMenuParagraph', label: 'comment.pick.cancel', key: '{Escape}' },
     { action: 'analysis.verseMenu', label: 'analysis.pick.cancel', key: '{Enter}' },
     { action: 'analysis.verseMenu', label: 'analysis.pick.cancel', key: '{Escape}' },
-    { action: 'bible.copy.several', label: 'bible.copy.clear', key: '{Enter}' },
-    { action: 'bible.copy.several', label: 'bible.copy.clear', key: '{Escape}' },
   ])('returns to the verse when $key cancels $action from the selection bar', async ({ action, label, key }) => {
     const user = userEvent.setup();
     mockRows = { studyNotes: [] };
@@ -607,6 +612,42 @@ describe('paragraphs of comments (case 2026-10-12-block-diagram, phase 9)', () =
     expect(cancel).toHaveFocus();
     await user.keyboard(key);
     expect(bar).not.toBeInTheDocument();
+    expect(rowOf('1:16')).not.toHaveAttribute('data-verse-chosen');
+    expect(opener).toHaveFocus();
+  });
+
+  // Verses chosen to copy have no bar since 2026-12-14: the keyboard lets them go by the menu key's «Снять выбор» or by Escape.
+  it.each(['menu', 'escape'])('returns to the verse when the %s lets go a choice started by «Выбрать несколько» from the keyboard', async (way) => {
+    const user = userEvent.setup();
+    mockRows = { studyNotes: [] };
+    renderRuth();
+    await waitFor(() => expect(rowOf('1:16')).toBeTruthy());
+    const opener = within(rowOf('1:16')).getByRole('button', { name: 'bible.copy.menu' });
+    opener.focus();
+    await user.keyboard('{Enter}');
+    const menu = await screen.findByRole('menu');
+    const several = within(menu).getByRole('menuitem', { name: 'bible.copy.several' });
+    for (const _ of within(menu).getAllByRole('menuitem')) {
+      if (document.activeElement === several) break;
+      await user.keyboard('{ArrowDown}');
+    }
+    await user.keyboard('{Enter}');
+    expect(rowOf('1:16')).toHaveAttribute('data-verse-chosen');
+    await waitFor(() => expect(opener).toHaveFocus());
+    if (way === 'menu') {
+      // The menu key asks with no point: the menu of the choice.
+      fireEvent.contextMenu(opener);
+      const chosenMenu = await screen.findByRole('menu', { name: 'bible.copy.chosenMenu' });
+      const clear = within(chosenMenu).getByRole('menuitem', { name: 'bible.copy.clear' });
+      for (const _ of within(chosenMenu).getAllByRole('menuitem')) {
+        if (document.activeElement === clear) break;
+        await user.keyboard('{ArrowDown}');
+      }
+      await user.keyboard('{Enter}');
+    } else {
+      await user.keyboard('{Escape}');
+    }
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(rowOf('1:16')).not.toHaveAttribute('data-verse-chosen');
     expect(opener).toHaveFocus();
   });

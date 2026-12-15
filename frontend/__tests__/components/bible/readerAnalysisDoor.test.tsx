@@ -21,7 +21,6 @@ jest.mock('@/components/bible/analysis/AnalysisEditor', () => ({
   },
 }));
 jest.mock('@/components/bible/analysis/useAnalysisReshape', () => ({ useAnalysisReshape: () => jest.fn() }));
-jest.mock('@/components/bible/verseCopy/VerseCopyBar', () => ({ VerseCopyBar: () => null }));
 jest.mock('@/components/bible/verseCopy/PassagePickBar', () => ({ PassagePickBar: () => null }));
 
 const TEXT: BookText = { id: 'Ephesians', chapters: [['Павел, волею Божиею Апостол Иисуса Христа']] };

@@ -17,9 +17,9 @@ import { passageLabel, type CommentDoorKind, type MinePlace } from './useBookUsa
 import { PassagePickBar } from './verseCopy/PassagePickBar';
 
 import type { RibbonChapterComment } from './BookRibbon';
+import type { VerseWriting } from './verseCopy/passageDoings';
 import type { PickedPassage } from './verseCopy/passagePick';
 import type { PassageLimit, VerseCopy } from './verseCopy/useVerseCopy';
-import type { VerseWriting } from './verseCopy/VerseCopyBar';
 import type { VerseComment } from './verseCopy/VerseMenu';
 import type { ScriptureReference } from '@/models/models';
 import type { FailureWords } from '@/utils/actionFailureMessage';

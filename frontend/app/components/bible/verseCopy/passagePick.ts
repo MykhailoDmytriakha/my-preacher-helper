@@ -1,5 +1,6 @@
 export {
   bookIndex,
+  inOneRun,
   pickedPassage,
   piecesOf,
   pulledEnd,
