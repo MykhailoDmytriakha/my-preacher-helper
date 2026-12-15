@@ -12,7 +12,7 @@ import { TAG_NAME_EXISTS } from '@/utils/tagName';
 
 import { stampAcceptedResource } from './acceptedResource.server';
 import { ACTION_CLOCK_HEADER, CLOCK_WITNESS_HEADER, DEVICE_CLOCK_HEADER, isClockChallenge, readsDocumentActionClock, usesActionClock } from './actionClock';
-import { admitCommandActionTimes, validatedClockAdmission, type ActionClockAdmission } from './actionClockAdmission.server';
+import { admitCommandActionTimes, commandDecisionMs, validatedClockAdmission, type ActionClockAdmission } from './actionClockAdmission.server';
 import { isCollectionServed, isLegacyOpen, mayBeRetiredByCascade } from './activation';
 import { metadataAfterAnalysisFrame, orderAnalysisFrame } from './analysisFrameOrder.server';
 import { ANALYSIS_RESHAPE_FRAME } from './analysisReshapeFields';
@@ -1244,7 +1244,7 @@ export async function processCommand(owner: string, input: unknown, tagCleanup?:
         return refusal(TAG_NAME_EXISTS);
       }
       const current = snapshotFromRaw(command.resource, raw);
-      const serverMs = stored.readTime?.toMillis();
+      const serverMs = commandDecisionMs(stored.readTime);
       const compatible = adoptLegacyFirstGroupMeeting(command, current, raw?._dataEngine);
       listOrder = orderAuthoredLists(compatible, current, raw?._dataEngine, serverMs);
       const initialMeeting = prepareFirstGroupMeetingOrder(listOrder.command, current);

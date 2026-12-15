@@ -240,6 +240,42 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     expect(save.mock.calls[0][0]({})).toEqual({ '1:1': { m: [[0, 1, 'red']] } });
   });
 
+  /*
+   * Safari on the iPad, recorded in the simulator (iOS 26.1, 2026-12-15): the stroke captures the pen for the whole text, and
+   * with the pen's next move Safari says it went out of the word it was on — without saying where to. React reads that as
+   * the pen leaving the text, and the hold was let go without a word: the Pencil painted the verse instead of opening its
+   * menu (BUG-20261102-pencil-hold-refused-by-jitter). Chrome names the element it went to.
+   */
+  it.each([true, false])('keeps the Pencil\'s hold through the captured pen\'s pointerout that names no element (tool in hand: %s)', (startArmed) => {
+    const captured = new Map<number, Element>();
+    const proto = HTMLElement.prototype as unknown as Record<string, unknown>;
+    const before = { set: proto.setPointerCapture, has: proto.hasPointerCapture };
+    proto.setPointerCapture = function capture(this: Element, id: number) { captured.set(id, this); };
+    proto.hasPointerCapture = function has(this: Element, id: number) { return captured.get(id) === this; };
+    try {
+      const save = jest.fn((_change: MarksChange) => true);
+      render(<Reader save={save} paint={painter()} startArmed={startArmed} />);
+      const verse = screen.getByText('one two three');
+      const article = verse.closest('article')!;
+
+      pointer('pointerdown', 0, verse, 'pen');
+      expect(captured.get(1)).toBe(article);
+      pointer('pointerout', 1, verse, 'pen');
+      pointer('pointerover', 1, article, 'pen');
+      pointer('pointermove', 1, article, 'pen');
+      advance(LONG_PRESS_MS + 30);
+      pointer('pointerup', 1, article, 'pen');
+      captured.clear();
+      pointer('pointerout', 1, article, 'pen');
+
+      expect(screen.getByRole('menu', { name: 'bible.copy.chosenMenu' })).toBeInTheDocument();
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      proto.setPointerCapture = before.set;
+      proto.hasPointerCapture = before.has;
+    }
+  });
+
   it('does not select a verse over a finger stroke that started after the Pencil armed', () => {
     jest.mocked(wordAtPoint).mockImplementation((_root, x) => x === 0 ? null : { verse: '1:1', index: 1 });
     const save = jest.fn((_change: MarksChange) => true);

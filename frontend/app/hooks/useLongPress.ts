@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
+import { isPointerCaptured } from '@/utils/pointerCapture';
+
 /** How long a button is held to do its long action — about the time Android and iOS take for their own. */
 export const LONG_PRESS_MS = 500;
 /** A finger that moves this far is scrolling, not holding. */
@@ -158,7 +160,7 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
       },
       // A touch leaves its button right after the lift, before the click: only a press still held is given up.
       onPointerLeave: (event) => {
-        if (stranger(event)) return;
+        if (stranger(event) || (event && isPointerCaptured(event))) return;
         if (origin.current) abandoned.current = true;
         reset();
       },

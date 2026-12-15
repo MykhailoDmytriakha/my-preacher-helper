@@ -4,6 +4,7 @@ import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEve
 
 import { LONG_PRESS_MS, useLongPress } from '@/hooks/useLongPress';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
+import { isPointerCaptured } from '@/utils/pointerCapture';
 
 import { verseOfRow, verseRowAt, type VerseAt } from './selectedVerses';
 
@@ -253,7 +254,7 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       onPointerDown={onPointerDown}
       onPointerMove={handlers.onPointerMove}
       onPointerUp={(event) => { handlers.onPointerUp?.(event); release(event); }}
-      onPointerLeave={(event) => { release(event); handlers.onPointerLeave?.(event); }}
+      onPointerLeave={(event) => { if (!isPointerCaptured(event)) release(event); handlers.onPointerLeave?.(event); }}
       onPointerCancel={(event) => { release(event); handlers.onPointerCancel?.(event); }}
       onClick={onClick}
       onClickCapture={onClickCapture}

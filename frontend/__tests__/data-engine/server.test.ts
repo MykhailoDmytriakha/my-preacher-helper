@@ -61,7 +61,9 @@ function matchesFilter(data: Raw, filter: QueryFilter): boolean {
 const documents = new Map<string, Raw>();
 let transactionTail: Promise<unknown>;
 let failCommit = false;
-const snapshot = (path: string) => ({ readTime: { toMillis: () => 1_800_000_000_123 }, exists: documents.has(path), data: () => documents.get(path), id: path.split('/').at(-1)! });
+/** How far a transaction's read time stands behind the moment it is read: measured up to 951 ms on the real database. */
+let readLagMs = 0;
+const snapshot = (path: string) => ({ readTime: { toMillis: () => 1_800_000_000_123 - readLagMs }, exists: documents.has(path), data: () => documents.get(path), id: path.split('/').at(-1)! });
 function queryFor(collection: string) {
   let maximum = 50;
   let cursor = '';
@@ -98,6 +100,7 @@ beforeEach(() => {
   transactionWrites.length = 0;
   documentReadUnits = 0;
   failCommit = false;
+  readLagMs = 0;
   transactionTail = Promise.resolve();
   (adminDb.collection as jest.Mock).mockImplementation(queryFor);
   (adminDb.runTransaction as jest.Mock).mockImplementation((callback: (tx: unknown) => Promise<unknown>) => {
@@ -12830,5 +12833,93 @@ describe('Clockless delivery across the command route', () => {
     expect(await play(commandPost)).toMatchObject({ kind: 'conflict', snapshot: { value: { preachDates: preachRows(date) } },
       conflicts: [{ path: ['preachDates', 'id:preach', 'date'] }],
     });
+  });
+});
+
+// BUG-20261215-marks-own-strokes-in-a-row-conflict: the read time of a read-write transaction lags behind the moment it is
+// read. Taken for "now", it made an action that had just been made look like one from the future, and its time and its
+// operation were thrown away: the person's next action on the same device met a question instead of winning.
+describe('an action that arrives sooner than the transaction\'s read time catches up', () => {
+  const now = 1_800_000_000_123;
+  const owner = 'owner-1';
+  const field = (value: Json): FieldValue => ({ exists: true, value });
+  const ago = (ms: number, width = 229) => ({ earliestMs: now - ms, latestMs: now - ms + width });
+  beforeEach(() => jest.useFakeTimers({ now }));
+  afterEach(() => jest.useRealTimers());
+
+  const book = { collection: 'bibleMarks', id: 'owner-1_rst_daniel' };
+  const word = (colour?: string): DocumentData => (colour ? { v11_29: { p: '15-15-' + colour } } : {});
+  const base = { protocol: 1 as const, owner, resource: book, dependsOn: [] };
+  const date = '2026-12-12T12:05:10.616Z';
+  const proofs = () => (documents.get('bibleMarks/owner-1_rst_daniel/_markProofs/v11_29') as { proofs: unknown[] } | undefined)?.proofs;
+  const openBook = () => processCommand(owner, { ...base, kind: 'create', operationId: 'book', generation: null,
+    value: { userId: owner, bible: 'rst', book: 'Daniel', verses: word(), createdAt: date, updatedAt: date } });
+  const stroke = (operationId: string, before: string | undefined, after: string | undefined, stamp?: object) => processCommand(owner, {
+    ...base, kind: 'update', operationId, generation: 'book',
+    changes: [{ path: ['verses'], before: field(word(before)), after: field(word(after)) }],
+    ...(stamp && { bibleMarkStroke: stamp }),
+  } as DataCommand);
+
+  // The owner's iPad, 2026-12-15, Daniel 11:29: the lag differs from one command to the next, so the first stroke lost its
+  // time and the second kept its own.
+  it.each([[0, 0], [400, 0], [951, 0], [0, 951], [951, 951]])('lets a word drawn and rubbed out at once on one device stand, the read times %i and %i ms behind', async (first, second) => {
+    expect((await openBook()).kind).toBe('acknowledged');
+    readLagMs = first;
+    expect((await stroke('draw', undefined, 'gray', { observedRevision: 1, time: ago(652) })).kind).toBe('acknowledged');
+    expect(proofs()).toEqual([expect.objectContaining({ colour: 'gray', time: ago(652), operationId: 'draw' })]);
+    readLagMs = second;
+    expect(await stroke('rub-out', 'gray', undefined, { observedRevision: 1, time: ago(300), predecessorOperationId: 'draw' }))
+      .toMatchObject({ kind: 'acknowledged', snapshot: { value: { verses: {} } } });
+  });
+
+  it('keeps the time of a fresh field action, so an older one from another device does not ask', async () => {
+    readLagMs = 951;
+    expect((await processCommand(owner, create())).kind).toBe('acknowledged');
+    const rename = (id: string, after: string, time: ActionTime) => processCommand(owner, {
+      ...update(id), changes: [{ path: ['title'], before: field('First'), after: field(after) }],
+      sermonTitleAction: { before: 'First', after, observedRevision: 1, time },
+    } as DataCommand);
+    expect((await rename('fresh', 'Fresh', ago(600))).kind).toBe('acknowledged');
+    expect(await rename('older', 'Older', ago(60_000))).toMatchObject({ kind: 'acknowledged', snapshot: { value: { title: 'Fresh' } } });
+  });
+
+  it('still refuses a time that is later than the server\'s own clock', async () => {
+    readLagMs = 951;
+    expect((await processCommand(owner, create())).kind).toBe('acknowledged');
+    const rename = (id: string, after: string, time: ActionTime) => processCommand(owner, {
+      ...update(id), changes: [{ path: ['title'], before: field('First'), after: field(after) }],
+      sermonTitleAction: { before: 'First', after, observedRevision: 1, time },
+    } as DataCommand);
+    expect((await rename('fresh', 'Fresh', ago(600))).kind).toBe('acknowledged');
+    expect((await rename('tomorrow', 'Tomorrow', ago(-86_400_000))).kind).toBe('conflict');
+  });
+
+  // The second layer, alone: the first stroke's time is refused (a clock of this machine or of the device is off), and the
+  // server still knows which command drew the word.
+  it('follows one device\'s strokes by their commands when the first one\'s time was refused', async () => {
+    expect((await openBook()).kind).toBe('acknowledged');
+    expect((await stroke('draw', undefined, 'gray', { observedRevision: 1, time: ago(-5_000) })).kind).toBe('acknowledged');
+    expect(proofs()).toEqual([expect.objectContaining({ colour: 'gray', time: null, operationId: 'draw' })]);
+    expect(await stroke('rub-out', 'gray', undefined, { observedRevision: 1, time: ago(300), predecessorOperationId: 'draw' }))
+      .toMatchObject({ kind: 'acknowledged', snapshot: { value: { verses: {} } } });
+  });
+
+  // Codex review: the iPad's late stroke only repeated the laptop's gray, so the word is not the iPad's to rub out unasked.
+  it.each([['no time', undefined], ['a refused time', { observedRevision: 1, time: ago(-5_000) }]])('does not take a stroke that repeated the stored colour for its author (%s)', async (_name, stamp) => {
+    expect((await openBook()).kind).toBe('acknowledged');
+    expect((await stroke('laptop', undefined, 'gray', { observedRevision: 1, time: ago(60_000) })).kind).toBe('acknowledged');
+    const two = (first?: string) => ({ ...(first && { v11_29: { p: '15-15-' + first } }), v11_30: { p: '1-1-gray' } });
+    expect((await processCommand(owner, { ...base, kind: 'update', operationId: 'repeat', generation: 'book',
+      changes: [{ path: ['verses'], before: field(word()), after: field(two('gray')) }], ...(stamp && { bibleMarkStroke: stamp }) } as DataCommand)).kind).toBe('acknowledged');
+    expect(proofs()).toEqual([expect.not.objectContaining({ operationId: 'repeat' })]);
+    expect((await processCommand(owner, { ...base, kind: 'update', operationId: 'rub-out', generation: 'book',
+      changes: [{ path: ['verses'], before: field(two('gray')), after: field(two()) }],
+      bibleMarkStroke: { observedRevision: 1, time: ago(300), predecessorOperationId: 'repeat' } } as DataCommand)).kind).toBe('conflict');
+  });
+
+  it('still asks when another device changed the word and nothing tells the order', async () => {
+    expect((await openBook()).kind).toBe('acknowledged');
+    expect((await stroke('desktop', undefined, 'gray')).kind).toBe('acknowledged');
+    expect((await stroke('ipad', 'gray', 'red', { observedRevision: 1, time: ago(300), predecessorOperationId: 'another' })).kind).toBe('conflict');
   });
 });

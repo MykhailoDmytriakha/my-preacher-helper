@@ -139,9 +139,13 @@ function decideUnobservedSpan(range: MarkRange, [base, mine, stored]: [Colour, C
   };
 }
 
-function acceptedSpanProof(range: MarkRange, mine: Colour, decision: SpanDecision, clock: StrokeClock): Proof | undefined {
+function acceptedSpanProof(range: MarkRange, mine: Colour, stored: Colour, decision: SpanDecision, clock: StrokeClock): Proof | undefined {
+  // The command that CHANGED the words is named also when its time was refused or missing: the same device's next stroke names
+  // it back and follows without a clock. A stroke that only repeated the stored colour at an unknown order is not their
+  // author and is not named: its next stroke must not pass over another device's mark (Codex review, 2026-12-15).
+  const changed = mine !== stored;
   if (decision.stamp !== undefined) return { ...range, colour: mine ?? null, time: decision.stamp,
-    revision: clock.revision + 1, ...((decision.stamp || clock.stroke?.time === null) && { operationId: clock.operationId }) };
+    revision: clock.revision + 1, ...((decision.stamp || (changed && !clock.stroke?.time)) && { operationId: clock.operationId }) };
   return decision.previous && { ...decision.previous, first: range.first, last: range.last };
 }
 
@@ -171,7 +175,7 @@ function processLayer(address: MarkAddress, values: [unknown, unknown, unknown],
     const foldedMine = decision.fold === 'stored' ? stored : mine;
     if (foldedBase !== undefined) before.push([first, last, foldedBase]);
     if (foldedMine !== undefined) after.push([first, last, foldedMine]);
-    const proof = acceptedSpanProof(range, foldedMine, decision, clock);
+    const proof = acceptedSpanProof(range, foldedMine, stored, decision, clock);
     if (proof) appendSpanProof(kept, proof);
     if (decision.displaced) displaced.push(decision.displaced);
   }

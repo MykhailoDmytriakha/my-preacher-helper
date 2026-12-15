@@ -23,6 +23,20 @@ export function validatedClockAdmission(value: unknown): Required<ActionClockAdm
   }
 }
 
+/**
+ * THE MOMENT A COMMAND IS DECIDED AT — no action can be later than it, so every order rule refuses a time beyond it. The read
+ * time alone is not that moment: inside a read-write transaction Firestore reports one that lags behind by a random part of a
+ * second (up to 951 ms measured, 2026-12-15). A stroke that reached the server sooner than that looked like one from the
+ * future and lost its time and its operation, and the person's next action on the same device met a question
+ * (BUG-20261215-marks-own-strokes-in-a-row-conflict). The clock of the machine that runs the command does not lag, so the
+ * later of the two is taken. The two clocks are not one: the bound is as good as that machine's time, which agreed with
+ * Firestore's to within the measurement on production. It is only an upper bound, never a time given to an action.
+ * A device's clock sample is another matter: plain reads and read-only transactions did not lag.
+ */
+export function commandDecisionMs(readTime: { toMillis(): number } | undefined): number {
+  return Math.max(Date.now(), readTime?.toMillis() ?? 0);
+}
+
 /** Resolve the wire stamps after identity/replay checks, before handing the command to planners. */
 export function admitCommandActionTimes(command: DataCommand, clock: Required<ActionClockAdmission> | undefined): DataCommand {
   if (command.provisionalActionTimes === undefined) return command;
