@@ -16,6 +16,7 @@ jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'a
 jest.mock('@/components/bible/marks/verseWordDom', () => ({
   ...jest.requireActual('@/components/bible/marks/verseWordDom'),
   wordAtPoint: () => null,
+  wordPressedAt: () => null,
 }));
 jest.mock('@/components/bible/marks/markStore', () => ({
   ...jest.requireActual('@/components/bible/marks/markStore'),

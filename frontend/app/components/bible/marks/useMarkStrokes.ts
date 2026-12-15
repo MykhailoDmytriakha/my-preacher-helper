@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { applyStroke, strokeErases, type BookMarks, type StrokeKind, type VerseOrder, type WordAt } from '@/utils/bibleMarks';
 
-import { wordAtPoint } from './verseWordDom';
+import { wordAtPoint, wordPressedAt } from './verseWordDom';
 
 import type { MarksChange } from './markStore';
 import type { MarkPainter } from './useMarkHighlights';
@@ -18,12 +18,14 @@ import type { HoldStillAt } from '@/hooks/useLongPress';
  * Pencil paints at once with the last tool, nothing taken, up and down too: its touches are kept from
  * scrolling here. While the stroke is on, the page shows it; only the kept stroke is saved.
  *
- * A stroke starts only on a verse's row, never on what is pressed there — a chip of links, a number, a
- * sign: a Pencil's tap on a chip opens the links and paints no word. The word under a moving finger is
- * looked up once a frame, and the stroke being drawn is painted at once by the highlights (`painter`),
- * not by React: an iPad redrawing the reader on every word lagged (the owner, 2026-10-16); let go and
- * kept, it stays painted until its save arrives. Each stroke's end — kept, cancelled, or missing every
- * word — goes to the technical details a feedback report sends.
+ * A stroke starts only on a word, never on what else is pressed in a verse's row — a chip of links, a number,
+ * a sign: a Pencil's tap on a chip opens the links and paints no word. On the empty place beside the words a
+ * press paints nothing, whatever the pointer, and a Pencil held there opens the verse's menu as it does on a
+ * word (the owner, 2026-12-15). Once begun, the stroke follows the nearest word, past a line's end too. The
+ * word under a moving finger is looked up once a frame, and the stroke being drawn is painted at once by the
+ * highlights (`painter`), not by React: an iPad redrawing the reader on every word lagged (the owner,
+ * 2026-10-16); let go and kept, it stays painted until its save arrives. Each stroke's end — kept, cancelled,
+ * or missing every word — goes to the technical details a feedback report sends.
  *
  * A mouse with a tool in hand gets a crosshair over the verse it is on, set on that verse's row alone:
  * a style changed on the whole text restyles every word of the book, and the iPad's Psalms took half
@@ -106,7 +108,7 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
       if (!currentOrder || (!inHand && !pen)) return;
       const target = event.target instanceof Element ? event.target : null;
       if (!target?.closest('[data-verse]') || target.closest(PRESSABLE)) return;
-      const word = wordAtPoint(root, event.clientX, event.clientY);
+      const word = wordPressedAt(root, event.clientX, event.clientY);
       if (!word) {
         recordDiagnostic('mark', { source: event.pointerType, result: 'missed' });
         return;

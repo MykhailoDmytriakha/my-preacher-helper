@@ -7,7 +7,8 @@ import type { WordAt } from '@/utils/bibleMarks';
  * break being a space — so the n-th word here is the n-th word a mark was saved with.
  */
 export const VERSE_TEXT_ATTRIBUTE = 'data-verse-text';
-const VERSE_ROW = '[data-verse]';
+const VERSE_ATTRIBUTE = 'data-verse';
+const VERSE_ROW = `[${VERSE_ATTRIBUTE}]`;
 
 type Piece = { node: Text; start: number };
 export type VerseTextMap = { pieces: Piece[]; words: Array<[number, number]> };
@@ -99,7 +100,10 @@ function wordByBoxes(container: Element, map: VerseTextMap, x: number, y: number
   return (best as { index: number } | null)?.index ?? null;
 }
 
-/** The word under a point of the screen, if the point is on a verse's text. */
+/**
+ * The word a pull has reached: the line by the height of the point, the nearest word along it at any distance — a hand running
+ * past a line's end holds its last word. Where a stroke starts is `wordPressedAt`.
+ */
 export function wordAtPoint(root: Element, x: number, y: number): WordAt | null {
   const caret = caretAt(x, y);
   const caretElement = caret ? (caret.node.nodeType === Node.TEXT_NODE ? caret.node.parentElement : caret.node as Element) : null;
@@ -109,14 +113,34 @@ export function wordAtPoint(root: Element, x: number, y: number): WordAt | null 
     const row = document.elementFromPoint(x, y)?.closest(VERSE_ROW);
     container = row && root.contains(row) ? row.querySelector(`[${VERSE_TEXT_ATTRIBUTE}]`) : null;
     if (!container) return null;
-    const verse = container.closest(VERSE_ROW)?.getAttribute('data-verse');
+    const verse = container.closest(VERSE_ROW)?.getAttribute(VERSE_ATTRIBUTE);
     const index = wordByBoxes(container, mapVerseText(container), x, y);
     return verse && index !== null ? { verse, index } : null;
   }
-  const verse = container.closest(VERSE_ROW)?.getAttribute('data-verse');
+  const verse = container.closest(VERSE_ROW)?.getAttribute(VERSE_ATTRIBUTE);
   if (!verse) return null;
   const map = mapVerseText(container);
   const piece = caret && caret.node.nodeType === Node.TEXT_NODE ? map.pieces.find((item) => item.node === caret.node) : undefined;
   const index = piece ? wordIndexAt(map, piece.start + caret!.offset) : wordByBoxes(container, map, x, y);
   return index === null ? null : { verse, index };
+}
+
+/** How near its letters a press is still the word's, in heights of those letters: a hand may miss by about half a letter. */
+const PRESS_REACH = 0.4;
+
+/**
+ * The word a press is on, or nothing on an empty place: the browser's caret snaps to the nearest letter at any distance, and a tap
+ * of the Pencil beside a verse's short last line marked its last word (the owner's iPad, 2026-12-15). It is the pull's own word or
+ * none, never another: with a rule of its own for the press, a still tap took a second word as it lifted (Codex's review).
+ */
+export function wordPressedAt(root: Element, x: number, y: number): WordAt | null {
+  const at = wordAtPoint(root, x, y);
+  const text = at && root.querySelector(`[${VERSE_ATTRIBUTE}="${at.verse}"] [${VERSE_TEXT_ATTRIBUTE}]`);
+  const letters = text && wordsRange(mapVerseText(text), at.index, at.index);
+  if (!letters) return null;
+  const near = Array.from(letters.getClientRects()).some((box) => {
+    const reach = (box.bottom - box.top) * PRESS_REACH;
+    return x >= box.left - reach && x <= box.right + reach && y >= box.top - reach && y <= box.bottom + reach;
+  });
+  return near ? at : null;
 }

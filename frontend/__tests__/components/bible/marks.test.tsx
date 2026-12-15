@@ -7,7 +7,7 @@ import { useMarkStrokes } from '@/components/bible/marks/useMarkStrokes';
 import { resetMarkToolForTests, useMarkTool } from '@/components/bible/marks/markTool';
 import { MARK_SWATCH } from '@/components/bible/marks/MarkToolIcons';
 import { MarkToolbar } from '@/components/bible/marks/MarkToolbar';
-import { mapVerseText, wordIndexAt, wordsRange } from '@/components/bible/marks/verseWordDom';
+import { mapVerseText, wordAtPoint, wordIndexAt, wordPressedAt, wordsRange } from '@/components/bible/marks/verseWordDom';
 import { useDataCollection, useDataDocument } from '@/data-engine/react.client';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
@@ -54,6 +54,48 @@ describe('the words of a drawn verse', () => {
     const range = wordsRange(mapVerseText(element), 1, 3);
     expect(range?.toString()).toBe('created the heaven');
     element.remove();
+  });
+
+  // Two lines as the reader draws them: letters 24 px high, lines 31 px apart, the second one short — «one two» over «three».
+  it('a press is on a word up to the space between lines, a pull goes on to the nearest word at any distance', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<p data-verse="1:1"><span data-verse-text="">one two three</span></p>';
+    document.body.appendChild(root);
+    const letters = root.querySelector('[data-verse-text]')!.firstChild!;
+    const secondLine = 'one two '.length;
+    const doc = document as unknown as { caretRangeFromPoint?: (x: number, y: number) => Range };
+    const ranges = Range.prototype as unknown as { getClientRects?: () => DOMRect[] };
+    const before = ranges.getClientRects;
+    // The browser's caret: the line by the height, the nearest letter along it.
+    doc.caretRangeFromPoint = (x, y) => {
+      const at = document.createRange();
+      const [from, to] = y < 27.5 ? [0, 7] : [secondLine, 13];
+      at.setStart(letters, Math.max(from, Math.min(from + Math.round(x / 10), to)));
+      return at;
+    };
+    ranges.getClientRects = function rects(this: Range) {
+      const [line, top] = this.startOffset < secondLine ? [0, 0] : [secondLine, 31];
+      return [{ left: (this.startOffset - line) * 10, right: (this.endOffset - line) * 10, top, bottom: top + 24 } as DOMRect];
+    };
+    try {
+      const word = (index: number) => ({ verse: '1:1', index });
+      expect(wordPressedAt(root, 55, 26)).toEqual(word(1));
+      expect(wordPressedAt(root, 25, 29)).toEqual(word(2));
+      expect(wordPressedAt(root, -8, 43)).toEqual(word(2));
+      // Beside the short second line, and far under it: the pull still names its word.
+      expect(wordPressedAt(root, 200, 43)).toBeNull();
+      expect(wordPressedAt(root, 25, 90)).toBeNull();
+      expect(wordAtPoint(root, 200, 43)).toEqual(word(2));
+      expect(wordAtPoint(root, 25, 90)).toEqual(word(2));
+      // The height names the line, for a press and a pull alike: right under «two», but on the second line's height, where that
+      // line has ended — an empty place, and a pull along the second line never jumps to the first (Codex's reviews, 2026-12-15).
+      expect(wordPressedAt(root, 65, 29)).toBeNull();
+      expect(wordAtPoint(root, 65, 29)).toEqual(word(2));
+    } finally {
+      delete doc.caretRangeFromPoint;
+      ranges.getClientRects = before;
+      root.remove();
+    }
   });
 });
 

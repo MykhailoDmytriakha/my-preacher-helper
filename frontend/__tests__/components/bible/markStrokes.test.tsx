@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import { useRef, useState } from 'react';
 
 import { useMarkStrokes, type TakeForHold } from '@/components/bible/marks/useMarkStrokes';
-import { wordAtPoint } from '@/components/bible/marks/verseWordDom';
+import { wordAtPoint, wordPressedAt } from '@/components/bible/marks/verseWordDom';
 import { VerseMenu } from '@/components/bible/verseCopy/VerseMenu';
 import { VerseHoldSurface } from '@/components/bible/verseCopy/VerseHoldSurface';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
@@ -12,7 +12,7 @@ import { countVerseWords, verseOrder, type BookMarks } from '@/utils/bibleMarks'
 import type { MarksChange } from '@/components/bible/marks/markStore';
 
 jest.mock('@/utils/appDiagnostics', () => ({ ...jest.requireActual('@/utils/appDiagnostics'), recordDiagnostic: jest.fn() }));
-jest.mock('@/components/bible/marks/verseWordDom', () => ({ ...jest.requireActual('@/components/bible/marks/verseWordDom'), wordAtPoint: jest.fn() }));
+jest.mock('@/components/bible/marks/verseWordDom', () => ({ ...jest.requireActual('@/components/bible/marks/verseWordDom'), wordAtPoint: jest.fn(), wordPressedAt: jest.fn() }));
 
 /*
  * The word under a moving pointer is looked up once a frame. A release that comes before that frame
@@ -20,6 +20,12 @@ jest.mock('@/components/bible/marks/verseWordDom', () => ({ ...jest.requireActua
  * the marks, 2026-10-16).
  */
 const order = verseOrder([['one two three']], countVerseWords);
+
+/** Which word stands at a place across the screen, for a press and for a pull alike. */
+const wordsStand = (at: typeof wordAtPoint) => {
+  jest.mocked(wordAtPoint).mockImplementation(at);
+  jest.mocked(wordPressedAt).mockImplementation(at);
+};
 
 const painter = () => ({ draw: jest.fn(), release: jest.fn(), drop: jest.fn(), shown: jest.fn((): BookMarks => ({})) });
 
@@ -46,7 +52,7 @@ describe('a stroke released before its last move was drawn', () => {
     jest.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
     jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
     // x = 0: the first word; x = 20: the third; x = 100: outside the text.
-    jest.mocked(wordAtPoint).mockImplementation((_root, x) => (x === 100 ? null : { verse: '1:1', index: x === 20 ? 2 : 0 }));
+    wordsStand((_root, x) => (x === 100 ? null : { verse: '1:1', index: x === 20 ? 2 : 0 }));
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -110,7 +116,7 @@ describe('a Pencil\'s stroke and the verse\'s hold', () => {
   beforeEach(() => {
     jest.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
     jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
-    jest.mocked(wordAtPoint).mockImplementation((_root, x) => (x === 100 ? null : { verse: '1:1', index: x === 20 ? 2 : 0 }));
+    wordsStand((_root, x) => (x === 100 ? null : { verse: '1:1', index: x === 20 ? 2 : 0 }));
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -176,7 +182,7 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
-    jest.mocked(wordAtPoint).mockImplementation((_root, x) => ({ verse: '1:1', index: x === 0 ? 0 : 1 }));
+    wordsStand((_root, x) => ({ verse: '1:1', index: x === 0 ? 0 : 1 }));
   });
   afterEach(() => jest.useRealTimers());
 
@@ -276,8 +282,122 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     }
   });
 
+  /*
+   * The owner's iPad, 2026-12-15: a Pencil's tap on the empty place beside a verse's last line marked the line's last word. The
+   * browser's caret snaps to the nearest letter at any distance, as here: thirteen letters, 10 px each, on one line 24 px high.
+   */
+  describe('on the empty place beside the verse\'s words (BUG-20261215-stroke-starts-on-empty-place)', () => {
+    const WORDS_END = 130;
+    const EMPTY = 300;
+    const doc = document as unknown as { caretRangeFromPoint?: (x: number) => Range };
+    const ranges = Range.prototype as unknown as { getClientRects?: () => DOMRect[] };
+    const rectsBefore = ranges.getClientRects;
+
+    beforeEach(() => {
+      const actual = jest.requireActual<typeof import('@/components/bible/marks/verseWordDom')>('@/components/bible/marks/verseWordDom');
+      jest.mocked(wordAtPoint).mockImplementation(actual.wordAtPoint);
+      jest.mocked(wordPressedAt).mockImplementation(actual.wordPressedAt);
+      doc.caretRangeFromPoint = (x) => {
+        const letters = screen.getByText('one two three').firstChild!;
+        const range = document.createRange();
+        range.setStart(letters, Math.min(Math.round(x / 10), 'one two three'.length));
+        return range;
+      };
+      ranges.getClientRects = function rects(this: Range) {
+        return [{ left: this.startOffset * 10, right: this.endOffset * 10, top: 0, bottom: 24, height: 24 } as DOMRect];
+      };
+    });
+    afterEach(() => {
+      delete doc.caretRangeFromPoint;
+      ranges.getClientRects = rectsBefore;
+    });
+
+    it.each(['pen', 'touch', 'mouse'])('a tap of a %s paints nothing', (input) => {
+      const save = jest.fn((_change: MarksChange) => true);
+      const paint = painter();
+      render(<Reader save={save} paint={paint} startArmed />);
+      const verse = screen.getByText('one two three');
+
+      pointer('pointerdown', EMPTY, verse, input);
+      advance(60);
+      pointer('pointerup', EMPTY, verse, input);
+
+      expect(paint.draw).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])('a Pencil\'s hold opens the verse\'s menu and paints nothing (tool in hand: %s)', (startArmed) => {
+      const save = jest.fn((_change: MarksChange) => true);
+      const paint = painter();
+      render(<Reader save={save} paint={paint} startArmed={startArmed} />);
+      const verse = screen.getByText('one two three');
+
+      pointer('pointerdown', EMPTY, verse, 'pen');
+      advance(LONG_PRESS_MS + 30);
+      pointer('pointerup', EMPTY, verse, 'pen');
+
+      expect(screen.getByRole('menu', { name: 'bible.copy.chosenMenu' })).toBeInTheDocument();
+      expect(paint.draw).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    // Choosing several, a press anywhere on a verse is the choice's, a Pencil's beside the words as a finger's.
+    it('while verses are chosen, a Pencil\'s tap there takes the verse off, and paints nothing', () => {
+      const save = jest.fn((_change: MarksChange) => true);
+      render(<Reader save={save} paint={painter()} />);
+      const verse = screen.getByText('one two three');
+      const row = verse.closest('[data-verse]')!;
+      const tap = () => {
+        pointer('pointerdown', EMPTY, verse, 'pen');
+        advance(60);
+        pointer('pointerup', EMPTY, verse, 'pen');
+        act(() => { verse.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: EMPTY })); });
+      };
+      tap();
+      expect(row).not.toHaveAttribute('data-verse-chosen');
+
+      pointer('pointerdown', EMPTY, verse, 'pen');
+      advance(LONG_PRESS_MS + 30);
+      pointer('pointerup', EMPTY, verse, 'pen');
+      act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+      advance(1000);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(row).toHaveAttribute('data-verse-chosen');
+      tap();
+      expect(row).not.toHaveAttribute('data-verse-chosen');
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('a stroke begun on a word still reaches the line\'s last word when the hand runs past its end', () => {
+      const save = jest.fn((_change: MarksChange) => true);
+      render(<Reader save={save} paint={painter()} />);
+      const verse = screen.getByText('one two three');
+
+      pointer('pointerdown', 45, verse, 'pen');
+      pointer('pointermove', EMPTY, verse, 'pen');
+      advance(32);
+      pointer('pointerup', EMPTY, verse, 'pen');
+
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0][0]({})).toEqual({ '1:1': { m: [[1, 2, 'red']] } });
+    });
+
+    it('a tap a little past the last letter is still the word\'s: a hand is not that exact', () => {
+      const save = jest.fn((_change: MarksChange) => true);
+      render(<Reader save={save} paint={painter()} />);
+      const verse = screen.getByText('one two three');
+
+      pointer('pointerdown', WORDS_END + 8, verse, 'pen');
+      advance(60);
+      pointer('pointerup', WORDS_END + 8, verse, 'pen');
+
+      expect(save.mock.calls[0][0]({})).toEqual({ '1:1': { m: [[2, 2, 'red']] } });
+    });
+  });
+
   it('does not select a verse over a finger stroke that started after the Pencil armed', () => {
-    jest.mocked(wordAtPoint).mockImplementation((_root, x) => x === 0 ? null : { verse: '1:1', index: 1 });
+    wordsStand((_root, x) => x === 0 ? null : { verse: '1:1', index: 1 });
     const save = jest.fn((_change: MarksChange) => true);
     render(<Reader save={save} paint={painter()} startArmed />);
     const verse = screen.getByText('one two three');
