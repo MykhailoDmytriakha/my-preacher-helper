@@ -37,7 +37,11 @@ export type Intent =
 
 export type ModelRow =
   | { type: 'head'; key: string; title: string }
-  | { type: 'place'; key: string; title: string; text: string | null; meta: string | null; note: string | null; run: Intent; primary: boolean }
+  /**
+   * `wholeChapter`: a chapter whole; `spansChapters`: a run over chapters. A window choosing a verse reads a place in its
+   * chapter before choosing (`readLabels`), but a run over chapters has no one chapter and is handed over as the door says.
+   */
+  | { type: 'place'; key: string; title: string; text: string | null; meta: string | null; note: string | null; run: Intent; primary: boolean; wholeChapter?: boolean; spansChapters?: boolean }
   | { type: 'book'; key: string; title: string; sub: string; run: Intent }
   | { type: 'chapters'; key: string; bookId: string; count: number; pick: (chapter: number) => Intent }
   | { type: 'verse'; key: string; ref: string; pieces: Array<{ text: string; lit: boolean }>; seen: boolean; run: Intent }
@@ -213,7 +217,7 @@ function placeRow(input: ModelInput, reading: Extract<LineReading, { kind: 'plac
     .map((at) => verseTextOf(bookId, at.chapter, at.verse)).filter(Boolean).join(' ');
   const text = preview ? preview + (endChapter !== undefined && verses.length > previewLimit ? ' …' : '') : null;
   return {
-    type: 'place', key: 'place', title, text, meta,
+    type: 'place', key: 'place', title, text, meta, wholeChapter, spansChapters: endChapter !== undefined || toChapter !== undefined,
     note: reading.relative ? t('bible.search.inCurrentBook') : null,
     run: { kind: 'open', target, fromSearch: false },
     primary: true,
@@ -229,7 +233,7 @@ function placeRows(input: ModelInput, verseTextOf: VerseTextOf): ModelRow[] {
     case 'book': {
       const count = chapterCount(bible, reading.bookId);
       if (count === 1) {
-        return [{ type: 'place', key: 'place', title: words.name(reading.bookId), text: verseTextOf(reading.bookId, 1, 1), meta: words.verses(verseCount(bible, reading.bookId, 1)), note: null, run: words.open(reading.bookId, 1, 1), primary: true }];
+        return [{ type: 'place', key: 'place', title: words.name(reading.bookId), text: verseTextOf(reading.bookId, 1, 1), meta: words.verses(verseCount(bible, reading.bookId, 1)), note: null, run: words.open(reading.bookId, 1, 1), primary: true, wholeChapter: true }];
       }
       return [
         { type: 'head', key: 'head', title: `${words.name(reading.bookId)} · ${words.chapters(reading.bookId, count)}` },

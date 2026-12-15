@@ -16,10 +16,12 @@ import { chapterCount, verseCount } from '@/utils/versification';
 import { useTranslation } from '@locales/useTranslation';
 
 import { booksOf } from './bookOrder';
+import { ChapterChoice, type ChapterChoiceProps, type ChosenVerses } from './ChapterChoice';
 import { GroupBooks } from './GroupBooks';
 import { BibleSearch } from './search/BibleSearch';
-import { useBookTexts } from './useBookTexts';
+import { useBookTexts, useBookTextsState } from './useBookTexts';
 
+import type { FoundSearch } from './search/foundInBible';
 import type { AppLocale } from '@/utils/appLocale';
 import type { BibleSearchPlace as Place } from '@/utils/bibleSearch/place';
 
@@ -599,19 +601,34 @@ export type NavigatorProps = {
   centered?: boolean;
   /** Opens with these words already searched — a field that read them as no place hands them on (`AddPlaceForm`). */
   startSearch?: { line: string; asWords: boolean } | null;
+  /** Opens on this place in its chapter, chosen — the place a door put in before («Сменить место»). Choosing a verse only. */
+  startPlace?: { bookId: string; place: Place } | null;
+  /** The door takes one verse (a comment moved keeps its own length): the chapter chooses no run and no chapter whole. */
+  chooseOne?: boolean;
 };
 
 /**
  * One window for getting anywhere: a reference typed in one line, every book as on the list, then the
  * chapters of a book chosen there and the verses of a chapter (`PlaceSteps`). A book held opens at its
- * start. Mounted only while open, so each opening starts where its button says.
+ * start. Mounted only while open, so each opening starts where its button says. A window choosing a verse
+ * reads the chapter instead (`ChapterChoice`): a press chooses, the door's button hands the place over.
  */
-export function BookNavigator({ start, bookId, bible, currentChapter, currentVerse, text, locale, wide, anchorRef, onClose, onOpen, choosing, layerClassName, label: booksLabel, actionLabel, autoFocusSearch = wide, selectionPending, centered, startSearch = null }: NavigatorProps) {
+export function BookNavigator({ start, bookId, bible, currentChapter, currentVerse, text, locale, wide, anchorRef, onClose, onOpen, choosing, layerClassName, label: booksLabel, actionLabel, autoFocusSearch = wide, selectionPending, centered, startSearch = null, startPlace = null, chooseOne = false }: NavigatorProps) {
   const { t } = useTranslation();
   const firstChapter = (book: string) => (chapterCount(bible, book) === 1 ? 1 : null);
-  const [step, setStep] = useState<{ bookId: string; chapter: number | null } | null>(
-    start === 'chapters' ? { bookId, chapter: firstChapter(bookId) } : null
-  );
+  const [step, setStep] = useState<NavigatorStep | null>(() => {
+    if (startPlace && choosing === 'verse') return { bookId: startPlace.bookId, chapter: startPlace.place.chapter, chosen: chosenOf(bible, startPlace) };
+    return start === 'chapters' ? { bookId, chapter: firstChapter(bookId) } : null;
+  });
+  // «К поиску» from a chapter opened by a search: the line is drawn anew with that search, on the verse opened from it.
+  const [search, setSearch] = useState<{ key: number; start: { line: string; asWords: boolean } | null }>({ key: 0, start: startSearch });
+  // A verse is chosen in its chapter, read, and handed over only by the door's button (the owner, 2026-12-14).
+  const readsChapter = choosing === 'verse';
+  // The book last read in the window: «22:14» typed means it — also after «К поиску» writes such a line back, when no
+  // chapter is open any more (Codex review, 2026-12-14: the line read it in the door's opening book instead).
+  const [readBook, setReadBook] = useState(bookId);
+  const shownBook = readsChapter && step && step.chapter !== null ? step.bookId : null;
+  useEffect(() => { if (shownBook) setReadBook(shownBook); }, [shownBook]);
 
   const pickBook = (chosen: string) => {
     // Choosing a chapter, a book of one chapter is chosen whole by its press: Jude's only chapter needs no verse.
@@ -622,23 +639,83 @@ export function BookNavigator({ start, bookId, bible, currentChapter, currentVer
     setStep({ bookId: chosen, chapter: firstChapter(chosen) });
   };
 
+  // A place the line opened — typed, or a verse found — opens its chapter to be read there, the place already chosen.
+  // A run over chapters has no one chapter to read: it is handed over as before.
+  const openFromLine = (chosen: string, place: Place, fromSearch?: { line: string; asWords: boolean }, fromLine?: { line: string; asWords: boolean }) => {
+    if (!readsChapter || place.endChapter !== undefined || place.toChapter !== undefined) {
+      onOpen(chosen, place, fromSearch);
+      return;
+    }
+    setStep({
+      bookId: chosen,
+      chapter: place.chapter,
+      chosen: place.toVerse !== undefined ? { from: place.verse, to: chooseOne ? place.verse : place.toVerse } : null,
+      found: fromSearch ? { bible, ...fromSearch } : null,
+      back: fromLine ?? null,
+    });
+    // The line is let go, so the chapter shows under it; «К поиску» writes the search back.
+    setSearch((now) => ({ key: now.key + 1, start: null }));
+  };
+
+  const backFromChapter = (now: NavigatorStep) => {
+    if (now.back) {
+      const { line, asWords } = now.back;
+      setStep(null);
+      setSearch((was) => ({ key: was.key + 1, start: { line, asWords } }));
+      return;
+    }
+    setStep(chapterCount(bible, now.bookId) === 1 ? null : { bookId: now.bookId, chapter: null });
+  };
+  const chapterBackLabel = (now: NavigatorStep) => (now.back
+    ? t('bible.found.back')
+    : chapterCount(bible, now.bookId) === 1 ? t('bible.allBooks') : t(now.bookId === 'Psalms' ? 'bible.psalmsBack' : 'bible.chaptersBack'));
+  const doorLabel = actionLabel ?? t('bible.search.open');
+
   const label = step ? t(stepLabel(step.chapter)) : booksLabel ?? t('bible.chooseBook');
+  // A phone's sheet as tall as it goes while a chapter is read: more of the text in sight, one height from chapter to chapter.
+  const reading = Boolean(step && readsChapter && step.chapter !== null);
   return (
-    <PickerWindow open onClose={onClose} anchorRef={anchorRef} align="start" width={780} wide={wide} layerClassName={layerClassName} centered={centered} label={label}>
-      {selectionPending && <p role="status" className="pb-2 text-sm text-gray-500 dark:text-gray-400">{t('bible.loading')}</p>}
+    <PickerWindow open onClose={onClose} anchorRef={anchorRef} align="start" width={780} wide={wide} tall={reading} layerClassName={layerClassName} centered={centered} label={label}>
+      {/* Over the band the line draws above itself (`BibleSearch`), which would cover this line's foot. */}
+      {selectionPending && <p role="status" className="relative z-20 bg-white pb-2 text-sm text-gray-500 dark:bg-gray-900 dark:text-gray-400">{t('bible.loading')}</p>}
       <BibleSearch
+        key={search.key}
         bible={bible}
         locale={locale}
         wide={wide}
         surface="window"
-        hereBook={bookId}
-        autoFocus={autoFocusSearch}
+        // «22:14» typed while Proverbs is read in the window means Proverbs, not the door's opening book.
+        hereBook={readsChapter ? shownBook ?? readBook : bookId}
+        autoFocus={autoFocusSearch && search.key === 0}
         actionLabel={actionLabel}
-        startSearch={startSearch}
-        onOpen={({ bookId: chosen, ...place }, fromSearch) => onOpen(chosen, place, fromSearch)}
+        readLabels={readsChapter ? { verse: t('bible.choose.openInChapter'), chapter: t('bible.choose.readChapter') } : undefined}
+        keepsLine={readsChapter}
+        startSearch={search.start}
+        onOpen={({ bookId: chosen, ...place }, fromSearch, fromLine) => openFromLine(chosen, place, fromSearch, fromLine)}
       >
         <div className="mt-4">
-          {step ? (
+          {step && readsChapter && step.chapter !== null ? (
+            <PickerChapterChoice
+              key={`${step.bookId}:${step.chapter}`}
+              bookId={step.bookId}
+              bible={bible}
+              chapter={step.chapter}
+              text={step.bookId === bookId ? text : null}
+              locale={locale}
+              wide={wide}
+              chosen={step.chosen ?? null}
+              single={chooseOne}
+              onChosen={(chosen) => setStep((now) => (now ? { ...now, chosen } : now))}
+              found={step.found ?? null}
+              actionLabel={doorLabel}
+              back={{ label: chapterBackLabel(step), onClick: () => backFromChapter(step) }}
+              onChapter={(chapter) => setStep((now) => (now ? { ...now, chapter, chosen: null } : now))}
+              onChoose={(place) => onOpen(step.bookId, place)}
+              renderNumbers={({ count, current, onPick }) => (
+                <NumberGrid count={count} current={current} label={(verse) => t('bible.verseNumber', { number: verse })} wide={wide} onPick={onPick} />
+              )}
+            />
+          ) : step ? (
             <PickerPlaceSteps
               key={step.bookId}
               bookId={step.bookId}
@@ -668,6 +745,29 @@ export function BookNavigator({ start, bookId, bible, currentChapter, currentVer
       </BibleSearch>
     </PickerWindow>
   );
+}
+
+/** A place handed over before, chosen again in its chapter: its verses, or the chapter whole. */
+const chosenOf = (bible: BibleId, { bookId, place }: { bookId: string; place: Place }): ChosenVerses => (place.toVerse !== undefined
+  ? { from: place.verse, to: place.toVerse }
+  : { from: 1, to: verseCount(bible, bookId, place.chapter), whole: true });
+
+/** Where the window stands: a book's chapters, or one chapter — in a window choosing a verse, with what is chosen in it. */
+type NavigatorStep = {
+  bookId: string;
+  chapter: number | null;
+  chosen?: ChosenVerses | null;
+  /** The search the chapter was opened by: its found verses marked. */
+  found?: FoundSearch | null;
+  /** The line it was opened from, a search or a place typed: «К поиску» writes it back. */
+  back?: { line: string; asWords: boolean } | null;
+};
+
+/** The chapter to choose from, its book's text fetched when it is not the one open (`PickerPlaceSteps`). */
+function PickerChapterChoice(props: ChapterChoiceProps) {
+  const { bible, bookId, text } = props;
+  const { texts, refused } = useBookTextsState(text ? [] : [bookId], bible);
+  return <ChapterChoice {...props} text={text ?? texts.get(bookId) ?? null} refused={!text && refused.has(bookId)} />;
 }
 
 /**

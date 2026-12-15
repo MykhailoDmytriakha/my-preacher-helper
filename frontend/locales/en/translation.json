@@ -1113,7 +1113,25 @@
     },
     "passageGripFirst": "First verse of the passage — pull it up or down",
     "passageGripLast": "Last verse of the passage — pull it up or down",
-    "placeTextFailed": "Could not load the text. It will appear by itself once there is a connection."
+    "placeTextFailed": "Could not load the text. It will appear by itself once there is a connection.",
+    "choose": {
+      "openInChapter": "Open in the chapter",
+      "readChapter": "Read the chapter",
+      "view": "Chapter view",
+      "text": "Text",
+      "numbers": "Numbers",
+      "wholeChapter": "Take the whole chapter",
+      "wholePsalm": "Take the whole psalm",
+      "wholeBook": "Take the whole book",
+      "wholeChosen": "{{place}} whole",
+      "verse": "verse {{number}}",
+      "addVerseLabel": "Add verse {{number}}",
+      "dropVerseLabel": "Remove verse {{number}}",
+      "clear": "Clear choice",
+      "textHint": "Tap a verse to choose it. The “{{action}}” button finishes the choice.",
+      "numbersHint": "A number chooses its verse in the chapter text.",
+      "textRefused": "The chapter text did not load: there is no connection and the book is not saved on this device yet. You can choose the verse by its number; the reference will be put in."
+    }
   },
   "navigation": {
     "appName": "My Preacher Helper",
@@ -1453,7 +1471,8 @@
     "save": "Save",
     "groupSermon": "Sermon",
     "groupLater": "Can be filled in later",
-    "groupLaterHint": "You can change the church and the date later in Calendar"
+    "groupLaterHint": "You can change the church and the date later in Calendar",
+    "changePlace": "Change the place · {{place}}"
   },
   "optionMenu": {
     "edit": "Edit",

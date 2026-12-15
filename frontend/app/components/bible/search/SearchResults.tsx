@@ -42,7 +42,12 @@ type Props = {
   onToggleBooks: () => void;
   /** What pressing a place does, where it is not opening it (a comment moved: «Сюда»); by default «Открыть». */
   actionLabel?: string;
+  /** A window that reads a place in its chapter before choosing: the words of its buttons (`BibleSearchProps.readLabels`). */
+  readLabels?: ReadLabels;
 };
+
+/** The words of a window that reads a place in its chapter before choosing it: a verse found, a chapter. */
+export type ReadLabels = { verse: string; chapter: string };
 
 const PRIMARY = 'inline-flex items-center justify-center gap-2 rounded-[10px] bg-indigo-600 px-3.5 text-sm font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
 const SECONDARY = 'inline-flex items-center justify-center rounded-[10px] border border-gray-300 bg-white px-3.5 text-sm font-medium text-gray-800 transition hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-gray-800';
@@ -81,7 +86,7 @@ const isOption = (row: ModelRow): row is OptionRow => row.type === 'place' || ro
 export type VerseRow = Extract<ModelRow, { type: 'verse' }>;
 type OptionProps = {
   selected: boolean; wide: boolean; touch: boolean; textLang: string; id: string; onRun: (intent: Intent) => void;
-  onChoose: (key: string) => void; onCopy: (row: VerseRow) => void; copiedKey: string | null; actionLabel?: string;
+  onChoose: (key: string) => void; onCopy: (row: VerseRow) => void; copiedKey: string | null; actionLabel?: string; readLabels?: ReadLabels;
 };
 
 /**
@@ -108,7 +113,8 @@ function Option({ row, selected, wide, touch, id, onRun, onChoose, className, ch
 function PlaceOption({ row, ...props }: OptionProps & { row: Extract<ModelRow, { type: 'place' }> }) {
   const { t } = useTranslation();
   const { wide, selected, textLang } = props;
-  const action = props.actionLabel ?? t('bible.search.open');
+  const read = row.spansChapters ? undefined : row.wholeChapter ? props.readLabels?.chapter : props.readLabels?.verse;
+  const action = read ?? props.actionLabel ?? t('bible.search.open');
   return (
     <Option row={row} {...props} className="px-4 py-3.5">
       <div className="flex items-start gap-4">
@@ -149,7 +155,7 @@ function BookOption({ row, ...props }: OptionProps & { row: Extract<ModelRow, { 
  * two — Enter and ⌘C / Ctrl+C on the line — so the buttons are drawn, as «Открыть ↵» of a place is, not announced
  * inside the list's option (Codex review, 2026-10-27).
  */
-function VerseActions({ row, wide, touch, onRun, onCopy, copiedKey, actionLabel }: OptionProps & { row: VerseRow }) {
+function VerseActions({ row, wide, touch, onRun, onCopy, copiedKey, actionLabel, readLabels }: OptionProps & { row: VerseRow }) {
   const { t } = useTranslation();
   const height = touch ? 'h-11' : 'h-8';
   const keep = (event: React.MouseEvent) => { if (wide || !touch) event.preventDefault(); };
@@ -162,7 +168,7 @@ function VerseActions({ row, wide, touch, onRun, onCopy, copiedKey, actionLabel 
         {t('bible.copy.copy')}
       </button>
       <button type="button" tabIndex={-1} onMouseDown={keep} onClick={(event) => { event.stopPropagation(); onRun(row.run); }} className={`${PRIMARY} ${height} ${wide ? 'pr-2' : ''}`}>
-        {actionLabel ?? t('bible.search.openInBible')}
+        {readLabels?.verse ?? actionLabel ?? t('bible.search.openInBible')}
         {wide ? <EnterKey /> : null}
       </button>
     </span>
@@ -322,7 +328,7 @@ function SearchHeadView({ head, chipHeight, onRun, onToggleBooks }: { head: NonN
 }
 
 /** Memoized: the line's letters do not draw the results again; a new model, choice or copy does. */
-export const SearchResults = memo(function SearchResults({ model, selectedKey, wide, touch, showHowTo, keysHint, listId, textLang, optionId, onRun, onChoose, onCopy, copiedKey, onHowTo, onToggleBooks, actionLabel }: Props) {
+export const SearchResults = memo(function SearchResults({ model, selectedKey, wide, touch, showHowTo, keysHint, listId, textLang, optionId, onRun, onChoose, onCopy, copiedKey, onHowTo, onToggleBooks, actionLabel, readLabels }: Props) {
   const { t } = useTranslation();
   const { head } = model;
   const chipHeight = touch ? 'h-11' : 'h-7';
@@ -335,7 +341,7 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
   const after = first < 0 ? [] : model.rows.slice(last + 1);
   const other = (row: ModelRow) => (isOption(row) ? null : <OtherRow key={row.key} row={row} touch={touch} showHowTo={showHowTo} onRun={onRun} onHowTo={onHowTo} />);
   const chosenVerse = choices.find((row): row is VerseRow => row.type === 'verse' && row.key === selectedKey) ?? null;
-  const optionProps = (row: OptionRow): OptionProps => ({ selected: row.key === selectedKey, wide, touch, textLang, id: optionId(row.key), onRun, onChoose, onCopy, copiedKey, actionLabel });
+  const optionProps = (row: OptionRow): OptionProps => ({ selected: row.key === selectedKey, wide, touch, textLang, id: optionId(row.key), onRun, onChoose, onCopy, copiedKey, actionLabel, readLabels });
   return (
     <div>
       {model.offline ? (
@@ -371,7 +377,7 @@ export const SearchResults = memo(function SearchResults({ model, selectedKey, w
           })}
         </ul>
       ) : null}
-      {chosenVerse ? <ChosenVerseActions row={chosenVerse} onRun={onRun} onCopy={onCopy} actionLabel={actionLabel} /> : null}
+      {chosenVerse ? <ChosenVerseActions row={chosenVerse} onRun={onRun} onCopy={onCopy} actionLabel={readLabels?.verse ?? actionLabel} /> : null}
       {after.map(other)}
       {keysHint ? (
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-gray-100 px-4 py-2.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">

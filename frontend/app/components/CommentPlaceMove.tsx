@@ -386,6 +386,8 @@ export function CommentPlaceList({ bible, locale, at, home, text, taken, onPick,
           wide={wide}
           anchorRef={otherRef}
           choosing={byChapter ? 'chapter' : 'verse'}
+          // The comment keeps its own length where it moves: one verse is chosen, the chapter shows it lit alone.
+          chooseOne
           layerClassName="z-[120]"
           centered
           label={t('comment.moveElsewhereLabel')}

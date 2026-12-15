@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 
 import { readTranslation } from '@/components/bible/translation';
 import { copyNamesOf } from '@/components/bible/verseCopy/useVerseCopy';
-import { SermonScripturePicker } from '@/components/sermon/SermonScripturePicker';
+import { SermonScripturePicker, type PutPlace } from '@/components/sermon/SermonScripturePicker';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { getLocalizedBookName } from '@/utils/bibleBooks';
 import { leadingReference } from '@/utils/bibleLink';
@@ -262,8 +262,10 @@ export function NoteVerseField({ id, refs, noteContent, value, source, onChange,
 
   const hint = verseHint(source, open, chosen, t);
 
+  // The picker is drawn under the field or in the open list of places: what it put in outlives the move.
+  const putPlace = useState<PutPlace | null>(null);
   const bibleButton = (
-    <SermonScripturePicker disabled={disabled} onPick={(verse, retry) => { close(); refocus('start'); onChange(verse, 'place', retry); setChosen(null); }} />
+    <SermonScripturePicker disabled={disabled} current={value} memory={putPlace} onPick={(verse, retry) => { close(); refocus('start'); onChange(verse, 'place', retry); setChosen(null); }} />
   );
   const placesLabel = open
     ? t('studiesWorkspace.createSermon.verseField.collapse')

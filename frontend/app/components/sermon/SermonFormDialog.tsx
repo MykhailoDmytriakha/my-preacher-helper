@@ -249,7 +249,7 @@ export default function SermonFormDialog({
               aria-required="true"
               aria-invalid={missingFieldRef.current === 'verse' || undefined}
             />
-            {enableScripturePicker && <SermonScripturePicker disabled={locked} onPick={(verse) => onChange({ verse })} />}
+            {enableScripturePicker && <SermonScripturePicker disabled={locked} current={values.verse} onPick={(verse) => onChange({ verse })} />}
             {verseHistory}
             {verseNote}
           </div>

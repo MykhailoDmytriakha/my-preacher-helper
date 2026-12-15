@@ -1,7 +1,7 @@
 'use client';
 
 import { BookOpenIcon, ClockIcon, MagnifyingGlassIcon, QuestionMarkCircleIcon, XCircleIcon } from '@heroicons/react/24/outline';
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { useClipboard } from '@/hooks/useClipboard';
@@ -28,7 +28,7 @@ import { SearchHistory, type HistoryRow } from './SearchHistory';
 import { searchToKeep } from './searchKeeping';
 import { buildSearchModel, rowForEnter, SHOWN_VERSES, type Intent, type OpenTarget } from './searchModel';
 import { SearchPreparationFailure } from './SearchPreparationFailure';
-import { SearchResults, type VerseRow } from './SearchResults';
+import { SearchResults, type ReadLabels, type VerseRow } from './SearchResults';
 import { SignBar, type SearchSign } from './SignBar';
 import { useSearchKeeping } from './useSearchKeeping';
 
@@ -58,8 +58,11 @@ export type BibleSearchProps = {
   autoFocus?: boolean;
   /** The reader's search window: the searches kept are under the empty line, or «Как искать» when there are none. */
   openWithRecent?: boolean;
-  /** `fromSearch` — the search the verse was found by; absent for a place typed or said. */
-  onOpen: (target: OpenTarget, fromSearch?: { line: string; asWords: boolean }) => void;
+  /**
+   * `fromSearch` — the search the verse was found by; absent for a place typed or said. `fromLine` — the line it was opened
+   * from either way, given only where `keepsLine` asks for it (`BookNavigator`, «К поиску»).
+   */
+  onOpen: (target: OpenTarget, fromSearch?: { line: string; asWords: boolean }, fromLine?: { line: string; asWords: boolean }) => void;
   /**
    * Explicit All-in-Bible, offered only where this is given: the reader shows the search's verses beside its text
    * (`foundInBible.ts`). A verse of a search pressed or opened with Enter opens alone through `onOpen` (the owner, 30.10).
@@ -71,6 +74,10 @@ export type BibleSearchProps = {
   children?: ReactNode;
   /** The word on a found place's button where pressing it does not open it (a comment moved: «Сюда»). */
   actionLabel?: string;
+  /** A window that reads a place in its chapter before choosing it: «Открыть в главе», «Читать главу» (`ReadLabels`). */
+  readLabels?: ReadLabels;
+  /** The window keeps the way back to the line: `onOpen` is told the line each place was opened from. */
+  keepsLine?: boolean;
 };
 
 const ICON_BUTTON = 'inline-flex shrink-0 items-center justify-center rounded-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
@@ -117,7 +124,7 @@ function AllInBibleButton({ allInBible }: { allInBible: { label: string; count: 
   );
 }
 
-export function BibleSearch({ bible, locale, wide, surface, hereBook = null, autoFocus = false, openWithRecent = false, onOpen, onOpenFound, startSearch = null, children, actionLabel }: BibleSearchProps) {
+export function BibleSearch({ bible, locale, wide, surface, hereBook = null, autoFocus = false, openWithRecent = false, onOpen, onOpenFound, startSearch = null, children, actionLabel, readLabels, keepsLine = false }: BibleSearchProps) {
   const { t, i18n } = useTranslation();
   const touch = useMediaQuery('(pointer: coarse)', false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -141,6 +148,19 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   const [cleared, setCleared] = useState<SearchHistoryEntry[] | null>(null);
 
   const deferred = useDeferredValue(line);
+  // The line's own height in a window, for what stays under it as the window scrolls (`--bible-line-height`, a chapter's
+  // head): the signs' bar under a focused line on a touch screen makes it taller.
+  const lineRef = useRef<HTMLDivElement | null>(null);
+  const [lineHeight, setLineHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const element = lineRef.current;
+    if (surface !== 'window' || !element || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => setLineHeight(Math.round(element.getBoundingClientRect().height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [surface]);
   const books = useMemo(() => booksOf(bible), [bible]);
   const order = useMemo(() => bookSequence(booksOf(bible)), [bible]);
   const language = BIBLES[bible].language;
@@ -242,7 +262,11 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
   };
   // Asked for by «К поиску», not unasked: the window opens on that search (the empty line stays the rule otherwise).
   useEffect(() => {
-    if (startSearch) writeKept(startSearch.line, startSearch.asWords);
+    if (!startSearch) return;
+    writeKept(startSearch.line, startSearch.asWords);
+    // Back from the verse opened: on a touch screen it is lit again with its buttons, as it was pressed.
+    const last = lastSearchOf(bible, startSearch.line, startSearch.asWords);
+    if (last) setChosenKey(last.lastKey);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, as the window opens
 
   // A verse copied from the results, as the reader copies it: «Ис 47:4: "…"», the Bible named when not the interface's.
@@ -266,10 +290,12 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
           keepLine(from, asWords);
           rememberOpened(bible, from, asWords, `${intent.target.bookId} ${intent.target.chapter}:${intent.target.verse}`, limitFor(typed));
           if (intent.withFound && onOpenFound) { onOpenFound({ line: from, asWords }, intent.target); break; }
-          onOpen(intent.target, { line: from, asWords });
+          if (keepsLine) onOpen(intent.target, { line: from, asWords }, { line: from, asWords });
+          else onOpen(intent.target, { line: from, asWords });
           break;
         }
-        onOpen(intent.target);
+        if (keepsLine) onOpen(intent.target, undefined, { line: from, asWords });
+        else onOpen(intent.target);
         break;
       }
       case 'write':
@@ -465,8 +491,10 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
     : 'mt-2';
 
   return (
-    <div ref={rootRef} className="flex min-w-0 flex-col" onKeyDown={onEscape}>
-      <div className={surface === 'window' ? 'sticky top-0 z-10 -mx-1 bg-white px-1 pb-1 dark:bg-gray-900' : 'w-full'}>
+    <div ref={rootRef} className="flex min-w-0 flex-col" style={lineHeight === null ? undefined : { '--bible-line-height': `${lineHeight}px` } as CSSProperties} onKeyDown={onEscape}>
+      {/* In a window the line stays at the top as the window scrolls; its `before:` band covers the window's own top padding,
+          where scrolled text showed above it (a chapter read under it, 2026-12-14). */}
+      <div ref={lineRef} className={surface === 'window' ? `sticky top-0 z-10 -mx-1 bg-white px-1 pb-1 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:bg-white dark:bg-gray-900 dark:before:bg-gray-900 ${wide ? 'before:h-5' : 'before:h-2.5'}` : 'w-full'}>
         <div
           className={`flex items-center gap-2 rounded-xl border bg-white pl-3.5 transition dark:bg-gray-950 ${wide ? 'h-[52px] pr-2' : 'h-12 pr-1'} ${focused
             ? 'border-indigo-500 ring-[3px] ring-indigo-500/20 dark:border-indigo-400 dark:ring-indigo-400/25'
@@ -606,6 +634,7 @@ export function BibleSearch({ bible, locale, wide, surface, hereBook = null, aut
             onHowTo={onResultHowTo}
             onToggleBooks={onResultToggleBooks}
             actionLabel={actionLabel}
+            readLabels={readLabels}
           />
         </div>
       ) : null}
