@@ -2,6 +2,7 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import React from 'react';
 
 import EditableTitle from '@/components/common/EditableTitle';
+import { PENCIL_AFTER_TEXT, TEXT_BEFORE_PENCIL } from '@/components/common/pencilAtTextEnd';
 import '@testing-library/jest-dom';
 import { runScenarios } from '@test-utils/scenarioRunner';
 import { manualTextFieldScenarios } from '@test-utils/manualTextFieldScenarios';
@@ -68,6 +69,16 @@ describe('EditableTitle Component', () => {
         { afterEachScenario: cleanup }
       );
     });
+  });
+
+  it('keeps the pencil right after the last word of the title, not beside its box', () => {
+    render(<EditableTitle {...defaultProps} />);
+    const title = screen.getByRole('heading', { name: defaultProps.initialTitle });
+    const pencil = screen.getByRole('button', { name: 'Edit' });
+    expect(title.nextElementSibling).toBe(pencil);
+    expect(title).toHaveClass(...TEXT_BEFORE_PENCIL.split(' '));
+    expect(pencil).toHaveClass(...PENCIL_AFTER_TEXT.split(' '));
+    expect(pencil.parentElement).not.toHaveClass('flex');
   });
 
   describe('Edit Mode', () => {

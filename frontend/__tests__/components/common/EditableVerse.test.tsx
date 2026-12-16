@@ -2,6 +2,7 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import React from 'react';
 
 import EditableVerse from '@/components/common/EditableVerse';
+import { PENCIL_AFTER_TEXT, TEXT_BEFORE_PENCIL } from '@/components/common/pencilAtTextEnd';
 import hoverActions from '@/components/ui/HoverActions.module.css';
 import '@testing-library/jest-dom';
 import { runScenarios } from '@test-utils/scenarioRunner';
@@ -79,6 +80,15 @@ describe('EditableVerse Component', () => {
       expect(pencil.className).not.toMatch(/opacity-0|group-hover/);
       pencil.focus();
       expect(pencil).toHaveFocus();
+    });
+
+    it('flows right after the last word of the verse, not beside its box', () => {
+      render(<EditableVerse {...defaultProps} />);
+      const pencil = screen.getByRole('button', { name: 'Edit' });
+      expect(pencil.previousElementSibling).toHaveTextContent(defaultProps.initialVerse);
+      expect(pencil.previousElementSibling).toHaveClass(...TEXT_BEFORE_PENCIL.split(' '));
+      expect(pencil).toHaveClass(...PENCIL_AFTER_TEXT.split(' '));
+      expect(pencil.parentElement).not.toHaveClass('flex');
     });
   });
 

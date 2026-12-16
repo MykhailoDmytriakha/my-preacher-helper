@@ -6,6 +6,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { useTranslation } from '@locales/useTranslation';
 
+import { PENCIL_AFTER_TEXT, TEXT_BEFORE_PENCIL } from './pencilAtTextEnd';
+
 import type { ManualTextBinding } from './manualTextBinding';
 
 interface EditableTitleProps {
@@ -156,17 +158,16 @@ const EditableTitle: React.FC<EditableTitleProps> = ({
           {error && <p id="title-error" className="col-span-full text-red-500 text-xs">{sayFailure(error, t)}</p>}
         </div>
       ) : (
-        <div className="flex items-center gap-2 min-w-0">
-           <h1 className={`${textSizeClass} font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent break-words flex-shrink min-w-0`}>
-            {editedTitle} {/* Display editedTitle which reflects initialTitle */}
-          </h1>
+        // The gradient is the block's, so every line of a long title starts blue; the words and the pencil flow inside it.
+        <div className={`min-w-0 bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text font-bold [overflow-wrap:anywhere] ${textSizeClass}`}>
+          <h1 className={`${TEXT_BEFORE_PENCIL} ${textSizeClass} text-transparent`}>{editedTitle}</h1>
           <button
             onClick={handleEditClick}
-            className={`${buttonPaddingClass} text-gray-500 dark:text-gray-400 transition-colors hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full disabled:opacity-50 disabled:hover:bg-transparent`}
+            className={`${PENCIL_AFTER_TEXT} ${buttonPaddingClass} text-gray-500 dark:text-gray-400 transition-colors hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full disabled:opacity-50 disabled:hover:bg-transparent`}
             disabled={editDisabled}
             title={t('common.edit')}
           >
-            <PencilIcon className={`w-4 h-4 sm:${buttonSizeClass.replace('w-','').replace('h-','w-').replace('w-','h-')}`} /> {/* Adjusted pencil icon size slightly */} 
+            <PencilIcon className="h-4 w-4" />
           </button>
         </div>
       )}

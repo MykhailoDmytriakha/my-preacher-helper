@@ -7,6 +7,7 @@ import hoverActions from '@/components/ui/HoverActions.module.css';
 import { sayFailure, type FailureWords } from '@/utils/actionFailureMessage';
 import { useTranslation } from '@locales/useTranslation';
 
+import { PENCIL_AFTER_TEXT, TEXT_BEFORE_PENCIL } from './pencilAtTextEnd';
 import ScriptureOpening from './ScriptureOpening';
 
 import type { ManualTextBinding } from './manualTextBinding';
@@ -196,13 +197,13 @@ const EditableVerse: React.FC<EditableVerseProps> = ({
           </div>
         </div>
       ) : (
-        <div className={`flex items-center gap-2 min-w-0 ${hoverActions.row}`}>
-          <p className={`${textSizeClass} text-gray-600 dark:text-gray-300 font-medium whitespace-pre-line break-words flex-grow`}>
+        <div className={`min-w-0 [overflow-wrap:anywhere] ${textSizeClass} ${hoverActions.row}`}>
+          <p className={`${TEXT_BEFORE_PENCIL} whitespace-pre-line font-medium text-gray-600 dark:text-gray-300`}>
             <ScriptureOpening text={initialVerse} places={verseReferences} onOpen={onOpenReference} />
           </p>
           <button
             onClick={handleEditClick}
-            className={`${buttonPaddingClass} text-gray-500 dark:text-gray-400 ${hoverActions.actions} transition-opacity hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full disabled:opacity-50 disabled:hover:bg-transparent`}
+            className={`${PENCIL_AFTER_TEXT} ${buttonPaddingClass} text-gray-500 dark:text-gray-400 ${hoverActions.actions} transition-opacity hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full disabled:opacity-50 disabled:hover:bg-transparent`}
             disabled={editDisabled}
             title={t('common.edit')}
           >
