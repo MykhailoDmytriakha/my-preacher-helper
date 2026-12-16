@@ -66,6 +66,9 @@ jest.mock('next/navigation', () => ({
   usePathname: () => '/sermons/sermon-1/plan/manual',
 }));
 
+// The header's menu is not this file's subject, and in jsdom it breaks a fired `beforeunload`: Headless UI then puts the native
+// `HTMLElement.prototype.focus` back, which user-event has replaced by a getter no one may write to. A browser has no such getter.
+jest.mock('@/components/plan/PreachButton', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/hooks/useSermonNoteLinks', () => ({ useSourceNotes: () => ({ notes: [], missingIds: [], loading: false }) }));
 jest.mock('@/(pages)/(private)/sermons/[id]/plan/planApi', () => ({ generateNotePlanContent: jest.fn() }));
 

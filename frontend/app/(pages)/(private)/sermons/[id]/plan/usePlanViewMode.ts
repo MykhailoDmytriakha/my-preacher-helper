@@ -3,9 +3,14 @@ import { useCallback, useMemo, useRef } from "react";
 
 import type { PlanViewMode } from "./types";
 
+/** The address's mark of preaching from the thoughts. Beside `planView=preaching`, never instead of it: the offline shell, the
+ *  page chrome and the breadcrumbs know preaching by that one. */
+const PREACH_BY = "by";
+const BY_THOUGHTS = "thoughts";
+
 /**
  * Hook to manage plan view mode state via query parameters.
- * Supports: overlay, immersive, preaching.
+ * Supports: overlay, immersive, preaching — and preaching from the thoughts (`&by=thoughts`).
  */
 export default function usePlanViewMode() {
   const router = useRouter();
@@ -26,7 +31,7 @@ export default function usePlanViewMode() {
   }, [planViewParam]);
 
   const updateMode = useCallback(
-    (newMode: PlanViewMode | null, { replace = true }: { replace?: boolean } = {}) => {
+    (newMode: PlanViewMode | null, { replace = true, byThoughts = false }: { replace?: boolean; byThoughts?: boolean } = {}) => {
       if (!pathname) return;
 
       const paramsCopy = new URLSearchParams(searchParams.toString());
@@ -35,6 +40,8 @@ export default function usePlanViewMode() {
       } else {
         paramsCopy.delete("planView");
       }
+      if (byThoughts) paramsCopy.set(PREACH_BY, BY_THOUGHTS);
+      else paramsCopy.delete(PREACH_BY);
 
       const query = paramsCopy.toString();
       const targetUrl = query ? `${pathname}?${query}` : pathname;
@@ -58,6 +65,10 @@ export default function usePlanViewMode() {
     () => updateMode("preaching", { replace: false }),
     [updateMode]
   );
+  const openPreachingByThoughts = useCallback(
+    () => updateMode("preaching", { replace: false, byThoughts: true }),
+    [updateMode]
+  );
   const close = useCallback(() => updateMode(null), [updateMode]);
 
   return {
@@ -66,9 +77,11 @@ export default function usePlanViewMode() {
     overlayReturnFocus,
     openImmersive,
     openPreaching,
+    openPreachingByThoughts,
     close,
     isOverlay: mode === "overlay",
     isImmersive: mode === "immersive",
     isPreaching: mode === "preaching",
+    isByThoughts: mode === "preaching" && searchParams.get(PREACH_BY) === BY_THOUGHTS,
   };
 }

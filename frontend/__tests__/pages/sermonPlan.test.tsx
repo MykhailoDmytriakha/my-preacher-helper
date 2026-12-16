@@ -603,6 +603,79 @@ describe('Sermon Plan Page UI Smoke Test', () => {
     expect(screen.queryByTestId('sermon-plan-page-container')).not.toBeInTheDocument();
   });
 
+  describe('preaching from the thoughts', () => {
+    const preacher = (over: Record<string, unknown> = {}) => ({
+      ...defaultSermon(),
+      thoughts: [
+        { id: 't-first', text: 'Pride goes before destruction', outlinePointId: 'intro-p1', tags: [], date: '2024-01-01' },
+        { id: 't-loose', text: 'A thought on no point', tags: [], date: '2024-01-01' },
+      ],
+      outline: { introduction: [{ id: 'intro-p1', text: 'Intro Point 1' }], main: [{ id: 'main-p1', text: 'Main Point 1' }], conclusion: [] },
+      thoughtsBySection: { introduction: ['t-first'], main: ['t-loose'], conclusion: [], ambiguous: [] },
+      structure: undefined,
+      planText: {}, plan: undefined, draft: undefined,
+      ...over,
+    });
+
+    it('shows the thoughts under their points though no plan is written and the thoughts are not all sorted', async () => {
+      mockSearchParams = new URLSearchParams('planView=preaching&by=thoughts');
+      openSermon(preacher());
+      renderWithQueryClient(<SermonPlanPage />);
+
+      expect(await screen.findByTestId('preaching-timer')).toBeInTheDocument();
+      const introduction = screen.getByTestId('preaching-thoughts-introduction');
+      expect(within(introduction).getByRole('heading', { name: 'Intro Point 1' })).toBeInTheDocument();
+      expect(introduction).toHaveTextContent('Pride goes before destruction');
+      // A point without thoughts keeps its place; a thought on no point closes the part.
+      expect(screen.getByTestId('preaching-thoughts-main')).toHaveTextContent(/Main Point 1.*A thought on no point/);
+      expect(screen.queryByText('The plan is not assembled yet')).not.toBeInTheDocument();
+    });
+
+    it('leaves the plan\'s own text out of it, and the thoughts out of preaching by the plan', async () => {
+      const written = preacher({ planText: { 'intro-p1': 'What I wrote in the plan' } });
+      mockSearchParams = new URLSearchParams('planView=preaching&by=thoughts');
+      openSermon(written);
+      const { unmount } = renderWithQueryClient(<SermonPlanPage />);
+      expect(await screen.findByTestId('preaching-thoughts-introduction')).not.toHaveTextContent('What I wrote in the plan');
+      unmount();
+
+      mockSearchParams = new URLSearchParams('planView=preaching');
+      openSermon(written);
+      renderWithQueryClient(<SermonPlanPage />);
+      expect(await screen.findByText(/What I wrote in the plan/)).toBeInTheDocument();
+      expect(screen.queryByText(/Pride goes before destruction/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('preaching-thoughts-introduction')).not.toBeInTheDocument();
+    });
+
+    it('is offered on the screen that stands before an unassembled plan, with what stays out of it', async () => {
+      openSermon(preacher({ thoughtsBySection: { introduction: ['t-first'], main: [], conclusion: [], ambiguous: ['t-loose'] } }));
+      renderWithQueryClient(<SermonPlanPage />);
+      const door = await screen.findByRole('button', { name: /plan\.preachByThoughts/ });
+      expect(door).toHaveTextContent('plan.preachThoughtsLeftOut');
+      fireEvent.click(door);
+      expect(mockPush).toHaveBeenLastCalledWith('/sermons/test-sermon-id/plan?planView=preaching&by=thoughts', { scroll: false });
+    });
+
+    it('is not offered when there are no thoughts', async () => {
+      openSermon(preacher({ thoughts: [], thoughtsBySection: undefined }));
+      renderWithQueryClient(<SermonPlanPage />);
+      expect(await screen.findByText('The plan is not assembled yet')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /plan\.preachByThoughts/ })).not.toBeInTheDocument();
+    });
+
+    it('keeps the pulpit when the last thought leaves the sermon on another device', async () => {
+      mockSearchParams = new URLSearchParams('planView=preaching&by=thoughts');
+      openSermon(preacher());
+      renderWithQueryClient(<SermonPlanPage />);
+      const timer = await screen.findByTestId('preaching-timer');
+      await act(async () => { await harness.remote({ thoughtsBySection: { introduction: [], main: [], conclusion: [], ambiguous: ['t-first', 't-loose'] },
+        thoughts: (harness.server.value?.thoughts as Array<Record<string, unknown>>).map(({ outlinePointId: _point, ...rest }) => rest) as never }); });
+      await waitFor(() => expect(screen.getByTestId('preaching-thoughts-introduction')).toHaveTextContent('Intro Point 1No thoughts'));
+      // The very same timer, not a new one: a running count survives.
+      expect(screen.getByTestId('preaching-timer')).toBe(timer);
+    });
+  });
+
   it('shows progress overlays when timer state is provided in preaching view', async () => {
     mockSearchParams = new URLSearchParams('planView=preaching');
     renderWithQueryClient(<SermonPlanPage />);

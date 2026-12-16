@@ -389,10 +389,12 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
     overlayReturnFocus,
     openImmersive,
     openPreaching,
+    openPreachingByThoughts,
     close: closePlanView,
     isOverlay,
     isImmersive,
     isPreaching,
+    isByThoughts,
   } = usePlanViewMode();
   /**
    * WHAT IS ON SCREEN IS WHAT GETS READ, PREACHED AND EXPORTED.
@@ -477,6 +479,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
         t={t}
         timerState={timerState}
         isPlanPreaching
+        byThoughts={isByThoughts}
         planViewMode="preaching"
         noContentText={noContentText}
         preachingDuration={null}
@@ -526,6 +529,7 @@ function ManualConspectusContent({ source, recovery, readOnly: copyReadOnly = fa
           onRequestPlanOverlay={openOverlay}
           onRequestPreachingMode={openPreaching}
           onStartPreachingMode={openPreaching}
+          onPreachByThoughts={openPreachingByThoughts}
           readOnly={readOnly}
         />
 

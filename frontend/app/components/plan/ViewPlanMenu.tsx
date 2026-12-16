@@ -5,7 +5,7 @@ import { SERMON_SECTION_COLORS } from "@/utils/themeColors";
 import { useTranslation } from "@locales/useTranslation";
 
 import PlanSectionDialog, { type PlanSection } from './PlanSectionDialog';
-
+import PreachButton from './PreachButton';
 
 interface ViewPlanMenuProps {
   combinedPlan: {
@@ -19,6 +19,9 @@ interface ViewPlanMenuProps {
   onRequestPlanOverlay: (opener?: HTMLElement) => void;
   onRequestPreachingMode?: () => void;
   onStartPreachingMode?: () => void;
+  /** Preaching from the sermon's thoughts: present when there are thoughts to preach from. */
+  onPreachByThoughts?: () => void;
+  thoughtsLeftOut?: number;
 }
 
 const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({
@@ -29,6 +32,8 @@ const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({
   onRequestPlanOverlay,
   onRequestPreachingMode,
   onStartPreachingMode,
+  onPreachByThoughts,
+  thoughtsLeftOut,
 }) => {
   const { t } = useTranslation();
 
@@ -100,19 +105,11 @@ const ViewPlanMenu: React.FC<ViewPlanMenuProps> = ({
       )}
       </div>
 
-      <button
-        onClick={() => {
-          if (onStartPreachingMode) {
-            onStartPreachingMode();
-          } else if (onRequestPreachingMode) {
-            onRequestPreachingMode();
-          }
-        }}
-        className="flex items-center justify-center gap-2 px-4 py-1.5 text-sm font-medium rounded-md transition-colors bg-green-700 text-white hover:bg-green-800 w-full sm:w-auto"
-      >
-        <ScrollText className="h-6 w-6" />
-        {t("plan.preachButton") || "Preach"}
-      </button>
+      <PreachButton
+        onPreach={() => (onStartPreachingMode ?? onRequestPreachingMode)?.()}
+        onPreachByThoughts={onPreachByThoughts}
+        leftOut={thoughtsLeftOut}
+      />
     </div>
     {selectedSection && (
       <PlanSectionDialog section={selectedSection} markdown={combinedPlan[selectedSection]} onClose={closeSectionModal} />

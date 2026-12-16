@@ -17,6 +17,6 @@ Safari in the iPad simulator obeys the same rule and shows it in its own toolbar
 
 ## Why
 
-- 2026-12-15, the owner's iPad (27.2): the orange series chip of a sermon glowed through the strip by the clock. The bar was `bg-gray-950/95 backdrop-blur`. Source read: WebKit `LocalFrameView::fixedContainerEdges`.
+- 2026-12-15, the owner's iPad (27.2): the orange series chip of a sermon glowed through the strip by the clock. The bar was `bg-gray-950/95 backdrop-blur`. Source read: WebKit `LocalFrameView::fixedContainerEdges`. With the solid bar the strip is clean in the installed app: the owner checked version 9a29afb.
 
 See also: `.howto/debug-on-ipad.md` · `.howto/lend-the-phone-header.md`

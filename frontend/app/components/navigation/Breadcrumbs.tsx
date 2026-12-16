@@ -524,7 +524,8 @@ export default function Breadcrumbs({ forceShow = false }: { forceShow?: boolean
       });
     }
 
-    if (segments.at(-1) === 'manual' && searchParams?.get('source') === 'note' && crumbs.length) {
+    const isNotePlan = segments.at(-1) === 'manual' && searchParams?.get('source') === 'note';
+    if (isNotePlan && crumbs.length) {
       // The default matters: until i18n loads, a person reads this word, not a key.
       crumbs[crumbs.length - 1].label = t('plan.fromNote.mode', { defaultValue: 'From note' });
     }
@@ -537,7 +538,9 @@ export default function Breadcrumbs({ forceShow = false }: { forceShow?: boolean
         lastCrumb.isCurrent = false;
         // Reconstruct href for the plan page (assuming the last segment path is correct)
         // If the last segment was 'plan', currentPath already points to /sermons/ID/plan
-        lastCrumb.href = crumbs[crumbs.length - 1].href || pathname || undefined;
+        // A plan from a note keeps its mark: without it the link opened the hand-written editor.
+        const planPage = crumbs[crumbs.length - 1].href || pathname || undefined;
+        lastCrumb.href = isNotePlan && planPage ? `${planPage}?source=note` : planPage;
       }
 
       // Append Preaching crumb

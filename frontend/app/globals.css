@@ -157,6 +157,11 @@ input[type="search"]::-webkit-search-results-decoration {
   font-size: calc(1.125rem * var(--text-scale));
 }
 
+.prose-scaled h5,
+.prose-scaled h6 {
+  font-size: calc(1rem * var(--text-scale));
+}
+
 .prose-scaled li,
 .prose-scaled ul,
 .prose-scaled ol {

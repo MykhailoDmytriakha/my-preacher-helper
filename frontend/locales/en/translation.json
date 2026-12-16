@@ -3022,6 +3022,12 @@
       "exegeticalDesc": "More thoughts and examples"
     },
     "preachButton": "Preach",
+    "preachOptions": "Ways to preach",
+    "preachByPlan": "Preach from the plan",
+    "preachByThoughts": "Preach from thoughts",
+    "thoughtsWithoutPoint": "Without a point",
+    "preachThoughtsLeftOut_one": "{{count}} thought under consideration will not be shown",
+    "preachThoughtsLeftOut_other": "{{count}} thoughts under consideration will not be shown",
     "customTime": "Custom Time",
     "selectDuration": "Select Duration",
     "setPreachingTimer": "Set Preaching Timer",

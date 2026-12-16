@@ -144,6 +144,20 @@ describe('Breadcrumbs', () => {
     expect(screen.queryByText('plan.fromNote.mode')).not.toBeInTheDocument();
   });
 
+  it.each([['note', '/sermons/test-id/plan/manual?source=note'], [null, '/sermons/test-id/plan/manual']])(
+    'leads from preaching back to the editor it was opened from (source=%s)', (source, href) => {
+      mockUsePathname.mockReturnValue('/sermons/test-id/plan/manual');
+      mockUseSearchParams.mockReturnValue({ get: jest.fn((key: string) => (key === 'source' ? source : key === 'planView' ? 'preaching' : null)) });
+      mockUseSermon.mockReturnValue({ sermon: { id: 'test-id', title: 'Test Sermon' } });
+      mockUseSeriesRead.mockReturnValue({ series: null });
+      mockUsePrayerDetail.mockReturnValue({ prayer: null });
+
+      render(<Breadcrumbs forceShow />);
+
+      const links = screen.getAllByRole('link');
+      expect(links[links.length - 1]).toHaveAttribute('href', href);
+    });
+
   it('should show Sermons > Sermon Title for sermons detail page', () => {
     const mockSermon = { id: 'test-id', title: 'Test Sermon' };
     mockUsePathname.mockReturnValue('/sermons/test-id');

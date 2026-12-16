@@ -30,6 +30,7 @@ import { persistedWrite, refusedWrite, type WriteSubmission } from '@/utils/reco
 import { hasPlan } from "@/utils/sermonPlanAccess";
 import { getVisualOrderedThoughtsForOutlinePoint } from "@/utils/sermonVisualOrder";
 import { SERMON_SECTION_COLORS } from "@/utils/themeColors";
+import { preachableThoughts } from "@/utils/thoughtsForPreaching";
 import { addressWithout } from "@/utils/urlUtils";
 import { writeFailureTranslationKey } from '@/utils/writeRecovery';
 import { useTranslation } from "@locales/useTranslation";
@@ -138,10 +139,12 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     overlayReturnFocus,
     openImmersive: handleOpenPlanImmersive,
     openPreaching: handleOpenPlanPreaching,
+    openPreachingByThoughts: handleOpenPreachingByThoughts,
     close: handleClosePlanView,
     isOverlay: isPlanOverlay,
     isImmersive: isPlanImmersive,
     isPreaching: isPlanPreaching,
+    isByThoughts: isPreachingByThoughts,
   } = usePlanViewMode();
 
   // Handle switching to structure view
@@ -754,6 +757,12 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     // Use push so that router.back() from preaching returns to this plan page, not to sermon/dashboard
     handleOpenPlanPreaching();
   }, [handleOpenPlanPreaching]);
+  // Counted once per sermon: the preaching timer redraws this page every second.
+  const thoughtsToPreach = useMemo(() => (sermon ? preachableThoughts(sermon) : { shown: 0, leftOut: 0 }), [sermon]);
+  const handlePreachByThoughts = useCallback(() => {
+    setPreachingDuration(null);
+    handleOpenPreachingByThoughts();
+  }, [handleOpenPreachingByThoughts]);
 
   // Alias for compatibility with ViewPlanMenu component
   const handleOpenTimePicker = handleStartPreachingMode;
@@ -963,7 +972,9 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
     />
   );
 
-  if (!readiness.ready && !hasPlan(sermon)) {
+  // Preaching from the thoughts needs the thoughts, not a plan: an unwritten one never stands in its way. And nothing
+  // that arrives from another device swaps the pulpit for this screen, its timer running.
+  if (!readiness.ready && !hasPlan(sermon) && !isPreachingByThoughts) {
     return (
       <div className="p-8 text-center max-w-2xl mx-auto">
         {orphanArea}
@@ -1016,6 +1027,12 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
           >
             {t("plan.writeByHand")}
           </Button>
+          {thoughtsToPreach.shown > 0 && <Button onClick={handlePreachByThoughts} variant="secondary" className="px-6 py-3 text-base">
+            {t("plan.preachByThoughts")}
+            {thoughtsToPreach.leftOut > 0 && <span className="block text-xs font-normal opacity-90">
+              {t("plan.preachThoughtsLeftOut", { count: thoughtsToPreach.leftOut })}
+            </span>}
+          </Button>}
         </div>
       </div>
     );
@@ -1058,6 +1075,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         t={t}
         timerState={preachingTimerState}
         isPlanPreaching={isPlanPreaching}
+        byThoughts={isPreachingByThoughts}
         planViewMode={planViewMode}
         noContentText={noContentText}
         preachingDuration={preachingDuration}
@@ -1089,6 +1107,7 @@ function PlanPageContent({ source, recovery, readOnly = false, wayIn }: {
         onRequestPlanOverlay={handleOpenPlanOverlay}
         onRequestPreachingMode={handleOpenTimePicker}
         onStartPreachingMode={handleStartPreachingMode}
+        onPreachByThoughts={handlePreachByThoughts}
         getExportContent={getExportContent}
         getPdfContent={getPdfContent}
         readOnly={readOnly}

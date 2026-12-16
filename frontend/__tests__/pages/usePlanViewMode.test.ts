@@ -1,6 +1,7 @@
 import { renderHook, act } from "@testing-library/react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import usePlanViewMode from "@/(pages)/(private)/sermons/[id]/plan/usePlanViewMode";
+import { isPreachingShellDocument } from "@/utils/offlineShellRoutes";
 
 jest.mock("next/navigation", () => ({
   useRouter: jest.fn(),
@@ -34,6 +35,27 @@ describe("usePlanViewMode", () => {
     const { result } = renderHook(() => usePlanViewMode());
     expect(result.current.mode).toBe("overlay");
     expect(result.current.isOverlay).toBe(true);
+  });
+
+  it("marks preaching from the thoughts beside the preaching view, and takes the mark away with it", () => {
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams("source=note"));
+    const { result, rerender } = renderHook(() => usePlanViewMode());
+    act(() => result.current.openPreachingByThoughts());
+    // Every reader of the address (the offline shell, the chrome, the breadcrumbs) still sees `planView=preaching`.
+    expect(mockPush).toHaveBeenCalledWith(`${mockPathname}?source=note&planView=preaching&by=thoughts`, { scroll: false });
+    expect(isPreachingShellDocument(new URL(mockPush.mock.calls[0][0], 'https://app.test'))).toBe(true);
+
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams("planView=preaching&by=thoughts"));
+    rerender();
+    expect(result.current).toMatchObject({ isPreaching: true, isByThoughts: true });
+    act(() => result.current.openPreaching());
+    expect(mockPush).toHaveBeenLastCalledWith(`${mockPathname}?planView=preaching`, { scroll: false });
+    act(() => result.current.close());
+    expect(mockReplace).toHaveBeenLastCalledWith(mockPathname, { scroll: false });
+
+    (useSearchParams as jest.Mock).mockReturnValue(new URLSearchParams("planView=overlay&by=thoughts"));
+    rerender();
+    expect(result.current.isByThoughts).toBe(false);
   });
 
   it("returns null when planView param is invalid", () => {

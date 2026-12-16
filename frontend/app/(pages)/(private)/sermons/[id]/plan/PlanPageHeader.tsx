@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 
 import ScriptureOpening from "@/components/common/ScriptureOpening";
 import ExportButtons from "@/components/ExportButtons";
@@ -15,6 +15,7 @@ import { normalizePlanArrows } from "@/utils/markdownUtils";
 import { planMarkdownToPlainText } from "@/utils/planHierarchy";
 import { renderPlanWithFallback, type PlanTextMap } from "@/utils/planText";
 import { getSermonPlanData } from "@/utils/sermonPlanAccess";
+import { preachableThoughts } from "@/utils/thoughtsForPreaching";
 
 import { PlanModeSwitch } from "./PlanModeSwitch";
 
@@ -89,6 +90,8 @@ export interface PlanPageHeaderProps {
   onRequestPlanOverlay: (opener?: HTMLElement) => void;
   onRequestPreachingMode: () => void;
   onStartPreachingMode: () => void;
+  /** Preaching from the sermon's thoughts; offered while any of them stands in a part of the sermon. */
+  onPreachByThoughts: () => void;
   /**
    * The paired screen's builder does MORE than assemble the plan: asked for `type:
    * "thoughts"` it exports the thoughts instead. Sharing the header must not quietly take
@@ -114,6 +117,7 @@ export default function PlanPageHeader({
   onRequestPlanOverlay,
   onRequestPreachingMode,
   onStartPreachingMode,
+  onPreachByThoughts,
   getExportContent,
   getPdfContent,
   readOnly = false,
@@ -123,6 +127,8 @@ export default function PlanPageHeader({
   // Leaving for the Bible saves the cells being edited first, as switching editors does.
   const { here, locale, openHref: openInBible } = useOpenInBible(beforeSwitch, `/sermons/${sermonId}/plan`);
   const [showSectionMenu, setShowSectionMenu] = useState(false);
+
+  const thoughts = useMemo(() => preachableThoughts(sermon), [sermon]);
 
   const noContentText = t("plan.noContent");
 
@@ -225,6 +231,8 @@ export default function PlanPageHeader({
           onRequestPlanOverlay={onRequestPlanOverlay}
           onRequestPreachingMode={onRequestPreachingMode}
           onStartPreachingMode={onStartPreachingMode}
+          onPreachByThoughts={thoughts.shown > 0 ? onPreachByThoughts : undefined}
+          thoughtsLeftOut={thoughts.leftOut}
         />
 
         <ExportButtons

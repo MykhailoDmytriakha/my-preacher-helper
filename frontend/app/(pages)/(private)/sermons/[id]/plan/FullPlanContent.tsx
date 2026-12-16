@@ -17,8 +17,10 @@ import {
   TRANSLATION_SECTIONS_CONCLUSION,
   TRANSLATION_SECTIONS_MAIN,
 } from "./constants";
+import PreachingThoughtsBody from "./PreachingThoughtsBody";
 
 import type { CombinedPlan, PlanTimerState, SermonSectionKey } from "./types";
+import type { PreachingThoughts } from "@/utils/thoughtsForPreaching";
 
 const MarkdownRenderer = ({
   markdown,
@@ -46,6 +48,8 @@ export interface FullPlanContentProps {
   keepVisibleTop?: RefObject<HTMLElement | null>;
   /** The sermon's language (`sermonLanguage`): its words decide a book Russian and Ukrainian write alike. */
   sermonWrittenIn?: AppLocale | null;
+  /** Preaching from the thoughts: each part shows these instead of the plan's text. */
+  thoughts?: PreachingThoughts | null;
 }
 
 export default function FullPlanContent({
@@ -58,6 +62,7 @@ export default function FullPlanContent({
   noContentText,
   keepVisibleTop,
   sermonWrittenIn = null,
+  thoughts = null,
 }: FullPlanContentProps) {
   // The sermon's verse opens over the plan: preaching, its timer and the place in the plan stay as they are.
   const { locale } = useAppLocale();
@@ -187,6 +192,10 @@ export default function FullPlanContent({
     </span>;
   };
 
+  const partBody = (section: SermonSectionKey, whenEmpty: string) => thoughts
+    ? <PreachingThoughtsBody section={section} part={thoughts[section]} t={t} />
+    : <MarkdownRenderer markdown={combinedPlan[section] || whenEmpty} section={section} />;
+
   // Every reference in the plan opens over it, as the sermon's verse does: "Быт. 6:13" mid-sentence too.
   return (
     <ScriptureLinks onOpen={setVerse} writtenIn={written}>
@@ -224,10 +233,7 @@ export default function FullPlanContent({
           {sectionTime("introduction")}
         </h2>
         <div className={`relative z-10 pl-2 border-l-4 ${introductionToneClasses.border} prose-introduction`}>
-          <MarkdownRenderer
-            markdown={combinedPlan.introduction || t(TRANSLATION_KEYS.NO_CONTENT)}
-            section={SECTION_NAMES.INTRODUCTION}
-          />
+          {partBody(SECTION_NAMES.INTRODUCTION, t(TRANSLATION_KEYS.NO_CONTENT))}
         </div>
       </div>
 
@@ -247,10 +253,7 @@ export default function FullPlanContent({
           {sectionTime("main")}
         </h2>
         <div className={`relative z-10 pl-2 border-l-4 ${mainToneClasses.border} prose-main`}>
-          <MarkdownRenderer
-            markdown={combinedPlan.main || noContentText}
-            section={SECTION_NAMES.MAIN}
-          />
+          {partBody(SECTION_NAMES.MAIN, noContentText)}
         </div>
       </div>
 
@@ -267,10 +270,7 @@ export default function FullPlanContent({
           {sectionTime("conclusion")}
         </h2>
         <div className={`relative z-10 pl-2 border-l-4 ${conclusionToneClasses.border} prose-conclusion`}>
-          <MarkdownRenderer
-            markdown={combinedPlan.conclusion || noContentText}
-            section={SECTION_NAMES.CONCLUSION}
-          />
+          {partBody(SECTION_NAMES.CONCLUSION, noContentText)}
         </div>
       </div>
 

@@ -5,6 +5,7 @@ import Breadcrumbs from "@/components/navigation/Breadcrumbs";
 import PreachingTimer from "@/components/PreachingTimer";
 import { Sermon } from "@/models/models";
 import { sermonLanguage } from "@/utils/documentLanguage";
+import { thoughtsForPreaching } from "@/utils/thoughtsForPreaching";
 
 import FullPlanContent from "./FullPlanContent";
 import PlanMarkdownGlobalStyles from "./PlanMarkdownGlobalStyles";
@@ -18,6 +19,8 @@ interface PlanPreachingViewProps {
   timerState: PlanTimerState | null;
   isPlanPreaching: boolean;
   planViewMode: PlanViewMode | null;
+  /** Show the sermon's thoughts under their points instead of the plan's text. */
+  byThoughts?: boolean;
   noContentText: string;
   preachingDuration: number | null;
   onTimerStateChange: (timerState: PlanTimerState) => void;
@@ -32,6 +35,7 @@ export default function PlanPreachingView({
   timerState,
   isPlanPreaching,
   planViewMode,
+  byThoughts = false,
   noContentText,
   preachingDuration,
   onTimerStateChange,
@@ -40,6 +44,8 @@ export default function PlanPreachingView({
 }: PlanPreachingViewProps) {
   // The timer bar stays in sight over the verse window.
   const timerBarRef = React.useRef<HTMLDivElement | null>(null);
+  // Laid out once per sermon, not on every tick of the timer that redraws this view.
+  const thoughts = React.useMemo(() => (byThoughts ? thoughtsForPreaching(sermon) : null), [byThoughts, sermon]);
   return (
     <>
       <PlanMarkdownGlobalStyles variant="preaching" />
@@ -68,6 +74,7 @@ export default function PlanPreachingView({
                 sermonTitle={sermon.title}
                 sermonVerse={sermon.verse}
                 combinedPlan={combinedPlan}
+                thoughts={thoughts}
                 t={t}
                 timerState={timerState}
                 isPreachingMode={isPlanPreaching}

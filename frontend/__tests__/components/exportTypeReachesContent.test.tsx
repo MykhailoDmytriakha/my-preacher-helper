@@ -62,7 +62,7 @@ it('lets the hand-written plan page export the thoughts when «Thoughts» is cho
       t={(key) => key}
       onRequestPlanOverlay={jest.fn()}
       onRequestPreachingMode={jest.fn()}
-      onStartPreachingMode={jest.fn()}
+      onStartPreachingMode={jest.fn()} onPreachByThoughts={jest.fn()}
     />,
   );
   await captured.build!('plain', { includeTags: true, type: 'thoughts' });

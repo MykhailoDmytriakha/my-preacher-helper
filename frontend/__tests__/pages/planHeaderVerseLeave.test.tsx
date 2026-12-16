@@ -39,7 +39,7 @@ const renderHeader = (beforeSwitch?: () => Promise<boolean>) =>
       beforeSwitch={beforeSwitch}
       onRequestPlanOverlay={jest.fn()}
       onRequestPreachingMode={jest.fn()}
-      onStartPreachingMode={jest.fn()}
+      onStartPreachingMode={jest.fn()} onPreachByThoughts={jest.fn()}
     />
   );
 
