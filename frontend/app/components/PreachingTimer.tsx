@@ -8,7 +8,7 @@ import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { usePreachingTimer } from '@/hooks/usePreachingTimer';
 import { TimerPhase, TimerPhaseDurations } from '@/types/TimerState';
 import { canGoBackToPage } from '@/utils/modalHistory.client';
-import { SERMON_SECTION_COLORS } from '@/utils/themeColors';
+import { SERMON_SECTION_COLORS, TOP_BAR_SURFACE } from '@/utils/themeColors';
 import { useKeyboardShortcut } from '@hooks/useKeyboardShortcut';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -409,7 +409,7 @@ const PreachingTimer: React.FC<PreachingTimerProps> = ({
   return (
     <TimerErrorBoundary>
       <nav
-        className={`preaching-timer z-40 bg-gradient-to-r from-white to-gray-50 dark:from-gray-900 dark:to-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-lg ${className}`}
+        className={`preaching-timer z-40 ${TOP_BAR_SURFACE} border-b border-gray-200 dark:border-gray-700 shadow-lg ${className}`}
         role="region"
         aria-label={t("plan.timer.regionLabel", { defaultValue: "Preaching Timer Controls" })}
       >

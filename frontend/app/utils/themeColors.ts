@@ -70,6 +70,12 @@ export const APP_THEME_COLORS = {
   background: '#ffffff',
 } as const;
 
+/**
+ * The surface of every bar that can stand at the top edge of the screen: the app's bar, the preaching timer's, and the
+ * strip that lends the iPad's clock its colour (`ClockStrip`). One colour, because the system keeps the first it saw.
+ */
+export const TOP_BAR_SURFACE = 'bg-white dark:bg-gray-950';
+
 // Reader surfaces and an arrival's opaque fade share the same background.
 export const BIBLE_READER_COLORS = {
   surface: '[--bible-reader-surface:#ffffff] dark:[--bible-reader-surface:#111827] [background-color:var(--bible-reader-surface)]',

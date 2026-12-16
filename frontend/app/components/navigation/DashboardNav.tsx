@@ -23,7 +23,7 @@ import { sermonIsMissing, useSermonRead } from '@/hooks/useSermonRead';
 import { useShellPathname } from "@/hooks/useShellPathname";
 import { recordDiagnostic } from "@/utils/appDiagnostics";
 import { debugLog } from "@/utils/debugMode";
-import { getNavItemTheme } from "@/utils/themeColors";
+import { getNavItemTheme, TOP_BAR_SURFACE } from "@/utils/themeColors";
 import { getSermonModeUrl } from "@/utils/urlUtils";
 import { isConductRoute } from '@/utils/usageGrace';
 import { useTranslation } from "@locales/useTranslation";
@@ -476,11 +476,9 @@ export default function DashboardNav({ syncNotices }: { syncNotices?: ReactNode 
   const renderNavigation = (usageGrace: UsageGraceViewModel | null) => {
     // The indicators that exist, in the phone's own row or in a page's open header.
     const indicators = <>{usageGrace && <UsageGraceIndicator model={usageGrace} placement="mobile" />}<AppUpdateButton /><OfflineIndicator /></>;
-    // A SOLID COLOUR, NO BLUR. In the app installed on an iPad, iPadOS 26 and later paint the strip with the clock from the
-    // bar at the top of the page: a solid one lends it its colour; a see-through or blurred one leaves the page showing
-    // through the strip as a matte smear (the owner, 2026-12-15; WebKit `LocalFrameView::fixedContainerEdges`).
+    // A solid colour, no blur: the same the iPad's clock strip takes (`ClockStrip`), or the page smears through it.
     return (
-    <nav className="sticky top-0 z-40 [&:has(>[data-sync-notice-open])]:z-[60] border-b border-gray-200 bg-white shadow-sm dark:border-gray-700/70 dark:bg-gray-950">
+    <nav className={`sticky top-0 z-40 [&:has(>[data-sync-notice-open])]:z-[60] border-b border-gray-200 shadow-sm dark:border-gray-700/70 ${TOP_BAR_SURFACE}`}>
       <div className={`relative w-full px-4 sm:px-6 lg:px-8 ${modeToggle ? 'lg:grid lg:h-16 lg:grid-cols-[max-content_minmax(0,1fr)_max-content] lg:items-center lg:gap-4' : ''}`}>
         {/* Desktop Layout */}
         <div className={modeToggle ? 'hidden lg:contents' : 'hidden lg:flex h-16 items-center gap-4 relative'}>
