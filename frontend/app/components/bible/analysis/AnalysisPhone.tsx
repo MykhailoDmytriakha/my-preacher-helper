@@ -78,7 +78,7 @@ export function AnalysisPhoneBar({ place, mode, hidden, backLabel, onClose, onMo
   const placeLook = 'min-w-0 flex-1 truncate px-1.5 text-left text-base font-bold text-gray-900 dark:text-gray-50';
   return (
     <header data-testid="analysis-phone-bar" data-hidden={hidden ? 'true' : undefined} inert={hidden}
-      className={`absolute inset-x-0 top-0 z-20 border-b border-gray-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur transition-transform duration-200 ease-out motion-reduce:transition-none dark:border-gray-800 dark:bg-gray-950/95 ${hidden ? '-translate-y-full' : ''}`}>
+      className={`absolute inset-x-0 top-0 z-20 border-b border-gray-200 bg-white pt-[env(safe-area-inset-top)] transition-transform duration-200 ease-out motion-reduce:transition-none dark:border-gray-800 dark:bg-gray-950 ${hidden ? '-translate-y-full' : ''}`}>
       <div className="flex h-12 items-center gap-1 px-2">
         {editing ? null : (
           <button type="button" onClick={onClose} aria-label={backLabel ?? t('analysis.back')} className={ICON_BUTTON}>

@@ -109,4 +109,17 @@ describe('DashboardNav active state', () => {
     expect(activeLinks[0]).toHaveTextContent('Панель');
     expect(screen.getByRole('link', { name: /Проповеди/ })).not.toHaveAttribute('aria-current');
   });
+
+  // iPadOS paints the strip with the clock from this bar's colour; see-through or blurred, the page smears through it.
+  it('is a solid bar in both themes: no blur and no see-through background', () => {
+    const { container } = render(
+      <TestProviders>
+        <DashboardNav />
+      </TestProviders>
+    );
+
+    const classes = Array.from(container.querySelector('nav')!.classList);
+    expect(classes).toEqual(expect.arrayContaining(['sticky', 'top-0', 'bg-white', 'dark:bg-gray-950']));
+    expect(classes.filter((name) => /backdrop-/.test(name) || /(^|:)bg-.*\//.test(name))).toEqual([]);
+  });
 });
