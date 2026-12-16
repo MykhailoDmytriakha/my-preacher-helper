@@ -2617,6 +2617,7 @@
     "undoAfterRecording": "Перенос отменится, когда запись закончится",
     "moveAfterRecording": "Завершите запись, чтобы переместить пункт",
     "changeViewAfterRecording": "Завершите запись, чтобы переключить вид",
+    "leaveAfterRecording": "Завершите запись, чтобы уйти со страницы",
     "undoStoppedByFailedRecording": "Запись не завершилась. Пункт остался на месте.",
     "movePointNoWayBack": "Прежнего места уже нет: соседний пункт удалён",
     "followUpMoveNotSaved": "Последний перенос «{{text}}» в «{{place}}» не сохранился. Проверьте план и повторите перенос.",

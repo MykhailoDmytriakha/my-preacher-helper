@@ -1,7 +1,6 @@
 "use client";
 
-
-
+import { ArrowRightIcon } from '@heroicons/react/24/outline';
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import React, { useState, useEffect, Suspense, useRef, useCallback, useMemo } from "react";
@@ -68,7 +67,7 @@ import { OUTLINE_KINDS, isOutlineKind } from "./outlineMover";
 import { SKETCH_KIND, carriedSketchId, sketchGapFromMover } from "./sketchMover";
 import { ThoughtLockHistory, ThoughtPlacementHistory, useThoughtPlacementComparison } from "./ThoughtLockHistory";
 import { useEngineStructureWriter, type ShownThoughtIdentity } from "./useEngineStructureWriter";
-import { boardLayoutClass, showLayoutToggle } from "./utils/sectionLayout";
+import { boardLayoutClass, layoutToggleClass, layoutToggleDividerClass, showLayoutToggle } from "./utils/sectionLayout";
 import { findOutlinePoint } from "./utils/structure";
 
 
@@ -292,18 +291,6 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
     showDocument,
   }: UseSermonStructureDataReturn = useSermonStructureData(t, engine);
 
-  // Handle switching to plan view
-  const handleSwitchToPlan = useCallback((sectionId?: string) => {
-    if (sermonId) {
-      // The section shortcut belongs to the paired screen (it scrolls to a section there);
-      // without one, open whichever editor this plan is actually kept in.
-      const url = sectionId
-        ? `/sermons/${encodeURIComponent(sermonId)}/plan?section=${sectionId}`
-        : planEditorRoute(encodeURIComponent(sermonId), sermon);
-      router.push(url);
-    }
-  }, [sermonId, router, sermon]);
-
   // Ref to hold the latest containers state
   const containersRef = useRef(containers);
   const pendingThoughtPlacements = useRef(new Set<Promise<unknown>>()).current;
@@ -354,6 +341,21 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
   const changeBoardView = (change: () => void) => {
     if (activeRecordings.current.size) toast.info(t('structure.changeViewAfterRecording'));
     else change();
+  };
+
+  // Every way from this page to the plan — the toolbar's link and the ⇄ of a section — opens the screen this plan is
+  // kept in (`planEditorRoute`). The ⇄ used to open the paired AI screen always, where a plan written by hand looks
+  // half empty (BUG-20260816-manual-plan-opens-in-ai-editor, the door it left out).
+  const handleSwitchToPlan = useCallback((sectionId?: string) => {
+    if (!sermonId) return;
+    if (activeRecordings.current.size) toast.info(t('structure.leaveAfterRecording'));
+    else router.push(planEditorRoute(encodeURIComponent(sermonId), sermon, sectionId));
+  }, [activeRecordings, sermonId, router, sermon, t]);
+  /** A step away unmounts the recorder and its sound is gone, so the toolbar's links wait for a live recording too. */
+  const holdWhileRecording = (event: React.MouseEvent) => {
+    if (!activeRecordings.current.size) return;
+    event.preventDefault();
+    toast.info(t('structure.leaveAfterRecording'));
   };
 
   // SermonOutline stats hook
@@ -1016,30 +1018,42 @@ function StructureBoard({ sermonId, engine, holdingRef, syncStatus, thoughtHisto
         {/* One calm toolbar: back + quiet title (left), section toggles + layout (right).
             The big gradient title was dropped — breadcrumbs already carry the sermon path. */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-          <div className="flex min-w-0 items-center gap-3">
+          {/* The steps of the work stand on one line: back to the sermon, on to the plan. A phone gives the title
+              a line of its own below them. The link stays while a question of versions holds the board. */}
+          <div className="flex min-w-0 grow flex-wrap items-center gap-x-2 gap-y-2 sm:flex-nowrap sm:gap-x-3">
             <Link
               href={`/sermons/${sermon.id}`}
+              onClick={holdWhileRecording}
               className="whitespace-nowrap text-sm text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
             >
               {t('structure.backToSermon')}
             </Link>
-            <span className="hidden h-4 w-px bg-gray-200 dark:bg-gray-700 sm:block" aria-hidden="true" />
-            <h1 className="min-w-0 truncate text-base font-semibold text-gray-800 dark:text-gray-100 md:text-lg">
+            <span className="hidden h-4 w-px shrink-0 bg-gray-200 dark:bg-gray-700 sm:block" aria-hidden="true" />
+            <h1 className="order-last min-w-0 basis-full truncate text-base font-semibold text-gray-800 dark:text-gray-100 sm:order-none sm:basis-auto md:text-lg">
               <span className={`font-normal ${NEUTRAL_CAPTION}`}>{t('structure.title')} </span>
               <ScriptureText text={sermon.title} />
             </h1>
+            <Link
+              href={planEditorRoute(encodeURIComponent(sermon.id), sermon, focusedColumn)}
+              onClick={holdWhileRecording}
+              data-testid="open-plan-link"
+              className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-violet-300 bg-violet-50 px-2.5 py-1 text-sm font-medium text-violet-700 transition-colors hover:bg-violet-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 dark:border-violet-700 dark:bg-violet-900/30 dark:text-violet-200 dark:hover:bg-violet-900/50"
+            >
+              {t('plan.pageTitle')}
+              <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+            </Link>
           </div>
 
           <div className="flex items-center gap-2" inert={awaitingChoice} hidden={awaitingChoice}>
             <SectionVisibilityPills visibleSections={visibleSections} onToggle={section => changeBoardView(() => toggleSection(section))} />
-            {/* Layout toggle (vertical/horizontal) — for 2+ columns (a pair can stack too); hidden on mobile */}
+            {/* Layout toggle (vertical/horizontal) — for 2+ columns (a pair can stack too), where the window holds both arrangements */}
             {showLayoutToggle(visibleSections.length) && (
               <>
-                <span className="mx-1 hidden h-5 w-px bg-gray-200 dark:bg-gray-700 md:block" aria-hidden="true" />
+                <span className={`mx-1 h-5 w-px bg-gray-200 dark:bg-gray-700 ${layoutToggleDividerClass}`} aria-hidden="true" />
                 <button
                   onClick={handleToggleLayout}
                   title={isVerticalLayout ? t('structure.switchToHorizontalLayout', { defaultValue: 'Switch to horizontal layout' }) : t('structure.switchToVerticalLayout', { defaultValue: 'Switch to vertical layout' })}
-                  className="hidden items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800/40 dark:hover:text-gray-200 md:inline-flex"
+                  className={`items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800/40 dark:hover:text-gray-200 ${layoutToggleClass}`}
                   data-testid="layout-toggle-button"
                 >
                   {isVerticalLayout ? (

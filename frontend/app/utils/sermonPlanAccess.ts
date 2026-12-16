@@ -102,14 +102,19 @@ export function getSermonPlanAccessRoute(sermonId: string, sermon: Sermon): stri
  *
  * An absent mode keeps the previous destination on purpose: it means "never recorded", not
  * "AI", and every sermon written before the field existed answers that way.
+ *
+ * `section` is the part of the sermon to arrive at. Only the paired screen scrolls to one; a plan kept
+ * by hand or from a note opens whole — the section never changes WHICH screen opens.
  */
-export function planEditorRoute(sermonId: string, sermon: Sermon | null | undefined): string {
+export function planEditorRoute(
+  sermonId: string, sermon: Sermon | null | undefined, section?: string | null,
+): string {
   if (sermon?.planMode === 'note' || (!sermon?.planMode && sermon?.sourceNoteIds?.length)) {
     return `/sermons/${sermonId}/plan/manual?source=note`;
   }
   return sermon?.planMode === 'manual'
     ? `/sermons/${sermonId}/plan/manual`
-    : `/sermons/${sermonId}/plan`;
+    : `/sermons/${sermonId}/plan${section ? `?section=${encodeURIComponent(section)}` : ''}`;
 }
 
 /**

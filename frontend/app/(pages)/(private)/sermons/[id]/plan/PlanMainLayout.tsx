@@ -562,7 +562,8 @@ const PlanSectionBlock = ({
   // A section's header and its cards read as one group: 12px inside, 24px to the next section.
   return (
     <div className="space-y-3 lg:col-span-2">
-      <div ref={sectionRef} data-section={sectionKey} className="lg:col-span-2">
+      {/* Arrived at from Structure (`?section=`), the heading stops below the app's sticky bar, not behind it. */}
+      <div ref={sectionRef} data-section={sectionKey} className="scroll-mt-20 lg:col-span-2">
         {showPlanStyleSelector && !readOnly && (
           <PlanStyleSelector
             value={planStyle}

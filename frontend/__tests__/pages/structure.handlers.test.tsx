@@ -2389,6 +2389,50 @@ describe('StructurePage handlers', () => {
     expect(layoutButton).toHaveTextContent('Horizontal');
   });
 
+  describe('the way to the plan', () => {
+    const open = async (over: Parameters<typeof createMockSermon>[0], focused: string | null = null) => {
+      focusModeState.focusedColumn = focused;
+      suppressAutomaticColumnHandlers = true;
+      const sermon = createMockSermon({ id: 'sermon-1', thoughts: [], outline: { introduction: [], main: [], conclusion: [] }, ...over });
+      (useSermonStructureData as jest.Mock).mockReturnValue({
+        sermon, setSermon: jest.fn(), containers: { introduction: [], main: [], conclusion: [], ambiguous: [] }, setContainers: jest.fn(),
+        outlinePoints: sermon.outline, requiredTagColors: { introduction: '#000', main: '#000', conclusion: '#000' }, allowedTags: [],
+        loading: false, error: null, isAmbiguousVisible: true, setIsAmbiguousVisible: jest.fn(), syncFromEngine: jest.fn(), retry: jest.fn(),
+      });
+      pushSpy.mockClear();
+      render(<StructurePage />);
+      return screen.findByTestId('open-plan-link');
+    };
+
+    it.each([
+      ['with AI', { planMode: 'ai' as const }, '/sermons/sermon-1/plan', '/sermons/sermon-1/plan?section=main'],
+      ['by hand', { planMode: 'manual' as const }, '/sermons/sermon-1/plan/manual', '/sermons/sermon-1/plan/manual'],
+      ['from a note', { planMode: 'note' as const }, '/sermons/sermon-1/plan/manual?source=note', '/sermons/sermon-1/plan/manual?source=note'],
+    ])('opens the screen a plan written %s is kept in, from the toolbar and from a section alike', async (_how, over, whole, fromSection) => {
+      expect(await open(over)).toHaveAttribute('href', whole);
+      act(() => mockColumnProps.main.onSwitchPage('main'));
+      expect(pushSpy).toHaveBeenLastCalledWith(fromSection);
+    });
+
+    it('holds every step away while a point is being recorded, and says why', async () => {
+      const link = await open({ planMode: 'ai' });
+      act(() => mockColumnProps.main.onPointRecordingChange('welcome', true));
+      act(() => mockColumnProps.main.onSwitchPage('main'));
+      expect(pushSpy).not.toHaveBeenCalled();
+      expect(fireEvent.click(link)).toBe(false);
+      expect(fireEvent.click(screen.getByRole('link', { name: 'structure.backToSermon' }))).toBe(false);
+      expect((toast.info as jest.Mock).mock.calls.filter(([words]) => words === 'structure.leaveAfterRecording')).toHaveLength(3);
+
+      act(() => mockColumnProps.main.onPointRecordingChange('welcome', false));
+      act(() => mockColumnProps.main.onSwitchPage('main'));
+      expect(pushSpy).toHaveBeenLastCalledWith('/sermons/sermon-1/plan?section=main');
+    });
+
+    it('arrives at the section the person works in when only that one is open', async () => {
+      expect(await open({ planMode: 'ai' }, 'conclusion')).toHaveAttribute('href', '/sermons/sermon-1/plan?section=conclusion');
+    });
+  });
+
   /**
    * ADDING A POINT HERE MUST NOT ERASE A POINT ADDED ON ANOTHER DEVICE.
    *
