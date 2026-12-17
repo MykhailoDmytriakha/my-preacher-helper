@@ -231,7 +231,9 @@ export function useManualConspectus({
     const keepScreen = (nodeId: string) => Boolean(modifiedRef.current[nodeId]) || queued.has(nodeId);
     setContentByNodeId((previous) => mergeStoredPlanText(previous, stored, keepScreen));
     setSavedNodeIds((previous) => mergeStoredSavedFlags(previous, stored, keepScreen));
-  }, [baseline, confirmedRevision, refreshPending, sermon?.planText, sermon?.plan, setContentByNodeId]);
+    // `draft` too: an old sermon keeps its per-point text only there (readPlanText), and this editor stays mounted
+    // when a preaching copy settles into the live document — without it the copy's words stayed on screen.
+  }, [baseline, confirmedRevision, refreshPending, sermon?.planText, sermon?.plan, sermon?.draft, setContentByNodeId]);
 
   /**
    * WHAT THE SERVER TURNED OUT TO HOLD, kept until the person decides what to do about it.

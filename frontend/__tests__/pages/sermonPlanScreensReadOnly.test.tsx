@@ -798,3 +798,28 @@ describe('a plan screen while unsent text from last time waits for an answer', (
     expect(buttonNames().filter((name) => WRITING_BUTTONS.test(name))).toEqual(expect.arrayContaining(['plan.save', 'plan.editMode']));
   });
 });
+
+// Codex review 2026-12-17: the editor stays mounted while preaching from a copy, so when storage settles its cells
+// must follow the live document — also for an old sermon whose per-point text lives only in the legacy `draft`.
+it('replaces draft-only legacy cells with the live text when the preaching copy settles', () => {
+  window.localStorage.clear();
+  mockSearchParams = new URLSearchParams('planView=preaching');
+  mockReadOnly = true;
+  timerMounts = 0;
+  const legacy = (words: string) => sermonFixture({
+    planText: undefined,
+    plan: undefined,
+    draft: { introduction: { outlinePoints: { p1: words } } },
+  } as unknown as Partial<Sermon>);
+  mockSermon = legacy('First copy wording');
+  const client = new QueryClient();
+  const show = () => <QueryClientProvider client={client}><ManualConspectusPage /></QueryClientProvider>;
+  const view = render(show());
+  expect(document.body.textContent).toContain('First copy wording');
+  mockReadOnly = false;
+  mockSermon = legacy('Settled editor wording');
+  view.rerender(show());
+  expect(timerMounts).toBe(1);
+  expect(document.body.textContent).toContain('Settled editor wording');
+  expect(document.body.textContent).not.toContain('First copy wording');
+});
