@@ -2155,15 +2155,15 @@ export function serverErrorResponse(error: unknown): Response {
 type StoreErrorLine = { name: string; code?: string | number; message: string; cause?: StoreErrorLine };
 
 /**
- * One line about a store error for the server log. The message is cut at its first quote, brace or bracket: Firestore
- * puts the stored value it could not decode there («Cannot decode type from Firestore Value: {...}»), and the person's
- * words never go to a log. `cause` is what the store said behind a refusal this app made (withStore's quota pause).
+ * One line about a store error for the server log. The message keeps only its head, up to the first colon, quote, brace
+ * or bracket — «4 DEADLINE_EXCEEDED», «Cannot decode type from Firestore Value»: what follows can carry a stored value
+ * (Codex review 2026-12-17, two rounds), and the person's words never go to a log. `cause` is what the store said behind a refusal this app made (withStore's quota pause).
  */
 function describeStoreError(error: unknown, depth = 0): StoreErrorLine {
   const name = error instanceof Error ? error.name : typeof error;
   const raw = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;
   const code = typeof raw === 'string' || typeof raw === 'number' ? raw : undefined;
-  const message = error instanceof Error ? error.message.split(/["'{[]/)[0].slice(0, 160).trim() : '';
+  const message = error instanceof Error ? error.message.split(/[:"'{[]/)[0].slice(0, 80).trim() : '';
   const cause = error instanceof Error && error.cause !== undefined && depth < 2 ? describeStoreError(error.cause, depth + 1) : undefined;
   return { name, ...(code === undefined ? {} : { code }), message, ...(cause ? { cause } : {}) };
 }

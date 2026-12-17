@@ -45,13 +45,16 @@ export class StoreUnavailableError extends Error {
 }
 
 let pausedUntil = 0;
+/** What the store said when it paused reads, so every refusal of the pause can tell the log why (Codex review 2026-12-17). */
+let pauseCause: unknown;
 
-const unavailable = (cause?: unknown) =>
+const unavailable = (cause: unknown = pauseCause) =>
   new StoreUnavailableError(Math.max(1, Math.ceil((pausedUntil - Date.now()) / 1000)), cause === undefined ? undefined : { cause });
 const quotaExceeded = (error: unknown) => (error as { code?: unknown } | null)?.code === RESOURCE_EXHAUSTED;
 
-function pauseReads(): void {
+function pauseReads(cause?: unknown): void {
   pausedUntil = Date.now() + PAUSE_MS;
+  if (cause !== undefined) pauseCause = cause;
 }
 
 /**
@@ -76,7 +79,7 @@ export async function withStore<T>(
     if (!queuedCommand) return pending;
     return pending.catch(error => {
       // The route may have answered before Firestore reports the actual quota failure.
-      if (silent && quotaExceeded(error)) pauseReads();
+      if (silent && quotaExceeded(error)) pauseReads(error);
       throw error;
     });
   };
@@ -92,7 +95,7 @@ export async function withStore<T>(
     // A queued command can still commit after its deadline. This refusal belongs to that command.
     if (error === silent && queuedCommand) throw Date.now() < pausedUntil ? unavailable(error) : new StoreUnavailableError(undefined, { cause: error });
     if (error !== silent && !quotaExceeded(error)) throw error;
-    pauseReads();
+    pauseReads(quotaExceeded(error) ? error : undefined);
     throw unavailable(error);
   }
 }
@@ -125,4 +128,5 @@ export function storeFailureResponse(error: unknown): NextResponse | undefined {
 
 export function __resetStoreAvailabilityForTests(): void {
   pausedUntil = 0;
+  pauseCause = undefined;
 }

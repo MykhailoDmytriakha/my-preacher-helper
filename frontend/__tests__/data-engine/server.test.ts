@@ -11235,7 +11235,7 @@ describe('command request bounds', () => {
       expect(serverErrorResponse(failure).status).toBe(503);
       expect(log).toHaveBeenCalledTimes(1);
       expect(log).toHaveBeenCalledWith('[data-engine] store error answered as 503', {
-        name: 'Error', code: 4, message: '4 DEADLINE_EXCEEDED: Deadline exceeded after 29.9s',
+        name: 'Error', code: 4, message: '4 DEADLINE_EXCEEDED',
       });
       log.mockClear();
       serverErrorResponse(new DataEngineServerError('permission-denied', 403));
@@ -11262,6 +11262,33 @@ describe('command request bounds', () => {
       expect(log).toHaveBeenCalledTimes(1);
       expect(JSON.stringify(log.mock.calls)).not.toContain('SYNTHETIC_STORED_WORDS');
     } finally { log.mockRestore(); global.Response = previous; }
+  });
+  it('keeps only the head of a store message, whatever follows its colon', () => {
+    const { Response: ActualResponse } = jest.requireActual('undici');
+    const previous = global.Response;
+    global.Response = ActualResponse;
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      serverErrorResponse(Object.assign(new Error('3 INVALID_ARGUMENT: field holds UNQUOTED_STORED_WORDS here'), { code: 3 }));
+      expect(log.mock.calls[0]?.[1]).toMatchObject({ code: 3, message: '3 INVALID_ARGUMENT' });
+      expect(JSON.stringify(log.mock.calls)).not.toContain('UNQUOTED_STORED_WORDS');
+    } finally { log.mockRestore(); global.Response = previous; }
+  });
+  it('tells why every read refused during a quota pause was refused', async () => {
+    const { withStore, __resetStoreAvailabilityForTests } = jest.requireActual('@/services/storeAvailability.server');
+    const { Response: ActualResponse } = jest.requireActual('undici');
+    const previous = global.Response;
+    global.Response = ActualResponse;
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    __resetStoreAvailabilityForTests();
+    try {
+      const quotaFailure = Object.assign(new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.'), { code: 8 });
+      await withStore(() => Promise.reject(quotaFailure)).catch(() => undefined);
+      let refused: unknown;
+      await withStore(() => Promise.resolve('never asked')).catch((error: unknown) => { refused = error; });
+      expect(serverErrorResponse(refused).status).toBe(503);
+      expect(log.mock.calls.at(-1)?.[1]).toMatchObject({ name: 'StoreUnavailableError', cause: { code: 8 } });
+    } finally { log.mockRestore(); global.Response = previous; __resetStoreAvailabilityForTests(); }
   });
   it('logs the quota code behind a 503 that the store wrapper answered', async () => {
     const { withStore, __resetStoreAvailabilityForTests } = jest.requireActual('@/services/storeAvailability.server');
