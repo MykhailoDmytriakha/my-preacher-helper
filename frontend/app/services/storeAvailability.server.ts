@@ -37,15 +37,17 @@ export class StoreUnavailableError extends Error {
   readonly code = 'unavailable';
   readonly status = 503;
 
-  constructor(readonly retryAfterSeconds?: number) {
-    super('Store unavailable');
+  /** `cause` — what the store itself said (a quota refusal, a silence), kept for the server log only. */
+  constructor(readonly retryAfterSeconds?: number, options?: { cause?: unknown }) {
+    super('Store unavailable', options);
     this.name = 'StoreUnavailableError';
   }
 }
 
 let pausedUntil = 0;
 
-const unavailable = () => new StoreUnavailableError(Math.max(1, Math.ceil((pausedUntil - Date.now()) / 1000)));
+const unavailable = (cause?: unknown) =>
+  new StoreUnavailableError(Math.max(1, Math.ceil((pausedUntil - Date.now()) / 1000)), cause === undefined ? undefined : { cause });
 const quotaExceeded = (error: unknown) => (error as { code?: unknown } | null)?.code === RESOURCE_EXHAUSTED;
 
 function pauseReads(): void {
@@ -86,12 +88,12 @@ export async function withStore<T>(
     if (error === silent && administrative) throw error;
     // The request ran out of time before reaching the store. A Retry-After would
     // tell the browser there is a store outage, so return only the route refusal.
-    if (error === silent && !asked) throw new StoreUnavailableError();
+    if (error === silent && !asked) throw new StoreUnavailableError(undefined, { cause: error });
     // A queued command can still commit after its deadline. This refusal belongs to that command.
-    if (error === silent && queuedCommand) throw Date.now() < pausedUntil ? unavailable() : new StoreUnavailableError();
+    if (error === silent && queuedCommand) throw Date.now() < pausedUntil ? unavailable(error) : new StoreUnavailableError(undefined, { cause: error });
     if (error !== silent && !quotaExceeded(error)) throw error;
     pauseReads();
-    throw unavailable();
+    throw unavailable(error);
   }
 }
 

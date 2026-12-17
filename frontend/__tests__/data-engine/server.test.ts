@@ -11243,6 +11243,41 @@ describe('command request bounds', () => {
       expect(log).not.toHaveBeenCalled();
     } finally { log.mockRestore(); global.Response = previous; }
   });
+  // Codex review 2026-12-17: the line must not carry stored words, and must keep the store's own code.
+  it('keeps a stored field out of the 503 line when Firestore cannot decode it', () => {
+    const { Serializer } = jest.requireActual('@google-cloud/firestore/build/src/serializer');
+    const { Response: ActualResponse } = jest.requireActual('undici');
+    const previous = global.Response;
+    global.Response = ActualResponse;
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      let failure: unknown;
+      try {
+        new Serializer({ _settings: {} }).decodeValue({ stringValue: 'SYNTHETIC_STORED_WORDS', integerValue: 3 });
+      } catch (error) {
+        failure = error;
+      }
+      expect(failure).toBeInstanceOf(Error);
+      expect(serverErrorResponse(failure).status).toBe(503);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(log.mock.calls)).not.toContain('SYNTHETIC_STORED_WORDS');
+    } finally { log.mockRestore(); global.Response = previous; }
+  });
+  it('logs the quota code behind a 503 that the store wrapper answered', async () => {
+    const { withStore, __resetStoreAvailabilityForTests } = jest.requireActual('@/services/storeAvailability.server');
+    const { Response: ActualResponse } = jest.requireActual('undici');
+    const previous = global.Response;
+    global.Response = ActualResponse;
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    __resetStoreAvailabilityForTests();
+    try {
+      const quotaFailure = Object.assign(new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.'), { code: 8 });
+      let refused: unknown;
+      await withStore(() => Promise.reject(quotaFailure)).catch((error: unknown) => { refused = error; });
+      expect(serverErrorResponse(refused).status).toBe(503);
+      expect(log.mock.calls[0]?.[1]).toMatchObject({ cause: { code: 8 } });
+    } finally { log.mockRestore(); global.Response = previous; __resetStoreAvailabilityForTests(); }
+  });
 });
 
 
