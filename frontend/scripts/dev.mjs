@@ -106,7 +106,9 @@ const METADATA = 'firebase-export-metadata.json';
 const complete = dir => fs.existsSync(path.join(dir, METADATA));
 const leftovers = fs.readdirSync(DATA).filter(entry => entry.startsWith('firebase-export-')).map(entry => path.join(DATA, entry));
 const newestComplete = leftovers.filter(complete).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
-if (!complete(EXPORT) && newestComplete) {
+// A complete temporary export is always newer than export (it is made only after the last good one): take it even when
+// export still has its metadata but lost its payload mid-swap (Codex review round 6).
+if (newestComplete) {
   fs.rmSync(EXPORT, { recursive: true, force: true });
   fs.renameSync(newestComplete, EXPORT);
   console.log('dev: recovered the emulator data from an interrupted save');
@@ -188,7 +190,7 @@ async function stop(code) {
       signalEmulator('SIGINT');
       await exited(emulator);
       // Firebase exits 0 even when its export failed: trust only a save written after this stop began.
-      const fresh = complete(EXPORT) && fs.statSync(path.join(EXPORT, METADATA)).mtimeMs >= stopAt - 1000;
+      const fresh = complete(EXPORT) && fs.statSync(path.join(EXPORT, METADATA)).mtimeMs >= stopAt;
       if (emulator.exitCode === 0 && fresh) console.log('dev: emulator data saved to frontend/.emulator-data/export');
       else {
         console.error('dev: the emulator data of this run was NOT saved; see frontend/.emulator-data/emulator.log');
