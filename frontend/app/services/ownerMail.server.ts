@@ -27,11 +27,14 @@ export const OWNER_MAIL_CONFIG: OwnerMailConfig = {
   },
 };
 
-/** The owner's address for notices. */
-export const OWNER_EMAIL = process.env.OWNER_EMAIL || 'my@gmail.com';
+/**
+ * The owner's address for notices. No fallback: a letter carries a person's words and address, and a stand-in
+ * address would hand them to a stranger wherever the variable is missing. Without it nothing is sent.
+ */
+export const OWNER_EMAIL = process.env.OWNER_EMAIL?.trim() ?? '';
 
 export const ownerMailConfigured = (): boolean =>
-  Boolean(OWNER_MAIL_CONFIG.auth.user && OWNER_MAIL_CONFIG.auth.pass);
+  Boolean(OWNER_MAIL_CONFIG.auth.user && OWNER_MAIL_CONFIG.auth.pass && OWNER_EMAIL);
 
 export const ownerMailFrom = (): string => `"Preacher Helper" <${OWNER_MAIL_CONFIG.auth.user}>`;
 

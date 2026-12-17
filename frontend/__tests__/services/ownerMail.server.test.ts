@@ -46,6 +46,19 @@ describe('sendOwnerNotice', () => {
     expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({ to: 'owner@example.com', subject: 'Referral check' }));
   });
 
+  it('sends nothing when no owner address is set, rather than to a stand-in address', async () => {
+    const saved = process.env.OWNER_EMAIL;
+    delete process.env.OWNER_EMAIL;
+    let bare: OwnerMail | undefined;
+    jest.isolateModules(() => { bare = jest.requireActual('@/services/ownerMail.server'); });
+    process.env.OWNER_EMAIL = saved;
+
+    expect(bare!.OWNER_EMAIL).toBe('');
+    expect(bare!.ownerMailConfigured()).toBe(false);
+    await expect(bare!.sendOwnerNotice(notice)).resolves.toBe(false);
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
   it('keeps the transport as it was for a caller without a budget, like feedback', async () => {
     await ownerMail.sendOwnerNotice(notice);
 
