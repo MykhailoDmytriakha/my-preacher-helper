@@ -36,7 +36,9 @@ const inspectConfig = String.raw`
   const require = createRequire(path.join(root, 'package.json'));
   const compiled = require('next/dist/compiled/webpack/webpack');
   compiled.init();
-  const { default: config } = await import(pathToFileURL(path.join(root, 'next.config.mjs')).href);
+  // next.config exports a function of Next's phase (the development-database rule runs only in the dev phase).
+  const { default: exported } = await import(pathToFileURL(path.join(root, 'next.config.mjs')).href);
+  const config = typeof exported === 'function' ? exported('phase-production-build', { defaultConfig: {} }) : exported;
   const dir = mkdtempSync(path.join(tmpdir(), 'mph-precache-options-'));
   try {
     mkdirSync(path.join(dir, 'public'));
