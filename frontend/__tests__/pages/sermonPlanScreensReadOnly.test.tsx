@@ -503,6 +503,26 @@ describe('what a copy for reading leaves untouched', () => {
    * queued from earlier makes its cell look unconfirmed, and the copy's (server's) words used to be
    * stored over the newer draft 250 ms after the page opened (found by Codex, 2026-10-03).
    */
+  /**
+   * Preaching from a copy keeps the copy frozen: the pulpit shows the copy's words, and the drafts
+   * on the device are neither shown in their place nor touched. Only the screen's tree stays, so the
+   * timer runs on (BUG-20261215-manual-plan-preaching-timer-restarts; review of its fix, 2026-12-16).
+   */
+  it('preaches the hand-written plan from a copy with the copy\'s words, its drafts left as they are', async () => {
+    const key = 'draft:v1:user-1:sermon-1:plan:p1';
+    localStorage.setItem(key, JSON.stringify({ value: 'Unsent local words', savedAt: Date.now() }));
+    mockSearchParams = new URLSearchParams('planView=preaching');
+    mockSermon = sermonFixture({ planText: { p1: 'Older server words', p2: 'He called on God' } } as Partial<Sermon>);
+
+    const view = renderPage(<ManualConspectusPage />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    expect(document.body.textContent).toContain('Older server words');
+    expect(document.body.textContent).not.toContain('Unsent local words');
+    expect(JSON.parse(localStorage.getItem(key)!).value).toBe('Unsent local words');
+    view.unmount();
+    expect(JSON.parse(localStorage.getItem(key)!).value).toBe('Unsent local words');
+  });
+
   it.each([['AI plan', AiPlanPage], ['hand-written plan', ManualConspectusPage]])('keeps newer unsent text in the draft store (%s)', async (_name, Page) => {
     const key = 'draft:v1:user-1:sermon-1:plan:p1';
     localStorage.setItem(key, JSON.stringify({ value: 'Unsent local words', savedAt: Date.now() }));

@@ -306,12 +306,14 @@ function EngineManualConspectusPage({ sermonId }: { sermonId: string }) {
   const { document } = source;
   const recovery = usePlanRecovery(document, source.sermon?.outline);
   // The read-only screen stands where the separate reader stood, as its own tree — except while preaching
-  // (`usePlanScreenOnCopy`): the pulpit view keeps its timer. DeviceStorageNotice says why it is read-only.
+  // (`usePlanScreenOnCopy`): the pulpit view keeps its tree and its timer. Only the tree: inside it a copy is
+  // still a copy — its drafts stay frozen and the pulpit shows the copy's words, as before the timer fix.
+  // DeviceStorageNotice says why it is read-only.
   const onCopy = usePlanScreenOnCopy(document.readOnly);
   return <OutlineWriteRecovery key={`${owner}:${sermonId}`} owner={owner} sermonId={sermonId} {...outlineRecovery}><PlanWriterContext.Provider value={writer}>
     <PlanModeStatus document={document} recovery={recovery} />
     <PlanCellDocument.Provider value={document}>
-      <ManualConspectusContent key={onCopy ? 'copy' : 'editor'} source={source} recovery={recovery} readOnly={onCopy} />
+      <ManualConspectusContent key={onCopy ? 'copy' : 'editor'} source={source} recovery={recovery} readOnly={document.readOnly} />
     </PlanCellDocument.Provider>
   </PlanWriterContext.Provider></OutlineWriteRecovery>;
 }
