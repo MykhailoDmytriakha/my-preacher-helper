@@ -98,9 +98,21 @@ if (!lock.taken) {
   process.exit(1);
 }
 process.on('exit', () => { if (lockHolder(LOCK) === process.pid) fs.rmSync(LOCK, { force: true }); });
-// Holding the lock, no emulator of this copy runs: what an interrupted export left behind (Firebase writes into
-// firebase-export-<time> next to its target, then swaps it in) is safe to clear.
-for (const entry of fs.readdirSync(DATA)) if (entry.startsWith('firebase-export-')) fs.rmSync(path.join(DATA, entry), { recursive: true, force: true });
+// Holding the lock, no emulator of this copy runs. Firebase exports into firebase-export-<time> next to its target and
+// swaps it in by deleting the old export first: a stop cut inside that swap leaves the only complete data in the
+// temporary folder, so it is taken back, never deleted (Codex review 2026-12-17, round 5). The private hub locator of a
+// run that died is cleared too: a stale one could route this run's export to whatever answers on its old port.
+const METADATA = 'firebase-export-metadata.json';
+const complete = dir => fs.existsSync(path.join(dir, METADATA));
+const leftovers = fs.readdirSync(DATA).filter(entry => entry.startsWith('firebase-export-')).map(entry => path.join(DATA, entry));
+const newestComplete = leftovers.filter(complete).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+if (!complete(EXPORT) && newestComplete) {
+  fs.rmSync(EXPORT, { recursive: true, force: true });
+  fs.renameSync(newestComplete, EXPORT);
+  console.log('dev: recovered the emulator data from an interrupted save');
+}
+for (const leftover of leftovers) fs.rmSync(leftover, { recursive: true, force: true });
+for (const entry of fs.readdirSync(PRIVATE_TMP)) if (entry.startsWith('hub-')) fs.rmSync(path.join(PRIVATE_TMP, entry), { force: true });
 
 const { loadEnvConfig } = require('@next/env');
 const { combinedEnv } = loadEnvConfig(FRONTEND, true, { info() {}, error: console.error });
@@ -127,7 +139,7 @@ fs.writeFileSync(path.join(DATA, 'firebase.json'), JSON.stringify({
 }, null, 2));
 
 const emulatorArgs = ['emulators:start', '--only', 'firestore', '--project', projectId, '--config', path.join(DATA, 'firebase.json'),
-  '--export-on-exit', EXPORT, ...(fs.existsSync(path.join(EXPORT, 'firebase-export-metadata.json')) ? ['--import', EXPORT] : [])];
+  '--export-on-exit', EXPORT, ...(complete(EXPORT) ? ['--import', EXPORT] : [])];
 const emulatorLog = fs.openSync(path.join(DATA, 'emulator.log'), 'w');
 const emulator = spawn(bin('firebase'), emulatorArgs, {
   cwd: DATA,
@@ -139,42 +151,62 @@ const emulator = spawn(bin('firebase'), emulatorArgs, {
 const gone = child => child.exitCode !== null || child.signalCode !== null;
 const exited = child => new Promise(resolve => { if (gone(child)) resolve(); else child.once('exit', () => resolve()); });
 const signalEmulator = signal => { try { process.kill(-emulator.pid, signal); } catch { /* already gone */ } };
-/** Firebase starts the Java emulator in a process group of its own: stopping without saving must stop it by its port. */
-const killEmulatorListeners = () => {
-  const pids = (spawnSync('lsof', ['-t', '-nP', `-iTCP:${firestorePort}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout || '')
-    .split('\n').map(Number).filter(Boolean);
-  for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+/**
+ * Firebase starts the Java emulator in a process group of its own, so stopping without saving must also stop it. Only
+ * this copy's emulator: a process whose working directory is this .emulator-data — never whatever holds a port.
+ */
+const cwdOf = pid => (spawnSync('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], { encoding: 'utf8' }).stdout || '')
+  .split('\n').find(line => line.startsWith('n'))?.slice(1);
+const killOwnEmulatorProcesses = () => {
+  const pids = (spawnSync('pgrep', ['-f', 'cloud-firestore-emulator'], { encoding: 'utf8' }).stdout || '').split('\n').map(Number).filter(Boolean);
+  for (const pid of pids) if (cwdOf(pid) === DATA) { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
 };
+const forceStopEmulator = () => { signalEmulator('SIGKILL'); killOwnEmulatorProcesses(); };
 
 let next = null;
+let ready = false;
 let stopping = false;
+let stopAt = 0;
 let exitCode = 0;
+const within = (promise, ms) => Promise.race([promise.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), ms))]);
 async function stop(code) {
   exitCode = Math.max(exitCode, code);
   if (stopping) return;
   stopping = true;
-  if (next && !gone(next)) { next.kill('SIGINT'); await exited(next); }
+  stopAt = Date.now();
+  if (next && !gone(next)) {
+    next.kill('SIGINT');
+    if (!(await within(exited(next), 10_000))) { next.kill('SIGKILL'); await exited(next); }
+  }
   if (!gone(emulator)) {
-    console.log('dev: saving the emulator data (Ctrl+C again to stop without saving)…');
-    signalEmulator('SIGINT');
-    await exited(emulator);
-    if (emulator.exitCode !== 0) {
-      console.error(`dev: the emulator stopped with ${emulator.exitCode ?? emulator.signalCode}; see frontend/.emulator-data/emulator.log`);
-      exitCode = Math.max(exitCode, 1);
+    if (!ready) {
+      // Stopped while starting: nothing was written in this run, and Firebase may not hear SIGINT yet. The saved data stays.
+      forceStopEmulator();
+      await exited(emulator);
     } else {
-      console.log('dev: emulator data saved to frontend/.emulator-data/export');
+      console.log('dev: saving the emulator data (Ctrl+C again to stop without saving)…');
+      signalEmulator('SIGINT');
+      await exited(emulator);
+      // Firebase exits 0 even when its export failed: trust only a save written after this stop began.
+      const fresh = complete(EXPORT) && fs.statSync(path.join(EXPORT, METADATA)).mtimeMs >= stopAt - 1000;
+      if (emulator.exitCode === 0 && fresh) console.log('dev: emulator data saved to frontend/.emulator-data/export');
+      else {
+        console.error('dev: the emulator data of this run was NOT saved; see frontend/.emulator-data/emulator.log');
+        exitCode = Math.max(exitCode, 1);
+      }
     }
   }
   process.exit(exitCode);
 }
+let firstSignalAt = 0;
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
-    if (!stopping) { void stop(0); return; }
-    // A second Ctrl+C while saving: the person does not want to wait. Only a signal counts — `next dev` ending on its
-    // own after the first Ctrl+C is not a second press.
+    if (!stopping) { firstSignalAt = Date.now(); void stop(0); return; }
+    // One Ctrl+C in a terminal can arrive twice — from the group and through the npm/cross-env wrapper (Codex review
+    // 2026-12-17, round 5: it skipped the save). Only a press well after the first one means «do not wait for the save».
+    if (Date.now() - firstSignalAt < 1500) return;
     console.error('dev: stopping the emulator without saving');
-    signalEmulator('SIGKILL');
-    killEmulatorListeners();
+    forceStopEmulator();
   });
 }
 emulator.once('exit', status => {
@@ -193,6 +225,7 @@ while (!(await answers(firestorePort))) {
   await new Promise(resolve => setTimeout(resolve, 500));
 }
 
+ready = true;
 const args = process.argv.slice(2);
 const hasPort = args.some(arg => arg === '-p' || arg === '--port' || arg.startsWith('--port='));
 console.log(`dev: Firestore on the local emulator ${LOCAL}:${firestorePort} (data in frontend/.emulator-data); `
