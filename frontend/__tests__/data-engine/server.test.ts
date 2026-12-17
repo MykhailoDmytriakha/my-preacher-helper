@@ -11235,7 +11235,7 @@ describe('command request bounds', () => {
       expect(serverErrorResponse(failure).status).toBe(503);
       expect(log).toHaveBeenCalledTimes(1);
       expect(log).toHaveBeenCalledWith('[data-engine] store error answered as 503', {
-        name: 'Error', code: 4, message: '4 DEADLINE_EXCEEDED',
+        name: 'Error', code: 4, message: '4 DEADLINE_EXCEEDED: Deadline exceeded after 29.9s',
       });
       log.mockClear();
       serverErrorResponse(new DataEngineServerError('permission-denied', 403));
@@ -11272,6 +11272,16 @@ describe('command request bounds', () => {
       serverErrorResponse(Object.assign(new Error('3 INVALID_ARGUMENT: field holds UNQUOTED_STORED_WORDS here'), { code: 3 }));
       expect(log.mock.calls[0]?.[1]).toMatchObject({ code: 3, message: '3 INVALID_ARGUMENT' });
       expect(JSON.stringify(log.mock.calls)).not.toContain('UNQUOTED_STORED_WORDS');
+    } finally { log.mockRestore(); global.Response = previous; }
+  });
+  it('keeps the connection details of a transport refusal, which carry no stored words', () => {
+    const { Response: ActualResponse } = jest.requireActual('undici');
+    const previous = global.Response;
+    global.Response = ActualResponse;
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      serverErrorResponse(Object.assign(new Error('14 UNAVAILABLE: No connection established. Last error: connect ECONNREFUSED 127.0.0.1:8080'), { code: 14 }));
+      expect(log.mock.calls[0]?.[1]).toMatchObject({ code: 14, message: '14 UNAVAILABLE: No connection established. Last error: connect ECONNREFUSED 127.0.0.1:8080' });
     } finally { log.mockRestore(); global.Response = previous; }
   });
   it('tells why every read refused during a quota pause was refused', async () => {

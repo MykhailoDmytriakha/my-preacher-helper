@@ -52,9 +52,9 @@ const unavailable = (cause: unknown = pauseCause) =>
   new StoreUnavailableError(Math.max(1, Math.ceil((pausedUntil - Date.now()) / 1000)), cause === undefined ? undefined : { cause });
 const quotaExceeded = (error: unknown) => (error as { code?: unknown } | null)?.code === RESOURCE_EXHAUSTED;
 
-function pauseReads(cause?: unknown): void {
+function pauseReads(cause: unknown): void {
   pausedUntil = Date.now() + PAUSE_MS;
-  if (cause !== undefined) pauseCause = cause;
+  pauseCause = cause; // this pause's own reason; an older quota refusal does not explain a later silence (Codex round 3)
 }
 
 /**
@@ -95,7 +95,7 @@ export async function withStore<T>(
     // A queued command can still commit after its deadline. This refusal belongs to that command.
     if (error === silent && queuedCommand) throw Date.now() < pausedUntil ? unavailable(error) : new StoreUnavailableError(undefined, { cause: error });
     if (error !== silent && !quotaExceeded(error)) throw error;
-    pauseReads(quotaExceeded(error) ? error : undefined);
+    pauseReads(error); // the quota refusal, or the silence that ran out the deadline
     throw unavailable(error);
   }
 }

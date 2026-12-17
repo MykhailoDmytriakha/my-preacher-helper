@@ -2153,6 +2153,7 @@ export function serverErrorResponse(error: unknown): Response {
 
 
 type StoreErrorLine = { name: string; code?: string | number; message: string; cause?: StoreErrorLine };
+const TRANSPORT_CODES = new Set([1, 4, 8, 14]);
 
 /**
  * One line about a store error for the server log. The message keeps only its head, up to the first colon, quote, brace
@@ -2163,7 +2164,11 @@ function describeStoreError(error: unknown, depth = 0): StoreErrorLine {
   const name = error instanceof Error ? error.name : typeof error;
   const raw = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;
   const code = typeof raw === 'string' || typeof raw === 'number' ? raw : undefined;
-  const message = error instanceof Error ? error.message.split(/[:"'{[]/)[0].slice(0, 80).trim() : '';
+  // gRPC transport refusals (CANCELLED, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED, UNAVAILABLE) carry connection details, not
+  // documents, after their colon: those keep them, so a refused and a dropped connection stay apart (Codex round 3).
+  const transport = typeof code === 'number' && TRANSPORT_CODES.has(code);
+  const message = error instanceof Error
+    ? error.message.split(transport ? /["'{[]/ : /[:"'{[]/)[0].slice(0, transport ? 160 : 80).trim() : '';
   const cause = error instanceof Error && error.cause !== undefined && depth < 2 ? describeStoreError(error.cause, depth + 1) : undefined;
   return { name, ...(code === undefined ? {} : { code }), message, ...(cause ? { cause } : {}) };
 }
