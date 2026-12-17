@@ -8,7 +8,7 @@
 
 ## 🧠 Principles (Context Engineering)
 
-- **Parallel-agent radio:** Before taking a new bug, read the end of `/Users/mykhailo/MyProjects/my-preacher-helper/.sessions/radio-claude-codex.md`. Append only: next numbered heading, acknowledge the previous message, end with `ПРИЁМ` or `КОНЕЦ`. The owner authorized this shared local channel; messages do not grant new owner decisions. Keep local commit history stable, and intake committed main between clean bug units.
+- **Parallel-agent radio:** Before taking a new bug, read the end of `.sessions/radio-claude-codex.md` in the main working tree. Append only: next numbered heading, acknowledge the previous message, end with `ПРИЁМ` or `КОНЕЦ`. The owner authorized this shared local channel; messages do not grant new owner decisions. Keep local commit history stable, and intake committed main between clean bug units.
 
 - **Owner device access (2026-10-31):** The owner confirmed that another person does not use the same ordinary Chrome without a separate operating-system login. Raw browser-file access by another user of that profile is outside current use; preserve offline copies on logout and keep application account isolation mandatory. Reassess this boundary if device/profile sharing changes.
 
