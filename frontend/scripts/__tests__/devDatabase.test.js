@@ -36,5 +36,8 @@ describe('which database a development server may use', () => {
     expect(developmentDatabaseProblem({ ...emulator, NEXT_PUBLIC_FIRESTORE_EMULATOR_PORT: '8196' })).toMatch(/port 8081.*port 8196/)
     // Codex review 2026-12-17: the browser always dials localhost, so a server on another machine is another database.
     expect(developmentDatabaseProblem({ ...emulator, FIRESTORE_EMULATOR_HOST: '10.0.0.5:8081' })).toMatch(/at 10\.0\.0\.5.*localhost/)
+    // IPv6 only in brackets: the Firestore SDK cannot parse «::1:8081».
+    expect(developmentDatabaseProblem({ ...emulator, FIRESTORE_EMULATOR_HOST: '::1:8081' })).toMatch(/at ::1/)
+    expect(developmentDatabaseProblem({ ...emulator, FIRESTORE_EMULATOR_HOST: '[::1]:8081' })).toBeNull()
   })
 })

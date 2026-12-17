@@ -18,7 +18,8 @@
 const ALLOW_PRODUCTION_DATABASE = 'ALLOW_PRODUCTION_DATABASE';
 const DEFAULT_BROWSER_PORT = '8080'; // firebaseClientDb.ts uses 8080 when no port is given
 
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+// IPv6 only in brackets: «::1:8081» is not a valid address for the Firestore SDK (Codex review 2026-12-17).
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 function developmentDatabaseProblem(env) {
   const serverHost = env.FIRESTORE_EMULATOR_HOST || '';

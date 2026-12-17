@@ -8,7 +8,8 @@
  *   `npm run dev:prod-db` stays on :3000. Pass `-p <port>` to choose another address.
  * - The emulator keeps its data between runs in frontend/.emulator-data (ignored by git): it starts empty once, and
  *   from then on holds what was written here. Sign-in stays real: the dev test account signs in as before.
- * - Free ports are chosen for the emulator, so a stand or another copy of the repository may run beside this one.
+ * - Free ports are chosen for the emulator, so a stand or another copy of the repository may run beside this one. One
+ *   `npm run dev` per copy: the second refuses, since both would save into the same frontend/.emulator-data.
  * - Ctrl+C stops `next dev`, then saves the data through THIS run's own emulator hub, then stops the emulator. Not
  *   `--export-on-exit`: emulator suites of one project share a hub locator, and the automatic export could save a
  *   stand's data instead of this one (Codex review 2026-12-17; .howto/run-a-demo-on-the-emulator.md). The emulator runs
@@ -55,6 +56,17 @@ const websocketPort = await firstFree(9150, [firestorePort, hubPort, loggingPort
 
 // The emulator reads rules only from inside its own folder: a fresh copy at every start keeps them current.
 fs.mkdirSync(DATA, { recursive: true });
+
+// ONE WRITER PER COPY (Codex review 2026-12-17): two launchers of one checkout would each save over the other's data.
+const LOCK = path.join(DATA, 'run.lock');
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const holder = Number((fs.existsSync(LOCK) && fs.readFileSync(LOCK, 'utf8').trim()) || 0);
+if (holder && holder !== process.pid && alive(holder)) {
+  console.error(`dev: another \`npm run dev\` of this copy is running (pid ${holder}); stop it first — both would save into frontend/.emulator-data`);
+  process.exit(1);
+}
+fs.writeFileSync(LOCK, String(process.pid));
+process.on('exit', () => { try { if (fs.readFileSync(LOCK, 'utf8').trim() === String(process.pid)) fs.rmSync(LOCK); } catch { /* gone */ } });
 const RULES = 'firestore.rules';
 fs.copyFileSync(path.join(FRONTEND, RULES), path.join(DATA, RULES));
 fs.writeFileSync(path.join(DATA, 'firebase.json'), JSON.stringify({
@@ -69,8 +81,21 @@ fs.writeFileSync(path.join(DATA, 'firebase.json'), JSON.stringify({
 }, null, 2));
 
 const METADATA = 'firebase-export-metadata.json';
+const FRESH = `${EXPORT}.new`;
+const PREVIOUS = `${EXPORT}.old`;
+const complete = dir => fs.existsSync(path.join(dir, METADATA));
+// A save cut between its two renames leaves the data in .new or .old: take it back before deciding what to import.
+if (!complete(EXPORT)) {
+  for (const left of [FRESH, PREVIOUS]) {
+    if (!complete(left)) continue;
+    fs.rmSync(EXPORT, { recursive: true, force: true });
+    fs.renameSync(left, EXPORT);
+    console.log(`dev: recovered the emulator data from ${path.basename(left)}`);
+    break;
+  }
+}
 const emulatorArgs = ['emulators:start', '--only', 'firestore', '--project', projectId, '--config', path.join(DATA, 'firebase.json'),
-  ...(fs.existsSync(path.join(EXPORT, METADATA)) ? ['--import', EXPORT] : [])];
+  ...(complete(EXPORT) ? ['--import', EXPORT] : [])];
 const emulatorLog = fs.openSync(path.join(DATA, 'emulator.log'), 'w');
 // Its own process group: the terminal's Ctrl+C must not reach the emulator while this launcher is saving its data.
 const emulator = spawn(bin('firebase'), emulatorArgs, { cwd: DATA, stdio: ['ignore', emulatorLog, emulatorLog], detached: true });
@@ -81,26 +106,32 @@ const exited = (child, ms) => new Promise(resolve => {
   child.once('exit', () => { clearTimeout(timer); resolve(true); });
 });
 
-/** Save the data through this run's own hub — after checking the hub serves this run's Firestore. */
+/** Save the data through this run's own hub — after checking the hub serves this run's Firestore. True when saved. */
 async function saveData() {
   try {
     const running = await (await fetch(`http://${LOCAL}:${hubPort}/emulators`)).json();
-    if (running?.firestore?.port !== firestorePort) { console.error('dev: the emulator hub does not serve this run; data not saved'); return; }
-    const fresh = `${EXPORT}.new`;
-    fs.rmSync(fresh, { recursive: true, force: true });
+    if (running?.firestore?.port !== firestorePort) { console.error('dev: the emulator hub does not serve this run; data not saved'); return false; }
+    fs.rmSync(FRESH, { recursive: true, force: true });
     const answer = await fetch(`http://${LOCAL}:${hubPort}/_admin/export`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: fresh, initiatedBy: 'manual', targets: ['firestore'] }),
+      body: JSON.stringify({ path: FRESH, initiatedBy: 'manual', targets: ['firestore'] }),
     });
-    if (!answer.ok || !fs.existsSync(path.join(fresh, METADATA))) { console.error(`dev: saving the emulator data failed (${answer.status})`); return; }
-    const old = `${EXPORT}.old`;
-    fs.rmSync(old, { recursive: true, force: true });
-    if (fs.existsSync(EXPORT)) fs.renameSync(EXPORT, old);
-    fs.renameSync(fresh, EXPORT);
-    fs.rmSync(old, { recursive: true, force: true });
+    if (!answer.ok || !complete(FRESH)) { console.error(`dev: saving the emulator data failed (${answer.status})`); return false; }
+    fs.rmSync(PREVIOUS, { recursive: true, force: true });
+    if (fs.existsSync(EXPORT)) fs.renameSync(EXPORT, PREVIOUS);
+    try {
+      fs.renameSync(FRESH, EXPORT);
+    } catch (error) {
+      // Put the previous data back, so the next start imports it rather than nothing.
+      if (!fs.existsSync(EXPORT) && fs.existsSync(PREVIOUS)) fs.renameSync(PREVIOUS, EXPORT);
+      throw error;
+    }
+    fs.rmSync(PREVIOUS, { recursive: true, force: true });
     console.log('dev: emulator data saved to frontend/.emulator-data/export');
+    return true;
   } catch (error) {
     console.error(`dev: saving the emulator data failed: ${error instanceof Error ? error.message : error}`);
+    return false;
   }
 }
 
@@ -119,7 +150,8 @@ async function stop(code, { save = true } = {}) {
     next.kill('SIGINT');
     if (!(await exited(next, 10_000))) next.kill('SIGKILL');
   }
-  if (save && await answers(firestorePort)) await saveData();
+  // A save that failed ends the run with an error, not a quiet exit 0.
+  if (save && await answers(firestorePort) && !(await saveData()) && code === 0) code = 1;
   await stopEmulator();
   process.exit(code);
 }
