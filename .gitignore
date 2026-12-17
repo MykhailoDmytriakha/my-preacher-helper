@@ -69,6 +69,8 @@ ui-debug.log
 /frontend/app/dev/
 
 # agetns 
+# The owner's local archive of retired notes and scripts: on disk only, never in the public repository
+/.archive
 .temp
 .sessions
 .cases
