@@ -48,6 +48,7 @@ const config: Config = {
     // Specific paths first
     '^@components/(.*)$': '<rootDir>/app/components/$1',
     '^@hooks/(.*)$': '<rootDir>/app/hooks/$1',
+    '^@lib/(.*)$': '<rootDir>/app/lib/$1',
     '^@services/(.*)$': '<rootDir>/app/services/$1',
     '^@repositories/(.*)$': '<rootDir>/app/api/repositories/$1', // Corrected target path
     '^@api/(.*)$': '<rootDir>/app/api/$1',

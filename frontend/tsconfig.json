@@ -30,8 +30,8 @@
       "@types/*": ["./app/types/*"],
       "@test-utils/*": ["./test-utils/*"],
       "@locales/*": ["./locales/*"],
-      "@hooks/*": ["./hooks/*"],
-      "@lib/*": ["./lib/*"]
+      "@hooks/*": ["./app/hooks/*"],
+      "@lib/*": ["./app/lib/*"]
     },
     "types": ["node", "jest", "@testing-library/jest-dom", "@serwist/next/typings"]
   },
