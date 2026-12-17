@@ -6,6 +6,7 @@ import React, { memo, useCallback, useMemo } from "react";
 import "@locales/i18n";
 
 // Utils imports
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { thoughtTagIssue } from '@/utils/thoughtStructureConsistency';
 import MarkdownDisplay from '@components/MarkdownDisplay';
 import { useTranslation } from '@locales/useTranslation';
@@ -171,7 +172,7 @@ const ThoughtCard = ({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -20 }}
       transition={{ duration: 0.2 }}
-      className={cardStyle}
+      className={`${cardStyle} ${hoverActions.row}`}
       role="article"
       aria-labelledby={`thought-${thought.id}-text`}
     >
@@ -198,6 +199,7 @@ const ThoughtCard = ({
             onEdit={() => onEditStart(thought, index)}
             onDelete={() => setDeleteConfirmOpen(true)}
             isReadOnly={isReadOnly}
+            revealOnCardHover
           />
         }
       />

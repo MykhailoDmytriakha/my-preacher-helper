@@ -14,6 +14,7 @@ import { useState } from 'react';
 
 import HighlightedText from '@/components/HighlightedText';
 import { Chip } from '@/components/ui/Chip';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { useAppLocale } from '@/hooks/useAppLocale';
 import { PrayerRequest, PrayerStatus } from '@/models/models';
 import { formatDay } from '@/utils/appLocale';
@@ -79,7 +80,7 @@ export default function PrayerRequestCard({
   const isAnswered = prayer.status === 'answered';
 
   return (
-    <div className={`relative bg-white dark:bg-gray-800 rounded-xl p-4 border transition-colors ${
+    <div className={`relative bg-white dark:bg-gray-800 rounded-xl p-4 border transition-colors ${hoverActions.row} ${
       isAnswered
         ? 'border-green-200 dark:border-green-800/50 hover:border-green-400 dark:hover:border-green-700'
         : 'border-gray-200 dark:border-gray-700 hover:border-rose-300 dark:hover:border-rose-700'
@@ -156,7 +157,7 @@ export default function PrayerRequestCard({
         <div className="absolute right-0 top-0">
           <button
             onClick={() => { setMenuOpen(!menuOpen); setConfirming(false); }}
-            className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded"
+            className={`p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 rounded ${menuOpen ? '' : hoverActions.actions}`}
             aria-label={t('common.actions')}
           >
             <EllipsisVerticalIcon className="h-4 w-4" />

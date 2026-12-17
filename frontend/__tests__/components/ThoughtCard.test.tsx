@@ -3,6 +3,7 @@ import React from 'react';
 
 import '@testing-library/jest-dom';
 import ThoughtCard from '@/components/ThoughtCard';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { Thought } from '@/models/models';
 
 // Mock dependencies
@@ -233,6 +234,17 @@ describe('ThoughtCard Component', () => {
   });
 
   // --- Options Menu Tests --- 
+
+  // BUG-20261126-item-edit-delete-always-visible: the edit and delete behind a card's menu wait for that card's hover.
+  it('reveals only its closed menu with the shared action rule', () => {
+    const { container } = render(<ThoughtCard {...defaultProps} />);
+    const trigger = screen.getByTestId('ellipsis-icon').closest('button')!;
+    expect(container.firstChild).toHaveClass(hoverActions.row);
+    expect(trigger).toHaveClass(hoverActions.actions);
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(trigger).not.toHaveClass(hoverActions.actions);
+  });
 
   it('opens options menu when ellipsis button is clicked', () => {
     render(<ThoughtCard {...defaultProps} />);

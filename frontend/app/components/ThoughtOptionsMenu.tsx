@@ -1,6 +1,7 @@
 import { EllipsisVerticalIcon } from "@heroicons/react/24/outline";
 import React, { useRef, useEffect } from 'react';
 
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { SPACING } from "@/constants/ui";
 import { TIMING } from "@/constants/ui";
 import { useClipboard } from "@/hooks/useClipboard";
@@ -13,6 +14,8 @@ interface ThoughtOptionsMenuProps {
   onDelete: () => void;
   className?: string;
   isReadOnly?: boolean;
+  /** A repeated card reveals its own closed menu with the shared action rule (`.howto/show-actions-on-hover.md`). */
+  revealOnCardHover?: boolean;
 }
 
 export const ThoughtOptionsMenu: React.FC<ThoughtOptionsMenuProps> = ({
@@ -21,6 +24,7 @@ export const ThoughtOptionsMenu: React.FC<ThoughtOptionsMenuProps> = ({
   onDelete,
   className = '',
   isReadOnly = false,
+  revealOnCardHover = false,
 }) => {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = React.useState(false);
@@ -98,7 +102,7 @@ export const ThoughtOptionsMenu: React.FC<ThoughtOptionsMenuProps> = ({
     <div ref={menuRef} className={`relative ${className}`}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="p-1.5 text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600 rounded-full transition-colors duration-200"
+        className={`p-1.5 text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600 rounded-full transition-colors duration-200 ${revealOnCardHover && !isOpen ? hoverActions.actions : ''}`}
         aria-label={t('thought.optionsMenuLabel', 'Thought options')}
         aria-haspopup="true"
         aria-expanded={isOpen}

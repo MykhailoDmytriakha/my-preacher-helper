@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 import PrayerRequestCard from '@/components/prayer/PrayerRequestCard';
+import hoverActions from '@/components/ui/HoverActions.module.css';
 import { skippedWrite } from '@/utils/recoverableWrite';
 import '@testing-library/jest-dom';
 
@@ -52,6 +53,20 @@ const basePrayer = {
 };
 
 describe('PrayerRequestCard', () => {
+  // BUG-20261126-item-edit-delete-always-visible: the edit and delete behind a card's menu wait for that card's hover.
+  it('reveals only its closed menu with the shared action rule', () => {
+    const { container } = render(
+      <PrayerRequestCard prayer={basePrayer as any} onSetStatus={jest.fn(() => skippedWrite())}
+        onDelete={jest.fn(() => skippedWrite())} onAddUpdate={jest.fn()} onEdit={jest.fn()} />
+    );
+    const trigger = screen.getByRole('button', { name: 'common.actions' });
+    expect(container.firstChild).toHaveClass(hoverActions.row);
+    expect(trigger).toHaveClass(hoverActions.actions);
+    fireEvent.click(trigger);
+    expect(screen.getByText('Edit')).toBeInTheDocument();
+    expect(trigger).not.toHaveClass(hoverActions.actions);
+  });
+
   it('renders active prayers and routes action menu callbacks', async () => {
     const onSetStatus = jest.fn(() => skippedWrite());
     const onDelete = jest.fn(() => skippedWrite());
