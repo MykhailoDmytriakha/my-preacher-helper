@@ -71,6 +71,8 @@ ui-debug.log
 # agetns 
 # The owner's local archive of retired notes and scripts: on disk only, never in the public repository
 /.archive
+# Elephant (el) keeps its recipes on disk only, like its cases (.cases) and ideas (.someday)
+/.howto
 .temp
 .sessions
 .cases
