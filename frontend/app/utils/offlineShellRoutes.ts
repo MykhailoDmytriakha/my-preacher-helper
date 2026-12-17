@@ -1,3 +1,4 @@
+import { isPreachingAddress } from './preachingAddress';
 import { SETTINGS_SECTIONS, settingsSectionHref, type SettingsSection } from './settingsSections';
 
 /** Addresses the precached private shell can render. Shared with its document deadline rule. */
@@ -52,5 +53,5 @@ export function resolveOfflineShellRoute(pathname: string): OfflineShellRoute | 
 export function isPreachingShellDocument(url: URL): boolean {
   const route = resolveOfflineShellRoute(url.pathname);
   return (route === 'sermonPlan' || route === 'sermonManualPlan')
-    && url.searchParams.get('planView') === 'preaching';
+    && isPreachingAddress(url.searchParams);
 }

@@ -10,6 +10,7 @@ import { useSermonRead } from '@/hooks/useSermonRead';
 import { useServiceOrders } from '@/hooks/useServiceOrders';
 import { useShellPathname } from '@/hooks/useShellPathname';
 import { debugLog } from '@/utils/debugMode';
+import { isPreachingAddress } from '@/utils/preachingAddress';
 import { occasionById, occasionNameKey } from '@/utils/wordForOccasion';
 import { useTranslation } from '@locales/useTranslation';
 import '@locales/i18n';
@@ -301,7 +302,7 @@ export default function Breadcrumbs({ forceShow = false }: { forceShow?: boolean
   const searchParams = useSearchParams();
   const { t } = useTranslation();
 
-  const isPreachingMode = searchParams?.get('planView') === 'preaching';
+  const isPreachingMode = isPreachingAddress(searchParams);
   const shouldHide = isPreachingMode && !forceShow;
 
   // Get sermonId from different sources
@@ -531,7 +532,7 @@ export default function Breadcrumbs({ forceShow = false }: { forceShow?: boolean
     }
 
     // Handle "Preaching" mode overlay
-    if (searchParams?.get('planView') === 'preaching' && crumbs.length > 0) {
+    if (isPreachingAddress(searchParams) && crumbs.length > 0) {
       // Modify the last existing crumb (Plan) to be a link
       const lastCrumb = crumbs[crumbs.length - 1];
       if (lastCrumb) {

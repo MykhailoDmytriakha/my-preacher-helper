@@ -25,6 +25,7 @@ import { UnreadableDraftNotice } from '@/components/UnreadableDraftNotice';
 import { DataEngineWorkspace } from '@/data-engine/react.client';
 import { useWorkspacePanes } from '@/hooks/useWorkspacePanes';
 import { UserSettingsProvider, UserSettingsSyncStatus } from '@/providers/UserSettingsProvider';
+import { isPreachingAddress } from '@/utils/preachingAddress';
 import { useHoldQuietScreen } from '@/utils/quietScreen';
 
 /**
@@ -58,7 +59,7 @@ export function PrivateChrome({ pathname, search, children }: { pathname: string
   const isPreachingPlan = Boolean(
     pathname.startsWith('/sermons/') &&
       pathname.includes('/plan') &&
-      new URLSearchParams(search).get('planView') === 'preaching'
+      isPreachingAddress(new URLSearchParams(search))
   );
 
   // Leading a meeting — a group's or a council's — is in front of people too (owner, 2026-11-18).

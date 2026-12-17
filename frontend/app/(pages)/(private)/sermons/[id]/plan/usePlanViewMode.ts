@@ -1,6 +1,8 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useCallback, useMemo, useRef } from "react";
 
+import { isPreachingAddress } from "@/utils/preachingAddress";
+
 import type { PlanViewMode } from "./types";
 
 /** The address's mark of preaching from the thoughts. Beside `planView=preaching`, never instead of it: the offline shell, the
@@ -18,7 +20,7 @@ const BY_THOUGHTS = "thoughts";
  * the address says `planView=preaching` the screen stands as the editor, and storage answering changes nothing on it.
  */
 export function usePlanScreenOnCopy(copyForReading: boolean): boolean {
-  const preaching = useSearchParams()?.get("planView") === "preaching";
+  const preaching = isPreachingAddress(useSearchParams());
   return copyForReading && !preaching;
 }
 

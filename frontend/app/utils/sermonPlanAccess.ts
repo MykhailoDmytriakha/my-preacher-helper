@@ -1,5 +1,6 @@
 import { Sermon, PlanData } from '@/models/models';
 import { hasWrittenPlan, planExportCells, readPlanText, renderPlanForReading, writtenSections, type PlanTextMap } from '@/utils/planText';
+import { PLAN_VIEW_PARAM, PLAN_VIEW_PREACHING } from '@/utils/preachingAddress';
 
 import type { CombinedPlan } from '@/(pages)/(private)/sermons/[id]/plan/types';
 
@@ -124,7 +125,7 @@ export function planEditorRoute(
  * (BUG-20261020-released-page-back-says-local-failure).
  */
 export function preachingRoute(sermonId: string): string {
-  return `/sermons/${sermonId}/plan?planView=preaching`;
+  return `/sermons/${sermonId}/plan?${PLAN_VIEW_PARAM}=${PLAN_VIEW_PREACHING}`;
 }
 
 /**
