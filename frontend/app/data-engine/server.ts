@@ -2144,9 +2144,21 @@ export function serverErrorResponse(error: unknown): Response {
   if (error instanceof DataEngineServerError) return Response.json({ code: error.code }, { status: error.status, headers: { 'Cache-Control': 'no-store' } });
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   const invalid = code === INVALID_ARGUMENT || (error instanceof Error && error.message === INVALID_ARGUMENT);
+  // The person only hears "unavailable"; the server log keeps what the store actually said, or a 503 under
+  // rapid loads stays unexplained (BUG-20261118-stand-read-routes-503-under-rapid-loads). Class, code and the
+  // head of the message — never the request or the document.
+  if (!invalid) console.error('[data-engine] store error answered as 503', describeStoreError(error));
   return Response.json({ code: invalid ? INVALID_ARGUMENT : 'unavailable' }, { status: invalid ? 400 : 503, headers: { 'Cache-Control': 'no-store', ...storeRetryHeaders(error) } });
 }
 
+
+function describeStoreError(error: unknown): { name: string; code?: string | number; message: string } {
+  const name = error instanceof Error ? error.name : typeof error;
+  const raw = error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined;
+  const code = typeof raw === 'string' || typeof raw === 'number' ? raw : undefined;
+  const message = error instanceof Error ? error.message.slice(0, 160) : '';
+  return code === undefined ? { name, message } : { name, code, message };
+}
 
 /** Read both inputs to the account's entitlement at one consistent Firestore snapshot. */
 export async function readAccountEntitlementSnapshot(uid: string) {

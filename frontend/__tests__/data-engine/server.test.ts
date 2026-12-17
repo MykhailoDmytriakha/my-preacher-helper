@@ -11225,6 +11225,24 @@ describe('command request bounds', () => {
       expect(serverErrorResponse(Object.assign(new Error('Invalid'), { code: 'invalid-argument' })).status).toBe(400);
     } finally { global.Response = previous; }
   });
+  it('logs what the store said behind a 503, and only then (BUG-20261118-stand-read-routes-503-under-rapid-loads)', () => {
+    const { Response: ActualResponse } = jest.requireActual('undici');
+    const previous = global.Response;
+    global.Response = ActualResponse;
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const failure = Object.assign(new Error('4 DEADLINE_EXCEEDED: Deadline exceeded after 29.9s'), { code: 4 });
+      expect(serverErrorResponse(failure).status).toBe(503);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith('[data-engine] store error answered as 503', {
+        name: 'Error', code: 4, message: '4 DEADLINE_EXCEEDED: Deadline exceeded after 29.9s',
+      });
+      log.mockClear();
+      serverErrorResponse(new DataEngineServerError('permission-denied', 403));
+      serverErrorResponse(Object.assign(new Error('Invalid'), { code: 'invalid-argument' }));
+      expect(log).not.toHaveBeenCalled();
+    } finally { log.mockRestore(); global.Response = previous; }
+  });
 });
 
 
