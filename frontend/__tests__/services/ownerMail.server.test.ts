@@ -50,7 +50,7 @@ describe('sendOwnerNotice', () => {
     const saved = process.env.OWNER_EMAIL;
     delete process.env.OWNER_EMAIL;
     let bare: OwnerMail | undefined;
-    jest.isolateModules(() => { bare = jest.requireActual('@/services/ownerMail.server'); });
+    jest.isolateModules(() => { bare = jest.requireActual<OwnerMail>('@/services/ownerMail.server'); });
     process.env.OWNER_EMAIL = saved;
 
     expect(bare!.OWNER_EMAIL).toBe('');
