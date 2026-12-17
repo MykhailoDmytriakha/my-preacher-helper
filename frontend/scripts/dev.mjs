@@ -16,7 +16,7 @@
  *   in its own process group, so the terminal's Ctrl+C reaches only the launcher and `next dev`, never an export
  *   midway.
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import net from 'node:net';
@@ -57,15 +57,29 @@ const websocketPort = await firstFree(9150, [firestorePort, hubPort, loggingPort
 // The emulator reads rules only from inside its own folder: a fresh copy at every start keeps them current.
 fs.mkdirSync(DATA, { recursive: true });
 
-// ONE WRITER PER COPY (Codex review 2026-12-17): two launchers of one checkout would each save over the other's data.
+// ONE WRITER PER COPY (Codex review 2026-12-17, three rounds): two launchers of one checkout would each save over the
+// other's data. The lock is created atomically (`wx`); a lock left by a launcher that died is taken over only when its
+// pid no longer runs this launcher — a reused pid of another program does not count.
 const LOCK = path.join(DATA, 'run.lock');
-const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const holder = Number((fs.existsSync(LOCK) && fs.readFileSync(LOCK, 'utf8').trim()) || 0);
-if (holder && holder !== process.pid && alive(holder)) {
-  console.error(`dev: another \`npm run dev\` of this copy is running (pid ${holder}); stop it first — both would save into frontend/.emulator-data`);
+const isLauncher = pid => {
+  try { process.kill(pid, 0); } catch { return false; }
+  const command = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout || '';
+  return /^(\S*\/)?node\s.*scripts\/dev\.mjs/.test(command.trim()); // node running this launcher, not a shell that names it
+};
+function takeLock() {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try { fs.writeFileSync(LOCK, String(process.pid), { flag: 'wx' }); return; } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const holder = Number(fs.readFileSync(LOCK, 'utf8').trim() || 0);
+    if (holder && isLauncher(holder)) {
+      console.error(`dev: another \`npm run dev\` of this copy is running (pid ${holder}); stop it first — both would save into frontend/.emulator-data`);
+      process.exit(1);
+    }
+    fs.rmSync(LOCK, { force: true }); // left by a launcher that is gone
+  }
+  console.error('dev: could not take frontend/.emulator-data/run.lock; is another launcher starting right now?');
   process.exit(1);
 }
-fs.writeFileSync(LOCK, String(process.pid));
+takeLock();
 process.on('exit', () => { try { if (fs.readFileSync(LOCK, 'utf8').trim() === String(process.pid)) fs.rmSync(LOCK); } catch { /* gone */ } });
 const RULES = 'firestore.rules';
 fs.copyFileSync(path.join(FRONTEND, RULES), path.join(DATA, RULES));
@@ -84,15 +98,18 @@ const METADATA = 'firebase-export-metadata.json';
 const FRESH = `${EXPORT}.new`;
 const PREVIOUS = `${EXPORT}.old`;
 const complete = dir => fs.existsSync(path.join(dir, METADATA));
-// A save cut between its two renames leaves the data in .new or .old: take it back before deciding what to import.
-if (!complete(EXPORT)) {
-  for (const left of [FRESH, PREVIOUS]) {
-    if (!complete(left)) continue;
-    fs.rmSync(EXPORT, { recursive: true, force: true });
-    fs.renameSync(left, EXPORT);
-    console.log(`dev: recovered the emulator data from ${path.basename(left)}`);
-    break;
-  }
+// A save cut short: a complete export.new is the newest data (the export finished, the swap did not), so it wins over
+// export; with no export at all, export.old is the last good one. Both found by Codex review 2026-12-17.
+if (complete(FRESH)) {
+  fs.rmSync(PREVIOUS, { recursive: true, force: true });
+  if (fs.existsSync(EXPORT)) fs.renameSync(EXPORT, PREVIOUS);
+  fs.renameSync(FRESH, EXPORT);
+  fs.rmSync(PREVIOUS, { recursive: true, force: true });
+  console.log('dev: recovered the newest emulator data from an interrupted save (export.new)');
+} else if (!complete(EXPORT) && complete(PREVIOUS)) {
+  fs.rmSync(EXPORT, { recursive: true, force: true });
+  fs.renameSync(PREVIOUS, EXPORT);
+  console.log('dev: recovered the emulator data from export.old');
 }
 const emulatorArgs = ['emulators:start', '--only', 'firestore', '--project', projectId, '--config', path.join(DATA, 'firebase.json'),
   ...(complete(EXPORT) ? ['--import', EXPORT] : [])];
@@ -115,6 +132,7 @@ async function saveData() {
     const answer = await fetch(`http://${LOCAL}:${hubPort}/_admin/export`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ path: FRESH, initiatedBy: 'manual', targets: ['firestore'] }),
+      signal: AbortSignal.timeout(120_000), // an export that never answers must not keep the emulator and the lock alive
     });
     if (!answer.ok || !complete(FRESH)) { console.error(`dev: saving the emulator data failed (${answer.status})`); return false; }
     fs.rmSync(PREVIOUS, { recursive: true, force: true });
@@ -151,7 +169,10 @@ async function stop(code, { save = true } = {}) {
     if (!(await exited(next, 10_000))) next.kill('SIGKILL');
   }
   // A save that failed ends the run with an error, not a quiet exit 0.
-  if (save && await answers(firestorePort) && !(await saveData()) && code === 0) code = 1;
+  if (save) {
+    const saved = (await answers(firestorePort)) ? await saveData() : (console.error('dev: the emulator no longer answers; this run\'s data was not saved'), false);
+    if (!saved && code === 0) code = 1;
+  }
   await stopEmulator();
   process.exit(code);
 }
@@ -188,3 +209,4 @@ next = spawn(bin('next'), ['dev', ...(hasPort ? [] : ['-p', '3100']), ...args], 
   },
 });
 next.once('exit', status => { void stop(status ?? 0); });
+next.once('error', error => { console.error(`dev: next dev did not start: ${error.message}`); void stop(1); });
