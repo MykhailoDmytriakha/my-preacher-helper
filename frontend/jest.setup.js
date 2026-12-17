@@ -35,8 +35,8 @@ configure({ asyncUtilTimeout: 4000 });
 process.env.OPENAI_API_KEY = 'test_key_openai';
 process.env.GEMINI_API_KEY = 'test_key_gemini';
 
-// Strangler-fig migration flags (NEXT_PUBLIC_USE_CLIENT_*) live in the Vercel project
-// env and are present during the build's test run, which would non-deterministically
+// Strangler-fig migration flags (NEXT_PUBLIC_USE_CLIENT_*) lived in the Vercel project env
+// (removed by 2026-12-16) and may still sit in a local .env, which would non-deterministically
 // flip a service to its client-Firestore path (and crash on Firebase init in jsdom).
 // Unit tests assert the server-contract (fallback) path; a test that wants the client
 // path must opt in explicitly with its own mocks. Force every such flag OFF here so the
@@ -67,7 +67,7 @@ for (const key of [
 // off so the suite is deterministic regardless of the ambient env it runs in.
 delete process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
-// The test-login switch is set on the Vercel Preview whose build runs this suite; a test that
+// The test-login switch may be set on a Vercel Preview (not set as of 2026-12-16); a test that
 // wants the test login on sets it itself (utils/testLogin.ts).
 delete process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN;
 

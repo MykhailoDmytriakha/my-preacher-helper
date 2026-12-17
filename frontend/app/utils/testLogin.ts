@@ -12,7 +12,7 @@
  * the minifier folds the condition, and a build in which it is false carries neither the
  * button nor the strings. next.config.mjs always defines the flag, because an unset
  * NEXT_PUBLIC_ variable is left in the code as a runtime lookup and could not be folded.
- * The flag is set only for a Vercel Preview, which Vercel's own sign-in already guards.
+ * The flag is meant only for a Vercel Preview, which Vercel's own sign-in already guards (not set there as of 2026-12-16).
  *
  * Read at call time, never at import time: the component tests switch NODE_ENV between renders.
  */
