@@ -48,10 +48,13 @@ describe('LoginOptions Component', () => {
   
   beforeEach(() => {
     jest.clearAllMocks();
+    // The test sign-in is offered only with a password from .env.local (utils/testLogin.ts).
+    process.env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD = 'password-from-env-local';
   });
 
   afterEach(() => {
     setNodeEnv(originalNodeEnv ?? 'test');
+    delete process.env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD;
   });
   
   it('renders the heading correctly', () => {

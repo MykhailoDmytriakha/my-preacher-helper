@@ -36,13 +36,25 @@ describe('test account availability', () => {
   it('gives them to a development build', () => {
     env.NODE_ENV = 'development';
     delete env.NEXT_PUBLIC_ENABLE_TEST_LOGIN;
-    expect(testAccount()).toEqual({ email: 'testuser@example.com', password: expect.any(String) });
+    env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD = 'from-env-local';
+    expect(testAccount()).toEqual({ email: 'testuser@example.com', password: 'from-env-local' });
     expect(isTestLoginAvailable()).toBe(true);
+  });
+
+  // Codex review 2026-12-17: without TEST_PASSWORD the button used to show and fail silently.
+  it('offers no test sign-in in development when .env.local has no password', () => {
+    env.NODE_ENV = 'development';
+    delete env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD;
+    expect(testAccount()).toBeNull();
+    expect(isTestLoginAvailable()).toBe(false);
+    env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD = '';
+    expect(testAccount()).toBeNull();
   });
 
   it('gives them to a production build that opted in, and only for the exact word', () => {
     env.NODE_ENV = 'production';
     env.NEXT_PUBLIC_ENABLE_TEST_LOGIN = 'true';
+    env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD = 'from-env-local';
     expect(isTestLoginAvailable()).toBe(true);
     env.NEXT_PUBLIC_ENABLE_TEST_LOGIN = '1';
     expect(isTestLoginAvailable()).toBe(false);

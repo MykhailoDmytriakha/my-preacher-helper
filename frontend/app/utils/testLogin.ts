@@ -17,15 +17,17 @@
  * The password is not in the source either: a password in the repository's history stays
  * readable for good once the repository is public. It is the TEST_PASSWORD line of
  * frontend/.env.local; next.config.mjs hands it to the client as NEXT_PUBLIC_TEST_LOGIN_PASSWORD,
- * and only to a build allowed to carry the test login. Without that line the button still shows
- * in development, and signing in is refused.
+ * and only to a build allowed to carry the test login — never to a Production deployment. Without that line no build
+ * offers the test sign-in: a button that cannot sign in is worse than none.
  *
  * Read at call time, never at import time: the component tests switch NODE_ENV between renders.
  */
 export function testAccount(): { email: string; password: string } | null {
-  return process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN === 'true'
-    ? { email: 'testuser@example.com', password: process.env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD ?? '' }
-    : null;
+  if (!(process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN === 'true')) return null;
+  // Without TEST_PASSWORD in frontend/.env.local there is nothing to sign in with: the button is not offered, instead of
+  // failing silently (Codex review 2026-12-17); next.config.mjs says so when the development server starts.
+  const password = process.env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD ?? '';
+  return password ? { email: 'testuser@example.com', password } : null;
 }
 
 export function isTestLoginAvailable(): boolean {

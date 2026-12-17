@@ -12,17 +12,26 @@
  * NEXT_PUBLIC_FIRESTORE_EMULATOR and NEXT_PUBLIC_FIRESTORE_EMULATOR_PORT (app/config/firebaseClientDb.ts): both on
  * the same emulator, or neither — never one side on the emulator and the other on production.
  *
- * Read by next.config.mjs at every start; tests (NODE_ENV=test) and builds (production) are not touched.
+ * next.config.mjs asks this only in the development-server phase (by Next's own phase, not NODE_ENV): tests and builds
+ * never reach it.
  */
 const ALLOW_PRODUCTION_DATABASE = 'ALLOW_PRODUCTION_DATABASE';
 const DEFAULT_BROWSER_PORT = '8080'; // firebaseClientDb.ts uses 8080 when no port is given
 
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
 function developmentDatabaseProblem(env) {
-  if (env.NODE_ENV !== 'development') return null;
   const serverHost = env.FIRESTORE_EMULATOR_HOST || '';
   const server = serverHost !== '';
   const browser = env.NEXT_PUBLIC_FIRESTORE_EMULATOR === 'true';
   if (server && browser) {
+    // The browser always dials the emulator at localhost (app/config/firebaseClientDb.ts): a server pointed at another
+    // machine would read a different database under the same port number.
+    const host = serverHost.slice(0, serverHost.lastIndexOf(':'));
+    if (!LOOPBACK.has(host)) {
+      return `The server reaches the Firestore emulator at ${host}, while the browser always uses localhost: `
+        + 'they would read two different databases. Run the emulator on this machine (`npm run dev`).';
+    }
     const serverPort = serverHost.split(':').pop();
     const browserPort = env.NEXT_PUBLIC_FIRESTORE_EMULATOR_PORT || DEFAULT_BROWSER_PORT;
     if (serverPort === browserPort) return null;

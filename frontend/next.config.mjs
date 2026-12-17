@@ -2,14 +2,16 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import withSerwistInit from "@serwist/next";
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
 
 import devDatabase from "./scripts/devDatabase.cjs";
 import { APP_CODE_PRECACHE_BYTES, requireAppCodePrecache } from "./scripts/pwa-precache.mjs";
 
-// A development server runs on the local Firestore emulator, or on production only when that is said in words
-// (scripts/devDatabase.cjs; `npm run dev` / `npm run dev:prod-db`). Refuse here, before anything reads the database.
-const databaseProblem = devDatabase.developmentDatabaseProblem(process.env);
-if (databaseProblem) throw new Error(databaseProblem);
+// The test sign-in never reaches a Production deployment, whatever its flags say (Codex review 2026-12-17): only a
+// development server or a Preview that opted in (utils/testLogin.ts).
+const productionDeployment = process.env.VERCEL_ENV === "production";
+const testLoginFlag = process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN === "true" && !productionDeployment;
+const testLoginAllowed = !productionDeployment && (process.env.NODE_ENV === "development" || testLoginFlag);
 
 // PWA / offline service worker is built by Serwist (successor to next-pwa).
 // Enabled in production always; in dev only when NEXT_PUBLIC_ENABLE_SERVICE_WORKER
@@ -219,13 +221,10 @@ const nextConfig = {
     // Always defined, so the build can fold the test-login condition away (utils/testLogin.ts):
     // an unset NEXT_PUBLIC_ variable stays in the bundle as a runtime lookup, and the test
     // account's credentials would ship with it. "true" only where a Preview opted in.
-    NEXT_PUBLIC_ENABLE_TEST_LOGIN: process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN === "true" ? "true" : "false",
+    NEXT_PUBLIC_ENABLE_TEST_LOGIN: testLoginFlag ? "true" : "false",
     // The test account's password is not in the source (utils/testLogin.ts): it is TEST_PASSWORD
     // in frontend/.env.local, handed only to a build allowed to carry the test login.
-    NEXT_PUBLIC_TEST_LOGIN_PASSWORD:
-      process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN === "true"
-        ? (process.env.TEST_PASSWORD ?? "")
-        : "",
+    NEXT_PUBLIC_TEST_LOGIN_PASSWORD: testLoginAllowed ? (process.env.TEST_PASSWORD ?? "") : "",
   },
 
   eslint: {
@@ -262,4 +261,21 @@ const nextConfig = {
   },
 };
 
-export default withSerwist(nextConfig);
+const config = withSerwist(nextConfig);
+
+/**
+ * Next calls this with the phase it actually runs. The database rule keys on that phase, not on NODE_ENV: a shell that
+ * carries NODE_ENV=production still starts a development server with `next dev` (Codex review 2026-12-17).
+ */
+export default function nextConfigForPhase(phase) {
+  if (phase === PHASE_DEVELOPMENT_SERVER) {
+    // A development server runs on the local Firestore emulator, or on production only when that is said in words
+    // (scripts/devDatabase.cjs; `npm run dev` / `npm run dev:prod-db`). Refuse here, before anything reads the database.
+    const databaseProblem = devDatabase.developmentDatabaseProblem(process.env);
+    if (databaseProblem) throw new Error(databaseProblem);
+    if (!process.env.TEST_PASSWORD) {
+      console.warn("The test sign-in is hidden: frontend/.env.local has no TEST_PASSWORD (utils/testLogin.ts).");
+    }
+  }
+  return config;
+}
