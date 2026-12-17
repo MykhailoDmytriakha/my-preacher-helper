@@ -1,7 +1,8 @@
 # The whole Jest suite, on every push to main and every pull request (case 2026-09-29-github-actions-test-gate).
 #
 # The suite is cut into four parts, each on its own runner (the repository is private since 2026-12-16: 2 vCPU,
-# 8 GB, billed against the free monthly minutes — BUG-20261217-ci-on-two-core-runners), and one closing job,
+# 8 GB, billed against the free monthly minutes, so `test:ci` runs two Jest workers —
+# BUG-20261217-ci-on-two-core-runners), and one closing job,
 # «Tests», says whether all four passed. That job is the check Vercel's
 # Deployment Checks wait for before a production build goes onto the domain, so a red test keeps the site on
 # the version before it, as when the suite ran inside the Vercel build.
