@@ -65,7 +65,7 @@ import { usePendingPlanCells } from "./usePendingPlanCells";
 import usePlanActions from "./usePlanActions";
 import { usePlanStylePreference } from "./usePlanStylePreference";
 import usePlanTextDraft from "./usePlanTextDraft";
-import usePlanViewMode from "./usePlanViewMode";
+import usePlanViewMode, { usePlanScreenOnCopy } from "./usePlanViewMode";
 import { useSettledPlanCells } from './useSettledPlanCells';
 
 import type {
@@ -100,17 +100,14 @@ export default function PlanPage() {
 }
 
 function EnginePlanPage({ sermonId }: { sermonId: string }) {
-  const preaching = useSearchParams()?.get('planView') === 'preaching';
   const { owner } = useDataEngine();
   const source = useEngineSermonSource(sermonId);
   const { writer, outlineRecovery } = useEnginePlanWriter(sermonId, owner);
   const { document } = source;
   const recovery = usePlanRecovery(document, source.sermon?.outline);
-  // The read-only screen stands exactly where the separate reader stood — on a copy, except while
-  // preaching — and as its own tree, so it never shares state with the editor: every switch mounts
-  // the other one fresh, as the swap did. Nothing seeded from the copy reaches the editor.
-  // It offers nothing the copy could not keep; why is said once, for the app, by DeviceStorageNotice.
-  const onCopy = document.readOnly && !preaching;
+  // The read-only screen stands where the separate reader stood, as its own tree — except while preaching
+  // (`usePlanScreenOnCopy`). It offers nothing the copy could not keep; why is said once, for the app, by DeviceStorageNotice.
+  const onCopy = usePlanScreenOnCopy(document.readOnly);
   // The address's way in is held here, above the copy and the editor: the copy giving way is not a new arrival.
   const wayIn = useWayInOnce();
   return <OutlineWriteRecovery key={`${owner}:${sermonId}`} owner={owner} sermonId={sermonId} {...outlineRecovery}><PlanWriterContext.Provider value={writer}>

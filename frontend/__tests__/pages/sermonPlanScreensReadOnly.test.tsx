@@ -431,15 +431,16 @@ describe('a plan screen when device storage answers again', () => {
   });
 
   /**
-   * The hand-written plan could not be preached from a copy at all (the reader replaced it). Now it
-   * can; when storage answers, the preaching view opens afresh on the editor's document.
+   * BUG-20261215-manual-plan-preaching-timer-restarts: the hand-written plan is preached from a copy, and
+   * when storage answers it goes on from the editor's document on the same page — the timer runs on.
    */
-  it('preaches the hand-written plan from a copy, then from the editor\'s document', () => {
+  it('preaches the hand-written plan from a copy, then from the editor\'s document, the timer running on', () => {
     mockSearchParams = new URLSearchParams('planView=preaching');
     mockReadOnly = true;
     mockSermon = sermonFixture({ planText: { p1: 'Text removed on this device', p2: 'He called on God' } } as Partial<Sermon>);
     const view = renderPage(<ManualConspectusPage />);
     expect(screen.getByTestId('preaching-timer')).toBeInTheDocument();
+    expect(timerMounts).toBe(1);
     expect(document.body.textContent).toContain('Text removed on this device');
 
     mockReadOnly = false;
@@ -448,6 +449,7 @@ describe('a plan screen when device storage answers again', () => {
       view.rerender(<QueryClientProvider client={new QueryClient()}><ManualConspectusPage /></QueryClientProvider>);
     });
     expect(screen.getByTestId('preaching-timer')).toBeInTheDocument();
+    expect(timerMounts).toBe(1);
     expect(document.body.textContent).not.toContain('Text removed on this device');
     expect(document.body.textContent).toContain('He called on God');
   });

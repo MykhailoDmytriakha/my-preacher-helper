@@ -9,6 +9,20 @@ const PREACH_BY = "by";
 const BY_THOUGHTS = "thoughts";
 
 /**
+ * WHETHER A PLAN SCREEN STANDS AS ITS COPY FOR READING — one rule for the AI plan and the hand-written plan.
+ *
+ * While device storage is silent a plan screen reads a copy, as its own tree: every switch between the copy and
+ * the editor mounts the other one fresh, so nothing seeded from the copy reaches the editor. Preaching is the
+ * exception. The pulpit view offers nothing to write, and its timer lives inside the screen: a fresh mount in the
+ * middle of a sermon would start the clock again (BUG-20261215-manual-plan-preaching-timer-restarts). So while
+ * the address says `planView=preaching` the screen stands as the editor, and storage answering changes nothing on it.
+ */
+export function usePlanScreenOnCopy(copyForReading: boolean): boolean {
+  const preaching = useSearchParams()?.get("planView") === "preaching";
+  return copyForReading && !preaching;
+}
+
+/**
  * Hook to manage plan view mode state via query parameters.
  * Supports: overlay, immersive, preaching — and preaching from the thoughts (`&by=thoughts`).
  */

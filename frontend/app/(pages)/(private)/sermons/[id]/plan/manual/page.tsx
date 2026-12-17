@@ -37,7 +37,7 @@ import PlanPreachingView from "../PlanPreachingView";
 import { PlanWriterContext } from "../planWriter";
 import useCopyFormattedContent from "../useCopyFormattedContent";
 import { useEnginePlanWriter } from "../useEnginePlanWriter";
-import usePlanViewMode from "../usePlanViewMode";
+import usePlanViewMode, { usePlanScreenOnCopy } from "../usePlanViewMode";
 
 
 import { AddNodeButton, DeleteNodeButton } from "./NodeControls";
@@ -305,13 +305,13 @@ function EngineManualConspectusPage({ sermonId }: { sermonId: string }) {
   const { writer, outlineRecovery } = useEnginePlanWriter(sermonId, owner);
   const { document } = source;
   const recovery = usePlanRecovery(document, source.sermon?.outline);
-  // The read-only screen stands exactly where the separate reader stood — on every copy, preaching
-  // included — and as its own tree, so every switch mounts the other one fresh, as the swap did.
-  // A copy for reading is still this page, preaching included; DeviceStorageNotice says why it is read-only.
+  // The read-only screen stands where the separate reader stood, as its own tree — except while preaching
+  // (`usePlanScreenOnCopy`): the pulpit view keeps its timer. DeviceStorageNotice says why it is read-only.
+  const onCopy = usePlanScreenOnCopy(document.readOnly);
   return <OutlineWriteRecovery key={`${owner}:${sermonId}`} owner={owner} sermonId={sermonId} {...outlineRecovery}><PlanWriterContext.Provider value={writer}>
     <PlanModeStatus document={document} recovery={recovery} />
     <PlanCellDocument.Provider value={document}>
-      <ManualConspectusContent key={document.readOnly ? 'copy' : 'editor'} source={source} recovery={recovery} readOnly={document.readOnly} />
+      <ManualConspectusContent key={onCopy ? 'copy' : 'editor'} source={source} recovery={recovery} readOnly={onCopy} />
     </PlanCellDocument.Provider>
   </PlanWriterContext.Provider></OutlineWriteRecovery>;
 }
