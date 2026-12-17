@@ -3,7 +3,13 @@ import { readFileSync } from "node:fs";
 
 import withSerwistInit from "@serwist/next";
 
+import devDatabase from "./scripts/devDatabase.cjs";
 import { APP_CODE_PRECACHE_BYTES, requireAppCodePrecache } from "./scripts/pwa-precache.mjs";
+
+// A development server runs on the local Firestore emulator, or on production only when that is said in words
+// (scripts/devDatabase.cjs; `npm run dev` / `npm run dev:prod-db`). Refuse here, before anything reads the database.
+const databaseProblem = devDatabase.developmentDatabaseProblem(process.env);
+if (databaseProblem) throw new Error(databaseProblem);
 
 // PWA / offline service worker is built by Serwist (successor to next-pwa).
 // Enabled in production always; in dev only when NEXT_PUBLIC_ENABLE_SERVICE_WORKER

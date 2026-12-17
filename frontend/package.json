@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "cross-env NEXT_PUBLIC_ENABLE_SERVICE_WORKER=true next dev",
-    "dev:no-pwa": "next dev",
-    "dev:pwa": "cross-env NEXT_PUBLIC_ENABLE_SERVICE_WORKER=true next dev",
+    "dev": "cross-env NEXT_PUBLIC_ENABLE_SERVICE_WORKER=true node scripts/dev.mjs",
+    "dev:no-pwa": "node scripts/dev.mjs",
+    "dev:pwa": "cross-env NEXT_PUBLIC_ENABLE_SERVICE_WORKER=true node scripts/dev.mjs",
+    "dev:prod-db": "cross-env ALLOW_PRODUCTION_DATABASE=true NEXT_PUBLIC_ENABLE_SERVICE_WORKER=true next dev",
     "build": "node scripts/build-production.js",
     "preview:pwa": "next build && next start",
     "start": "next start",
