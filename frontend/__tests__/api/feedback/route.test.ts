@@ -139,6 +139,25 @@ describe('api/feedback/route', () => {
             expect(mockConsumeRateLimit).toHaveBeenCalledTimes(1);
         });
 
+        // Codex review 2026-12-17: with owner mail not configured nothing leaves, so a named feedback must stay on
+        // the device — its screenshots travel only by mail — instead of being answered as delivered.
+        test('keeps a named feedback waiting on the device while owner mail is not configured', async () => {
+            // The route reads OWNER_EMAIL once, when it loads: load a copy of it without one.
+            const saved = process.env.OWNER_EMAIL;
+            delete process.env.OWNER_EMAIL;
+            let unconfiguredPOST: typeof POST;
+            jest.isolateModules(() => {
+                // eslint-disable-next-line @typescript-eslint/no-require-imports
+                unconfiguredPOST = require('@/api/feedback/route').POST;
+            });
+            process.env.OWNER_EMAIL = saved;
+            const answer = await unconfiguredPOST(request({ ...queued, images: ['data:image/png;base64,aW1nMQ=='] }));
+            expect(answer.status).toBe(503);
+            expect(await answer.json()).toMatchObject({ code: 'email-pending', id: 'feedback-0123456789' });
+            expect(mockSendMail).not.toHaveBeenCalled();
+            expect(mockNamedDocs.get('feedback-0123456789')).toMatchObject({ emailed: false });
+        });
+
         // Codex review 2026-11-17: the document stored is not proof the letter left. The letter and its
         // screenshots travel only by mail; a send repeated after the first one died before mailing
         // must send the letter, not answer «already done».

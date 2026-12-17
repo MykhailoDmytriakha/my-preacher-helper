@@ -199,14 +199,16 @@ function buildAttachments(images: string[]) {
 async function sendEmailNotification(
   feedbackData: FeedbackData,
   userEmailVerified: boolean
-) {
+): Promise<boolean> {
   console.log(`Starting email notification process for feedback type: ${feedbackData.type}`);
 
   try {
     // If email credentials are not configured, skip sending email
     if (!ownerMailConfigured()) {
+      // The letter did not leave. Answering «sent» here let the device drop a named feedback whose screenshots
+      // travel only by mail (Codex review 2026-12-17); «not yet» keeps it on the device until mail is configured.
       console.log('Email credentials not configured, skipping email notification');
-      return;
+      return false;
     }
 
     console.log(`Preparing to send email to: ${OWNER_EMAIL}`);
@@ -275,7 +277,7 @@ ${images.length ? `\nAttachments: ${images.length} image(s) attached (view HTML 
       response: info.response
     });
 
-    return info;
+    return Boolean(info);
   } catch (error) {
     console.error('Failed to send email notification:', error);
 
@@ -370,8 +372,7 @@ function readFeedbackId(value: unknown): string | null | undefined {
 /** Sends the letter; false when it could not leave now. Unconfigured mail counts as sent: nothing more can be done. */
 async function emailFeedback(feedbackData: FeedbackData, userEmailVerified: boolean): Promise<boolean> {
   try {
-    await sendEmailNotification(feedbackData, userEmailVerified);
-    return true;
+    return await sendEmailNotification(feedbackData, userEmailVerified);
   } catch (emailError) {
     console.error('Email sending failed:', emailError);
     return false;
