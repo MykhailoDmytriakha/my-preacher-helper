@@ -1,3 +1,6 @@
+import { readFileSync } from 'fs';
+import path from 'path';
+
 import { isTestLoginAvailable, testAccount } from '@/utils/testLogin';
 
 /**
@@ -8,11 +11,17 @@ import { isTestLoginAvailable, testAccount } from '@/utils/testLogin';
  */
 describe('test account availability', () => {
   const env = process.env as Record<string, string | undefined>;
-  const saved = { NODE_ENV: env.NODE_ENV, FLAG: env.NEXT_PUBLIC_ENABLE_TEST_LOGIN };
+  const saved = {
+    NODE_ENV: env.NODE_ENV,
+    FLAG: env.NEXT_PUBLIC_ENABLE_TEST_LOGIN,
+    PASSWORD: env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD,
+  };
   afterEach(() => {
     env.NODE_ENV = saved.NODE_ENV;
     if (saved.FLAG === undefined) delete env.NEXT_PUBLIC_ENABLE_TEST_LOGIN;
     else env.NEXT_PUBLIC_ENABLE_TEST_LOGIN = saved.FLAG;
+    if (saved.PASSWORD === undefined) delete env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD;
+    else env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD = saved.PASSWORD;
   });
 
   it('gives no credentials to a production build without the flag', () => {
@@ -37,5 +46,16 @@ describe('test account availability', () => {
     expect(isTestLoginAvailable()).toBe(true);
     env.NEXT_PUBLIC_ENABLE_TEST_LOGIN = '1';
     expect(isTestLoginAvailable()).toBe(false);
+  });
+
+  // The repository may be public, and a password in its history stays readable for good:
+  // the password comes from frontend/.env.local through the build, never from the source.
+  it('takes the password from the build, never from the source', () => {
+    env.NODE_ENV = 'development';
+    env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD = 'from-env-local';
+    expect(testAccount()?.password).toBe('from-env-local');
+
+    const source = readFileSync(path.join(__dirname, '../../app/utils/testLogin.ts'), 'utf8');
+    expect(source).not.toMatch(/password:\s*['"`]/);
   });
 });

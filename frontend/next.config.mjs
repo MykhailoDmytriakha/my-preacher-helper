@@ -214,6 +214,12 @@ const nextConfig = {
     // an unset NEXT_PUBLIC_ variable stays in the bundle as a runtime lookup, and the test
     // account's credentials would ship with it. "true" only where a Preview opted in.
     NEXT_PUBLIC_ENABLE_TEST_LOGIN: process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN === "true" ? "true" : "false",
+    // The test account's password is not in the source (utils/testLogin.ts): it is TEST_PASSWORD
+    // in frontend/.env.local, handed only to a build allowed to carry the test login.
+    NEXT_PUBLIC_TEST_LOGIN_PASSWORD:
+      process.env.NODE_ENV === "development" || process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN === "true"
+        ? (process.env.TEST_PASSWORD ?? "")
+        : "",
   },
 
   eslint: {

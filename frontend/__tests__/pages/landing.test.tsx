@@ -174,17 +174,20 @@ describe('Landing Page UI Smoke Test', () => {
   it('routes test login to the dashboard', async () => {
     const env = process.env as Record<string, string | undefined>;
     env.NEXT_PUBLIC_ENABLE_TEST_LOGIN = 'true';
+    // The password comes from frontend/.env.local through the build (utils/testLogin.ts).
+    env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD = 'password-from-env-local';
     fireEvent.click(screen.getByRole('button', { name: 'Mock Test Login' }));
 
     await waitFor(() => {
       expect(mockSignInWithEmailAndPassword).toHaveBeenCalledWith(
         {},
         'testuser@example.com',
-        'TestPassword123'
+        'password-from-env-local'
       );
       expect(mockPush).toHaveBeenCalledWith('/dashboard');
     });
     delete env.NEXT_PUBLIC_ENABLE_TEST_LOGIN;
+    delete env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD;
   });
 
   // Add more checks for other essential elements like headers, footers, specific sections if applicable

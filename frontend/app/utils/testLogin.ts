@@ -14,11 +14,17 @@
  * NEXT_PUBLIC_ variable is left in the code as a runtime lookup and could not be folded.
  * The flag is meant only for a Vercel Preview, which Vercel's own sign-in already guards (not set there as of 2026-12-16).
  *
+ * The password is not in the source either: a password in the repository's history stays
+ * readable for good once the repository is public. It is the TEST_PASSWORD line of
+ * frontend/.env.local; next.config.mjs hands it to the client as NEXT_PUBLIC_TEST_LOGIN_PASSWORD,
+ * and only to a build allowed to carry the test login. Without that line the button still shows
+ * in development, and signing in is refused.
+ *
  * Read at call time, never at import time: the component tests switch NODE_ENV between renders.
  */
 export function testAccount(): { email: string; password: string } | null {
   return process.env.NODE_ENV === 'development' || process.env.NEXT_PUBLIC_ENABLE_TEST_LOGIN === 'true'
-    ? { email: 'testuser@example.com', password: 'TestPassword123' }
+    ? { email: 'testuser@example.com', password: process.env.NEXT_PUBLIC_TEST_LOGIN_PASSWORD ?? '' }
     : null;
 }
 
