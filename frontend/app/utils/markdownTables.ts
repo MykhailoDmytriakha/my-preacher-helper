@@ -131,11 +131,16 @@ function htmlLines(children: readonly RootContent[]): CellSpan[][] {
 
 /** A cell of an HTML table: its lines from the tree and its spans («rowspan=0» runs to the end of its group). */
 function htmlCell(content: string, cell: Element, rowsLeft: number): MarkdownTableCell {
-  const span = (value: unknown): number | undefined => Number(value) > 1 ? Number(value) : undefined;
+  // A span as the browser reads it: a whole number up to the HTML limit («2.9» is 2) — Codex review, 17.12: a fractional
+  // span counted 5.8 columns here and 4 in the Word table, and a merge below it landed in the wrong column.
+  const span = (value: unknown, most: number): number | undefined => {
+    const whole = Math.floor(Number(value));
+    return whole > 1 ? Math.min(whole, most) : undefined;
+  };
   // A merge never runs past its own group of rows, as the browser draws it.
-  const asked = String(cell.properties?.rowSpan) === '0' ? rowsLeft : span(cell.properties?.rowSpan) ?? 1;
+  const asked = String(cell.properties?.rowSpan) === '0' ? rowsLeft : span(cell.properties?.rowSpan, 65534) ?? 1;
   const rowSpan = Math.min(asked, rowsLeft) > 1 ? Math.min(asked, rowsLeft) : undefined;
-  return { source: sourceCell(content, cell).source, code: [], lines: htmlLines(cell.children), colSpan: span(cell.properties?.colSpan), rowSpan };
+  return { source: sourceCell(content, cell).source, code: [], lines: htmlLines(cell.children), colSpan: span(cell.properties?.colSpan, 1000), rowSpan };
 }
 
 const cellsOf = (row: Element): Element[] => row.children.filter(element).filter(cell => cell.tagName === 'th' || cell.tagName === 'td');

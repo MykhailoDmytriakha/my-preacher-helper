@@ -11,7 +11,16 @@ import { planBodyIndent, planHeadingIndent, preparePlanMarkdown } from '@/utils/
 import { getSectionBaseColor } from '@lib/sections';
 import i18n from '@locales/i18n';
 
+import { wordColumnSpan, wordRowSpan, wordTableColumnWidths, wordTableGrid } from './wordTableColumns';
+
 import type { Root, RootContent } from 'hast';
+
+/**
+ * The page every plan is printed on: Letter landscape, narrow margins, two columns of text. A table is laid out to the
+ * width of one column (`wordTableColumns.ts`), so the section and the tables read the same numbers.
+ */
+const PAGE_TWIPS = { width: 15840, height: 12240, margin: 288, columns: 2, columnSpace: 300 } as const;
+const TEXT_COLUMN_TWIPS = (PAGE_TWIPS.width - 2 * PAGE_TWIPS.margin - (PAGE_TWIPS.columns - 1) * PAGE_TWIPS.columnSpace) / PAGE_TWIPS.columns;
 
 interface WordExportOptions {
   data: PlanData;
@@ -380,7 +389,7 @@ export const parseTable = (tableLines: string[], indent = 0): Table | null => {
 
   if (rows.length === 0) return null;
 
-  return createWordTable(rows.map(row => row.map(parseInlineMarkdown)), indent);
+  return createWordTable(rows.map(row => row.map(text => ({ runs: parseInlineMarkdown(text), text: shownText(text) }))), indent);
 };
 
 /** A run of an HTML cell, with the marks its tags gave it; its text is final — decoded once, not read as Markdown. */
@@ -397,44 +406,97 @@ const cellRuns = (cell: MarkdownTableCell): TextRun[] => cell.lines
   ? cell.lines.flatMap((line, index) => [...(index ? [new TextRun({ break: 1 })] : []), ...line.map(spanRun)])
   : parseInlineInherited(cell.source, {}, { code: cell.code, offset: 0, unescapePipes: true });
 
+/** Past this many letters a cell's text says nothing more about its column's width. */
+const MEASURED_LETTERS = 2000;
+
+/**
+ * The words a Markdown cell shows in Word, for laying out its column: the tags and marks the export turns into bold and
+ * italics take no room (Codex review, 17.12: `<strong>A</strong>` took three times the width of the words beside it), while
+ * what Word writes as it stands — a link, the inside of a code span — is measured whole. A measure, not a renderer.
+ */
+const shownText = (source: string): string => source.slice(0, MEASURED_LETTERS)
+  .split(/(`[^`\n]*`)/)
+  .map(part => (part.length > 1 && part.startsWith('`') && part.endsWith('`')
+    ? part.slice(1, -1)
+    : decodeBasicHtmlEntities(part
+      .replace(/<\/?(?:b|strong|i|em|u|s|del|strike|sup|sub|mark|code)(?:\s[^<>]*)?>/gi, '')
+      .replace(/\\([\\`*_{}[\]()#+\-.!|])/g, '$1')
+      .replace(/\*\*|__|~~/g, ''))))
+  .join('');
+
+/** The words a cell shows, a line each, for laying out its column: an HTML cell's lines, or a Markdown cell's words. */
+const cellText = (cell: MarkdownTableCell): string => cell.lines
+  ? cell.lines.map(line => line.map(span => span.text).join('')).join('\n')
+  : shownText(cell.source);
+
 const parsedWordTable = (table: MarkdownTableRange, indent: number): Table => {
   const emptyRows = table.html && table.rows.some(row => !row.length) ? emptyHtmlTableRows(table.rows) : undefined;
   const rows = table.rows.map((row, index) => {
     const emptySpans = emptyRows?.get(index);
     return emptySpans
-      ? emptySpans.map(span => ({ runs: [], columnSpan: span > 1 ? span : undefined }))
-      : row.map(cell => ({ runs: cellRuns(cell), columnSpan: cell.colSpan, rowSpan: cell.rowSpan }));
+      ? emptySpans.map(span => ({ runs: [], text: '', columnSpan: span > 1 ? span : undefined }))
+      : row.map(cell => ({ runs: cellRuns(cell), text: cellText(cell), columnSpan: cell.colSpan, rowSpan: cell.rowSpan }));
   });
   return createWordTable(rows, indent, emptyRows && new Set(emptyRows.keys()));
 };
 
-type WordTableCell = { runs: TextRun[]; columnSpan?: number; rowSpan?: number };
+type WordTableCell = { runs: TextRun[]; text: string; columnSpan?: number; rowSpan?: number };
 
+/** Empty cells over a row's empty columns: one per run of neighbouring columns (a thousand-column span is one cell). */
+const emptyCellsFor = (columns: number[]): WordTableCell[] => {
+  const cells: WordTableCell[] = [];
+  columns.forEach((column, index) => {
+    if (index && column === columns[index - 1] + 1) {
+      const last = cells[cells.length - 1];
+      last.columnSpan = (last.columnSpan ?? 1) + 1;
+    } else {
+      cells.push({ runs: [], text: '' });
+    }
+  });
+  return cells;
+};
+
+const CELL_BORDER = { style: BorderStyle.SINGLE, size: 1, color: 'd1d5db' } as const;
+
+/**
+ * A Word table that fits its column of the page: as wide as the column less the table's own indent, with each column as
+ * wide as `wordTableColumnWidths` lays it out. The first row is the heading, on a light grey: CLEAR shading paints the
+ * fill — SOLID would paint its pattern colour, black by default (the owner's sermon, 17.12: a black heading row).
+ */
 const createWordTable = (
-  rows: ReadonlyArray<ReadonlyArray<TextRun[] | WordTableCell>>, indent: number, emptyRows?: ReadonlySet<number>,
+  rows: ReadonlyArray<ReadonlyArray<WordTableCell>>, indent: number, emptyRows?: ReadonlySet<number>,
 ): Table => {
-  const tableRows = rows.map((row, rowIndex) => {
-    const cells = row.map(item => {
-      const { runs, columnSpan, rowSpan } = Array.isArray(item) ? { runs: item } as WordTableCell : item;
+  // A table deep in lists and quotes gives up some of its indent before it gets narrower than two inches, and never runs
+  // past its column (Codex review, 17.12: seven quotes deep it did).
+  const tableIndent = Math.max(0, Math.min(indent, TEXT_COLUMN_TWIPS - 2880));
+  const width = TEXT_COLUMN_TWIPS - tableIndent;
+  // A row shorter than the table is filled with empty cells, so a cell spanning rows above keeps its column below it.
+  const { gaps } = wordTableGrid(rows);
+  const full = rows.map((row, rowIndex) => [...row, ...emptyCellsFor(gaps[rowIndex])]);
+  const columnWidths = wordTableColumnWidths(full, width);
+  const { starts } = wordTableGrid(full);
+  const tableRows = full.map((row, rowIndex) => {
+    const cells = row.map((cell, cellIndex) => {
+      const columnSpan = wordColumnSpan(cell);
+      const rowSpan = wordRowSpan(cell);
+      const start = starts[rowIndex][cellIndex];
+      const cellWidth = columnWidths.slice(start, start + columnSpan).reduce((sum, each) => sum + each, 0);
       return new TableCell({
-        ...(columnSpan ? { columnSpan } : {}),
-        ...(rowSpan ? { rowSpan } : {}),
+        ...(columnSpan > 1 ? { columnSpan } : {}),
+        ...(rowSpan > 1 ? { rowSpan } : {}),
+        ...(cellWidth ? { width: { size: cellWidth, type: WidthType.DXA } } : {}),
         children: [
           new Paragraph({
-            children: runs,
+            children: cell.runs,
             spacing: { after: 0 },
           }),
         ],
         shading: rowIndex === 0 ? {
-          type: ShadingType.SOLID,
+          type: ShadingType.CLEAR,
+          color: 'auto',
           fill: 'f8f9fa',
         } : undefined,
-        borders: {
-          top: { style: BorderStyle.SINGLE, size: 1, color: 'd1d5db' },
-          bottom: { style: BorderStyle.SINGLE, size: 1, color: 'd1d5db' },
-          left: { style: BorderStyle.SINGLE, size: 1, color: 'd1d5db' },
-          right: { style: BorderStyle.SINGLE, size: 1, color: 'd1d5db' },
-        },
+        borders: { top: CELL_BORDER, bottom: CELL_BORDER, left: CELL_BORDER, right: CELL_BORDER },
       });
     });
 
@@ -446,8 +508,9 @@ const createWordTable = (
 
   return new Table({
     rows: tableRows,
-    indent: { size: indent, type: WidthType.DXA },
-    width: { size: 100, type: WidthType.PERCENTAGE },
+    indent: { size: tableIndent, type: WidthType.DXA },
+    width: { size: width, type: WidthType.DXA },
+    columnWidths,
     margins: {
       top: 100,
       bottom: 100,
@@ -650,19 +713,19 @@ export const exportToWord = async (options: WordExportOptions): Promise<void> =>
           properties: {
             page: {
               margin: {
-                top: 288,    // 0.2 inch (minimal)
-                right: 288,  // 0.2 inch (minimal)
-                bottom: 288, // 0.2 inch (minimal)
-                left: 288,   // 0.2 inch (minimal)
+                top: PAGE_TWIPS.margin,    // 0.2 inch (minimal)
+                right: PAGE_TWIPS.margin,
+                bottom: PAGE_TWIPS.margin,
+                left: PAGE_TWIPS.margin,
               },
               size: {
-                width: 15840,  // 11 inches (landscape)
-                height: 12240, // 8.5 inches (landscape)
+                width: PAGE_TWIPS.width,   // 11 inches (landscape)
+                height: PAGE_TWIPS.height, // 8.5 inches (landscape)
               },
             },
             column: {
-              space: 300,    // 0.2 inch between columns
-              count: 2,      // Two columns
+              space: PAGE_TWIPS.columnSpace, // 0.2 inch between columns
+              count: PAGE_TWIPS.columns,
               equalWidth: true,
             },
           },

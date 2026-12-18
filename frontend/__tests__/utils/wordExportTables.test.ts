@@ -163,6 +163,129 @@ it('writes a table the editor saved as HTML as the same Word table', async () =>
   expect(xml).toMatch(/<w:gridSpan w:val="2"\/>/);
 });
 
+// The owner's check of the same table in Word, 17.12: the heading row came out black, the table ran past the right edge
+// of its column and cut the last words, and Quick Look on a Mac (as Files on an iPad) drew every column one letter wide.
+describe('a table in the downloaded plan fits its column of the page', () => {
+  const ownerTable = '<table><tbody>'
+    + '<tr><th><p></p></th><td><p>&nbsp;</p></td><td><p>Братьям</p></td><td><p>Сёстрам</p></td></tr>'
+    + '<tr><td><p></p></td><td><p>Порядок</p></td><td><p>1 Кор. 11:3: «всякому мужу глава Христос» — пример Иосифа</p></td><td><p>Еф. 5:22: «повинуйтесь своим мужьям, как Господу»</p></td></tr>'
+    + '<tr><td><p></p></td><td><p>Обязанности</p></td><td><p>Еф. 5:25: «любите своих жён, как и Христос возлюбил Церковь»;</p></td><td><p>Еф 5:22: "Жены, повинуйтесь своим мужьям, как Господу,"</p></td></tr>'
+    + '</tbody></table>';
+
+  async function downloadedXml(): Promise<string> {
+    const sermon: Sermon = {
+      id: 'word-column-fit', userId: 'word-fixture-owner', date: '2026-12-17', title: 'Table fit', verse: 'Ам. 3:3',
+      planText: { application: `Что это значит для нас?\n\n${ownerTable}\n\nВывод.` },
+      outline: { introduction: [], main: [], conclusion: [{ id: 'application', text: 'Применение', subPoints: [] }] },
+      thoughts: [],
+    };
+    await exportToWord({ data: getSermonPlanData(sermon)!, focusedSection: 'conclusion' });
+    const [download] = jest.mocked(saveAs).mock.calls.at(-1) ?? [];
+    const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(download as Blob);
+    });
+    return (await JSZip.loadAsync(bytes)).file('word/document.xml')!.async('string');
+  }
+
+  it('paints the heading row light grey: a clear fill, never the solid pattern Word draws black', async () => {
+    const xml = await downloadedXml();
+    expect(xml).toMatch(/<w:shd [^>]*w:fill="f8f9fa"[^>]*w:val="clear"/);
+    expect(xml).not.toMatch(/<w:shd [^>]*w:val="solid"/);
+  });
+
+  it('is as wide as one text column less its indent, in twips, and its columns add up to that width', async () => {
+    const xml = await downloadedXml();
+    const page = Number(xml.match(/<w:pgSz w:w="(\d+)"/)![1]);
+    const margin = Number(xml.match(/<w:pgMar [^>]*w:left="(\d+)"/)![1]);
+    const space = Number(xml.match(/<w:cols w:space="(\d+)" w:num="2"/)![1]);
+    const column = (page - 2 * margin - space) / 2;
+    const table = xml.match(/<w:tblW w:type="(\w+)" w:w="(\d+)"\/><w:tblInd w:type="dxa" w:w="(\d+)"\/>/)!;
+    expect(table[1]).toBe('dxa');
+    expect(Number(table[2]) + Number(table[3])).toBeLessThanOrEqual(column);
+    const grid = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g), match => Number(match[1]));
+    expect(grid).toHaveLength(4);
+    expect(grid.reduce((total, width) => total + width, 0)).toBe(Number(table[2]));
+    expect(Math.min(...grid.slice(1))).toBeGreaterThan(1000);
+    expect(grid[0]).toBeLessThan(grid[1]);
+  });
+});
+
+// Codex review, 17.12: the edges of a table laid out to its column.
+describe('a table laid out to its column keeps its shape at the edges', () => {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const rowsOf = (xml: string) => Array.from(new DOMParser().parseFromString(xml, 'application/xml').getElementsByTagNameNS(ns, 'tr'));
+
+  it('keeps a cell spanning rows in its column below a short row, filling the row with an empty cell', async () => {
+    const xml = await wordXml('<table><tr><td>A</td><td>B</td><td rowspan="3">C</td></tr><tr><td>D</td></tr><tr><td>E</td><td>F</td></tr></table>');
+    expect(wordTables(xml)).toEqual([[['A', 'B', 'C'], ['D', '', ''], ['E', 'F', '']]]);
+    rowsOf(xml).slice(1).forEach((row) => {
+      const cells = row.getElementsByTagNameNS(ns, 'tc');
+      expect(cells[2].getElementsByTagNameNS(ns, 'vMerge')).toHaveLength(1);
+      expect(cells[1].getElementsByTagNameNS(ns, 'vMerge')).toHaveLength(0);
+    });
+  });
+
+  it('writes whole spans to Word and does not fail on a fractional or huge one', async () => {
+    const xml = await wordXml('<table><tr><td colspan="2.5">A</td><td>B</td></tr><tr><td colspan="150000">C</td></tr></table>');
+    expect(xml).toMatch(/<w:gridSpan w:val="2"\/>/);
+    expect(xml).not.toMatch(/<w:gridSpan w:val="2\.5"\/>/);
+  });
+
+  it('never runs past its column, however deep in quotes', async () => {
+    const table = parseTable(['| a | b |', '| --- | --- |', '| c | d |'], 7 * 720)!;
+    const xml = await (async () => {
+      const zip = await JSZip.loadAsync(await Packer.toBuffer(new Document({ sections: [{ children: [table] }] })));
+      return zip.file('word/document.xml')!.async('string');
+    })();
+    const [, width] = xml.match(/<w:tblW w:type="dxa" w:w="(\d+)"\/>/)!;
+    const [, indent] = xml.match(/<w:tblInd w:type="dxa" w:w="(\d+)"\/>/)!;
+    expect(Number(width) + Number(indent)).toBeLessThanOrEqual(7482);
+    expect(Number(width)).toBeGreaterThanOrEqual(2880);
+  });
+
+  // Codex review, second round, 17.12.
+  const placed = (xml: string) => rowsOf(xml).map((row) => {
+    let column = 0;
+    return Array.from(row.getElementsByTagNameNS(ns, 'tc')).map((cell) => {
+      const start = column;
+      const span = cell.getElementsByTagNameNS(ns, 'gridSpan')[0];
+      column += span ? Number(span.getAttribute('w:val')) : 1;
+      return { start, merged: cell.getElementsByTagNameNS(ns, 'vMerge').length > 0 && !cell.getElementsByTagNameNS(ns, 't').length };
+    });
+  });
+
+  it('reads a fractional span as the browser does, so a merge below an empty row stays in its column', async () => {
+    const xml = await wordXml('<table><tr><td colspan="2.9">a</td><td colspan="2.9">b</td><td rowspan="2">C</td><td>D</td></tr><tr></tr></table>');
+    const rows = placed(xml);
+    expect(rows[0].map(cell => cell.start)).toEqual([0, 2, 4, 5]);
+    expect(rows[1].find(cell => cell.merged)?.start).toBe(4);
+    expect(Array.from(xml.matchAll(/<w:gridCol /g))).toHaveLength(6);
+  });
+
+  it('fills a short row with one empty cell per run of empty columns, not one per column', async () => {
+    const xml = await wordXml('<table><tr><td colspan="1000">A</td></tr><tr><td>b</td></tr></table>');
+    expect(Array.from(xml.matchAll(/<w:tc>/g))).toHaveLength(3);
+  });
+
+  it('measures a link and the inside of a code span whole, as Word writes them', async () => {
+    const link = await wordXml('| [A](https://example.com/extra-long-link-target) | b |\n| --- | --- |\n| c | d |');
+    const code = await wordXml('| `<strong>A</strong>` | b |\n| --- | --- |\n| c | d |');
+    for (const xml of [link, code]) {
+      const grid = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g), match => Number(match[1]));
+      expect(grid[0]).toBeGreaterThan(grid[1]);
+    }
+  });
+
+  it('measures a cell by the words it shows, not by its marks', async () => {
+    const xml = await wordXml('| <strong>A</strong> | Useful content here |\n| --- | --- |\n| **B** | More useful content |');
+    const grid = Array.from(xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g), match => Number(match[1]));
+    expect(grid[0]).toBeLessThan(grid[1] / 3);
+  });
+});
+
 // Codex ship check, 2026-11-21: what an HTML table must keep in Word besides its cells.
 describe('a table written as HTML keeps everything around and inside it', () => {
   it('skips an empty table instead of failing the whole export', async () => {
