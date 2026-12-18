@@ -28,7 +28,8 @@ export function tokenizeQuery(query: string): string[] {
     .filter(Boolean);
 }
 
-function textMatchesAllTokens(text: string, tokens: string[]): boolean {
+/** Every word looked for is somewhere in the text, in any order (the sermons' search and the groups' alike). */
+export function textMatchesAllTokens(text: string, tokens: string[]): boolean {
   const haystack = text.toLowerCase();
   return tokens.every((token) => haystack.includes(token));
 }

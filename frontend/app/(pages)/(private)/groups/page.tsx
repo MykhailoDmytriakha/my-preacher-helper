@@ -1,14 +1,8 @@
 'use client';
 
-import {
-  CheckCircleIcon,
-  PencilIcon,
-  PlayIcon,
-  PlusIcon,
-  UserGroupIcon,
-} from '@heroicons/react/24/outline';
+import { MagnifyingGlassIcon, PlusIcon, UserGroupIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { TechnicalDetailsButton } from '@/components/diagnostics/TechnicalDetailsButton';
 import { EngineCreateGroupModal } from '@/components/groups/EngineCreateGroupModal';
@@ -19,17 +13,24 @@ import { DataCollectionStatus } from '@/data-engine/DataCollectionStatus';
 import { DataSyncStatus } from '@/data-engine/DataSyncStatus';
 import { useDataEngine, useRecoveryDiscovery } from '@/data-engine/react.client';
 import { useGroupsDataCollection } from '@/hooks/useGroupsDataCollection';
+import { useLocalDayKey } from '@/hooks/useLocalDayKey';
+import { useSearchInputQuery } from '@/hooks/useSearchInputQuery';
 import { useSeries } from '@/hooks/useSeries';
 import { Group } from '@/models/models';
 import { useAuth } from '@/providers/AuthProvider';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { newClientId } from '@/utils/clientId';
+import { byNearestMeeting } from '@/utils/groupMeeting';
 import { listReadState, type ListReadSource } from '@/utils/listReadState';
+import { textMatchesAllTokens, tokenizeQuery } from '@/utils/sermonSearch';
 import { GROUPS_ACTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { ReactNode } from 'react';
 import '@locales/i18n';
+
+/** The sections of the page, in this order (the owner, 2026-12-18: the groups page as the sermons page). */
+const GROUP_SECTIONS = ['active', 'draft', 'completed'] as const satisfies readonly Group['status'][];
 
 export default function GroupsPage() {
   const { user } = useAuth();
@@ -67,27 +68,55 @@ function EngineGroupsPage() {
   </>;
 }
 function GroupsView({ source, onCreate, onDelete, feedback }: {
-  source: ListReadSource & { groups: Group[]; loading: boolean; refreshGroups: () => unknown };
+  source: ListReadSource & { groups: Group[]; loading: boolean };
   onCreate: () => void; onDelete: (group: Group) => void; feedback?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const groupsUserId = user?.uid ?? null;
-  const { groups, loading, error, refreshGroups } = source;
+  const { groups, loading, error } = source;
   const readState = listReadState(source);
   const canDescribeGroups = readState === 'ready';
   const { series } = useSeries(groupsUserId);
+  const { value: searchQuery, setValue: setSearchQuery, inputRef: searchInputRef } = useSearchInputQuery('q', { emptyWhenBlank: true });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchShown = searchOpen || Boolean(searchQuery.trim());
+  const searchLabel = t('workspaces.series.actions.searchGroups', { defaultValue: 'Search groups' });
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+  /** The search closed from the keyboard: the focus goes back to its magnifier. */
+  const refocusSearchButton = useRef(false);
+  const today = useLocalDayKey();
 
   useEffect(() => {
     recordDiagnostic('route-check', { source: 'groups', result: user?.uid ? 'allowed' : 'unauthenticated' });
   }, [user?.uid]);
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen, searchInputRef]);
+  useEffect(() => {
+    if (searchShown || !refocusSearchButton.current) return;
+    refocusSearchButton.current = false;
+    searchButtonRef.current?.focus();
+  }, [searchShown]);
 
-  const stats = useMemo(() => {
-    const active = groups.filter((group) => group.status === 'active').length;
-    const completed = groups.filter((group) => group.status === 'completed').length;
-    const drafts = groups.filter((group) => group.status === 'draft').length;
-    return { total: groups.length, active, completed, drafts };
-  }, [groups]);
+  // A section per status, its count in its heading, an empty one not shown; in each, the group whose meeting comes first —
+  // reordered at midnight (`useLocalDayKey`). Every word looked for is in the title or the description, as in the sermons.
+  const found = useMemo(() => {
+    const tokens = tokenizeQuery(searchQuery);
+    if (!tokens.length) return groups;
+    return groups.filter((group) => textMatchesAllTokens(`${group.title}\n${group.description ?? ''}`, tokens));
+  }, [groups, searchQuery]);
+  const sections = useMemo(() => GROUP_SECTIONS
+    .map((status) => ({ status, groups: byNearestMeeting(found.filter((group) => group.status === status), today) }))
+    .filter((section) => section.groups.length > 0), [found, today]);
+  const searching = Boolean(searchQuery.trim());
+
+  const newGroupLabel = t('workspaces.groups.actions.newGroup', { defaultValue: 'New group' });
+  const closeSearch = (fromKeyboard = false) => {
+    refocusSearchButton.current = fromKeyboard;
+    setSearchQuery('');
+    setSearchOpen(false);
+  };
 
   return (
     <section className="space-y-6">
@@ -97,144 +126,132 @@ function GroupsView({ source, onCreate, onDelete, feedback }: {
         {t('workspaces.groups.errors.loadFailed', { defaultValue: 'Failed to load groups' })}
         <div className="mt-3"><TechnicalDetailsButton /></div>
       </div>}
-      <header className="space-y-3">
-        <p className="text-sm font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
-          {t('workspaces.groups.badge', { defaultValue: 'Workspace' })}
-        </p>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">
-              {t('workspaces.groups.title', { defaultValue: 'Groups workspace' })}
-            </h1>
-            <p className="text-base text-gray-600 dark:text-gray-300 max-w-2xl">
-              {t('workspaces.groups.description', {
-                defaultValue: 'Prepare modular group meetings with reusable templates, flexible flow, and calendar-ready sessions.',
-              })}
-            </p>
-          </div>
-          <div className="flex gap-3">
-            <button
-              onClick={() => refreshGroups()}
-              className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold leading-tight text-gray-900 dark:text-gray-50">
+          {t('workspaces.groups.myGroups', { defaultValue: 'My groups' })}
+        </h1>
+        <div className="ml-auto flex items-center gap-2">
+          {searchShown ? (
+            <form
+              role="search"
+              aria-label={searchLabel}
+              onSubmit={(event) => event.preventDefault()}
+              className="flex w-[min(320px,calc(100vw-2rem))] items-center overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm focus-within:ring-2 focus-within:ring-blue-500 dark:border-gray-700/80 dark:bg-gray-800/80"
             >
-              {t('common.refresh', { defaultValue: 'Refresh' })}
-            </button>
+              <MagnifyingGlassIcon className="mx-3 h-5 w-5 flex-shrink-0 text-blue-500" aria-hidden="true" />
+              <label htmlFor="groups-search-input" className="sr-only">{searchLabel}</label>
+              <input
+                ref={searchInputRef}
+                id="groups-search-input"
+                type="search"
+                placeholder={t('workspaces.groups.searchPlaceholder', { defaultValue: 'Search groups...' })}
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Escape') closeSearch(true); }}
+                onBlur={() => { if (!searchQuery.trim()) setSearchOpen(false); }}
+                className="min-h-11 w-full bg-transparent py-2 pr-2 text-base text-gray-900 placeholder-gray-400 outline-none dark:text-gray-100 dark:placeholder-gray-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={(event) => closeSearch(event.detail === 0)}
+                  aria-label={t('dashboard.clearSearch')}
+                  className="flex h-11 w-11 flex-shrink-0 items-center justify-center text-gray-500 hover:text-gray-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 dark:text-gray-400 dark:hover:text-gray-100"
+                >
+                  <XMarkIcon className="h-5 w-5" aria-hidden="true" />
+                </button>
+              )}
+            </form>
+          ) : (
             <button
-              onClick={onCreate}
-              className={`${GROUPS_ACTION} inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition`}
+              ref={searchButtonRef}
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label={searchLabel}
+              className="flex h-11 w-11 items-center justify-center rounded-xl text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
             >
-              <PlusIcon className="h-4 w-4" />
-              {t('workspaces.groups.actions.newGroup', { defaultValue: 'New group' })}
+              <MagnifyingGlassIcon className="h-5 w-5" aria-hidden="true" />
             </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={onCreate}
+            aria-label={newGroupLabel}
+            className={`${GROUPS_ACTION} inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold shadow-sm transition-colors sm:px-4`}
+          >
+            <PlusIcon className="h-4 w-4" aria-hidden="true" />
+            {/* A phone keeps the «+» alone, 44 px; the words come where there is room. */}
+            <span className="hidden sm:inline">{newGroupLabel}</span>
+          </button>
         </div>
       </header>
 
-      {canDescribeGroups && <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        {/* Total Groups */}
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
-          <div className="flex items-center">
-            <div className="mr-3 flex-shrink-0 rounded-full bg-blue-100 p-2 dark:bg-blue-900/40 sm:mr-4 sm:p-3">
-              <UserGroupIcon className="h-5 w-5 text-blue-600 dark:text-blue-400 sm:h-6 sm:h-6" />
-            </div>
-            <div className="min-w-0 flex-grow">
-              <p className="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
-                {t('workspaces.groups.stats.total', { defaultValue: 'Total groups' })}
-              </p>
-              <span className="mt-1 block text-xl font-bold text-gray-900 dark:text-gray-100 sm:text-2xl">
-                {stats.total}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Active */}
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
-          <div className="flex items-center">
-            <div className="mr-3 flex-shrink-0 rounded-full bg-indigo-100 p-2 dark:bg-indigo-900/40 sm:mr-4 sm:p-3">
-              <PlayIcon className="h-5 w-5 text-indigo-600 dark:text-indigo-400 sm:h-6 sm:h-6" />
-            </div>
-            <div className="min-w-0 flex-grow">
-              <p className="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
-                {t('workspaces.groups.stats.active', { defaultValue: 'Active' })}
-              </p>
-              <span className="mt-1 block text-xl font-bold text-indigo-600 dark:text-indigo-300 sm:text-2xl">
-                {stats.active}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Drafts */}
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
-          <div className="flex items-center">
-            <div className="mr-3 flex-shrink-0 rounded-full bg-amber-100 p-2 dark:bg-amber-900/40 sm:mr-4 sm:p-3">
-              <PencilIcon className="h-5 w-5 text-amber-600 dark:text-amber-400 sm:h-6 sm:h-6" />
-            </div>
-            <div className="min-w-0 flex-grow">
-              <p className="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
-                {t('workspaces.groups.stats.draft', { defaultValue: 'Draft' })}
-              </p>
-              <span className="mt-1 block text-xl font-bold text-amber-600 dark:text-amber-300 sm:text-2xl">
-                {stats.drafts}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Completed */}
-        <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-5">
-          <div className="flex items-center">
-            <div className="mr-3 flex-shrink-0 rounded-full bg-emerald-100 p-2 dark:bg-emerald-900/40 sm:mr-4 sm:p-3">
-              <CheckCircleIcon className="h-5 w-5 text-emerald-600 dark:text-emerald-400 sm:h-6 sm:h-6" />
-            </div>
-            <div className="min-w-0 flex-grow">
-              <p className="truncate text-xs font-medium text-gray-500 dark:text-gray-400">
-                {t('workspaces.groups.stats.completed', { defaultValue: 'Completed' })}
-              </p>
-              <span className="mt-1 block text-xl font-bold text-emerald-600 dark:text-emerald-300 sm:text-2xl">
-                {stats.completed}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>}
-
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" data-testid="groups-loading">
           {[1, 2, 3].map((index) => (
-            <div
-              key={index}
-              className="h-36 animate-pulse rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800"
-            />
+            <div key={index} className="h-44 animate-pulse rounded-2xl bg-white ring-1 ring-gray-200 dark:bg-gray-800 dark:ring-gray-700" />
           ))}
         </div>
-      ) : groups.length === 0 && canDescribeGroups ? (
-        <div className="rounded-xl border border-dashed border-gray-300 bg-white/50 p-8 text-center dark:border-gray-700 dark:bg-gray-900/40">
-          <p className="text-gray-600 dark:text-gray-300">
+      ) : groups.length === 0 && canDescribeGroups && !searching ? (
+        <div className="py-16 text-center">
+          <UserGroupIcon className="mx-auto h-12 w-12 text-gray-400" aria-hidden="true" />
+          <h2 className="mt-2 text-lg font-medium text-gray-900 dark:text-gray-100">
             {t('workspaces.groups.empty', { defaultValue: 'No groups yet. Create your first group.' })}
-          </p>
+          </h2>
           <button
+            type="button"
             onClick={onCreate}
-            className={`${GROUPS_ACTION} mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold shadow-sm transition`}
+            className={`${GROUPS_ACTION} mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold shadow-sm transition-colors`}
           >
-            <PlusIcon className="h-4 w-4" />
-            {t('workspaces.groups.actions.newGroup', { defaultValue: 'New group' })}
+            <PlusIcon className="h-4 w-4" aria-hidden="true" />
+            {newGroupLabel}
+          </button>
+        </div>
+      ) : found.length === 0 && searching && canDescribeGroups ? (
+        <div className="py-16 text-center">
+          <MagnifyingGlassIcon className="mx-auto h-12 w-12 text-gray-400" aria-hidden="true" />
+          <h2 className="mt-2 text-lg font-medium text-gray-900 dark:text-gray-100">{t('dashboard.noSearchResults')}</h2>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{t('dashboard.tryDifferentSearch')}</p>
+          <button
+            type="button"
+            onClick={(event) => closeSearch(event.detail === 0)}
+            className="mt-4 min-h-11 text-sm font-medium text-blue-700 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
+          >
+            {t('dashboard.clearSearch')}
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" data-testid="groups-grid">
-          {groups.map((group) => (
-            <GroupCard
-              key={group.id}
-              group={group}
-              series={series}
-              onDelete={() => onDelete(group)}
-            />
+        <div className="space-y-8" data-testid="groups-sections">
+          {sections.map((section) => (
+            <section key={section.status} aria-labelledby={`groups-section-${section.status}`} data-testid={`groups-section-${section.status}`}>
+              <h2
+                id={`groups-section-${section.status}`}
+                className="mb-3 flex items-center gap-3 text-[22px] font-bold tracking-[-0.01em] text-gray-900 dark:text-gray-50"
+              >
+                <span className="shrink-0">{t(`workspaces.groups.stats.${section.status}`)}</span>
+                {/* A count of a list read in part would say less than there is: as the counters before, only once it is read. */}
+                {canDescribeGroups && (
+                  <span className="shrink-0 text-sm font-normal tracking-normal text-gray-500 dark:text-gray-400">{section.groups.length}</span>
+                )}
+                <span className="h-px min-w-6 flex-1 bg-gray-300 dark:bg-gray-700" aria-hidden="true" />
+              </h2>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" data-testid="groups-grid">
+                {section.groups.map((group) => (
+                  <GroupCard
+                    key={group.id}
+                    group={group}
+                    series={series}
+                    showStatus={false}
+                    searchQuery={searchQuery}
+                    today={today}
+                    onDelete={() => onDelete(group)}
+                  />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}
-
     </section>
   );
 }

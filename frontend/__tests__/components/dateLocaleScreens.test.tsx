@@ -78,14 +78,12 @@ describe('Dates follow the interface language', () => {
       templates: [], flow: [], meetingDates: [{ id: 'meeting', date: '2026-01-15', createdAt: date }],
       createdAt: date, updatedAt: date,
     };
+    // The card names the day as a sermon's does: the weekday in the app's language, the day and the month.
     mockLanguage = 'ru-RU';
     const view = render(<GroupCard group={group} />);
-    const expected = new Date(2026, 0, 15).toLocaleDateString('ru', {
-      day: '2-digit', month: 'short', year: 'numeric',
-    }).replace(/\s+/g, ' ');
-    expect(view.container).toHaveTextContent(expected);
+    expect(view.container).toHaveTextContent('чт 15.01');
     mockLanguage = 'en-US';
     view.rerender(<GroupCard group={group} />);
-    expect(view.container).toHaveTextContent('Jan 15, 2026');
+    expect(view.container).toHaveTextContent('Thu 15.01');
   });
 });

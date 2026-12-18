@@ -39,3 +39,31 @@ export function editFirstGroupMeeting(meetings: GroupMeetingDate[], patch: Parti
   if (!first && !Object.values(patch).some(Boolean)) return meetings;
   return [{ ...(first ?? { ...identity, date: '' }), ...patch }, ...meetings.slice(1)];
 }
+
+/** The meeting a group's card names: the nearest from `today` on, else the latest that has passed; none without a day. */
+export function primaryGroupMeeting(meetings: readonly GroupMeetingDate[] | undefined, today: string): { day: string; upcoming: boolean } | null {
+  const days = (meetings ?? []).map(meeting => groupMeetingDay(meeting.date)).filter((day): day is string => Boolean(day)).sort();
+  const next = days.find(day => day >= today);
+  if (next) return { day: next, upcoming: true };
+  const last = days.at(-1);
+  return last ? { day: last, upcoming: false } : null;
+}
+
+/**
+ * Groups in the order their meetings come (the groups page, 2026-12-18, like the sermons by their day): the nearest meeting
+ * from `today` first; then groups with no day; then groups whose meetings have all passed, the most recent first. The order
+ * the list arrived in breaks ties.
+ */
+export function byNearestMeeting<T extends { meetingDates?: GroupMeetingDate[] }>(groups: readonly T[], today: string): T[] {
+  const rank = (group: T) => {
+    const meeting = primaryGroupMeeting(group.meetingDates, today);
+    if (!meeting) return { band: 1, day: '' };
+    return meeting.upcoming ? { band: 0, day: meeting.day } : { band: 2, day: meeting.day };
+  };
+  return groups
+    .map((group, index) => ({ group, index, ...rank(group) }))
+    .sort((a, b) => a.band - b.band
+      || (a.band === 2 ? b.day.localeCompare(a.day) : a.day.localeCompare(b.day))
+      || a.index - b.index)
+    .map(entry => entry.group);
+}

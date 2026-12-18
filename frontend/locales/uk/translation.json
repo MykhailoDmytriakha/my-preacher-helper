@@ -4423,6 +4423,16 @@
         "deleteFailed": "Не вдалося видалити групу",
         "seriesAssignFailed": "Не вдалося прив’язати до серії",
         "seriesUnlinkFailed": "Не вдалося відв’язати від серії"
+      },
+      "myGroups": "Мої групи",
+      "searchPlaceholder": "Пошук груп...",
+      "card": {
+        "open": "Відкрити групу «{{title}}»",
+        "menu": "Дії з групою",
+        "ready": "Готово {{done}}/{{total}}",
+        "minutes": "{{count}} хв",
+        "nextMeetingOn": "Найближча зустріч: {{date}}",
+        "lastMeetingOn": "Остання зустріч: {{date}}"
       }
     }
   },

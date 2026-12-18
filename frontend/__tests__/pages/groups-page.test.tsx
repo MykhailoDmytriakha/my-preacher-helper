@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import GroupsPage from '@/(pages)/(private)/groups/page';
 import { useGroupsDataCollection } from '@/hooks/useGroupsDataCollection';
@@ -12,6 +12,15 @@ const mockRefreshRecovery = jest.fn();
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: jest.fn() }),
 }));
+
+// The search keeps its words in the address (`useSearchInputQuery`); a state stands in for the query library here.
+jest.mock('nuqs', () => {
+  const React = require('react');
+  return { useQueryState: (_key: string, options: { defaultValue: string }) => {
+    const [value, setValue] = React.useState(options.defaultValue);
+    return [value, (next: string | null) => { setValue(next ?? options.defaultValue); return Promise.resolve(); }];
+  } };
+});
 
 jest.mock('@/hooks/useGroupsDataCollection', () => ({
   useGroupsDataCollection: jest.fn(),
@@ -73,9 +82,9 @@ jest.mock('@/components/groups/EngineDeleteGroupModal', () => ({
 }));
 
 jest.mock('@/components/groups/GroupCard', () => {
-  return function MockGroupCard({ group, onDelete }: any) {
+  return function MockGroupCard({ group, onDelete, showStatus }: any) {
     return (
-      <div data-testid={`group-card-${group.id}`}>
+      <div data-testid={`group-card-${group.id}`} data-show-status={String(showStatus)}>
         <span>{group.title}</span>
         <button onClick={onDelete}>{`Delete ${group.id}`}</button>
       </div>
@@ -111,11 +120,11 @@ describe('GroupsPage', () => {
     withCollection();
   });
 
-  it('does not describe a refused groups read with zero statistics', () => {
+  it('does not describe a refused groups read as an empty list', () => {
     withCollection({ groups: [], error: new Error('Read refused') });
     render(<GroupsPage />);
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to load groups');
-    expect(screen.queryByText('Total groups')).not.toBeInTheDocument();
+    expect(screen.queryByText('No groups yet. Create your first group.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New group' })).toBeEnabled();
   });
 
@@ -126,9 +135,95 @@ describe('GroupsPage', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });
 
-  it('keeps statistics for a successfully read groups list', () => {
+  // The owner, 2026-12-18: the groups page as the sermons page — a section per status, its count in its heading.
+  it('stands the groups in sections by status, each with its count, an empty one not shown, the status not repeated on cards', () => {
+    withCollection({ groups: [
+      { id: 'a1', title: 'Active one', status: 'active' },
+      { id: 'c1', title: 'Done one', status: 'completed' },
+      { id: 'a2', title: 'Active two', status: 'active' },
+    ] });
     render(<GroupsPage />);
-    expect(screen.getByText('Total groups')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('My groups');
+    const active = screen.getByTestId('groups-section-active');
+    expect(within(active).getByRole('heading', { level: 2 })).toHaveTextContent('workspaces.groups.stats.active2');
+    expect(within(active).getAllByTestId(/^group-card-/).map(card => card.dataset.testid)).toEqual(['group-card-a1', 'group-card-a2']);
+    expect(within(screen.getByTestId('groups-section-completed')).getByRole('heading', { level: 2 })).toHaveTextContent('workspaces.groups.stats.completed1');
+    expect(screen.queryByTestId('groups-section-draft')).not.toBeInTheDocument();
+    expect(screen.getByTestId('group-card-a1')).toHaveAttribute('data-show-status', 'false');
+    // The counters the sections replaced are gone.
+    expect(screen.queryByText('workspaces.groups.stats.total')).not.toBeInTheDocument();
+  });
+
+  it('puts the group whose meeting comes first first, then undated ones, then those whose meetings have passed', () => {
+    const day = (offset: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + offset);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    };
+    withCollection({ groups: [
+      { id: 'past', title: 'Past', status: 'active', meetingDates: [{ id: 'm', date: day(-2) }] },
+      { id: 'later', title: 'Later', status: 'active', meetingDates: [{ id: 'm', date: day(9) }] },
+      { id: 'undated', title: 'Undated', status: 'active', meetingDates: [] },
+      { id: 'soon', title: 'Soon', status: 'active', meetingDates: [{ id: 'm', date: day(1) }, { id: 'n', date: day(-30) }] },
+    ] });
+    render(<GroupsPage />);
+    expect(within(screen.getByTestId('groups-section-active')).getAllByTestId(/^group-card-/).map(card => card.dataset.testid))
+      .toEqual(['group-card-soon', 'group-card-later', 'group-card-undated', 'group-card-past']);
+  });
+
+  it('finds a group by words apart, in any order, as the sermons\' search does', () => {
+    withCollection({ groups: [
+      { id: 'g1', title: 'Family meeting on Friday', status: 'active' },
+      { id: 'g2', title: 'Family', status: 'draft' },
+    ] });
+    render(<GroupsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search groups' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '  friday   family ' } });
+    expect(screen.getByTestId('group-card-g1')).toBeInTheDocument();
+    expect(screen.queryByTestId('group-card-g2')).not.toBeInTheDocument();
+  });
+
+  it('claims neither counts nor «nothing found» from a list read in part', () => {
+    withCollection({ groups: [{ id: 'g1', title: 'Youth', status: 'active' }], complete: false });
+    render(<GroupsPage />);
+    expect(within(screen.getByTestId('groups-section-active')).getByRole('heading', { level: 2 })).toHaveTextContent(/^workspaces\.groups\.stats\.active$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Search groups' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nobody' } });
+    expect(screen.queryByText('dashboard.noSearchResults')).not.toBeInTheDocument();
+  });
+
+  it('answers a search over a list read whole and empty with «nothing found» and its clearing', () => {
+    withCollection({ groups: [] });
+    render(<GroupsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search groups' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'anything' } });
+    expect(screen.getByText('dashboard.noSearchResults')).toBeInTheDocument();
+    expect(screen.queryByText('No groups yet. Create your first group.')).not.toBeInTheDocument();
+  });
+
+  it('gives the keyboard back to the magnifier when Escape closes the search', () => {
+    render(<GroupsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search groups' }));
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Search groups' })).toHaveFocus();
+  });
+
+  it('finds groups by their title or description, says when none is found, and clears the search', () => {
+    withCollection({ groups: [
+      { id: 'g1', title: 'Youth', description: 'Philippians weekly', status: 'active' },
+      { id: 'g2', title: 'Family', status: 'draft' },
+    ] });
+    render(<GroupsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search groups' }));
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'philipp' } });
+    expect(screen.getByTestId('group-card-g1')).toBeInTheDocument();
+    expect(screen.queryByTestId('group-card-g2')).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'nothing like it' } });
+    expect(screen.getByText('dashboard.noSearchResults')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'dashboard.clearSearch' }).at(-1)!);
+    expect(screen.getByTestId('group-card-g1')).toBeInTheDocument();
+    expect(screen.getByTestId('group-card-g2')).toBeInTheDocument();
   });
 
   it('renders error state', () => {
@@ -167,15 +262,14 @@ describe('GroupsPage', () => {
     render(<GroupsPage />);
 
     expect(screen.queryByText('No groups yet. Create your first group.')).not.toBeInTheDocument();
-    expect(screen.getByTestId('groups-grid')).toBeInTheDocument();
+    expect(screen.getByTestId('groups-sections')).toBeInTheDocument();
   });
 
-  it('refreshes the list from the refresh button', () => {
+  // The owner asked why it is there: the engine keeps the list live and retries a failed read itself, as for the sermons.
+  it('has no refresh button', () => {
     render(<GroupsPage />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-
-    expect(refreshGroups).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument();
+    expect(refreshGroups).not.toHaveBeenCalled();
   });
 
   it('opens the engine create modal with a fresh group id and navigates to the new group once it is queued', async () => {

@@ -4358,6 +4358,16 @@
         "deleteFailed": "Failed to delete group",
         "seriesAssignFailed": "Failed to assign series",
         "seriesUnlinkFailed": "Failed to unlink series"
+      },
+      "myGroups": "My groups",
+      "searchPlaceholder": "Search groups...",
+      "card": {
+        "open": "Open the group «{{title}}»",
+        "menu": "Group actions",
+        "ready": "Ready {{done}}/{{total}}",
+        "minutes": "{{count}} min",
+        "nextMeetingOn": "Next meeting: {{date}}",
+        "lastMeetingOn": "Last meeting: {{date}}"
       }
     }
   },
