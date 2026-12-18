@@ -92,12 +92,12 @@ describe('the grips of a chosen passage', () => {
     expect(frames.size).toBe(0);
     // The click the browser may send after the lift is the pull's: the picker hears that the pull ended (owner, 01.11, iPad).
     expect(copy.pullEnded).toHaveBeenCalledTimes(2);
-    expect(copy.pullEnded).toHaveBeenLastCalledWith(lift.timeStamp);
+    expect(copy.pullEnded).toHaveBeenLastCalledWith(lift.timeStamp, { at: { chapter: 1, verse: 2 }, x: expect.any(Number), y: 75 });
     expect(copy.pullStarted).toHaveBeenCalledTimes(2);
     // A pull the browser broke off sends no click after it.
     fireEvent.pointerDown(grip('last'), { pointerId: 4, clientY: 46 });
     fireEvent.pointerCancel(grip('last'), { pointerId: 4, clientY: 46 });
-    expect(copy.pullEnded).toHaveBeenLastCalledWith(null);
+    expect(copy.pullEnded).toHaveBeenLastCalledWith(null, expect.objectContaining({ at: expect.any(Object) }));
   });
 
   it('ends a pull when the choice is let go: the next choice moves only under a new press', () => {

@@ -333,3 +333,83 @@ describe('the keyboard and the menu of the verses chosen (Codex review r2: the b
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
+
+describe('the grips of the verses chosen under their menu', () => {
+  // The owner, 2026-12-18: the grips pulled at once, the menu open — «а»: the backdrop leaves a hole over each grip, the menu
+  // steps aside for the pull and comes back at its lift, as the system's menu does for its selection handles.
+  const backdrop = () => document.querySelector<HTMLElement>('.fixed.inset-0 > button[aria-hidden="true"]')!;
+  const grip = () => document.querySelector<HTMLElement>('[data-passage-grip="last"]')!;
+  const at = (target: EventTarget, type: string, id: number, y = 40) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 40, clientY: y, button: 0 });
+    Object.defineProperties(event, { pointerType: { value: 'touch' }, pointerId: { value: id }, isPrimary: { value: true } });
+    if (target === window) act(() => { window.dispatchEvent(event); }); else fireEvent(target as Element, event);
+  };
+  const heldOpen = async () => {
+    await renderProverbs();
+    pointer(verseText(21), 'pointerdown');
+    await wait(LONG_PRESS_MS + 30);
+    pointer(verseText(21), 'pointerup');
+    expect(screen.getByRole('menu', { name: /bible\.copy\.chosenMenu/ })).toBeInTheDocument();
+  };
+
+  it('puts the menu aside while a grip is pulled and brings it back at the lift, deaf to that lift\'s click', async () => {
+    await heldOpen();
+    at(grip(), 'pointerdown', 7);
+    expect(screen.queryByRole('menu')).toBeNull();
+    at(window, 'pointerup', 7, 60);
+    expect(screen.getByRole('menu', { name: /bible\.copy\.chosenMenu/ })).toBeInTheDocument();
+    fireEvent.click(backdrop(), { detail: 1 });
+    expect(screen.getByRole('menu', { name: /bible\.copy\.chosenMenu/ })).toBeInTheDocument();
+  });
+
+  it('takes a new press in the menu brought back for a choice, however soon after the lift', async () => {
+    await heldOpen();
+    at(grip(), 'pointerdown', 10);
+    at(window, 'pointerup', 10, 60);
+    expect(screen.getByRole('menu', { name: /bible\.copy\.chosenMenu/ })).toBeInTheDocument();
+    fireEvent.pointerDown(backdrop());
+    fireEvent.click(backdrop(), { detail: 1 });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('brings no menu back after a pull the browser broke off', async () => {
+    await heldOpen();
+    at(grip(), 'pointerdown', 8);
+    at(window, 'pointercancel', 8);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('leaves a hole in the backdrop over each grip, so a finger takes the grip itself', async () => {
+    const real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (!this.hasAttribute('data-passage-grip')) return real.call(this);
+      const top = this.getAttribute('data-passage-grip') === 'first' ? 100 : 160;
+      return { left: 200, top, right: 244, bottom: top + 12, width: 44, height: 12, x: 200, y: top, toJSON: () => ({}) } as DOMRect;
+    };
+    try {
+      await heldOpen();
+      await waitFor(() => expect(backdrop().style.clipPath).toContain('evenodd'));
+      // Each hole the grip's own pill: its rounded ends let nothing through to the verse under their corners.
+      expect(backdrop().style.clipPath).toContain('M206 100h32a6 6 0 0 1 0 12h-32a6 6 0 0 1 0 -12Z');
+      expect(backdrop().style.clipPath).toContain('M206 160h32a6 6 0 0 1 0 12h-32a6 6 0 0 1 0 -12Z');
+      // The layer itself takes no press, so the hole reaches the grip; the backdrop and the menu take theirs.
+      expect(backdrop().parentElement).toHaveClass('pointer-events-none');
+      expect(backdrop()).toHaveClass('pointer-events-auto');
+      expect(screen.getByRole('menu')).toHaveClass('pointer-events-auto');
+    } finally {
+      Element.prototype.getBoundingClientRect = real;
+    }
+  });
+
+  it('brings no menu back for a pull begun without one open', async () => {
+    await heldOpen();
+    fireEvent.click(backdrop(), { detail: 1 });
+    await wait(10);
+    fireEvent.pointerDown(backdrop());
+    fireEvent.click(backdrop(), { detail: 1 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    at(grip(), 'pointerdown', 9);
+    at(window, 'pointerup', 9, 60);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});

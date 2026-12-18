@@ -28,7 +28,12 @@ import type { TFunction } from 'i18next';
  * opened it — the click that ends a hold may land on the menu. `chosen` — the menu is of the verses chosen, as they were
  * when it opened, not of the verse pressed (a right button while choosing).
  */
-export type VerseMenuAt = VerseAt & { x: number; y: number; touch: boolean; held: boolean; keyboard: boolean; opener?: HTMLElement | null; row: { top: number; left: number; width: number; height: number }; chosen?: VerseAt[] };
+export type VerseMenuAt = VerseAt & {
+  x: number; y: number; touch: boolean; held: boolean; keyboard: boolean; opener?: HTMLElement | null;
+  row: { top: number; left: number; width: number; height: number }; chosen?: VerseAt[];
+  /** Brought back at a grip's lift (`pullEnded`): when, so the click that lift may send presses nothing in it. */
+  afterPull?: number;
+};
 
 /**
  * The book named in the Bible's own language, whatever the interface speaks: the words copied are that Bible's. The Bible
@@ -207,7 +212,7 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
    * whichever verse was pressed — one outside the choice too, so a stray press never lets a choice go. The verses are
    * taken as they stand now.
    */
-  const openChosenMenu = useCallback((at: VerseAt, row: HTMLElement, pointer?: Pick<VerseMenuAt, 'x' | 'y' | 'touch' | 'held'>, keyboard = false) => {
+  const openChosenMenu = useCallback((at: VerseAt, row: HTMLElement, pointer?: Pick<VerseMenuAt, 'x' | 'y' | 'touch' | 'held' | 'afterPull'>, keyboard = false) => {
     // A Pencil's hold with a tool in hand chooses all the same (`VerseHoldSurface`): its menu comes with it.
     const chosen = pickedRef.current;
     if (!chosen?.length) return;
@@ -337,21 +342,36 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
     toast(t(forWhat === 'comment' && asParagraph ? PARAGRAPH_HINT : PASSAGE_HINTS[forWhat]), { id: PASSAGE_HINT });
   }, [forgetPull, publishChoice, rememberSelectionOrigin, t, text]);
   /**
+   * A grip pulled while the menu of the verses chosen is open (the owner, 2026-12-18: the grips pulled at once, the menu open —
+   * «а», as the system's own menu steps aside for its selection handles): the menu goes for the pull and comes back at its
+   * lift, beside the pointer, for the verses chosen then. A pull the browser broke off brings no menu back.
+   */
+  const menuAfterPull = useRef<{ touch: boolean } | null>(null);
+  const menuNow = useRef<VerseMenuAt | null>(null);
+  useLayoutEffect(() => { menuNow.current = menu; });
+  /**
    * A grip let go: the pull goes into the report as one line, and the click the browser may send after the lift is its
    * own; a pull the browser broke off sends none.
    */
-  const pullEnded = useCallback((liftTime: number | null) => {
+  const pullEnded = useCallback((liftTime: number | null, lift?: { at: VerseAt; x: number; y: number }) => {
     const pull = pulling.current;
     pulling.current = null;
     if (pull?.last && text) recordPick(text, `pull-${pull.last.end}`, pull.start, pull.last.verses, Number.POSITIVE_INFINITY);
     pullClick.current = liftTime !== null && textPressedAt.current < pullStartedAt.current
       ? { liftTime, handledAt: performance.now() }
       : null;
-  }, [text]);
-  /** A grip taken: the pull starts. */
+    const back = menuAfterPull.current;
+    menuAfterPull.current = null;
+    const row = back && liftTime !== null && lift ? textRef.current?.querySelector<HTMLElement>(`[data-verse="${verseKey(lift.at)}"]`) : null;
+    if (back && lift && row) openChosenMenu(lift.at, row, { x: lift.x, y: lift.y, touch: back.touch, held: false, afterPull: performance.now() });
+  }, [openChosenMenu, text, textRef]);
+  /** A grip taken: the pull starts — and the menu of the verses chosen, open, steps aside until its lift. */
   const pullStarted = useCallback(() => {
     pullStartedAt.current = performance.now();
     pulling.current = { start: pickedRef.current ?? [], edits: new Map(), last: null };
+    const open = menuNow.current;
+    menuAfterPull.current = open?.chosen ? { touch: open.touch } : null;
+    if (open?.chosen) setMenu(null);
   }, []);
   const isPulling = useCallback(() => pulling.current !== null, []);
   /** A new press or a key on the text: no click after it is a pull's. */

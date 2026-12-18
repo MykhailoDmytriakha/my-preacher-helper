@@ -29,6 +29,8 @@ const AnalysisMenuIcon = ({ className, ...props }: SVGProps<SVGSVGElement>) => <
 
 const EDGE = 8;
 const GAP = 10;
+/** How long after a grip's lift the menu it brought back takes no pointer click: the click that lift may send is not a choice. */
+const AFTER_PULL_CLICK_MS = 600;
 /** How far a held menu stands from the contact that opened it: a fingertip's width, so no word of it is under the finger. */
 const CONTACT_GAP = 16;
 
@@ -97,8 +99,9 @@ function placeMenu(at: VerseMenuAt, menu: { width: number; height: number }, car
   const height = window.innerHeight;
   const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
   if (!card) {
-    // A mouse's hold leaves no contact on the glass: its menu opens at the pointer, as its right button's does.
-    if (at.held && at.touch) return besideContact(at, menu, width, height, clamp);
+    // A mouse's hold leaves no contact on the glass: its menu opens at the pointer, as its right button's does. A menu a
+    // grip's lift brought back stands beside that lift too: its click lands beside it.
+    if ((at.held || at.afterPull !== undefined) && at.touch) return besideContact(at, menu, width, height, clamp);
     return { menuLeft: clamp(at.x, EDGE, width - menu.width - EDGE), menuTop: clamp(at.y, EDGE, height - menu.height - EDGE) };
   }
   const cardWidth = cardWidthFor(at);
@@ -117,6 +120,7 @@ function placeMenu(at: VerseMenuAt, menu: { width: number; height: number }, car
 }
 
 type Choose = (action: () => void) => (event: MouseEvent) => void;
+
 type Passage = NonNullable<ReturnType<VerseCopy['runOf']>>;
 
 /** What the menu acts on, at its top: the verse, or the verses chosen as their place is written — «Притч 16:21–22, 24». */
@@ -324,6 +328,35 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
     };
   }, [at.touch]);
   const whyNot = useId();
+  // The grips of the verses chosen stay in reach under their menu (the owner, 2026-12-18: «двигать эти чипсы уже сразу»): the
+  // backdrop has a hole over each, so a finger or a Pencil takes the grip itself, its own touch and all; the menu steps aside
+  // for the pull and comes back at its lift (`useVerseCopy().pullStarted`, `pullEnded`). The grips come a frame after the menu.
+  const [holes, setHoles] = useState('');
+  useLayoutEffect(() => {
+    if (!at.chosen) return undefined;
+    let frame = 0;
+    let last = '';
+    // Each frame while the menu is open: a pane scrolled under it or a late font moves the grips (Codex review, 18.12). A hole
+    // has the grip's own pill shape, so its corners let nothing through to the verse under them.
+    const measure = () => {
+      const cut = Array.from(document.querySelectorAll<HTMLElement>('[data-passage-grip]'))
+        .map((grip) => grip.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0)
+        .map((box) => {
+          const r = Math.min(box.height, box.width) / 2;
+          return `M${box.left + r} ${box.top}h${box.width - 2 * r}a${r} ${r} 0 0 1 0 ${2 * r}h${2 * r - box.width}a${r} ${r} 0 0 1 0 ${-2 * r}Z`;
+        })
+        .join('');
+      const next = cut ? `path(evenodd, "M0 0H${window.innerWidth}V${window.innerHeight}H0Z${cut}")` : '';
+      if (next !== last) {
+        last = next;
+        setHoles(next);
+      }
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    return () => cancelAnimationFrame(frame);
+  }, [at.chosen]);
 
   const place = useCallback(() => {
     if (!menuRef.current) return;
@@ -346,12 +379,17 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
   // the menu while the pointer is still down, and the lift may come seconds later (the owner, 2026-12-17): until a new
   // press begins in the menu after the hold's contact has lifted, a pointer's click is not a choice, however late; a click
   // turned away does not unlock the next one.
+  // A grip's lift brought this menu back: the click that lift may send is not a choice; a new press in the menu is (Codex review,
+  // 18.12: a real quick tap was swallowed).
+  const liftClick = useRef(at.afterPull !== undefined);
   const choose = (action: () => void) => (event: MouseEvent) => {
     if (holdClick.current && event.detail > 0) return;
+    if (liftClick.current && at.afterPull !== undefined && event.detail > 0 && performance.now() - at.afterPull < AFTER_PULL_CLICK_MS) return;
     action();
   };
   const pressedInMenu = () => {
     if (!holdContact.current || holdContact.current.lifted) holdClick.current = false;
+    liftClick.current = false;
   };
   const arrows = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -371,7 +409,9 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
   return createPortal(
     // No system selection or callout over the menu: the lifted verse stands outside the text's card, and the owner's iPad put its
     // selection handle on it (31.10).
-    <div {...layer} className="fixed inset-0 z-[125] select-none [-webkit-touch-callout:none]" onPointerDownCapture={pressedInMenu}>
+    // The layer itself takes no press: its backdrop, card and menu do — so a hole cut in the backdrop over a grip reaches the
+    // grip (Codex review, 18.12: the layer's own box caught the press in the hole).
+    <div {...layer} className="pointer-events-none fixed inset-0 z-[125] select-none [-webkit-touch-callout:none]" onPointerDownCapture={pressedInMenu}>
       <button
         type="button"
         aria-hidden="true"
@@ -380,14 +420,16 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
         onContextMenu={(event) => { event.preventDefault(); if (!holdClick.current) closeMenu(); }}
         // The page stays as it is under the menu, whatever the hand, as on a computer (the owner, 2026-12-17: «не надо поверх
         // накладывать… стекло матовое… чтобы было как на компьютере»).
-        className="absolute inset-0 cursor-default"
+        className="pointer-events-auto absolute inset-0 cursor-default"
+        style={holes ? { clipPath: holes } : undefined}
       />
+
       {lifted ? (
         // The verse lifted where it stood, over the page: the one the menu is about.
         <div
           ref={cardRef}
           aria-hidden="true"
-          className="fixed max-h-[45dvh] overflow-y-auto rounded-2xl bg-white px-4 py-3 font-serif leading-[1.65] text-gray-800 shadow-2xl ring-1 ring-gray-900/10 motion-safe:animate-verse-lift dark:bg-gray-800 dark:text-gray-100 dark:ring-white/10"
+          className="pointer-events-auto fixed max-h-[45dvh] overflow-y-auto rounded-2xl bg-white px-4 py-3 font-serif leading-[1.65] text-gray-800 shadow-2xl ring-1 ring-gray-900/10 motion-safe:animate-verse-lift dark:bg-gray-800 dark:text-gray-100 dark:ring-white/10"
           style={{ ...VERSE_TEXT_STYLE, top: spot?.cardTop, left: spot?.cardLeft, width: spot?.cardWidth ?? at.row.width, visibility: shown }}
         >
           <span className="mr-1.5 align-super font-sans text-[11px] font-bold text-indigo-500 dark:text-indigo-300">{at.verse}</span>
@@ -400,7 +442,7 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
         aria-label={t(chosen ? 'bible.copy.chosenMenu' : 'bible.copy.menu', { place: label })}
         onKeyDown={arrows}
         data-verse-menu-of={chosen ? 'chosen' : 'verse'}
-        className={`fixed max-h-[calc(100dvh-16px)] overflow-y-auto shadow-2xl ring-1 ring-gray-900/10 dark:ring-white/10 ${at.touch
+        className={`pointer-events-auto fixed max-h-[calc(100dvh-16px)] overflow-y-auto shadow-2xl ring-1 ring-gray-900/10 dark:ring-white/10 ${at.touch
           ? 'w-64 rounded-2xl bg-white dark:bg-gray-800'
           : 'w-72 rounded-xl bg-white p-1.5 dark:bg-gray-800'}`}
         style={{ top: spot?.menuTop ?? at.y, left: spot?.menuLeft ?? at.x, maxHeight: spot?.menuMaxHeight, visibility: shown }}

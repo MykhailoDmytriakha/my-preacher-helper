@@ -247,7 +247,7 @@ export function PassageGrips({ root, copy, text, drawn }: {
       if (frame.current !== null) { now.clientY = released.clientY; follow(now); }
       // The click the browser may send after the lift is this pull's, not a press on a verse (`useVerseCopy().pullEnded`);
       // a pull the browser broke off sends none.
-      live.current.copy.pullEnded(released.type === 'pointerup' ? released.timeStamp : null);
+      live.current.copy.pullEnded(released.type === 'pointerup' ? released.timeStamp : null, { at: now.at, x: released.clientX, y: released.clientY });
       // The pulled end may be the piece's other end now, at another verse: the focus goes to the grip drawn there.
       setRefocus({ end: now.moving, anchor: now.anchor, at: now.at, source: now.element });
       stop();
