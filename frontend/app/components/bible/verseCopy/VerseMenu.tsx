@@ -41,16 +41,26 @@ type Spot = { menuTop: number; menuLeft: number; menuMaxHeight?: number; cardTop
  * to (`describedBy`): a press on it does nothing and the menu stays (the owner, 2026-12-14: «если действие неприменимо,
  * понятно покажи это»). It keeps its place in the arrows' way, as a menu's unavailable rows do.
  */
-function MenuItem({ icon: Icon, label, strong = false, touch, disabled = false, describedBy, onSelect }: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; strong?: boolean; touch: boolean; disabled?: boolean; describedBy?: string;
-  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+/**
+ * A red item lets something go, as the system's menus colour theirs (the owner, 18.12: «Снять выбор» красноватым). Pressed,
+ * pointed at or focused, its light tint takes a deeper red: `red-600` on `red-50` is 4.41:1, `red-700` 5.91:1 (WCAG AA 4.5:1,
+ * Codex review 18.12).
+ */
+const LETTING_GO = {
+  touch: 'text-red-600 active:bg-red-50 active:text-red-700 dark:text-red-400 dark:active:bg-red-500/10',
+  pointer: 'text-red-600 hover:bg-red-50 hover:text-red-700 focus-visible:bg-red-50 focus-visible:text-red-700 dark:text-red-400 dark:hover:bg-red-500/10 dark:focus-visible:bg-red-500/10',
+};
+
+function MenuItem({ icon: Icon, label, strong = false, lettingGo = false, touch, disabled = false, describedBy, onSelect }: {
+  icon: ComponentType<SVGProps<SVGSVGElement>>; label: string; strong?: boolean; lettingGo?: boolean; touch: boolean; disabled?: boolean;
+  describedBy?: string; onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const press = disabled ? undefined : onSelect;
   const state = { 'aria-disabled': disabled || undefined, 'aria-describedby': describedBy };
   return touch ? (
     <button type="button" role="menuitem" {...state} onClick={press} className={`flex h-12 w-full items-center justify-between gap-4 border-b border-gray-200 px-4 text-left text-base last:border-b-0 dark:border-gray-700 ${disabled
       ? 'cursor-default text-gray-400 dark:text-gray-500'
-      : 'text-gray-900 active:bg-gray-100 dark:text-gray-100 dark:active:bg-white/10'} ${strong ? 'font-semibold' : ''}`}>
+      : lettingGo ? LETTING_GO.touch : 'text-gray-900 active:bg-gray-100 dark:text-gray-100 dark:active:bg-white/10'} ${strong ? 'font-semibold' : ''}`}>
       {label}
       <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
     </button>
@@ -59,7 +69,8 @@ function MenuItem({ icon: Icon, label, strong = false, touch, disabled = false, 
     // owner, 01.11: «ховер не работает»).
     <button type="button" role="menuitem" {...state} onClick={press} className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors ${disabled
       ? 'cursor-default text-gray-400 focus-visible:bg-gray-50 dark:text-gray-500 dark:focus-visible:bg-gray-700/50'
-      : `text-gray-700 hover:bg-gray-100 focus-visible:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700 dark:focus-visible:bg-gray-700 ${strong ? 'font-semibold text-gray-900 dark:text-white' : ''}`}`}>
+      : lettingGo ? LETTING_GO.pointer
+        : `text-gray-700 hover:bg-gray-100 focus-visible:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700 dark:focus-visible:bg-gray-700 ${strong ? 'font-semibold text-gray-900 dark:text-white' : ''}`}`}>
       <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
       {label}
     </button>
@@ -237,7 +248,7 @@ function ChoiceRows({ copy, at, one, choose }: { copy: VerseCopy; at: VerseMenuA
         />
       ) : null}
       {at.chosen ? (
-        <MenuItem icon={XMarkIcon} label={t('bible.copy.clear')} touch={at.touch} onSelect={choose(() => { copy.closeMenu(); copy.cancelSelection(); })} />
+        <MenuItem icon={XMarkIcon} label={t('bible.copy.clear')} lettingGo touch={at.touch} onSelect={choose(() => { copy.closeMenu(); copy.cancelSelection(); })} />
       ) : (
         <MenuItem icon={CheckCircleIcon} label={t('bible.copy.several')} touch={at.touch} onSelect={choose(() => copy.startPicking({ chapter: at.chapter, verse: at.verse }, at.touch, at.keyboard))} />
       )}

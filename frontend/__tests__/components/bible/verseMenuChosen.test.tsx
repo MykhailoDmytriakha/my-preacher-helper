@@ -217,13 +217,28 @@ describe('the menu of the verses chosen', () => {
     expect(chosenRows()).toEqual(['16:21', '16:22', '16:24']);
   });
 
-  it('«Снять выбор» lets the choice go, as the bar’s ✕ did', async () => {
+  it('“Clear selection” lets the choice go, as the bar’s ✕ did', async () => {
     await renderProverbs();
     await choose(21, 22);
     rightClick(22);
     press(item('bible.copy.clear'));
     expect(screen.queryByRole('menu')).toBeNull();
     expect(chosenRows()).toEqual([]);
+  });
+
+  it('“Clear selection” is red, under a mouse and under a finger alike, and no other item is', async () => {
+    await renderProverbs();
+    await choose(21, 22);
+    rightClick(22);
+    // A deeper red on its light tint when pointed at or focused: red-600 on red-50 is under WCAG AA.
+    expect(item('bible.copy.clear')).toHaveClass('text-red-600', 'dark:text-red-400', 'hover:text-red-700', 'focus-visible:text-red-700');
+    expect(screen.getAllByRole('menuitem').filter((one) => one.className.includes('text-red-600'))).toHaveLength(1);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    pointer(verseText(21), 'pointerdown');
+    await wait(LONG_PRESS_MS + 30);
+    pointer(verseText(21), 'pointerup');
+    expect(item('bible.copy.clear')).toHaveClass('text-red-600', 'active:bg-red-50', 'active:text-red-700');
   });
 
   it('verses chosen for an analysis keep their own bar: the right button there is still the browser’s', async () => {
