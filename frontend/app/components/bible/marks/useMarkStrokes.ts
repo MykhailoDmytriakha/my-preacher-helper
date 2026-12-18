@@ -171,8 +171,9 @@ export function useMarkStrokes({ rootRef, ready, order, save, armed, begin, pain
 
     const onCancel = (event: PointerEvent) => {
       if (!stroke || event.pointerId !== stroke.pointerId) return;
-      // The page took the pull for a scroll: the words stay as they were.
-      recordDiagnostic('mark', { source: stroke.input, result: 'cancelled', elapsedMs: Date.now() - stroke.at });
+      // The page took the pull for a scroll: the words stay as they were. A hold that already opened its menu is a hold.
+      const held = Boolean(stroke.holdAt?.(event));
+      recordDiagnostic('mark', { source: stroke.input, result: held ? 'held' : 'cancelled', elapsedMs: Date.now() - stroke.at });
       stroke = null;
       point = null;
       live.current.painter.release(null);

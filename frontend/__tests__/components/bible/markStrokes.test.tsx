@@ -7,6 +7,7 @@ import { VerseMenu } from '@/components/bible/verseCopy/VerseMenu';
 import { VerseHoldSurface } from '@/components/bible/verseCopy/VerseHoldSurface';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
 import { LONG_PRESS_MS } from '@/hooks/useLongPress';
+import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { countVerseWords, verseOrder, type BookMarks } from '@/utils/bibleMarks';
 
 import type { MarksChange } from '@/components/bible/marks/markStore';
@@ -243,7 +244,26 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])('keeps movement beyond the hold limit after arming (move event: %s)', (sendMove) => {
+  // The owner, 2026-12-17: «должно сразу показать контекстное меню, пока ещё даже Pencil касается… тогда сдвиг не имеет
+  // смысла никакого» — once the hold's time has run the menu is open, and the stroke stays dropped however far the Pencil goes.
+  // Codex review, 17.12: a hold that already opened its menu, then lost to the system, is reported as held, not cancelled.
+  it('reports a Pencil hold that opened its menu as held when the system then takes the contact', () => {
+    const save = jest.fn((_change: MarksChange) => true);
+    render(<Reader save={save} paint={painter()} startArmed />);
+    const verse = screen.getByText('one two three');
+
+    pointer('pointerdown', 0, verse, 'pen');
+    advance(LONG_PRESS_MS + 30);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    jest.mocked(recordDiagnostic).mockClear();
+    pointer('pointercancel', 0, verse, 'pen');
+
+    const marks = jest.mocked(recordDiagnostic).mock.calls.filter(([name]) => name === 'mark').map(([, data]) => (data as { result?: string }).result);
+    expect(marks).toEqual(['held']);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('keeps the menu a Pencil\'s hold opened however far it moves after, saving no stroke (move event: %s)', (sendMove) => {
     const save = jest.fn((_change: MarksChange) => true);
     render(<Reader save={save} paint={painter()} startArmed />);
     const verse = screen.getByText('one two three');
@@ -251,17 +271,15 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     pointer('pointerdown', 0, verse, 'pen');
     pointer('pointermove', 2, verse, 'pen');
     advance(LONG_PRESS_MS + 30);
-    // Past the drift a counted hold forgives a lifting hand (24 px, BUG-20261215-pencil-hold-dropped-at-lift): a stroke.
+    expect(screen.getByRole('menu')).toBeInTheDocument();
     if (sendMove) {
-      pointer('pointermove', 40, verse, 'pen');
+      pointer('pointermove', 200, verse, 'pen');
       advance(32);
     }
-    pointer('pointerup', 40, verse, 'pen');
+    pointer('pointerup', 200, verse, 'pen');
 
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Marker' })).toHaveAttribute('aria-pressed', 'true');
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0][0]({})).toEqual({ '1:1': { m: [[0, 1, 'red']] } });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
   });
 
   /*
@@ -414,15 +432,16 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     });
   });
 
-  it('does not select a verse over a finger stroke that started after the Pencil armed', () => {
+  it('does not select a verse over a finger stroke that started before the Pencil\'s hold ran its time', () => {
     wordsStand((_root, x) => x === 0 ? null : { verse: '1:1', index: 1 });
     const save = jest.fn((_change: MarksChange) => true);
     render(<Reader save={save} paint={painter()} startArmed />);
     const verse = screen.getByText('one two three');
 
     pointer('pointerdown', 0, verse, 'pen');
-    advance(LONG_PRESS_MS + 30);
+    advance(LONG_PRESS_MS - 100);
     pointer('pointerdown', 2, verse, 'touch', 2);
+    advance(130);
     pointer('pointerup', 0, verse, 'pen');
     pointer('pointerup', 2, verse, 'touch', 2);
 

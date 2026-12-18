@@ -78,7 +78,11 @@ describe('the text where marks can be made', () => {
   });
 });
 
-it.each(['tool', 'color'])('keeps a new %s selection made after the Pencil armed', (change) => {
+// Since 2026-12-17 the Pencil's hold opens the menu at its time (the owner: «пока ещё даже Pencil касается»), and the menu
+// covers the tools. A tool or colour chosen while the Pencil is down, before the hold has run: the hold still opens the
+// verse menu and puts the tool down to choose verses, as it did at the lift before (same result on the earlier code);
+// the colour chosen stays the colour.
+it.each(['tool', 'color'])('opens the verse menu at the hold\'s time after a %s chosen while the Pencil is held, the colour kept', (change) => {
   function ReaderWithHold() {
     const textRef = useRef<HTMLElement | null>(null);
     const marks = useReaderMarks({ textRef, text, ready: true, bible: 'kjv', bookId: 'Genesis' });
@@ -106,13 +110,14 @@ it.each(['tool', 'color'])('keeps a new %s selection made after the Pencil armed
     const marker = screen.getByRole('button', { name: /bible\.marks\.marker/ });
     if (change === 'color') fireEvent.click(marker);
     pencil('pointerdown');
-    act(() => { jest.advanceTimersByTime(LONG_PRESS_MS + 30); });
+    act(() => { jest.advanceTimersByTime(200); });
     const choice = change === 'tool' ? marker : screen.getByRole('button', { name: 'bible.marks.meaning.blue' });
     fireEvent.click(choice);
+    act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
     pencil('pointerup');
-    expect(marker).toHaveAttribute('aria-pressed', 'true');
-    expect(choice).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(marker).toHaveAttribute('aria-pressed', 'false');
+    if (change === 'color') expect(choice).toHaveAttribute('aria-pressed', 'true');
   } finally {
     jest.useRealTimers();
   }

@@ -46,10 +46,18 @@ type LongPressHandlers = {
  * lifting hand after it), leaving the button or a scroll taking the touch cancels it, and the click a browser still sends after a press given up so is no press: moved away is changed mind. The system's own long press — Android's menu, Safari's callout — is off on the button; the
  * button's classes also turn off text selection and the callout (`select-none [-webkit-touch-callout:none]`).
  * Without `onLongPress` the button is an ordinary one.
+ *
+ * `openAt: 'hold'` does the long action the moment the hold's time runs, the pointer still down, as the system's own
+ * context menus open (the owner, 2026-12-17: «должно сразу показать контекстное меню, пока ещё даже Pencil касается, а не
+ * на отрыве… тогда сдвиг не имеет смысла никакого»): after it nothing the pointer does — moving, lifting — undoes it or
+ * does it again. Only for an action that does not move the page from under the pointer (a menu over the text, which
+ * itself takes no press but a new one); a hold that opens another screen keeps the lift.
  */
-export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
+export function useLongPress({ onPress, onLongPress, onArm, onRefused, openAt = 'lift' }: {
   onPress: () => void;
   onLongPress?: () => void;
+  /** When the long action is done: when the pointer lifts (default) or the moment the hold's time runs. */
+  openAt?: 'lift' | 'hold';
   /**
    * Called when the hold's time has run. Return false if a different gesture owns the pointer.
    * A native handler can use stillHeldAt before React receives the lift. A returned function
@@ -60,12 +68,14 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
   onRefused?: (reason: 'movement' | 'arm', driftPx: number) => void;
 }): { state: LongPressState; handlers: LongPressHandlers } {
   const [state, setState] = useState<LongPressState>('idle');
-  const checks = useRef({ onArm, onRefused });
-  checks.current = { onArm, onRefused };
+  const checks = useRef({ onArm, onRefused, onLongPress });
+  checks.current = { onArm, onRefused, onLongPress };
   const timer = useRef<number | null>(null);
   const origin = useRef<{ x: number; y: number; driftPx: number; heldLimitPx: number } | null>(null);
   const armed = useRef(false);
   const confirm = useRef<(() => boolean) | null>(null);
+  /** The long action is already done for this press (`openAt: 'hold'`): the rest of the press is no gesture. */
+  const spent = useRef(false);
   /** The press was given up — moved away or left the button: the click that may follow it does nothing. */
   const abandoned = useRef(false);
   const heldLiftTime = useRef<number | null>(null);
@@ -83,6 +93,7 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
     origin.current = null;
     armed.current = false;
     confirm.current = null;
+    spent.current = false;
     pointer.current = null;
     setState('idle');
   };
@@ -93,8 +104,8 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
   };
   const movedBeyondHold = (point: PointerPoint) => {
     const from = origin.current;
-    // An event that carries no place says nothing about where the pointer went.
-    if (!from || !Number.isFinite(point.clientX) || !Number.isFinite(point.clientY)) return false;
+    // An event that carries no place says nothing about where the pointer went; a hold already done is past moving.
+    if (!from || spent.current || !Number.isFinite(point.clientX) || !Number.isFinite(point.clientY)) return false;
     from.driftPx = Math.max(from.driftPx, distanceFrom(from, point));
     if (from.driftPx <= (armed.current ? from.heldLimitPx : MOVE_TOLERANCE_PX)) return false;
     refuse('movement');
@@ -127,24 +138,35 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
         stopTimer();
         armed.current = false;
         confirm.current = null;
+        spent.current = false;
         abandoned.current = false;
         const heldLimitPx = event.pointerType === 'pen' || event.pointerType === 'touch' ? HELD_TOLERANCE_PX : MOVE_TOLERANCE_PX;
         const from = { x: event.clientX, y: event.clientY, driftPx: 0, heldLimitPx };
+        // This press's own record: a stroke asking after the press has ended still learns that its hold was done.
+        const thisPress = { spent: false };
         origin.current = from;
         pointer.current = event.pointerId;
         setState('holding');
         timer.current = window.setTimeout(() => {
           timer.current = null;
-          const stillHeldAt: HoldStillAt = (point) => armed.current && origin.current === from
-            && distanceFrom(from, point) <= from.heldLimitPx;
+          const stillHeldAt: HoldStillAt = (point) => thisPress.spent
+            || (armed.current && origin.current === from && distanceFrom(from, point) <= from.heldLimitPx);
           const result = checks.current.onArm?.(stillHeldAt);
           if (result === false) {
             refuse('arm');
             return;
           }
           confirm.current = typeof result === 'function' ? result : null;
+          if (openAt === 'hold' && confirm.current && !confirm.current()) {
+            refuse('arm');
+            return;
+          }
           armed.current = true;
           setState('armed');
+          if (openAt !== 'hold') return;
+          spent.current = true;
+          thisPress.spent = true;
+          checks.current.onLongPress?.();
         }, LONG_PRESS_MS);
       },
       onPointerMove: (event) => {
@@ -153,6 +175,11 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
       },
       onPointerUp: (event) => {
         if (stranger(event)) return;
+        if (spent.current) {
+          reset();
+          heldLiftTime.current = event.timeStamp;
+          return;
+        }
         // A move that only the lift reports counts too (Codex review, 17.12: a 30 px jump in the lift alone went through).
         if (armed.current && movedBeyondHold(event)) return;
         if (armed.current && confirm.current) {
@@ -176,6 +203,8 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
       },
       onPointerCancel: (event) => {
         if (stranger(event)) return;
+        // A press whose long action is done is over: a click that still comes after it is not a press.
+        if (spent.current) abandoned.current = true;
         reset();
       },
       onContextMenu: (event) => event.preventDefault(),

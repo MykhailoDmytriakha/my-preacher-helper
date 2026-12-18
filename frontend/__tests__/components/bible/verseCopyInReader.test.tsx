@@ -148,6 +148,21 @@ describe('a Pencil\'s hold and the system\'s selection (the owner\'s iPad, 31.10
     expect(pencilRefusals().slice(before)).toEqual([]);
   });
 
+  // The owner, 2026-12-17: the menu opens while the Pencil still touches, and its moving after that means nothing.
+  it('opens the menu while the Pencil is still down, and keeps it however far the Pencil goes before the lift', async () => {
+    await renderRuth();
+    const before = pencilRefusals().length;
+    pointer(verseText('1:16'), 'pointerdown', 'pen', 40);
+    await wait(LONG_PRESS_MS + 30);
+    await wait(460);
+    expect(menuPlace()).toBe('Руф 1:16');
+    pointer(verseText('1:16'), 'pointermove', 'pen', 120);
+    pointer(verseText('1:16'), 'pointerup', 'pen', 120);
+    await wait(460);
+    expect(menuPlace()).toBe('Руф 1:16');
+    expect(pencilRefusals().slice(before)).toEqual([]);
+  });
+
   it('reports the stroke gate separately even when the Pencil stayed within the movement limit', async () => {
     function Reader() {
       const textRef = useRef<HTMLElement | null>(null);

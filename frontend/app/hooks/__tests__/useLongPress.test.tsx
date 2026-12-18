@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { LONG_PRESS_MS, useLongPress } from '@/hooks/useLongPress';
 
-function Tile({ onPress, onLongPress, onArm }: { onPress: () => void; onLongPress?: () => void; onArm?: () => boolean | void }) {
-  const { state, handlers } = useLongPress({ onPress, onLongPress, onArm });
+function Tile({ onPress, onLongPress, onArm, openAt }: { onPress: () => void; onLongPress?: () => void; onArm?: () => boolean | void; openAt?: 'lift' | 'hold' }) {
+  const { state, handlers } = useLongPress({ onPress, onLongPress, onArm, openAt });
   return <button type="button" data-state={state} {...handlers}>tile</button>;
 }
 
@@ -302,5 +302,50 @@ describe('useLongPress', () => {
     expect(tile).toHaveAttribute('data-state', 'armed');
     fireEvent.pointerUp(tile);
     expect(onLongPress).toHaveBeenCalledTimes(1);
+  });
+
+  // The owner, 2026-12-17: «должно сразу показать контекстное меню, пока ещё даже Pencil касается, а не на отрыве».
+  describe('openAt: hold — the long action the moment the hold\'s time runs', () => {
+    it('does it once, before the lift, and nothing the pointer does after undoes or repeats it', () => {
+      const onLongPress = jest.fn();
+      const onPress = jest.fn();
+      render(<Tile onPress={onPress} onLongPress={onLongPress} openAt="hold" />);
+      const tile = screen.getByRole('button');
+
+      pointer(tile, 'pointerdown', { clientX: 10, clientY: 10, pointerType: 'pen' });
+      act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+      pointer(tile, 'pointermove', { clientX: 200, clientY: 200, pointerType: 'pen' });
+      fireEvent.pointerCancel(tile);
+      pointer(tile, 'pointerup', { clientX: 200, clientY: 200, pointerType: 'pen' });
+      click(tile);
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+      expect(onPress).not.toHaveBeenCalled();
+    });
+
+    it('takes the lift\'s click for no press however long the pointer stayed down after the action', () => {
+      const onLongPress = jest.fn();
+      const onPress = jest.fn();
+      render(<Tile onPress={onPress} onLongPress={onLongPress} openAt="hold" />);
+      const tile = screen.getByRole('button');
+
+      press(tile);
+      act(() => { jest.advanceTimersByTime(LONG_PRESS_MS + 3000); });
+      pointer(tile, 'pointerup');
+      click(tile);
+      expect(onPress).not.toHaveBeenCalled();
+      expect(onLongPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('still gives a hold up that moved before its time, and does nothing then', () => {
+      const onLongPress = jest.fn();
+      render(<Tile onPress={jest.fn()} onLongPress={onLongPress} openAt="hold" />);
+      const tile = screen.getByRole('button');
+
+      press(tile, { clientX: 10, clientY: 10 });
+      pointer(tile, 'pointermove', { clientX: 10, clientY: 30 });
+      act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+      expect(onLongPress).not.toHaveBeenCalled();
+    });
   });
 });

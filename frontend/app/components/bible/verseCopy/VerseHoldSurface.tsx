@@ -23,7 +23,8 @@ const onControl = (target: EventTarget | null) => target instanceof Element && B
 /**
  * THE READER'S TEXT, ANSWERING A HOLD — the hold of `useLongPress`, the app's one rule of pressing and holding,
  * on the whole text at once: the verse under the press is taken when it starts, and the hold opens that verse's
- * menu when the finger lifts. A computer's right button opens the same menu at once, unless text is selected —
+ * menu the moment its time runs, the finger or the Pencil still down (`openAt: 'hold'`, the owner, 2026-12-17); what the
+ * pointer does after that — moving, lifting — changes nothing, and the menu takes no press but a new one. A computer's right button opens the same menu at once, unless text is selected —
  * then the browser's own menu stays; while verses are chosen to copy, it opens the menu of all of them. A press on a
  * control of a verse (its number, its chip) is that control's.
  *
@@ -32,8 +33,10 @@ const onControl = (target: EventTarget | null) => target instanceof Element && B
  * or the click after a hold chooses nothing. A mark tool in hand draws: a finger's press here is not taken.
  *
  * An Apple Pencil paints, and its hold is the verse's like a finger's (the owner, 2026-11-02: «ручкой выделить нельзя»): held
- * still on a verse for the hold's time — a tool in hand or not — the stroke it began is dropped and the menu opens on the lift
- * (`onPenHold` reserves its own stroke when the time runs). Moving beyond the hold limit before lift leaves it a stroke.
+ * still on a verse for the hold's time — a tool in hand or not — the stroke it began is dropped and the menu opens (`onPenHold`
+ * reserves its own stroke when the time runs). Moving before the hold's time leaves it a stroke; after it, the stroke stays
+ * dropped however far the Pencil goes (the owner's reports, 15–18.12: every failed hold was a Pencil that moved after the
+ * verse lit, a step behind the system starting its own text selection).
  */
 export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, penSurface, onPenHold, children }: {
   copy: VerseCopy;
@@ -56,7 +59,11 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   /** The click being judged while choosing several: the verse it is on and whether Shift was held. */
   const clickRef = useRef<{ at: VerseAt; shift: boolean } | null>(null);
   const { state, handlers } = useLongPress({
+    openAt: 'hold',
     onArm: (stillHeldAt) => {
+      // A grip being pulled owns the text: a second finger or a palm resting on a verse meanwhile holds nothing — the hold
+      // acts at its own time now, not at its lift, so it would rechoose the passage under the pull.
+      if (copy.isPulling()) return false;
       const pen = penPress.current;
       if (pen) return onPenHold?.(pen.pointerId, stillHeldAt);
     },
@@ -206,6 +213,13 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   };
   // Choosing several, a press on a verse is judged before its number, chip or badge can act on it.
   const onClickCapture = (event: MouseEvent<HTMLElement>) => {
+    // While a press holds the text, another contact's click is no press on it (Codex review, 17.12: a finger lifted while the
+    // Pencil's hold had opened the menu chose the verse behind it). The holder's own click comes after its lift.
+    if (holder.current !== null && copy.picking) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!copy.picking) return;
     const row = verseRowAt(event.target, articleRef.current);
     const at = row ? verseOfRow(row) : null;
@@ -242,6 +256,7 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   // Reading, the click after a hold given up or done is no press on the text; a control keeps its own click.
   const onClick = (event: MouseEvent<HTMLElement>) => {
     if (onControl(event.target)) return;
+    if (holder.current !== null) return;
     handlers.onClick(event);
   };
 

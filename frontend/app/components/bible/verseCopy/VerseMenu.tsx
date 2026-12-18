@@ -24,8 +24,6 @@ export type VerseComment = {
 /** «Разобрать отрывок» carries its mark in the app's blue, as on the canvas «Разбор структуры» (the owner, 2026-10-29). */
 const AnalysisMenuIcon = ({ className, ...props }: SVGProps<SVGSVGElement>) => <AnalysisIcon {...props} className={`${className ?? ''} text-indigo-600 dark:text-indigo-400`} />;
 
-/** The click that ends a hold may land on what the hold just opened: for a moment that one click is not a choice. */
-const CLICK_AFTER_HOLD_MS = 450;
 const EDGE = 8;
 const GAP = 10;
 
@@ -248,9 +246,24 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
   // The shared layer owns focus only after its positioned menu is visible.
   const layer = useModalLayer({ onClose: closeMenu, focusRing: menuRef, active: spot !== null });
   const cardRef = useRef<HTMLDivElement | null>(null);
-  // A duration on the page's own clock: it never jumps with the wall clock.
-  const opened = useRef(performance.now());
   const holdClick = useRef(at.held);
+  // The hold's own contact — a pointer already down when the menu opened. Until it has lifted, no press in the menu is a new
+  // one: a palm or a second finger touching meanwhile does not unlock the clicks (Codex review, 17.12).
+  const holdContact = useRef(at.held ? { lifted: false, fresh: new Set<number>() } : null);
+  useEffect(() => {
+    const contact = holdContact.current;
+    if (!contact) return undefined;
+    const down = (event: globalThis.PointerEvent) => { contact.fresh.add(event.pointerId); };
+    const up = (event: globalThis.PointerEvent) => { if (!contact.fresh.delete(event.pointerId)) contact.lifted = true; };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+  }, []);
   const whyNot = useId();
 
   const place = useCallback(() => {
@@ -268,11 +281,16 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
   }, [place]);
 
   // Only the one click a hold ends with is not a choice — never a key, never a click after a right button, never a
-  // click whose press began in the menu (the lift's click may have gone to the verse, its press's target).
+  // click whose press began in the menu (the lift's click may have gone to the verse, its press's target). A hold opens
+  // the menu while the pointer is still down, and the lift may come seconds later (the owner, 2026-12-17): until a new
+  // press begins in the menu after the hold's contact has lifted, a pointer's click is not a choice, however late; a click
+  // turned away does not unlock the next one.
   const choose = (action: () => void) => (event: MouseEvent) => {
-    const endsTheHold = holdClick.current && event.detail > 0 && performance.now() - opened.current < CLICK_AFTER_HOLD_MS;
-    holdClick.current = false;
-    if (!endsTheHold) action();
+    if (holdClick.current && event.detail > 0) return;
+    action();
+  };
+  const pressedInMenu = () => {
+    if (!holdContact.current || holdContact.current.lifted) holdClick.current = false;
   };
   const arrows = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -292,13 +310,13 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
   return createPortal(
     // No system selection or callout over the menu: the lifted verse stands outside the text's card, and the owner's iPad put its
     // selection handle on it (31.10).
-    <div {...layer} className="fixed inset-0 z-[125] select-none [-webkit-touch-callout:none]" onPointerDownCapture={() => { holdClick.current = false; }}>
+    <div {...layer} className="fixed inset-0 z-[125] select-none [-webkit-touch-callout:none]" onPointerDownCapture={pressedInMenu}>
       <button
         type="button"
         aria-hidden="true"
         tabIndex={-1}
         onClick={choose(closeMenu)}
-        onContextMenu={(event) => { event.preventDefault(); closeMenu(); }}
+        onContextMenu={(event) => { event.preventDefault(); if (!holdClick.current) closeMenu(); }}
         className={`absolute inset-0 cursor-default ${at.touch ? 'bg-gray-900/20 backdrop-blur-[6px] dark:bg-black/50' : ''}`}
       />
       {lifted ? (
