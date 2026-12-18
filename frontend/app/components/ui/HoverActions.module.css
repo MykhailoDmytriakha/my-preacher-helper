@@ -8,8 +8,13 @@
  * delete and «+» while the pointer is anywhere over the group (the owner, 2026-11-26: «эти кнопки
  * появляются при наведении на секцию»). A hidden destructive action must not receive pointer input. Zero specificity (`:where`), so a
  * screen may keep a narrow width's controls in sight with an ordinary utility (`max-lg:opacity-100`).
- * Page-level actions of the open page (its own «Изменить», «Удалить») are not an item's and stay. */
-@media (hover: hover) and (pointer: fine) {
+ * Page-level actions of the open page (its own «Изменить», «Удалить») are not an item's and stay.
+ *
+ * A screen with a mouse AND a touch screen (a touch laptop) says its main pointer is the mouse, yet a finger there has
+ * nothing to point with either: while any pointer is coarse the actions stay in sight (Chrome with a touch laptop's
+ * pointers, 17.12: hidden and untouchable before). The owner's iPad keeps its main pointer coarse even with a trackpad.
+ * A browser without `not (…)` in media queries drops the block, and the actions stay in sight. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   :where(.row:not(:hover) .actions:not(:focus-within)) {
     opacity: 0;
     pointer-events: none;

@@ -13,10 +13,12 @@ const stylesheet = fs.readFileSync(path.join(frontend, 'app/components/ui/HoverA
  * pin the text of the one file every screen relies on; the visible result is checked in a browser with a mouse and with touch.
  */
 describe('HoverActions.module.css: the one rule for an item\'s edit and delete', () => {
-  it('hides only where a mouse or trackpad can point (an iPad with a trackpad counts, a finger does not)', () => {
+  // BUG-20261217-hover-actions-hidden-on-hybrid-touch: a touch laptop's main pointer is its mouse, and a finger there saw no
+  // actions (headless Chrome with its pointers, 17.12). An iPad keeps a coarse main pointer even with a trackpad.
+  it('hides only where every pointer can point — a computer\'s mouse or trackpad; any touch screen keeps them in sight', () => {
     const blocks = [...stylesheet.matchAll(/@media\s*([^{]+)\{([\s\S]*)\}/g)];
     expect(blocks).toHaveLength(1);
-    expect(blocks[0][1].replace(/\s+/g, ' ').trim()).toBe('(hover: hover) and (pointer: fine)');
+    expect(blocks[0][1].replace(/\s+/g, ' ').trim()).toBe('(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))');
     expect(stylesheet.replace(blocks[0][0], '').trim()).toBe('');
   });
 
