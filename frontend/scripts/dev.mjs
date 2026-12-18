@@ -33,12 +33,18 @@ const LOCAL = '127.0.0.1';
 const require = createRequire(import.meta.url);
 const bin = name => path.join(FRONTEND, 'node_modules', '.bin', name);
 
-function free(port) {
+function freeOn(port, host) {
   return new Promise(resolve => {
-    const probe = net.createServer().once('error', () => resolve(false)).once('listening', () => probe.close(() => resolve(true)));
-    probe.listen(port, LOCAL);
+    const probe = net.createServer()
+      // A machine without IPv6 has no such address to take: that is no one else's port.
+      .once('error', error => resolve(error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL'))
+      .once('listening', () => probe.close(() => resolve(true)));
+    probe.listen(port, host);
   });
 }
+// A port is free only when it is free on both stacks: another program can hold it on IPv6 alone (`*:8080`, Safari's WebDriver
+// service, 17.12), which the IPv4 probe does not see, while the emulator refuses it.
+const free = async port => await freeOn(port, LOCAL) && await freeOn(port, '::');
 async function firstFree(from, avoid = []) {
   for (let port = from; port < from + 50; port += 1) if (!avoid.includes(port) && await free(port)) return port;
   throw new Error(`no free port from ${from}`);
