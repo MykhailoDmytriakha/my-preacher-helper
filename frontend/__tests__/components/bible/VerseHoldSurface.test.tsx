@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { VerseHoldSurface } from '@/components/bible/verseCopy/VerseHoldSurface';
 import { VerseMenu } from '@/components/bible/verseCopy/VerseMenu';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
+import { LIFT_SELECTION_HOLD_MS } from '@/components/bible/verseCopy/systemSelection';
 import { LONG_PRESS_MS } from '@/hooks/useLongPress';
 
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));
@@ -30,6 +31,13 @@ function pointer(target: Element, type: string, pointerType = 'touch') {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 40, clientY: 40, button: 0 });
   Object.defineProperties(event, { pointerType: { value: pointerType }, pointerId: { value: 1 } });
   fireEvent(target, event);
+  return event;
+}
+/** A finger or a Pencil touches or leaves the screen, as iPadOS's touch events count the contacts. */
+function contacts(type: 'touchstart' | 'touchend', count: number) {
+  const event = new Event(type, { bubbles: true });
+  Object.defineProperty(event, 'touches', { value: { length: count } });
+  act(() => { window.dispatchEvent(event); });
 }
 const advance = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
 const verse = () => screen.getByText('First verse.');
@@ -195,12 +203,15 @@ describe('the current owner of a held verse', () => {
 
 describe('the system\'s selection while a finger\'s or a Pencil\'s menu is open', () => {
   /** What iPadOS does after the hold has opened the menu: it selects where its own long press landed, now outside the text. */
-  const systemSelects = (node: Node) => {
+  /** `at`: the selection's own event time — jsdom stamps events by the real clock, not Jest's. */
+  const systemSelects = (node: Node, at?: number) => {
     const range = document.createRange();
     range.selectNodeContents(node);
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(range);
-    act(() => { document.dispatchEvent(new Event('selectionchange')); });
+    const changed = new Event('selectionchange');
+    if (at !== undefined) Object.defineProperty(changed, 'timeStamp', { value: at });
+    act(() => { document.dispatchEvent(changed); });
   };
   const selected = () => window.getSelection()!.toString();
   const backdrop = () => document.querySelector<HTMLElement>('.fixed.inset-0 > button[aria-hidden="true"]')!;
@@ -208,6 +219,7 @@ describe('the system\'s selection while a finger\'s or a Pencil\'s menu is open'
   it.each(['touch', 'pen'])('takes off what the system selects over the menu or the page after a %s hold opened it', (hand) => {
     render(<Reader />);
     const words = verse();
+    contacts('touchstart', 1);
     pointer(words, 'pointerdown', hand);
     advance(LONG_PRESS_MS + 30);
     const menu = screen.getByRole('menu');
@@ -219,10 +231,191 @@ describe('the system\'s selection while a finger\'s or a Pencil\'s menu is open'
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
-  it('leaves a selection in a field where the person writes', () => {
+  // The owner's iPad, 18.12: iPadOS selects again at the finger's lift and shows its edit menu for that selection a moment
+  // later; taken off at once, it left the menu standing at the top of the page («матовое стекло наверху… в районе часов»).
+  describe('at the finger\'s lift', () => {
+    const point = () => document.querySelector('[data-system-selection-point]');
+    const onPoint = () => {
+      const anchor = window.getSelection()!.anchorNode;
+      return Boolean(anchor && point()?.contains(anchor));
+    };
+    /** Holds the verse and lifts; says when the lift was, by its event's time. */
+    const holdAndLift = () => {
+      const words = verse();
+      contacts('touchstart', 1);
+      pointer(words, 'pointerdown');
+      advance(LONG_PRESS_MS + 30);
+      const lift = pointer(words, 'pointerup');
+      contacts('touchend', 0);
+      return lift.timeStamp;
+    };
+
+    it('keeps the system\'s selection on an invisible point until its menu has come, then lets it go', () => {
+      render(<Reader />);
+      holdAndLift();
+      systemSelects(screen.getByRole('menu').querySelector('[data-menu-place]')!);
+      // Nothing of the page stays selected, and nothing is painted: the point is off the screen and hidden from readers.
+      expect(onPoint()).toBe(true);
+      expect(point()).toHaveAttribute('aria-hidden', 'true');
+      expect((point() as HTMLElement).style.left).toBe('-50px');
+      advance(LIFT_SELECTION_HOLD_MS - 1);
+      expect(onPoint()).toBe(true);
+      advance(1);
+      expect(selected()).toBe('');
+      expect(point()).toBeNull();
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+    });
+
+    it('lets it go the same way when the system selects the verse\'s own text', () => {
+      render(<Reader />);
+      holdAndLift();
+      systemSelects(screen.getByText('Second verse.'));
+      expect(onPoint()).toBe(true);
+      advance(LIFT_SELECTION_HOLD_MS);
+      expect(selected()).toBe('');
+    });
+
+    it('lets it go by the point when another finger still rests on the screen', () => {
+      render(<Reader />);
+      const words = verse();
+      contacts('touchstart', 1);
+      pointer(words, 'pointerdown');
+      contacts('touchstart', 2);
+      advance(LONG_PRESS_MS + 30);
+      pointer(words, 'pointerup');
+      contacts('touchend', 1);
+      systemSelects(screen.getByText('Second verse.'));
+      expect(onPoint()).toBe(true);
+      advance(LIFT_SELECTION_HOLD_MS);
+      expect(selected()).toBe('');
+    });
+
+    // Codex review, round 3: a second finger's tap is no lift of the hold the first finger still keeps.
+    it('takes the selection under a still-held finger off at once after a second finger\'s tap', () => {
+      render(<Reader />);
+      const words = verse();
+      contacts('touchstart', 1);
+      pointer(words, 'pointerdown');
+      const second = (type: string) => {
+        const event = new MouseEvent(type, { bubbles: true });
+        Object.defineProperties(event, { pointerType: { value: 'touch' }, pointerId: { value: 2 }, isPrimary: { value: false } });
+        act(() => { window.dispatchEvent(event); });
+      };
+      contacts('touchstart', 2);
+      second('pointerdown');
+      second('pointerup');
+      contacts('touchend', 1);
+      advance(LONG_PRESS_MS + 30);
+      systemSelects(screen.getByRole('menu').querySelector('[data-menu-place]')!);
+      expect(selected()).toBe('');
+      expect(point()).toBeNull();
+    });
+
+    it('takes a selection made under a new press off at once, as before', () => {
+      render(<Reader />);
+      const words = verse();
+      holdAndLift();
+      contacts('touchstart', 1);
+      pointer(words, 'pointerdown');
+      systemSelects(screen.getByText('Second verse.'));
+      expect(selected()).toBe('');
+      expect(point()).toBeNull();
+    });
+
+    // A busy page hears the lift's selection late, and WebKit stamps the event late too: no clock can tell it from a later
+    // one, the contacts can (Mac under load, 18.12: a 250 ms window by event times left the menu in 3 of 8 holds).
+    it('lets the lift\'s selection go by the point however late the page hears it', () => {
+      render(<Reader />);
+      const liftedAt = holdAndLift();
+      advance(1000);
+      systemSelects(screen.getByText('Second verse.'), liftedAt + 1000);
+      expect(onPoint()).toBe(true);
+    });
+
+    it('hears the lift by the touch\'s end alone', () => {
+      render(<Reader />);
+      contacts('touchstart', 1);
+      pointer(verse(), 'pointerdown');
+      advance(LONG_PRESS_MS + 30);
+      contacts('touchend', 0);
+      systemSelects(screen.getByText('Second verse.'));
+      expect(onPoint()).toBe(true);
+    });
+
+    it('hears the lift by the pointer alone, another finger still on the glass', () => {
+      render(<Reader />);
+      const words = verse();
+      contacts('touchstart', 1);
+      pointer(words, 'pointerdown');
+      contacts('touchstart', 2);
+      advance(LONG_PRESS_MS + 30);
+      pointer(words, 'pointerup');
+      systemSelects(screen.getByText('Second verse.'));
+      expect(onPoint()).toBe(true);
+    });
+
+    it('leaves a selection stretched from the point by the person', () => {
+      render(<Reader />);
+      holdAndLift();
+      systemSelects(screen.getByText('Second verse.'));
+      expect(onPoint()).toBe(true);
+      const words = screen.getByText('Second verse.').firstChild!;
+      act(() => {
+        window.getSelection()!.extend(words, 6);
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+      advance(LIFT_SELECTION_HOLD_MS);
+      expect(selected()).toContain(' verse.');
+      expect(point()).not.toBeNull();
+      // Let go by the person, the selection no longer reaches the point, and the point goes.
+      act(() => {
+        window.getSelection()!.removeAllRanges();
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+      expect(point()).toBeNull();
+    });
+
+    // A lift is heard twice, at the pointer's lift and at the touch's end; the system may select between the two, and a busy
+    // page hears that selection after both.
+    it('lets the selection go by the point when it was made between the pointer\'s lift and the touch\'s end', () => {
+      render(<Reader />);
+      const words = verse();
+      contacts('touchstart', 1);
+      pointer(words, 'pointerdown');
+      advance(LONG_PRESS_MS + 30);
+      const lift = pointer(words, 'pointerup');
+      const end = new Event('touchend', { bubbles: true });
+      Object.defineProperties(end, { touches: { value: { length: 0 } }, timeStamp: { value: lift.timeStamp + 2 } });
+      act(() => { window.dispatchEvent(end); });
+      systemSelects(screen.getByText('Second verse.'), lift.timeStamp + 1);
+      expect(onPoint()).toBe(true);
+      advance(LIFT_SELECTION_HOLD_MS);
+      expect(selected()).toBe('');
+    });
+
+    it('leaves a selection the person makes in that moment', () => {
+      render(<Reader />);
+      const note = document.createElement('div');
+      note.setAttribute('contenteditable', 'true');
+      note.textContent = 'my own note';
+      document.body.append(note);
+      try {
+        holdAndLift();
+        systemSelects(screen.getByText('Second verse.'));
+        expect(onPoint()).toBe(true);
+        systemSelects(note);
+        advance(LIFT_SELECTION_HOLD_MS);
+        expect(selected()).toBe('my own note');
+        expect(point()).toBeNull();
+      } finally { note.remove(); }
+    });
+  });
+
+  // Every editable form, not only contenteditable="true" (Codex review, 18.12).
+  it.each(['true', '', 'plaintext-only'])('leaves a selection in a field where the person writes (contenteditable="%s")', (editable) => {
     render(<Reader />);
     const note = document.createElement('div');
-    note.setAttribute('contenteditable', 'true');
+    note.setAttribute('contenteditable', editable);
     note.textContent = 'my own note';
     document.body.append(note);
     try {

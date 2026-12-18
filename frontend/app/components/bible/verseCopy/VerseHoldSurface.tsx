@@ -7,7 +7,7 @@ import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { isPointerCaptured } from '@/utils/pointerCapture';
 
 import { verseOfRow, verseRowAt, type VerseAt } from './selectedVerses';
-import { dropSystemSelection, inEditable } from './systemSelection';
+import { dropSystemSelection, inEditable, watchLifts } from './systemSelection';
 
 import type { VerseCopy } from './useVerseCopy';
 import type { TakeForHold } from '../marks/useMarkStrokes';
@@ -128,6 +128,8 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   useEffect(() => {
     const article = articleRef.current;
     if (!article) return undefined;
+    // Before the first hold: the system's selection at a finger's lift is let go another way than one made under it.
+    watchLifts();
     const say = (result: string) => {
       if (reportedPress.current === pressCount.current) return;
       reportedPress.current = pressCount.current;
