@@ -51,6 +51,10 @@ const scrollIntoView = jest.fn();
  * A finger held on a button half a second, then lifted (`useLongPress`). jsdom has no PointerEvent, and
  * fireEvent.pointerDown would drop the pointer's type: a mouse event under the pointer's name, as `marks.test.tsx`.
  */
+// A hold that opened another screen quiets the rest of its touch page-wide until the lift; the lift a test sends to a button
+// gone with its window never reaches the page, so each test ends that quieting itself.
+afterEach(() => { window.dispatchEvent(new Event('blur')); });
+
 async function hold(target: Element) {
   const pointer = (type: 'pointerdown' | 'pointerup') => {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 0 });
@@ -1445,6 +1449,29 @@ describe('BibleBookReader', () => {
       expect(within(verses).getByRole('button', { name: 'bible.psalmsBack' })).toBeInTheDocument();
       await userEvent.click(tile(verses, '2'));
       expect(onOpenBook).toHaveBeenLastCalledWith('psalms', { chapter: 22, verse: 2, toVerse: 2 });
+    });
+
+    // The owner, 2026-12-18: once the square has filled, the chapter opens at once, the finger or the Pencil still down.
+    it('opens a chapter or a book the moment its square has filled, the finger still down', async () => {
+      const onOpenBook = jest.fn();
+      render(<BibleBookReader bible="rst" initialBible="rst" onChangeBible={jest.fn()} bookId="Ruth" initialPlace={null} onOpenBook={onOpenBook} />);
+      await screen.findByText('Третья глава');
+      const fingerDown = async (target: Element) => {
+        const event = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 0 });
+        Object.defineProperties(event, { pointerType: { value: 'touch' }, pointerId: { value: 7 } });
+        fireEvent(target, event);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 30)); });
+      };
+      await openBooks();
+      await userEvent.click(within(screen.getByRole('dialog', { name: 'bible.chooseBook' })).getByRole('button', { name: 'Psalms' }));
+      await fingerDown(tile(screen.getByRole('dialog', { name: 'bible.chooseChapter' }), '23'));
+      expect(onOpenBook).toHaveBeenLastCalledWith('psalms', { chapter: 23, verse: 1 });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      await openBooks();
+      await fingerDown(within(screen.getByRole('dialog', { name: 'bible.chooseBook' })).getByRole('button', { name: 'Jude' }));
+      expect(onOpenBook).toHaveBeenLastCalledWith('jude', { chapter: 1, verse: 1 });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('shows a book of one chapter at its verses, goes back to the books from there, and opens it when held', async () => {

@@ -112,6 +112,26 @@ describe('BibleBookList', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  // The owner, 2026-12-18: the book opens the moment its square has filled; the lift that follows opens nothing more
+  // (Codex review, 18.12: the list's book also opens its chapters on a press).
+  it('opens a book the moment its square has filled, and its lift\'s click opens no chapters window', async () => {
+    const onOpen = jest.fn();
+    render(<BibleBookList bible="rst" lastPlace={null} onOpen={onOpen} onChangeBible={jest.fn()} />);
+    const book = screen.getByRole('button', { name: 'Genesis' });
+    const finger = (type: 'pointerdown' | 'pointerup') => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 0 });
+      Object.defineProperties(event, { pointerType: { value: 'touch' }, pointerId: { value: 9 } });
+      fireEvent(book, event);
+    };
+    finger('pointerdown');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 30)); });
+    expect(onOpen).toHaveBeenLastCalledWith('genesis', { chapter: 1, verse: 1 });
+    finger('pointerup');
+    fireEvent.click(book, { detail: 1 });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
   it('fills where the person stopped when that book is pressed, and shows a book of one chapter at its verses', async () => {
     render(<BibleBookList bible="rst" lastPlace={lastPlace} onOpen={jest.fn()} onChangeBible={jest.fn()} />);
 

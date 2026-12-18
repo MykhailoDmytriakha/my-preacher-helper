@@ -4,9 +4,10 @@ import { isTypingIn } from '@/utils/typingTarget';
 /**
  * THE SYSTEM'S SELECTION UNDER A FINGER OR A PENCIL. A finger's or a Pencil's hold on a verse is the app's: it chooses verses
  * and opens their menu. iPadOS starts its own long-press selection in the same moments and does not ask `user-select`
- * whether it may. What it selects is taken off here, never in a field where the person writes. Two places call it: the text
- * (`VerseHoldSurface`), for a selection begun on the text, and the verse's menu (`VerseMenu`), for one begun anywhere while
- * a finger's or a Pencil's menu is open.
+ * whether it may. What it selects is taken off here, never in a field where the person writes. Three places call it: the
+ * Bible's text (`VerseHoldSurface`), for a selection begun on the text; the verse's menu (`VerseMenu`), for one begun anywhere
+ * while a finger's or a Pencil's menu is open; and a hold that put another screen under the finger (`useLongPress`
+ * `changesScreen`: the place window opens a chapter the moment its square fills), for the rest of that touch.
  *
  * WHEN THE FINGER LIFTS, iPadOS selects again and presents its edit menu («Copy · Translate · Copy Link with Highlight…») for
  * that selection a moment later. Taken off at once, the selection leaves the menu standing with nothing under it, at the

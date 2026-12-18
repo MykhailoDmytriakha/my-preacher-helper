@@ -168,7 +168,10 @@ export function PickerWindow({ open, onClose, anchorRef, anchorLayoutHeight, ali
   );
 }
 
-/** A button that a hold fills from the bottom: half a second, then lifting does the long action (`useLongPress`). */
+/**
+ * A button that a hold fills from the bottom: the moment it is full — half a second — the place opens, the finger or the
+ * Pencil still down (the owner, 2026-12-18); the rest of that touch touches nothing (`useLongPress` `changesScreen`).
+ */
 const HOLDABLE = 'relative overflow-hidden select-none touch-manipulation [-webkit-touch-callout:none]';
 
 type HoldFillProps = { state: LongPressState; label: string | number; fill?: string };
@@ -210,7 +213,7 @@ type NumberTileProps = {
 };
 
 function NumberTile({ number, label, current, autoFocus, wide, onPick, onHold, onPoint }: NumberTileProps) {
-  const { state, handlers } = useLongPress({ onPress: () => onPick(number), onLongPress: onHold ? () => onHold(number) : undefined });
+  const { state, handlers } = useLongPress({ onPress: () => onPick(number), onLongPress: onHold ? () => onHold(number) : undefined, openAt: 'hold', changesScreen: true });
   return (
     <button
       type="button"
@@ -498,7 +501,7 @@ type BookChipProps = {
 
 /** A book: a press shows its chapters, a hold opens it at its start. */
 function BookChip({ id, name, tone, current, autoFocus, wide, onPick, onHold }: BookChipProps) {
-  const { state, handlers } = useLongPress({ onPress: () => onPick(id), onLongPress: onHold ? () => onHold(id) : undefined });
+  const { state, handlers } = useLongPress({ onPress: () => onPick(id), onLongPress: onHold ? () => onHold(id) : undefined, openAt: 'hold', changesScreen: true });
   return (
     <button
       type="button"
@@ -801,7 +804,7 @@ export function BookOnList({ bookId, bible, locale, wide, tone = null, here, onO
     setChapter(null);
     triggerRef.current?.focus();
   };
-  const { state, handlers } = useLongPress({ onPress: show, onLongPress: () => onOpen(bookId, { chapter: 1, verse: 1 }) });
+  const { state, handlers } = useLongPress({ onPress: show, onLongPress: () => onOpen(bookId, { chapter: 1, verse: 1 }), openAt: 'hold', changesScreen: true });
 
   return (
     <>

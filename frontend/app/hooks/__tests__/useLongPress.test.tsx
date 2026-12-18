@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { LONG_PRESS_MS, useLongPress } from '@/hooks/useLongPress';
 
-function Tile({ onPress, onLongPress, onArm, openAt }: { onPress: () => void; onLongPress?: () => void; onArm?: () => boolean | void; openAt?: 'lift' | 'hold' }) {
-  const { state, handlers } = useLongPress({ onPress, onLongPress, onArm, openAt });
+function Tile({ onPress, onLongPress, onArm, openAt, changesScreen }: { onPress: () => void; onLongPress?: () => void; onArm?: () => boolean | void; openAt?: 'lift' | 'hold'; changesScreen?: boolean }) {
+  const { state, handlers } = useLongPress({ onPress, onLongPress, onArm, openAt, changesScreen });
   return <button type="button" data-state={state} {...handlers}>tile</button>;
 }
 
@@ -13,6 +13,7 @@ function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointer
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: init.clientX ?? 10, clientY: init.clientY ?? 10, button: init.button ?? 0 });
   Object.defineProperties(event, { pointerType: { value: init.pointerType ?? 'touch' }, pointerId: { value: init.pointerId ?? 1 } });
   fireEvent(target, event);
+  return event;
 }
 
 const press = (tile: HTMLElement, at = { clientX: 10, clientY: 10 }) => pointer(tile, 'pointerdown', at);
@@ -304,6 +305,54 @@ describe('useLongPress', () => {
     expect(onLongPress).toHaveBeenCalledTimes(1);
   });
 
+  // The owner's iPad, 18.12: a Pencil held on the chapter 30 made iPadOS select the number and show its menu.
+  describe('a Pencil on a button whose hold changes the screen', () => {
+    const stylusTouch = (target: Element) => {
+      const event = new Event('touchstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'changedTouches', { value: [{ touchType: 'stylus' }] });
+      act(() => { target.dispatchEvent(event); });
+      return event;
+    };
+
+    it('takes the Pencil\'s touch from the system at its start, and a finger\'s not', () => {
+      render(<Tile onPress={jest.fn()} onLongPress={jest.fn()} openAt="hold" changesScreen />);
+      const tile = screen.getByRole('button');
+      expect(stylusTouch(tile).defaultPrevented).toBe(true);
+      const finger = new Event('touchstart', { bubbles: true, cancelable: true });
+      Object.defineProperty(finger, 'changedTouches', { value: [{ touchType: 'direct' }] });
+      act(() => { tile.dispatchEvent(finger); });
+      expect(finger.defaultPrevented).toBe(false);
+    });
+
+    it('judges the Pencil\'s tap at its lift, as no click follows, and takes a click that still comes for no second press', () => {
+      const onPress = jest.fn();
+      render(<Tile onPress={onPress} onLongPress={jest.fn()} openAt="hold" changesScreen />);
+      const tile = screen.getByRole('button');
+      const down = pointer(tile, 'pointerdown', { pointerType: 'pen' });
+      // The browser's touch comes after the pointer's press (WebKit), stamped later.
+      const stamped = new Event('touchstart', { bubbles: true, cancelable: true });
+      Object.defineProperties(stamped, { changedTouches: { value: [{ touchType: 'stylus' }] }, timeStamp: { value: down.timeStamp + 1 } });
+      act(() => { tile.dispatchEvent(stamped); });
+      pointer(tile, 'pointerup', { pointerType: 'pen' });
+      expect(onPress).toHaveBeenCalledTimes(1);
+      click(tile);
+      expect(onPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves other buttons to the system, and listens no more once such buttons are gone', () => {
+      const { unmount } = render(<><Tile onPress={jest.fn()} /><Tile onPress={jest.fn()} onLongPress={jest.fn()} /></>);
+      for (const button of screen.getAllByRole('button')) expect(stylusTouch(button).defaultPrevented).toBe(false);
+      unmount();
+      const { unmount: gone } = render(<Tile onPress={jest.fn()} onLongPress={jest.fn()} openAt="hold" changesScreen />);
+      const tile = screen.getByRole('button');
+      gone();
+      document.body.append(tile);
+      try {
+        expect(stylusTouch(tile).defaultPrevented).toBe(false);
+      } finally { tile.remove(); }
+    });
+  });
+
   // The owner, 2026-12-17: «должно сразу показать контекстное меню, пока ещё даже Pencil касается, а не на отрыве».
   describe('openAt: hold — the long action the moment the hold\'s time runs', () => {
     it('does it once, before the lift, and nothing the pointer does after undoes or repeats it', () => {
@@ -335,6 +384,139 @@ describe('useLongPress', () => {
       click(tile);
       expect(onPress).not.toHaveBeenCalled();
       expect(onLongPress).toHaveBeenCalledTimes(1);
+    });
+
+    // The owner, 2026-12-18: once the square has filled, the chapter opens at once, the finger or the Pencil still down.
+    describe('an action that changes the screen under the pointer', () => {
+      /** What came under the finger: the next screen's text, a link, a verse. */
+      const nextScreen = () => {
+        const page = document.createElement('div');
+        page.innerHTML = '<p>And thou shalt make the tabernacle</p>';
+        document.body.append(page);
+        const heard = jest.fn();
+        for (const type of ['pointerdown', 'pointerup', 'click']) page.addEventListener(type, heard);
+        return { page, words: page.querySelector('p')!, heard };
+      };
+      /** A finger touches or leaves the glass, as iPadOS's touch events count the contacts. */
+      const contacts = (type: 'touchstart' | 'touchend', count: number) => {
+        const event = new Event(type, { bubbles: true });
+        Object.defineProperty(event, 'touches', { value: { length: count } });
+        act(() => { window.dispatchEvent(event); });
+      };
+      const systemSelects = (node: Node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        window.getSelection()!.removeAllRanges();
+        window.getSelection()!.addRange(range);
+        act(() => { document.dispatchEvent(new Event('selectionchange')); });
+      };
+      afterEach(() => {
+        // Every test's held contact ends here, so no quieting outlives it (Codex review, 18.12).
+        act(() => { window.dispatchEvent(new Event('blur')); });
+        window.getSelection()?.removeAllRanges();
+        document.querySelectorAll('[data-system-selection-point]').forEach((point) => point.remove());
+      });
+      /** Holds the tile until the action and puts the next screen in its place. */
+      const holdOpens = (init: { pointerType?: string } = {}) => {
+        const onLongPress = jest.fn();
+        const onPress = jest.fn();
+        const { unmount } = render(<Tile onPress={onPress} onLongPress={onLongPress} openAt="hold" changesScreen />);
+        pointer(screen.getByRole('button'), 'pointerdown', init);
+        act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+        expect(onLongPress).toHaveBeenCalledTimes(1);
+        unmount();
+        return { onPress, ...nextScreen() };
+      };
+
+      it('does it the moment the square has filled, the finger still down', () => {
+        const onLongPress = jest.fn();
+        render(<Tile onPress={jest.fn()} onLongPress={onLongPress} openAt="hold" changesScreen />);
+        press(screen.getByRole('button'));
+        act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+        expect(onLongPress).toHaveBeenCalledTimes(1);
+      });
+
+      it('lets the rest of that touch touch nothing on the screen that came: its lift, its click, the system\'s selection', () => {
+        contacts('touchstart', 1);
+        const { onPress, page, words, heard } = holdOpens();
+        try {
+          // iPadOS selects the words under the finger still down: taken off at once.
+          systemSelects(words);
+          expect(window.getSelection()!.toString()).toBe('');
+          // The contact moves and lifts over the new screen.
+          pointer(words, 'pointermove');
+          pointer(words, 'pointerup');
+          contacts('touchend', 0);
+          fireEvent.click(words, { detail: 1 });
+          expect(heard).not.toHaveBeenCalled();
+          expect(onPress).not.toHaveBeenCalled();
+          // The system's selection at the lift goes by the page's rule too: nothing of the page stays selected.
+          systemSelects(words);
+          expect(window.getSelection()!.toString()).not.toContain('tabernacle');
+          // A moment after the lift the page hears touches again.
+          act(() => { jest.advanceTimersByTime(1000); });
+          pointer(words, 'pointerdown');
+          expect(heard).toHaveBeenCalledTimes(1);
+        } finally { page.remove(); }
+      });
+
+      it('gives the next press after the lift its own events and click', () => {
+        const { page, words, heard } = holdOpens();
+        try {
+          pointer(words, 'pointerup');
+          heard.mockClear();
+          pointer(words, 'pointerdown', { pointerId: 2 });
+          fireEvent.click(words, { detail: 1 });
+          expect(heard).toHaveBeenCalledTimes(2);
+        } finally { page.remove(); }
+      });
+
+      it('lets another finger touch while the held one stays quiet until it lifts', () => {
+        const { page, words, heard } = holdOpens();
+        try {
+          pointer(words, 'pointerdown', { pointerId: 2 });
+          pointer(words, 'pointerup', { pointerId: 2 });
+          // Its click is its own — even if the held contact's lift never reaches the page — and so is its selection.
+          fireEvent.click(words, { detail: 1 });
+          expect(heard).toHaveBeenCalledTimes(3);
+          systemSelects(words);
+          expect(window.getSelection()!.toString()).toContain('tabernacle');
+          heard.mockClear();
+          pointer(words, 'pointerup');
+          expect(heard).not.toHaveBeenCalled();
+        } finally { page.remove(); }
+      });
+
+      it('gives a mouse\'s next press its click, after its lift and even when that lift was lost', () => {
+        const first = holdOpens({ pointerType: 'mouse' });
+        try {
+          pointer(first.words, 'pointerup', { pointerType: 'mouse' });
+          fireEvent.click(first.words, { detail: 1 });
+          expect(first.heard).not.toHaveBeenCalled();
+          pointer(first.words, 'pointerdown', { pointerType: 'mouse' });
+          fireEvent.click(first.words, { detail: 1 });
+          expect(first.heard).toHaveBeenCalledTimes(2);
+        } finally { first.page.remove(); }
+        // Released outside the window: no lift came, and the next press is still the person's own.
+        const second = holdOpens({ pointerType: 'mouse' });
+        try {
+          pointer(second.words, 'pointerdown', { pointerType: 'mouse' });
+          fireEvent.click(second.words, { detail: 1 });
+          expect(second.heard).toHaveBeenCalledTimes(2);
+        } finally { second.page.remove(); }
+      });
+
+      it('leaves the keyboard\'s menu call to the page while the contact is down', () => {
+        const { page, words } = holdOpens();
+        try {
+          const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 0, clientY: 0 });
+          act(() => { words.dispatchEvent(menu); });
+          expect(menu.defaultPrevented).toBe(false);
+          const pressed = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 });
+          act(() => { words.dispatchEvent(pressed); });
+          expect(pressed.defaultPrevented).toBe(true);
+        } finally { page.remove(); }
+      });
     });
 
     it('still gives a hold up that moved before its time, and does nothing then', () => {
