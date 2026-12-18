@@ -192,3 +192,157 @@ describe('the current owner of a held verse', () => {
     expect(screen.getByRole('menu', { name: 'bible.copy.chosenMenu' })).toBeInTheDocument();
   });
 });
+
+describe('the system\'s selection while a finger\'s or a Pencil\'s menu is open', () => {
+  /** What iPadOS does after the hold has opened the menu: it selects where its own long press landed, now outside the text. */
+  const systemSelects = (node: Node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    act(() => { document.dispatchEvent(new Event('selectionchange')); });
+  };
+  const selected = () => window.getSelection()!.toString();
+  const backdrop = () => document.querySelector<HTMLElement>('.fixed.inset-0 > button[aria-hidden="true"]')!;
+
+  it.each(['touch', 'pen'])('takes off what the system selects over the menu or the page after a %s hold opened it', (hand) => {
+    render(<Reader />);
+    const words = verse();
+    pointer(words, 'pointerdown', hand);
+    advance(LONG_PRESS_MS + 30);
+    const menu = screen.getByRole('menu');
+    systemSelects(menu.querySelector('[data-menu-place]')!);
+    expect(selected()).toBe('');
+    systemSelects(document.body);
+    expect(selected()).toBe('');
+    pointer(words, 'pointerup', hand);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('leaves a selection in a field where the person writes', () => {
+    render(<Reader />);
+    const note = document.createElement('div');
+    note.setAttribute('contenteditable', 'true');
+    note.textContent = 'my own note';
+    document.body.append(note);
+    try {
+      pointer(verse(), 'pointerdown');
+      advance(LONG_PRESS_MS + 30);
+      systemSelects(note);
+      expect(selected()).toBe('my own note');
+    } finally { note.remove(); }
+  });
+
+  it('leaves its own selection to a dialog opened over the menu', () => {
+    render(<Reader />);
+    pointer(verse(), 'pointerdown');
+    advance(LONG_PRESS_MS + 30);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.innerHTML = '<h2>A dialog over the menu</h2>';
+    document.body.append(dialog);
+    try {
+      systemSelects(dialog.querySelector('h2')!);
+      expect(selected()).toBe('A dialog over the menu');
+    } finally { dialog.remove(); }
+  });
+
+  it('leaves the page\'s selection to the page under a mouse\'s menu', () => {
+    render(<Reader />);
+    fireEvent.contextMenu(verse(), { clientX: 40, clientY: 40 });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    systemSelects(screen.getByText('Second verse.'));
+    expect(selected()).toBe('Second verse.');
+  });
+
+  it('neither dims nor blurs the page under a finger\'s menu, as on a computer', () => {
+    render(<Reader />);
+    pointer(verse(), 'pointerdown');
+    advance(LONG_PRESS_MS + 30);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(backdrop().className).not.toMatch(/backdrop-blur|bg-/);
+    expect(screen.getByRole('menu').className).not.toMatch(/\/95\b/);
+  });
+});
+
+describe('where a held menu stands', () => {
+  // A menu of its real size: jsdom lays nothing out.
+  const realRect = Element.prototype.getBoundingClientRect;
+  const screenSize = { width: window.innerWidth, height: window.innerHeight };
+  beforeEach(() => {
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.getAttribute('role') !== 'menu') return realRect.call(this);
+      return { top: 0, left: 0, right: 256, bottom: 400, width: 256, height: 400, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    };
+  });
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = realRect;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: screenSize.width });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: screenSize.height });
+  });
+  const screenOf = (width: number, height: number) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+  };
+  const hold = (x: number, y: number, hand = 'touch') => {
+    const event = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+    Object.defineProperties(event, { pointerType: { value: hand }, pointerId: { value: 1 } });
+    fireEvent(verse(), event);
+    advance(LONG_PRESS_MS + 30);
+  };
+  /** The menu's box as placed, and whether the contact is in it. */
+  const placed = (x: number, y: number) => {
+    const menu = screen.getByRole('menu');
+    const left = parseFloat(menu.style.left);
+    const top = parseFloat(menu.style.top);
+    const height = menu.style.maxHeight ? parseFloat(menu.style.maxHeight) : 400;
+    return { left, top, height, covers: x >= left && x <= left + 256 && y >= top && y <= top + height };
+  };
+
+  it.each(['touch', 'pen'])('stands beside the %s that opened it, never under it', (hand) => {
+    screenOf(1024, 768);
+    render(<Reader />);
+    hold(40, 40, hand);
+    expect(placed(40, 40)).toEqual({ left: 56, top: 40, height: 400, covers: false });
+  });
+
+  it('stands left of a contact near the right edge, whole on the screen', () => {
+    screenOf(1024, 768);
+    render(<Reader />);
+    hold(1000, 300);
+    expect(placed(1000, 300)).toEqual({ left: 1000 - 16 - 256, top: 300, height: 400, covers: false });
+  });
+
+  it('on a screen too narrow for either side stands under or over the contact, scrolling within that room', () => {
+    screenOf(390, 400);
+    render(<Reader />);
+    hold(195, 48);
+    const spot = placed(195, 48);
+    expect(spot.covers).toBe(false);
+    expect(spot.top).toBe(48 + 16);
+    expect(spot.top + spot.height).toBeLessThanOrEqual(400 - 8);
+  });
+
+  it.each([
+    { from: [844, 390], at: [720, 190], to: [390, 844] },
+    { from: [390, 844], at: [195, 740], to: [390, 300] },
+  ])('stays on the screen when it turns or shrinks after the hold ($from → $to)', ({ from, at, to }) => {
+    screenOf(from[0], from[1]);
+    render(<Reader />);
+    hold(at[0], at[1]);
+    screenOf(to[0], to[1]);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    const spot = placed(at[0], at[1]);
+    expect(spot.left).toBeGreaterThanOrEqual(8);
+    expect(spot.left + 256).toBeLessThanOrEqual(to[0] - 8);
+    expect(spot.top).toBeGreaterThanOrEqual(8);
+    expect(spot.top + spot.height).toBeLessThanOrEqual(to[1] - 8);
+  });
+
+  it('opens at the pointer for a mouse\'s hold, as a computer\'s menus do', () => {
+    screenOf(1024, 768);
+    render(<Reader />);
+    hold(40, 40, 'mouse');
+    expect(placed(40, 40)).toMatchObject({ left: 40, top: 40 });
+  });
+});

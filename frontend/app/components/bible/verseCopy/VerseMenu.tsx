@@ -7,9 +7,12 @@ import { createPortal } from 'react-dom';
 
 import { AnalysisIcon, CommentIcon, ParagraphIcon } from '@/components/Icons';
 import { useModalLayer } from '@/hooks/useModalLayer';
+import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { useTranslation } from '@locales/useTranslation';
 
 import { VERSE_TEXT_STYLE } from '../BookRibbon';
+
+import { dropSystemSelection, inEditable } from './systemSelection';
 
 import type { PassageDoings } from './passageDoings';
 import type { VerseAt } from './passagePick';
@@ -26,8 +29,10 @@ const AnalysisMenuIcon = ({ className, ...props }: SVGProps<SVGSVGElement>) => <
 
 const EDGE = 8;
 const GAP = 10;
+/** How far a held menu stands from the contact that opened it: a fingertip's width, so no word of it is under the finger. */
+const CONTACT_GAP = 16;
 
-type Spot = { menuTop: number; menuLeft: number; cardTop?: number; cardLeft?: number; cardWidth?: number };
+type Spot = { menuTop: number; menuLeft: number; menuMaxHeight?: number; cardTop?: number; cardLeft?: number; cardWidth?: number };
 
 /**
  * A row of the menu. One that cannot act on these verses stays in its place, greyed, and says why by the line it points
@@ -63,13 +68,37 @@ function MenuItem({ icon: Icon, label, strong = false, touch, disabled = false, 
 const rowNow = (at: VerseMenuAt) => document.querySelector(`[data-verse="${at.chapter}:${at.verse}"]`)?.getBoundingClientRect() ?? at.row;
 const cardWidthFor = (at: VerseMenuAt) => Math.min(rowNow(at).width + 2 * EDGE, window.innerWidth - 2 * EDGE);
 
+/**
+ * A menu a hold opened stands beside the contact, never under it, as the system's own menus do: the finger or the Pencil is
+ * still down when it opens, and iPadOS then selects whatever words lie under the contact — the menu's own, even with
+ * `user-select: none` — and drags that selection over the page as the Pencil moves (the owner's iPad, 2026-12-17). Right of
+ * the contact if the menu fits there, else left; on a screen too narrow for either, under the contact or over it, whichever
+ * has more room, the menu scrolling within that room (Codex review, 18.12: a phone held near its top).
+ */
+function besideContact(at: VerseMenuAt, menu: { width: number; height: number }, width: number, height: number, clamp: (value: number, low: number, high: number) => number): Spot {
+  // The contact where it is on this screen: a screen turned since the hold leaves the press's point beyond its edge (Codex review, 18.12).
+  const x = clamp(at.x, EDGE, width - EDGE);
+  const y = clamp(at.y, EDGE, height - EDGE);
+  const top = clamp(y, EDGE, height - menu.height - EDGE);
+  if (x + CONTACT_GAP + menu.width <= width - EDGE) return { menuLeft: x + CONTACT_GAP, menuTop: top };
+  if (x - CONTACT_GAP - menu.width >= EDGE) return { menuLeft: x - CONTACT_GAP - menu.width, menuTop: top };
+  const left = clamp(x, EDGE, width - menu.width - EDGE);
+  const below = height - EDGE - (y + CONTACT_GAP);
+  const above = y - CONTACT_GAP - EDGE;
+  if (below >= above) return { menuLeft: left, menuTop: y + CONTACT_GAP, menuMaxHeight: below < menu.height ? below : undefined };
+  const room = Math.min(menu.height, above);
+  return { menuLeft: left, menuTop: y - CONTACT_GAP - room, menuMaxHeight: above < menu.height ? above : undefined };
+}
+
 /** Where the menu and, under a finger, the lifted verse stand: the verse in place, its menu under it or over it. */
-function placeMenu(at: VerseMenuAt, menu: DOMRect, card: DOMRect | null): Spot {
+function placeMenu(at: VerseMenuAt, menu: { width: number; height: number }, card: DOMRect | null): Spot {
   const row = rowNow(at);
   const width = window.innerWidth;
   const height = window.innerHeight;
   const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
   if (!card) {
+    // A mouse's hold leaves no contact on the glass: its menu opens at the pointer, as its right button's does.
+    if (at.held && at.touch) return besideContact(at, menu, width, height, clamp);
     return { menuLeft: clamp(at.x, EDGE, width - menu.width - EDGE), menuTop: clamp(at.y, EDGE, height - menu.height - EDGE) };
   }
   const cardWidth = cardWidthFor(at);
@@ -264,6 +293,36 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
       window.removeEventListener('pointercancel', up, true);
     };
   }, []);
+  // A finger's or a Pencil's menu opens while the hold is still down, before iPadOS starts its own long-press selection (the
+  // owner's iPad, 17.12: «оно ещё сверху ещё одно выделяет»). The menu stands beside the contact (`besideContact`), so the
+  // system finds no words under it; whatever it selects all the same lands outside the text, where the text's guard does not
+  // reach, and is taken off while the menu is open, as under the system's own menus. The technical report says so once.
+  useEffect(() => {
+    if (!at.touch) return undefined;
+    let said = false;
+    // A dialog opened over the menu keeps its own selection: only what the hold's system gesture makes on the page is ours.
+    const overUs = (node: Node | null) => {
+      const owner = (node instanceof Element ? node : node?.parentElement)?.closest('[data-modal-layer], [aria-modal="true"], dialog[open]');
+      return Boolean(owner && menuRef.current && !owner.contains(menuRef.current));
+    };
+    const drop = () => {
+      if (overUs(window.getSelection()?.anchorNode ?? null)) return;
+      if (!dropSystemSelection() || said) return;
+      said = true;
+      recordDiagnostic('verse-pick', { source: 'touch', result: 'selection-cleared-over-menu' });
+    };
+    const stop = (event: Event) => {
+      const target = event.target as Node | null;
+      if (!inEditable(target) && !overUs(target)) event.preventDefault();
+    };
+    drop();
+    document.addEventListener('selectionchange', drop);
+    document.addEventListener('selectstart', stop, true);
+    return () => {
+      document.removeEventListener('selectionchange', drop);
+      document.removeEventListener('selectstart', stop, true);
+    };
+  }, [at.touch]);
   const whyNot = useId();
 
   const place = useCallback(() => {
@@ -271,7 +330,9 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
     // The lifted verse takes its width first: its height, rewrapped, decides where the menu stands.
     const card = cardRef.current;
     if (card) card.style.width = `${cardWidthFor(at)}px`;
-    setSpot(placeMenu(at, menuRef.current.getBoundingClientRect(), card?.getBoundingClientRect() ?? null));
+    // Its whole height, not the height a room it was squeezed into gave it: a turned screen may give it room again.
+    const box = menuRef.current.getBoundingClientRect();
+    setSpot(placeMenu(at, { width: box.width, height: Math.max(box.height, menuRef.current.scrollHeight) }, card?.getBoundingClientRect() ?? null));
   }, [at]);
   useLayoutEffect(place, [place]);
   // A screen turned or a window resized: the menu stays with its verse and on the screen.
@@ -317,14 +378,16 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
         tabIndex={-1}
         onClick={choose(closeMenu)}
         onContextMenu={(event) => { event.preventDefault(); if (!holdClick.current) closeMenu(); }}
-        className={`absolute inset-0 cursor-default ${at.touch ? 'bg-gray-900/20 backdrop-blur-[6px] dark:bg-black/50' : ''}`}
+        // The page stays as it is under the menu, whatever the hand, as on a computer (the owner, 2026-12-17: «не надо поверх
+        // накладывать… стекло матовое… чтобы было как на компьютере»).
+        className="absolute inset-0 cursor-default"
       />
       {lifted ? (
-        // The verse lifted where it stood, over the dimmed page: the one the menu is about.
+        // The verse lifted where it stood, over the page: the one the menu is about.
         <div
           ref={cardRef}
           aria-hidden="true"
-          className="fixed max-h-[45dvh] overflow-y-auto rounded-2xl bg-white px-4 py-3 font-serif leading-[1.65] text-gray-800 shadow-2xl motion-safe:animate-verse-lift dark:bg-gray-900 dark:text-gray-100"
+          className="fixed max-h-[45dvh] overflow-y-auto rounded-2xl bg-white px-4 py-3 font-serif leading-[1.65] text-gray-800 shadow-2xl ring-1 ring-gray-900/10 motion-safe:animate-verse-lift dark:bg-gray-800 dark:text-gray-100 dark:ring-white/10"
           style={{ ...VERSE_TEXT_STYLE, top: spot?.cardTop, left: spot?.cardLeft, width: spot?.cardWidth ?? at.row.width, visibility: shown }}
         >
           <span className="mr-1.5 align-super font-sans text-[11px] font-bold text-indigo-500 dark:text-indigo-300">{at.verse}</span>
@@ -338,9 +401,9 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
         onKeyDown={arrows}
         data-verse-menu-of={chosen ? 'chosen' : 'verse'}
         className={`fixed max-h-[calc(100dvh-16px)] overflow-y-auto shadow-2xl ring-1 ring-gray-900/10 dark:ring-white/10 ${at.touch
-          ? 'w-64 rounded-2xl bg-white/95 dark:bg-gray-800/95'
+          ? 'w-64 rounded-2xl bg-white dark:bg-gray-800'
           : 'w-72 rounded-xl bg-white p-1.5 dark:bg-gray-800'}`}
-        style={{ top: spot?.menuTop ?? at.y, left: spot?.menuLeft ?? at.x, visibility: shown }}
+        style={{ top: spot?.menuTop ?? at.y, left: spot?.menuLeft ?? at.x, maxHeight: spot?.menuMaxHeight, visibility: shown }}
       >
         {/* One verse chosen: how to add more, in the words of the hand that chose (the bar's line until 2026-12-14). */}
         {lifted ? null : <MenuHead label={label} words={one ? copy.wordsOf(one) : null} count={verses.length} touch={at.touch} hint={hint} />}
@@ -359,7 +422,8 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
 
 /**
  * THE MENU OF A VERSE, OR OF THE VERSES CHOSEN — opened by a hold, or by a computer's right button (`VerseHoldSurface`).
- * Under a finger the verse lifts over the dimmed page and the menu stands under it, as the phone's own menus do; under a
+ * Under a finger the verse lifts over the page and the menu stands under it, as the phone's own menus do; the page under
+ * them is neither dimmed nor blurred, as on a computer (the owner, 2026-12-17). Under a
  * mouse the menu opens at the pointer with what it acts on named at its top. Copy as a quote or numbered · Send (where the
  * device can) · Choose several, or let the choice go · the verse's links · its comment · its paragraph · the passage's
  * analysis · the word for the occasion. While verses are chosen the right button opens it for all of them (the owner,

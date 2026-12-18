@@ -7,6 +7,7 @@ import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { isPointerCaptured } from '@/utils/pointerCapture';
 
 import { verseOfRow, verseRowAt, type VerseAt } from './selectedVerses';
+import { dropSystemSelection, inEditable } from './systemSelection';
 
 import type { VerseCopy } from './useVerseCopy';
 import type { TakeForHold } from '../marks/useMarkStrokes';
@@ -102,33 +103,26 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
    * verse's menu). Decided by the press, not by the screen: `(hover: none)` is false on an iPad with a trackpad, and then the
    * card's `select-none` is off. A mouse or a trackpad still selects. `user-select` is not put on the text — it can blind the
    * word-under-a-point lookups the marks use (`.howto/paint-marks-over-bible-text.md`). A selection that comes all the same is
-   * taken off, and the technical report says so once per press.
+   * taken off, and the technical report says so once per press. One begun while a finger's or a Pencil's menu is open lands
+   * outside the text — the menu stands over it — and the menu takes it off (`VerseMenu`).
    */
   const pressCount = useRef(0);
   const reportedPress = useRef(-1);
   useEffect(() => {
     const article = articleRef.current;
     if (!article) return undefined;
-    const editable = (node: Node | null) => node instanceof Element
-      ? Boolean(node.closest('input, textarea, [contenteditable="true"]'))
-      : Boolean(node?.parentElement?.closest('input, textarea, [contenteditable="true"]'));
     const say = (result: string) => {
       if (reportedPress.current === pressCount.current) return;
       reportedPress.current = pressCount.current;
       recordDiagnostic('verse-pick', { source: 'touch', result });
     };
     const onSelectStart = (event: Event) => {
-      if (!lastTouch.current || editable(event.target as Node | null)) return;
+      if (!lastTouch.current || inEditable(event.target as Node | null)) return;
       event.preventDefault();
       say('selection-stopped');
     };
     const onSelectionChange = () => {
-      const selection = window.getSelection();
-      if (!lastTouch.current || !selection || selection.rangeCount === 0 || selection.isCollapsed) return;
-      const anchor = selection.anchorNode;
-      if (!anchor || !article.contains(anchor) || editable(anchor)) return;
-      selection.removeAllRanges();
-      say('selection-cleared');
+      if (lastTouch.current && dropSystemSelection(article)) say('selection-cleared');
     };
     article.addEventListener('selectstart', onSelectStart);
     document.addEventListener('selectionchange', onSelectionChange);
