@@ -114,6 +114,64 @@ describe('useLongPress', () => {
     expect(onLongPress).toHaveBeenCalledTimes(1);
   });
 
+  // BUG-20261215-pencil-hold-dropped-at-lift: the owner's iPad reports (15.12–18.12) — a Pencil held about a second gave the
+  // counted hold up at 10.1–14.4 px, each time as it lifted.
+  it('keeps a counted hold through the drift of the lifting hand, and gives it up past that', () => {
+    const onLongPress = jest.fn();
+    render(<Tile onPress={jest.fn()} onLongPress={onLongPress} />);
+    const tile = screen.getByRole('button');
+
+    press(tile, { clientX: 10, clientY: 10 });
+    act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+    pointer(tile, 'pointermove', { clientX: 20, clientY: 20, pointerType: 'pen' });
+    pointer(tile, 'pointerup', { clientX: 20, clientY: 20, pointerType: 'pen' });
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+
+    press(tile, { clientX: 10, clientY: 10 });
+    act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+    pointer(tile, 'pointermove', { clientX: 10, clientY: 40, pointerType: 'pen' });
+    pointer(tile, 'pointerup', { clientX: 10, clientY: 40, pointerType: 'pen' });
+    expect(onLongPress).toHaveBeenCalledTimes(1);
+  });
+
+  // Codex review, 17.12: a mouse does not drift as it is let go, and a move only the lift reports still counts.
+  it('keeps the first limit for a mouse after the hold\'s time, and judges a move that only the lift reports', () => {
+    const onLongPress = jest.fn();
+    render(<Tile onPress={jest.fn()} onLongPress={onLongPress} />);
+    const tile = screen.getByRole('button');
+
+    pointer(tile, 'pointerdown', { clientX: 10, clientY: 10, pointerType: 'mouse' });
+    act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+    pointer(tile, 'pointermove', { clientX: 10, clientY: 30, pointerType: 'mouse' });
+    pointer(tile, 'pointerup', { clientX: 10, clientY: 30, pointerType: 'mouse' });
+    expect(onLongPress).not.toHaveBeenCalled();
+
+    press(tile, { clientX: 10, clientY: 10 });
+    act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+    pointer(tile, 'pointerup', { clientX: 10, clientY: 50 });
+    expect(onLongPress).not.toHaveBeenCalled();
+
+    // A pointer that does not say what it is gets no drift either (Codex review, second round).
+    pointer(tile, 'pointerdown', { clientX: 10, clientY: 10, pointerType: '' });
+    act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+    pointer(tile, 'pointerup', { clientX: 10, clientY: 30, pointerType: '' });
+    expect(onLongPress).not.toHaveBeenCalled();
+  });
+
+  it('takes the same small move before the hold\'s time for no hold: it is the start of a scroll or a stroke', () => {
+    const onLongPress = jest.fn();
+    render(<Tile onPress={jest.fn()} onLongPress={onLongPress} />);
+    const tile = screen.getByRole('button');
+
+    press(tile, { clientX: 10, clientY: 10 });
+    pointer(tile, 'pointermove', { clientX: 10, clientY: 22 });
+    act(() => { jest.advanceTimersByTime(LONG_PRESS_MS); });
+    pointer(tile, 'pointerup', { clientX: 10, clientY: 22 });
+
+    expect(onLongPress).not.toHaveBeenCalled();
+    expect(tile).toHaveAttribute('data-state', 'idle');
+  });
+
   it('gives a hold up when the browser takes the touch for a scroll, or the finger leaves the button', () => {
     const onLongPress = jest.fn();
     render(<Tile onPress={jest.fn()} onLongPress={onLongPress} />);

@@ -6,8 +6,15 @@ import { isPointerCaptured } from '@/utils/pointerCapture';
 
 /** How long a button is held to do its long action — about the time Android and iOS take for their own. */
 export const LONG_PRESS_MS = 500;
-/** A finger that moves this far is scrolling, not holding. */
+/** A finger that moves this far before the hold's time has run is scrolling (a Pencil, drawing), not holding. */
 const MOVE_TOLERANCE_PX = 10;
+/**
+ * Once the hold's time has run, the hand that lifts drifts. In the owner's iPad reports (15.12–18.12) a Pencil held about
+ * a second gave the hold up at 10.1–14.4 px, every time as it lifted. A hold already counted is given up by a move beyond
+ * this, or by leaving the button; a Pencil that goes farther draws its stroke as before. A mouse does not drift as it is
+ * let go, nor does a pointer that does not say what it is: they keep the first limit (Codex review, 17.12).
+ */
+const HELD_TOLERANCE_PX = 24;
 /** The click a browser may send after the lift that ended a hold is not a press. */
 const CLICK_AFTER_HOLD_MS = 400;
 
@@ -35,8 +42,8 @@ type LongPressHandlers = {
  * открывается сразу»). A press — a tap, a click, Enter or Space — does `onPress`. A hold without moving
  * fills the button (`holding`, then `armed`) and does `onLongPress` when the finger lifts: the place opens
  * once the finger is off the screen, so the text that comes under it is not touched by the end of the hold,
- * and a hold can still be given up by sliding off. Moving, leaving the button or a scroll taking the touch
- * cancels it, and the click a browser still sends after a press given up so is no press: moved away is changed mind. The system's own long press — Android's menu, Safari's callout — is off on the button; the
+ * and a hold can still be given up by sliding off. Moving (past a shake before the hold's time, past the drift of a
+ * lifting hand after it), leaving the button or a scroll taking the touch cancels it, and the click a browser still sends after a press given up so is no press: moved away is changed mind. The system's own long press — Android's menu, Safari's callout — is off on the button; the
  * button's classes also turn off text selection and the callout (`select-none [-webkit-touch-callout:none]`).
  * Without `onLongPress` the button is an ordinary one.
  */
@@ -56,7 +63,7 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
   const checks = useRef({ onArm, onRefused });
   checks.current = { onArm, onRefused };
   const timer = useRef<number | null>(null);
-  const origin = useRef<{ x: number; y: number; driftPx: number } | null>(null);
+  const origin = useRef<{ x: number; y: number; driftPx: number; heldLimitPx: number } | null>(null);
   const armed = useRef(false);
   const confirm = useRef<(() => boolean) | null>(null);
   /** The press was given up — moved away or left the button: the click that may follow it does nothing. */
@@ -86,9 +93,10 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
   };
   const movedBeyondHold = (point: PointerPoint) => {
     const from = origin.current;
-    if (!from) return false;
+    // An event that carries no place says nothing about where the pointer went.
+    if (!from || !Number.isFinite(point.clientX) || !Number.isFinite(point.clientY)) return false;
     from.driftPx = Math.max(from.driftPx, distanceFrom(from, point));
-    if (from.driftPx <= MOVE_TOLERANCE_PX) return false;
+    if (from.driftPx <= (armed.current ? from.heldLimitPx : MOVE_TOLERANCE_PX)) return false;
     refuse('movement');
     return true;
   };
@@ -120,14 +128,15 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
         armed.current = false;
         confirm.current = null;
         abandoned.current = false;
-        const from = { x: event.clientX, y: event.clientY, driftPx: 0 };
+        const heldLimitPx = event.pointerType === 'pen' || event.pointerType === 'touch' ? HELD_TOLERANCE_PX : MOVE_TOLERANCE_PX;
+        const from = { x: event.clientX, y: event.clientY, driftPx: 0, heldLimitPx };
         origin.current = from;
         pointer.current = event.pointerId;
         setState('holding');
         timer.current = window.setTimeout(() => {
           timer.current = null;
           const stillHeldAt: HoldStillAt = (point) => armed.current && origin.current === from
-            && distanceFrom(from, point) <= MOVE_TOLERANCE_PX;
+            && distanceFrom(from, point) <= from.heldLimitPx;
           const result = checks.current.onArm?.(stillHeldAt);
           if (result === false) {
             refuse('arm');
@@ -144,8 +153,9 @@ export function useLongPress({ onPress, onLongPress, onArm, onRefused }: {
       },
       onPointerUp: (event) => {
         if (stranger(event)) return;
+        // A move that only the lift reports counts too (Codex review, 17.12: a 30 px jump in the lift alone went through).
+        if (armed.current && movedBeyondHold(event)) return;
         if (armed.current && confirm.current) {
-          if (movedBeyondHold(event)) return;
           if (!confirm.current()) {
             refuse('arm');
             return;

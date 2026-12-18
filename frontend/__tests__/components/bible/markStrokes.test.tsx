@@ -226,6 +226,23 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     expect(save.mock.calls[0][0]({})).toEqual(expected);
   });
 
+  // BUG-20261215-pencil-hold-dropped-at-lift: the owner's Pencil drifted 10.1–14.4 px as it lifted after a counted hold.
+  it.each([true, false])('takes a counted hold that drifts 14 px as the Pencil lifts for the hold, saving no stroke (move event: %s)', (sendMove) => {
+    const save = jest.fn((_change: MarksChange) => true);
+    render(<Reader save={save} paint={painter()} startArmed />);
+    const verse = screen.getByText('one two three');
+
+    pointer('pointerdown', 0, verse, 'pen');
+    advance(LONG_PRESS_MS + 30);
+    if (sendMove) {
+      pointer('pointermove', 14, verse, 'pen');
+      advance(32);
+    }
+    pointer('pointerup', 14, verse, 'pen');
+
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('keeps movement beyond the hold limit after arming (move event: %s)', (sendMove) => {
     const save = jest.fn((_change: MarksChange) => true);
     render(<Reader save={save} paint={painter()} startArmed />);
@@ -234,11 +251,12 @@ describe('the reader deciding between a Pencil hold and a saved stroke', () => {
     pointer('pointerdown', 0, verse, 'pen');
     pointer('pointermove', 2, verse, 'pen');
     advance(LONG_PRESS_MS + 30);
+    // Past the drift a counted hold forgives a lifting hand (24 px, BUG-20261215-pencil-hold-dropped-at-lift): a stroke.
     if (sendMove) {
-      pointer('pointermove', 20, verse, 'pen');
+      pointer('pointermove', 40, verse, 'pen');
       advance(32);
     }
-    pointer('pointerup', 20, verse, 'pen');
+    pointer('pointerup', 40, verse, 'pen');
 
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Marker' })).toHaveAttribute('aria-pressed', 'true');

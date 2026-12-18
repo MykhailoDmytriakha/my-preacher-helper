@@ -135,6 +135,19 @@ describe('a Pencil\'s hold and the system\'s selection (the owner\'s iPad, 31.10
     expect(entries[0].elapsedMs).toBeLessThan(LONG_PRESS_MS);
   });
 
+  // BUG-20261215-pencil-hold-dropped-at-lift, the owner's report 18.12: three holds, each given up at 10.1–14.3 px as he lifted.
+  it('opens the menu for a Pencil held a second that drifts as it lifts, and reports no refusal', async () => {
+    await renderRuth();
+    const before = pencilRefusals().length;
+    pointer(verseText('1:16'), 'pointerdown', 'pen', 40);
+    await wait(LONG_PRESS_MS + 30);
+    pointer(verseText('1:16'), 'pointermove', 'pen', 54);
+    pointer(verseText('1:16'), 'pointerup', 'pen', 54);
+    await wait(460);
+    expect(menuPlace()).toBe('Руф 1:16');
+    expect(pencilRefusals().slice(before)).toEqual([]);
+  });
+
   it('reports the stroke gate separately even when the Pencil stayed within the movement limit', async () => {
     function Reader() {
       const textRef = useRef<HTMLElement | null>(null);
