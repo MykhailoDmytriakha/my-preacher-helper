@@ -21,6 +21,7 @@ import { Chip } from "@/components/ui/Chip";
 import hoverActions from "@/components/ui/HoverActions.module.css";
 import { PreachDate, Sermon, Series } from "@/models/models";
 import { resolveAppLocale } from "@/utils/appLocale";
+import { shortDay } from "@/utils/cardDay";
 import { sermonLanguage } from "@/utils/documentLanguage";
 import { getExportContent } from "@/utils/exportContent";
 import {
@@ -63,15 +64,6 @@ interface SermonCardProps {
 }
 
 const ICON = "h-3.5 w-3.5";
-
-/** A calendar day as the card says it: «вс 22.11» — the weekday tells which service. Stored with a time, it is its day. */
-function shortDay(value: string, locale: string): string {
-  const ymd = toDateOnlyKey(value) ?? value;
-  const [year, month, day] = ymd.split("-").map(Number);
-  if (!year || !month || !day) return ymd;
-  const weekday = new Intl.DateTimeFormat(locale, { weekday: "short" }).format(new Date(year, month - 1, day));
-  return `${weekday} ${String(day).padStart(2, "0")}.${String(month).padStart(2, "0")}`;
-}
 
 /** The same day in words for the question in «⋯»: «Воскресенье, 6 декабря». */
 function longDay(value: string, locale: string): string {
