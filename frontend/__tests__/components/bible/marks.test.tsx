@@ -444,6 +444,17 @@ describe('the three tools', () => {
     expect(screen.getByRole('group', { name: 'bible.marks.colors' }).nextElementSibling).toBe(marker);
   });
 
+  // The reader's line folds its search only while a tool's colours are out (`useReaderMarks` `colorsOut`): the eraser has none,
+  // so taking it after the pencil gives the search its word back (Codex review, 18.12).
+  it('has colours out for the marker and the pencil, and none for the eraser', () => {
+    const { result } = renderHook(() => useMarkTool());
+    act(() => { result.current.pressColored('pencil'); });
+    expect(result.current.palette).toBe('pencil');
+    act(() => { result.current.pressEraser(); });
+    expect(result.current.inHand).toBe('eraser');
+    expect(result.current.palette).toBeNull();
+  });
+
   it('the pencil and the eraser are taken and put away by their own buttons', () => {
     render(<Toolbar />);
     fireEvent.click(screen.getByRole('button', { name: /bible\.marks\.pencil:/ }));

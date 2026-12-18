@@ -905,6 +905,11 @@ type SearchPickerProps = {
   wide: boolean;
   /** Compact in the phone's shell header; labelled in the wide reader's own line. */
   look: 'line' | 'header';
+  /**
+   * In the book's line while a marking tool's colours are out: the magnifier alone, and the colours take the room of its word
+   * (the owner's choice on the canvas, 2026-12-18, variant 6).
+   */
+  folded?: boolean;
   anchorLayoutHeight?: number;
   onOpen: (bookId: string, place: Place, fromSearch?: { line: string; asWords: boolean }) => void;
   /** A found verse opened with its search, for the found verses beside the text (`search/foundInBible.ts`). */
@@ -920,7 +925,7 @@ type SearchPickerProps = {
  * and in the phone's bar under the thumb once that line has gone. It opens the one line, empty, with the
  * searches kept under it; «8:28» there opens in this book.
  */
-export function useSearchPicker({ bookId, bible, locale, wide, look, anchorLayoutHeight, onOpen, onOpenFound, request = null, onRequestTaken }: SearchPickerProps) {
+export function useSearchPicker({ bookId, bible, locale, wide, look, folded = false, anchorLayoutHeight, onOpen, onOpenFound, request = null, onRequestTaken }: SearchPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [start, setStart] = useState<{ line: string; asWords: boolean } | null>(null);
@@ -943,9 +948,10 @@ export function useSearchPicker({ bookId, bible, locale, wide, look, anchorLayou
     triggerRef.current?.focus({ preventScroll: true });
   };
 
+  const labelled = wide && look === 'line' && !folded;
   const shape = look === 'header'
     ? 'h-9 w-7 justify-center rounded-lg border-transparent text-gray-600 dark:text-gray-300'
-    : `min-h-11 rounded-xl text-gray-600 hover:bg-indigo-50 hover:text-indigo-700 dark:text-gray-300 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300 ${wide ? 'ml-1 gap-1.5 pl-2.5 pr-3 text-[15px] font-medium' : 'w-11 justify-center'} ${open ? TRIGGER_OPEN : 'border-gray-200 dark:border-gray-700'}`;
+    : `min-h-11 rounded-xl text-gray-600 hover:bg-indigo-50 hover:text-indigo-700 dark:text-gray-300 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300 ${labelled ? 'ml-1 gap-1.5 pl-2.5 pr-3 text-[15px] font-medium' : `${wide ? 'ml-1 ' : ''}w-11 justify-center`} ${open ? TRIGGER_OPEN : 'border-gray-200 dark:border-gray-700'}`;
 
   return {
     trigger: (
@@ -960,7 +966,7 @@ export function useSearchPicker({ bookId, bible, locale, wide, look, anchorLayou
         className={`inline-flex shrink-0 items-center border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${shape}`}
       >
         <MagnifyingGlassIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
-        {wide && look === 'line' ? <span aria-hidden="true">{t('bible.search.searchButton')}</span> : null}
+        {labelled ? <span aria-hidden="true">{t('bible.search.searchButton')}</span> : null}
       </button>
     ),
     dialog: (

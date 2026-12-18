@@ -822,3 +822,15 @@ it('offers the word choice when an exact name has no results in its book', async
   expect(await screen.findByRole('button', { name: 'bible.search.searchAsWords{"words":"иуда предал"}' })).toBeInTheDocument();
   expect(line).toHaveValue('Иуда предал');
 });
+
+// The owner, 2026-12-18 (variant 6 on the canvas): while a marking tool's colours are out in the book's line, its search
+// folds to the magnifier and gives the colours its room; it still opens the search and keeps its name for a screen reader.
+it('folds the book line\'s search to its magnifier while a tool\'s colours are out', async () => {
+  const { rerender } = render(<SearchPicker bookId="Ruth" bible="rst" locale="ru" wide look="line" onOpen={jest.fn()} />);
+  const trigger = screen.getByRole('button', { name: 'bible.search.openSearch' });
+  expect(trigger).toHaveTextContent('bible.search.searchButton');
+  rerender(<SearchPicker bookId="Ruth" bible="rst" locale="ru" wide look="line" folded onOpen={jest.fn()} />);
+  expect(screen.getByRole('button', { name: 'bible.search.openSearch' })).not.toHaveTextContent('bible.search.searchButton');
+  await userEvent.click(screen.getByRole('button', { name: 'bible.search.openSearch' }));
+  expect(await screen.findByRole('dialog')).toBeInTheDocument();
+});

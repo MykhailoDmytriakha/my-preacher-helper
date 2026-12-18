@@ -41,6 +41,8 @@ type ReaderMarks = {
   gestureIgnore: '' | undefined;
   /** A tool is in hand: a press on the text paints, and is nothing else's (a verse's menu waits). */
   toolInHand: boolean;
+  /** The colours of the tool in hand are out in the reader's line: its search folds to the magnifier. */
+  colorsOut: boolean;
   /** Reserves a Pencil stroke and puts the tool away only on a confirmed hold. */
   penHold: TakeForHold;
   /** A text the Apple Pencil writes on: a Pencil there never starts the page's swipe back. */
@@ -179,6 +181,7 @@ export function useReaderMarks({ textRef, text, ready, bible, bookId, drawn, onM
     translationClass: showTools ? 'ml-auto md:ml-3' : 'ml-auto',
     gestureIgnore: armed ? '' : undefined,
     toolInHand: armed,
+    colorsOut: showTools && tool.palette !== null,
     penHold,
     penSurface: marking ? '' : undefined,
     textClass: canMark && owner ? `${armed || !zoomed ? '[touch-action:pan-y_pinch-zoom] ' : ''}[-webkit-touch-callout:none]` : '',

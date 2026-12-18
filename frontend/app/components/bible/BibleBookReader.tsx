@@ -268,10 +268,17 @@ function useKeepPlaceOnPresentation(placeRef: { current: Place | null }, jumpTo:
 
 /**
  * THE BOOK'S LINE, from 768 px: navigation and the tools remain at hand above the text's pane.
- * On a tablet the tools and translation have their own row even while no tool is taken: opening the
- * colours must never add a row and move the text. From 1280 px everything fits on one line. The book's
- * name stays whole; the translation uses its short name and keeps a usable button. A phone lends its controls
- * to the app's header (`PhoneHeader`) and uses its separate tool column.
+ * From 1180 px — the owner's iPad gives the page 1200 — everything stands on one line (the owner, 2026-12-18: «выбор книги,
+ * глава, стих, поиск, маркер, карандаш, резинка и выбор перевода — всё в одну строку»): the colours open in the line before the
+ * tool in hand, as they always have, and the search folds to its magnifier while they are out to give them room
+ * (`useSearchPicker` `folded`; variant 6 on the canvas, the owner: «работает как и раньше, только кнопка поиск уменьшается»). The
+ * widest line — a way back, the trail, «1 Фессалоникийцам», its place, the folded search, the pencil's six colours, the tools,
+ * the translation — measures about 1 000 px. The threshold is 73.75 rem, 1180 px at the usual 16 px: a larger system font raises
+ * it with the words it widens (Codex review, 18.12); an arbitrary media query, as Tailwind drops `min-[…rem]` beside the px screens.
+ * Narrower, the tools and translation keep a row of their own even while no tool is
+ * taken: opening the colours must never add a row and move the text. The decision rests on the window's width alone, so the
+ * line never changes rows while reading. The book's name stays whole; the translation uses its short name and keeps a usable
+ * button. A phone lends its controls to the app's header (`PhoneHeader`) and uses its separate tool column.
  */
 function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, translationClass, bookId, bible, currentChapter, currentVerse, text, locale, onOpen, onChangeBible, searchTrigger }: {
   lineRef: (element: HTMLElement | null) => void; wayBack: string | null; onWayBack: () => void; trailButton: ReactNode; tools: ReactNode; translationClass: string;
@@ -280,13 +287,13 @@ function BookLine({ lineRef, wayBack, onWayBack, trailButton, tools, translation
   searchTrigger: ReactNode;
 }) {
   return (
-    <header ref={lineRef} className={`relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90 ${tools ? 'xl:flex-nowrap' : 'md:flex-nowrap'}`}>
+    <header ref={lineRef} className={`relative z-30 mb-3 flex shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 bg-white/90 py-1.5 backdrop-blur-md dark:bg-gray-900/90 ${tools ? '[@media(min-width:73.75rem)]:flex-nowrap' : 'md:flex-nowrap'}`}>
       {wayBack ? <WayBack label={wayBack} onClick={onWayBack} /> : null}
       {trailButton}
       <BookPicker bookId={bookId} bible={bible} currentChapter={currentChapter} currentVerse={currentVerse} text={text} locale={locale} wide onOpen={onOpen} />
       {text ? <ChapterControl bookId={bookId} bible={bible} locale={locale} current={currentChapter} verse={currentVerse} text={text} wide onOpen={(place) => onOpen(bookId, place)} /> : null}
       {searchTrigger}
-      <div className={`flex min-w-0 items-center gap-1 ${tools ? 'w-full xl:w-auto xl:flex-1' : 'ml-auto'}`}>
+      <div className={`flex min-w-0 items-center gap-1 ${tools ? 'w-full [@media(min-width:73.75rem)]:w-auto [@media(min-width:73.75rem)]:flex-1' : 'ml-auto'}`}>
         {tools}
         <span className={`flex min-w-11 ${translationClass}`}>
           <TranslationPicker bible={bible} wide onPick={onChangeBible} />
@@ -962,7 +969,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const found = useFoundInReader({ bible, bookId, locale, wide, textRef, drawn: drawnSpan, ready: Boolean(text && layout), currentChapter, currentVerse, arrival, openPlace });
   // The window and its live input stay in the reader. Only their opener moves
   // between the shell header and the book line when the viewport changes.
-  const searchPicker = useSearchPicker({ bookId, bible, locale, wide, look: wide ? 'line' : 'header', anchorLayoutHeight: navHeight,
+  const searchPicker = useSearchPicker({ bookId, bible, locale, wide, look: wide ? 'line' : 'header', folded: marks.colorsOut, anchorLayoutHeight: navHeight,
     onOpen: openFromLine, onOpenFound: found.onOpenFound, request: found.searchRequest, onRequestTaken: found.takeSearchRequest });
   // «К поиску» from the bar's list: the phone's search lives in its header, which folds while reading and then holds no
   // search to open — the header opens first, and its search takes the request (Codex review, 2026-11-30).
