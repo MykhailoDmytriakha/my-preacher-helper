@@ -8,11 +8,11 @@ import { createPortal } from 'react-dom';
 import { AnalysisIcon, CommentIcon, ParagraphIcon } from '@/components/Icons';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
+import { dropSystemSelection, inEditable } from '@/utils/systemSelection';
 import { useTranslation } from '@locales/useTranslation';
 
 import { VERSE_TEXT_STYLE } from '../BookRibbon';
 
-import { dropSystemSelection, inEditable } from './systemSelection';
 
 import type { PassageDoings } from './passageDoings';
 import type { VerseAt } from './passagePick';

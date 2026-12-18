@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { VerseHoldSurface } from '@/components/bible/verseCopy/VerseHoldSurface';
 import { VerseMenu } from '@/components/bible/verseCopy/VerseMenu';
 import { useVerseCopy } from '@/components/bible/verseCopy/useVerseCopy';
-import { LIFT_SELECTION_HOLD_MS } from '@/components/bible/verseCopy/systemSelection';
+import { LIFT_SELECTION_HOLD_MS } from '@/utils/systemSelection';
 import { LONG_PRESS_MS } from '@/hooks/useLongPress';
 
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn() }) }));

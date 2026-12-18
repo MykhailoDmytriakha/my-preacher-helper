@@ -5,9 +5,10 @@ import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEve
 import { LONG_PRESS_MS, useLongPress } from '@/hooks/useLongPress';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { isPointerCaptured } from '@/utils/pointerCapture';
+import { dropSystemSelection, inEditable, watchLifts } from '@/utils/systemSelection';
+import { isStylus } from '@/utils/touchInput';
 
 import { verseOfRow, verseRowAt, type VerseAt } from './selectedVerses';
-import { dropSystemSelection, inEditable, watchLifts } from './systemSelection';
 
 import type { VerseCopy } from './useVerseCopy';
 import type { TakeForHold } from '../marks/useMarkStrokes';
@@ -20,7 +21,6 @@ type PenRefusal = PenPress & { result: 'movement-refused' | 'stroke-refused'; dr
 const PEN_TAP_CLICK_MS = 800;
 /** How far a Pencil's tap may travel between its press and its lift and still be a tap: the hold's own shake allowance. */
 const PEN_TAP_SLOP_PX = 10;
-const isStylus = (touch: Touch) => (touch as Touch & { touchType?: string }).touchType === 'stylus';
 
 /** A control drawn in a verse — its number, its chip (a `span` with the role of a button), a badge, a link. */
 const CONTROL = 'button, a, [role="button"]';
