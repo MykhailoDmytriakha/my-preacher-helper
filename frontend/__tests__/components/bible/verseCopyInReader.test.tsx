@@ -287,7 +287,10 @@ describe('taking verses out of the reader', () => {
       const first = verseText('1:16');
       pointer(first, 'pointerdown');
       act(() => jest.advanceTimersByTime(LONG_PRESS_MS));
-      expect(row('1:16')).toHaveAttribute('data-verse-held');
+      // The hold chose it: one light, the chosen one, from the hold's time on — no paler held light to turn bright at the lift
+      // (the owner's iPad, 18.12: a blink).
+      expect(row('1:16')).toHaveAttribute('data-verse-chosen');
+      expect(row('1:16')).not.toHaveAttribute('data-verse-held');
 
       const lift = new MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 });
       Object.defineProperty(lift, 'pointerId', { value: 1 });

@@ -16,6 +16,12 @@ type Press = VerseAt & { x: number; y: number; touch: boolean; row: HTMLElement 
 type PenPress = { pointerId: number; startedAt: number };
 type PenRefusal = PenPress & { result: 'movement-refused' | 'stroke-refused'; driftPx: number; elapsedMs: number };
 
+/** How late a click may still be the one a Pencil's tap, judged at its lift, sends all the same. */
+const PEN_TAP_CLICK_MS = 800;
+/** How far a Pencil's tap may travel between its press and its lift and still be a tap: the hold's own shake allowance. */
+const PEN_TAP_SLOP_PX = 10;
+const isStylus = (touch: Touch) => (touch as Touch & { touchType?: string }).touchType === 'stylus';
+
 /** A control drawn in a verse — its number, its chip (a `span` with the role of a button), a badge, a link. */
 const CONTROL = 'button, a, [role="button"]';
 const onControl = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest(CONTROL));
@@ -105,9 +111,20 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
    * word-under-a-point lookups the marks use (`.howto/paint-marks-over-bible-text.md`). A selection that comes all the same is
    * taken off, and the technical report says so once per press. One begun while a finger's or a Pencil's menu is open lands
    * outside the text — the menu stands over it — and the menu takes it off (`VerseMenu`).
+   *
+   * A Pencil's touch on the words is the app's from its very start (the owner's iPad, 2026-12-18: at every hold iPadOS
+   * selected the words under the Pencil around the lift, and their taking-off blinked — «всё выбралось, а потом всё
+   * отменилось»). Neither CSS nor a cancelled `pointerdown` stops the system's long press; a non-passive `touchstart`
+   * cancelled does, as other Pencil apps on the web found (A-Guy-Web #1549). Its price: a Pencil no longer scrolls the text
+   * (the owner chose it; fingers scroll), and the click after a Pencil's tap on the words is gone — the tap is judged at its
+   * lift by the same rule a click is (`penTapWithoutClick`). A control in the text keeps its own touch and click.
    */
   const pressCount = useRef(0);
   const reportedPress = useRef(-1);
+  /** When the last Pencil touch on a verse was taken from the system at its start: no click will follow its tap. */
+  const penTouchTakenAt = useRef<number | null>(null);
+  /** When a Pencil's tap was judged at its lift: a click that comes all the same is that tap's, not a second press. */
+  const penTapJudgedAt = useRef<number | null>(null);
   useEffect(() => {
     const article = articleRef.current;
     if (!article) return undefined;
@@ -124,10 +141,20 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
     const onSelectionChange = () => {
       if (lastTouch.current && dropSystemSelection(article)) say('selection-cleared');
     };
+    const onTouchStart = (event: TouchEvent) => {
+      if (!event.cancelable || !Array.from(event.changedTouches).some(isStylus)) return;
+      const target = event.target instanceof Element ? event.target : null;
+      // A verse's own row only: a comment under it opens on its click, a control keeps its own (Codex review, 18.12).
+      if (!target?.closest('[data-verse]') || target.closest(`${CONTROL}, [data-comment]`) || inEditable(target)) return;
+      event.preventDefault();
+      penTouchTakenAt.current = performance.now();
+    };
     article.addEventListener('selectstart', onSelectStart);
+    article.addEventListener('touchstart', onTouchStart, { passive: false });
     document.addEventListener('selectionchange', onSelectionChange);
     return () => {
       article.removeEventListener('selectstart', onSelectStart);
+      article.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('selectionchange', onSelectionChange);
     };
   }, [articleRef]);
@@ -154,8 +181,10 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
-    // A new press on the text: the click after it is its own, not a grip's pull's (a grip's press never comes here).
+    // A new press on the text: the click after it is its own, not a grip's pull's (a grip's press never comes here), nor a
+    // Pencil's tap judged before it (Codex review, 18.12: a finger's tap right after a Pencil's was swallowed).
     copy.forgetPullClick();
+    penTapJudgedAt.current = null;
     const pen = event.pointerType === 'pen';
     pressCount.current += 1;
     if (holder.current !== null && holder.current !== event.pointerId) return;
@@ -215,6 +244,13 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       return;
     }
     if (!copy.picking) return;
+    const judged = penTapJudgedAt.current;
+    penTapJudgedAt.current = null;
+    if (judged !== null && event.timeStamp - judged < PEN_TAP_CLICK_MS) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const row = verseRowAt(event.target, articleRef.current);
     const at = row ? verseOfRow(row) : null;
     // The click a grip's pull sends after the lift is the pull's — on the grip, or on a verse (Safari on iPad, 01.11, took
@@ -247,6 +283,28 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
     event.stopPropagation();
     copy.toggle(at);
   };
+  // A Pencil's tap on the words sends no click — its touch was taken from the system at its start: the tap is judged at the lift
+  // by the click's own rule (`useLongPress` `onClick`: a hold's lift or a press moved away is no press), with the click's place.
+  const penTapWithoutClick = (event: PointerEvent<HTMLElement>) => {
+    const takenAt = penTouchTakenAt.current;
+    const pen = penPress.current;
+    const press = pressRef.current;
+    if (event.pointerType !== 'pen' || takenAt === null || !pen || pen.pointerId !== event.pointerId) return;
+    penTouchTakenAt.current = null;
+    // This press's own touch (WebKit sends the touch's start beside its pointer's), held by no other contact, and not moved:
+    // a move first reported at the lift is no tap (Codex review, 18.12).
+    if (Math.abs(takenAt - pen.startedAt) > 250 || !copy.picking || !press || holder.current !== event.pointerId) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > PEN_TAP_SLOP_PX) return;
+    // A lift taken by the text as a whole is a mark's stroke (a Pencil paints a word it presses): it chooses nothing, as its
+    // click chose nothing before.
+    const row = verseRowAt(event.target, articleRef.current);
+    const at = row && row === press.row ? verseOfRow(row) : null;
+    if (!at) return;
+    clickRef.current = { at, shift: false };
+    handlers.onClick({ detail: 1, timeStamp: event.timeStamp, preventDefault: () => undefined } as unknown as MouseEvent<HTMLElement>);
+    clickRef.current = null;
+    penTapJudgedAt.current = event.timeStamp;
+  };
   // Reading, the click after a hold given up or done is no press on the text; a control keeps its own click.
   const onClick = (event: MouseEvent<HTMLElement>) => {
     if (onControl(event.target)) return;
@@ -262,9 +320,9 @@ export function VerseHoldSurface({ copy, articleRef, className, gestureIgnore, p
       className={`${className} ${copy.picking ? 'select-none' : ''}`}
       onPointerDown={onPointerDown}
       onPointerMove={handlers.onPointerMove}
-      onPointerUp={(event) => { handlers.onPointerUp?.(event); release(event); }}
+      onPointerUp={(event) => { handlers.onPointerUp?.(event); penTapWithoutClick(event); release(event); }}
       onPointerLeave={(event) => { if (!isPointerCaptured(event)) release(event); handlers.onPointerLeave?.(event); }}
-      onPointerCancel={(event) => { release(event); handlers.onPointerCancel?.(event); }}
+      onPointerCancel={(event) => { if (event.pointerType === 'pen') penTouchTakenAt.current = null; release(event); handlers.onPointerCancel?.(event); }}
       onClick={onClick}
       onClickCapture={onClickCapture}
       onKeyDownCapture={onKeyDownCapture}

@@ -450,13 +450,16 @@ export function useVerseCopy({ textRef, text, bible, bookId, drawn, crossRefs, e
 
   // The lights on the rows: the verses chosen, and the one held or whose menu is open — a menu of the verses chosen lights
   // none of its own: they are lit already.
+  // A verse already chosen keeps the chosen light while it is held: the paler held light over it turned bright again at the
+  // lift, and the owner's iPad read that as a blink (2026-12-18).
   const heldAt = held ?? (menu && !menu.chosen ? menu : null);
+  const heldKey = heldAt && !(picked ?? []).some((one) => verseKey(one) === verseKey(heldAt)) ? verseKey(heldAt) : null;
   useEffect(() => {
     setOnRows(textRef.current, VERSE_CHOSEN_ATTRIBUTE, new Set((picked ?? []).map(verseKey)));
   }, [picked, drawn, text, textRef]);
   useEffect(() => {
-    setOnRows(textRef.current, VERSE_HELD_ATTRIBUTE, new Set(heldAt ? [verseKey(heldAt)] : []));
-  }, [heldAt, drawn, text, textRef]);
+    setOnRows(textRef.current, VERSE_HELD_ATTRIBUTE, new Set(heldKey ? [heldKey] : []));
+  }, [heldKey, drawn, text, textRef]);
 
   // Match menu accessibility state without redrawing the book for each menu action.
   useEffect(() => {

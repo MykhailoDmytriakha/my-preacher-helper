@@ -265,6 +265,22 @@ describe('the system\'s selection while a finger\'s or a Pencil\'s menu is open'
   });
 });
 
+describe('the light of a held verse', () => {
+  // The owner's iPad, 18.12: the held light over a chosen verse was paler, and it turned bright at the lift — a blink.
+  it('keeps one light on a verse the hold chose, before and after the lift', () => {
+    render(<Reader />);
+    const words = verse();
+    const row = words.closest('[data-verse]') as HTMLElement;
+    pointer(words, 'pointerdown', 'pen');
+    advance(LONG_PRESS_MS + 30);
+    expect(row).toHaveAttribute('data-verse-chosen');
+    expect(row).not.toHaveAttribute('data-verse-held');
+    pointer(words, 'pointerup', 'pen');
+    expect(row).toHaveAttribute('data-verse-chosen');
+    expect(row).not.toHaveAttribute('data-verse-held');
+  });
+});
+
 describe('where a held menu stands', () => {
   // A menu of its real size: jsdom lays nothing out.
   const realRect = Element.prototype.getBoundingClientRect;
@@ -344,5 +360,127 @@ describe('where a held menu stands', () => {
     render(<Reader />);
     hold(40, 40, 'mouse');
     expect(placed(40, 40)).toMatchObject({ left: 40, top: 40 });
+  });
+});
+
+describe('a Pencil on the words', () => {
+  /** A touch's start as iPadOS sends it: a Pencil's is a `stylus`, a finger's `direct`. */
+  const touchStart = (target: Element, touchType: 'stylus' | 'direct') => {
+    const event = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'changedTouches', { value: [{ touchType }] });
+    target.dispatchEvent(event);
+    return event;
+  };
+  /** A Pencil's tap on the words as iPadOS sends it once its touch is the page's: no click after the lift. */
+  const penTap = (target: Element) => {
+    touchStart(target, 'stylus');
+    pointer(target, 'pointerdown', 'pen');
+    pointer(target, 'pointerup', 'pen');
+  };
+
+  // The owner's iPad, 18.12: around every Pencil hold iPadOS selected the words, and their taking-off blinked.
+  it('takes a Pencil\'s touch on the words from the system at its start, and leaves a finger\'s and a control\'s alone', () => {
+    render(<Reader />);
+    expect(touchStart(verse(), 'stylus').defaultPrevented).toBe(true);
+    expect(touchStart(verse(), 'direct').defaultPrevented).toBe(false);
+    const chip = document.createElement('button');
+    chip.textContent = '⇄ 2';
+    verse().closest('[data-verse]')!.append(chip);
+    expect(touchStart(chip, 'stylus').defaultPrevented).toBe(false);
+  });
+
+  it('chooses a verse with a Pencil\'s tap while choosing several, though no click follows it', () => {
+    render(<Reader />);
+    fireEvent.contextMenu(verse());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'bible.copy.several' }));
+    expect(chosen()).toEqual(['1:1']);
+    penTap(screen.getByText('Second verse.'));
+    expect(chosen()).toEqual(['1:1', '1:2']);
+    penTap(screen.getByText('Second verse.'));
+    expect(chosen()).toEqual(['1:1']);
+  });
+
+  it('takes a click that comes all the same after a judged Pencil tap for that tap, not a second press', () => {
+    render(<Reader />);
+    fireEvent.contextMenu(verse());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'bible.copy.several' }));
+    const second = screen.getByText('Second verse.');
+    penTap(second);
+    fireEvent.click(second, { detail: 1 });
+    expect(chosen()).toEqual(['1:1', '1:2']);
+  });
+
+  it('chooses nothing more at the lift of a Pencil\'s hold', () => {
+    render(<Reader />);
+    const words = verse();
+    touchStart(words, 'stylus');
+    pointer(words, 'pointerdown', 'pen');
+    advance(LONG_PRESS_MS + 30);
+    expect(chosen()).toEqual(['1:1']);
+    pointer(words, 'pointerup', 'pen');
+    expect(chosen()).toEqual(['1:1']);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+});
+
+describe('a Pencil on the words: its edges', () => {
+  const touchStart = (target: Element, touchType: 'stylus' | 'direct') => {
+    const event = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'changedTouches', { value: [{ touchType }] });
+    target.dispatchEvent(event);
+    return event;
+  };
+  const at = (target: Element, type: string, hand: string, id: number, x = 40, y = 40) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+    Object.defineProperties(event, { pointerType: { value: hand }, pointerId: { value: id } });
+    fireEvent(target, event);
+  };
+  const choosing = () => {
+    render(<Reader />);
+    fireEvent.contextMenu(verse());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'bible.copy.several' }));
+    expect(chosen()).toEqual(['1:1']);
+  };
+
+  it('leaves a comment under a verse its own click: a Pencil\'s touch there stays the system\'s', () => {
+    render(<Reader />);
+    const comment = document.createElement('div');
+    comment.setAttribute('data-comment', 'c1');
+    comment.textContent = 'a comment';
+    verse().closest('[data-verse]')!.append(comment);
+    expect(touchStart(comment, 'stylus').defaultPrevented).toBe(false);
+  });
+
+  it('lets a finger\'s tap right after a Pencil\'s tap choose its verse', () => {
+    choosing();
+    const second = screen.getByText('Second verse.');
+    touchStart(second, 'stylus');
+    at(second, 'pointerdown', 'pen', 3);
+    at(second, 'pointerup', 'pen', 3);
+    expect(chosen()).toEqual(['1:1', '1:2']);
+    at(verse(), 'pointerdown', 'touch', 4);
+    at(verse(), 'pointerup', 'touch', 4);
+    fireEvent.click(verse(), { detail: 1 });
+    expect(chosen()).toEqual(['1:2']);
+  });
+
+  it('takes a Pencil\'s press moved before its lift for no tap', () => {
+    choosing();
+    const second = screen.getByText('Second verse.');
+    touchStart(second, 'stylus');
+    at(second, 'pointerdown', 'pen', 3, 40, 40);
+    at(second, 'pointerup', 'pen', 3, 75, 40);
+    expect(chosen()).toEqual(['1:1']);
+  });
+
+  it('takes no tap from a Pencil whose touch the system cancelled, nor from its next touch elsewhere', () => {
+    choosing();
+    const second = screen.getByText('Second verse.');
+    touchStart(second, 'stylus');
+    at(second, 'pointerdown', 'pen', 3);
+    at(second, 'pointercancel', 'pen', 3);
+    at(second, 'pointerdown', 'pen', 5);
+    at(second, 'pointerup', 'pen', 5);
+    expect(chosen()).toEqual(['1:1']);
   });
 });
