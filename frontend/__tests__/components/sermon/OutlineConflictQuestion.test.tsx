@@ -51,6 +51,10 @@ function Page({ engineQuestionOpen = false, reading = false, hidden = false, ret
     {!hidden && <OutlineConflictQuestion sermonId={ID} writer={writer} recovery={recovery} engineQuestionOpen={engineQuestionOpen} />}
   </div>;
 }
+const confirmKeptPlan = async () => {
+  const save = await screen.findByRole('button', { name: 'buttons.save' });
+  await act(async () => { fireEvent.click(save); });
+};
 const review = async () => fireEvent.click(await screen.findByRole('button', { name: 'freshness.reviewAction' }));
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
@@ -419,9 +423,11 @@ it('shows sub-points in the order the boards show them — by position', () => {
 describe('a choice made and not yet written', () => {
   const chosen = plan([point('welcome', 'Welcome')], [point('faith', 'Faith'), point('grace', 'Grace'), point('hope', 'Hope')]);
 
-  it('is written without asking when the page opens, over the version it was chosen against', async () => {
+  it('is written only on confirmation after the page opens, over the version it was chosen against', async () => {
     plant({ outline: chosen, baseOutline: server, serverOutline: server, resolution: 'local' });
     render(<Page />);
+    expect(updateSermonOutline).not.toHaveBeenCalled();
+    await confirmKeptPlan();
 
     await waitFor(() => expect(updateSermonOutline).toHaveBeenCalledTimes(1));
     expect(written()[0]).toMatchObject({ outline: [['welcome'], ['faith', 'grace', 'hope'], []], base: server });
@@ -429,7 +435,7 @@ describe('a choice made and not yet written', () => {
     await waitFor(() => expect(kept()).toEqual([]));
   });
 
-  it('is tried once per page load: mounted again after a failure it is offered, not sent again by itself', async () => {
+  it('is tried once per confirmation: mounted again after a failure it is offered, not sent again by itself', async () => {
     plant({ outline: chosen, baseOutline: server, serverOutline: server, resolution: 'local' });
     updateSermonOutline.mockRejectedValue(new Error('offline'));
     // The record lives above the question (in the page's writer); the question itself is mounted anew — another
@@ -440,6 +446,7 @@ describe('a choice made and not yet written', () => {
         {second && <div><OutlineConflictQuestion sermonId={ID} writer={writer} recovery={recovery} engineQuestionOpen={false} /></div>}</>;
     }
     const view = render(<TwoMounts second={false} />);
+    await confirmKeptPlan();
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     view.rerender(<TwoMounts second />);
     await act(async () => { await Promise.resolve(); });
@@ -471,6 +478,30 @@ describe('a kept answer and the other copies of this sermon', () => {
     jest.restoreAllMocks();
   });
 
+  it('does not turn a failed removal into an offer to retry sending the plan', async () => {
+    plant(pending);
+    const retire = jest.fn().mockRejectedValueOnce(new Error('Device is full'));
+    render(<Page retire={retire} />);
+    const remove = await screen.findByRole('button', { name: 'structure.planQuestion.removeCopy' });
+    await act(async () => { fireEvent.click(remove); });
+    expect(retire).toHaveBeenCalledTimes(1);
+    expect(updateSermonOutline).not.toHaveBeenCalled();
+    expect(kept()).toEqual([pending]);
+    expect(screen.queryByRole('button', { name: 'dataSync.retry' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'structure.planQuestion.removeCopy' })).toBeEnabled();
+  });
+
+  it('a replacement at the same address is not removed or sent by a click on the previous answer', async () => {
+    plant(pending);
+    render(<Page />);
+    const remove = await screen.findByRole('button', { name: 'structure.planQuestion.removeCopy' });
+    plant({ ...pending, outline: other });
+    await act(async () => { fireEvent.click(remove); });
+    expect(updateSermonOutline).not.toHaveBeenCalled();
+    expect(kept()).toEqual([{ ...pending, outline: other }]);
+    expect(screen.getByRole('alert')).toHaveTextContent('Other choice');
+  });
+
   it('dismissing the replacement retires its answer even if storage refused it while another copy was open', async () => {
     const independent = { outline: other, serverOutline: server };
     keepOther(independent);
@@ -478,6 +509,7 @@ describe('a kept answer and the other copies of this sermon', () => {
     let refuse!: (error: Error) => void;
     updateSermonOutline.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
     const view = render(<Page />);
+    await confirmKeptPlan();
     await review();
     await review();
     expect(screen.getByLabelText('dataSync.yourVersion')).toHaveTextContent('Other choice');
@@ -502,6 +534,7 @@ describe('a kept answer and the other copies of this sermon', () => {
     const denied = jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
     updateSermonOutline.mockResolvedValueOnce(null).mockRejectedValue(new Error('unexpected replay'));
     await act(async () => { render(<Page />); });
+    await confirmKeptPlan();
     expect(updateSermonOutline).toHaveBeenCalledTimes(1);
     expect(kept()).toEqual([pending]);
     expect(screen.getByRole('alert')).toHaveTextContent('Faith');
@@ -518,12 +551,15 @@ describe('a kept answer and the other copies of this sermon', () => {
     const denied = jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
     updateSermonOutline.mockResolvedValueOnce(null).mockRejectedValue(new Error('unexpected replay'));
     await act(async () => { render(<Page />); });
+    await confirmKeptPlan();
     expect(updateSermonOutline).toHaveBeenCalledTimes(1);
     denied.mockRestore();
     plant({ ...pending, outline: other });
     // The other window wrote before we clicked and its storage event has not reached us.
     await act(async () => { press('structure.planQuestion.removeCopy'); });
     expect(kept()).toEqual([{ ...pending, outline: other }]);
+    expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+    await confirmKeptPlan();
     expect(written().map(item => item.outline)).toEqual([ids(mine), ids(other)]);
     expect(screen.getByRole('button', { name: 'dataSync.retry' })).toBeEnabled();
     updateSermonOutline.mockResolvedValueOnce(null);
@@ -540,6 +576,7 @@ describe('a kept answer and the other copies of this sermon', () => {
     updateSermonOutline.mockRejectedValueOnce(new OutlineCollisionError(['faith'], other, 6))
       .mockRejectedValue(new Error('unexpected replay'));
     const view = render(<Page />);
+    await confirmKeptPlan();
     await review();
     await act(async () => { press(/conflictTakeTheirs|useStoredVersion/); });
     expect(updateSermonOutline).toHaveBeenCalledTimes(1);
@@ -573,6 +610,7 @@ describe('a kept answer and the other copies of this sermon', () => {
       await review();
       await act(async () => { choose('Faith'); });
     }
+    await confirmKeptPlan();
     await waitFor(() => expect(updateSermonOutline).toHaveBeenCalledTimes(1));
     if (!screen.queryByText('structure.planQuestion.cannotRemove')) {
       if (!screen.queryByRole('combobox')) await review();
@@ -597,6 +635,7 @@ describe('a kept answer and the other copies of this sermon', () => {
     const denied = jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new DOMException('blocked', 'SecurityError'); });
     updateSermonOutline.mockResolvedValueOnce(null).mockRejectedValue(new Error('unexpected replay'));
     await act(async () => { render(<Page />); });
+    await confirmKeptPlan();
     const receipts = () => findDraftCopies(OWNER, ID, 'comparison-retirement:outlineConflict');
     expect(receipts()).toHaveLength(2);
     denied.mockRestore();
@@ -668,6 +707,7 @@ describe('a kept answer and the other copies of this sermon', () => {
     plant(pending);
     updateSermonOutline.mockRejectedValueOnce(new Error('offline'));
     await act(async () => { render(<Page />); });
+    await confirmKeptPlan();
     expect(kept()).toHaveLength(2);
     expect(screen.queryByRole('combobox')).toBeNull();
     await act(async () => { press('dataSync.retry'); });
@@ -681,10 +721,13 @@ describe('a kept answer and the other copies of this sermon', () => {
     let finish!: () => void;
     updateSermonOutline.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(null); }));
     await act(async () => { render(<Page />); });
+    await confirmKeptPlan();
     expect(screen.getByRole('status')).toHaveTextContent('structure.planQuestion.writing');
     expect(picker().options).toHaveLength(2);
     expect(updateSermonOutline).toHaveBeenCalledTimes(1);
     await act(async () => { finish(); });
+    expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+    await confirmKeptPlan();
     expect(written().map(call => call.base)).toEqual([server, other]);
     expect(kept()).toEqual([]);
   });
@@ -696,6 +739,7 @@ describe('a kept answer and the other copies of this sermon', () => {
     let finish!: () => void;
     updateSermonOutline.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(null); }));
     await act(async () => { render(<Page />); });
+    await confirmKeptPlan();
     act(() => { jest.advanceTimersByTime(60_000); });
     choose('Other choice');
     await review();
@@ -730,6 +774,7 @@ describe('a kept answer and the other copies of this sermon', () => {
     let refuse!: (error: Error) => void;
     updateSermonOutline.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
     await act(async () => { render(<Page />); });
+    await confirmKeptPlan();
     act(() => { jest.advanceTimersByTime(60_000); });
     expect(screen.getByRole('status')).toHaveTextContent('structure.planQuestion.waiting');
     expect(picker()).toBeEnabled();
@@ -758,6 +803,7 @@ it('shows the waiting answer and the other choice inside the page provider, even
   }
   const view = render(<Host />);
   await act(async () => {});
+  await confirmKeptPlan();
   expect(updateSermonOutline).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('status')).toHaveTextContent('structure.planQuestion.writing');
   expect(screen.getByRole('combobox')).toBeVisible();
@@ -766,6 +812,8 @@ it('shows the waiting answer and the other choice inside the page provider, even
   expect(screen.getByRole('status')).toHaveTextContent('structure.planQuestion.writing');
   expect(updateSermonOutline).toHaveBeenCalledTimes(1);
   await act(async () => { finish(); });
+  expect(updateSermonOutline).toHaveBeenCalledTimes(1);
+  await confirmKeptPlan();
   expect(updateSermonOutline).toHaveBeenCalledTimes(2);
   expect(kept()).toEqual([]);
 });

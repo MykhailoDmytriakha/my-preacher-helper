@@ -10,6 +10,13 @@ type Stage = 'writing' | 'anotherTab' | 'waiting';
 // retry state. The browser releases its lock even if the writing tab closes without an answer.
 const active = new Map<string, Stage>();
 const retry = new Map<string, 'failed' | 'confirm'>();
+// Only this exact answer, chosen here while another write was in flight, may wait its turn.
+// A persisted choice alone cannot prove that it was not dismissed during a storage failure.
+const waitingForTurn = new WeakSet<OutlineConflictRecord>();
+export function deferOutlineAnswer(answer: OutlineConflictRecord) {
+  waitingForTurn.add(answer);
+}
+
 const watchers = new Set<() => void>();
 let version = 0;
 const changed = () => { version += 1; watchers.forEach(watch => watch()); };
@@ -39,8 +46,8 @@ export function useOutlineAnswerWork({ identity, record, choices }: OutlineConfl
 }
 
 /** Never treat a missing answer as permission to send a second write. A late outcome still owns its copy. */
-export async function writeOutlineAnswer(recovery: OutlineConflictController, target: OutlineConflictRecord,
-  confirmed: boolean, write: () => Promise<void>, onError: (error: unknown) => void) {
+export async function runOutlineAnswer(recovery: OutlineConflictController, target: OutlineConflictRecord,
+  action: 'resume' | 'save' | 'remove', run: () => Promise<void>, onError: (error: unknown) => void) {
   const { identity, choices } = recovery;
   const held = choices.capture();
   if (held?.value !== target || active.has(identity)) return;
@@ -57,7 +64,7 @@ export async function writeOutlineAnswer(recovery: OutlineConflictController, ta
     let localOnly = false;
     unlock = await tryHoldUntilReleased(lock, () => { localOnly = true; });
     // Without a lock this page cannot know if a neighbouring tab already submitted an old answer.
-    if (localOnly && !confirmed) {
+    if (localOnly && action === 'resume') {
       retry.set(key, 'confirm');
       return;
     }
@@ -72,9 +79,14 @@ export async function writeOutlineAnswer(recovery: OutlineConflictController, ta
     // Storage events can arrive after the lock, and IndexedDB sends none.
     await choices.recheck();
     verified = true;
-    if (recovery.get() === target) await write();
+    if (recovery.get() !== target) return;
+    if (action === 'resume' && !waitingForTurn.delete(target)) {
+      retry.set(key, 'confirm');
+      return;
+    }
+    await run();
   } catch (error) {
-    retry.set(key, verified ? 'failed' : 'confirm');
+    retry.set(key, verified && action !== 'remove' ? 'failed' : 'confirm');
     onError(error);
   } finally {
     clearTimeout(timer);

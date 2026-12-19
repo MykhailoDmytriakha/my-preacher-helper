@@ -2615,7 +2615,7 @@
     "planQuestion": {
       "cannotRemove": "This choice is settled. The browser could not remove the old copy. Remove it before reloading the page.",
       "removeCopy": "Remove local copy",
-      "confirmResume": "If no other tab is saving this structure, select “Save”.",
+      "confirmResume": "An earlier choice is still on this device. Check this plan before saving it. Removing the local copy leaves the saved plan unchanged.",
       "writing": "Saving your choice…",
       "anotherTab": "Another tab is saving a choice for this structure.",
       "waiting": "Saving is taking longer than usual. If you choose another version, it will wait its turn.",
