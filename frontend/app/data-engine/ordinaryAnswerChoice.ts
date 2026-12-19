@@ -2,6 +2,7 @@ import { isAnchoredPlacementRefusal } from './anchoredRowPlacement';
 import { cancellationScope } from './atomicCommits';
 import { commentPlaceTextTail } from './commentPlaceChoice';
 import { orderCommitRequests } from './commits';
+import { COUNCIL_OUTCOME_FIELDS, councilOutcomeRow } from './councilOutcomeAction';
 import { autosaveFieldTargets, editsOfShownWords, savedFieldDrafts } from './documentFieldAction';
 import { isDocumentEditor, isResourceActionEditor, readManualScopeIdentity } from './editorIdentity';
 import { mergeGroupFlowRebase } from './groupStepPlacement';
@@ -35,15 +36,16 @@ export interface OrdinaryAnswerChoice {
 
 /**
  * Whether a Save made on a document that this device created without the network stands on the copy that creation produced.
- * A note's does always. For any other kind it does when the question asked about plain fields of the document itself: that answer is
- * the field's own and speaks for nothing else, so the later Saves of the chain are proved and kept (`offlineCreatedTakeSaved.test.ts`).
- * A question about a row of a list (a thought, a step, a section) keeps the answers of its own rows for a creation not yet answered
- * (`ownChainNewDocument.test.ts`).
+ * A group or council row can be the first disputed edit after creation. Its answer must include later
+ * independent Saves in the comparison, just like a question about the document title. The creation
+ * still has to prove its stored opening, and later row edits keep their own review below.
  */
 function createdCopyStands(first: CommitRequest): boolean {
-  if (first.baseline.resource.collection === 'studyNotes') return true;
+  const { collection } = first.baseline.resource;
+  if (collection === 'studyNotes') return true;
   const answer = first.result;
-  return answer?.kind === 'conflict' && answer.conflicts.length > 0 && answer.conflicts.every(({ path }) => path.length === 1);
+  return answer?.kind === 'conflict' && answer.conflicts.length > 0
+    && (collection === 'groups' || collection === 'councils' || answer.conflicts.every(({ path }) => path.length === 1));
 }
 
 /**
@@ -275,7 +277,12 @@ export function besideComparedFields({ confirmed, draft, remoteCandidate, confli
   if (!confirmed.value || !draft || !remoteCandidate?.value || !conflicts.length || conflicts.some(({ code }) => code)
     || confirmed.metadata?.generation !== remoteCandidate.metadata?.generation) return undefined;
   try {
-    const mine = projectManualSelection(draft, confirmed.value, conflicts.map(({ path }) => manualConflictPath(path)));
+    // A council outcome is a single comparison over several stored fields. Projecting a
+    // literal "outcome" property would put the rejected decision back in the next Save.
+    const paths = conflicts.flatMap(({ path }) => councilOutcomeRow(path)
+      ? COUNCIL_OUTCOME_FIELDS.map(key => manualConflictPath([...path.slice(0, 2), key]))
+      : [manualConflictPath(path)]);
+    const mine = projectManualSelection(draft, confirmed.value, paths);
     const merge = confirmed.resource.collection === 'groups' ? mergeGroupFlowRebase : mergeDocumentFields;
     const merged = merge(confirmed.value, mine, remoteCandidate.value);
     return merged.value.exists && !merged.conflicts.length ? merged.value.value as DocumentData : undefined;
