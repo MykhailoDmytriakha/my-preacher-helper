@@ -70,3 +70,15 @@ export function copyCheckpoint(checkpoint: SessionCheckpoint): SessionCheckpoint
   for (const [id, intent] of Object.entries(checkpoint.pending)) next.pending[id] = copyIntent(intent);
   return next;
 }
+
+/** Recovery records contain JSON values. Compare every field, including its order.
+ * Shared, frozen Save payloads can be compared by identity, without encoding
+ * the full body of every waiting edit on every delivery notification. */
+export function sameRecoveryCopy(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left) ? !Array.isArray(right) || left.length !== right.length : Array.isArray(right)) return false;
+  const keys = Object.keys(left), other = Object.keys(right);
+  return keys.length === other.length && keys.every((key, i) => key === other[i]
+    && sameRecoveryCopy((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
+}

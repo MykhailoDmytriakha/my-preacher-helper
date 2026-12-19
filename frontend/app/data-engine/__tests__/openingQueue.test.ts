@@ -30,8 +30,67 @@ function setup() {
   const open = (saved?: EditorRecord) => EditorController.open({ owner: 'owner', editorId: 'reader', snapshot,
     runtime, commits, submittedCheckpoint, store: { read: async () => saved, put },
     operationId: () => 'unused', isCurrentOwner: () => true });
-  return { requests, put, open, deliver: () => notify({ request: acknowledge(requests[0]) }) };
+  const notifySave = (request: CommitRequest) => notify({ request });
+  return { requests, put, open, notifySave, deliver: () => notifySave(acknowledge(requests[0])) };
 }
+
+it('keeps one durable copy through repeated feed and queue echoes, then persists changed action evidence', async () => {
+  const { open, put, requests, notifySave, deliver } = setup();
+  const editor = await open();
+  try {
+    const initial = put.mock.calls[0][0];
+    for (const source of ['cache', 'server'] as const) await editor.observe(snapshot, source);
+    notifySave({ ...requests[0], state: 'prepared', revision: 1 });
+    await editor.settled();
+    expect(editor.getState().checkpoint).toEqual(initial.checkpoint);
+    expect(put).toHaveBeenCalledTimes(1);
+
+    const changed = { ...requests[0], revision: 2, studyNoteContentAction: {
+      ...requests[0].studyNoteContentAction!, observedRevision: 2,
+    } };
+    notifySave(changed);
+    await editor.settled();
+    expect(put.mock.calls.at(-1)?.[0].checkpoint.pending[changed.id].studyNoteContentAction?.observedRevision).toBe(2);
+    expect(put).toHaveBeenCalledTimes(2);
+    deliver();
+    await editor.settled();
+    expect(put.mock.calls.at(-1)?.[0].completedCommits).toContain(changed.id);
+    expect(put).toHaveBeenCalledTimes(3);
+  } finally { editor.dispose(); }
+});
+
+it('stores the changed server copy while earlier words are waiting for delivery', async () => {
+  const { open, put } = setup();
+  const editor = await open();
+  try {
+    const changed = { ...snapshot, value: { ...snapshot.value, title: 'On the phone' } };
+    await editor.observe(changed, 'server');
+    const { checkpoint } = editor.getState();
+    expect(checkpoint.draft?.content).toBe('edit-23');
+    expect(checkpoint.remoteCandidate).toEqual(changed);
+    expect(put.mock.calls.at(-1)?.[0].checkpoint).toEqual(checkpoint);
+    expect(put).toHaveBeenCalledTimes(2);
+    await editor.observe(changed, 'server');
+    expect(put).toHaveBeenCalledTimes(2);
+  } finally { editor.dispose(); }
+});
+
+it('retries an unwritten note on the same observation, even when the text has not changed again', async () => {
+  const { open, put } = setup();
+  const editor = await open();
+  try {
+    put.mockRejectedValueOnce(new Error('Disk full'));
+    const before = editor.getState().checkpoint;
+    await expect(editor.edit({ ...before.draft!, content: 'Last private words' }, before)).rejects.toThrow('Disk full');
+    expect(editor.getState().durable).toBe(false);
+    await editor.observe(snapshot, 'cache');
+    expect(put).toHaveBeenCalledTimes(3);
+    expect(put.mock.calls.at(-1)?.[0].checkpoint.draft?.content).toBe('Last private words');
+    expect(editor.getState().durable).toBe(true);
+    await editor.observe(snapshot, 'cache');
+    expect(put).toHaveBeenCalledTimes(3);
+  } finally { editor.dispose(); }
+});
 
 it.each([false, true])('writes one complete copy on opening, including a private draft if present (%s)', async saved => {
   const { requests, put, open } = setup();

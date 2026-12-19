@@ -6,6 +6,7 @@ import { isAnchoredPlacementRefusal } from './anchoredRowPlacement';
 import { isLiveWholeAction, isRetiredActionDependent, orderActionProjections, type AtomicCommitIdentity } from './atomicCommits';
 import { firstBookMarksIntent, isFirstBookMarksDraft } from './bibleMarksCreation';
 import { CaptureContinuations } from './captureContinuations';
+import { sameRecoveryCopy } from './checkpointCopy';
 import { keepUncontestedCommentFields } from './commentKindChoice';
 import { commentCompanionProofs, commentPlaceChoiceOpening, commentPlaceTextChange, commentPlaceTextTail, commentTextChoiceBasis, keepUncontestedCommentPlace, keepUncontestedCommentText, readCommentPlaceComparison, readReturnedCommentText } from './commentPlaceChoice';
 import { assertCommitCapture } from './commits';
@@ -1156,12 +1157,13 @@ export class EditorController {
     return this.enqueue(async () => {
       const retaining = this.preserveDraftOnObservation() ? undefined : this.retainRemovedPlanCells(snapshot);
       const settlement = retaining && await retaining;
+      const before = this.durableNoteBeforeEvent();
       this.session.observe(snapshot, { source, preserveDraft: this.preserveDraftOnObservation() });
       this.showQuestion();
       await this.persist(settlement && (async () => {
         for (const [id, text] of settlement.settled) this.options.planCellEmergency?.settleRetained(id, text);
         await Promise.allSettled(settlement.replaced.map(async copy => copy.discard()));
-      }));
+      }), before);
     });
   }
 
@@ -1496,14 +1498,25 @@ export class EditorController {
     this.emit();
   }
 
-  private async persist(afterWrite?: () => Promise<void>): Promise<void> {
+  /** An echo can only repeat an already durable note. A new editor, failed
+   * write or edit still being captured needs its own storage transaction. */
+  private durableNoteBeforeEvent(): EditorRecord | undefined {
+    if (this.options.snapshot.resource.collection !== 'studyNotes' || !this.held || !this.durable
+      || this.pendingCaptures.pending || this.prepared || this.unfinalized.length || this.error) return;
+    const record = this.record();
+    return Object.keys(record.checkpoint.pending).length ? record : undefined;
+  }
+
+  private async persist(afterWrite?: () => Promise<void>, before?: EditorRecord): Promise<void> {
     if (this.pendingCaptures.capturing) return;
     const record = this.record();
     const keeps = shouldRetainCheckpoint(record);
     // Reading a document writes nothing to the device: with nothing to keep, nothing held and no
     // commits to clear there is no transaction at all. Each write is one Safari can freeze mid-flight
     // when the page is left, holding the store for every other page (owner, 2026-10-20).
-    if (keeps || this.held || record.completedCommits!.length > this.clearedCommits) {
+    const unchanged = before && keeps && this.durable && !afterWrite && record.completedCommits!.length === this.clearedCommits
+      && sameRecoveryCopy(before, record);
+    if (!unchanged && (keeps || this.held || record.completedCommits!.length > this.clearedCommits)) {
       await this.options.store.put(record);
       this.assertCurrent();
       this.held = keeps;
@@ -1601,7 +1614,8 @@ export class EditorController {
     void this.enqueue(async () => {
       const held = request.editorId === this.options.editorId || this.session.hasPending(request.id);
       if (!held && !await this.adoptSubmittedSuccessor(request)) return;
-      await this.applyCommit(request);
+      const waiting = request.state === 'queued' || request.state === 'prepared';
+      await this.applyCommit(request, held && waiting ? this.durableNoteBeforeEvent() : undefined);
     }).catch(() => undefined);
   }
 
@@ -1686,7 +1700,7 @@ export class EditorController {
     if (this.session.applyCommit(request, this.knowsRowTextRequest(request))) this.completedCommits.push(request.id);
   }
 
-  private async applyCommit(request: CommitRequest): Promise<void> {
+  private async applyCommit(request: CommitRequest, before?: EditorRecord): Promise<void> {
     if (!this.trackCommit(request)) return;
     if (request.state === 'cancelled' && request.cancelledByAction) {
       const priorId = request.predecessor;
@@ -1707,7 +1721,7 @@ export class EditorController {
     this.keepQuestion(request);
     // Cancelled elsewhere with nothing of ours left in flight: the old refusal or conflict answers nothing.
     if (request.state === 'cancelled' && !this.prepared && !Object.keys(this.session.checkpoint().pending).length) this.result = null;
-    await this.persist();
+    await this.persist(undefined, before);
   }
 
   /** The answer to one Save cannot take away the question about another one. */
