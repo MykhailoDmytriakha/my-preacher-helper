@@ -173,11 +173,16 @@ describe('rows of a new document put into another order without the network', ()
     world.dispose();
     return result;
   }
-  // Another device's move ends the run of this device's own revisions, and the person is asked as in any other document.
+  // Another device's move ends the run of this device's own revisions, and the answer is the one any other document gets.
   it.each(lists.flatMap(list => [0, 1, 2].map(delivered => ({ ...list, delivered }))))(
-    '$name, moved on another device after $delivered own moves arrived: the same answer as in an existing document', async ({ delivered, ...list }) => {
-      const created = await interrupted(list, delivered, false);
-      expect(created).toEqual(await interrupted(list, delivered, true));
+    '$name, moved on another device after $delivered own moves arrived: the answer of an existing document, or a question where no version is named', async ({ delivered, ...list }) => {
+      const created = await interrupted(list, delivered, false), existing = await interrupted(list, delivered, true);
+      if (list.collection === 'sermons' && delivered !== 1) {
+        // In a document it has seen, a point stays beside the neighbour nobody moved: d was put between a and c, a has left, c stands.
+        // A move made before the document existed names no version, so nothing tells which neighbour stood still: it is asked about.
+        expect(existing).toEqual({ chosen: delivered ? 'cadb' : 'bcad', stored: 'dcab', questions: [] });
+        expect(created.chosen).toBe(existing.chosen);
+      } else expect(created).toEqual(existing);
       expect(created.questions).toEqual([expect.objectContaining({ device: 'mac', kind: 'conflict' })]);
       expect(created.stored).toBe(created.chosen);
     });

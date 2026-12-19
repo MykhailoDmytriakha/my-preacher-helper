@@ -100,6 +100,37 @@ function orderAfterNeighbor(original: SermonOutline, live: SermonOutline, prior:
     && hasOutlinePointOrder(reached, outlinePointOrder(placed)) ? live : undefined;
 }
 
+/**
+ * Several points were rearranged on the other device, as a person does with a whole plan. Every change of order since the version this
+ * move has seen is a known move (the caller checked the floor), so a neighbour without one stands where it stood: the point stays beside
+ * it. An edge of a section is such a neighbour too. With nothing settled on either side there is no answer here.
+ * Points put at the same side meanwhile share the place by time: the later one is nearer to the neighbour, as between two single moves.
+ */
+function placeBesideSettledNeighbor(live: SermonOutline, move: Gesture, others: readonly Proof[], time: ActionTime | null):
+  { outline?: SermonOutline; choice?: OutlinePointGap } | undefined {
+  const { section, previous, next } = move.destination;
+  const moved = new Map(others.map(proof => [proof.pointId, proof]));
+  const list = (live[section] ?? []).map(point => point.id).filter(id => id !== move.pointId);
+  const stands = (id: string) => list.includes(id) && !moved.has(id);
+  const named = previous !== null && stands(previous) ? 'previous' : next !== null && stands(next) ? 'next' : undefined;
+  const side = previous === null ? 'previous' : next === null ? 'next' : named;
+  if (!side || moved.has(move.pointId)) return undefined;
+  const step = side === 'previous' ? 1 : -1;
+  let index = side === 'previous' ? (previous === null ? 0 : list.indexOf(previous) + 1) : (next === null ? list.length : list.indexOf(next));
+  const gapAt = (at: number): OutlinePointGap => ({ section, previous: list[at - 1] ?? null, next: list[at] ?? null });
+  // Only a point put to this very neighbour or edge, or to one that was, takes a share of the place. Others merely stand there now.
+  const beside = new Set([move.destination[side]]);
+  for (;;) {
+    const rival = moved.get(list[side === 'previous' ? index : index - 1]);
+    const shares = rival && rival.destination.section === section && beside.has(rival.destination[side]);
+    const order = !shares ? 1 : time && rival.time ? compareActionTime(time, rival.time) : 0;
+    if (!order) return { choice: gapAt(index) };
+    if (order > 0) return { outline: projectOutlinePoint(live, move.pointId, gapAt(index)) };
+    beside.add(rival!.pointId);
+    index += step;
+  }
+}
+
 /** Replay two gestures only when the first delivery explains the whole current order.
  * The replay uses IDs alone. Only this command's one point may move on the live document. */
 function placeAlongsideNeighbor(command: Update, live: SermonOutline, moves: readonly Proof[], time: ActionTime | null, ownLast?: Proof):
@@ -110,15 +141,18 @@ function placeAlongsideNeighbor(command: Update, live: SermonOutline, moves: rea
   // The move this one continues is the person's own: only the other device's gestures stand between.
   const intervening = moves.filter(proof => proof.revision > move.observedRevision && proof !== ownLast);
   const [prior] = intervening;
+  if (intervening.length > 1) return placeBesideSettledNeighbor(live, move, intervening, time) ?? ordinary;
+  // One gesture that cannot be replayed exactly (made over own moves still on their way, for one) still says which neighbour stood still.
+  const unexplained = () => ordinary.outline || !prior ? ordinary : placeBesideSettledNeighbor(live, move, intervening, time) ?? ordinary;
   if (intervening.length !== 1 || prior.pointId === move.pointId || !prior.openingHead
-    || prior.revision !== move.observedRevision + 1) return ordinary;
+    || prior.revision !== move.observedRevision + 1) return unexplained();
   const touches = (gap: OutlinePointGap, id: string) => gap.previous === id || gap.next === id;
   if (!equalValues(move.destination, prior.destination)
     && !touches(move.destination, prior.pointId) && !touches(prior.destination, move.pointId)) return ordinary;
   const change = command.changes[0];
   const original = storedOutline(change.before.value), proposed = storedOutline(change.after.value);
   const placed = original && orderAfterNeighbor(original, live, prior, move.pointId);
-  if (!placed || !proposed) return ordinary;
+  if (!placed || !proposed) return unexplained();
 
   // Neither original gap still exists after the other gesture. Choosing a side for both is ambiguous.
   if (!ordinary.outline && prior.destination.section === move.destination.section
