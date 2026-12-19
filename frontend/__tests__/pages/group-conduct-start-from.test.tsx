@@ -117,6 +117,53 @@ it.each([
   unmount();
 });
 
+// BUG-20261218-meeting-step-without-its-block-is-empty: the meeting came to such a step and showed nothing, not even a way on.
+describe('a step whose block is gone', () => {
+  const without = (...numbers: number[]) => ({ templates: templates.filter((_, index) => !numbers.includes(index + 1)) });
+  const next = () => fireEvent.click(screen.getByRole('button', { name: /conduct.block.next|Next/ }));
+  const start = async () => { const button = await setupButton(); await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button); };
+
+  it('is passed by on the way on and on the way back', async () => {
+    const { unmount } = open('', without(2, 3));
+    await start();
+    expect(await heading('Welcome')).toBeVisible();
+    next();
+    expect(await heading('Abraham and Lot')).toBeVisible();
+    expect(screen.getByText('2 / 3')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /conduct.block.prev|Back/ }));
+    expect(await heading('Welcome')).toBeVisible();
+    unmount();
+  });
+
+  it('does not move the meeting that starts from a step after it', async () => {
+    const { unmount } = open('startFrom=step-5', without(1, 3));
+    expect(await heading('Prayer')).toBeVisible();
+    expect(screen.getByText('3 / 3')).toBeVisible();
+    unmount();
+  });
+
+  it('stays in the group when the meeting is started with a new duration', async () => {
+    const { harness, unmount } = open('', without(2));
+    const button = await setupButton();
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.change(screen.getAllByRole('spinbutton').at(-1)!, { target: { value: '25' } });
+    fireEvent.click(button);
+    expect(await heading('Welcome')).toBeVisible();
+    await act(async () => { await settleEngine(); });
+    const saved = harness.server.value!.flow as unknown as Array<{ id: string; durationMin: number | null }>;
+    expect(saved.map(({ id, durationMin }) => [id, durationMin])).toEqual([['step-1', null], ['step-2', null], ['step-3', null], ['step-4', 15], ['step-5', 25]]);
+    unmount();
+  });
+
+  it('leaves a way back to the group when no step has a block', async () => {
+    const { unmount } = open('', without(1, 2, 3, 4, 5));
+    await start();
+    expect(await screen.findByText(/groupFlow.emptyState|No blocks yet/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /conduct.preflight.backToGroup|Back to group/ })).toBeVisible();
+    unmount();
+  });
+});
+
 it('opens the setup while the group waits for an answer about its version', async () => {
   mockChoiceRequired = true;
   const { unmount } = open('startFrom=step-4');

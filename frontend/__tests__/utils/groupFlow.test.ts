@@ -2,10 +2,10 @@ import {
   createFlowItem,
   createTemplate,
   duplicateFlowItem,
-  getFilledFlowItems,
   moveFlowItem,
   normalizeFlow,
   removeFlowItem,
+  stepsWithBlocks,
 } from '@/utils/groupFlow';
 
 describe('groupFlow utils', () => {
@@ -79,26 +79,9 @@ describe('groupFlow utils', () => {
     expect(removed.map((item) => item.order)).toEqual([1, 2]);
   });
 
-  it('returns only filled flow entries with resolved templates', () => {
-    const templates = [
-      {
-        ...createTemplate('topic', { status: 'filled', title: 'Topic' }),
-        id: 't1',
-      },
-      {
-        ...createTemplate('scripture', { status: 'draft', title: 'Scripture' }),
-        id: 't2',
-      },
-    ];
-    const flow = [
-      { id: 'f1', templateId: 't1', order: 2, durationMin: null },
-      { id: 'f2', templateId: 'missing', order: 1, durationMin: null },
-      { id: 'f3', templateId: 't2', order: 3, durationMin: null },
-    ];
-
-    const filled = getFilledFlowItems(flow, templates);
-    expect(filled).toHaveLength(1);
-    expect(filled[0].flowItem.id).toBe('f1');
-    expect(filled[0].template?.id).toBe('t1');
+  it('pairs every step that has a block with it, under its number in the whole meeting', () => {
+    const templates = [{ ...createTemplate('topic', { title: 'Topic' }), id: 't1' }, { ...createTemplate('scripture', { title: 'Scripture' }), id: 't2' }];
+    const flow = [['f1', 't1'], ['f2', 'missing'], ['f3', 't2'], ['f4', 't1']].map(([id, templateId], index) => ({ id, templateId, order: index + 1, durationMin: null }));
+    expect(stepsWithBlocks(flow, templates).map(({ step, block, number }) => [step.id, block.title, number])).toEqual([['f1', 'Topic', 1], ['f3', 'Scripture', 3], ['f4', 'Topic', 4]]);
   });
 });

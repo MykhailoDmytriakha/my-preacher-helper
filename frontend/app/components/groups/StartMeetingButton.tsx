@@ -5,6 +5,7 @@ import { ChevronDownIcon, PlayIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 
 import { conductHref } from '@/utils/conductAddress';
+import { stepsWithBlocks } from '@/utils/groupFlow';
 import { NEUTRAL_CAPTION } from '@/utils/themeColors';
 import { useTranslation } from '@locales/useTranslation';
 
@@ -28,11 +29,9 @@ export default function StartMeetingButton({ groupId, flow, templates }: {
   templates: readonly GroupBlockTemplate[];
 }) {
   const { t } = useTranslation();
-  const blocks = new Map(templates.map((template) => [template.id, template]));
-  const steps = flow.flatMap((item, index) => {
-    const block = blocks.get(item.templateId);
-    return block ? [{ id: item.id, number: index + 1, title: item.instanceTitle || block.title, durationMin: item.durationMin }] : [];
-  });
+  const steps = stepsWithBlocks(flow, templates).map(({ step, block, number }) => ({
+    id: step.id, number, title: step.instanceTitle || block.title, durationMin: step.durationMin,
+  }));
   const choice = steps.length > 1;
   const startFrom = t('conduct.startFrom');
 
