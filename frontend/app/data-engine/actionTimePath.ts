@@ -12,7 +12,7 @@ export function visitActionTimePath(value: unknown, keys: readonly string[], vis
     return next.some((item, index) => item !== value[index]) ? next : value;
   }
   const fields = value as Record<string, unknown>;
-  let next = fields;
+  let next: Record<string, unknown> | undefined;
   const fieldsToVisit = key === '*' ? new Set([...Object.keys(fields), ...missingKeys(path)]) : [key];
   for (const field of fieldsToVisit) {
     const own = Object.hasOwn(fields, field);
@@ -20,8 +20,11 @@ export function visitActionTimePath(value: unknown, keys: readonly string[], vis
     const original = own ? fields[field] : undefined;
     const mapped = visitActionTimePath(original, rest, visit, missingKeys, [...path, field]);
     if (mapped === original) continue;
-    next = { ...next, [field]: mapped };
+    // A wildcard can rewrite every waiting Save. Copy their map only on the first
+    // change, then write own data properties just as a computed object key would.
+    next ??= { ...fields };
     if (mapped === undefined) delete next[field];
+    else Object.defineProperty(next, field, { value: mapped, enumerable: true, writable: true, configurable: true });
   }
-  return next;
+  return next ?? fields;
 }

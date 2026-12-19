@@ -182,6 +182,44 @@ it('keeps a directly prepared thought edit clockless in both its checkpoint and 
   expect((await createIndexedDbCheckpoints().read(owner, checkpoint.editorId))?.prepared).toEqual(prepared);
 });
 
+// BUG-20261213-long-offline-queue-reread-on-every-write. One typed letter writes the editor
+// checkpoint. It must not scan all waiting Saves separately for every unrelated kind of action.
+it.each([true, false])('only visits clock paths present in a long draft (provisional: %s)', provisional => {
+  const { provisionalOffsetMs: _offset, ...ordinary } = time;
+  const stamp = provisional ? time : ordinary;
+  const entries = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [
+    'save.' + i,
+    { value: { time }, [i === 21 ? 'studyNoteTitleAction' : 'studyNoteContentAction']: { ...titleAction, time: stamp } },
+  ]));
+  let scans = 0;
+  const pending = new Proxy(entries, { ownKeys: target => { scans++; return Reflect.ownKeys(target); } });
+  const input = { checkpoint: { pending } };
+  const encoded = storeDraftActionTimes(input, 'checkpoint');
+  const writing = scans;
+  const stored = JSON.parse(JSON.stringify(encoded));
+  if (provisional) {
+    expect(stored.provisionalDraftTimes.entries).toHaveLength(60);
+    expect(stored.checkpoint.pending['save.21'].studyNoteTitleAction.time).toBeNull();
+    expect(stored.checkpoint.pending['save.59'].studyNoteContentAction.time).toBeNull();
+  } else expect(encoded).toBe(input);
+  expect(stored.checkpoint.pending['save.59'].value.time).toEqual(time);
+  expect(readDraftActionTimes(stored, 'checkpoint')).toEqual({ checkpoint: { pending: entries } });
+  expect(writing).toBeLessThanOrEqual(4);
+});
+
+it('restores multiple missing reference times without changing the old reader’s copy', () => {
+  const later = { ...time, provisionalOffsetMs: 3 };
+  const { provisionalOffsetMs: _offset, ...ordinary } = time;
+  const times = Object.freeze({ 'first.ref': time, unchanged: ordinary, 'last.ref': later });
+  const input = { studyNoteReferenceEvidence: { times } };
+  const encoded = storeDraftActionTimes(input, 'commit');
+  const stored = JSON.parse(JSON.stringify(encoded));
+  expect(stored.studyNoteReferenceEvidence.times).toEqual({ unchanged: ordinary });
+  expect(readDraftActionTimes(stored, 'commit')).toEqual(input);
+  expect(stored.studyNoteReferenceEvidence.times).toEqual({ unchanged: ordinary });
+  expect(input.studyNoteReferenceEvidence.times).toBe(times);
+});
+
 it('keeps ordinary and clockless records byte-identical, including clock-shaped authored values', () => {
   const { provisionalOffsetMs: _offset, ...ordinary } = time;
   for (const stamp of [ordinary, null]) {
