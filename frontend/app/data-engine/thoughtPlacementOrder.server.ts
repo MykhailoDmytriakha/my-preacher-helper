@@ -2,7 +2,7 @@ import { mergeSections } from '@/utils/mergeSections';
 import { applyScopedThoughtPlacement, completeStoredThoughtPlacement } from '@/utils/thoughtOrdering';
 
 import { equalValues, object } from './fieldValues';
-import { planIndependentCards } from './independentCardMoves.server';
+import { planCardMoves } from './independentCardMoves.server';
 import { prepareOutlinePlacementRepair } from './outlinePlacementRepair';
 import { mergeFields } from './protocol';
 import { orderRowDetails, wasRepairedFrom } from './rowDetailOrder.server';
@@ -134,10 +134,14 @@ export function orderThoughtPlacement(command: DataCommand, current: ResourceSna
   });
   const moves = order.fields.get('outlineLocation') ?? [];
   if (normalized.kind === 'update' && !decisions.length && !order.uncertain.length && moves.length === 1 && moves[0].stamp) {
-    const cards = planIndependentCards(normalized, current, raw, moves[0].stamp);
+    const cards = planCardMoves(normalized, current, raw, moves[0].stamp);
     if (cards) return { ...order, ...cards, repairs };
   }
   if (normalized.kind !== 'update' || positioned.kind !== 'update' || !current.value || !decisions.length) return { ...order, command: normalized, repairs };
+  const one = moves.length === 1 && !order.uncertain.length ? moves[0] : undefined;
+  const repeated = one?.laterSameValue ? one.stamp : one?.supersededAction;
+  const displacedCard = repeated
+    ? planCardMoves(positioned, current, raw, repeated, Boolean(one?.laterSameValue))?.displacedCard : undefined;
   const live = current.value;
   const opening = positioned.changes.find(change => change.path.length === 1 && change.path[0] === 'thoughts');
   const changes = normalized.changes.map(change => {
@@ -146,5 +150,5 @@ export function orderThoughtPlacement(command: DataCommand, current: ResourceSna
     if (change.path[0] === 'structure' || change.path[0] === 'thoughtsBySection') return alignBoardMove(change, live, decisions, positioned);
     return change;
   });
-  return { ...order, command: { ...normalized, changes }, repairs };
+  return { ...order, command: { ...normalized, changes }, repairs, displacedCard };
 }

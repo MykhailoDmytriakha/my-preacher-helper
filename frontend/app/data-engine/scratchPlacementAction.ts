@@ -181,6 +181,12 @@ export function projectScratchPlacement(value: DocumentData | null, requested: S
   const opening = scratchPlacementOpening(value, move);
   const outline = scratchOutline(opening), notes = sketchRows(opening);
   if (outline === null || !notes) return null;
+  const drop = resolveScratchDrop(notes, outline, move);
+  return drop ? withSketchRows(opening, placeScratchNotes(notes, move.notes.map(note => note.id), drop.place, drop.anchor?.id)) : null;
+}
+
+/** Identify the actual gap, including the fallback to a surviving neighbour, for both placement and history. */
+export function resolveScratchDrop(notes: readonly ScratchNote[], outline: SermonOutline | undefined, move: ScratchPlacementAction) {
   const place = resolveScratchDestination(outline, move.place);
   const saved = new Map(notes.map(note => [note.id, note]));
   if (!place || move.notes.some(identity => {
@@ -198,7 +204,7 @@ export function projectScratchPlacement(value: DocumentData | null, requested: S
   if (anchor && !right && !left) return null;
   const moving = new Set(move.notes.map(note => note.id));
   const before = right ?? (left && notes.slice(notes.indexOf(left) + 1).find(note => !moving.has(note.id) && inLane(note)));
-  return withSketchRows(opening, placeScratchNotes(notes, move.notes.map(note => note.id), place, before?.id));
+  return { place, anchor: before ? identityOf(before) : null };
 }
 
 /** A placement must account for the list change before it gets the move policy. */

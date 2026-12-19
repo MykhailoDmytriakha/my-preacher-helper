@@ -1,9 +1,10 @@
 import { sameScratchPlace, scratchAfterOutlineChange, scratchPlaceOf } from '@/utils/scratchPlacement';
 
 import { boundedActionTime, boundedProvisionalActionTime, compareActionTime } from './actionClock';
+import { displacedPlacement, type DisplacedPlacement } from './displacedPlacement';
 import { documentProofHeadroom } from './documentProofBudget.server';
 import { commandFingerprint, equalValues, object, readField } from './fieldValues';
-import { projectScratchPlacement, resolveScratchReminderIds, scratchOutline, scratchPlacementOpening, scratchRelocatedReminder, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
+import { projectScratchPlacement, resolveScratchDrop, resolveScratchReminderIds, scratchOutline, scratchPlacementOpening, scratchRelocatedReminder, SCRATCH_PLACEMENT_CONFLICT } from './scratchPlacementAction';
 import { sketchRows } from './sermonScratchFrame';
 
 import type { ActionTime } from './actionClock';
@@ -21,7 +22,11 @@ type Proof = {
 };
 type Tracking = { floor: number; moves: Proof[] };
 type Proposed = Omit<Proof, 'revision'>;
-type MoveDecision = { kind: 'compare' } | { kind: 'ignore' } | { kind: 'apply' | 'agree'; time: ActionTime | null };
+type MoveDecision = { kind: 'compare' } | { kind: 'ignore'; earlier?: ActionTime }
+  | { kind: 'apply' | 'agree'; time: ActionTime | null; supersedes?: boolean };
+type Destination = Pick<ScratchPlacementAction, 'place' | 'anchor' | 'leftAnchor'>;
+type DisplacedNote = DisplacedPlacement<Destination> & { id: string; createdAt: string };
+export const SCRATCH_PLACEMENT_HISTORY = '_scratchPlacementHistory';
 const KEY = 'scratchPlacementOrder';
 const keyOf = (id: string, born: string) => JSON.stringify([id, born]);
 const identity = (row: ScratchNote) => keyOf(row.id, row.createdAt);
@@ -54,8 +59,8 @@ function decideMove(shown: ScratchPlacementAction['notes'][number], action: Scra
   const time = calibrated && serverMs !== undefined && calibrated.earliestMs <= serverMs + 5 ? calibrated : null;
   if (!prior || prior.revision <= seen) return { kind: 'apply', time };
   const order = time && prior.time ? compareActionTime(time, prior.time) : 0;
-  if (order < 0) return { kind: 'ignore' };
-  if (order > 0) return { kind: 'apply', time };
+  if (order < 0 && time) return { kind: 'ignore', earlier: time };
+  if (order > 0) return { kind: 'apply', time, supersedes: true };
   if (prior.destination !== placement) return { kind: 'compare' };
   return { kind: 'agree', time: time && prior.time ? {
     earliestMs: Math.max(prior.time.earliestMs, time.earliestMs),
@@ -113,8 +118,50 @@ function placementConflict(requested: ScratchPlacementAction, action: ScratchPla
   }];
 }
 
+function historyDestination({ place: { section, pointId, subPointId }, anchor, leftAnchor }: Destination): Destination {
+  return {
+    place: { section, pointId, subPointId },
+    anchor: anchor && { id: anchor.id, createdAt: anchor.createdAt },
+    ...(leftAnchor && { leftAnchor: { id: leftAnchor.id, createdAt: leftAnchor.createdAt } }),
+  };
+}
+
+/** Read the saved gaps only for competing moves. Keep identities, never the text of this card or its neighbours. */
+function compareScratchGaps(notes: readonly ScratchNote[], outline: SermonOutline | undefined, action: ScratchPlacementAction) {
+  const gaps = new Map<string, Destination>(), right = new Map<string, Destination['anchor']>();
+  const moving = new Set(action.notes.map(row => keyOf(row.id, row.createdAt)));
+  for (let index = notes.length - 1; index >= 0; index--) {
+    const note = notes[index], place = scratchPlaceOf(note, outline);
+    const lane = commandFingerprint(place), key = identity(note);
+    if (moving.has(key)) gaps.set(key, { place, anchor: right.get(lane) ?? null });
+    else right.set(lane, { id: note.id, createdAt: note.createdAt });
+  }
+  const resolved = resolveScratchDrop(notes, outline, action);
+  const drop = resolved && historyDestination(resolved);
+  const requested = historyDestination(action);
+  return (key: string, storedTime: ActionTime, incomingTime: ActionTime, incomingWins: boolean) => {
+    const stored = gaps.get(key);
+    if (!stored || (drop && equalValues(stored, drop))) return;
+    return displacedPlacement(stored, incomingWins && drop ? drop : requested, storedTime, incomingTime, incomingWins);
+  };
+}
+
+function scratchMoveHistory(notes: readonly ScratchNote[], outline: SermonOutline | undefined, action: ScratchPlacementAction, placement: string) {
+  const displaced: DisplacedNote[] = [];
+  let compareGaps: ReturnType<typeof compareScratchGaps> | undefined;
+  const retain = (note: ScratchNote, prior: Proof | undefined, decision: MoveDecision) => {
+    const competing = decision.kind === 'ignore' ? decision.earlier : decision.kind === 'apply' && decision.supersedes && decision.time;
+    if (competing && prior?.time && prior.destination !== placement) {
+      compareGaps ??= compareScratchGaps(notes, outline, action);
+      const entry = compareGaps(identity(note), prior.time, competing, decision.kind === 'apply');
+      if (entry) displaced.push({ id: note.id, createdAt: note.createdAt, ...entry });
+    }
+  };
+  return { displaced, retain };
+}
+
 export function orderScratchPlacement(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs?: number) {
-  const unchanged = { command, conflicts: [] as ConflictDetail[], proofs: [] as Proposed[] };
+  const unchanged = { command, conflicts: [] as ConflictDetail[], proofs: [] as Proposed[], displaced: [] as DisplacedNote[] };
   if (command.kind !== 'update' || !command.scratchPlacement || !current.value
     || command.generation !== (current.metadata?.generation ?? null)) return unchanged;
   const value = current.value;
@@ -144,13 +191,16 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
     const changed = scratchRelocatedReminder(value, shown);
     return changed ? [changed.note] : [];
   });
+  const { displaced, retain } = scratchMoveHistory(notes, outline, action, placement);
   const proofs: Proposed[] = [], moving: ScratchPlacementAction['notes'] = [];
 
   for (const shown of action.notes) {
     const id = keyOf(shown.id, shown.createdAt);
     const note = saved.get(id);
     if (!note) continue;
-    const decision = untracked.get(id) ?? decideMove(shown, action, previous.get(id), placement, revision, tracked.floor, serverMs);
+    const prior = previous.get(id);
+    const decision = untracked.get(id) ?? decideMove(shown, action, prior, placement, revision, tracked.floor, serverMs);
+    retain(note, prior, decision);
     if (decision.kind === 'compare') {
       unresolved.push(note);
     } else if (decision.kind !== 'ignore') {
@@ -166,7 +216,7 @@ export function orderScratchPlacement(command: DataCommand, current: ResourceSna
   }));
   const conflicts = placementConflict(requested, action, unresolved, projected ? moving : [], outline);
   const changes = orderedScratchChanges(command.changes, value, projected ?? value);
-  return { command: { ...orderedCommand, changes }, conflicts, proofs };
+  return { command: { ...orderedCommand, changes }, conflicts, proofs, displaced };
 }
 
 /** Compare the relative order only within each lane, so absolute list movement elsewhere is immaterial. */

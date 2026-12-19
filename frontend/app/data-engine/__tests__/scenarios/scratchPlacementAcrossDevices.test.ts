@@ -157,6 +157,62 @@ describe('moving scratch notes from two devices signed into the same account', (
     expect(scratchOf(snapshot.value).find(note => note.id === 'first')?.outlinePointId).toBe(destination);
     expect(scratchOf(phone.shown(sermonRef).draft)).toEqual(scratchOf(snapshot.value));
     expect(await world.questions()).toEqual([]);
+    expect(world.history(sermonRef)).toMatchObject([{
+      generation: snapshot.metadata!.generation, entries: [{
+        id: 'first', createdAt: notes[0].createdAt,
+        earlier: { place: offlineLater ? body : opening, anchor: null },
+        kept: { place: offlineLater ? opening : body, anchor: null },
+        actionTime: expect.objectContaining({ latestMs: expect.any(Number) }),
+        winnerActionTime: expect.objectContaining({ earliestMs: expect.any(Number) }),
+      }],
+    }]);
+  });
+
+  it.each(['left', 'right'])('skips history when the same gap survives a change of the %s neighbour', async departed => {
+    const anchored = ['left', 'right', 'after'].map(id => ({
+      ...notes[2], id, outlinePointId: 'opening', section: 'introduction' as const,
+    }));
+    const { phone, desk, phoneEditor, deskEditor } = await openPair([...notes, ...anchored]);
+    await move(phone, phoneEditor, 'first', opening, 'right');
+    await world.advance(7000);
+    await move(desk, deskEditor, departed, body);
+    await world.advance(7000);
+    await move(desk, deskEditor, 'first', opening, departed === 'left' ? 'right' : 'after');
+    await phone.goOnline();
+    const list = scratchOf((await world.snapshot(sermonRef)).value);
+    expect(list.filter(note => note.outlinePointId === 'opening').map(note => note.id))
+      .toEqual(departed === 'left' ? ['first', 'right', 'after'] : ['left', 'first', 'after']);
+    expect(await world.questions()).toEqual([]);
+    expect(world.history(sermonRef)).toEqual([]);
+  });
+
+  it.each([false, true])('records only the competing notes of a batch, both selected on desktop: %s', async both => {
+    const target = { ...notes[2], outlinePointId: 'opening', section: 'introduction' as const };
+    const { phone, desk, phoneEditor, deskEditor } = await openPair([notes[0], notes[1], target]);
+    await move(desk, deskEditor, both ? ['first', 'second'] : ['first'], body);
+    await world.advance(7000);
+    await move(phone, phoneEditor, ['first', 'second'], opening, 'kept');
+    await phone.goOnline();
+    const list = scratchOf((await world.snapshot(sermonRef)).value);
+    expect(list.filter(note => note.outlinePointId === 'opening').map(note => note.id)).toEqual(['first', 'second', 'kept']);
+    expect(await world.questions()).toEqual([]);
+    const entries = notes.slice(0, both ? 2 : 1).map(({ id, createdAt }) => ({
+      id, createdAt, earlier: { place: body, anchor: null },
+      kept: { place: opening, anchor: { id: target.id, createdAt: target.createdAt } },
+    }));
+    expect(world.history(sermonRef)).toMatchObject([{ entries }]);
+    for (const note of notes) expect(JSON.stringify(world.history(sermonRef))).not.toContain(note.text);
+  });
+
+  it.each(['agree', 'different notes', 'unknown clocks'])('writes no displaced scratch move for %s', async scenario => {
+    const { phone, desk, phoneEditor, deskEditor } = await openPair();
+    const timed = scenario !== 'unknown clocks';
+    await move(phone, phoneEditor, 'first', opening, null, timed);
+    await world.advance(7000);
+    await move(desk, deskEditor, scenario === 'different notes' ? 'second' : 'first', scenario === 'agree' ? opening : body, null, timed);
+    await phone.goOnline();
+    expect((await world.questions()).length > 0).toBe(!timed);
+    expect(world.history(sermonRef)).toEqual([]);
   });
 
   it.each([false, true])('orders moves of one inline reminder by action time when the offline move was later: %s', async offlineLater => {
