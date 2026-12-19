@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { useSearchInputQuery } from '@/hooks/useSearchInputQuery';
 
@@ -97,5 +97,48 @@ describe('useSearchInputQuery input ownership', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '  ' } });
     expect(screen.getByRole('textbox')).toHaveValue('  ');
     expect(mockWrite).toHaveBeenLastCalledWith(null);
+  });
+});
+
+// BUG-20261020-sermon-list-late-search-navigation: the late write of the letters called off the navigation of a card pressed right after them.
+describe('a link pressed while the letters are on their way to the address', () => {
+  const opened = jest.fn((event: React.MouseEvent) => event.preventDefault());
+  const List = () => <><Search /><a href="/card/1" onClick={opened}>Card</a><a href="/card/2" target="_blank" onClick={opened}>New tab</a></>;
+  const typeWith = (write: Promise<URLSearchParams>) => {
+    mockWrite.mockReturnValueOnce(write);
+    render(<List />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'faith' } });
+  };
+  beforeEach(() => { mockQuery = ''; opened.mockClear(); mockWrite.mockClear(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('opens once, after the address holds every letter', async () => {
+    let arrive!: (value: URLSearchParams) => void;
+    typeWith(new Promise((resolve) => { arrive = resolve; }));
+    fireEvent.click(screen.getByText('Card'));
+    await act(async () => { await Promise.resolve(); });
+    expect(opened).not.toHaveBeenCalled();
+    await act(async () => { arrive(new URLSearchParams('q=faith')); });
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens at once when nothing is on its way, and always in a new tab', async () => {
+    typeWith(Promise.resolve(new URLSearchParams()));
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByText('Card'));
+    expect(opened).toHaveBeenCalledTimes(1);
+    mockWrite.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hope' } });
+    fireEvent.click(screen.getByText('New tab'));
+    expect(opened).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not wait for ever for a write that never answers', async () => {
+    jest.useFakeTimers();
+    typeWith(new Promise(() => undefined));
+    fireEvent.click(screen.getByText('Card'));
+    expect(opened).not.toHaveBeenCalled();
+    await act(async () => { await jest.advanceTimersByTimeAsync(600); });
+    expect(opened).toHaveBeenCalledTimes(1);
   });
 });

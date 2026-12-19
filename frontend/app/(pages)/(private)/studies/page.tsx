@@ -93,7 +93,7 @@ export default function StudiesPage() {
   }, [tagData.customTags, tagData.requiredTags]);
 
   // Query persistence and instant clear/input behavior are shared with the sermon list.
-  const { value: search, setValue: setSearch, inputRef: searchInputRef } = useSearchInputQuery('search');
+  const { value: search, setValue: setSearch, inputRef: searchInputRef, written: searchWritten } = useSearchInputQuery('search');
   const [{ tag: chosenTags, tagMatch }, setTagFilters] = useQueryStates(TAG_FILTERS);
   const tagFilters = useMemo(() => [...new Set(chosenTags.filter(Boolean))], [chosenTags]);
   const [bookFilter, setBookFilter] = useQueryState('book', { defaultValue: '' });
@@ -134,8 +134,8 @@ export default function StudiesPage() {
   const { open: openAnalysis, leaveForList } = analysis;
   const openNote = useCallback((note: StudyNote, editing: boolean) => {
     if (note.type === 'analysis') openAnalysis(note, editing);
-    else leaveForList(() => router.push(`/studies/${note.id}${window.location.search}`));
-  }, [leaveForList, openAnalysis, router]);
+    else leaveForList(() => { void searchWritten().then(() => router.push(`/studies/${note.id}${window.location.search}`)); });
+  }, [leaveForList, openAnalysis, router, searchWritten]);
 
   // Expand state
   const [expandedNoteIds, setExpandedNoteIds] = useState<Set<string>>(new Set());
