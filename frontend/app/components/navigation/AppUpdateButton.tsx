@@ -4,6 +4,7 @@ import { ArrowPathIcon } from '@heroicons/react/24/outline';
 import { useEffect, useState } from 'react';
 
 import Tooltip from '@/components/ui/Tooltip';
+import { usePageReloading } from '@/hooks/usePageReloading';
 import { reloadPage } from '@/utils/reloadPage';
 import { isRunningBuildBehind } from '@/utils/runningBuild';
 import { useTranslation } from '@locales/useTranslation';
@@ -62,6 +63,7 @@ export function AppUpdateButton() {
   const { t } = useTranslation();
   const [updateReady, setUpdateReady] = useState(false);
   const [isIPadPwa, setIsIPadPwa] = useState(false);
+  const reloading = usePageReloading();
 
   useEffect(() => {
     setIsIPadPwa(isIPadStandalonePwa());
@@ -103,6 +105,7 @@ export function AppUpdateButton() {
         type="button"
         onClick={reloadPage}
         aria-label={actionLabel}
+        aria-busy={reloading}
         data-testid="app-update-button"
         data-kind={updateReady ? 'update' : 'reload'}
         /* TWO THINGS, TWO LOOKS (the owner, 2026-11-29: «нужно отличать, где обновилась версия… а где это просто
@@ -119,7 +122,7 @@ export function AppUpdateButton() {
             a hand-rolled arc: its rotation glyph carries a proper gap between the
             arrowhead and the start of the stroke, where the previous one nearly
             closed the circle and read as a smudge at this size. */}
-        <ArrowPathIcon className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+        <ArrowPathIcon className={`h-4 w-4 ${reloading ? 'animate-spin' : ''}`} strokeWidth={2} aria-hidden="true" />
         {updateReady && (
           <span
             data-testid="app-update-badge"

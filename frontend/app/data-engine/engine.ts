@@ -587,6 +587,17 @@ export class DataEngine {
 
   private async refreshLocalCopies(owner: string, generation: number): Promise<void> {
     const before = new Map(this.commitRecords);
+    const observeAccepted = async (entry: EditorEntry) => {
+      const controller = entry.controller;
+      if (entry.closed || !controller) return;
+      const resource = controller.getState().checkpoint.confirmed.resource;
+      const snapshot = await this.knownSnapshot(owner, generation, resource); this.assertCurrent(owner, generation);
+      if (!entry.closed && entry.controller === controller && snapshot) await controller.observe(snapshot, 'cache');
+    };
+    // The person may have answered this page's question in another tab. What that answer saved is read first and the answer is applied over it:
+    // the words typed here since then stand on his own saved words, and those are not taken for another device's (`answerInAnotherTab.test.ts`).
+    const asking = [...this.editors.values()].filter(entry => !entry.closed && entry.controller?.getState().checkpoint.conflicts.length);
+    await Promise.all(asking.map(observeAccepted)); this.assertCurrent(owner, generation);
     const requests = await this.commits.refreshStored(); this.assertCurrent(owner, generation);
     const present = new Set(requests.map(request => request.id));
     // A complete read may retire an old projection, never a newer event or a held delivery.
@@ -599,13 +610,6 @@ export class DataEngine {
     }
     const editors = [...this.editors.values()].filter(entry => !entry.closed && entry.controller);
     await Promise.all(editors.map(entry => entry.controller!.settled())); this.assertCurrent(owner, generation);
-    const observeAccepted = async (entry: EditorEntry) => {
-      const controller = entry.controller;
-      if (entry.closed || !controller) return;
-      const resource = controller.getState().checkpoint.confirmed.resource;
-      const snapshot = await this.knownSnapshot(owner, generation, resource); this.assertCurrent(owner, generation);
-      if (!entry.closed && entry.controller === controller && snapshot) await controller.observe(snapshot, 'cache');
-    };
     // A collected ACK may be the exact baseline of the next submitted root.
     await Promise.all(editors.map(observeAccepted)); this.assertCurrent(owner, generation);
     await Promise.all(editors.map(entry => this.followEditorOnReturn(entry, owner, generation)));
