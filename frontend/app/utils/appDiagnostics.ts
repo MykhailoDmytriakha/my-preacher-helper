@@ -256,7 +256,7 @@ function editQueueSummary() {
  * WHAT THE BROWSER PROMISED ABOUT THIS SITE'S STORAGE (BUG-20261203-undelivered-work-waits-for-the-app-to-be-opened).
  * Work done without a network waits on this device until the app is opened with one, so the report says whether the
  * browser keeps the storage (`persisted()`), how much is used and allowed (`estimate()`). Numbers and one flag, never a
- * word of the person. It only DESCRIBES: asking for the promise (`persist()`) is the owner's decision.
+ * word of the person. It only DESCRIBES: the promise itself is asked for in `data-engine/undeliveredStorage.client.ts`.
  * The answers are asynchronous and the report is not, so they are measured ahead and the report reads the last one.
  */
 const STORAGE_PROBE_TIMEOUT_MS = 1000;

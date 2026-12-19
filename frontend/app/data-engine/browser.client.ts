@@ -34,6 +34,7 @@ import { localServiceOrderReserveStorage } from './serviceOrderInputReserve.clie
 import { createIndexedDbSnapshots } from './snapshots.client';
 import { createFirestoreObservationSource } from './source.client';
 import { createHttpEngineTransport } from './transport.client';
+import { keepUndeliveredWork } from './undeliveredStorage.client';
 
 import type { FailureAddress, ResourceRef } from './types';
 
@@ -82,6 +83,7 @@ export function createBrowserDataEngine({ onError }: { onError?: (error: unknown
   // What the person did and what waits to be sent, for the technical report (owner, 2026-10-10).
   const stopEditDiagnostics = watchEditQueue(engine, () => owner);
   const stopDraftReserves = watchDraftReserves(engine);
+  const stopKeepingUndelivered = keepUndeliveredWork(engine);
   let generation = 0;
   let retrying = false;
   let stopAuth: (() => void) | undefined;
@@ -152,6 +154,7 @@ export function createBrowserDataEngine({ onError }: { onError?: (error: unknown
     stopAuth?.();
     stopEditDiagnostics();
     stopDraftReserves();
+    stopKeepingUndelivered();
     engine.dispose();
   };
   try {

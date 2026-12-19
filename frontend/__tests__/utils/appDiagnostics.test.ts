@@ -251,7 +251,7 @@ describe('the browser\'s promise about this site\'s storage (BUG-20261203-undeli
     expect(diagnostics.buildDiagnosticReport().browserStorage).toBeNull();
     await diagnostics.refreshBrowserStorage();
     expect(diagnostics.buildDiagnosticReport().browserStorage).toEqual({ persisted: true, usageBytes: 1235, quotaBytes: 987_654_321, probedAgoMs: expect.any(Number) });
-    // Describing the promise is not asking for it: that is the owner's decision.
+    // Describing the promise is not asking for it: a report never changes what the browser keeps.
     expect(persist).not.toHaveBeenCalled();
   });
 
