@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowsRightLeftIcon, ArrowUpOnSquareIcon, BookOpenIcon, CheckCircleIcon, DocumentDuplicateIcon, MinusCircleIcon, NumberedListIcon, PlusCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowsRightLeftIcon, ArrowUpOnSquareIcon, BookOpenIcon, CheckCircleIcon, DocumentDuplicateIcon, LanguageIcon, MinusCircleIcon, NumberedListIcon, PlusCircleIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -204,11 +204,12 @@ function CopyRows({ copy, verses, touch, choose }: { copy: VerseCopy; verses: Ve
 }
 
 /**
- * Choosing: «Выбрать несколько» on a verse, «Снять выбор» on the verses chosen; and the links of a single verse. Opened by
+ * Choosing: «Выбрать несколько» on a verse, «Снять выбор» on the verses chosen; the links of a single verse; and the same
+ * verses in the other Bibles — all of them, a gap is no hindrance to reading (the owner, 2026-12-19). Opened by
  * the keyboard over the choice, the menu adds or takes off the verse whose button opened it — the keyboard's press on a
  * verse while choosing (Codex review r2, 2026-12-14).
  */
-function ChoiceRows({ copy, at, one, choose }: { copy: VerseCopy; at: VerseMenuAt; one: VerseAt | null; choose: Choose }) {
+function ChoiceRows({ copy, at, one, verses, choose, onTranslations }: { copy: VerseCopy; at: VerseMenuAt; one: VerseAt | null; verses: VerseAt[]; choose: Choose; onTranslations?: (verses: VerseAt[]) => void }) {
   const { t } = useTranslation();
   const links = one ? copy.linksOf(one) : null;
   const pressed = { chapter: at.chapter, verse: at.verse };
@@ -236,6 +237,9 @@ function ChoiceRows({ copy, at, one, choose }: { copy: VerseCopy; at: VerseMenuA
           onSelect={choose(() => copy.openLinks(one))}
         />
       ) : null}
+      {onTranslations ? (
+        <MenuItem icon={LanguageIcon} label={t('bible.copy.translations')} touch={at.touch} onSelect={choose(() => { copy.closeMenu(); onTranslations(verses); })} />
+      ) : null}
     </>
   );
 }
@@ -258,7 +262,7 @@ function subjectOf(copy: VerseCopy, at: VerseMenuAt, t: (key: string) => string)
   };
 }
 
-function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { copy: VerseCopy; at: VerseMenuAt; comment?: VerseComment; paragraph?: VerseComment; analysis: boolean; doings?: PassageDoings }) {
+function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings, onTranslations }: { copy: VerseCopy; at: VerseMenuAt; comment?: VerseComment; paragraph?: VerseComment; analysis: boolean; doings?: PassageDoings; onTranslations?: (verses: VerseAt[]) => void }) {
   const { t } = useTranslation();
   const { closeMenu } = copy;
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -460,7 +464,7 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
         {lifted ? null : <MenuHead label={label} words={one ? copy.wordsOf(one) : null} count={verses.length} touch={at.touch} hint={hint} />}
         <CopyRows copy={copy} verses={verses} touch={at.touch} choose={choose} />
         {divider}
-        <ChoiceRows copy={copy} at={at} one={one} choose={choose} />
+        <ChoiceRows copy={copy} at={at} one={one} verses={verses} choose={choose} onTranslations={onTranslations} />
         {/* What is written on the verses, and their place for the word for the occasion. */}
         {writes ? divider : null}
         {chosen && doings ? <ChosenWrites doings={doings} run={run} touch={at.touch} choose={choose} closeMenu={closeMenu} whyNot={whyNot} /> : null}
@@ -476,14 +480,14 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
  * Under a finger the verse lifts over the page and the menu stands under it, as the phone's own menus do; the page under
  * them is neither dimmed nor blurred, as on a computer (the owner, 2026-12-17). Under a
  * mouse the menu opens at the pointer with what it acts on named at its top. Copy as a quote or numbered · Send (where the
- * device can) · Choose several, or let the choice go · the verse's links · its comment · its paragraph · the passage's
+ * device can) · Choose several, or let the choice go · the verse's links · the other Bibles' words · its comment · its paragraph · the passage's
  * analysis · the word for the occasion. While verses are chosen the right button opens it for all of them (the owner,
  * 2026-12-14): its doors are the bar's (`PassageDoings`), and those that write on verses in a row stand greyed, with the
  * reason, when the choice has a gap.
  */
-export function VerseMenu({ copy, comment, paragraph, analysis = false, doings }: { copy: VerseCopy; comment?: VerseComment; paragraph?: VerseComment; analysis?: boolean; doings?: PassageDoings }) {
+export function VerseMenu({ copy, comment, paragraph, analysis = false, doings, onTranslations }: { copy: VerseCopy; comment?: VerseComment; paragraph?: VerseComment; analysis?: boolean; doings?: PassageDoings; onTranslations?: (verses: VerseAt[]) => void }) {
   if (!copy.menu || typeof document === 'undefined') return null;
   const at = copy.menu;
   const of = at.chosen ? at.chosen.map((one) => `${one.chapter}:${one.verse}`).join(',') : '';
-  return <OpenVerseMenu key={`${at.chapter}:${at.verse}:${at.x}:${at.y}:${of}`} copy={copy} at={at} comment={comment} paragraph={paragraph} analysis={analysis} doings={doings} />;
+  return <OpenVerseMenu key={`${at.chapter}:${at.verse}:${at.x}:${at.y}:${of}`} copy={copy} at={at} comment={comment} paragraph={paragraph} analysis={analysis} doings={doings} onTranslations={onTranslations} />;
 }

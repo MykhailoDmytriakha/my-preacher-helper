@@ -1087,6 +1087,7 @@
       "several": "Select several",
       "links": "Links",
       "linksCount": "Links · {{count}}",
+      "translations": "Translations",
       "copied": "Copied · {{place}}",
       "copiedWithPlace": "Copied with the reference · {{place}}",
       "failed": "Couldn’t copy",
@@ -1116,6 +1117,9 @@
     "passageGripFirst": "First verse of the passage — pull it up or down",
     "passageGripLast": "Last verse of the passage — pull it up or down",
     "placeTextFailed": "Could not load the text. It will appear by itself once there is a connection.",
+    "otherTranslations": {
+      "title": "Translations · {{place}}"
+    },
     "choose": {
       "openInChapter": "Open in the chapter",
       "readChapter": "Read the chapter",

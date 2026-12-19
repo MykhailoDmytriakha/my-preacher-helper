@@ -52,6 +52,7 @@ import { useBookUsage } from './useBookUsage';
 import { chapterAtLine, useChapterWindow } from './useChapterWindow';
 import { useFollowAfterClose } from './useFollowAfterClose';
 import { useOccasionDoor } from './useOccasionDoor';
+import { useOtherTranslationsDoor } from './useOtherTranslationsDoor';
 import { PassageGrips } from './verseCopy/PassageGrips';
 import { useCopyNames, useVerseCopy } from './verseCopy/useVerseCopy';
 import { VerseHoldSurface } from './verseCopy/VerseHoldSurface';
@@ -497,6 +498,7 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
   const writeOnVerses = useWriteOnVerses({ setCommenting, bookId, bible, laid: mine.commentLaid, bodyOf: mine.commentBody, clear: verseCopy.clear });
   // What verses in a row may become — the doors of the menu of a verse and of the verses chosen.
   const occasion = useOccasionDoor({ bookId, bible, locale, onAdded: verseCopy.clear });
+  const translations = useOtherTranslationsDoor({ bookId, bible, locale, text });
   const clearChoice = verseCopy.clear;
   const passageDoings = useMemo<PassageDoings>(() => ({
     onWrite: writeOnVerses,
@@ -1187,9 +1189,10 @@ export function BibleBookReader({ bookId, bible, initialPlace, initialBible, dec
         onClose={marks.elsewhere.close}
         onOpenBible={openInBible}
       />
-      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis doings={passageDoings} />
+      <VerseMenu copy={verseCopy} comment={commentDoors.verse} paragraph={commentDoors.paragraph} analysis doings={passageDoings} onTranslations={translations.open} />
       <ReaderAnalysis copy={verseCopy} text={text} wide={wide} bookId={bookId} bible={bible} locale={locale} opening={analysing} onOpening={setAnalysing} marks={marks.analysisMarks} onOpenScreen={goToScreen} onUseBible={changeBible} />
       {occasion.dialog}
+      {translations.dialog}
       {/* The found verses where no column fits beside the text: a bar over the tools, the list as a sheet. It waits while
           verses are chosen and, on a phone, while a marker's or pencil's colours stand over its tools, where the bar is; a
           tablet's colours open in its book line (Codex review, 2026-11-30, rounds 1–2). */}

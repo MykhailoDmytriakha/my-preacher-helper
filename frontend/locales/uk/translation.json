@@ -1107,6 +1107,7 @@
       "several": "Вибрати кілька",
       "links": "Посилання",
       "linksCount": "Посилання · {{count}}",
+      "translations": "Переклади",
       "copied": "Скопійовано · {{place}}",
       "copiedWithPlace": "Скопійовано з посиланням · {{place}}",
       "failed": "Не вдалося скопіювати",
@@ -1138,6 +1139,9 @@
     "passageGripFirst": "Перший вірш уривка — потягніть угору або вниз",
     "passageGripLast": "Останній вірш уривка — потягніть угору або вниз",
     "placeTextFailed": "Не вдалося завантажити текст. Він з’явиться сам, щойно буде зв’язок.",
+    "otherTranslations": {
+      "title": "Переклади · {{place}}"
+    },
     "choose": {
       "openInChapter": "Відкрити в розділі",
       "readChapter": "Читати розділ",

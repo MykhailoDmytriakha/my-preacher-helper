@@ -154,7 +154,7 @@ function versesOf(bible: BibleId, ref: ScriptureRefShape & { chapter: number }):
 }
 
 /** The verses that hold the given verses in another Bible, each once, in order — none dropped. */
-function versesThere(to: BibleId, from: BibleId, verses: VersePlace[]): VersePlace[] {
+export function versesThere(to: BibleId, from: BibleId, verses: VersePlace[]): VersePlace[] {
   return [...new Map(verses.flatMap((place) => placesIn(to, from, place)).map((place) => [place.chapter * 1_000 + place.verse, place])).entries()]
     .sort(([a], [b]) => a - b)
     .map(([, place]) => place);
