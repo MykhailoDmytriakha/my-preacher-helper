@@ -110,11 +110,5 @@ async function chain({ answer: choice, withLater, ...kind }: Kind & { answer: 't
   expect(kind.row ? kind.row.read(server) : server[kind.asked]).toBe(choice === 'take' ? kind.askedTheirs : kind.askedMine);
 }
 const cases = [...kinds, ...rowKinds].flatMap(kind => (['take', 'keep'] as const).flatMap(answer => [true, false].map(withLater => ({ ...kind, answer, withLater }))));
-/**
- * A question about a row of a council or a group, on a document created without the network, then a Save of another field, then «Take saved»:
- * the words of the later Save are gone (BUG-20261213-offline-created-row-answer-drops-later-save, open). Their rows have a review of their own.
- */
-const stillOpen = (row: { collection: string; answer: string; withLater: boolean }) => ['councils', 'groups'].includes(row.collection) && row.answer === 'take' && row.withLater;
 const title = '$collection created without the network: «$answer» about the question (a later Save of another field: $withLater)';
-it.each(cases.filter(row => !stillOpen(row)))(title, chain);
-it.failing.each(cases.filter(row => stillOpen(row) && Boolean(row.row)))(title, chain);
+it.each(cases)(title, chain);

@@ -2,6 +2,7 @@ import { isAnchoredPlacementRefusal } from './anchoredRowPlacement';
 import { cancellationScope } from './atomicCommits';
 import { commentPlaceTextTail } from './commentPlaceChoice';
 import { orderCommitRequests } from './commits';
+import { COUNCIL_OUTCOME_FIELDS, councilOutcomeRow } from './councilOutcomeAction';
 import { autosaveFieldTargets, editsOfShownWords, savedFieldDrafts } from './documentFieldAction';
 import { isDocumentEditor, isResourceActionEditor, readManualScopeIdentity } from './editorIdentity';
 import { mergeGroupFlowRebase } from './groupStepPlacement';
@@ -33,16 +34,16 @@ export interface OrdinaryAnswerChoice {
   branched: boolean;
 }
 
+/** Kinds whose rows keep a review of their own for a creation not yet answered: a thought of a sermon (`ownChainNewDocument.test.ts`). */
+const OWN_ROW_REVIEW = new Set(['sermons']);
+
 /**
  * Whether a Save made on a document that this device created without the network stands on the copy that creation produced.
  * A note's does always. For any other kind it does when the question asked about plain fields of the document itself, or about a row of a
- * kind whose rows have no review of their own: that answer is the field's own and speaks for nothing else, so the later Saves of the chain
- * are proved and kept (`offlineCreatedTakeSaved.test.ts`). A question about a row of a sermon, a group or a council keeps the answers of its
- * own rows for a creation not yet answered (`ownChainNewDocument.test.ts`).
+ * kind outside `OWN_ROW_REVIEW`. A row of a group or a council can be the first disputed edit after the creation: its answer includes the
+ * later independent Saves, just like a question about the title (`offlineCreatedTakeSaved.test.ts`, `offlineCreatedRowAnswer.test.ts`).
+ * The creation still has to prove its stored opening, and later row edits keep their own review below (`carriesRowsOfCreation`).
  */
-/** Kinds whose rows have a review of their own (a thought, a step of a group, a section of a council): their answers are not the ordinary answer. */
-const OWN_ROW_REVIEW = new Set(['sermons', 'groups', 'councils']);
-
 function createdCopyStands(first: CommitRequest): boolean {
   const { collection } = first.baseline.resource;
   if (collection === 'studyNotes') return true;
@@ -280,7 +281,10 @@ export function besideComparedFields({ confirmed, draft, remoteCandidate, confli
   if (!confirmed.value || !draft || !remoteCandidate?.value || !conflicts.length || conflicts.some(({ code }) => code)
     || confirmed.metadata?.generation !== remoteCandidate.metadata?.generation) return undefined;
   try {
-    const mine = projectManualSelection(draft, confirmed.value, conflicts.map(({ path }) => manualConflictPath(path)));
+    // A council outcome is one comparison over several stored fields. Projecting a literal `outcome` would put the rejected decision back in the next Save.
+    const paths = conflicts.flatMap(({ path }) => councilOutcomeRow(path)
+      ? COUNCIL_OUTCOME_FIELDS.map(key => manualConflictPath([...path.slice(0, 2), key])) : [manualConflictPath(path)]);
+    const mine = projectManualSelection(draft, confirmed.value, paths);
     const merge = confirmed.resource.collection === 'groups' ? mergeGroupFlowRebase : mergeDocumentFields;
     const merged = merge(confirmed.value, mine, remoteCandidate.value);
     return merged.value.exists && !merged.conflicts.length ? merged.value.value as DocumentData : undefined;
