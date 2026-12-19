@@ -1,0 +1,118 @@
+import { request } from '@test-utils/checkpointFixtures';
+import { documentEngineHarness } from '@test-utils/documentEngineHarness';
+
+import { collectionDocumentViews } from '../collectionView';
+import { advanceResourceSnapshot } from '../protocol';
+import { DataSession } from '../session';
+
+import type { CommitRequest } from '../commits';
+import type { ResourceSnapshot } from '../types';
+
+jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
+
+const opening: ResourceSnapshot = {
+  resource: { collection: 'studyNotes', id: 'note' },
+  metadata: { protocol: 1, generation: 'g', revision: 1, deleted: false },
+  value: { userId: 'owner', title: 'Opening', content: 'First', tags: [], scriptureRefs: [] },
+};
+
+function setup() {
+  const h = documentEngineHarness(opening);
+  const browser = h.createBrowser({ withCollections: true });
+  const { engine } = browser;
+  engine.setOnline(false);
+  engine.setOwner('owner');
+  const rows: CommitRequest[] = Array.from({ length: 24 }, (_, i) => {
+    const value = { ...opening.value, content: 'words ' + i };
+    return { ...request('edit-' + i, 'writer', i + 1), baseline: opening, working: opening,
+      predecessor: i ? 'edit-' + (i - 1) : null, initialized: i === 0, value, intended: value };
+  });
+  const change = (i: number, fields: Partial<CommitRequest>) => {
+    rows[i] = { ...rows[i], ...fields, revision: rows[i].revision + 1 };
+  };
+  // Isolate list notifications from the background queue's own delivery schedule.
+  h.commits.listForCollection = async () => JSON.parse(JSON.stringify(rows));
+  let snapshot = opening;
+  const accept = (i: number, title = 'From phone') => {
+    const { id, value } = rows[i];
+    snapshot = advanceResourceSnapshot(snapshot, { ...value, title }, id, ['title', 'content']);
+    change(i, { state: 'acknowledged', initialized: true, result: { kind: 'acknowledged', operationId: id, snapshot } });
+  };
+  const read = async () => (await engine.readCollection('studyNotes')).documents!;
+  return { accept, read, rows, change, browser };
+}
+
+// BUG-20261219-long-note-queue-slow-after-reconnect. The list refreshes for the
+// collection feed as well as for each local Save and its receipt.
+it('applies each accepted edit once across list refreshes and the next receipts', async () => {
+  const { accept, read, browser } = setup();
+  const apply = jest.spyOn(DataSession.prototype, 'applyCommit');
+  try {
+    for (let i = 0; i < 16; i++) {
+      accept(i);
+      const [row] = await read();
+      expect(row.value).toMatchObject({ title: 'From phone', content: 'words 23' });
+      expect(row.pending).toBe(true);
+      // A list consumer cannot mutate a later projection.
+      row.value!.content = 'Changed by the reader';
+      const next = await browser.engine.peekCollectionCached('studyNotes');
+      expect(next.documents![0].value?.content).toBe('words 23');
+    }
+    expect(apply.mock.calls.filter(([item]) => item.state === 'acknowledged')).toHaveLength(16);
+  } finally { apply.mockRestore(); browser.dispose(); }
+});
+
+it('agrees with a fresh replay when an earlier receipt, later words or an answer changes', async () => {
+  const { rows, accept, read, change, browser } = setup();
+  const compare = async () => {
+    const listed = await read();
+    expect(listed).toEqual(collectionDocumentViews('owner', 'studyNotes', [opening], rows));
+  };
+  try {
+    // A single independent title change arrives with a newer revision of the last receipt.
+    for (let i = 0; i < 8; i++) { accept(i, 'Opening'); await compare(); }
+    accept(7, 'Newer answer');
+    await compare();
+    expect((await read())[0].value?.title).toBe('Newer answer');
+    change(23, { value: { ...rows[23].value, content: 'Typed after reopening' } });
+    await compare();
+    expect((await read())[0].value?.content).toBe('Typed after reopening');
+    change(9, { predecessor: rows[7].id });
+    await compare();
+    expect((await read())[0].needsAttention).toBe(true);
+    change(9, { predecessor: rows[8].id });
+    await compare();
+    change(8, { state: 'refused', result: { kind: 'refused', operationId: rows[8].id, code: 'decision-changed' } });
+    await compare();
+    expect((await read())[0].needsAttention).toBe(true);
+  } finally { browser.dispose(); }
+});
+
+it('publishes a fresh list after leaving the account and after the last reply', async () => {
+  const { accept, read, browser, rows } = setup();
+  try {
+    accept(0);
+    expect((await read())[0].pending).toBe(true);
+    browser.engine.setOwner('another');
+    expect((await browser.engine.peekCollectionCached('studyNotes')).documents).toEqual([]);
+    browser.engine.setOwner('owner');
+    expect((await read())[0].value?.content).toBe('words 23');
+    for (let i = 1; i < rows.length; i++) accept(i);
+    const [saved] = await read();
+    expect(saved.pending).toBe(false);
+    expect(saved.value).toMatchObject({ content: 'words 23', title: 'From phone' });
+  } finally { browser.dispose(); }
+});
+
+it('preserves the comparison when two different titles arrive during a chain of body edits', async () => {
+  const { accept, read, browser, rows } = setup();
+  try {
+    for (let i = 0; i < 8; i++) { accept(i); await read(); }
+    accept(7, 'Another title');
+    const listed = await read();
+    expect(listed).toEqual(collectionDocumentViews('owner', 'studyNotes', [opening], rows));
+    expect(listed[0].acknowledged?.value?.title).toBe('Another title');
+    expect(listed[0].value).toMatchObject({ content: 'words 23', title: 'From phone' });
+    expect(listed[0].needsAttention).toBe(true);
+  } finally { browser.dispose(); }
+});

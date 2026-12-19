@@ -19,6 +19,7 @@ import { CheckpointReserve, type CheckpointReserveStorage } from './checkpointRe
 import { closedCopySettlement } from './checkpointStorage.client';
 import { closedManualSave, canCheckClosedManualSave, latestMatchingManualSave, serverMatchesClosedManualSave } from './closedManualSave';
 import { distinctPreparationChoices } from './closedPreparationReaders';
+import { StudyNoteListReplay } from './collectionDraft';
 import { collectionDocumentViews } from './collectionView';
 import { isCommentCreationCopy, isNewCommentEditor } from './commentEditorScope';
 import { captureCommentKind, matchesCommentKindPlace, matchesCommentKindRequest } from './commentKindAction';
@@ -434,6 +435,7 @@ export class DataEngine {
   private readonly stopCommits: () => void;
   private readonly commitRecords = new Map<string, CommitRequest>();
   private readonly editorRequests = new OpenEditorRequests();
+  private readonly noteListReplay = new StudyNoteListReplay();
   private readonly projectedCommitEvents = new Map<string, number>();
   private localRefresh: { generation: number; requested: boolean; operation: Promise<void> } | null = null;
   private settling: { owner: string; generation: number; operation: Promise<void> } | null = null;
@@ -518,6 +520,7 @@ export class DataEngine {
     this.commits.setOwner(owner);
     this.commitRecords.clear();
     this.editorRequests.clear();
+    this.noteListReplay.clear();
     this.projectedCommitEvents.clear();
     this.options.collections?.setOwner(owner);
     this.options.observer.setOwner(owner);
@@ -607,6 +610,7 @@ export class DataEngine {
       if (!present.has(id) && this.commitRecords.get(id) === request) {
         this.commitRecords.delete(id);
         this.editorRequests.delete(request);
+        this.noteListReplay.finished(id);
         this.projectedCommitEvents.delete(id);
       }
     }
@@ -768,6 +772,7 @@ export class DataEngine {
     if (current && current.revision >= request.revision) return;
     this.commitRecords.set(request.id, request);
     this.editorRequests.set(request, current);
+    if (request.state === 'acknowledged' || request.state === 'cancelled') this.noteListReplay.finished(request.id);
   }
 
   private requestsForChoice(owner: string, ids: readonly string[], editorId?: string): CommitRequest[] {
@@ -797,7 +802,7 @@ export class DataEngine {
     const journal = collection === 'studyNoteShareLinks' ? this.pendingByOperation.forShareLinks(owner)
       : collection === 'occasionTopics' || collection === 'occasionPlaces' ? this.pendingByOperation.forOccasionDeletions(owner) : [];
     return { ...state,
-      documents: collectionDocumentViews(owner, collection, state.snapshots, this.editorRequests.forCollection(owner, collection), journal) };
+      documents: collectionDocumentViews(owner, collection, state.snapshots, this.editorRequests.forCollection(owner, collection), journal, this.noteListReplay) };
   }
 
   readCollection(collection: string): Promise<CollectionState> {

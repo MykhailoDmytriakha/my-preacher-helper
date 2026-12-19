@@ -12,18 +12,20 @@ function readChain(related: readonly CommitRequest[], unfinished: readonly Commi
   if (tips.length !== 1) return undefined;
   const byId = new Map(related.map(request => [request.id, request]));
   const chain: CommitRequest[] = [];
+  const visited = new Set<string>();
   let current: CommitRequest | undefined = tips[0];
   while (current) {
-    if (chain.some(request => request.id === current!.id)) throw new Error('Invalid submitted-work dependency cycle');
+    if (visited.has(current.id)) throw new Error('Invalid submitted-work dependency cycle');
+    visited.add(current.id);
     if (current.state === 'cancelled') return undefined;
-    chain.unshift(current);
+    chain.push(current);
     const predecessor: CommitRequest | undefined = current.predecessor && !current.settledHardQuestionRankPredecessor
       ? byId.get(current.predecessor) : undefined;
     if (current.predecessor && !predecessor && !current.initialized) return undefined;
     current = predecessor;
   }
-  if (unfinished.some(request => !chain.some(member => member.id === request.id))) return undefined;
-  return chain.map(request => ({ request, screen: chain.length === 1 && request.initialized ? request.intended : request.value }));
+  if (unfinished.some(request => !visited.has(request.id))) return undefined;
+  return chain.reverse().map(request => ({ request, screen: chain.length === 1 && request.initialized ? request.intended : request.value }));
 }
 
 /**
