@@ -84,14 +84,31 @@ function placeSecond(afterFirst: SermonOutline, first: Gesture, second: Gesture)
   return destination && projectOutlinePoint(afterFirst, pointId, destination);
 }
 
+const withoutPoint = (outline: SermonOutline, id: string): SermonOutline => ({ ...outline, ...Object.fromEntries(
+  SECTION_KEYS.map(section => [section, (outline[section] ?? []).filter(point => point.id !== id)])) });
+
+/**
+ * The current order as the other device's one gesture left it. The plan this move was made in may already hold the moved point
+ * as a new one, added on this device and unknown to the other: then both orders are compared without it.
+ */
+function orderAfterNeighbor(original: SermonOutline, live: SermonOutline, prior: Proof, pointId: string): SermonOutline | undefined {
+  const added = placementDigest(original) !== prior.openingHead;
+  const [opening, reached] = added ? [withoutPoint(original, pointId), withoutPoint(live, pointId)] : [original, live];
+  if (placementDigest(opening) !== prior.openingHead) return undefined;
+  const placed = projectOutlinePoint(opening, prior.pointId, prior.destination);
+  return placed && equalValues(outlinePointGap(placed, prior.pointId), prior.destination)
+    && hasOutlinePointOrder(reached, outlinePointOrder(placed)) ? live : undefined;
+}
+
 /** Replay two gestures only when the first delivery explains the whole current order.
  * The replay uses IDs alone. Only this command's one point may move on the live document. */
-function placeAlongsideNeighbor(command: Update, live: SermonOutline, moves: readonly Proof[], time: ActionTime | null):
+function placeAlongsideNeighbor(command: Update, live: SermonOutline, moves: readonly Proof[], time: ActionTime | null, ownLast?: Proof):
   { outline?: SermonOutline; choice?: OutlinePointGap } {
   const move = command.outlinePointPlacement!;
   const ordinary = { outline: projectOutlinePoint(live, move.pointId, move.destination) };
   if (command.resource.collection !== 'sermons') return ordinary;
-  const intervening = moves.filter(proof => proof.revision > move.observedRevision);
+  // The move this one continues is the person's own: only the other device's gestures stand between.
+  const intervening = moves.filter(proof => proof.revision > move.observedRevision && proof !== ownLast);
   const [prior] = intervening;
   if (intervening.length !== 1 || prior.pointId === move.pointId || !prior.openingHead
     || prior.revision !== move.observedRevision + 1) return ordinary;
@@ -100,10 +117,8 @@ function placeAlongsideNeighbor(command: Update, live: SermonOutline, moves: rea
     && !touches(move.destination, prior.pointId) && !touches(prior.destination, move.pointId)) return ordinary;
   const change = command.changes[0];
   const original = storedOutline(change.before.value), proposed = storedOutline(change.after.value);
-  if (!original || placementDigest(original) !== prior.openingHead) return ordinary;
-  const placed = projectOutlinePoint(original, prior.pointId, prior.destination);
-  if (!placed || !proposed || !equalValues(outlinePointGap(placed, prior.pointId), prior.destination)
-    || !hasOutlinePointOrder(live, outlinePointOrder(placed))) return ordinary;
+  const placed = original && orderAfterNeighbor(original, live, prior, move.pointId);
+  if (!placed || !proposed) return ordinary;
 
   // Neither original gap still exists after the other gesture. Choosing a side for both is ambiguous.
   if (!ordinary.outline && prior.destination.section === move.destination.section
@@ -114,7 +129,9 @@ function placeAlongsideNeighbor(command: Update, live: SermonOutline, moves: rea
   const earlier = order <= 0 ? placeSecond(proposed, move, prior) : undefined;
   const expected = order < 0 ? earlier : last;
   const destination = expected && outlinePointGap(expected, move.pointId);
-  if (!order && !equalValues(last, earlier)) return { choice: destination };
+  // Only the places are compared: the words of a point may have changed on the way, and they follow their own rules.
+  const samePlaces = last && earlier ? hasOutlinePointOrder(last, outlinePointOrder(earlier)) : last === earlier;
+  if (!order && !samePlaces) return { choice: destination };
   const result = destination && projectOutlinePoint(live, move.pointId, destination);
   return result && expected && hasOutlinePointOrder(result, outlinePointOrder(expected)) ? { outline: result } : {};
 }
@@ -180,7 +197,7 @@ export function planOutlinePointPlacement(command: Update, current: ResourceSnap
     return { outline, write: { proof: { ...proof, operationId: null, time: latest } } };
   }
   const keepPrevious = order < 0;
-  const { outline: projected, choice } = keepPrevious ? { outline } : placeAlongsideNeighbor(command, outline, state?.moves ?? [], time);
+  const { outline: projected, choice } = keepPrevious ? { outline } : placeAlongsideNeighbor(command, outline, state?.moves ?? [], time, follows ? previous : undefined);
   if (choice) return { conflict: { ...comparison.conflict, mine: gapField(choice) } };
   if (!projected) return comparison;
   const displaced = competing && !samePlace && time && previous.time ? {

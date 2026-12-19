@@ -1,4 +1,4 @@
-import { hasOutlinePointOrder, movePoint, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
+import { hasOutlinePointOrder, inOutlinePointOrder, movePoint, outlinePointGap, outlinePointOrder, projectOutlinePoint } from '@/utils/outlineDnd';
 
 import { equalValues, object } from './fieldValues';
 import { outlinePlacementField, replaceResourceOutline } from './outlinePlacementResource';
@@ -100,12 +100,18 @@ export function alignPendingOutlinePointPlacements(collection: string, accepted:
   const shown = field && asOutline(draft?.[field]);
   if (!accepted || !shown || !moves.length) return accepted;
   const latest = new Map(moves.map(move => [move.placement.pointId, move]));
-  let projected = accepted;
+  let projected = accepted, unplaced = false;
   for (const move of moves) {
     const { pointId, destination } = move.placement;
     if (latest.get(pointId) !== move || projectOutlinePoint(shown, pointId, destination) !== shown) continue;
     const next = projectResourceOutlinePoint(collection, projected, move);
     if (field && next && next[field] !== projected[field]) projected = next;
+    const reached = field && next && asOutline(next[field]);
+    if (!reached || !equalValues(outlinePointGap(reached, pointId), destination)) unplaced = true;
   }
-  return projected;
+  // The other device changed the neighbours, so the chosen gap is gone or holds another point. Only the server sees both gestures: its
+  // answer to this move is on the way, and until then the screen keeps the order the person made instead of asking about it.
+  const outline = unplaced && field ? asOutline(projected[field]) : undefined;
+  const waiting = outline && inOutlinePointOrder(outline, outlinePointOrder(shown));
+  return waiting ? replaceResourceOutline(collection, projected, waiting) : projected;
 }

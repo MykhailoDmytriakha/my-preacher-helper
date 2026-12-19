@@ -146,6 +146,16 @@ export function hasOutlinePointOrder(value: unknown, expected: OutlinePointOrder
   });
 }
 
+/** The same points with their own words, in another shown order. Undefined when the two do not hold the same points. */
+export function inOutlinePointOrder(outline: SermonOutline, order: OutlinePointOrder): SermonOutline | undefined {
+  const rows = SECTION_KEYS.flatMap(section => listOf(outline, section));
+  const points = new Map(rows.map(point => [point.id, point]));
+  if (points.size !== rows.length) return undefined;
+  const ids = SECTION_KEYS.flatMap(section => order[section]).map(({ id }) => id);
+  if (new Set(ids).size !== ids.length || ids.length !== points.size || !ids.every(id => points.has(id))) return undefined;
+  return SECTION_KEYS.reduce((result, section) => withList(result, section, order[section].map(({ id }) => points.get(id)!)), outline);
+}
+
 /** Read the same neighbours the rows displayed. Leave unrelated points and the original plan untouched. */
 function inDisplayedOrder(outline: SermonOutline, ...parents: string[]): SermonOutline {
   let result = outline;
