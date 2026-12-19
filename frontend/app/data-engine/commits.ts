@@ -1487,21 +1487,20 @@ export class CommitQueue {
       ? waitingNoteQueue(records, saved) : null;
   }
 
-  private async readBatch(owner: string, generation: number, chains: DeliveryChains | null):
-    Promise<{ records: CommitRequest[]; scope: BatchScope }> {
+  /** A hint is good for just the next pass. Keep ordinary reads on their original
+   * path: even an extra promise there can reorder recovery against delivery. */
+  private takeWaitingNote(owner: string, chains: DeliveryChains | null): Promise<CommitRequest | null> | null {
     const hint = this.waitingNote;
     this.waitingNote = null;
-    if (chains) {
-      const step = await this.readChainStep(owner, chains);
-      this.assertCurrent(owner, generation);
-      if (step) return { records: step, scope: 'delivery-step' };
-    } else if (!this.deliveryRequested && hint && this.options.store.readWaitingNoteRoot) {
-      const head = await this.options.store.readWaitingNoteRoot(owner, hint);
-      this.assertCurrent(owner, generation);
-      // A reconnect during the check needs the entire queue for delivery.
-      if (head && !this.deliveryRequested) return { records: [head], scope: 'offline-head' };
-    }
-    return { records: await this.options.store.list(owner), scope: 'full' };
+    if (chains || this.deliveryRequested || !hint) return null;
+    return this.options.store.readWaitingNoteRoot?.(owner, hint) ?? null;
+  }
+
+  private partialBatch(step: CommitRequest[] | null, head: CommitRequest | null) {
+    if (step) return { records: step, scope: 'delivery-step' as const };
+    // A reconnect during the check needs the entire queue for delivery.
+    if (head && !this.deliveryRequested) return { records: [head], scope: 'offline-head' as const };
+    return null;
   }
 
   /** Local preparation is permitted offline; transport delivery follows engine lifecycle. */
@@ -1523,7 +1522,13 @@ export class CommitQueue {
       let chains: DeliveryChains | null = null;
       do {
         this.requested = false;
-        const { records, scope } = await this.readBatch(owner, generation, chains);
+        const checking = this.takeWaitingNote(owner, chains);
+        const step: CommitRequest[] | null = chains && await this.readChainStep(owner, chains);
+        const checked = checking && await checking;
+        this.assertCurrent(owner, generation);
+        const partial = this.partialBatch(step, checked);
+        const records: CommitRequest[] = partial?.records ?? await this.options.store.list(owner);
+        const scope = partial?.scope ?? 'full';
         this.assertCurrent(owner, generation);
         const deliveryStep = scope === 'delivery-step';
         if (deliveryStep && chains) chains.next += 1;
