@@ -21,6 +21,7 @@ import { applyScopedThoughtPlacement, canonicalizeStructure, completeStoredThoug
 import { placeThoughtInStructure, thoughtLaneOf } from '@/utils/thoughtPlace';
 
 import { captureAiReview } from './captureAiReview';
+import { followsQueuedPointAddition } from './followsQueuedPointAddition';
 
 import type { OutlinePlacementVersion, OutlineVersionScope, StructureWriter } from '@/components/sermon/structureWriter';
 import type { ActionTime } from '@/data-engine/actionClock';
@@ -65,12 +66,13 @@ const unavailable = () => new Error('The sermon is not available for editing');
  * the hand moved from: the same order of points, or for a sub-point the same sub-points under each point.
  */
 export function savedPlacementVersion(saved: Pick<ResourceSnapshot, 'value' | 'metadata'> | null | undefined,
-  shown?: SermonOutline, scope?: OutlineVersionScope): OutlinePlacementVersion | undefined {
+  shown?: SermonOutline, scope?: OutlineVersionScope, pending?: SessionCheckpoint['pending']): OutlinePlacementVersion | undefined {
   const outline = saved?.value?.outline;
   if (typeof scope === 'object') {
-    // The queue knows the new order. Only the point being moved must already exist in the saved copy.
+    // A queued addition can own a new point. Its move still names only the revision seen before the addition.
     const stored = saved?.value && asSermon(saved.value).outline;
-    if (!stored || !findPointSection(stored, scope.pointId)) return undefined;
+    if (!stored || (!findPointSection(stored, scope.pointId)
+      && !followsQueuedPointAddition(stored, shown, scope.pointId, pending))) return undefined;
   } else if (shown && !(scope === 'subpoints' ? showsOutlineSubpoints(outline, shown)
     : hasOutlinePointOrder(outline, outlinePointOrder(shown)))) return undefined;
   return saved?.value ? { generation: saved.metadata?.generation ?? null, observedRevision: saved.metadata?.revision ?? 0 } : undefined;
@@ -465,7 +467,8 @@ export function useEngineStructureWriter(sermonId: string, owner: string | null)
         (draft?.outline as unknown as SermonOutline | undefined) ?? null);
     },
     storeOutlineAddition: update => opening.document.update(update, { storeOutlineAddition: true }),
-    outlinePlacementVersion: (shown, scope) => savedPlacementVersion(opening.document.confirmed, shown, scope),
+    outlinePlacementVersion: (shown, scope) => savedPlacementVersion(opening.document.confirmed, shown, scope,
+      opening.document.state?.checkpoint.pending),
     captureActionTime: () => opening.captureActionTime(),
     commitOutlineMove: (fn, move, storeBeforeShowing, onCaptured) => opening.document.commit(fn,
       { kind: 'outline-point-placement', move, ...(storeBeforeShowing && { storeBeforeShowing }) }, onCaptured),

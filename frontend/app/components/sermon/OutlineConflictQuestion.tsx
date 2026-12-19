@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { DraftStorageNotice } from '@/components/DraftStorageNotice';
 import { outlineWords } from '@/components/plan-editor/OutlineEditReview';
 import SavedDraftCopyPicker from '@/components/SavedDraftCopyPicker';
-import { useOutlineAnswerWork, writeOutlineAnswer } from '@/components/sermon/outlineAnswerWork';
+import { deferOutlineAnswer, runOutlineAnswer, useOutlineAnswerWork } from '@/components/sermon/outlineAnswerWork';
 import { FieldComparison } from '@/data-engine/DataSyncStatus';
 import { isOutlineCollisionError } from '@/services/sermons.client';
 import { serializeContent } from '@/utils/contentFingerprint';
@@ -23,6 +23,7 @@ import type { StructureWriter } from '@/components/sermon/structureWriter';
 import type { OutlinePoint, SermonOutline } from '@/models/models';
 import type { OutlineTitleOpening } from '@/utils/sermonNoteText';
 
+const PLAN_LABEL = 'structure.planQuestion.plan';
 const ALERT = 'mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10';
 const PRIMARY = 'rounded-lg bg-amber-700 px-3 py-1.5 font-medium text-white transition-colors hover:bg-amber-800 disabled:opacity-50';
 const SECONDARY = 'rounded-lg border border-amber-300 px-3 py-1.5 font-medium text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50 dark:border-amber-500/40 dark:text-amber-200 dark:hover:bg-amber-500/20';
@@ -79,8 +80,8 @@ export function wholeOutlineChoice(mine: SermonOutline, base: SermonOutline | nu
  *   question in the place of the answered copy;
  * - a record without its ancestor, or one whose changes cannot be told apart, is a choice between two whole plans
  *   (`wholeOutlineChoice`);
- * - a choice made but not yet written (`resolution: 'local'`) is written without asking, as the window did on
- *   opening; one that could not be written says so and offers to try again.
+ * - a choice made here is submitted once. A previous page might have been unable to record its
+ *   dismissal, so a recovered answer needs confirmation before it can change the plan.
  * Each button acts on the copy it was drawn for, and one write of the plan runs at a time.
  */
 export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQuestionOpen, onAnswering }: OutlineConflictQuestionProps) {
@@ -123,8 +124,8 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
    * very copy is the one in hand, and the copy leaves only when the write is taken. Each write has its own capture:
    * what comes back for it cannot be silenced by anything started later.
    */
-  const write = (target: OutlineConflictRecord, base: SermonOutline | null, confirmed = true) => {
-    void writeOutlineAnswer(recovery, target, confirmed, async () => {
+  const write = (target: OutlineConflictRecord, base: SermonOutline | null, action: 'save' | 'resume' = 'save') => {
+    void runOutlineAnswer(recovery, target, action, async () => {
       // A question of the engine's own may have opened while we were checking the device copy.
       if (engineBlocked.current) return;
       const { outline, titleChoice } = target.payload;
@@ -147,14 +148,16 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
     recovery.select(outline, shown, titleChoice);
     const chosen = recovery.get();
     // A second choice during a long wait is kept now. Its turn comes only after the first outcome.
-    if (chosen && !busy) write(chosen, shown);
+    if (!chosen) return;
+    if (busy) deferOutlineAnswer(chosen);
+    else write(chosen, shown);
   };
 
-  // A choice already made and not yet written is written now — once per page load; after that it is offered below.
+  // Recheck the exact copy under the tab lock before offering or resuming it.
   const pendingAnswer = record && payload?.resolution === 'local' ? record : null;
   useEffect(() => {
     if (!ready || engineQuestionOpen || !pendingAnswer || paused || busy) return;
-    write(pendingAnswer, pendingAnswer.payload.baseOutline ?? null, false);
+    write(pendingAnswer, pendingAnswer.payload.baseOutline ?? null, 'resume');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the write reads the record of this very render
   }, [ready, engineQuestionOpen, pendingAnswer, paused, busy]);
 
@@ -181,17 +184,11 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
 
   if (!question) {
     // A choice that could not be written stays in sight, with a way to try again and a way to the other kept copies.
-    if (pendingAnswer && paused) {
-      const confirm = paused === 'confirm';
-      return <section role="alert" className={ALERT}>
-        <p className="font-medium text-amber-900 dark:text-amber-200">{t('freshness.conflictTitle')}</p>
-        <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">{t(confirm ? 'structure.planQuestion.confirmResume' : 'structure.planQuestion.notWritten')}</p>
-        {confirm && <p className="mt-2 whitespace-pre-wrap break-words">{outlineWords(pendingAnswer.payload.outline, t)}</p>}
-        {copyPicker()}
-        <button type="button" className={`mt-3 ${PRIMARY}`} disabled={busy || engineQuestionOpen}
-          onClick={() => write(pendingAnswer, pendingAnswer.payload.baseOutline ?? null)}>{t(confirm ? 'buttons.save' : 'dataSync.retry')}</button>
-      </section>;
-    }
+    if (pendingAnswer && paused) return <KeptPlanAnswer
+      answer={pendingAnswer} recovery={recovery} confirm={paused === 'confirm'} disabled={busy || engineQuestionOpen}
+      save={() => write(pendingAnswer, pendingAnswer.payload.baseOutline ?? null)}>
+      {copyPicker()}
+    </KeptPlanAnswer>;
     if (pendingAnswer && busy) return <section className={ALERT}>
       {progress}
       {choices.storageUnconfirmed && <DraftStorageNotice />}
@@ -244,11 +241,11 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
         {textChoice
           ? <FieldComparison comparison={{ valueKind: 'field', title: t(textChoice.kind === 'title' ? 'legacyRecovery.field.title' : 'planEditor.note.label'),
             mine: textChoice.mine ?? t('dataSync.emptyField'), stored: textChoice.stored ?? t('dataSync.emptyField') }} />
-          : <FieldComparison comparison={{ valueKind: 'field', title: t('structure.planQuestion.plan'),
+          : <FieldComparison comparison={{ valueKind: 'field', title: t(PLAN_LABEL),
             mine: outlineWords(mine, t), stored: outlineWords(server, t) }} />}
         {more && <div className="mt-3">
           <p className="mb-2 text-amber-900 dark:text-amber-200">{t('structure.planQuestion.restIsWritten')}</p>
-          <FieldComparison comparison={{ valueKind: 'field', title: t('structure.planQuestion.plan'), mine: outlineWords(mine, t), stored: outlineWords(server, t) }} />
+          <FieldComparison comparison={{ valueKind: 'field', title: t(PLAN_LABEL), mine: outlineWords(mine, t), stored: outlineWords(server, t) }} />
         </div>}
       </div>
       {copyPicker()}
@@ -263,5 +260,34 @@ export function OutlineConflictQuestion({ sermonId, writer, recovery, engineQues
         <button type="button" className={SECONDARY} onClick={() => setOpen(false)}>{t('common.collapse')}</button>
       </div>
     </>}
+  </section>;
+}
+
+function KeptPlanAnswer({ answer, recovery, confirm, disabled, save, children }: {
+  answer: OutlineConflictRecord;
+  recovery: OutlineConflictController;
+  confirm: boolean;
+  disabled: boolean;
+  save: () => void;
+  children: React.ReactNode;
+}) {
+  const { t } = useTranslation();
+  const remove = () => void runOutlineAnswer(recovery, answer, 'remove', async () => {
+    await recovery.retire(answer);
+  }, () => toast.error(t('legacyRecovery.removeFailed')));
+
+  return <section role="alert" className={ALERT}>
+    <p className="font-medium text-amber-900 dark:text-amber-200">{t(confirm ? PLAN_LABEL : 'freshness.conflictTitle')}</p>
+    <p className="mt-0.5 text-amber-800/80 dark:text-amber-200/70">{t(confirm ? 'structure.planQuestion.confirmResume' : 'structure.planQuestion.notWritten')}</p>
+    {confirm && <p className="mt-2 whitespace-pre-wrap break-words">{outlineWords(answer.payload.outline, t)}</p>}
+    {children}
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button type="button" className={PRIMARY} disabled={disabled} onClick={save}>
+        {t(confirm ? 'buttons.save' : 'dataSync.retry')}
+      </button>
+      {confirm && <button type="button" className={SECONDARY} disabled={disabled} onClick={remove}>
+        {t('structure.planQuestion.removeCopy')}
+      </button>}
+    </div>
   </section>;
 }

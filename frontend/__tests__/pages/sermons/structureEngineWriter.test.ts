@@ -349,3 +349,29 @@ describe('a sub-point carried to another point after an own save in the same edi
     expect(savedPlacementVersion(saved(carried), afterOwnReorder)).toEqual({ generation: 'g1', observedRevision: 7 });
   });
 });
+
+describe('a point added offline and moved before the server has seen the addition', () => {
+  const plan = (ids: string): SermonOutline => ({
+    introduction: [], main: [...ids].map(id => ({ id, text: id })), conclusion: [],
+  });
+  const data = (outline: SermonOutline) => ({ outline } as unknown as DocumentData);
+  const saved = (outline: SermonOutline) => ({ value: data(outline), metadata: { generation: 'g1', revision: 7 } as never });
+  const pending = (...orders: string[]) => Object.fromEntries(orders.map((order, i) => [
+    'save' + i, { value: data(plan(order)), generation: i + 1 },
+  ]));
+  const scope = { pointId: 'n' };
+
+  it.each([['abcdn'], ['abcdn', 'nabcd']])('carries the original revision through its own queued plans starting with %s', (...orders) => {
+    expect(savedPlacementVersion(saved(plan('abcd')), plan(orders.at(-1)!), scope, pending(...orders)))
+      .toEqual({ generation: 'g1', observedRevision: 7 });
+  });
+
+  it('does not claim an unseen plan, a repeated identifier or a promoted sub-point', () => {
+    const opening = plan('abcd'), shown = plan('abcdn');
+    for (const queue of [pending(), pending('nabcd'), pending('abcdn', 'abcd', 'abcdn'), pending('abcdnn')]) {
+      expect(savedPlacementVersion(saved(opening), shown, scope, queue)).toBeUndefined();
+    }
+    opening.main[0].subPoints = [{ id: 'n', text: 'Nested', position: 1 }];
+    expect(savedPlacementVersion(saved(opening), shown, scope, pending('abcdn'))).toBeUndefined();
+  });
+});

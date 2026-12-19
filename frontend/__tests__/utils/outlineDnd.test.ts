@@ -1,6 +1,7 @@
 import {
   findPointSection,
   findSubPointParent,
+  inOutlinePointOrder,
   movePoint,
   moveSubPoint,
   nestPointUnderPoint,
@@ -8,6 +9,7 @@ import {
   outdentSubPoint,
   outlinePointGap,
   outlinePointNestingPlaces,
+  outlinePointOrder,
   outlinePointPlaces,
   outlinePointText,
   outlineSubpointGap,
@@ -60,6 +62,12 @@ describe('outlineDnd', () => {
     expect(findPointSection(outline(), 'nope')).toBeNull();
     expect(findSubPointParent(outline(), 's2')?.point.id).toBe('p2');
     expect(findSubPointParent(outline(), 'p1')).toBeNull();
+  });
+
+  it('does not collapse two incoming points with the same ID into one while a move is pending', () => {
+    const shown = outline();
+    const incoming = { ...shown, conclusion: [{ id: 'p2', text: 'Another point with its own words' }] };
+    expect(inOutlinePointOrder(incoming, outlinePointOrder(shown))).toBeUndefined();
   });
 
   describe('movePoint', () => {

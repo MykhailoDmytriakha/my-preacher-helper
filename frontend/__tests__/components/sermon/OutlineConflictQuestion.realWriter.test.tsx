@@ -169,3 +169,25 @@ it('asks to choose a whole plan when the two cannot be told apart point by point
   expect(server.main[0].subPoints?.map(item => item.id)).toEqual(['s', 'new']);
   expect(kept()).toHaveLength(1);
 });
+
+it('leaves the restored title alone until a kept answer is confirmed, even with a free browser lock', async () => {
+  // A closed tab could read this answer but could not replace or remove it after the person
+  // took the saved plan. Restoring p1 on the phone made the stale answer applicable again.
+  plant({ outline: plan('Grace, on the laptop', 'Mercy, on the phone'), baseOutline: server, serverOutline: server,
+    resolution: 'local', titleChoice: { target: { kind: 'point', id: 'p1' }, text: 'Grace, on the phone' } });
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: {
+    request: async (_: string, _options: LockOptions, callback: LockGrantedCallback) => callback({} as Lock),
+  } });
+  try {
+    await act(async () => { render(<Page />); });
+    expect(words()).toEqual(['Grace, on the phone', 'Mercy, on the phone']);
+    expect(screen.getByRole('alert')).toHaveTextContent('Grace, on the laptop');
+    await press('structure.planQuestion.removeCopy');
+    expect(words()).toEqual(['Grace, on the phone', 'Mercy, on the phone']);
+    expect(kept()).toEqual([]);
+  } finally {
+    if (previous) Object.defineProperty(navigator, 'locks', previous);
+    else Reflect.deleteProperty(navigator, 'locks');
+  }
+});
