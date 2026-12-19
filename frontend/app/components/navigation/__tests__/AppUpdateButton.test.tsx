@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 
 import { AppUpdateButton } from '../AppUpdateButton';
+import { setPageReloading } from '@/utils/pageReloading';
 import { isIPadStandalonePwa } from '@utils/pwaEnv';
 import '@testing-library/jest-dom';
 
@@ -57,6 +58,9 @@ describe('AppUpdateButton', () => {
       json: async () => ({ version: 'beca201' }),
     }) as unknown as typeof fetch;
   };
+
+  // One page, one state: a reload asked for in one test must not show in the next.
+  afterEach(() => { act(() => setPageReloading(false)); });
 
   afterEach(() => {
     delete (global as { fetch?: unknown }).fetch;
@@ -117,6 +121,27 @@ describe('AppUpdateButton', () => {
 
     fireEvent.click(screen.getByTestId('app-update-button'));
 
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  // BUG-20261218-reload-button-gives-no-sign: Safari keeps the old page still for seconds, and a home-screen app has no loading bar.
+  it('turns the icon the moment it is pressed, before the reload holds the page, and takes a second press for the same one', async () => {
+    serverHasNewerBuild();
+    const reload = jest.fn();
+    Object.defineProperty(window, 'location', { value: { ...window.location, reload }, configurable: true, writable: true });
+    const { fireControllerChange } = mockServiceWorker({ hasController: true });
+    render(<AppUpdateButton />);
+    await act(async () => { fireControllerChange(); });
+    const button = screen.getByTestId('app-update-button');
+    expect(button.querySelector('svg')).not.toHaveClass('animate-spin');
+
+    fireEvent.click(button);
+    expect(button.querySelector('svg')).toHaveClass('animate-spin');
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(reload).not.toHaveBeenCalled();
+
+    fireEvent.click(button);
+    await waitFor(() => expect(reload).toHaveBeenCalled());
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
