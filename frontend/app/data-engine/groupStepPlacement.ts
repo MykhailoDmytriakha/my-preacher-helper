@@ -89,11 +89,12 @@ export function mergeEditsAfterAnchoredPlacement(source: SessionCheckpoint, base
 }
 
 export function carryAnchoredDraftChronology(source: SessionCheckpoint, target: SessionCheckpoint,
-  reviewed: readonly Pick<ConflictDetail, 'path'>[] = []): void {
+  reviewed: readonly Pick<ConflictDetail, 'path'>[] = [], rows: 'all' | 'thought-text' = 'all'): void {
   const keep = (path: readonly string[]) => !reviewed.some(conflict =>
     conflict.path.slice(0, path.length).every((part, index) => part === path[index]));
   carryAutosaveFieldDrafts(source, target, keep);
-  carryRowFieldDrafts(source, target, keep);
+  // A sermon's other rows (places, order, dates) are reviewed by rules of their own; only the words of a thought go on here with their time.
+  carryRowFieldDrafts(source, target, keep, rows === 'all' ? undefined : draft => draft === 'thoughtTextDrafts');
 }
 
 /**

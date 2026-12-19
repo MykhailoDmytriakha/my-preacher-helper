@@ -900,6 +900,30 @@ export function carryRowTextReceipts(checkpoint: SessionCheckpoint, accepted: Re
   return { base: preceding?.base ?? (prior && !contiguous ? head.revision : prior?.revision ?? 0), head, rows, creationDraft: prior ? preceding?.creationDraft : checkpoint.draft };
 }
 
+/**
+ * The row fields of Saves that left the editor live on their requests alone after a reload. Each row gets back the edit its waiting Saves made,
+ * first opening to last words; words that came back to where they started (A, B, A) keep their last step, which is still an edit.
+ */
+export function savedRowFieldDrafts(checkpoint: SessionCheckpoint, requests: readonly CommitRequest[], replace = false): Partial<SessionCheckpoint> {
+  const restored: Partial<Record<DraftKey, Record<string, Draft>>> = {};
+  const generation = checkpoint.confirmed.metadata?.generation;
+  if (!generation) return restored;
+  for (const target of targetsFor(checkpoint.confirmed.resource.collection)) {
+    const rows: Record<string, { action: Action; last: Action }> = {};
+    for (const request of requests) {
+      if (!checkpoint.pending[request.id]) continue;
+      for (const item of request[target.action] ?? []) {
+        if (!replace && checkpoint[target.draft]?.[item.rowId]) continue;
+        rows[item.rowId] = { action: continuedEdit(rows[item.rowId]?.action, item), last: item };
+      }
+    }
+    const drafts = Object.fromEntries(Object.entries(rows).map(([rowId, { action, last }]) => [rowId, { generation,
+      action: equalValues(action.before, action.after) && !equalValues(last.before, last.after) ? last : action }]));
+    if (Object.keys(drafts).length) restored[target.draft] = { ...(replace ? {} : checkpoint[target.draft]), ...drafts };
+  }
+  return restored;
+}
+
 /** Adds the edits of a saved request to those an earlier one of the same branch left there. */
 export function restoreSavedRowFieldDrafts(request: CommitRequest, checkpoint: SessionCheckpoint): void {
   const generation = checkpoint.confirmed.metadata?.generation;
@@ -957,9 +981,9 @@ export function rowDraftsChosenOver(source: SessionCheckpoint, shown: ResourceSn
 }
 
 export function carryRowFieldDrafts(source: SessionCheckpoint, target: SessionCheckpoint,
-  keep: (path: readonly string[]) => boolean): void {
+  keep: (path: readonly string[]) => boolean, only?: (draft: DraftKey) => boolean): void {
   for (const field of targetsFor(target.confirmed.resource.collection)) {
-    if (!source[field.draft]) continue;
+    if (!source[field.draft] || (only && !only(field.draft))) continue;
     target[field.draft] = source[field.draft];
     const valid = validDrafts(target, target.draft, field)
       .filter(({ action }) => keep(pathOfRow(field, action.rowId, target.draft?.[field.policy.birth.field])

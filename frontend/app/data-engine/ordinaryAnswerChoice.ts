@@ -35,15 +35,20 @@ export interface OrdinaryAnswerChoice {
 
 /**
  * Whether a Save made on a document that this device created without the network stands on the copy that creation produced.
- * A note's does always. For any other kind it does when the question asked about plain fields of the document itself: that answer is
- * the field's own and speaks for nothing else, so the later Saves of the chain are proved and kept (`offlineCreatedTakeSaved.test.ts`).
- * A question about a row of a list (a thought, a step, a section) keeps the answers of its own rows for a creation not yet answered
- * (`ownChainNewDocument.test.ts`).
+ * A note's does always. For any other kind it does when the question asked about plain fields of the document itself, or about a row of a
+ * kind whose rows have no review of their own: that answer is the field's own and speaks for nothing else, so the later Saves of the chain
+ * are proved and kept (`offlineCreatedTakeSaved.test.ts`). A question about a row of a sermon, a group or a council keeps the answers of its
+ * own rows for a creation not yet answered (`ownChainNewDocument.test.ts`).
  */
+/** Kinds whose rows have a review of their own (a thought, a step of a group, a section of a council): their answers are not the ordinary answer. */
+const OWN_ROW_REVIEW = new Set(['sermons', 'groups', 'councils']);
+
 function createdCopyStands(first: CommitRequest): boolean {
-  if (first.baseline.resource.collection === 'studyNotes') return true;
+  const { collection } = first.baseline.resource;
+  if (collection === 'studyNotes') return true;
   const answer = first.result;
-  return answer?.kind === 'conflict' && answer.conflicts.length > 0 && answer.conflicts.every(({ path }) => path.length === 1);
+  if (answer?.kind !== 'conflict' || !answer.conflicts.length) return false;
+  return answer.conflicts.every(({ path }) => path.length === 1) || !OWN_ROW_REVIEW.has(collection);
 }
 
 /**

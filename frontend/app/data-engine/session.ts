@@ -1604,7 +1604,7 @@ export class DataSession {
     for (const target of scalarTargets) {
       if (!kept.some(path => equalValues(path, [target.field]))) continue;
       const confirmed = { ...this.state, draft: this.state.confirmed.value };
-      const action = stageAutosaveField(confirmed, this.state.draft, undefined, target, { field: target.field, time });
+      const action = stageAutosaveField(confirmed, this.state.draft, undefined, target, { field: target.field, time } as never);
       if (action) this.state[target.draft] = action;
     }
     return true;
@@ -1859,10 +1859,12 @@ export class DataSession {
     });
     const independentPointProofs = pointChoices.length ? this.state.exegeticalPointDrafts : undefined;
     // The fields that were not compared keep the evidence of their own edits. A sermon does it by its own rules: its thought rows are reviewed by their own rule (`laterReturnStays.test.ts`).
-    const keepsEvidence = candidate?.value && candidate.metadata && (candidate.resource.collection !== 'sermons' || hasReviewedThoughtRows(this.state));
+    const reviewedRows = hasReviewedThoughtRows(this.state), sermon = candidate?.resource.collection === 'sermons';
     // Without a list of compared fields the person was asked about the whole draft, and every word of it is chosen now.
-    const asksByField = this.state.conflicts.length > 0 || reviewingUnreadableProof || candidate?.resource.collection === 'sermons';
-    const carryFieldProofs = !keepsEvidence ? undefined : asksByField ? this.checkpoint() : chosenOver(this.checkpoint(), candidate, choiceTime ?? null);
+    const asksByField = this.state.conflicts.length > 0 || reviewingUnreadableProof || reviewedRows;
+    const carryFieldProofs = !candidate?.value || !candidate.metadata ? undefined : asksByField ? this.checkpoint()
+      : sermon ? undefined : chosenOver(this.checkpoint(), candidate, choiceTime ?? null);
+    const carryRows = sermon && !reviewedRows ? 'thought-text' : 'all';
     if (candidate?.value === null || candidate?.metadata?.deleted || this.state.confirmed.metadata?.deleted) {
       throw Object.assign(new Error('Remote document was deleted; use a new copy to preserve this draft'), { code: 'use-new-copy' });
     }
@@ -1947,7 +1949,7 @@ export class DataSession {
       this.state.exegeticalPointDrafts = stageExegeticalPoint({ ...this.state, exegeticalPointDrafts: independentPointProofs },
         this.state.draft, undefined, undefined);
     }
-    if (carryFieldProofs) carryAnchoredDraftChronology(carryFieldProofs, this.state, this.state.conflicts);
+    if (carryFieldProofs) carryAnchoredDraftChronology(carryFieldProofs, this.state, this.state.conflicts, carryRows);
     if (candidate) {
       acceptPlanCellComparison(this.state);
       this.retainOutlineTitleActions(titleSource);
@@ -1959,6 +1961,8 @@ export class DataSession {
       if (reviewingRows) this.stageReviewedGroupFlowText(this.state.conflicts.filter(issue => issue.code === UNREADABLE_ROW_PROOF).map(issue => issue.path), choiceTime);
       if (reviewingUnreadableProof && this.state.conflicts.some(conflict => conflict.code === UNREADABLE_SCALAR_PROOF
         && equalValues(conflict.path, ['description']))) this.stageReviewedGroupField('description', choiceTime);
+      // The compared fields of the document go as late as this answer and say which version it was given about, like the whole draft (`chosenOver`).
+      else for (const path of selectedPaths) if (path.length === 1) this.stageReviewedGroupField(path[0], choiceTime);
     }
     this.state.remoteCandidate = null;
     this.state.conflicts = [];
@@ -1983,7 +1987,7 @@ export class DataSession {
     const target = path.length === 1 && [...COUNCIL_TIMED_FIELDS, COUNCIL_LIFECYCLE].find(item => item.field === path[0]);
     if (target) {
       const opening = { ...this.state, draft: this.state.confirmed.value };
-      const action = stageAutosaveField(opening, this.state.draft, undefined, target, { field: target.field, time });
+      const action = stageAutosaveField(opening, this.state.draft, undefined, target, { field: target.field, time } as never);
       if (action) this.state[target.draft] = action;
       return;
     }
@@ -1994,18 +1998,18 @@ export class DataSession {
     stageReviewedGroupFlowText(this.state, paths, time);
   }
 
-  stageReviewedGroupField(field: 'description' | 'title' | 'status', time: ActionTime | null): void {
+  stageReviewedGroupField(field: string, time: ActionTime | null): void {
     const target = autosaveFieldTargets(this.state.confirmed.resource.collection).find(candidate => candidate.field === field);
     if (!target) return;
     const confirmed = { ...this.state, draft: this.state.confirmed.value };
-    const action = stageAutosaveField(confirmed, this.state.draft, undefined, target, { field, time });
+    const action = stageAutosaveField(confirmed, this.state.draft, undefined, target, { field: target.field, time } as never);
     if (action) this.state[target.draft] = action;
   }
 
   clearGroupTextReview(): void { delete this.state.groupTextReview; }
 
-  retainUnreviewedAutosaveActions(source: SessionCheckpoint, reviewed: readonly { path: string[] }[] = source.conflicts): void {
-    carryAnchoredDraftChronology(source, this.state, reviewed);
+  retainUnreviewedAutosaveActions(source: SessionCheckpoint, reviewed: readonly { path: string[] }[] = source.conflicts, rows: 'all' | 'thought-text' = 'all'): void {
+    carryAnchoredDraftChronology(source, this.state, reviewed, rows);
     this.state.dirty ||= hasUncapturedAutosaveField(this.state) || hasUncapturedAutosaveRowField(this.state);
   }
 

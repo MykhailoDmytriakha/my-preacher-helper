@@ -11,10 +11,12 @@ import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, matches
 import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
 import { acceptedOwnOpening, continuedEdit, equalValues, object, own, readField, writeField } from './fieldValues';
 import { carriedHardQuestionListItems, HARD_QUESTION_THEME_RANK, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionRankTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
+import { manualConflictPath, sameManualSelection } from './manualScope';
 import { OCCASION_PASSAGES, occasionPassages, occasionPassagesChange, replaceOccasionPassages, withOccasionPassages } from './occasionPassagesField';
 import { PRAYER_STATUS_FIELDS } from './prayerStatusAction';
 import { PRAYER_TEXT_TARGETS } from './prayerTextAction';
 import { rowConflictValue } from './rowFieldAction';
+import { savedRowFieldDrafts } from './rowFieldAutosave';
 import { SERIES_FIELD_TARGETS } from './seriesFieldAction';
 import { captureSermonChurchFill } from './sermonChurchFill';
 
@@ -1122,6 +1124,7 @@ export function savedFieldDrafts(checkpoint: SessionCheckpoint, requests: readon
     if (checkpoint[draft] && !replace) continue;
     let edit: ReturnType<typeof continuedEdit> | undefined;
     let generation: string | null | undefined;
+    let last: typeof edit;
     for (const request of requests) {
       // A Save queued behind a creation keeps the evidence of its fields beside that creation.
       const behindCreation = request.creationFieldOpening?.generation === checkpoint.confirmed.metadata?.generation
@@ -1129,11 +1132,24 @@ export function savedFieldDrafts(checkpoint: SessionCheckpoint, requests: readon
       const saved = checkpoint.pending[request.id] && (request[action] ?? behindCreation?.[action]);
       if (!saved) continue;
       edit = continuedEdit(edit as typeof saved | undefined, saved);
+      last = saved;
       generation = request.baseline.metadata?.generation ?? checkpoint.confirmed.metadata?.generation;
     }
+    // Words that came back to where they started (A, B, A) are still the last step's edit; folded into one they would read as no edit at all.
+    if (edit && last && equalValues(edit.before, edit.after) && !equalValues(last.before, last.after)) edit = last;
     if (edit && generation) restored[draft] = { generation, action: edit } as AutosaveFieldDraft;
   }
-  return restored;
+  return { ...restored, ...savedRowFieldDrafts(checkpoint, requests, replace) };
+}
+
+/**
+ * A waiting Save after the first one wrote the field again. What the server settled about the first Save's words does not speak for these:
+ * they are an edit of their own, with their own time, and go on as one.
+ */
+export function writtenAgainByWaitingSave(checkpoint: Pick<SessionCheckpoint, 'pending'>, path: readonly string[]): boolean {
+  const saves = Object.values(checkpoint.pending).sort((first, second) => first.generation - second.generation);
+  const at = manualConflictPath(path);
+  return saves.slice(1).some((save, index) => !sameManualSelection(save.value, saves[index].value, at));
 }
 
 /** The edits of `source` whose last words `target` shows: those words go on with the time and the version of their own edit, never with an earlier one's. */

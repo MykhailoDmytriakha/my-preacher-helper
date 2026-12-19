@@ -22,7 +22,7 @@ import { onCreatedDocument } from './creationFields';
 import { deletionConflicts } from './deletionContent';
 import { canRemovePendingCreation, isDocumentDeletion, pendingRemovalOpening, pendingStandaloneCreation, type PendingRemovalOpening } from './deletionOrdering';
 import { isDirectLegacyDocumentIntent, type DocumentAnswer } from './documentDelivery';
-import { fieldDraftsFromOpening, savedFieldDrafts, groupStatusOutsideChoice, withQueuedGroupScalarProofs, withSubmittedScalarProofs } from './documentFieldAction';
+import { fieldDraftsFromOpening, savedFieldDrafts, groupStatusOutsideChoice, withQueuedGroupScalarProofs, withSubmittedScalarProofs, writtenAgainByWaitingSave } from './documentFieldAction';
 import { keepUncontestedDocumentTagFields } from './documentTagChoice';
 import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields, readDocumentTextChoice, retryPrayerTextChoice } from './documentTextChoice';
 import { requiredDomainTargets } from './domainPolicy';
@@ -84,6 +84,7 @@ import { afterEarlierGesture, includeStoredPositions, storedBoardPosition, type 
 import { COMMENT_TEXT_REVIEW } from './studyNoteContentCapture';
 import { keepUncontestedLegacyComment, type LegacyStudyNoteImport } from './studyNoteLegacyDraft';
 import { readStudyNoteReferenceComparison, reviewedReferenceEvidence } from './studyNoteReferenceChoice';
+import { captureStudyNoteReferenceChange } from './studyNoteReferenceMerge';
 import { keepUncontestedStudyNoteFields, readStudyNoteReturnComparison } from './studyNoteTypeChoice';
 import { submittedWorkCheckpoint } from './submittedWork';
 import { changedThoughtTagTarget } from './thoughtTagAction';
@@ -93,6 +94,7 @@ import type { ActionTime } from './actionClock';
 import type { DocumentWriteReceipt } from './commitReceipt';
 import type { CommitQueue, CommitRequest } from './commits';
 import type { AutosaveFieldStamp } from './documentFieldAction';
+import type { OrdinaryAnswerChoice } from './ordinaryAnswerChoice';
 import type { PlanCellEmergency } from './planCellEmergency';
 import type { RecoverySource } from './recoveryPresence';
 import type { RecoveryOrigin, VersionedRecovery } from './recoverySource';
@@ -309,6 +311,16 @@ function typedOutsideAnswer(tail: { base: DocumentData; value: DocumentData }, a
   let value = outsideAnswer(answer, tail.value, answered)!;
   if (only) try { value = projectManualSelection(base, value, only); } catch { /* A later edit removed that row: keep the whole tail. */ }
   return equalValues(base, value) ? undefined : { base, value };
+}
+
+/** What the person's cancelled Saves knew about their own edits of Scripture places: the times, and the version each edit was made over. */
+function queuedReferenceEvidence(ordinary: OrdinaryAnswerChoice | null | undefined): { times: Record<string, ActionTime>; observedRevisions: Record<string, number> } | undefined {
+  const times: Record<string, ActionTime> = {}, observedRevisions: Record<string, number> = {};
+  for (const request of ordinary?.scope ?? []) {
+    Object.assign(times, request.studyNoteReferenceEvidence?.times);
+    Object.assign(observedRevisions, request.studyNoteReferenceEvidence?.observedRevisions);
+  }
+  return Object.keys(times).length ? { times, observedRevisions } : undefined;
 }
 
 export class EditorController {
@@ -1810,7 +1822,7 @@ export class EditorController {
           // answered that way. A field answered with the stored version leaves its own later words behind, and only those.
           const answeredMine = (path: readonly string[]) => decisions.some(decision => decision.side === 'local' && equalValues(decision.path, path));
           const taken = [...review.fields.filter(({ path }) => !answeredMine(path)),
-            ...review.settled.flatMap(({ field, side }) => side === 'mine' ? [] : [field])];
+            ...review.settled.flatMap(({ field, side }) => side === 'mine' || writtenAgainByWaitingSave(source!, field.path) ? [] : [field])];
           let laterDraft: DocumentData | null = null;
           try {
             if (tailOpening && source.draft) laterDraft = projectManualSelection(source.draft, tailOpening, taken.map(({ path }) => manualConflictPath(path)));
@@ -1823,9 +1835,12 @@ export class EditorController {
           // A return to the opening words in another field is still an edit. Carry it through this
           // merge so the server can compare the actual time against the other device's edit.
           const repeats = independent ? returned.filter(path => !review.fields.some(field => equalValues(field.path, path))
-            && !review.settled.some(({ field }) => equalValues(field.path, path))).map(manualConflictPath)
+            && !review.settled.some(({ field }) => equalValues(field.path, path) && !writtenAgainByWaitingSave(source!, path))).map(manualConflictPath)
             .filter(path => sameManualSelection(tailOpening, laterDraft, path)) : [];
-          const mergeOpening = tailOpening && repeats.length ? projectManualSelection(tailOpening, chosen, repeats) : tailOpening;
+          // Words that a later waiting Save wrote again in a field the server settled for the first Save go on as an edit over the saved words.
+          const again = independent ? review.settled.flatMap(({ field, side }) => side !== 'mine' && writtenAgainByWaitingSave(source!, field.path)
+            ? [manualConflictPath(field.path)] : []) : [];
+          const mergeOpening = tailOpening && (repeats.length || again.length) ? projectManualSelection(tailOpening, chosen, [...repeats, ...again]) : tailOpening;
           const tail = independent && mergeDocumentFields(mergeOpening, laterDraft, chosen);
           // A later edit of another field can meet a change nobody has compared yet. That field alone stays out, in a copy
           // with its own question; the words of the field just answered never go back to an earlier Save because of it.
@@ -1837,6 +1852,7 @@ export class EditorController {
               if (settled.value.exists && !settled.conflicts.length) keptTail = settled.value.value as DocumentData;
             } catch { /* A later edit removed that row: the whole tail stays a separate copy. */ }
           }
+          if (process.env.DBG) process.stdout.write('DBG GRP ' + JSON.stringify({ taken: taken.map(f => f.path), settled: review.settled.map(x => [x.field.path, x.side]), fields: review.fields.map(f => f.path), independent: Boolean(independent), repeats, unseen, kept: Boolean(keptTail), tailConf: tail ? tail.conflicts.map(c => c.path) : null, pend: Object.keys(source!.pending), laterDraft: laterDraft && [laterDraft.title, laterDraft.description], tailOpening: tailOpening && [tailOpening.title, tailOpening.description], chosen: [chosen.title, chosen.description] }) + '\n');
           const separate = !keptTail || unseen.length > 0;
           session.acceptRemote();
           session.clearGroupTextReview();
@@ -2112,6 +2128,8 @@ export class EditorController {
               merged.value.exists ? merged.value.value as DocumentData : null, mergeFields));
           }
         } else {
+          // The times of the person's own edits of Scripture places, kept in the queued Saves that this answer cancels.
+          const queuedReferences = queuedReferenceEvidence(ordinary);
           const chosenPath = preference?.path ?? (!selection && decided.serviceOrderPlacementComparison ? ['rank'] : undefined);
           const retainedFields = textRemainder ?? (chosenPath && local && decided.confirmed.value && decided.remoteCandidate?.value
             ? mergeDocumentFields(decided.confirmed.value,
@@ -2136,9 +2154,9 @@ export class EditorController {
             ?? keepWrittenAgainTitles(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided.outlineTitleDrafts, ordinary?.first.outlineTitleActions)
             ?? keepUncontestedOutlineTitle(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided.outlineTitleDrafts, ordinary?.first.outlineTitleActions)
             ?? keepUncontestedSermonFields(decided.confirmed, local, decided.remoteCandidate,
-              queuedMove ?? decided.conflicts)
+              queuedMove ?? decided.conflicts, decided)
             ?? keepUncontestedDocumentTagFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts)
-            ?? keepUncontestedStudyNoteFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided)
+            ?? keepUncontestedStudyNoteFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided, queuedReferences?.times)
             ?? keepUncontestedCommentFields(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided)
             ?? keepUncontestedCommentPlace(decided.confirmed, local, decided.remoteCandidate, decided.conflicts, decided)
             ?? keepUncontestedCommentText(decided)));
@@ -2155,6 +2173,8 @@ export class EditorController {
             session.retainOutlineTitleActions(decided);
             session.stageOutlineReviewTitles(titles);
             if (textRemainder || decided.confirmed.resource.collection === 'studyNotes') session.retainUnreviewedAutosaveActions(decided);
+            // A sermon's thought words that stayed beside the answer keep the time of their own edit; its other rows have rules of their own.
+            else if (decided.confirmed.resource.collection === 'sermons') session.retainUnreviewedAutosaveActions(decided, decided.conflicts, 'thought-text');
           }
           if (remoteChoice?.refused && !decided.remoteCandidate) {
             session.dropRefused(decided === source ? remoteChoice.draft : decided.draft);
@@ -2191,6 +2211,19 @@ export class EditorController {
         const serviceChoiceIntent = (checkpoint: SessionCheckpoint) => serviceInput
           ? { ...checkpoint, draft: projectServiceOrderInput(checkpoint.confirmed.value, serviceInput) } : checkpoint;
         const replacements: CommitRequest[] = [];
+        if (!selection) {
+          const next = session.checkpoint();
+          const times = queuedReferenceEvidence(ordinary)?.times, change = captureStudyNoteReferenceChange(next.confirmed.value, next.draft);
+          const rows = readField(next.draft ?? {}, ['scriptureRefs']).value;
+          const ids = change && times && Array.isArray(rows) ? rows.flatMap(row => row && typeof row === 'object' && !Array.isArray(row) && typeof row.id === 'string' && times[row.id] ? [row.id] : []) : [];
+          // The places kept beside the answer go on with the evidence of their own edit, so the server puts them in their place.
+          if (change && times && ids.length) {
+            const replacement = this.options.commits!.choiceReplacement(record.editorId, next, { action: { kind: 'study-note-references',
+              referenceEvidence: { shownChange: change, observedRevisions: queuedReferenceEvidence(ordinary)!.observedRevisions,
+                times: Object.fromEntries(ids.map(id => [id, times[id]])) } } });
+            if (replacement) { session.applyCommit(replacement); replacements.push(replacement); }
+          }
+        }
         if (choice === 'local' && queuedMove) {
           // The answer is a new placement of this one thought. Capture it on the version just reviewed,
           // even if the person returned to the point where the offline sequence had started.
@@ -2302,7 +2335,7 @@ export class EditorController {
           // Words typed with the time of their edit go on with that evidence, and the server orders them (`keepOrderedLeftovers`);
           // sent again as a later Save of their own they would lose it and be asked about as a fresh edit over the later words.
           // Words of a later Save are not in that evidence, so they keep a Save of their own.
-          const timedWords = choice === 'remote' && !placeTail?.content && decided.studyNoteContentDraft?.action.time && equalValues(decided.studyNoteContentDraft.action.after, readField(decided.draft ?? {}, ['content']));
+          const timedWords = !placeTail?.content && decided.studyNoteContentDraft?.action.time && equalValues(decided.studyNoteContentDraft.action.after, readField(decided.draft ?? {}, ['content']));
           const text = placeOpening && !timedWords ? commentPlaceTextChange(decided, placeTail?.content) : undefined;
           if (text && accepted.draft && accepted.confirmed.value) {
             session.edit(writeField(accepted.draft, text.path, readField(accepted.confirmed.value, text.path)));
