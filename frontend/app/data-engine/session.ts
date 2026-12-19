@@ -162,7 +162,12 @@ function returnedPlacementAncestor(request: CommitRequest, base: DocumentData, p
  */
 function returnedEditsAncestor(collection: string, ancestor: DocumentData | null, draft: DocumentData | null, accepted: DocumentData | null,
   later: readonly { value: DocumentData | null }[], sameSermon: boolean): DocumentData | null {
-  if (!ancestor || !draft || !accepted) return ancestor;
+  if (!later.length || !ancestor || !draft || !accepted) return ancestor;
+  // A returned edit can only affect fields that differ in the answer. An ordinary
+  // receipt changes rev and updatedAt, so don't diff every later note body for it.
+  const fields = [...new Set([...Object.keys(ancestor), ...Object.keys(accepted)])]
+    .filter(key => ancestor[key] !== accepted[key] && !equalValues(ancestor[key], accepted[key]));
+  if (!fields.length) return ancestor;
   // The references of a service step and the passages of an own place are replaced as a whole, like words.
   const whole = (path: ManualPath) => (collection === 'serviceOrders' && path.at(-1) === 'scriptureRefs')
     || (collection === 'occasionPlaces' && path.length === 1 && (path[0] === 'ref' || path[0] === 'refs'))
@@ -172,7 +177,11 @@ function returnedEditsAncestor(collection: string, ancestor: DocumentData | null
   const relocked = (path: ManualPath) => sameSermon && path.length === 3 && path[0] === 'thoughts' && typeof path[1] !== 'string' && path[2] === 'isLocked'
     && hasManualScalar(ancestor, path) && readThoughtLockConflict(path[1].id, ancestor, draft, accepted)?.mine === true;
   // A removed point leaves a blank plan cell nobody typed. Those cells carry their own record of what was edited.
-  const returned = later.flatMap(({ value }) => changedManualPaths(ancestor, value)).filter(path => path[0] !== 'planText'
+  const changes = later.flatMap(({ value }) => {
+    if (!value) return [];
+    return fields.flatMap(key => ancestor[key] === value[key] ? [] : changedManualPaths(ancestor[key], value[key], [key]));
+  });
+  const returned = changes.filter(path => path[0] !== 'planText'
     && sameManualSelection(ancestor, draft, path) && (whole(path) || relocked(path)));
   return returned.length ? projectManualSelection(ancestor, accepted, returned) : ancestor;
 }
