@@ -175,7 +175,7 @@ describe('rows of a new document put into another order without the network', ()
   }
   // Another device's move ends the run of this device's own revisions, and the answer is the one any other document gets.
   it.each(lists.flatMap(list => [0, 1, 2].map(delivered => ({ ...list, delivered }))))(
-    '$name, moved on another device after $delivered own moves arrived: the same answer as in an existing document', async ({ delivered, ...list }) => {
+    '$name, moved on another device after $delivered own moves arrived: the answer of an existing document, or a question where no version is named', async ({ delivered, ...list }) => {
       const created = await interrupted(list, delivered, false), existing = await interrupted(list, delivered, true);
       if (list.collection === 'sermons' && delivered !== 1) {
         // In a document it has seen, a point stays beside the neighbour nobody moved: d was put between a and c, a has left, c stands.
