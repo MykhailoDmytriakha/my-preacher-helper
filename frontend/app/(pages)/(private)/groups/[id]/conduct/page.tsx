@@ -20,7 +20,7 @@ import { useWayInOnce } from '@/hooks/useWayInOnce';
 import { GroupFlowItem } from '@/models/models';
 import { startFromStep } from '@/utils/conductAddress';
 import { groupLanguage } from '@/utils/documentLanguage';
-import { normalizeFlow } from '@/utils/groupFlow';
+import { normalizeFlow, stepsWithBlocks } from '@/utils/groupFlow';
 import { useTranslation } from '@locales/useTranslation';
 
 import type { RecordReadNotice } from '@/components/common/recordReadSummary';
@@ -115,19 +115,21 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
     setBlockTimes((prev) => ({ ...prev, [flowItemId]: elapsed }));
   }, []);
 
-  const runMeeting = useCallback((updatedFlow: GroupFlowItem[], blocks: GroupBlockTemplate[], meetingMin: number | null, fromIndex: number) => {
-    setLocalFlow(updatedFlow);
+  const runMeeting = useCallback((updatedFlow: GroupFlowItem[], blocks: GroupBlockTemplate[], meetingMin: number | null, fromStep?: string) => {
+    // Only the meeting goes past a step without a block: the group keeps it.
+    const steps = stepsWithBlocks(updatedFlow, blocks).map(({ step }) => step);
+    setLocalFlow(steps);
     setLocalTemplates(blocks);
     setTotalMeetingMin(meetingMin);
     setIsPaused(false);
     setBlockTimes({});
-    setCurrentIndex(fromIndex);
+    setCurrentIndex(Math.max(0, steps.findIndex((step) => step.id === fromStep)));
     setPhase('conducting');
   }, []);
 
   const handleStart = async (updatedFlow: GroupFlowItem[], meetingMin: number | null) => {
     try { await saveFlow(updatedFlow); } catch { return; }
-    runMeeting(updatedFlow, group?.templates ?? [], meetingMin, 0);
+    runMeeting(updatedFlow, group?.templates ?? [], meetingMin);
   };
 
   /*
@@ -143,9 +145,8 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
     const arrival = startFrom && JSON.stringify([groupId, startFrom]);
     if (!wayIn.arriving(arrival) || !arrival || loading || !group) return;
     wayIn.take(arrival);
-    const index = activeFlow.findIndex((item) => item.id === startFrom);
-    const shown = index >= 0 && group.templates.some((block) => block.id === activeFlow[index].templateId);
-    if (shown && !startDisabled) runMeeting(activeFlow, group.templates, null, index);
+    const shown = stepsWithBlocks(activeFlow, group.templates).some(({ step }) => step.id === startFrom);
+    if (shown && !startDisabled) runMeeting(activeFlow, group.templates, null, startFrom);
   }, [wayIn, startFrom, groupId, loading, group, activeFlow, startDisabled, runMeeting]);
 
   const handleNext = () => {

@@ -1,14 +1,16 @@
 import { alignSequences } from '@/utils/alignSequences';
 
+import { openAfter, TAKEN, withoutEmptied } from './markdownOpenMarkup';
+
 import type { Node as DocumentNode } from '@tiptap/pm/model';
 
 /** What a node shows, in order: its text, with a line break where it has one. */
-function visibleOfJson(node: { type?: string; text?: string; content?: unknown[] }): string {
+export function visibleOfJson(node: { type?: string; text?: string; content?: unknown[] }): string {
     if (node.type === 'text') return node.text ?? '';
     if (node.type === 'hardBreak') return '\n';
     return (node.content ?? []).map(child => visibleOfJson(child as { type?: string; text?: string; content?: unknown[] })).join('');
 }
-function visibleOfNode(node: DocumentNode): string {
+export function visibleOfNode(node: DocumentNode): string {
     let text = '';
     node.descendants(child => { if (child.isText) text += child.text; else if (child.type.name === 'hardBreak') text += '\n'; });
     return text;
@@ -24,7 +26,7 @@ const MARKUP_CHARACTERS = '*_~`[]()!#>-+|:=';
  * comments, entities that stand for one character, escapes, link and emphasis marks) is walked over, never guessed at as
  * words. This is a map for choosing places to try, nothing relies on it: the result is always proved by reading.
  */
-function locate(source: string, visible: string): Array<[number, number]> | null {
+export function locate(source: string, visible: string): Array<[number, number]> | null {
     const places: Array<[number, number]> = [];
     let at = 0;
     // ProseMirror, String.slice and the source offsets all count UTF-16 units.
@@ -50,11 +52,18 @@ function locate(source: string, visible: string): Array<[number, number]> | null
     return places;
 }
 
+/** What stays in the source of these visible characters when they are taken out: the markup between them, with a mark where each of them stood. */
+function markupLeft(source: string, places: Array<[number, number]>, first: number, last: number): string {
+    let left = TAKEN;
+    for (let index = first; index < last; index++) left += source.slice(places[index][1], places[index + 1][0]) + TAKEN;
+    return left;
+}
+
 /** Compare the serializer's own output on either side of an edit. A run may only
  * replace visible, contiguous text. Never interpret a gap in the source as text
  * to be overwritten: it may contain an attribute, a link target or a comment. */
 function scatteredChanges(source: string, visible: string, places: Array<[number, number]>, old: string, next: string) {
-    if (old === source || old === next) return null;
+    if (old === source || old === next || source.includes(TAKEN)) return null;
     const canonical = locate(old, visible);
     if (!canonical || canonical.length !== places.length) return null;
     const edits = alignSequences(old.split(''), next.split(''), (a, b) => a === b);
@@ -65,7 +74,7 @@ function scatteredChanges(source: string, visible: string, places: Array<[number
     let cursor = 0;
     for (const { oldFrom, oldTo, newFrom, newTo } of edits) {
         const first = starts.get(oldFrom), previous = ends.get(oldFrom);
-        let start: number, end: number;
+        let start: number, end: number, left = '';
         if (oldFrom === oldTo) {
             if (previous !== undefined) start = places[previous][1];
             else if (first !== undefined) start = places[first][0];
@@ -76,15 +85,16 @@ function scatteredChanges(source: string, visible: string, places: Array<[number
             if (first === undefined || last === undefined || first > last) return null;
             start = places[first][0];
             end = places[last][1];
-            // A replacement spanning markup belongs to the normal block writer.
-            if (source.slice(start, end) !== visible.slice(first, last + 1)
-                || old.slice(oldFrom, oldTo) !== visible.slice(first, last + 1)) return null;
+            // Markup the serializer writes itself belongs to the normal block writer.
+            if (old.slice(oldFrom, oldTo) !== visible.slice(first, last + 1)) return null;
+            // Markup it cannot write stays when words on both sides of it are taken out.
+            if (source.slice(start, end) !== visible.slice(first, last + 1)) left = markupLeft(source, places, first, last);
         }
         if (start < cursor) return null;
-        parts.push(source.slice(cursor, start), next.slice(newFrom, newTo));
+        parts.push(source.slice(cursor, start), next.slice(newFrom, newTo), left);
         cursor = end;
     }
-    return parts.join('') + source.slice(cursor);
+    return withoutEmptied(parts.join('') + source.slice(cursor));
 }
 
 const PARSES_PER_BLOCK = 8;
@@ -129,6 +139,16 @@ export function spliceBlock(piece: { head: string }, oldKey: string, node: Docum
     const variants = [added, ...(escaped !== added ? [escaped] : [])];
     const tried = new Set<string>();
     let parses = 0;
+    const unclosed = openAfter(piece.head).length;
+    const reads = (head: string) => { const read = readHead(head); return read.length === 1 && read[0] === expected; };
+    if (changedSpan && !piece.head.includes(TAKEN)) {
+        const left = markupLeft(piece.head, places, prefix, prefix + removed - 1);
+        for (const text of variants) {
+            const head = withoutEmptied(piece.head.slice(0, places[prefix][0]) + text + left + piece.head.slice(places[prefix + removed - 1][1]));
+            tried.add(head);
+            if (parses++ < PARSES_PER_BLOCK && openAfter(head).length === unclosed && reads(head)) return head;
+        }
+    }
     for (const [from, to] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
         const start = starts[from], end = removed ? ends[to] : start;
         if (start === undefined || end === undefined || end < start) continue;
@@ -136,9 +156,10 @@ export function spliceBlock(piece: { head: string }, oldKey: string, node: Docum
             const head = piece.head.slice(0, start) + text + piece.head.slice(end);
             if (tried.has(head)) continue;
             tried.add(head);
+            // A tag left open reads the same, yet it is broken source.
+            if (openAfter(head).length !== unclosed) continue;
             if (parses++ >= PARSES_PER_BLOCK) return null;
-            const read = readHead(head);
-            if (read.length === 1 && read[0] === expected) return head;
+            if (reads(head)) return head;
         }
     }
     return null;

@@ -94,9 +94,14 @@ export const duplicateFlowItem = (flow: GroupFlowItem[], itemId: string) => {
 export const removeFlowItem = (flow: GroupFlowItem[], itemId: string) =>
   normalizeFlow(flow.filter((item) => item.id !== itemId));
 
-export const getFilledFlowItems = (flow: GroupFlowItem[], templates: GroupBlockTemplate[]) => {
-  const byTemplateId = new Map(templates.map((template) => [template.id, template]));
-  return normalizeFlow(flow)
-    .map((flowItem) => ({ flowItem, template: byTemplateId.get(flowItem.templateId) }))
-    .filter((entry) => entry.template && entry.template.status === 'filled');
+/**
+ * The steps of a meeting that have something to show, each with its block and its number in the whole meeting. A group edited on two devices can keep a
+ * step whose block is gone: it stays in the group, and a meeting goes past it.
+ */
+export const stepsWithBlocks = (flow: readonly GroupFlowItem[], templates: readonly GroupBlockTemplate[]) => {
+  const blocks = new Map(templates.map((template) => [template.id, template]));
+  return flow.flatMap((step, index) => {
+    const block = blocks.get(step.templateId);
+    return block ? [{ step, block, number: index + 1 }] : [];
+  });
 };
