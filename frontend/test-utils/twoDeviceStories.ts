@@ -91,6 +91,8 @@ export async function play(field: Field, origin: Origin, steps: readonly Step[],
       shown: field.read(mac.shown(ref).draft!),
       history: displacedWords(world, ref),
       unsent: mac.engine.getPending().map(entry => entry.state),
+      // The field edited in between: what the server has and what the screen shows.
+      ...(other && { beside: { stored: other.read(document), shown: other.read(mac.shown(ref).draft!) } }),
       expected: (index: number) => field.read(field.at(index)(document)),
     };
   } finally {

@@ -2406,7 +2406,7 @@ export class DataEngine {
         const known = verifiedStored ?? (placementRefusals.length ? chosen : reviewed.some(choice => choice.scope.length > 1)
           ? await this.knownSnapshot(owner, generation, resource) : undefined);
         const placementChoice = chosen && new Map(placementRefusals.map(({ first }) => [first.id, chosen!]));
-        await this.commits.cancelWithCheckpoint('', ids, retired => ordinaryStoredChoice(owner, reviewed, retired, known),
+        await this.commits.cancelWithCheckpoint('', ids, retired => ordinaryStoredChoice(owner, reviewed, retired, known, requests),
           { roots: answered, retained, placementChoice });
       } else if (verifiedStored) {
         // The notice compared only these roots. The native transaction must
@@ -3590,8 +3590,10 @@ export class DataEngine {
           }
         }
       }
+      const resumedPage = !creating && !recovering && !options?.shownRecovery && await this.resumeQuestionPage(owner, frozen, editorId, requests);
+      assertOpening();
       const controller = await EditorController.open({
-        owner, editorId, snapshot, store: this.options.checkpoints, runtime: this.options.runtime,
+        owner, editorId, snapshot, resumedPage, store: this.options.checkpoints, runtime: this.options.runtime,
         operationId: this.options.operationId,
         readConfirmed: resource => this.read(resource),
         readWriteTarget: resource => this.readWriteTarget(resource),
@@ -4709,16 +4711,16 @@ export class DataEngine {
       if (expected && hasSermonOutlineReview(checkpoint)) {
         await controller.chooseSermonOutlineReview(choice, expected);
       } else if (choice === 'remote') {
-        await controller.acceptRemote(undefined, expected, titles);
+        const { saved } = await controller.acceptRemote(undefined, expected, titles);
         const resolved = controller.getState().checkpoint;
         const pointMove = hasPrivateSermonPointMove(checkpoint);
         const pointWordsCanSave = pointMove && !resolved.conflicts.length && !hasUnreadableDraftProof(resolved);
-        if ((!pointMove || pointWordsCanSave) && (pointWordsCanSave || canSaveReviewedThoughtRows(resolved) || preference || meeting || finalPrivateFieldChoice || (groupText && !checkpoint.groupTextReview) || resolved.sourceNoteLinkRetry || readOutlineTitleComparison(checkpoint) || readOutlineParentComparison(checkpoint) || (checkpoint.confirmed.resource.collection === 'sermons'
+        if (!saved && (!pointMove || pointWordsCanSave) && (pointWordsCanSave || canSaveReviewedThoughtRows(resolved) || preference || meeting || finalPrivateFieldChoice || (groupText && !checkpoint.groupTextReview) || resolved.sourceNoteLinkRetry || readOutlineTitleComparison(checkpoint) || readOutlineParentComparison(checkpoint) || (checkpoint.confirmed.resource.collection === 'sermons'
           && comparableSermonFields(checkpoint.conflicts))) && resolved.dirty && !resolved.groupTextReview) {
           await controller.save(); this.assertCurrent(owner, generation);
         }
       } else {
-        await controller.keepLocal(undefined, undefined, expected, choiceTime, titles);
+        const { saved } = await controller.keepLocal(undefined, undefined, expected, choiceTime, titles);
         // The explicit document choice owns its replacement; field stages keep their later words.
         const resolved = controller.getState().checkpoint;
         const scratchRemoval = unresolvedScratchRemoval(checkpoint) && checkpoint.remoteCandidate
@@ -4727,9 +4729,9 @@ export class DataEngine {
           && equalValues(resolved.confirmed, checkpoint.remoteCandidate)) {
           await controller.save({ ...resolved, scratchRemovalValue: scratchRemoval.proposed });
           this.assertCurrent(owner, generation);
-        } else if ((resolved.guardedScratchText && resolved.dirty && !guardedScratchTextReview(resolved)
+        } else if (!saved && ((resolved.guardedScratchText && resolved.dirty && !guardedScratchTextReview(resolved)
           && (checkpoint.guardedScratchText || readPlacedSketchComparison(checkpoint)))
-          || affected.length || meeting || (thoughtText && resolved.dirty) || (finalPrivateFieldChoice && resolved.dirty) || (readOutlineParentComparison(checkpoint) && resolved.dirty) || (groupText && resolved.dirty && !resolved.groupTextReview && !checkpoint.groupTextReview) || (preference && resolved.accountPreferenceRetry) || (hasUnreadableSermonText(checkpoint) && resolved.sermonTextRetry) || (hasUnreadableSermonChurch(checkpoint) && resolved.sermonChurchRecovery) || (hasUnreadablePreparationCheck(checkpoint) && resolved.preparationCheckRetry) || (unresolvedThoughtRemoval(checkpoint) && resolved.dirty) || canSaveReviewedThoughtRows(resolved) || resolved.outlinePointPlacementRetry || resolved.groupFlowStepPlacementRetry || resolved.councilTopicPlacementRetry || resolved.sourceNoteLinkRetry) {
+          || affected.length || meeting || (thoughtText && resolved.dirty) || (finalPrivateFieldChoice && resolved.dirty) || (readOutlineParentComparison(checkpoint) && resolved.dirty) || (groupText && resolved.dirty && !resolved.groupTextReview && !checkpoint.groupTextReview) || (preference && resolved.accountPreferenceRetry) || (hasUnreadableSermonText(checkpoint) && resolved.sermonTextRetry) || (hasUnreadableSermonChurch(checkpoint) && resolved.sermonChurchRecovery) || (hasUnreadablePreparationCheck(checkpoint) && resolved.preparationCheckRetry) || (unresolvedThoughtRemoval(checkpoint) && resolved.dirty) || canSaveReviewedThoughtRows(resolved) || resolved.outlinePointPlacementRetry || resolved.groupFlowStepPlacementRetry || resolved.councilTopicPlacementRetry || resolved.sourceNoteLinkRetry)) {
           await controller.save(); this.assertCurrent(owner, generation);
         }
       }
@@ -4830,6 +4832,7 @@ export class DataEngine {
         state.scopeId = targetId;
         presence.add([targetId, ...recoverySources(existing?.record?.recoverySources).map(source => source.id)]);
         let initializing = true;
+        const savesOnPage = () => parent.closed || !parent.controller ? {} : parent.controller.ownSaves();
         const port = {
           capture: () => frozenCapture,
           isCurrent: () => this.current(owner, generation)
@@ -4850,10 +4853,10 @@ export class DataEngine {
           },
           admitSave: (scopeId: string, checkpoint: SessionCheckpoint) => {
             active();
-            const frozen = copy(checkpoint), admitted = this.commits.admitSave(scopeId, frozen);
+            const frozen = copy(checkpoint), admitted = this.commits.admitSave(scopeId, frozen), onPage = savesOnPage();
             return async (submittedScope: string, submitted: SessionCheckpoint, options: ManualSaveOptions, onCaptured?: () => void) => {
               if (submittedScope !== scopeId || !equalValues(submitted, frozen)) throw new Error('Admitted manual Save changed its words');
-              const request = await admitted(options);
+              const request = await admitted({ ...options, ...onPage });
               if (!request?.value) throw new Error('Manual Save did not create an intent');
               onCaptured?.();
               if (this.current(owner, generation)) {
@@ -4869,7 +4872,7 @@ export class DataEngine {
             // Save was invoked while the form was active. Its captured intent belongs to the
             // owner even if navigation closes the page before earlier local writes finish.
             this.assertCurrent(owner, generation);
-            const request = await this.commits.save(scopeId, checkpoint, options);
+            const request = await this.commits.save(scopeId, checkpoint, { ...options, ...savesOnPage() });
             this.assertCurrent(owner, generation);
             if (!request || !request.value) throw new Error('Manual Save did not create an intent');
             onCaptured?.();
@@ -4890,7 +4893,7 @@ export class DataEngine {
             const stage = scope.getState();
             const predecessor = stage.record.predecessor;
             if (predecessor && port.isCancelled(predecessor.id)) await scope.continueAfterChoice(capture(), predecessor.id);
-            else if (!source && shouldFollowReopenedManualStage(stage, frozenCapture)) await scope.follow(frozenCapture);
+            else if (!source && shouldFollowReopenedManualStage(stage, frozenCapture) && scope.canFollow(frozenCapture)) await scope.follow(frozenCapture);
           } else await scope.settled();
           active();
         } catch (error) {
@@ -4939,7 +4942,30 @@ export class DataEngine {
             ...(choice === 'remote' && { confirmedLists: comparison.hardQuestionListItems }),
           },
         } : undefined;
-        await controller.resolveExactManualChoice({ choice, titles, request, stored, value: exactManualWords(shown, request, this.commitRecords, stored), selection, privateStage,
+        const positionReview = request.result?.kind === 'conflict' ? reviewedHomileticList(
+          request.result.conflicts.filter(conflict => conflict.code === HOMILETIC_POSITION_REVIEW || conflict.code === HOMILETIC_POSITION_PROJECTION), selection) : undefined;
+        const keepSeriesDescription = stored.resource.collection === 'series' && comparison
+          && seriesTextChoiceFields(comparison.conflictPaths, comparison.mine, stored.value)?.includes('description');
+        const comparedSeries = comparison?.returnedSeriesFields;
+        const field = comparison?.kind === 'returned-sermon-title' ? 'title'
+          : comparison?.kind === 'returned-sermon-verse' ? 'verse' : comparison?.kind === 'sermon-church' ? 'church'
+            : comparison?.preparationField;
+        const actionTime = action?.kind === 'document-metadata' ? action.time : null;
+        const checkedAction = (settled: DocumentData | null): EditorCommitAction | undefined => field ? {
+          kind: 'document-metadata', time: actionTime,
+          sermonMetadataReview: {
+            field,
+            title: field !== 'title' ? earlierSermonMetadataProof(request.sermonTitleAction, settled?.title) : undefined,
+            verse: field !== 'verse' ? earlierSermonMetadataProof(request.sermonVerseAction, settled?.verse) : undefined,
+            church: field !== 'church' ? earlierSermonMetadataProof(request.sermonChurchAction, readField(settled ?? {}, ['church'])) : undefined,
+            date: earlierSermonDateProof(request, settled, stored),
+          },
+        } : positionReview ? { kind: 'document-metadata', time: actionTime, homileticPositionReview: positionReview }
+          : comparedSeries ? { kind: 'document-metadata', time: actionTime,
+            seriesFieldReview: { fields: comparedSeries, original: request.seriesFieldActions ?? {} } }
+            : choice === 'remote' && keepSeriesDescription ? { kind: 'document-metadata', time: null } : action;
+        const reviewScope = field && field !== 'title' ? shown.record.scopeId : undefined;
+        const { saved } = await controller.resolveExactManualChoice({ choice, titles, request, stored, value: exactManualWords(shown, request, this.commitRecords, stored), selection, privateStage,
           hardQuestionReview,
           choiceTime: action?.kind === 'document-metadata' ? action.time : undefined }, () => {
           active(); assertComparison();
@@ -4947,38 +4973,12 @@ export class DataEngine {
           const reviewed = exactRequest(current, controller.getState().checkpoint);
           if (!current.durable || reviewed?.id !== request.id || reviewed.revision !== request.revision
             || current.record.generation !== shown.record.generation || !equalValues(current.value, shown.value)) throw Object.assign(new Error('The shown saved copy changed'), { code: 'decision-changed' });
-        });
+        }, settled => ({ action: checkedAction(settled), retentionScope: reviewScope }));
         active();
-        if (hardQuestionReview) {
+        if (hardQuestionReview || saved) {
           this.prepareCommitsInBackground(); this.backgroundDrain();
         } else if (choice === 'local' || controller.getState().checkpoint.dirty) {
-          const positionReview = request.result?.kind === 'conflict' ? reviewedHomileticList(
-            request.result.conflicts.filter(conflict => conflict.code === HOMILETIC_POSITION_REVIEW || conflict.code === HOMILETIC_POSITION_PROJECTION), selection) : undefined;
-          const keepSeriesDescription = stored.resource.collection === 'series' && comparison
-            && seriesTextChoiceFields(comparison.conflictPaths, comparison.mine, stored.value)?.includes('description');
-          const comparedSeries = comparison?.returnedSeriesFields;
-          const settled = controller.getState().checkpoint.draft;
-          const field = comparison?.kind === 'returned-sermon-title' ? 'title'
-            : comparison?.kind === 'returned-sermon-verse' ? 'verse' : comparison?.kind === 'sermon-church' ? 'church'
-              : comparison?.preparationField;
-          const checkedAction: EditorCommitAction | undefined = field ? {
-            kind: 'document-metadata', time: action?.kind === 'document-metadata' ? action.time : null,
-            sermonMetadataReview: {
-              field,
-              title: field !== 'title' ? earlierSermonMetadataProof(request.sermonTitleAction, settled?.title) : undefined,
-              verse: field !== 'verse' ? earlierSermonMetadataProof(request.sermonVerseAction, settled?.verse) : undefined,
-              church: field !== 'church' ? earlierSermonMetadataProof(request.sermonChurchAction, readField(settled ?? {}, ['church'])) : undefined,
-              date: earlierSermonDateProof(request, settled, stored),
-            },
-          } : positionReview ? {
-            kind: 'document-metadata', time: action?.kind === 'document-metadata' ? action.time : null,
-            homileticPositionReview: positionReview,
-          } : comparedSeries ? {
-            kind: 'document-metadata', time: action?.kind === 'document-metadata' ? action.time : null,
-            seriesFieldReview: { fields: comparedSeries, original: request.seriesFieldActions ?? {} },
-          } : choice === 'remote' && keepSeriesDescription ? { kind: 'document-metadata', time: null } : action;
-          const reviewScope = field && field !== 'title' ? shown.record.scopeId : undefined;
-          await controller.save(undefined, selection, undefined, reviewScope, checkedAction); active();
+          await controller.save(undefined, selection, undefined, reviewScope, checkedAction(controller.getState().checkpoint.draft)); active();
           this.prepareCommitsInBackground(); this.backgroundDrain();
         }
         const latest = scope.getState();
@@ -5009,13 +5009,13 @@ export class DataEngine {
         if (choice === 'remote') {
           const controller = parent.controller!;
           const shown = controller.getState().checkpoint;
-          await controller.acceptRemote(selection, expectedParent, titles); active();
+          const { saved } = await controller.acceptRemote(selection, expectedParent, titles); active();
           // Fields of the answered Save that were not compared stay the person's words over the saved copy: they go on as a new
           // Save of the same form, so nothing is left on the document's draft for another editor to own (`keepUncontestedFormFields`).
-          if (controller.getState().checkpoint.dirty) {
+          if (!saved && controller.getState().checkpoint.dirty) {
             await controller.save(undefined, selection); active();
             this.prepareCommitsInBackground(); this.backgroundDrain();
-          } else if (manualSeriesTextChoiceFields(shown.confirmed, shown.remoteCandidate, shown.conflicts, selection, shown.draft)) {
+          } else if (saved || manualSeriesTextChoiceFields(shown.confirmed, shown.remoteCandidate, shown.conflicts, selection, shown.draft)) {
             this.prepareCommitsInBackground(); this.backgroundDrain();
           }
           if (amendment && scope) await scope.cancel();
@@ -5024,11 +5024,11 @@ export class DataEngine {
           const conflicts = controller.getState().checkpoint.conflicts;
           const choiceTime = action?.kind === 'document-metadata'
             && (conflicts.some(unresolvedPreachDateField) || firstGroupMeetingReview(conflicts)) ? action.time : undefined;
-          await controller.keepLocal(selection, amendment, expectedParent, choiceTime, titles); active();
           const seriesFields = comparison?.returnedSeriesFields;
           const reviewedAction = seriesFields && action?.kind === 'document-metadata'
             ? { ...action, seriesFieldReview: { fields: seriesFields, original: comparedRequest?.seriesFieldActions ?? {} } } : action;
-          await controller.save(undefined, selection, undefined, undefined, reviewedAction); active();
+          const { saved } = await controller.keepLocal(selection, amendment, expectedParent, choiceTime, titles, { action: reviewedAction }); active();
+          if (!saved) { await controller.save(undefined, selection, undefined, undefined, reviewedAction); active(); }
           // Only the durable replacement request may retire the suspended correction copy.
           if (amendment && scope) await scope.cancel();
           this.prepareCommitsInBackground(); this.backgroundDrain();
@@ -5398,6 +5398,27 @@ export class DataEngine {
     if (affected.every(entry => entry.observation.readiness === 'server' && entry.observation.snapshot
       && canReplaceSnapshot(snapshot, entry.observation.snapshot))) return;
     await this.options.observer.refresh(snapshot.resource);
+  }
+
+  /**
+   * A reload does not answer a question and does not change it. The page that was closed with the question on its screen goes on in
+   * the one opened now, with the words typed since. Not when another tab still shows it, and not when the queue has other Saves.
+   */
+  private async resumeQuestionPage(owner: string, resource: ResourceRef, editorId: string, requests: readonly CommitRequest[]): Promise<boolean> {
+    const store = this.options.checkpoints as Partial<CheckpointRecoveryStore>;
+    const unfinished = requests.filter(request => request.owner === owner && sameResource(request.baseline.resource, resource)
+      && !['acknowledged', 'cancelled'].includes(request.state));
+    if (!store.resumeClosedPage || !store.listRecoverable || !unfinished.some(request => request.state === 'conflict')) return false;
+    const pages = (await store.listRecoverable(owner, resource)).filter(({ record }) => record.editorId !== editorId && !record.prepared && !record.unfinalized.length
+      && isDocumentEditor(record.editorId, resource) && editorSlot(record.editorId) === editorSlot(editorId)
+      && unfinished.every(request => record.checkpoint.pending[request.id] && !record.checkpoint.pending[request.id].borrowedManualScope));
+    if (pages.length !== 1) return false;
+    const [{ record }] = pages, [only, ...more] = unfinished, { confirmed, editGeneration, pending } = record.checkpoint;
+    // One Save of a window and nothing else of his on that screen: the window offers it itself, with its own words.
+    if (!more.length && readManualScopeIdentity(only.editorId) && editGeneration === pending[only.id].generation
+      && equalValues(confirmed, only.initialized ? only.working : only.baseline)) return false;
+    if (await this.recoveryPresence.held(owner, 'checkpoint', recoveryCheckpointId(owner, record.editorId)) !== false) return false;
+    return store.resumeClosedPage(record, editorId);
   }
 
   private async openingSnapshot(owner: string, generation: number, resource: ResourceRef, editorId: string): Promise<ResourceSnapshot> {

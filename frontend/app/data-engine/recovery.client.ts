@@ -106,7 +106,7 @@ const pendingShape = {
   commentPlaceAction: commentPlaceObservation.optional(), outlinePointPlacement: outlinePlacement.optional(),
   commentKindAction: commentKindObservation.optional(),
   groupFlowStepPlacement: groupPlacementCapture.optional(), councilTopicPlacement: councilPlacementCapture.optional(),
-  generation: observedRevision, value: z.unknown(), operations: z.array(id).optional(), amendedScratchAppend: z.enum(['captured', 'conflict']).optional(),
+  generation: observedRevision, value: z.unknown(), screen: z.unknown().optional(), operations: z.array(id).optional(), amendedScratchAppend: z.enum(['captured', 'conflict']).optional(),
   scratchTextConflict: z.object({ id, createdAt: z.string().min(1), words: z.string() }).optional(),
   borrowedRowText: z.literal(true).optional(),
   borrowedManualScope: z.string().refine(value => readManualScopeIdentity(value) !== null).optional(),
@@ -264,7 +264,7 @@ export function recoveryCheckpointEditorId(owner: string, sourceId: unknown): st
 const { confirmed: _confirmed, draft: _draft, dirty: _dirty, editGeneration: _generation,
   remoteCandidate: _remote, conflicts: _conflicts, pending: _pending, unreadableScalarProof: _unreadableScalars,
   unreadableRowProofs: _unreadableRows, unreadableExegeticalProofs: _unreadablePoints, ...checkpointEvidence } = recordSchema.shape.checkpoint.shape;
-const { generation: _intentGeneration, value: _intentValue, operations: _operations,
+const { generation: _intentGeneration, value: _intentValue, screen: _intentScreen, operations: _operations,
   borrowedManualScope: _borrow, ...pendingEvidence } = pendingShape;
 
 /**
@@ -388,7 +388,9 @@ function submittedCheckpointValue(checkpoint: Fields): Fields | undefined {
   const pending = isFields(checkpoint.pending) ? Object.values(checkpoint.pending).filter(isFields) : [];
   const latest = pending.reduce<Fields | undefined>((last, item) => typeof item.generation === 'number'
     && (!last || item.generation > Number(last.generation)) ? item : last, undefined);
-  return isFields(latest?.value) ? latest.value : undefined;
+  // A Save of one branch does not carry the words of the others. The screen after it did.
+  const shown = latest?.screen ?? latest?.value;
+  return isFields(shown) ? shown : undefined;
 }
 
 /** An order's private numeric rank needs the exact move and its neighbour identities. */
@@ -546,7 +548,7 @@ export function validateRecoveryRecord(value: unknown, owner: string, editorId: 
       const pending = isFields(checkpoint.pending) ? Object.values(checkpoint.pending).filter(isFields) : [];
       const latestPending = pending.reduce<Fields | undefined>((latest, intent) =>
         typeof intent.generation === 'number' && (!latest || Number(latest.generation) < intent.generation) ? intent : latest, undefined);
-      const pendingOpening = isFields(latestPending?.value) ? latestPending.value as DocumentData : undefined;
+      const pendingOpening = submittedCheckpointValue(checkpoint) as DocumentData | undefined;
       const submittedBeforeDraft = typeof editGeneration === 'number' && typeof latestPending?.generation === 'number'
         && latestPending.generation < editGeneration ? pendingOpening : undefined;
       // Only the submitted part of a draft can rely on the queue to recover the proof.
@@ -674,10 +676,13 @@ function decodeRecoveryRecord(value: unknown, owner: string, editorId: string, r
     } }),
   }));
   const createIntent = record.checkpoint.confirmed.value === null && record.checkpoint.confirmed.metadata === null;
+  // The words are in the Saves themselves. Without this aid a form's answer is compared with the form's own copy.
+  const readableScreen = (data: unknown) => { try { return data === undefined ? undefined : ownedDocument(data, createIntent); } catch { return undefined; } };
   const pending = Object.fromEntries(Object.entries(record.checkpoint.pending).map(([operationId, intent]) => {
-    const { commentPlaceAction: place, commentKindAction: kind, ...held } = intent;
+    const { commentPlaceAction: place, commentKindAction: kind, screen: shown, ...held } = intent;
+    const screen = readableScreen(shown);
     if ((place || kind) && ref.collection !== 'studyNotes') throw new Error('Comment checkpoint identity mismatch');
-    return [operationId, { ...held, value: ownedDocument(intent.value, createIntent),
+    return [operationId, { ...held, value: ownedDocument(intent.value, createIntent), ...(screen && { screen }),
       ...(kind && { commentKindAction: { ...kind, before: field(kind.before), after: field(kind.after), reference: field(kind.reference) } }),
       ...(place && { commentPlaceAction: { ...place, before: field(place.before), after: field(place.after), paragraph: field(place.paragraph) } }) }];
   }));

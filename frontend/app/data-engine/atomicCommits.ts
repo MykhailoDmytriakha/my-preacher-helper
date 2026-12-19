@@ -35,6 +35,7 @@ import { mergeOutlineAfterAcknowledgement } from './outlinePlacementRepair';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { projectResourceOutlinePoint } from './outlinePointPlacement';
 import { showsOutlineSubpoints } from './outlineSubpointMove';
+import { dependsOn, shownPredecessor, waitsForOwnWords } from './ownSaveLine';
 import { isCapturedPreachDateFieldConflict, preachDateRebaseChoices, retainAuthoredChurch } from './preachDateFieldAction';
 import { alignImplicitPreachStatuses, isCapturedPreachStatusConflict, replacedPreachStatusRows, retainPreachStatusIntent } from './preachStatusAction';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, MAX_RELATION_RESOURCES } from './protocol';
@@ -136,6 +137,7 @@ function ownRunAfter(predecessor: CommitRequest | undefined): { base: number; he
  * first: a command prepared again stands on another answer. The rows its queue added are carried the same way (`addedRows`).
  */
 export function initializeCommit(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest | null {
+  if (waitsForOwnWords(record, records)) return null;
   const { ownRun: _run, outlineSubpointSeen: _seen, addedRows: _rows, ...authored } = record;
   const initialized = initializeAfterPredecessor(authored, records);
   if (!initialized) return initialized;
@@ -146,7 +148,8 @@ export function initializeCommit(record: CommitRequest, records: readonly Commit
 
 function initializeAfterPredecessor(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest | null {
   if (record.removalLineage) return initializePendingRemoval(record, records);
-  const predecessor = record.predecessor && records.find(candidate => candidate.id === record.predecessor);
+  const follows = record.predecessor && records.find(candidate => candidate.id === record.predecessor);
+  const predecessor = follows && shownPredecessor(record, follows);
   if (!record.atomic && predecessor && ['refused', 'conflict', 'cancelled'].includes(predecessor.state)) {
     if (predecessor.atomic?.kind === HARD_QUESTION_REORDER) return continueAfterRefusedRank(record, predecessor);
     const resource = record.baseline.resource;
@@ -614,8 +617,7 @@ export function cancellationScope(records: readonly CommitRequest[], editorId: s
   let added: boolean;
   do {
     added = false;
-    for (const record of records) if (selected.has(record.id)
-      || (record.predecessor && !record.settledHardQuestionRankPredecessor && selected.has(record.predecessor))) {
+    for (const record of records) if (selected.has(record.id) || dependsOn(record).some(id => selected.has(id))) {
       for (const participant of atomicParticipants(record, records)) if (!selected.has(participant.id)) { selected.add(participant.id); added = true; }
     }
   } while (added);

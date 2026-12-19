@@ -13,21 +13,21 @@ import { areSameTabManualParents, editorSlot, manualChoiceRecoveryIdentity, prot
 import { continuedEdit, object, readField, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
 import { captureGroupMeetingReview } from './groupMeetingReview';
-import { captureGroupStepPlacement, carryAnchoredDraftChronology, groupPlacementSteps, mergeEditsAfterAnchoredPlacement, mergeGroupFlowRebase, projectGroupStepOnDocument } from './groupStepPlacement';
+import { captureGroupStepPlacement, carryAnchoredDraftChronology, groupPlacementSteps, mergeEditsAfterAnchoredPlacement, projectGroupStepOnDocument } from './groupStepPlacement';
 import { hardQuestionBasisChoiceFrames } from './hardQuestionBasisChoice';
 import { hardQuestionBasisConflict, readBasisReferenceVersions, writeBasisReferences, type HardQuestionBasisReview } from './hardQuestionBasisFields';
 import { hardQuestionFieldTargets, hardQuestionReviewFrames, hardQuestionField, hardQuestionListVersion, readHardQuestionListVersions, type HardQuestionFieldReview } from './hardQuestionFieldAction';
 import { keepsBasisScripture } from './hardQuestionThemeLists';
 import { projectHomileticReview, reviewedHomileticList } from './homileticPlanChoice';
 import { keepsOwnReview, latestOwnWords } from './latestOwnWords';
-import { chooseLocalPlacement } from './localPlacementChoice';
 import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
 import { projectResourceOutlinePoint, retargetRefusedPointEdge, retryRetainedSermonPoint } from './outlinePointPlacement';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { preachDateNoteConflictId } from './preachDateFieldAction';
-import { diffFields, equalValues, mergeDocumentFields, mergeFields } from './protocol';
+import { diffFields, equalValues, mergeDocumentFields } from './protocol';
 import { carryOutlineTitleActions, carryOrderedPreachDateFields, PREACH_DATE_REVIEW_FIELDS, restoreSavedRowFieldDrafts, stageReviewedOutlineTitleIds, stageReviewedRowFields } from './rowFieldAutosave';
+import { replaySavedChoiceDelta } from './savedDelta';
 import { isReturnedSeriesField, seriesReviewFrames } from './seriesFieldAction';
 import { isReturnedSermonTitle, isSermonChurchReview, isSermonVerseReview, keepUncontestedSermonFields, readSermonConflictField, reviewedSermonPreparationField, sermonHeaderReviewFrames, withReviewedSermonChurchDates } from './sermonFieldChoice';
 import { placementSteps } from './serviceOrderStepPlacement';
@@ -182,7 +182,7 @@ export function manualChoiceFrames(request: CommitRequest, value: DocumentData, 
  * The draft holds nothing of the person's beyond the submitted copy. An earlier Save answered meanwhile brings the saved document into
  * the draft: its revision, its time, the fields another device changed. Those are not «other changes» that would have to be saved first.
  */
-function addsOnlyStored(submitted: DocumentData | null, draft: DocumentData | null, stored: DocumentData | null): boolean {
+export function addsOnlyStored(submitted: DocumentData | null, draft: DocumentData | null, stored: DocumentData | null): boolean {
   return equalValues(submitted, draft) || Boolean(submitted && draft && stored
     && diffFields(submitted, draft).every(({ path, after }) => equalValues(after, readField(stored, path))));
 }
@@ -302,13 +302,6 @@ export function projectExactManualChoice(record: EditorRecord, decision: ExactMa
 }
 
 /** Replay a captured delta without treating the entire captured document as a new edit. */
-export function replaySavedChoiceDelta(resource: ResourceSnapshot['resource'], base: DocumentData | null,
-  value: DocumentData | null, target: DocumentData | null, explicit?: ReadonlySet<string>): DocumentData | null {
-  const merged = resource.collection === 'groups' ? mergeGroupFlowRebase(base, value, target) : mergeDocumentFields(base, value, target);
-  return chooseLocalPlacement(resource.collection, base, value, target,
-    merged.value.exists ? merged.value.value as DocumentData : null, mergeFields, explicit);
-}
-
 type RetainedAction = Pick<NonNullable<EditorRecord['retainedManualChoice']>,
   'groupStepPlacement' | 'councilTopicPlacement' | 'outlinePointPlacement' | 'sourceNoteLinks' | 'sermonNoteText' | 'commentText'>;
 

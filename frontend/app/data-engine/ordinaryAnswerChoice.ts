@@ -11,6 +11,7 @@ import { chooseLocalPlacement } from './localPlacementChoice';
 import { projectSavedChoiceDependents } from './manualChoice';
 import { storedManualContinuation } from './manualReturnSources';
 import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
+import { dependsOn, readAnsweredLine } from './ownSaveLine';
 import { equalValues, mergeDocumentFields, mergeFields } from './protocol';
 import { queuedThoughtPlacementChoice } from './sermonFieldChoice';
 import { canReplaceSnapshot } from './snapshotFreshness';
@@ -33,6 +34,9 @@ export interface OrdinaryAnswerChoice {
   manual: readonly CommitRequest[];
   branched: boolean;
 }
+
+/** A form's Save whose words are on the deciding screen: there it is one of the person's own Saves like any other. */
+export type ShownHere = (request: CommitRequest) => boolean;
 
 /** Kinds whose rows keep a review of their own for a creation not yet answered: a thought of a sermon (`ownChainNewDocument.test.ts`). */
 const OWN_ROW_REVIEW = new Set(['sermons']);
@@ -61,14 +65,15 @@ function carriesRowsOfCreation(first: CommitRequest, requests: readonly CommitRe
     && Object.values(request.creationRowOpening ?? {}).some(actions => Array.isArray(actions) && actions.length > 0));
 }
 
-function ordinaryUpdate(request: CommitRequest, commentPlaceContinuation = false, behindProvedSave = false, created = createdCopyStands(request)): boolean {
+function ordinaryUpdate(request: CommitRequest, commentPlaceContinuation = false, behindProvedSave = false, created = createdCopyStands(request),
+  shownHere?: ShownHere): boolean {
   const { baseline, value, command } = request;
   // A Save made on a document that this device created without the network stands on the copy that creation produced, not on the empty baseline:
   // once initialized it holds that copy, and a later one still waiting carries the copy of the Save it follows (`createdCopyStands`).
   const standsOnCopy = baseline.value !== null
     || (created && (ordinaryBasis(request).value !== null || (behindProvedSave && request.predecessor !== null && !request.initialized)));
   return !request.atomic && !request.retentionScope && standsOnCopy && value !== null
-    && (!command || command.kind === 'update') && (isDocumentEditor(request.editorId, baseline.resource)
+    && (!command || command.kind === 'update') && (isDocumentEditor(request.editorId, baseline.resource) || Boolean(shownHere?.(request))
       || Boolean((request.sourceNoteLink || legacySourceNoteChange(command) || request.commentPlaceAction || request.commentTextOpening
         || (commentPlaceContinuation && baseline.resource.collection === 'studyNotes')) && isResourceActionEditor(request.editorId, baseline.resource)));
 }
@@ -90,6 +95,20 @@ function answerScope(first: CommitRequest, requests: readonly CommitRequest[]): 
   return cancellationScope(requests.filter(request => request.owner === first.owner), '', [first.id]);
 }
 
+/** The order in which the Saves of one answer were made: each after those it depends on. */
+function orderAnswerScope(first: CommitRequest, scope: readonly CommitRequest[]): CommitRequest[] {
+  const ordered = orderCommitRequests([...scope]);
+  if (!scope.some(request => request.continues)) return ordered;
+  const ids = new Set(ordered.map(({ id }) => id)), placed = new Set([first.id]), result = ordered.filter(({ id }) => id === first.id);
+  for (let before = 0; before !== result.length;) {
+    before = result.length;
+    for (const request of ordered) if (!placed.has(request.id) && dependsOn(request).every(id => !ids.has(id) || placed.has(id))) {
+      placed.add(request.id); result.push(request);
+    }
+  }
+  return result.length === ordered.length ? result : ordered;
+}
+
 function hasFork(scope: readonly CommitRequest[]): boolean {
   const ids = new Set(scope.map(request => request.id));
   const parents = new Set<string>();
@@ -102,18 +121,18 @@ function hasFork(scope: readonly CommitRequest[]): boolean {
 }
 
 /** Identify a tree of ordinary and form updates without granting it any unproved form ownership. */
-function candidateOrdinaryAnswer(first: CommitRequest, requests: readonly CommitRequest[]): OrdinaryAnswerChoice | null {
+function candidateOrdinaryAnswer(first: CommitRequest, requests: readonly CommitRequest[], shownHere?: ShownHere): OrdinaryAnswerChoice | null {
   const answer = ordinaryAnswer(first);
   if (!answer) return null;
   let scope: CommitRequest[];
-  try { scope = orderCommitRequests(answerScope(first, requests)); } catch { return null; }
+  try { scope = orderAnswerScope(first, answerScope(first, requests)); } catch { return null; }
   if (scope[0]?.id !== first.id) return null;
   const proved = new Set([first.id]);
   const manual: CommitRequest[] = [];
   for (const request of scope.slice(1)) {
-    if (!request.predecessor || !proved.has(request.predecessor) || request.state !== 'queued'
+    if (!dependsOn(request).some(id => proved.has(id)) || request.state !== 'queued'
       || request.initialized || request.command || !equalValues(request.baseline.resource, first.baseline.resource)) return null;
-    if (!ordinaryUpdate(request, Boolean(first.commentPlaceAction), true, createdCopyStands(first))) {
+    if (!ordinaryUpdate(request, Boolean(first.commentPlaceAction), true, createdCopyStands(first), shownHere)) {
       const identity = readManualScopeIdentity(request.editorId);
       if (!identity || !isDocumentEditor(identity.parentEditorId, first.baseline.resource)
         || !request.baseline.value || !request.value || request.atomic || request.retentionScope
@@ -122,15 +141,24 @@ function candidateOrdinaryAnswer(first: CommitRequest, requests: readonly Commit
     }
     proved.add(request.id);
   }
-  const branched = hasFork(scope);
+  // Saves this screen has shown one after another are one line, whatever branches the queue delivers them in.
+  const branched = !(shownHere && scope.every(shownHere)) && hasFork(scope);
   if (manual.length && !branched) return null;
   return { first, answer, scope, manual, branched };
 }
 
+/** A form's answered Save with the later own Saves that go with it, when this screen has shown every one of them. */
+export function ownAnswerScope(first: CommitRequest, requests: readonly CommitRequest[], shownHere: ShownHere): CommitRequest[] | null {
+  try {
+    const scope = orderAnswerScope(first, answerScope(first, requests));
+    return scope[0]?.id === first.id && scope.every(request => shownHere(request) && !request.atomic) ? scope : null;
+  } catch { return null; }
+}
+
 /** The shape of a manual identity alone cannot grant an ordinary editor its saved work. */
 export function ordinaryAnswerChoice(first: CommitRequest, requests: readonly CommitRequest[],
-  sources?: ManualChoiceSources): OrdinaryAnswerChoice | null {
-  const choice = candidateOrdinaryAnswer(first, requests);
+  sources?: ManualChoiceSources, shownHere?: ShownHere): OrdinaryAnswerChoice | null {
+  const choice = candidateOrdinaryAnswer(first, requests, shownHere);
   return choice && choice.manual.every(request => sources?.get(request.id)?.scopeId === request.editorId) ? choice : null;
 }
 
@@ -202,9 +230,9 @@ function lineage(byId: ReadonlyMap<string, CommitRequest>, tip: CommitRequest): 
 
 /** A different kind of saved action cannot be swept by an ordinary answer choice. */
 export function reviewOrdinaryAnswerChoice(first: CommitRequest, requests: readonly CommitRequest[],
-  sources?: ManualChoiceSources): OrdinaryAnswerChoice | null {
+  sources?: ManualChoiceSources, shownHere?: ShownHere): OrdinaryAnswerChoice | null {
   if (!ordinaryAnswer(first) || carriesRowsOfCreation(first, requests)) return null;
-  const choice = ordinaryAnswerChoice(first, requests, sources);
+  const choice = ordinaryAnswerChoice(first, requests, sources, shownHere);
   if (!choice) throw Object.assign(new Error('The later saved work needs its own review'), { code: 'decision-changed' });
   return choice;
 }
@@ -348,7 +376,8 @@ export function projectOrdinaryChoiceDependents(owner: string, choice: OrdinaryA
 }
 
 /** Preserve each reviewed chain's own later changes when taking the stored version from the notice. */
-export function ordinaryStoredChoice(owner: string, choices: readonly OrdinaryAnswerChoice[], retired: CommitRequest[], known?: ResourceSnapshot) {
+export function ordinaryStoredChoice(owner: string, choices: readonly OrdinaryAnswerChoice[], retired: CommitRequest[], known?: ResourceSnapshot,
+  requests: readonly CommitRequest[] = []) {
   const editorRecords: EditorRecord[] = [], manualRecoveries: ManualChoiceRecovery[] = [];
   for (const choice of choices) {
     const scope = cancellationScope(retired, '', [choice.first.id], true);
@@ -356,7 +385,10 @@ export function ordinaryStoredChoice(owner: string, choices: readonly OrdinaryAn
     const answered = choice.answer.kind === 'conflict' ? choice.answer.snapshot : ordinaryBasis(choice.first);
     const stored = known && equalValues(answered.resource, known.resource) && snapshotBelongsToOwner(owner, known)
       && canReplaceSnapshot(answered, known) ? known : answered;
-    const projection = projectOrdinaryChoiceDependents(owner, choice, stored, stored.value, scope);
+    // Saves of one line can lie in different branches of the queue. Their own words follow one another.
+    const line = readAnsweredLine(choice.scope, requests, {});
+    const chain = line?.chain(choice.scope) ?? choice.scope;
+    const projection = projectOrdinaryChoiceDependents(owner, { ...choice, first: chain[0], scope: chain }, stored, stored.value, line?.chain(scope) ?? scope);
     editorRecords.push(...projection.editorRecords);
     manualRecoveries.push(...projection.manualRecoveries);
   }

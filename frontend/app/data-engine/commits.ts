@@ -52,6 +52,7 @@ import { outlinePlacementField } from './outlinePlacementResource';
 import { projectResourceOutlinePoint, sameOutlinePointGesture } from './outlinePointPlacement';
 import { captureOutlineSubpointMove } from './outlineSubpointMove';
 import { noteCorrectionOpening, oversizedNoteOpening, shortenedNoteContent } from './oversizedNoteCorrection';
+import { ownLine, placeInLine, shownSaves, type LineOpening, type ShownSaves } from './ownSaveLine';
 import { capturePreachDateFields, compactPreachDateFields, PREACH_DATE_FIELD_POLICY } from './preachDateFieldAction';
 import { capturePreachStatusActions, matchingPreachStatusActions, pendingPreachStatusActions, replacePreachStatuses } from './preachStatusAction';
 import { confirmedExistingDeletion, equalValues, isValidIdentifier, mergeDocumentAfterAcknowledgement, MAX_RELATION_RESOURCES } from './protocol';
@@ -173,6 +174,14 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   outlineRestore?: true;
   /** This device's own unbroken run of commits ending at the answer this command was prepared on: every revision in (base, head] is its own writing (`atomicCommits.ownRunAfter`). */
   ownRun?: { base: number; head: number };
+  /** What the screen showed beside the predecessor's own copy (`ownSaveLine.ts`). */
+  lineOpening?: LineOpening;
+  /** Own Saves of other branches the screen showed before this one and that still waited then. */
+  madeAfter?: string[];
+  /** Own Saves of other branches whose words this one changes again: it waits for them and shares their answer. */
+  continues?: string[];
+  /** Never stored: in a line of own Saves, the document this one was made on (`ownSaveLine.ts`). */
+  branchOpening?: DocumentData | null;
   /** The rows this queue itself added and the revision each was saved at (`addedRows.ts`). */
   addedRows?: AddedRows;
   groupFlowStepPlacement?: GroupFlowStepPlacementCapture;
@@ -553,6 +562,10 @@ type CommitSaveOptions = { scratchTextRecovery?: true; scratchRemoval?: true; no
   pendingRemoval?: PendingRemovalOpening;
   rowTextReceipts?: RowTextReceipts;
   knowsRowTextRequest?: (request: CommitRequest) => boolean;
+  /** Saves the person made on this page, by its buttons too (`ownSaveLine.ts`). */
+  inOwnLine?: (request: CommitRequest) => boolean;
+  /** A form saves from a copy of its own: the own Saves its page has shown. */
+  shownSaves?: ShownSaves;
   seriesMembership?: SeriesMembershipCapture;
   preachDateAction?: DatedRowActionCapture;
   meetingDateAction?: DatedRowActionCapture;
@@ -1050,8 +1063,14 @@ export class CommitQueue {
     return replacement && { ...replacement, ...commentCompanions, ...(commentTextOpening && { commentTextOpening }) };
   }
 
-  private buildRequest(owner: string, editorId: string, intent: SessionCheckpoint, records: readonly CommitRequest[],
-    predecessor: CommitRequest | undefined, frozenOptions?: CommitSaveOptions): CommitRequest | null {
+  private buildRequest(owner: string, editorId: string, captured: SessionCheckpoint, saved: readonly CommitRequest[],
+    follows: CommitRequest | undefined, frozenOptions?: CommitSaveOptions): CommitRequest | null {
+    const shown = frozenOptions?.shownSaves ?? shownSaves(captured.pending);
+    const knowsRowTextRequest = frozenOptions?.knowsRowTextRequest ?? ((request: CommitRequest) => sharesEditorOpening(request.editorId, editorId));
+    const inOwnLine = frozenOptions?.inOwnLine ?? knowsRowTextRequest;
+    const { baseline: opened, predecessor, records, opening: lineOpening } = ownLine(captured.confirmed, captured.draft, follows, saved,
+      { shown, knows: inOwnLine, editorId });
+    const intent = opened === captured.confirmed ? captured : { ...captured, confirmed: opened };
     const outlineMove = frozenOptions?.action ? frozenOptions.action.kind === 'outline-point-placement' ? frozenOptions.action.move : undefined
       : intent.outlinePointPlacementRetry;
     const accountRetry = intent.accountPreferenceRetry;
@@ -1115,7 +1134,6 @@ export class CommitQueue {
       || (baseline.metadata?.generation ?? null) !== councilMove.generation)) {
       throw Object.assign(new Error('The council shown when moving the section has changed'), { code: 'generation-mismatch' });
     }
-    const knowsRowTextRequest = frozenOptions?.knowsRowTextRequest ?? ((request: CommitRequest) => request.editorId === editorId);
     // The creation answer does not end the queue that created the council.
     const councilTopicQueue = baseline.resource.collection === 'councils' ? (predecessor && sharesEditorOpening(predecessor.editorId, editorId)
       && (predecessor.baseline.metadata?.generation === baseline.metadata?.generation
@@ -1242,7 +1260,7 @@ export class CommitQueue {
         { knows: knowsRowTextRequest, receipts: frozenOptions?.rowTextReceipts });
     // The queue supplied the copy this Save was made on: it is pending in the same checkpoint, or it is the one the form opened on.
     const followsCreation = baseline.value === null && baseline.metadata === null && predecessor
-      && (equalValues(intent.pending[predecessor.id]?.value, predecessor.value) || frozenOptions?.predecessorId === predecessor.id
+      && (Object.hasOwn(shown, predecessor.id) || frozenOptions?.predecessorId === predecessor.id
         || sharesEditorOpening(editorId, predecessor.editorId)) ? predecessor : undefined;
     const creationRowOpening = followsCreation && hasQueuedCreationRowFields(baseline.resource.collection)
       ? captureQueuedCreationRowFields(baseline, intent.draft, followsCreation, records, { checkpoint: intent, saved: frozenOptions }) : undefined;
@@ -1325,7 +1343,8 @@ export class CommitQueue {
       ...(frozenOptions?.seriesMembership && { seriesMembership: frozenOptions.seriesMembership }),
       ...(frozenOptions?.transfer ? { transferredFrom: clone(frozenOptions.transfer.proof) } : {}),
       ...(removalLineage && { removalLineage }),
-      baseline, value: clone(value), predecessor: predecessor?.id ?? null,
+      baseline, value: clone(value), predecessor: follows?.id ?? null, ...(lineOpening && { lineOpening }),
+      ...placeInLine(follows, basis, value, saved, { shown, knows: inOwnLine }),
       ...(planTextEvidence ? { planTextEvidence } : {}),
       ...(editorAction?.kind === 'sermon-plan-text' && editorAction.undoWords !== undefined && baseline.resource.collection === 'sermons' && { outlineRestore: true as const }),
       ...(scratchPlacement && { scratchPlacement }),

@@ -1,4 +1,4 @@
-import { DeviceWorld, type WorldDevice } from '@test-utils/deviceWorld';
+import { DeviceWorld, TabPresence, type WorldDevice } from '@test-utils/deviceWorld';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { createIndexedDbCheckpoints } from '@/data-engine/checkpoint.client';
@@ -24,6 +24,10 @@ export interface PageStand {
   /** The other device saves `change` over the stored document and the laptop is told, as it would be online. */
   phoneSaves(change: (value: DocumentData) => DocumentData, stamp?: { field: RowFieldStamp['field']; rowId: string }): Promise<void>;
   unmount(): void;
+  /** The page is loaded again: a new engine over the same device storage. */
+  reload(): Promise<void>;
+  /** The document as it was before anybody edited it. */
+  opening: DocumentData;
   dispose(): void;
 }
 
@@ -41,26 +45,36 @@ export async function startPageStand(options: {
   const world = new DeviceWorld();
   jest.useFakeTimers({ now: world.now, doNotFake: ['queueMicrotask'] });
   await world.seed(options.resource, options.value);
-  const laptop = await world.device('laptop');
+  const laptop = await world.device('laptop', 0, { recoveryPresence: new TabPresence().tab() });
   const phone = await world.device('phone');
   // The laptop's page runs outside any device context; the phone's own calls run inside theirs.
   const worldStore = jest.mocked(watchedStore).getMockImplementation()!;
   jest.mocked(watchedStore).mockImplementation((...args: Parameters<typeof watchedStore>) => { try { return worldStore(...args); } catch { return laptop.storage.store(args[0]); } });
-  options.setBrowser({ engine: laptop.engine, dispose: () => undefined,
+  const showEngine = () => options.setBrowser({ engine: laptop.engine, dispose: () => undefined,
     editorId: (resource, slot = 'default') => editorIdentity('laptop', resource, slot, world.id('opening')) });
+  showEngine();
   const settle = async (ms = 0) => {
     await act(async () => { await world.settle(); });
     // Only now has React armed the timers of what was just typed. A clock moved before that leaves the pause without its autosave.
     if (ms) await act(async () => { await world.advance(ms); });
   };
   let view: ReturnType<typeof render> | null = null;
-  await act(async () => {
-    view = laptop.run(() => render(<DataEngineProvider>{options.page()}</DataEngineProvider>));
-    await world.settle();
-  });
-  await settle(300);
+  const show = async () => {
+    await act(async () => {
+      view = laptop.run(() => render(<DataEngineProvider>{options.page()}</DataEngineProvider>));
+      await world.settle();
+    });
+    await settle(300);
+  };
+  await show();
   return {
-    world, laptop, phone, resource: options.resource, settle,
+    world, laptop, phone, resource: options.resource, opening: options.value, settle,
+    async reload() {
+      view?.unmount();
+      await laptop.reload();
+      showEngine();
+      await show();
+    },
     async phoneSaves(change, stamp) {
       const editor = phone.editors.get(`${options.resource.collection}/${options.resource.id}`) ?? await phone.open(options.resource);
       await phone.run(async () => {

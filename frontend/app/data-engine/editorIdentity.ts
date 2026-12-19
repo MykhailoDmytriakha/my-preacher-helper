@@ -337,6 +337,13 @@ export function sharesEditorOpening(first: string, second: string): boolean {
   return root(first) === root(second);
 }
 
+/** A button of this page saves through a one-shot editor of its own. The tab behind both is the same. */
+export function isActionOfSameTab(actionId: string, pageId: string, resource: ResourceRef): boolean {
+  const tabId = (tab: string | null) => tab?.slice(tab.lastIndexOf(':') + 1);
+  const action = tabId(tabForEditor(openingEditorId(actionId), resource, true));
+  return Boolean(action) && action === tabId(tabForEditor(openingEditorId(pageId), resource));
+}
+
 /** A cross-tab continuation needs two ordinary, fully resource-bound editor identities. */
 export function areDifferentTabEditors(sourceId: string, recipientId: string, resource: ResourceRef): boolean {
   const source = tabForEditor(sourceId, resource), recipient = tabForEditor(recipientId, resource);

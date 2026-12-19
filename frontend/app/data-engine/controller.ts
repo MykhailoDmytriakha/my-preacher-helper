@@ -27,7 +27,8 @@ import { keepUncontestedDocumentTagFields } from './documentTagChoice';
 import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTextChoiceFields, readDocumentTextChoice, retryPrayerTextChoice } from './documentTextChoice';
 import { requiredDomainTargets } from './domainPolicy';
 import { editedRowGone, goneRowsCopy } from './editedRowGone';
-import { areDifferentTabManualParents, editorSlot, manualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity } from './editorIdentity';
+import { latestQueued, shownAfter } from './editedVersion';
+import { areDifferentTabManualParents, editorSlot, isActionOfSameTab, manualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, sharesEditorOpening } from './editorIdentity';
 import { hasLaterPendingExegeticalTitle } from './exegeticalPointCapture';
 import { readField, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
@@ -38,28 +39,30 @@ import { groupTextDecision, isGroupStatusComparison, projectGroupTextDecisions, 
 import { hardQuestionBasisConflict } from './hardQuestionBasisFields';
 import { orderedHardQuestionBasisReviews } from './hardQuestionBasisQueue';
 import { hardQuestionField, type HardQuestionFieldObservations } from './hardQuestionFieldAction';
-import { resolveHardQuestionPlacementReview } from './hardQuestionPlacementChoice';
+import { readHardQuestionPlacementReview, resolveHardQuestionPlacementReview } from './hardQuestionPlacementChoice';
 import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { hardQuestionThemeListPath } from './hardQuestionThemeLists';
-import { resolveHardQuestionThemeOrderReview, type HardQuestionThemeOrderChoices } from './hardQuestionThemeOrderReview';
+import { readHardQuestionThemeOrderReview, resolveHardQuestionThemeOrderReview, type HardQuestionThemeOrderChoices } from './hardQuestionThemeOrderReview';
 import { heldTitleAfterPlacement } from './heldOutlineTitle';
 import { liveSubmittedWork, sameLiveAtomicProof } from './liveSubmittedWork';
 import { chooseLocalPlacement } from './localPlacementChoice';
-import { outsideAnswer, projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
+import { addsOnlyStored, outsideAnswer, projectExactManualChoice, retainedAnchoredPlacementDraft, type ExactManualChoice } from './manualChoice';
 import { sameManualSources } from './manualReturnSources';
 import { manualConflictPath, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
-import { answersPlainFields, answersShownFields, besideComparedFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources } from './ordinaryAnswerChoice';
+import { answersPlainFields, answersShownFields, besideComparedFields, settledFields, assertOrdinaryAnswerScope, anchoredPlacementChoiceTail, ordinaryChoiceCheckpoint, ownAnswerScope, projectOrdinaryChoiceDependents, requireDocumentChoiceForBranch, reviewOrdinaryAnswerChoice, withLatestOwnWords, withReturnedWords, type ManualChoiceSources, type OrdinaryAnswerChoice } from './ordinaryAnswerChoice';
 import { projectOutlineParentChoice, readOutlineParentComparison, type OutlineTitleDecision } from './outlineParentChoice';
 import { readOutlinePointPlacementComparison, retryOutlinePointPlacement } from './outlinePointPlacement';
 import { keepUncontestedOutlineTitle, keepWrittenAgainTitles, sameOutlineTitleInput } from './outlineTitleEdit';
 import { oversizedNoteOpening } from './oversizedNoteCorrection';
+import { overlaps, readAnsweredLine, withStoredWords, shownSaves, type AnsweredLine, type ShownSaves } from './ownSaveLine';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames, unresolvedPreachDateField } from './preachDateChoice';
-import { confirmedExistingDeletion, equalValues, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
+import { confirmedExistingDeletion, diffFields, equalValues, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
 import { shouldRetainCheckpoint } from './recovery.client';
 import { recoveryChoiceFingerprint } from './recoveryChoice';
 import { separateRefusedSermonTail } from './refusedSermonSave';
 import { readServiceOrderTitleConflict, readTagColorConflict } from './rowConflictDetails';
 import { carryOrderedPreachDateFields, hasAutosaveRowFieldCaptures, isAutosaveRowFieldPath, missingAutosaveRowFieldTarget, rowDraftsFromOpening, stageReviewedRowFields, withQueuedRowFieldProofs } from './rowFieldAutosave';
+import { replaySavedChoiceDelta } from './savedDelta';
 import { readScratchPlacementReview } from './scratchPlacementAction';
 import { isReturnedSeriesField } from './seriesFieldAction';
 import { keepUncontestedSermonFields, queuedThoughtPlacementChoice, readSermonSettingComparison } from './sermonFieldChoice';
@@ -92,9 +95,8 @@ import { hasUnreadablePreparationCheck, hasUnreadableSermonChurch, hasUnreadable
 
 import type { ActionTime } from './actionClock';
 import type { DocumentWriteReceipt } from './commitReceipt';
-import type { CommitQueue, CommitRequest } from './commits';
+import type { ChoiceCheckpoint, CommitQueue, CommitRequest } from './commits';
 import type { AutosaveFieldStamp } from './documentFieldAction';
-import type { OrdinaryAnswerChoice } from './ordinaryAnswerChoice';
 import type { PlanCellEmergency } from './planCellEmergency';
 import type { RecoverySource } from './recoveryPresence';
 import type { RecoveryOrigin, VersionedRecovery } from './recoverySource';
@@ -180,6 +182,8 @@ export interface CheckpointRecoveryStore extends CheckpointStore {
   listResumableStudyNoteReturns?(owner: string, resource: ResourceRef): Promise<EditorRecord[]>;
   /** Move an unchanged note return to a fresh editor without creating another copy. */
   resumeStudyNoteReturn?(expected: EditorRecord, editorId: string): Promise<void>;
+  /** The page opened now goes on from the closed one: its words, its waiting Saves and its question. */
+  resumeClosedPage?(expected: EditorRecord, editorId: string): Promise<boolean>;
   listManualChoiceCopies?(owner: string, resource?: ResourceRef): Promise<RecoveryCheckpoint[]>;
   listUnreadable?(owner: string): Promise<UnreadableCheckpoint[]>;
   /** Atomic create-if-absent; recovery never overwrites an active editor checkpoint. */
@@ -243,6 +247,8 @@ interface ControllerOptions {
   /** Proven submitted intent for a fresh opening; an existing checkpoint takes precedence. */
   submittedCheckpoint?: SessionCheckpoint;
   autoSaveOnResume?: boolean;
+  /** The checkpoint is the one of the page that was open here before: it had shown all of its waiting Saves. */
+  resumedPage?: boolean;
   /** An active private form keeps ordinary root continuation outside its parent editor. */
   canFollowSubmittedWork?: () => boolean;
   manualReturnSources?: (requests: readonly CommitRequest[]) => Promise<ReadonlyMap<string, string>>;
@@ -277,6 +283,21 @@ export interface EditorState {
   manualWork?: boolean;
 }
 
+/** `saved`: other Saves waited beside the question, so the answer itself saved the decided fields. Nobody saves them again. */
+export interface ChoiceOutcome { saved: boolean }
+export interface FormSaveEvidence { action?: EditorCommitAction; retentionScope?: string }
+
+/** The person answered the comparison of the whole screen. Beside other waiting Saves the same comparison is read without their words. */
+const reviewIdentity = (compared: SessionCheckpoint, identity: string) =>
+  (read: (checkpoint: SessionCheckpoint) => { identity: string } | undefined | null, source: SessionCheckpoint): string =>
+    read(compared)?.identity === identity ? read(source)?.identity ?? identity : identity;
+
+/** What the person saved after the answered Save stays on the screen, unless it speaks of the compared fields. */
+function withLaterWords(record: EditorRecord, line: AnsweredLine): EditorRecord {
+  const draft = line.withLaterWords(record.checkpoint.draft);
+  return { ...record, checkpoint: { ...record.checkpoint, draft, dirty: !equalValues(draft, record.checkpoint.confirmed.value) } };
+}
+
 /** A single editor owns its checkpoint; the runtime owns delivery for every editor. */
 function captureSaveOptions(captured: SessionCheckpoint, pending: [string, SessionCheckpoint['pending'][string]][],
   captureScope?: string, pendingRemoval?: PendingRemovalOpening) {
@@ -305,6 +326,14 @@ function orderedQuestionActions(pending: readonly CommitRequest[]) {
  * field left at the words of the earlier Save, that older value would count as a new edit and replace the answer.
  * `only` keeps the rest to the fields that could not go on in the draft.
  */
+/**
+ * The fields the person typed over after the last waiting Save, as long as the decided screen holds exactly those words. The wording of the Save
+ * is an earlier one of his own there, so the answer keeps no copy of it: the words he left last are on the screen and go to the server.
+ */
+function typedOnScreen(tail: { base: DocumentData; value: DocumentData }, screen: DocumentData | null): string[][] {
+  return diffFields(tail.base, tail.value).map(({ path }) => [...path]).filter(path => sameManualSelection(tail.value, screen, manualConflictPath(path)));
+}
+
 function typedOutsideAnswer(tail: { base: DocumentData; value: DocumentData }, answer: DocumentData | null, answered: readonly string[][],
   only?: readonly ManualPath[]): { base: DocumentData; value: DocumentData } | undefined {
   const base = outsideAnswer(answer, tail.base, answered)!;
@@ -359,6 +388,11 @@ export class EditorController {
   private clearedCommits = 0;
   private atomicPending = new Map<string, AtomicCommitIdentity>();
 
+  /** Own Saves the server answered with a question. Every one of them stays on this screen until the person answers it. */
+  private readonly asked = new Map<string, CommitRequest>();
+  /** Which of them is on the screen now. */
+  private question: string | null = null;
+
   private readonly openingRequests: ReadonlySet<string>;
 
   private constructor(private readonly options: ControllerOptions, saved?: EditorRecord | null) {
@@ -371,11 +405,21 @@ export class EditorController {
     const latestGeneration = intents.reduce((latest, intent) => Math.max(latest, intent.generation), 0);
     const masked = saved && intents.some(intent => intent.generation === latestGeneration
       && !equalValues(saved.checkpoint.draft, intent.value));
-    this.openingRequests = new Set(masked ? [] : Object.keys(pending));
+    this.openingRequests = new Set(masked && !options.resumedPage ? [] : Object.keys(pending));
   }
 
+  /** A Save of this page, of one of its forms, or one this page opened with. */
   private readonly knowsRowTextRequest = (request: CommitRequest): boolean =>
-    request.editorId === this.options.editorId || this.openingRequests.has(request.id);
+    sharesEditorOpening(request.editorId, this.options.editorId) || this.openingRequests.has(request.id);
+
+  /** The person made it on this page. A button of the page saves through an editor of its own. */
+  private readonly inOwnLine = (request: CommitRequest): boolean => this.knowsRowTextRequest(request)
+    || (Object.hasOwn(this.session.checkpoint().pending, request.id) && isActionOfSameTab(request.editorId, this.options.editorId, this.options.snapshot.resource));
+
+  /** What a form of this page stands on besides its own copy. */
+  ownSaves(): { shownSaves: ShownSaves; knowsRowTextRequest: (request: CommitRequest) => boolean; inOwnLine: (request: CommitRequest) => boolean } {
+    return { shownSaves: shownSaves(this.session.checkpoint().pending), knowsRowTextRequest: this.knowsRowTextRequest, inOwnLine: this.inOwnLine };
+  }
 
   static async open(options: ControllerOptions): Promise<EditorController> {
     const saved = await options.store.read(options.owner, options.editorId);
@@ -415,6 +459,8 @@ export class EditorController {
         for (const request of orderActionProjections(requests)) {
           if (request.editorId === options.editorId || controller.session.checkpoint().pending[request.id]) await controller.applyCommit(request);
         }
+        // The queue lists its branches in no order of their own. The question before the reload was the one about the earliest Save.
+        if (controller.asked.size > 1) { controller.question = null; controller.showQuestion(true); }
       }
       return controller;
     } catch (error) {
@@ -687,12 +733,18 @@ export class EditorController {
     });
   }
 
-  applyHardQuestionThemeOrderReview(compared: SessionCheckpoint, identity: string, choices: HardQuestionThemeOrderChoices,
+  /** One comparison can show the fields of several waiting Saves. Each Save gets the answers about its own ones, in turn. */
+  async applyHardQuestionThemeOrderReview(compared: SessionCheckpoint, identity: string, choices: HardQuestionThemeOrderChoices,
     choiceTime: ActionTime | null): Promise<void> {
-    return this.applyHardQuestionReview(compared, (source, pending) => {
+    const shownAs = reviewIdentity(compared, identity), shown = readHardQuestionThemeOrderReview(compared)?.fields ?? [];
+    let rest: HardQuestionThemeOrderChoices = {};
+    await this.applyHardQuestionReview(compared, (source, pending) => {
+      const asked = new Set(readHardQuestionThemeOrderReview(source)?.fields.map(({ id }) => id));
+      const [own, others] = [true, false].map(mine => Object.fromEntries(Object.entries(choices).filter(([id]) => asked.has(id) === mine)));
+      rest = others;
       const ordered = orderedQuestionRequests(source, pending);
       const original = orderedQuestionActions(ordered);
-      const { value, reviewedText, reviewedBases, groupTitle } = resolveHardQuestionThemeOrderReview(source, identity, choices);
+      const { value, reviewedText, reviewedBases, groupTitle } = resolveHardQuestionThemeOrderReview(source, shownAs(readHardQuestionThemeOrderReview, source), own);
       if (groupTitle && !Object.keys(original).length && !reviewedText.length && !reviewedBases.length) {
         return { value, force: true, action: { kind: 'hard-question-group-title', groupTitle: { ...groupTitle, time: choiceTime } } };
       }
@@ -702,12 +754,20 @@ export class EditorController {
         hardQuestionBasisReviews: basisReviews,
       } : undefined };
     });
+    if (!Object.keys(rest).length) return;
+    const open = this.session.checkpoint(), next = readHardQuestionThemeOrderReview(open);
+    // Only what he has already compared: other words there are a new question. A field of a window is answered in its window.
+    if (next?.fields.every(field => Object.hasOwn(rest, field.id) && shown.some(({ id, mine, theirs }) =>
+      id === field.id && equalValues(mine, field.mine) && equalValues(theirs, field.theirs)))) {
+      await this.applyHardQuestionThemeOrderReview(open, next.identity, rest, choiceTime);
+    }
   }
 
   applyHardQuestionPlacementReview(compared: SessionCheckpoint, identity: string, choice: 'local' | 'remote',
     choiceTime: ActionTime | null): Promise<void> {
+    const shownAs = reviewIdentity(compared, identity);
     return this.applyHardQuestionReview(compared, (source, pending) => ({
-      value: resolveHardQuestionPlacementReview(source, identity, choice), force: true,
+      value: resolveHardQuestionPlacementReview(source, shownAs(readHardQuestionPlacementReview, source), choice), force: true,
       action: { kind: 'document-metadata', time: choiceTime, hardQuestionPlacementReviewed: true,
         hardQuestionFieldReview: { fields: [], original: orderedQuestionActions(orderedQuestionRequests(source, pending)) } },
     }));
@@ -725,11 +785,14 @@ export class EditorController {
         throw Object.assign(new Error('The compared theme save changed'), { code: 'decision-changed' });
       }
       this.assertChoiceAuthority(initial);
-      const pending = (await commits.list()).filter(entry => Object.hasOwn(initial.pending, entry.id));
+      const requests = await commits.list();
+      const held = requests.filter(entry => Object.hasOwn(initial.pending, entry.id));
       this.assertRecoveryChoice(expected);
-      const answered = pending.filter(entry => entry.state === 'conflict' && entry.result?.kind === 'conflict');
-      const [request] = answered;
-      if (pending.length !== pendingIds.length || answered.length !== 1 || pending.some(entry =>
+      const answered = held.filter(entry => entry.state === 'conflict' && entry.result?.kind === 'conflict');
+      const request = answered.find(entry => entry.id === this.question) ?? answered[0];
+      const own = request && ownAnswerScope(request, requests, this.shownHere), line = own ? readAnsweredLine(own, requests, initial.pending) : undefined;
+      const pending = line ? own! : held, ids = pending.map(entry => entry.id);
+      if ((!line && (pending.length !== pendingIds.length || answered.length !== 1)) || pending.some(entry =>
         !equalValues(entry.baseline.resource, initial.confirmed.resource) || (entry !== request &&
           (entry.state !== 'queued' || entry.command)))) {
         throw Object.assign(new Error('Resolve the compared theme save separately'), { code: 'other-changes-first' });
@@ -748,8 +811,9 @@ export class EditorController {
           || !equalValues(source, compared) || [...this.pendingCaptures.boundary()].some(attempt => !captures.has(attempt))) {
           throw Object.assign(new Error('The compared theme save changed'), { code: 'decision-changed' });
         }
-        const { value, action, force } = project(source, pending);
-        const session = DataSession.restore({ ...source, pending: {} });
+        const shown = line ? line.view(source) : source;
+        const { value, action, force } = project(shown, pending);
+        const session = DataSession.restore({ ...shown, pending: {} });
         session.acceptRemote();
         session.edit(value);
         const next = session.checkpoint();
@@ -758,13 +822,16 @@ export class EditorController {
           throw Object.assign(new Error('The choice could not be captured'), { code: 'decision-changed' });
         }
         if (replacement) session.applyCommit(replacement);
-        projected = { ...record, checkpoint: session.checkpoint(), completedCommits: [...new Set([...(record.completedCommits ?? []), ...pendingIds])] };
-        return { editorRecords: [projected], manualRecoveries: [], replacements: replacement ? [replacement] : [] };
-      }, { roots: [request], included: new Set(pendingIds.filter(id => id !== request.id)),
+        projected = { ...record, checkpoint: session.checkpoint(), completedCommits: [...new Set([...(record.completedCommits ?? []), ...ids])] };
+        const beside = line && this.restoreBeside(projected, line, replacement ? [replacement] : []);
+        if (beside) projected = beside.record;
+        return { editorRecords: [projected], manualRecoveries: [], replacements: beside?.replacements ?? (replacement ? [replacement] : []) };
+      }, { roots: [request], included: new Set(ids.filter(id => id !== request.id)),
         placementChoice: new Map([[request.id, compared.remoteCandidate]]) });
       if (!source || !projected) throw new Error('The chosen theme checkpoint was not captured');
       await this.applyChoiceProjection(source, projected, captures);
-      await commits.finishCancellation('', pendingIds);
+      await commits.finishCancellation('', ids);
+      if (this.showQuestion()) await this.persist();
     });
   }
 
@@ -827,7 +894,7 @@ export class EditorController {
         throw Object.assign(new Error('Resolve the conflict before saving'), { code: 'resolve-version-first' });
       }
       const options = { ...captureSaveOptions(checkpoint, Object.entries(checkpoint.pending)), action: gesture,
-        rowTextReceipts: this.session.getRowTextReceipts(), knowsRowTextRequest: this.knowsRowTextRequest,
+        rowTextReceipts: this.session.getRowTextReceipts(), knowsRowTextRequest: this.knowsRowTextRequest, inOwnLine: this.inOwnLine,
         checkpoint: (request: CommitRequest) => {
           const saved = DataSession.restore(checkpoint);
           saved.applyCommit(request);
@@ -977,7 +1044,7 @@ export class EditorController {
           return { ...record, checkpoint: session.checkpoint(), completedCommits: completed };
         };
         const options = { ...captureSaveOptions(submission, pending, captureScope, pendingRemoval), checkpoint: projectCheckpoint,
-          rowTextReceipts: this.session.getRowTextReceipts(), knowsRowTextRequest: this.knowsRowTextRequest,
+          rowTextReceipts: this.session.getRowTextReceipts(), knowsRowTextRequest: this.knowsRowTextRequest, inOwnLine: this.inOwnLine,
           ...(capturedAction && !captured.guardedScratchText && { action: capturedAction }), ...(scratchRemovalValue && { scratchRemoval: true as const }), noteContent: capturedContent, planCellSaveIds, serviceOrderInput, serviceOrderComparison };
         const saved = async () => {
           const capture = onCaptured ? await this.options.commits!.saveWithReceipt(this.options.editorId, submission, options) : null;
@@ -1026,8 +1093,12 @@ export class EditorController {
     this.manualRequests.add(request.id);
     if (this.completedCommits.includes(request.id) || checkpoint.pending[request.id]) return this.enqueue(() => this.applyCommit(request));
     if (!checkpoint.draft) throw new Error('The document was deleted while its form was open');
-    this.session.edit(projectManualSelection(checkpoint.draft, request.value, selection));
-    this.session.registerCommit(request.id, this.session.checkpoint().editGeneration, request.value, request.command?.operationId);
+    const { value } = request, opening = request.predecessor ? checkpoint.pending[request.predecessor]?.value : request.baseline.value;
+    // The form opened on a copy of its own. Only what it changed goes on the page: the rest of its fields can be newer there.
+    const onPage = (document: DocumentData) => projectManualSelection(document,
+      (opening && replaySavedChoiceDelta(request.baseline.resource, opening, value, document)) ?? value, selection);
+    this.session.edit(onPage(checkpoint.draft));
+    this.session.registerFormCommit(request, onPage);
     this.durable = false;
     this.emit();
     return this.enqueue(() => this.applyCommit(request));
@@ -1080,6 +1151,7 @@ export class EditorController {
       const retaining = this.preserveDraftOnObservation() ? undefined : this.retainRemovedPlanCells(snapshot);
       const settlement = retaining && await retaining;
       this.session.observe(snapshot, { source, preserveDraft: this.preserveDraftOnObservation() });
+      this.showQuestion();
       await this.persist(settlement && (async () => {
         for (const [id, text] of settlement.settled) this.options.planCellEmergency?.settleRetained(id, text);
         await Promise.allSettled(settlement.replaced.map(async copy => copy.discard()));
@@ -1165,8 +1237,8 @@ export class EditorController {
   }
 
   /** Explicitly replace a terminal conflict only; unknown remote outcomes cannot be discarded. */
-  acceptRemote(selection?: readonly ManualPath[], expected?: EditorRecord, titles?: readonly OutlineTitleDecision[]): Promise<void> {
-    const captures = this.pendingCaptures.boundary();
+  acceptRemote(selection?: readonly ManualPath[], expected?: EditorRecord, titles?: readonly OutlineTitleDecision[], evidence?: FormSaveEvidence): Promise<ChoiceOutcome> {
+    const captures = this.pendingCaptures.boundary(), outcome = { saved: false };
     // The draft as the person chose; typing that lands before this queued choice runs is kept.
     const atChoice = this.session.checkpoint().draft;
     return this.enqueueChoice(async () => {
@@ -1190,7 +1262,7 @@ export class EditorController {
       }
       const cancelled = Object.keys(this.session.checkpoint().pending);
       if (this.options.commits && cancelled.length && !isDirectLegacyDocumentIntent(cancelled, this.prepared?.operationId)) {
-        await this.resolveCommitChoice('remote', captures, selection, expected, undefined, { draft: atChoice, refused: refusedWork }, undefined, titles);
+        outcome.saved = await this.resolveCommitChoice('remote', captures, selection, expected, undefined, { draft: atChoice, refused: refusedWork }, undefined, titles, evidence);
         return;
       }
       const retained = projectOutlineParentChoice(before.confirmed, atChoice, before.remoteCandidate, before.conflicts, 'remote', titles)
@@ -1218,12 +1290,12 @@ export class EditorController {
       this.result = null;
       await this.persist();
       if (this.options.commits && cancelled.length) await this.options.commits.finishCancellation(this.options.editorId, cancelled);
-    });
+    }).then(() => outcome);
   }
 
   /** Keep local conflict fields after terminal refusal, without replacing remote siblings. */
-  keepLocal(selection?: readonly ManualPath[], amendment?: { base: DocumentData; value: DocumentData }, expected?: EditorRecord, choiceTime?: ActionTime | null, titles?: readonly OutlineTitleDecision[]): Promise<void> {
-    const captures = this.pendingCaptures.boundary();
+  keepLocal(selection?: readonly ManualPath[], amendment?: { base: DocumentData; value: DocumentData }, expected?: EditorRecord, choiceTime?: ActionTime | null, titles?: readonly OutlineTitleDecision[], evidence?: FormSaveEvidence): Promise<ChoiceOutcome> {
+    const captures = this.pendingCaptures.boundary(), outcome = { saved: false };
     const correction = amendment ? JSON.parse(JSON.stringify(amendment)) as typeof amendment : undefined;
     return this.enqueueChoice(async () => {
       this.assertRecoveryChoice(expected);
@@ -1257,7 +1329,7 @@ export class EditorController {
       assertCouncilTopicChoice(this.result);
       requireFreshGeneration(this.result, submittedGeneration, checkpoint.remoteCandidate);
       if (this.options.commits && cancelled.length && !isDirectLegacyDocumentIntent(cancelled, this.prepared?.operationId)) {
-        await this.resolveCommitChoice('local', captures, selection, expected, correction, undefined, choiceTime, titles);
+        outcome.saved = await this.resolveCommitChoice('local', captures, selection, expected, correction, undefined, choiceTime, titles, evidence);
         return;
       }
       // Validate recovery before retiring its only durable terminal receipt.
@@ -1291,7 +1363,7 @@ export class EditorController {
       this.result = null;
       await this.persist();
       if (this.options.commits && cancelled.length) await this.options.commits.finishCancellation(this.options.editorId, cancelled);
-    });
+    }).then(() => outcome);
   }
 
   hasChoiceAuthority(checkpoint = this.session.checkpoint()): boolean {
@@ -1308,11 +1380,12 @@ export class EditorController {
       new Error('Resolve the saved change from its original form or recover that form first'), { code: PENDING_DELIVERY_FIRST });
   }
 
-  /** A form may resolve only its fields; unrelated unsent editor work needs its own decision. */
+  /** A form may resolve only its fields; unrelated unsent editor work needs its own decision. Words of a waiting Save are not unsent. */
   assertManualResolution(selection?: readonly ManualPath[], checkpoint = this.session.checkpoint()): void {
     this.assertCurrent();
-    if (selection && checkpoint.confirmed.value && checkpoint.draft && !equalValues(checkpoint.draft,
-      projectManualSelection(checkpoint.confirmed.value, checkpoint.draft, selection))) {
+    const { confirmed, draft } = checkpoint, waiting = latestQueued(checkpoint), saved = waiting && shownAfter(waiting);
+    if (selection && confirmed.value && draft && !equalValues(draft, projectManualSelection(confirmed.value, draft, selection))
+      && !(saved && addsOnlyStored(projectManualSelection(saved, draft, selection), draft, confirmed.value))) {
       throw Object.assign(new Error('Save or resolve other document changes before resolving this form'), { code: 'other-changes-first' });
     }
   }
@@ -1584,9 +1657,35 @@ export class EditorController {
     if (request.result && ['acknowledged', 'conflict', 'refused'].includes(request.state)) this.result = request.result;
     if (this.session.applyCommit(request, this.knowsRowTextRequest(request))) this.completedCommits.push(request.id);
     if (request.state === 'acknowledged') this.followReplacementAfterDelivery();
+    this.keepQuestion(request);
     // Cancelled elsewhere with nothing of ours left in flight: the old refusal or conflict answers nothing.
     if (request.state === 'cancelled' && !this.prepared && !Object.keys(this.session.checkpoint().pending).length) this.result = null;
     await this.persist();
+  }
+
+  /** The answer to one Save cannot take away the question about another one. */
+  private keepQuestion(request: CommitRequest): void {
+    const { pending } = this.session.checkpoint();
+    if (request.state !== 'conflict' || !pending[request.id]) this.asked.delete(request.id);
+    else {
+      this.asked.set(request.id, request);
+      if (this.asked.size === 1) { this.question = request.id; return; }
+    }
+    // A second question waits for its turn: the one on the screen stays there.
+    this.showQuestion(true);
+  }
+
+  /** Questions are asked one by one, the earliest Save first. */
+  private showQuestion(again = false): boolean {
+    const { pending } = this.session.checkpoint();
+    for (const id of this.asked.keys()) if (!pending[id]) this.asked.delete(id);
+    const [first] = [...this.asked.values()].sort((one, other) => pending[one.id].generation - pending[other.id].generation);
+    const open = this.asked.get(this.question ?? '') ?? first;
+    this.question = open?.id ?? null;
+    if (!open) return false;
+    this.session.ask(open, again, [...this.asked.values()].filter(other => other !== open));
+    this.result = open.result;
+    return true;
   }
 
   private assertRecoveryChoice(expected?: EditorRecord): void {
@@ -1636,7 +1735,8 @@ export class EditorController {
   private async resolveCommitChoice(choice: 'local' | 'remote', captures: ReadonlySet<object>,
     selection?: readonly ManualPath[], expected?: EditorRecord,
     correction?: { base: DocumentData; value: DocumentData },
-    remoteChoice?: { draft: DocumentData | null; refused: boolean }, choiceTime?: ActionTime | null, titles?: readonly OutlineTitleDecision[]): Promise<void> {
+    chosen?: { draft: DocumentData | null; refused: boolean }, choiceTime?: ActionTime | null, titles?: readonly OutlineTitleDecision[],
+    evidence?: FormSaveEvidence): Promise<boolean> {
     if (this.prepared) throw Object.assign(new Error('Resolve pending commands before replacing saved intent'), { code: PENDING_DELIVERY_FIRST });
     const shownCollection = expected?.checkpoint.confirmed.resource.collection;
     if (expected && !selection && !correction && (shownCollection === 'prayerRequests' || shownCollection === 'planTemplates' || shownCollection === 'tags'
@@ -1646,10 +1746,15 @@ export class EditorController {
       || (shownCollection === 'studyNotes' && (readReturnedCommentText(expected.checkpoint) || readStudyNoteReturnComparison(expected.checkpoint))))) {
       expected = await this.refreshDocumentTextChoice(expected);
     }
-    const cancelled = Object.keys(this.session.checkpoint().pending);
-    const selected = expected ? Object.keys(expected.checkpoint.pending) : undefined;
-    const shown = this.record();
-    const ordinary = !selection && !correction ? await this.ordinaryAnswerFor(cancelled) : undefined;
+    const { ordinary, line, scope } = await this.answerFor(Object.keys(this.session.checkpoint().pending), selection, correction);
+    // One writer is one person on this screen: after a reload the page continues Saves of the page that was here before.
+    const sameWriter = Boolean(ordinary && (ordinary.scope.every(request => request.editorId === ordinary.first.editorId) || ordinary.scope.every(this.shownHere)));
+    const atQuestion = (checkpoint: SessionCheckpoint) => line ? line.view(checkpoint) : ordinary?.answer.kind === 'conflict' ? withStoredWords(checkpoint) : checkpoint;
+    const onScreen = this.record();
+    const shown = { ...onScreen, checkpoint: atQuestion(onScreen.checkpoint) };
+    const remoteChoice = chosen && { ...chosen, draft: atQuestion({ ...onScreen.checkpoint, draft: chosen.draft }).draft };
+    const cancelled = Object.keys(shown.checkpoint.pending);
+    const selected = line ? scope : expected ? Object.keys(expected.checkpoint.pending) : undefined;
     const groupReview = ordinary && readGroupTextReview(shown.checkpoint);
     const councilReview = ordinary && readCouncilTopicTextReview(shown.checkpoint);
     const textReview = councilReview || groupReview;
@@ -1668,7 +1773,7 @@ export class EditorController {
         throw Object.assign(new Error('The section entry has been deleted'), { code: 'topic-gone' });
       }
       if (textReview.remaining.length > 1) {
-        const { groupTextReview: _review, ...checkpoint } = shown.checkpoint;
+        const { groupTextReview: _review, ...checkpoint } = onScreen.checkpoint;
         const next = councilReview ? councilTopicTextDecision(councilReview.remaining[0], choice, choiceTime ?? null)
           : groupTextDecision(groupReview!.remaining[0], choice, choiceTime);
         const decisions = [...textReview.decisions, next];
@@ -1683,9 +1788,9 @@ export class EditorController {
           return projected;
         });
         if (!projected) throw new Error('Group text review checkpoint was not captured');
-        await this.applyChoiceProjection(shown.checkpoint, projected, captures, undefined, true);
+        await this.applyChoiceProjection(onScreen.checkpoint, projected, captures, undefined, true);
         await this.persistGroupTextEdit();
-        return;
+        return false;
       }
     }
     const sourceNoteComparison = readSourceNoteLinkComparison(shown.checkpoint);
@@ -1720,12 +1825,12 @@ export class EditorController {
       }
       savedPlan = live;
     }
-    let source: SessionCheckpoint | undefined;
+    let source: SessionCheckpoint | undefined, screenAtChoice: SessionCheckpoint | undefined;
     let projected: EditorRecord | undefined;
-    let anchoredChoice: string | undefined;
+    let anchoredChoice: string | undefined, saved = false;
     const ids = ordinary ? [ordinary.first.id] : selected ?? cancelled;
     const decidingEditor = ordinary || selected ? '' : this.options.editorId;
-    await this.options.commits!.cancelWithCheckpoint(decidingEditor, ids, retired => {
+    const decide = (retired: CommitRequest[]): Exclude<ChoiceCheckpoint, EditorRecord[]> => {
         this.assertCurrent();
         this.assertRecoveryChoice(expected);
         const checkpoint = expected?.checkpoint;
@@ -1741,7 +1846,7 @@ export class EditorController {
           throw Object.assign(new Error('Another saved change appeared during the field choice'), { code: 'decision-changed' });
         }
         if (ordinary) {
-          if (ordinary.scope.length > 1) this.assertRecoveryChoice(shown);
+          if (ordinary.scope.length > 1 || line) this.assertRecoveryChoice(onScreen);
           assertOrdinaryAnswerScope(ordinary, retired);
         }
         // A newer explicit Save owns its capture. Do not checkpoint later RAM over it.
@@ -1749,10 +1854,10 @@ export class EditorController {
           throw Object.assign(new Error('Finish the later Save before replacing saved intent'), { code: PENDING_DELIVERY_FIRST });
         }
         const record = this.record();
-        source = record.checkpoint;
+        screenAtChoice = record.checkpoint;
+        source = atQuestion(record.checkpoint);
         this.assertChoiceAuthority(source);
         this.assertManualResolution(selection, source);
-        const sameWriter = ordinary && ordinary.scope.every(request => request.editorId === ordinary.first.editorId);
         const returned: string[][] = [];
         if (ordinary && !ordinary.branched) {
           const track = sameWriter ? returned : undefined;
@@ -1817,7 +1922,7 @@ export class EditorController {
           const decisions = last ? [...review.decisions, last] : review.decisions;
           const chosen = council ? projectCouncilTopicTextDecisions(council, decisions) : projectGroupTextDecisions(group!, decisions);
           if (!chosen) throw Object.assign(new Error('The reviewed field changed'), { code: 'decision-changed' });
-          const tailOpening = sameWriter ? source.pending[ordinary.first.id].value : null;
+          const tailOpening = sameWriter ? source.pending[ordinary!.first.id].value : null;
           // The answer is about its field alone. «Mine» is the latest wording the person sees, so later words follow a field
           // answered that way. A field answered with the stored version leaves its own later words behind, and only those.
           const answeredMine = (path: readonly string[]) => decisions.some(decision => decision.side === 'local' && equalValues(decision.path, path));
@@ -2184,7 +2289,8 @@ export class EditorController {
             session.retainStudyNoteBodyAfterChoice(ordinary.first.value, source.draft, ordinary.answer.conflicts);
           }
         }
-        if (typedSince && (choice === 'remote' || !answersPlainFields(ordinary!))) {
+        // A choice of its own kind (a place, a removal) has already put them aside.
+        if (typedSince && (choice === 'remote' || !answersPlainFields(ordinary!) || (!anchoredChoice && !retainedPlacementTail))) {
           // The answer is about the compared field alone. Everything else typed since goes on in its own field.
           preservePlacementTail(ordinary!.first.id, typedOutsideAnswer(typedSince, session.checkpoint().draft, decided.conflicts.map(({ path }) => path)),
             false, decided.conflicts);
@@ -2447,7 +2553,9 @@ export class EditorController {
         }
         const { confirmed, draft } = projected.checkpoint;
         const recovery = projectOrdinaryChoiceDependents(record.owner, ordinary, confirmed, draft,
-          retired, choice === 'local' ? record.editorId : undefined, selection || correction ? [] : settledFields(ordinary, source, decided.conflicts.map(({ path }) => path)));
+          retired, choice === 'local' ? record.editorId : undefined, selection || correction ? [] : [
+            ...settledFields(ordinary, source, decided.conflicts.map(({ path }) => path)),
+            ...(typedSince && !ordinary.branched && ordinary.scope.every(request => source!.pending[request.id]) ? typedOnScreen(typedSince, draft) : [])]);
         // Taking the saved version of a row the other device deleted drops the row; the words written in it wait as a copy of their own.
         const goneRows = choice === 'remote' && !selection && !correction ? editedRowGone(decided, 'recovery') : undefined;
         const goneCopy = goneRows && goneRowsCopy(decided, goneRows);
@@ -2455,26 +2563,84 @@ export class EditorController {
           decided, confirmed, goneCopy.base, goneCopy.value);
         return { ...recovery, editorRecords: [projected, ...recovery.editorRecords, ...retainedPlacementTail ? [retainedPlacementTail] : [],
           ...removedRowCopy ? [removedRowCopy] : []], replacements };
+    };
+    await this.options.commits!.cancelWithCheckpoint(decidingEditor, ids, retired => {
+        const decided = decide(line ? line.chain(retired) : retired);
+        if (!line || !projected) return decided;
+        const record = projected, result = 'editorRecords' in decided ? decided : { editorRecords: [decided], manualRecoveries: [] };
+        const beside = this.restoreBeside(ordinary ? record : withLaterWords(record, line), line, 'replacements' in result ? result.replacements ?? [] : [], evidence);
+        projected = beside.record;
+        saved = beside.replacements.length > line.renewed.length;
+        return { ...result, editorRecords: result.editorRecords.map(item => item === record ? beside.record : item), replacements: beside.replacements };
       }, ordinary ? { roots: [ordinary.first], ...((sourceNoteTail || placeTail) && { retained: new Set<string>() }), ...(savedOrder && { placementChoice: new Map([[ordinary.first.id, savedOrder]]) }), ...(reviewingText && { groupTextReview: true as const }) }
-        : selection ? { assertScope: requests => requireDocumentChoiceForBranch(cancelled, requests) } : undefined);
-    if (!source || !projected) throw new Error('Choice checkpoint projection was not captured');
-    await this.applyChoiceProjection(source, projected, captures, reviewingText ? ordinary?.first.id : anchoredChoice);
-    await this.options.commits!.finishCancellation(ordinary ? '' : this.options.editorId, ordinary ? ids : cancelled);
+        : selection || line ? { assertScope: requests => { if (!line) requireDocumentChoiceForBranch(cancelled, requests); } } : undefined);
+    if (!source || !screenAtChoice || !projected) throw new Error('Choice checkpoint projection was not captured');
+    await this.applyChoiceProjection(screenAtChoice, projected, captures, reviewingText ? ordinary?.first.id : anchoredChoice);
+    await this.options.commits!.finishCancellation(ordinary || line ? '' : this.options.editorId, ordinary || line ? ids : cancelled);
+    if (!this.showQuestion()) return saved;
+    await this.persist();
+    return true;
   }
 
-  private async ordinaryAnswerFor(held: readonly string[]) {
+  /** The decided fields are saved now, and the Saves the answer does not speak for come back beside them. */
+  private restoreBeside(record: EditorRecord, line: AnsweredLine, made: readonly CommitRequest[],
+    evidence?: FormSaveEvidence): { record: EditorRecord; replacements: CommitRequest[] } {
+    const session = DataSession.restore(record.checkpoint), { confirmed, draft, dirty, conflicts } = record.checkpoint;
+    const replacements = [...made];
+    if (!made.length && dirty && !conflicts.length && confirmed.value && draft) {
+      const replacement = this.options.commits!.choiceReplacement(record.editorId, record.checkpoint, evidence);
+      if (replacement) { session.applyCommit(replacement); replacements.push(replacement); }
+    }
+    return { record: { ...record, checkpoint: line.restore(session.checkpoint()) },
+      replacements: [...line.renewed, ...replacements.map(request => line.beside.length ? { ...request, madeAfter: [...line.beside] } : request)] };
+  }
+
+  /** An own Save whose words are on this screen. */
+  private readonly shownHere = (request: CommitRequest): boolean => {
+    const intent = this.session.checkpoint().pending[request.id];
+    return Boolean(intent) && !intent.borrowedManualScope && this.inOwnLine(request);
+  };
+
+  /** A form answers for its own fields. What the page saved after it only waited behind that Save and goes on by itself. */
+  private formAnswer(request: CommitRequest, requests: readonly CommitRequest[], always = false): { line?: AnsweredLine; scope?: string[] } {
+    const own = ownAnswerScope(request, requests, this.shownHere);
+    const generation = this.session.checkpoint().editGeneration;
+    const line = own && readAnsweredLine(own, requests, this.session.checkpoint().pending, index =>
+      ({ id: this.options.operationId(), editorId: this.options.editorId, editGeneration: generation + index + 1 }), always);
+    return line ? { line, scope: own.map(({ id }) => id) } : {};
+  }
+
+  /** The answered Save this choice is about, every later own Save that goes with it, and those that wait beside them. */
+  private async answerFor(held: readonly string[], selection: readonly ManualPath[] | undefined, correction: unknown):
+    Promise<{ ordinary?: OrdinaryAnswerChoice; line?: AnsweredLine; scope?: string[] }> {
     const requests = await this.options.commits!.list();
     this.assertCurrent();
+    const { pending, conflicts } = this.session.checkpoint(), shownHere = this.shownHere;
     const answered = requests.filter(request => held.includes(request.id) && ['conflict', 'refused'].includes(request.state));
-    if (!answered.length) return null;
+    if (!answered.length) return {};
+    if (selection || correction) {
+      const asked = answered.filter(request => readManualScopeIdentity(request.editorId)
+        && (request.result?.kind !== 'conflict' || request.result.conflicts.some(({ path }) => selection?.some(field => overlaps(field, manualConflictPath(path))))));
+      return asked.length === 1 ? this.formAnswer(asked[0], requests) : {};
+    }
+    // The question on the screen is about a Save of a window. The page answers that one. After a reload the window is gone, and
+    // nobody else will save the decided fields.
+    const ofWindow = answered.find(request => request.id === this.question && readManualScopeIdentity(request.editorId) && shownHere(request));
+    if (ofWindow) {
+      const answer = this.formAnswer(ofWindow, requests, this.options.resumedPage);
+      if (answer.line) return answer;
+    }
     const manualChoices = await this.options.manualChoiceSources?.(requests);
     this.assertCurrent();
-    const ordinary = answered.flatMap(request => reviewOrdinaryAnswerChoice(request, requests, manualChoices) ?? []);
-    if (!ordinary.length) return null;
-    if (answered.length !== 1 || (this.result && this.result.operationId !== ordinary[0].first.id)) {
-      throw Object.assign(new Error('Resolve the saved answers separately'), { code: 'other-changes-first' });
-    }
-    return ordinary[0];
+    const choices = answered.flatMap(request => reviewOrdinaryAnswerChoice(request, requests, manualChoices, shownHere) ?? []);
+    const speaksFor = ({ first }: OrdinaryAnswerChoice) => first.result?.kind === 'conflict'
+      && first.result.conflicts.some(({ path }) => conflicts.some(shown => equalValues(shown.path, path)));
+    const choice = choices.find(({ first }) => first.id === this.result?.operationId) ?? choices.find(speaksFor) ?? choices[0];
+    if (!choice) return {};
+    const line = readAnsweredLine(choice.scope, requests, pending);
+    if (!line) return { ordinary: choice };
+    const chain = line.chain(choice.scope);
+    return { ordinary: { ...choice, first: chain[0], scope: chain }, line };
   }
 
   private async applyChoiceProjection(source: SessionCheckpoint, projected: EditorRecord, captures: ReadonlySet<object>,
@@ -2526,10 +2692,12 @@ export class EditorController {
     throw Object.assign(new Error('Another document action arrived during the position choice'), { code: PENDING_DELIVERY_FIRST });
   }
 
-  resolveExactManualChoice(decision: ExactManualChoice, recheck: () => void): Promise<void> {
+  /** `evidence` is what the form's Save would carry: when other Saves wait beside the question, the answer saves the form's fields itself. */
+  async resolveExactManualChoice(decision: ExactManualChoice, recheck: () => void, evidence?: (decided: DocumentData | null) => FormSaveEvidence): Promise<ChoiceOutcome> {
     const captures = this.pendingCaptures.boundary();
     const expected = this.captureRecoveryChoice();
-    return this.enqueueChoice(async () => {
+    let saved = false;
+    await this.enqueueChoice(async () => {
       if (!this.options.commits) throw new Error('An exact choice requires the commit queue');
       recheck();
       this.assertRecoveryChoice(expected);
@@ -2540,6 +2708,8 @@ export class EditorController {
       if (this.options.publishStoredChoice) await this.options.publishStoredChoice(decision.stored);
       let source: SessionCheckpoint | undefined;
       let projected: EditorRecord | undefined;
+      const { line } = decision.closedManualSource ? {} : this.formAnswer(decision.request, await this.options.commits.list());
+      this.assertCurrent();
       await this.options.commits.cancelWithCheckpoint('', [decision.request.id], retired => {
         this.assertCurrent();
         recheck();
@@ -2549,8 +2719,18 @@ export class EditorController {
         }
         const record = this.record();
         source = record.checkpoint;
-        const records = projectExactManualChoice(record, decision, retired);
+        // Every Save of this line was on the screen: its later words stay there, none of them becomes a copy.
+        const records = line ? projectExactManualChoice({ ...record, checkpoint: line.view(source) },
+          { ...decision, ...(decision.privateStage && { privateStage: { ...decision.privateStage, predecessorId: decision.request.id } }) },
+          line.chain(retired).map(({ retainedAfterChoice: _kept, ...request }) => request)) : projectExactManualChoice(record, decision, retired);
         [projected] = records;
+        if (line) projected = withLaterWords(projected, line);
+        if (line && !decision.hardQuestionReview) {
+          const { record: decided, replacements } = this.restoreBeside(projected, line, [], evidence?.(projected.checkpoint.draft));
+          projected = decided;
+          saved = true;
+          return { editorRecords: [decided, ...records.slice(1)], manualRecoveries: [], replacements };
+        }
         if (decision.closedManualSource) {
           if (decision.choice !== 'remote' || retired.length !== 1 || records.length !== 1 || projected.checkpoint.dirty) {
             throw Object.assign(new Error('The shown Save has other changes'), { code: 'decision-changed' });
@@ -2559,7 +2739,12 @@ export class EditorController {
         }
         const hardQuestionReview = decision.hardQuestionReview;
         const basisReview = hardQuestionReview?.basis?.removed ? undefined : hardQuestionReview?.basis;
-        if (!hardQuestionReview || (!projected.checkpoint.dirty && !hardQuestionReview.text?.confirmedLists && !basisReview?.fields.length)) return records;
+        if (!hardQuestionReview || (!projected.checkpoint.dirty && !hardQuestionReview.text?.confirmedLists && !basisReview?.fields.length)) {
+          const beside = line && this.restoreBeside(projected, line, []);
+          if (!beside) return records;
+          projected = beside.record;
+          return { editorRecords: [projected, ...records.slice(1)], manualRecoveries: [], replacements: beside.replacements };
+        }
         const session = DataSession.restore(projected.checkpoint);
         const replacement = this.options.commits!.choiceReplacement(record.editorId, projected.checkpoint, {
           retentionScope: hardQuestionReview.scopeId,
@@ -2569,12 +2754,16 @@ export class EditorController {
         if (!replacement) throw Object.assign(new Error('The shown question choice could not be saved'), { code: 'decision-changed' });
         session.applyCommit(replacement);
         projected = { ...projected, checkpoint: session.checkpoint() };
-        return { editorRecords: [projected, ...records.slice(1)], manualRecoveries: [], replacements: [replacement] };
+        const beside = line && this.restoreBeside(projected, line, [replacement]);
+        if (beside) projected = beside.record;
+        return { editorRecords: [projected, ...records.slice(1)], manualRecoveries: [], replacements: beside?.replacements ?? [replacement] };
       }, { roots: [decision.request] });
       if (!source || !projected) throw new Error('Choice checkpoint projection was not captured');
       await this.applyChoiceProjection(source, projected, captures);
       await this.options.commits.finishCancellation('', [decision.request.id]);
+      if (this.showQuestion()) await this.persist();
     });
+    return { saved };
   }
 
   private async finishAcknowledgements(): Promise<void> {

@@ -2,6 +2,7 @@ import { boundedCapturedActionTime } from './actionClock';
 import { isAuthoredStringList } from './authoredStringList';
 import { provesStandaloneCreation } from './deletionOrdering';
 import { equalValues, object } from './fieldValues';
+import { carriesUntouched, openedOn } from './ownSaveLine';
 import { matchesRowDetailBirth } from './rowDetailAction';
 import { boundedRowId, existingRowField, matchesRowAction, proofRevision } from './rowFieldAction';
 
@@ -48,8 +49,15 @@ export function knownRowDetailPredecessor<Field extends string, Value extends Ro
     const saved = request.baseline;
     const rows = rowsAt(request.value);
     if (saved.resource.collection !== baseline.resource.collection || saved.resource.id !== baseline.resource.id
-      || request.state === 'cancelled' || request.state === 'refused'
-      || existingRowField(rows, rowId, policy.birth) !== rowCreatedAt || !equalValues(existingRowField(rows, rowId, target), value)
+      || request.state === 'cancelled' || request.state === 'refused') break;
+    if (carriesUntouched(request, document => {
+      const carried = rowsAt(document);
+      return [existingRowField(carried, rowId, policy.birth), existingRowField(carried, rowId, target), policy.scopes?.(carried, field)?.get(rowId)];
+    }) && !actionFor(request, checkedCreation)) {
+      visited.add(request.id);
+      continue;
+    }
+    if (existingRowField(rows, rowId, policy.birth) !== rowCreatedAt || !equalValues(existingRowField(rows, rowId, target), value)
       || !equalValues(policy.scopes?.(rows, field)?.get(rowId), scope)) break;
     if (bridgeKnows && (!bridgeKnows(request) || request.atomic || request.owner !== baseline.value?.userId
       || request.state === 'conflict')) bridgeKnows = undefined;
@@ -154,7 +162,7 @@ export function captureSeenRowDetail<Field extends string, Value extends RowValu
   const predecessorOperationId = knownRowDetailPredecessor(predecessor, byId, baseline, policy, request => {
     const action = actionFor(request);
     if (action?.rowId === rowId) return action;
-    const opening = request.predecessor ? byId.get(request.predecessor)?.value : request.baseline.value;
+    const opening = openedOn(request, byId);
     const openingRows = opening?.[target.field];
     const sameBirth = existingRowField(request.value?.[target.field], rowId, policy.birth) === born;
     const created = existingRowField(openingRows, rowId, policy.birth) === undefined;

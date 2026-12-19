@@ -15,6 +15,9 @@ export function editedDocument({ confirmed, pending }: Pick<SessionCheckpoint, '
   return creation ? createdDocument(confirmed, creation[0], creation[1].value) : confirmed;
 }
 
+/** The document on the screen right after a Save: a form's own copy lacks the words of the page that still waited. */
+export const shownAfter = ({ value, screen }: SessionCheckpoint['pending'][string]): ResourceSnapshot['value'] => screen ?? value;
+
 /** The words the next edit starts from while nothing is saved yet: those of the latest queued Save. */
 export const latestQueued = ({ pending }: Pick<SessionCheckpoint, 'pending'>): SessionCheckpoint['pending'][string] | undefined =>
   Object.values(pending).reduce<SessionCheckpoint['pending'][string] | undefined>((latest, item) => !latest || item.generation >= latest.generation ? item : latest, undefined);

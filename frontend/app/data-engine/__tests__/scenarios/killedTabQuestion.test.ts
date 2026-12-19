@@ -102,17 +102,22 @@ it('asks again after the restart when the page was killed with three Saves still
   expect(await banner(after)).toEqual(nothingWaits);
 });
 
-it('keeps the words typed while the question was open as a copy, whichever way the question is answered', async () => {
+it.each(['keep', 'take'] as const)('shows the words typed while the question was open again after the restart, and they are the ones saved: «%s»', async answer => {
   const { laptop } = await questionOpen('title');
   await laptop.goOnline();
   await laptop.update(noteRef, value => ({ ...value, content: 'Typed while asked' }), { autosave: false });
   const after = await laptop.kill();
   await after.open(noteRef);
-  await answerOn(after, 'keep');
+  expect(after.shown(noteRef).draft?.content).toBe('Typed while asked');
+  await answerOn(after, answer);
   await world.settle();
   expect(await banner(after)).toEqual(nothingWaits);
-  const copies = await after.run(() => after.engine.listRecoverable());
-  expect(copies.map(copy => copy.record.checkpoint.draft?.content)).toContain('Typed while asked');
+  expect(after.shown(noteRef).draft?.content).toBe('Typed while asked');
+  // The earlier wording of his own is not offered back to him.
+  expect(await after.run(() => after.engine.listRecoverable())).toEqual([]);
+  await after.save(noteRef);
+  await world.settle();
+  expect((await world.snapshot(noteRef)).value).toMatchObject({ title: answer === 'keep' ? 'Laptop title' : 'Phone title', content: 'Typed while asked' });
 });
 
 it('keeps the words of the question when the page is killed after its answer reached the storage and before the screen heard it', async () => {

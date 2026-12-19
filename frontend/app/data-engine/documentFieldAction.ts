@@ -8,11 +8,12 @@ import { isAuthoredStringList } from './authoredStringList';
 import { isSermonChurch } from './churchFieldValue';
 import { commentPlaceValue, leadingReferenceValue, placeOfCommentChange, replaceCommentReference } from './commentPlaceAction';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, matchesCouncilLifecycle, withCouncilLifecycle, type CouncilFieldActions, type CouncilFieldTarget } from './councilFieldAction';
-import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
+import { beforeCreation, editedVersion, latestQueued, shownAfter } from './editedVersion';
 import { acceptedOwnOpening, continuedEdit, equalValues, object, own, readField, writeField } from './fieldValues';
 import { carriedHardQuestionListItems, HARD_QUESTION_THEME_RANK, hardQuestionBasisTheme, hardQuestionFieldTargets, hardQuestionListItemChanges, type HardQuestionFieldReview, type HardQuestionFieldTarget, type HardQuestionRankTarget, type HardQuestionReviewStamp, type HardQuestionTextTarget } from './hardQuestionFieldAction';
 import { manualConflictPath, sameManualSelection } from './manualScope';
 import { OCCASION_PASSAGES, occasionPassages, occasionPassagesChange, replaceOccasionPassages, withOccasionPassages } from './occasionPassagesField';
+import { carriesUntouched } from './ownSaveLine';
 import { PRAYER_STATUS_FIELDS } from './prayerStatusAction';
 import { PRAYER_TEXT_TARGETS } from './prayerTextAction';
 import { rowConflictValue } from './rowFieldAction';
@@ -552,17 +553,19 @@ function knownMetadataFieldPredecessor(baseline: ResourceSnapshot, predecessor: 
   if (!predecessor) return undefined;
   const requests = new Map(records.map(request => [request.id, request]));
   const visited = new Set<string>();
+  const read = (document: DocumentData | null) => target.action === 'commentPlaceAction' ? leadingReferenceValue(document)
+    : target.field === 'heldAt' ? councilLifecycleValue(document)
+    : target.action === 'occasionPassagesAction' ? occasionPassages(document)
+    : target.action === 'occasionTopicNameAction' || target.field === 'church' || target.field === 'date' || target.field === 'description' || isStudyNoteDraftField(target) || target.field === 'paragraph' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'prayerTextActions' || target.action === 'hardQuestionFieldActions' || 'path' in target ? readField(document ?? {}, documentFieldPath(target)) : document?.[target.field];
   for (let request: CommitRequest | undefined = predecessor; request && !visited.has(request.id);
     request = requests.get(request.predecessor ?? '')) {
     if (request.owner !== predecessor.owner || !equalValues(request.baseline.resource, baseline.resource)
-      || request.baseline.metadata?.generation !== baseline.metadata?.generation || !equalValues(target.action === 'commentPlaceAction' ? leadingReferenceValue(request.value)
-        : target.field === 'heldAt' ? councilLifecycleValue(request.value)
-        : target.action === 'occasionPassagesAction' ? occasionPassages(request.value)
-        : target.action === 'occasionTopicNameAction' || target.field === 'church' || target.field === 'date' || target.field === 'description' || isStudyNoteDraftField(target) || target.field === 'paragraph' || target.field === 'answeredAt' || target.action === 'seriesFieldActions' || target.action === 'prayerTextActions' || target.action === 'hardQuestionFieldActions' || 'path' in target ? readField(request.value ?? {}, documentFieldPath(target)) : request.value?.[target.field], value)
-      || ['cancelled', 'refused', 'conflict'].includes(request.state)) break;
-    const action = capturedDocumentField(request, target);
-    if (action) return equalValues(action.after, value) ? request.id : undefined;
+      || request.baseline.metadata?.generation !== baseline.metadata?.generation || ['cancelled', 'refused', 'conflict'].includes(request.state)) break;
     visited.add(request.id);
+    const action = capturedDocumentField(request, target);
+    if (!action && carriesUntouched(request, read)) continue;
+    if (!equalValues(read(request.value), value)) break;
+    if (action) return equalValues(action.after, value) ? request.id : undefined;
   }
 }
 
@@ -961,7 +964,7 @@ const joinsQueuedCreation = (target: AutosaveFieldTarget) => target.field !== 'p
 
 function stageCreationAutosaveField(checkpoint: SessionCheckpoint, after: AutosaveFieldValue | undefined, target: AutosaveFieldTarget,
   time: ActionTime | null | undefined): AutosaveFieldDraft | undefined {
-  const version = editedVersion(checkpoint), before = autosaveFieldValue(latestQueued(checkpoint)?.value, target);
+  const version = editedVersion(checkpoint), queued = latestQueued(checkpoint), before = autosaveFieldValue(queued && shownAfter(queued), target);
   if (!version || time === undefined || !joinsQueuedCreation(target) || !acceptsAutosaveField(before, target) || !acceptsAutosaveField(after, target)
     || equalValues(before, after)) return undefined;
   return { generation: version.generation, action: { before, after, observedRevision: version.revision, time } };
@@ -986,7 +989,7 @@ export function registerCreationAutosaveFields(checkpoint: SessionCheckpoint, pe
   for (const target of autosaveFieldTargets(checkpoint.confirmed.resource.collection)) {
     const staged = checkpoint[target.draft], carried = pending[target.action];
     if (!staged) continue;
-    const before = carried && equalValues(carried.after, staged.action.after) ? carried.before : autosaveFieldValue(pending.value, target);
+    const before = carried && equalValues(carried.after, staged.action.after) ? carried.before : autosaveFieldValue(shownAfter(pending), target);
     if (before !== undefined && !equalValues(before, staged.action.after)) checkpoint[target.draft] = { ...staged, action: { ...staged.action, before } };
   }
 }
@@ -1012,7 +1015,7 @@ export function stageAutosaveField(checkpoint: SessionCheckpoint, value: Documen
     !latest || item.generation > latest.generation ? item : latest, undefined);
   const displayed = autosaveFieldValue(visible.draft ?? checkpoint.draft, target) ?? oldValue;
   // A pending save can carry phone text the editor is still holding out of view.
-  const pending = tip && equalValues(autosaveFieldValue(tip.value, target), oldValue)
+  const pending = tip && equalValues(autosaveFieldValue(shownAfter(tip), target), oldValue)
     && (target.field !== 'content' || equalValues(displayed, oldValue)) ? tip : undefined;
   const before = prior && !pending ? prior.before : pending ? oldValue : displayed;
   if (!acceptsAutosaveField(before, target) || equalValues(before, nextValue)) return undefined;
@@ -1368,6 +1371,16 @@ export function autosaveAcknowledgementAncestor(ancestor: DocumentData | null, a
 
 function withDocumentFieldValue(value: DocumentData, field: string, selected: FieldValue): DocumentData {
   return field === 'heldAt' ? withCouncilLifecycle(value, selected) : writeField(value, [field], selected);
+}
+
+/** The document without the fields this Save changed: each has again the words the edit was made on. */
+export function beforeSavedFields(document: DocumentData, saved: SessionCheckpoint['pending'][string], collection: string): DocumentData {
+  return autosaveFieldTargets(collection).reduce((value, target) => {
+    const action = saved[target.action];
+    if (!action || !equalValues(autosaveFieldValue(value, target), action.after)) return value;
+    const before = observedValue(action.before);
+    return target.action === 'commentPlaceAction' ? withCommentPlace(value, before) : withDocumentFieldValue(value, target.field, before);
+  }, document);
 }
 
 export function pendingDocumentFieldAncestor(record: CommitRequest, before: DocumentData | null, accepted: ResourceSnapshot): DocumentData | null {
