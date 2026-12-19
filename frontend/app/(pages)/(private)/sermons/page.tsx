@@ -241,6 +241,8 @@ export default function SermonsPage() {
                 </label>
                 <button
                   type="button"
+                  // The field grows from the press itself and takes the button from under the mouse, so the click never comes to it.
+                  onMouseDown={(event) => { event.preventDefault(); searchInputRef.current?.focus(); }}
                   onClick={() => searchInputRef.current?.focus()}
                   className={`flex-shrink-0 w-10 h-10 flex items-center justify-center transition-colors 
                     ${isSearchExpanded ? 'text-blue-500' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl'}`}

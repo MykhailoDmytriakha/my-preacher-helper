@@ -504,6 +504,17 @@ describe('Sermons Page', () => {
       expect(mockReplace).not.toHaveBeenCalled();
     });
 
+    // BUG-20261218-sermon-search-opens-without-the-cursor: Chrome gives the press to the magnifier and the release to the button that came under the mouse.
+    it('puts the cursor in the search from the press on the magnifier, the click going elsewhere', () => {
+      render(<SermonsPage />);
+      const input = screen.getByRole('searchbox'), magnifier = input.closest('form')!.querySelector('button')!;
+      expect(fireEvent.mouseDown(magnifier)).toBe(false);
+      expect(input).toHaveFocus();
+      fireEvent.mouseUp(input);
+      fireEvent.click(input.closest('form')!);
+      expect(input).toHaveFocus();
+    });
+
     it('collapses search input on blur when empty', async () => {
       mockUseSearchParams.mockReturnValue(new URLSearchParams(''));
 
