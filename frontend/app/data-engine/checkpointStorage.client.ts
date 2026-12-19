@@ -3,6 +3,7 @@
 import { isPreparationTextField } from '@/utils/preparationFieldValues';
 
 import { checkpointKey, protectedCheckpointReference } from './checkpointKeys';
+import { validateCheckpointReferences } from './checkpointReferences.client';
 import { orderCommitRequests } from './commits';
 import { equalValues } from './protocol';
 import { isResumableStudyNoteReturn, reconcileRecoveryRecord, recoveryCheckpointEditorId, shouldRetainCheckpoint, validateRecoveryRecord } from './recovery.client';
@@ -10,11 +11,11 @@ import { recoveryChoiceFingerprint } from './recoveryChoice';
 import { recoveryOrigins } from './recoverySource';
 import { retireRecoveryVersions, versionRecoveryRecord } from './recoverySource.client';
 import { activeOrdinaryEditorKey, checkpointCommitReferences, collectCommitRows, commitProjectionKey, commitSnapshotKey, type CommitCollector } from './retention.client';
-import { validateCommitReferences, type StorageRead } from './storage.client';
 import { storeDraftActionTimes } from './storedActionTimes';
 
 import type { CommitRequest } from './commits';
 import type { EditorRecord, SettledCheckpoint } from './controller';
+import type { StorageRead } from './storage.client';
 
 export { checkpointKey } from './checkpointKeys';
 
@@ -150,7 +151,7 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
   read(store.get(checkpointKey(record.owner, record.editorId)), current => {
     if (creating && current !== undefined) throw new Error('Recovery target already exists');
     const references = checkpointCommitReferences(frozen);
-    validateCommitReferences(store, read, record.owner, references, () => {
+    validateCheckpointReferences(store, read, record.owner, record.editorId, references, () => {
       if (frozen.checkpoint.confirmed.resource.collection === 'studyNotes') {
         const wasTracked = Boolean(current?.checkpoint?.studyNoteContentReturn || current?.checkpoint?.studyNoteContentDraft?.noteReturn);
         if (wasTracked || frozen.checkpoint.studyNoteContentReturn || frozen.checkpoint.studyNoteContentDraft?.noteReturn) {

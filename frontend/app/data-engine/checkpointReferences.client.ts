@@ -1,0 +1,43 @@
+'use client';
+
+import { engineOwnerRange, readIndexEntries, validateCommitReferences, type StorageRead } from './storage.client';
+
+// A long offline typing session leaves many references to the same editor. Check only
+// keys in the current write transaction. A previous letter's check cannot vouch for this one.
+const minimumBatch = 12;
+
+function ordinaryGeneration(key: IDBValidKey, owner: string, editorId: string): number | undefined {
+  if (!Array.isArray(key) || key.length !== 4 || key[0] !== 'request' || key[1] !== owner || key[2] !== editorId) return;
+  const generation = key[3];
+  return typeof generation === 'number' && Number.isSafeInteger(generation) ? generation : undefined;
+}
+
+/** The two links are id -> exact request key -> existing row. Other editors, special rows
+ * and incomplete batches keep the individual checks, including their stale-reference error. */
+export function validateCheckpointReferences(store: IDBObjectStore, read: StorageRead, owner: string, editorId: string,
+  ids: readonly string[], proceed: () => void): void {
+  const individual = () => validateCommitReferences(store, read, owner, ids, proceed);
+  if (ids.length < minimumBatch) return individual();
+
+  // Bound even the identity lookup by this draft's size, regardless of other unfinished work.
+  const limit = ids.length * 2;
+  readIndexEntries<IDBValidKey>(store, engineOwnerRange('identity', owner), read, entries => {
+    const targets = new Map<string, number>();
+    for (const [identity, key] of entries) {
+      if (!Array.isArray(identity) || identity.length !== 3 || identity[0] !== 'identity'
+        || identity[1] !== owner || typeof identity[2] !== 'string') continue;
+      const generation = ordinaryGeneration(key, owner, editorId);
+      if (generation !== undefined) targets.set(identity[2], generation);
+    }
+    if (!ids.every(id => targets.has(id))) return individual();
+    read(store.getAllKeys(engineOwnerRange('request', owner, editorId), limit), keys => {
+      const found = new Set<number>();
+      for (const key of keys) {
+        const generation = ordinaryGeneration(key, owner, editorId);
+        if (generation !== undefined) found.add(generation);
+      }
+      if (ids.every(id => found.has(targets.get(id)!))) proceed();
+      else individual();
+    });
+  }, limit);
+}

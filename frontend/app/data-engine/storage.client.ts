@@ -26,7 +26,7 @@ export function createEngineStorageTransaction(): CancellableStorageTransaction 
 
 /** The values and primary keys are read in the same native transaction. */
 export function readIndexEntries<Row>(index: Pick<IDBIndex, 'getAllKeys' | 'getAll'>, range: IDBKeyRange, read: StorageRead,
-  done: (entries: Array<[IDBValidKey, Row]>) => void): void {
+  done: (entries: Array<[IDBValidKey, Row]>) => void, limit?: number): void {
   let keys: IDBValidKey[] | undefined, rows: Row[] | undefined;
   const finish = () => {
     if (!keys || !rows) return;
@@ -34,8 +34,8 @@ export function readIndexEntries<Row>(index: Pick<IDBIndex, 'getAllKeys' | 'getA
     if (keys.length !== values.length) throw new Error('Indexed records do not match their keys');
     done(keys.map((key, position) => [key, values[position]]));
   };
-  read(index.getAllKeys(range), result => { keys = result; finish(); });
-  read(index.getAll(range), result => { rows = result; finish(); });
+  read(index.getAllKeys(range, limit), result => { keys = result; finish(); });
+  read(index.getAll(range, limit), result => { rows = result; finish(); });
 }
 
 /** Choose by primary key before loading payloads. Bulk reads are cheaper when every key can match. */

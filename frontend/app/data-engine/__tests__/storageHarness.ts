@@ -101,15 +101,15 @@ export function installStorageHarness(indexes: Record<string, (value: unknown) =
           if (harness.writeFailureFor?.(key, undefined)) throw new Error('disk full');
           draft.delete(JSON.stringify(key));
         },
-        getAll: (range?: KeyRange) => {
-          const rows = inRange(range).map(([, value]) => value);
+        getAll: (range?: KeyRange, limit?: number) => {
+          const rows = inRange(range).slice(0, limit).map(([, value]) => value);
           harness.counts.enumerations += 1; harness.counts.rows += rows.length;
           harness.onFullRead?.(range?.lower[0], mode, rows.length);
           harness.onEnumeration?.(false, rows.length, !range);
           return read(rows);
         },
-        getAllKeys: (range?: KeyRange) => {
-          const keys = inRange(range).map(([key]) => JSON.parse(key));
+        getAllKeys: (range?: KeyRange, limit?: number) => {
+          const keys = inRange(range).slice(0, limit).map(([key]) => JSON.parse(key));
           harness.counts.enumerations += 1; harness.counts.rows += keys.length;
           harness.onEnumeration?.(true, keys.length, !range);
           return read(keys);
