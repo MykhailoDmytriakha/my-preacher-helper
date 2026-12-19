@@ -58,7 +58,9 @@ interface Waiting extends RecoveryChoiceScope { resource: ResourceRef; kind: Kin
   /** The server refused one of its drafts — told apart from `kind`, which says `several` for many drafts, refused or not. */
   refused?: boolean; refusalCodes?: readonly string[]; retainedCommentText?: RecoveryCheckpoint; privateServiceMove?: RecoveryCheckpoint;
   /** Steps made from a list one after another: the question is about the compared fields alone, the later steps go on by themselves. */
-  actionLine?: true }
+  actionLine?: true;
+  /** Editors of the copies that another open tab shows: their words are on that screen, not left behind. */
+  openElsewhere?: readonly string[] }
 
 /** The look both notices share: one for a change decided here, one for a screen's draft decided there. */
 const REFUSED_TITLE = 'dataSync.phase.refused';
@@ -318,7 +320,9 @@ export function visibleWaiting(candidates: readonly Waiting[] | null | undefined
   answers: readonly OpenDocumentAnswer[], search: string): Waiting | undefined {
   for (const candidate of candidates ?? []) {
     if (!isOnDocumentScreen(pathname, candidate.resource, candidate.screenValue, search)) return candidate;
-    if (isRecoveryHeldOpen(candidate.records, answers)) continue;
+    // This screen asks the question itself. A copy that another open tab shows is not left behind: that tab keeps its own words.
+    const left = candidate.records.filter(({ editorId }) => !candidate.openElsewhere?.includes(editorId));
+    if (left.length ? isRecoveryHeldOpen(left, answers) : answers.some(answer => sameResource(answer.resource, candidate.resource))) continue;
     // A renewed form comparison may project different words from its closed document copy.
     // Leave separate or unsaved work visible even when one request belongs to the question.
     const [listRequest] = Object.keys(candidate.records[0]?.checkpoint.pending ?? {});
@@ -410,6 +414,7 @@ export function waitingDocuments(records: readonly RecoveryCheckpoint[], journal
         questionExactReview: drafts.some(({ record }) => waitsForHardQuestionExactReview(record.checkpoint)),
         ...(privateServiceMove && exactAnswer === privateServiceMove && { privateServiceMove }),
         ...(exactAnswer && exactAnswer === actionLineRecord(waiting) && { actionLine: true as const }),
+        ...(drafts.some(draft => draft.openInTab) && { openElsewhere: drafts.flatMap(draft => draft.openInTab ? [draft.record.editorId] : []) }),
         mine: [...new Set(drafts.map(({ record: draft }) => changedText(previewReviewedListChoice(draft.checkpoint), draft.checkpoint.confirmed.value, name, resource.collection, display)).filter(Boolean))],
         theirs: changedText(checkpoint.remoteCandidate?.value ?? checkpoint.confirmed.value, null, name, resource.collection, display),
         ...scope });

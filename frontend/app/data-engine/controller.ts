@@ -179,6 +179,8 @@ export interface RecoveryCheckpoint {
   actionLineEditorId?: string;
   /** The held requests can only be resolved through their complete atomic action. */
   actionResolutionRequired?: boolean;
+  /** Another tab of this browser shows this copy right now: nobody has left its screen. Known only where it was asked (`readWorkspaceRecovery`). */
+  openInTab?: true;
 }
 
 export interface CheckpointRecoveryStore extends CheckpointStore {

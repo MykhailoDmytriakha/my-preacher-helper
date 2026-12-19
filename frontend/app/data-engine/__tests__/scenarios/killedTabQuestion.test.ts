@@ -213,6 +213,23 @@ it.each((['keep', 'take'] as const).flatMap(answer => [true, false].flatMap(edit
     }
   });
 
+// BUG-20261218-two-notices-for-one-question. The other tab keeps a copy of its own, and nobody has left that screen.
+it.each([false, true])('asks once on the note while another tab has it open too, and still reminds elsewhere (own draft there: %s)', async edited => {
+  const { laptop } = await questionInTwoTabs(edited);
+  const page = await laptop.kill();
+  await page.open(noteRef);
+  expect(page.shown(noteRef).status.phase).toBe('conflict');
+  expect((await banner(page, NOTE_SCREEN)).shown).toBeNull();
+  expect((await banner(page)).shown).toBe('note-x conflict');
+});
+
+it('shows the words of a closed tab on the note, beside the question of the page', async () => {
+  const { laptop, other } = await questionInTwoTabs(true);
+  await other.leave(noteRef, true);
+  await other.kill();
+  expect((await banner(laptop, NOTE_SCREEN)).shown).toBe('note-x conflict');
+});
+
 it.each([false, true])('does not choose between two closed tabs with their own words (resumed before: %s)', async restarted => {
   const { laptop, other } = await questionInTwoTabs(true);
   const writer = restarted ? await laptop.kill() : laptop;

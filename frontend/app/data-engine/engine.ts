@@ -2169,7 +2169,10 @@ export class DataEngine {
     this.assertCurrent(owner, generation);
     const requests = stored.length ? await this.commits.list() : undefined;
     this.assertCurrent(owner, generation);
-    const records = requests ? this.projectRecoverable(owner, stored, requests) : [];
+    const projected = requests ? this.projectRecoverable(owner, stored, requests) : [];
+    const open = await Promise.all(projected.map(source => this.recoveryPresence.held(owner, 'checkpoint', source.id)));
+    this.assertCurrent(owner, generation);
+    const records = projected.map((source, index): RecoveryCheckpoint => open[index] ? { ...source, openInTab: true } : source);
     return { records, journal, routes: (resources: readonly ResourceRef[]) => this.recoveryRoutesFor(owner, generation, resources, requests) };
   }
 
