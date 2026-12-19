@@ -1,6 +1,7 @@
 import { commands as coreCommands, createDocument, Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 
+import { joinedSource, partsOfBlock, readableKey } from './markdownBlockParts';
 import { spliceBlock } from './markdownInlineChanges';
 
 import type { Editor } from '@tiptap/core';
@@ -48,8 +49,10 @@ interface Piece { start: number; keys: string[]; lead: string; head: string; tai
 interface Registered { byStart: Map<number, Piece>; pieces: Piece[]; definitions: string }
 /** One text the editor was given, and the HTML the editor made from it. */
 interface Entry { source: string; html: string; eol: string; wholeKeys?: string[]; registered?: Registered }
-/** The block at this place of the document stands for node `pos` of what `entry` made. */
-interface Slot { entry: Entry; pos: number }
+/** A run of the block's content, counted from its start, that came from node `pos` of the source. */
+interface Span { pos: number; from: number; to: number }
+/** The block at this place of the document stands for node `pos` of what `entry` made. A block split or joined since then holds runs of several nodes, or shares one. */
+interface Slot { entry: Entry; pos: number; spans: readonly Span[] }
 type Slots = ReadonlyArray<Slot | null>;
 
 const newEntry = (source: string, html: string): Entry =>
@@ -153,7 +156,8 @@ function register(editor: Editor, parser: Parser, parse: Parser['parse'], entry:
 }
 
 
-interface Item { text: string; gap: string; index: number | null; entry?: Entry; last?: boolean; at: number; count: number; piece?: Piece }
+/** `first`: the place of its first source block, where the block was made of several; -1 for a later part of one. */
+interface Item { text: string; gap: string; index: number | null; first?: number; entry?: Entry; last?: boolean; at: number; count: number; piece?: Piece }
 
 /** The whole text of an entry, when the document still is exactly what it made. */
 function untouchedSource(doc: DocumentNode, slots: Slots, wholeOf: (entry: Entry) => string[]): string | null {
@@ -174,7 +178,8 @@ function untouchedSource(doc: DocumentNode, slots: Slots, wholeOf: (entry: Entry
 /** Joins kept source and serialized blocks; between two neighbours of the original text their original gap stays. */
 function write(doc: DocumentNode, slots: Slots, resolve: (entry: Entry) => Registered, wholeOf: (entry: Entry) => string[],
     serializeBlock: (block: DocumentNode) => string, check: (text: string, expected: readonly string[], own: number) => boolean,
-    splice: (piece: Piece, entry: Entry, node: DocumentNode) => string | null): string {
+    splice: (piece: Piece, entry: Entry, node: DocumentNode) => string | null,
+    partsOf: (head: string, entry: Entry, nodes: readonly DocumentNode[]) => Array<string | null>): string {
     const whole = untouchedSource(doc, slots, wholeOf);
     if (whole !== null) return whole;
     const children: DocumentNode[] = [];
@@ -194,14 +199,52 @@ function write(doc: DocumentNode, slots: Slots, resolve: (entry: Entry) => Regis
         const text = children.slice(at, at + size).map(serializeBlock).join('\n\n').replace(/\n+$/, '');
         return text ? { text: eol === '\n' ? text : text.replace(/\n/g, eol), gap: '', index: null, at, count: size } : undefined;
     };
+    const expected = [...wanted];
+    const nodesOf = (slot: Slot) => [...new Set(slot.spans.length ? slot.spans.map(span => span.pos) : [slot.pos])];
+    // Blocks made of one split block, or one block made of several: each part is written from the source it came from.
+    const written = new Map<number, Item | null>();
+    const writeParts = (start: number, slot: Slot): boolean => {
+        const positions = nodesOf(slot), places = [start];
+        for (let at = start + 1; at < count; at += 1) {
+            // What was put between two parts (a paste) belongs to neither of them.
+            if (!slots[at]) continue;
+            const own = slots[at]!.entry === slot.entry ? nodesOf(slots[at]!) : [];
+            if (own[0] !== positions[positions.length - 1]) break;
+            places.push(at);
+            positions.push(...own.slice(1));
+        }
+        const pieces = positions.map(pos => resolve(slot.entry).byStart.get(pos)).filter((item): item is Piece => Boolean(item) && !used.has(item!) && item!.keys.length === 1);
+        if (pieces.length !== positions.length || new Set(positions).size !== positions.length) return false;
+        const [piece] = pieces, nodes = places.map(at => children[at]);
+        const texts = partsOf(joinedSource(pieces.map(item => item.head)), slot.entry, nodes);
+        if (texts.every(text => text === null)) return false;
+        const parts = texts.flatMap((text, step) => {
+            // A part with nothing but spaces reads as nothing: it is written as an empty one.
+            const at = places[step], own = text ?? (nodes[step].textContent.trim() || !nodes[step].isTextblock ? writeBlock(at)?.text : undefined);
+            written.set(at, null);
+            if (text !== null) expected[at] = readableKey(nodes[step]);
+            return own ? [{ text: own, at, piece: text === null ? undefined : piece }] : [];
+        });
+        const tails = pieces.map(item => item.tail).filter(Boolean), end = pieces[pieces.length - 1];
+        parts.forEach((part, step) => {
+            const closes = step === parts.length - 1;
+            written.set(part.at, { ...part, text: (step ? '' : piece.lead) + part.text + (closes ? tails.map((tail, order) => order ? tail : tail.replace(/^(?!\r?\n)/, eol + eol)).join(eol) : ''),
+                gap: closes ? end.gap : '', index: end.index, first: step ? -1 : piece.index, entry: slot.entry, last: false, count: 1 });
+        });
+        pieces.forEach(item => used.add(item));
+        return true;
+    };
     for (let at = 0; at < count;) {
-        const slot = slots[at];
+        const slot = slots[at], part = written.get(at);
+        if (part !== undefined) { if (part) items.push(part); at += 1; continue; }
         const piece = slot && resolve(slot.entry).byStart.get(slot.pos);
         const stands = piece && !used.has(piece) && piece.keys.every((key, step) =>
             wanted[at + step] === key && slots[at + step]?.entry === slot.entry && slots[at + step]!.pos === piece.start + step);
         // A block edited inside is still its own source with the one range the person changed put in.
-        const edited = piece && !stands && !used.has(piece) && piece.keys.length === 1 && slot.pos === piece.start
-            ? splice(piece, slot.entry, children[at]) : null;
+        const changed = piece && !stands && !used.has(piece) && piece.keys.length === 1 && slot.pos === piece.start;
+        const alone = changed && nodesOf(slot).length === 1 && !slots.some((other, place) => place > at && other?.entry === slot.entry && nodesOf(other)[0] === slot.pos);
+        const edited = alone ? splice(piece, slot.entry, children[at]) : null;
+        if (changed && edited === null && writeParts(at, slot)) continue;
         if (piece && (stands || edited !== null)) {
             used.add(piece);
             items.push({ text: piece.lead + (edited ?? piece.head) + piece.tail, gap: piece.gap, index: piece.index, entry: slot.entry, last: stands ? piece.last : false, at, count: piece.keys.length, piece });
@@ -228,17 +271,18 @@ function write(doc: DocumentNode, slots: Slots, resolve: (entry: Entry) => Regis
         const first = resolve(entry).pieces[0];
         if (first && !used.has(first) && first.lead.trim()) items.unshift({ text: first.lead.replace(NEWLINES, ''), gap: '', index: null, at: -1, count: 0 });
     }
-    const adjacent = (part: Item, next: Item) => part.index !== null && next.entry === part.entry && next.index === part.index! + 1;
+    const adjacent = (part: Item, next: Item) => part.index !== null && next.entry === part.entry && (next.first ?? next.index) === part.index! + 1;
     const separator = (part: Item, next: Item) => adjacent(part, next) && part.gap ? part.gap : eol + eol;
     // Where a kept block no longer stands next to its original neighbour, it must still read as the same block.
     for (let position = 1; position < items.length; position++) {
         const item = items[position], before = items[position - 1];
         if (!item.piece || item.at < 0 || before.at < 0) continue;
-        if (before.piece && adjacent(before, item)) continue;
+        // A block of the same kind ends as it did; a paragraph that became a list can take what follows into itself.
+        if (before.piece && adjacent(before, item) && children[before.at + before.count - 1].type.name === nodeType(before.piece.keys[before.piece.keys.length - 1])) continue;
         if (before.at + before.count !== item.at) continue;
         const definitions = resolve(item.entry!).definitions;
         const window = before.text + separator(before, item) + item.text;
-        if (check(definitions ? window + eol + eol + definitions : window, wanted.slice(before.at, item.at + item.count), item.count)) continue;
+        if (check(definitions ? window + eol + eol + definitions : window, expected.slice(before.at, item.at + item.count), item.count)) continue;
         const demoted = writeBlock(item.at, item.count);
         if (demoted) items[position] = demoted; else items.splice(position--, 1);
     }
@@ -288,18 +332,37 @@ function followSlots(tr: import('@tiptap/pm/state').Transaction, previous: Slots
         const returned = store.graveyard.get(newNodes[j]);
         if (returned) { result[j] = returned; placed[j] = true; }
     }
-    // An edited block keeps the place of the block it was made from.
+    // The runs of the source in every changed block move with their words. A block brought from elsewhere (a paste in the middle of a paragraph) holds none.
     const inverse = tr.mapping.invert();
+    const moved: Array<Span & { entry: Entry; from: number; to: number; old: number }> = [];
+    for (let i = prefix; i < oldEnd; i++) {
+        if (taken[i] || !previous[i]) continue;
+        for (const { pos, from, to } of previous[i]!.spans) {
+            const start = tr.mapping.map(oldStarts[i] + 1 + from, 1), end = tr.mapping.map(oldStarts[i] + 1 + to, -1);
+            if (start < end) moved.push({ entry: previous[i]!.entry, pos, from: start, to: end, old: i });
+        }
+    }
+    const changed = new Set<number>();
+    for (let j = prefix; j < newEnd; j++) {
+        const start = newStarts[j] + 1, end = start + newNodes[j].content.size;
+        if (placed[j] || start === end || inverse.map(start, 1) >= inverse.map(end, -1)) continue;
+        const inside = moved.filter(run => run.from < end && run.to > start), entry = inside[0]?.entry;
+        const spans = inside.filter(run => run.entry === entry).map(run => ({ pos: run.pos, from: Math.max(run.from, start) - start, to: Math.min(run.to, end) - start }));
+        if (!spans.length) continue;
+        result[j] = { entry, pos: spans[0].pos, spans }; placed[j] = true;
+        for (const run of inside) { taken[run.old] = true; changed.add(run.old); }
+    }
+    // A block without any of its words left keeps the place of the block it was made from.
     for (let j = prefix; j < newEnd; j++) {
         if (placed[j]) continue;
         const origin = inverse.map(newStarts[j] + 1);
         for (let i = prefix; i < oldEnd; i++) {
             if (!taken[i] && oldStarts[i] < origin && origin < oldStarts[i] + oldNodes[i].nodeSize) {
-                result[j] = previous[i] ?? null; taken[i] = true; break;
+                result[j] = previous[i] ? { ...previous[i]!, spans: [] } : null; taken[i] = true; changed.add(i); break;
             }
         }
     }
-    for (let i = 0; i < oldNodes.length; i++) if (!taken[i] && previous[i]) store.graveyard.set(oldNodes[i], previous[i]!);
+    for (let i = 0; i < oldNodes.length; i++) if ((!taken[i] || changed.has(i)) && previous[i]) store.graveyard.set(oldNodes[i], previous[i]!);
     return result;
 }
 
@@ -326,7 +389,7 @@ export const MarkdownSourceKeeper = Extension.create<Record<string, never>, Keep
         const store = this.storage;
         const slotsOf = (entry: Entry | null, doc: DocumentNode): Slots => {
             const slots: Array<Slot | null> = [];
-            doc.forEach((_node, _offset, index) => { slots.push(entry ? { entry, pos: index } : null); });
+            doc.forEach((node, _offset, index) => { slots.push(entry ? { entry, pos: index, spans: node.content.size ? [{ pos: index, from: 0, to: node.content.size }] : [] } : null); });
             return slots;
         };
         return [new Plugin({
@@ -366,6 +429,7 @@ export const MarkdownSourceKeeper = Extension.create<Record<string, never>, Keep
         const serialize = serializer.serialize;
         let busy = false;
         const spliced = new WeakMap<DocumentNode, Map<Piece, string | null>>();
+        const divisions = new WeakMap<DocumentNode, { id: string; parts: Array<string | null> }>();
         const wholeOf = (entry: Entry) => entry.wholeKeys ??= childKeys(createDocument(entry.html, editor.schema, editor.options.parseOptions));
         const resolve = (entry: Entry) => {
             if (!entry.registered) {
@@ -409,7 +473,19 @@ export const MarkdownSourceKeeper = Extension.create<Record<string, never>, Keep
                         const found = readKeys(editor, parser, parse, text);
                         return found.length === expected.length && sameKeys(found.slice(-own), expected.slice(-own));
                     } finally { busy = false; }
-                }, splice);
+                }, splice, (head, entry, nodes) => {
+                    const { definitions } = resolve(entry), known = divisions.get(nodes[0]), id = JSON.stringify([head, ...nodes.map(nodeKey)]);
+                    if (known?.id === id) return known.parts;
+                    busy = true;
+                    try {
+                        const parts = partsOfBlock(head, nodes, {
+                            read: text => readKeys(editor, parser, parse, definitions ? text.replace(NEWLINES, '') + '\n\n' + definitions : text), escape: escapeText,
+                            serialize: block => serialize.call(this, content.type.create(null, typeof block === 'string' ? editor.schema.nodeFromJSON(JSON.parse(block)) : block)),
+                        });
+                        divisions.set(nodes[0], { id, parts });
+                        return parts;
+                    } finally { busy = false; }
+                });
         };
         const initial = (editor.options as { initialContent?: unknown }).initialContent;
         const opened = (editor.options as { content?: unknown }).content;
