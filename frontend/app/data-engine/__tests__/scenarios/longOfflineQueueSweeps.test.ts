@@ -11,12 +11,27 @@ import { patchSermonThought } from '@/utils/sermonThoughtEdits';
 
 import type { DocumentData, ResourceRef } from '@/data-engine/types';
 import type { Sermon } from '@/models/models';
+import type { DeviceStorage } from '@test-utils/deviceWorld/storage';
 
 const day = '2026-11-12T12:00:00.000Z';
 const ref: ResourceRef = { collection: 'sermons', id: 'long' };
 const thoughts = Array.from({ length: 40 }, (_, index) => ({ id: 't' + index, text: 'w'.repeat(1024), tags: [], date: day }));
 const opening: DocumentData = { userId: 'owner', createdAt: day, updatedAt: day, title: 'Sermon', verse: 'John 1:1', date: '2026-11-12', thoughts };
 const n = 12;
+
+function countQueueReads(storage: DeviceStorage) {
+  const reads = { total: 0, sweeps: 0 };
+  storage.onFullRead = (kind, mode) => {
+    if (kind !== 'request') return;
+    reads.total++;
+    if (mode === 'readwrite') reads.sweeps++;
+  };
+  return reads;
+}
+
+// On this storage without indexes each capture reads the queue, prepares it, then checks for
+// accepted answers. Only the root changes state during preparation and needs another pass.
+const chainReadLimit = (count: number) => count * 3 + 1;
 
 it('sweeps at most once during twelve offline Saves, then delivers all the edits after a restart', async () => {
   const world = new DeviceWorld();
@@ -28,8 +43,7 @@ it('sweeps at most once during twelve offline Saves, then delivers all the edits
     } });
     const editor = await mac.open(ref);
     mac.goOffline();
-    let sweeps = 0;
-    mac.storage.onFullRead = (kind, mode) => { if (kind === 'request' && mode === 'readwrite') sweeps++; };
+    const reads = countQueueReads(mac.storage);
     const save = (i: number) => mac.run(async () => {
       const shown = editor.getState().checkpoint;
       const id = thoughts[i].id;
@@ -39,7 +53,7 @@ it('sweeps at most once during twelve offline Saves, then delivers all the edits
       await editor.save();
     });
     for (let i = 0; i < n; i++) { await save(i); await world.settle(); }
-    const duringTyping = sweeps;
+    const { sweeps: duringTyping, total: fullReads } = reads;
     await mac.leave(ref);
     await mac.reload();
     await world.advance(1000);
@@ -70,6 +84,7 @@ it('sweeps at most once during twelve offline Saves, then delivers all the edits
     expect(await world.questions()).toEqual([]);
     expect(mac.errors).toEqual([]);
     expect(duringTyping).toBeLessThanOrEqual(1);
+    expect(fullReads).toBeLessThanOrEqual(chainReadLimit(n));
   } finally { world.dispose(); }
 });
 
@@ -86,8 +101,7 @@ it.each([false, true])('sweeps at most once for offline thought dialogs and deli
     const mac = await world.device('mac', 0, { recoveryPresence: { hold: () => () => undefined, held: async () => false } });
     const editor = await mac.open(ref);
     mac.goOffline();
-    let sweeps = 0;
-    mac.storage.onFullRead = (kind, mode) => { if (kind === 'request' && mode === 'readwrite') sweeps++; };
+    const reads = countQueueReads(mac.storage);
     const save = (i: number) => mac.run(async () => {
       const id = rows[i].id;
       const form = editor.form('thought:' + id, [['thoughts', { id }], ['structure'], ['thoughtsBySection']]);
@@ -100,7 +114,7 @@ it.each([false, true])('sweeps at most once for offline thought dialogs and deli
         ...(place && { thoughtPlacementIds: [id] }), time: mac.clock.capture('owner') ?? null } });
     });
     for (let i = 0; i < count; i++) { await save(i); await world.settle(); }
-    const duringTyping = sweeps;
+    const { sweeps: duringTyping, total: fullReads } = reads;
     const requests = () => mac.run(() => createIndexedDbCommitStore().list('owner'));
     const queued = await requests();
     expect(queued).toHaveLength(count);
@@ -143,5 +157,8 @@ it.each([false, true])('sweeps at most once for offline thought dialogs and deli
     expect(await requests()).toHaveLength(0);
     expect(sent).toHaveBeenCalledTimes(count);
     expect(duringTyping).toBeLessThanOrEqual(1);
+    // Every later dialog also looks up earlier requests on storage without indexes.
+    // Independent edits each have their own root and cannot share that root's follow-up.
+    if (place) expect(fullReads).toBeLessThanOrEqual(chainReadLimit(count) + count - 1);
   } finally { world.dispose(); }
 });

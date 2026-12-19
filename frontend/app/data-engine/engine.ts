@@ -3078,7 +3078,11 @@ export class DataEngine {
     return store as CheckpointRecoveryStore;
   }
 
-  async retry(resource?: ResourceRef): Promise<void> {
+  retry(resource?: ResourceRef): Promise<void> {
+    return this.runRetry(resource);
+  }
+
+  private async runRetry(resource?: ResourceRef, preparing?: Promise<void>): Promise<void> {
     if (this.disposed || !this.owner) return;
     const owner = this.requireOwner();
     const generation = this.generation;
@@ -3088,16 +3092,23 @@ export class DataEngine {
     // insertion has no queued remote result that could repair it through replay.
     // The first failure ends the retry, as it always did, and stays about its own document
     // (BUG-20261003-background-failure-without-address).
+    let repairedEditor = false;
     await Promise.all([...this.editors.values()].map(entry => {
       const controller = entry.controller;
-      return controller?.needsPersistenceRetry() ? aboutEditor(controller, controller.retryPersistence()) : undefined;
+      if (!controller?.needsPersistenceRetry()) return;
+      repairedEditor = true;
+      return aboutEditor(controller, controller.retryPersistence());
     }));
     this.assertCurrent(owner, generation);
     // Started beside delivery, never ahead of it; what the pass releases is settled again at its end, also on failure.
     const finishCollection = this.options.deferCommitCollection?.(owner);
     const settling = this.settleClosedEditors(owner, generation);
     try {
-      await this.commits.drain(this.canSend());
+      // Only this capture's own offline preparation covers its follow-up. A repair may
+      // have added requests since it started, and reconnect must upgrade to delivery.
+      if (preparing && !repairing && !repairedEditor && !this.canSend()) {
+        try { await preparing; } catch { return; } // Already reported by prepareCommitsInBackground.
+      } else await this.commits.drain(this.canSend());
       this.assertCurrent(owner, generation);
       // Only an explicit document retry requests a fresh read; the background
       // delivery timer must not turn into an extra polling loop for every editor.
@@ -4385,7 +4396,12 @@ export class DataEngine {
         commit: (updater, action, onCaptured) => commit(updater, onCaptured, undefined, action),
         commitWithReceipt: (updater, options) => withReceipt(captured => commit(updater, captured, options?.captureScope, options?.action, options?.noteContent)),
         removeWithReceipt: options => withReceipt(captured => remove(captured, options?.captureScope)),
-        save: async () => { active(); await controller.saveCurrentDraft(); active(); this.backgroundDrain(); this.prepareCommitsInBackground(); active(); },
+        save: async () => {
+          active(); await controller.saveCurrentDraft(); active();
+          if (this.online) { this.backgroundDrain(); this.prepareCommitsInBackground(); }
+          else this.backgroundDrain(this.prepareCommitsInBackground());
+          active();
+        },
         savePlanCells: async (nodeIds, staged) => {
           active();
           const checkpoint = staged ?? controller.captureFieldSave();
@@ -4873,7 +4889,7 @@ export class DataEngine {
               if (this.current(owner, generation)) {
                 try { if (!parent.closed) await parent.controller!.adoptManualCommit(request, selection); }
                 finally {
-                  if (this.current(owner, generation)) { this.prepareCommitsInBackground(); this.backgroundDrain(); }
+                  if (this.current(owner, generation)) this.backgroundDrain(this.prepareCommitsInBackground());
                 }
               }
               return intent(request);
@@ -4889,7 +4905,7 @@ export class DataEngine {
             onCaptured?.();
             if (!parent.closed) await parent.controller!.adoptManualCommit(request, selection);
             this.assertCurrent(owner, generation);
-            this.prepareCommitsInBackground(); this.backgroundDrain();
+            this.backgroundDrain(this.prepareCommitsInBackground());
             return intent(request);
           },
         };
@@ -5597,18 +5613,20 @@ export class DataEngine {
     this.publishOpenAnswers();
   }
 
-  private backgroundDrain(): void {
+  private backgroundDrain(preparing?: Promise<void>): void {
     if (this.disposed || !this.owner) return;
-    this.background(this.retry(), this.owner, this.generation);
+    this.background(preparing && !this.online ? this.runRetry(undefined, preparing) : this.retry(), this.owner, this.generation);
   }
 
-  private prepareCommitsInBackground(): void {
+  private prepareCommitsInBackground(): Promise<void> | undefined {
     if (this.disposed || !this.owner) return;
     // Capture is already durable. The shared runner may join or be upgraded to
     // delivery, so completion here must never wait for its network acknowledgement.
     // Preparation failures stay visible and retryable through the existing owner scope.
     const finishCollection = this.options.deferCommitCollection?.(this.owner);
-    this.background(this.commits.drain(false).finally(() => finishCollection?.()), this.owner, this.generation);
+    const preparing = this.commits.drain(false);
+    this.background(preparing.finally(() => finishCollection?.()), this.owner, this.generation);
+    return preparing;
   }
 
   /**
