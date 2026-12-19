@@ -7,6 +7,44 @@ import { installStorageHarness } from './storageHarness';
 
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));
 
+// BUG-20261213-long-offline-queue-reread-on-every-write. IndexedDB clones a repeated object
+// only once. Inspect the actual input to put, before the harness makes a JSON copy of it.
+it('writes a shared note opening once but keeps the deletion, return and their clocks independently readable', async () => {
+  const storage = installStorageHarness();
+  const words = ['Bread for everyone', 'Bread', 'Bread for everyone', 'Last line'];
+  const changes = words.map((content, index) => {
+    const save = request('edit-' + index, 'editor', index + 1);
+    const value = { ...save.value, content };
+    return { ...save, value, intended: value };
+  });
+  const input = record('still typing', 'editor', changes);
+  for (const [i, save] of changes.entries()) {
+    seedRequest(storage, save);
+    const at = 1_800_000_000_000 + i;
+    input.checkpoint.pending[save.id].studyNoteContentAction = {
+      before: { exists: true, value: i === 3 ? 'A different opening' : words[i - 1] ?? 'base' },
+      after: { exists: true, value: words[i] },
+      observedRevision: 1, time: { earliestMs: at, latestMs: at, provisionalOffsetMs: 5 },
+      ...(i && { predecessorOperationId: changes[i - 1].id }),
+    };
+  }
+  const expected = JSON.parse(JSON.stringify(input.checkpoint.pending));
+  const writes: typeof input[] = [];
+  storage.writeFailureFor = (key, value) => {
+    if (Array.isArray(key) && key[0] === 'checkpoint') writes.push(value as typeof input);
+    return false;
+  };
+  const store = createIndexedDbCheckpoints();
+  await store.put(input);
+  expect(input.checkpoint.pending).toEqual(expected);
+  expect((await store.read('owner', 'editor'))?.checkpoint.pending).toEqual(expected);
+  expect(writes).toHaveLength(1);
+  const [first, deleted, restored, other] = changes.map(save => writes[0].checkpoint.pending[save.id].studyNoteContentAction!);
+  expect(other.before).toEqual({ exists: true, value: 'A different opening' });
+  expect(deleted.before).toBe(first.after);
+  expect(restored.before).toBe(deleted.after);
+});
+
 const saves = Array.from({ length: 60 }, (_, i) => request('save-' + i, 'editor', i + 1));
 
 function setup(unrelated = 0) {

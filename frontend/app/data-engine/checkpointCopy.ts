@@ -30,6 +30,25 @@ export function keepSaved<T>(value: T): T {
 
 type Pending = SessionCheckpoint['pending'];
 
+/** IndexedDB's structured clone writes the same object once. In a validated note an edit
+ * often starts with the exact words its predecessor ended with. Share just that field in
+ * the device copy, leaving both actions, their clocks and the existing disk shape intact. */
+export function shareNoteOpenings(checkpoint: SessionCheckpoint): SessionCheckpoint {
+  if (checkpoint.confirmed.resource.collection !== 'studyNotes') return checkpoint;
+  const { pending } = checkpoint;
+  let shared: Pending | undefined;
+  for (const [id, intent] of Object.entries(pending)) {
+    const action = intent.studyNoteContentAction;
+    const prior = action?.predecessorOperationId;
+    if (!action || !prior || !Object.hasOwn(pending, prior)) continue;
+    const after = pending[prior].studyNoteContentAction?.after;
+    if (!after?.exists || !action.before.exists || typeof after.value !== 'string' || after.value !== action.before.value) continue;
+    shared ??= { ...pending };
+    shared[id] = { ...intent, studyNoteContentAction: { ...action, before: after } };
+  }
+  return shared ? { ...checkpoint, pending: shared } : checkpoint;
+}
+
 /** The editor's own Saves take their frozen content in, so that the next copies only point to it. */
 export function keepPending(pending: Pending): void {
   for (const intent of Object.values(pending) as Record<string, unknown>[]) {

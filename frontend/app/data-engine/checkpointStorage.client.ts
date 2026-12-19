@@ -2,6 +2,7 @@
 
 import { isPreparationTextField } from '@/utils/preparationFieldValues';
 
+import { shareNoteOpenings } from './checkpointCopy';
 import { checkpointKey, protectedCheckpointReference } from './checkpointKeys';
 import { validateCheckpointReferences } from './checkpointReferences.client';
 import { orderCommitRequests } from './commits';
@@ -29,10 +30,11 @@ export const STUDY_NOTE_RETURN_ROW = 'study-note-content-return';
 export const studyNoteReturnKey = (owner: string, noteId: string, editorId: string) => [STUDY_NOTE_RETURN_ROW, owner, noteId, editorId];
 
 function deviceCheckpointRecord(record: EditorRecord) {
-  const { sermonTextRetry, ...checkpoint } = record.checkpoint;
+  const stored = shareNoteOpenings(record.checkpoint);
+  const { sermonTextRetry, ...checkpoint } = stored;
   // Preserve the field name already understood by older readers of preparation drafts.
   return sermonTextRetry && isPreparationTextField(sermonTextRetry.field)
-    ? { ...record, checkpoint: { ...checkpoint, preparationTextRetry: sermonTextRetry } } : record;
+    ? { ...record, checkpoint: { ...checkpoint, preparationTextRetry: sermonTextRetry } } : { ...record, checkpoint: stored };
 }
 
 /** Reuse the same validation and retention rules inside an existing native transaction. */
