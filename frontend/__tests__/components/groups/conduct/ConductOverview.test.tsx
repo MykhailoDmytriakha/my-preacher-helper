@@ -130,3 +130,28 @@ describe('ConductOverview — all completed (currentIndex = flow.length)', () =>
     expect(screen.getByText('03:00')).toBeInTheDocument(); // f3: 180s
   });
 });
+
+describe('ConductOverview — a meeting started from a later block', () => {
+  const block = (title: string) => screen.getByRole('button', { name: new RegExp(title) });
+
+  it('gives no check to a block the meeting has not been through, and shows its planned time', () => {
+    render(
+      <ConductOverview flow={mockFlow} templates={mockTemplates} currentIndex={2}
+        blockTimes={{ f2: 30 }} onSelect={jest.fn()} onEnd={jest.fn()} />
+    );
+    expect(block('Prayer').querySelector('svg')).toBeNull();
+    expect(block('Prayer')).toHaveTextContent('5 min');
+    expect(block('Main Topic').querySelector('svg')).not.toBeNull();
+  });
+
+  it('does not claim that all blocks are completed, but still sums the time and offers the end', () => {
+    render(
+      <ConductOverview flow={mockFlow} templates={mockTemplates} currentIndex={3}
+        blockTimes={{ f2: 60, f3: 30 }} onSelect={jest.fn()} onEnd={jest.fn()} />
+    );
+    expect(screen.queryByText('All blocks completed')).not.toBeInTheDocument();
+    expect(block('Prayer').querySelector('svg')).toBeNull();
+    expect(screen.getByText('01:30')).toBeInTheDocument();
+    expect(screen.getByText('End Meeting')).toBeInTheDocument();
+  });
+});

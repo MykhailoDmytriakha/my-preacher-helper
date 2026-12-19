@@ -1,11 +1,12 @@
 'use client';
 
 
-import { ArrowLeftIcon, CalendarDaysIcon, MapPinIcon, PlayIcon, UsersIcon } from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, CalendarDaysIcon, MapPinIcon, UsersIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 
 import { ScriptureText, ScriptureWrittenIn } from '@/components/bible/ScriptureLinks';
 import { FlowItemSummary } from '@/components/groups/FlowItemSummary';
+import StartMeetingButton from '@/components/groups/StartMeetingButton';
 import MarkdownDisplay from '@/components/MarkdownDisplay';
 import { groupLanguage } from '@/utils/documentLanguage';
 import { normalizeFlow } from '@/utils/groupFlow';
@@ -68,10 +69,7 @@ export function GroupReadOnlyContent({ group, allowConduct = true }: { group: Gr
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{t('groupFlow.title', { defaultValue: 'Group Flow' })}</h2>
           {allowConduct && flow.length > 0 && (
-            <Link href={`/groups/${group.id}/conduct`} className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/60">
-              <PlayIcon className="h-4 w-4" />
-              {t('conduct.startButton', { defaultValue: 'Start Meeting' })}
-            </Link>
+            <StartMeetingButton groupId={group.id} flow={flow} templates={group.templates} />
           )}
         </div>
         {flow.length === 0 ? (
