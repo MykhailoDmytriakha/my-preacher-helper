@@ -1,5 +1,6 @@
 import { councilTextRowIds } from './councilTopicTextAction';
 import { equalValues, object } from './fieldValues';
+import { PLAN_CELL_POLICY } from './planCellAction';
 
 import type { CommitRequest } from './commits';
 import type { CommandResult, DataCommand } from './types';
@@ -38,6 +39,9 @@ export function addedRowsOf(request: CommitRequest, predecessor: CommitRequest |
  * THE VERSION OF A ROW THE PERSON SAW CANNOT BE OLDER THAN THE ROW. A row added by a Save that was still queued had no
  * version when the person went on editing it, so the edit named the one before the row existed, and the server could not
  * tell that nobody had touched the row in between. The edit names the revision at which the row was saved.
+ *
+ * The text of a point of the plan is not such a row. «Undo» puts the point back, and its text is older than that: another device can have written in it
+ * meanwhile.
  */
 export function nameAddedRows(command: DataCommand, added: AddedRows | undefined): DataCommand {
   if (!added || command.kind !== 'update') return command;
@@ -49,7 +53,7 @@ export function nameAddedRows(command: DataCommand, added: AddedRows | undefined
     const born = typeof rowId === 'string' ? bornAt(rowId, added) : undefined;
     return born && observedRevision < born ? { ...value, observedRevision: born } : value;
   };
-  const actions = Object.entries(command).filter(([key]) => /Actions?$/.test(key)).map(([key, value]) => [key, lift(value)] as const);
+  const actions = Object.entries(command).filter(([key]) => /Actions?$/.test(key) && key !== PLAN_CELL_POLICY.actions).map(([key, value]) => [key, lift(value)] as const);
   return actions.some(([key, value]) => !equalValues(value, Reflect.get(command, key))) ? { ...command, ...Object.fromEntries(actions) } as DataCommand : command;
 }
 

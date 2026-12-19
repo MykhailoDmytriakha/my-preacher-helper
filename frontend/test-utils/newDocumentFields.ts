@@ -480,8 +480,8 @@ export const moreSermonFields: Field[] = [
   inRichSermon('the order of the sub-points', 'outline.main.id:point.subPoints', subPointOrder('outline', true)), // updateSermonOutline, subPointMove
   inRichSermon('the plan text of a point', 'planText.point', { // PlanCellEditor
     at: index => document => ({ ...document, planText: { ...(document.planText as DocumentData), point: `Words ${index}` } }), read: document => (document.planText as DocumentData).point,
-    write: async ({ editor, index, shown, draft }) => {
-      await editor.editPlanCell(planCellOpening(shown, 'point', (draft.planText as DocumentData).point as string)!, `Words ${index}`);
+    write: async ({ editor, index, shown, draft, time }) => {
+      await editor.editPlanCell(planCellOpening(shown, 'point', (draft.planText as DocumentData).point as string)!, `Words ${index}`, undefined, undefined, time);
       await editor.savePlanCells(['point']);
     } }),
   inRichSermon('the way the plan is made', 'planMode', { // preparePlanMode -> sermon-plan-mode

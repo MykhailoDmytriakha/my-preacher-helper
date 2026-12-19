@@ -53,6 +53,7 @@ import { projectResourceOutlinePoint, sameOutlinePointGesture } from './outlineP
 import { captureOutlineSubpointMove } from './outlineSubpointMove';
 import { noteCorrectionOpening, oversizedNoteOpening, shortenedNoteContent } from './oversizedNoteCorrection';
 import { ownLine, placeInLine, shownSaves, type LineOpening, type ShownSaves } from './ownSaveLine';
+import { capturePlanCellActions, matchingPlanCellActions, PLAN_CELL_POLICY, type PlanCellAction } from './planCellAction';
 import { capturePreachDateFields, compactPreachDateFields, PREACH_DATE_FIELD_POLICY } from './preachDateFieldAction';
 import { capturePreachStatusActions, matchingPreachStatusActions, pendingPreachStatusActions, replacePreachStatuses } from './preachStatusAction';
 import { confirmedExistingDeletion, equalValues, isValidIdentifier, mergeDocumentAfterAcknowledgement, MAX_RELATION_RESOURCES } from './protocol';
@@ -62,7 +63,7 @@ import { existingRowField, replaceExistingRowField } from './rowFieldAction';
 import { captureQueuedCreationRowFields, captureRowFields, hasQueuedCreationRowFields, matchingRowFields, pendingAutosaveRowFieldRebases, sameAutosaveRowFieldCaptures } from './rowFieldAutosave';
 import { captureScratchPlacement, type ScratchPlacementAction } from './scratchPlacementAction';
 import { validSermonChurchRecovery } from './sermonChurchRecovery';
-import { capturePlanCellOpenings, reservePrivatePlanCells, selectPlanCellSave } from './sermonPlanCellSession';
+import { capturePlanCellOpenings, capturePlanCellStamps, reservePrivatePlanCells, selectPlanCellSave } from './sermonPlanCellSession';
 import { capturePlanTextEvidence, captureStandingPlanTextRestore, type PlanTextEvidence } from './sermonPlanText';
 import { validPreparationCheckRetry } from './sermonPreparationCheckRecovery';
 import { exactAmendedScratchAppend } from './sermonScratchFrame';
@@ -191,6 +192,7 @@ export interface CommitRequest extends CouncilFieldActions, PrayerStatusObservat
   councilTopicQueue?: string;
   councilAssemblyActions?: CouncilAssemblyActions;
   councilTopicKindActions?: CouncilTopicKindActions;
+  planCellActions?: PlanCellAction[];
   serviceOrderStepTitleActions?: ServiceOrderStepTitleActions;
   serviceOrderStepBodyActions?: ServiceOrderStepBodyActions;
   serviceOrderStepScriptureActions?: ServiceOrderStepScriptureActions;
@@ -403,6 +405,7 @@ export function assertCommitCapture(current: CommitRequest, incoming: CommitRequ
     || !sameAutosaveRowFieldCaptures(current, incoming)
     || !equalValues(current.councilAssemblyActions ?? null, incoming.councilAssemblyActions ?? null)
     || !equalValues(current.councilTopicKindActions ?? null, incoming.councilTopicKindActions ?? null)
+    || !equalValues(current.planCellActions ?? null, incoming.planCellActions ?? null)
     || !equalValues(current.prayerTitleAction ?? null, incoming.prayerTitleAction ?? null)
     || !equalValues(current.commentKindAction ?? null, incoming.commentKindAction ?? null)
     || !equalValues(current.commentPlaceAction ?? null, incoming.commentPlaceAction ?? null)
@@ -616,6 +619,7 @@ function pendingRowFields(record: CommitRequest) {
     ...pendingHardQuestionBasisRowRebases(record),
     ...pendingRowDetailRebases(record, record.councilAssemblyActions, COUNCIL_ASSEMBLY_POLICY),
     ...pendingRowDetailRebases(record, record.councilTopicKindActions, COUNCIL_TOPIC_KIND_POLICY),
+    ...(record.planCellActions ?? []).flatMap(action => pendingRowDetailRebases(record, { text: action }, PLAN_CELL_POLICY)),
     ...pendingAutosaveRowFieldRebases(record),
     ...pendingThoughtTagRebases(record),
   ];
@@ -1280,6 +1284,10 @@ export class CommitQueue {
         : templateMove ? projectResourceOutlinePoint('planTemplates', basis, outlineMove) : intent.draft;
     if (templateMove && !value) throw Object.assign(new Error('The template point position is unavailable'), { code: 'decision-changed' });
     const planCellOpenings = capturePlanCellOpenings(intent);
+    const planText = editorAction?.kind === 'sermon-plan-text' && editorAction.time !== undefined && !editorAction.transfer && !editorAction.undoWords ? editorAction : undefined;
+    const planCellActions = baseline.resource.collection === 'sermons' ? capturePlanCellActions(baseline, predecessor, intent.draft, {
+      ...(planText && Object.fromEntries(Object.entries(planText.openings).map(([id, observedRevision]) => [id, { time: planText.time ?? null, observedRevision }]))),
+      ...capturePlanCellStamps(intent) }, records) : undefined;
     return {
       id: this.options.operationId(), owner, editorId, editGeneration: intent.editGeneration,
       ...(creationRowOpening && { creationRowOpening }),
@@ -1330,6 +1338,7 @@ export class CommitQueue {
       ...((intent.guardedScratchText || frozenOptions?.scratchTextRecovery) && { scratchTextRecovery: true as const }),
       ...(!editorAction && protectedSermonRecoveryKind(editorId) === 'sermon-amended-sketch' && exactAmendedScratchAppend(baseline.value, value)
         && { amendedScratchAppend: true as const }),
+      ...(planCellActions && { planCellActions }),
       ...(planCellOpenings || editorAction?.kind === 'sermon-plan-text' ? {
         sermonTextOpenings: { ...(editorAction?.kind === 'sermon-plan-text' && Object.fromEntries(
           Object.entries(editorAction.openings).map(([id, revision]) => [sermonTextKey('planText', id), revision]))), ...planCellOpenings },
@@ -1940,7 +1949,9 @@ export class CommitQueue {
     const rowFields = pendingRowFields(edited);
     for (const { action, target } of rowFields) {
       if (!source.value) break;
-      if (target === SERVICE_ORDER_FLAG_TARGET && existingRowField(source.value[target.field], action.rowId, target) === action.before) continue;
+      // The stored copy can leave out what reads as the same value: an unset flag, a cell nobody has written in.
+      if ((target === SERVICE_ORDER_FLAG_TARGET || target.container?.blank)
+        && existingRowField(source.value[target.field], action.rowId, target) === action.before) continue;
       const rows = replaceExistingRowField(source.value[target.field], action.rowId, action.before, target);
       if (rows !== undefined) source = { ...source, value: { ...source.value, [target.field]: rows } };
     }
@@ -2102,6 +2113,8 @@ export class CommitQueue {
       else if (stepScripture && matchesServiceOrderStep(command.changes, SERVICE_ORDER_STEP_SCRIPTURE_LIST, stepScripture.scriptureRefs)) {
         command.serviceOrderStepScriptureActions = stepScripture;
       }
+      const planCells = matchingPlanCellActions(command.changes, record.planCellActions);
+      if (planCells) command.planCellActions = compactRowTextStamps(planCells);
       const questionGroup = matchingRowDetailActions(command.changes, record.hardQuestionGroupTitleActions, HARD_QUESTION_GROUP_TITLE_POLICY);
       if (questionGroup?.title) command.hardQuestionGroupTitleActions = record.hardQuestionGroupTitleActions;
       const basisFields = matchingRowDetailActions(command.changes, record.hardQuestionBasisFieldActions, HARD_QUESTION_BASIS_POLICY);

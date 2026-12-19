@@ -32,7 +32,8 @@ type Proof = RepairSource & {
   queueDigest?: string;
   priorFrames?: string[];
 };
-type RowRepair<Value extends RowValue> = { before: Value; after: Value };
+/** `openedAt`: nobody is known to have written the row after this revision. It speaks only for a row without a proof of its own. */
+export type RowRepair<Value extends RowValue> = { before: Value; after: Value; openedAt?: number };
 const MAX_REPAIR_SOURCES = 4;
 const MAX_PRIOR_FRAMES = 8;
 const proofDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(value);
@@ -208,7 +209,7 @@ function nextPriorFrames(prior: Proof | undefined, hasOpening: boolean, changed:
 }
 
 function orderField<Field extends string, Value extends RowValue>(command: Update, current: ResourceSnapshot, raw: unknown, serverMs: number,
-  field: Field, policy: RowDetailPolicy<Field, Value>, submitted: unknown, queueDigest?: string, knownOpeningRow?: string): FieldPlan<Field, Value> {
+  field: Field, policy: RowDetailPolicy<Field, Value>, submitted: unknown, queueDigest?: string, knownOpenings?: ReadonlySet<string>): FieldPlan<Field, Value> {
   const target = policy.target(field);
   const revision = current.metadata!.revision;
   const unseen = policy.compareUnseenText && object(submitted) && hasUnseenRowText(submitted, revision);
@@ -313,7 +314,7 @@ function orderField<Field extends string, Value extends RowValue>(command: Updat
   }
   // The edit saw the last write of this row, though its full proof is gone: it becomes the writer others have to follow.
   const sawEvicted = matchesOpening && evictedOperationId !== undefined && action.observedRevision >= floor;
-  const matchesKnownOpening = knownOpeningRow === action.rowId && matchesOpening;
+  const matchesKnownOpening = knownOpenings?.has(action.rowId) && matchesOpening;
   return { command, ...((sameIntent || !equalValues(value, action.after))
     && (previous || followsEvicted || sawEvicted || action.observedRevision === revision || matchesKnownOpening) ? { stamp: timed } : {}) };
 }
@@ -355,7 +356,7 @@ function submissions<Field extends string, Value extends RowValue>(command: Upda
 }
 
 export function orderRowDetails<Field extends string, Value extends RowValue>(command: DataCommand, current: ResourceSnapshot,
-  raw: unknown, serverMs: number, policy: RowDetailPolicy<Field, Value>, queueDigest?: string, knownOpeningRow?: string) {
+  raw: unknown, serverMs: number, policy: RowDetailPolicy<Field, Value>, queueDigest?: string, knownOpenings?: ReadonlySet<string>) {
   const fields = new Map<Field, FieldPlan<Field, Value>[]>();
   if (command.resource.collection === policy.collection && command.kind === 'update' && current.metadata && !current.metadata.deleted
     && command.generation === current.metadata.generation) {
@@ -363,7 +364,7 @@ export function orderRowDetails<Field extends string, Value extends RowValue>(co
     for (const field of policy.fields) {
       const plans: FieldPlan<Field, Value>[] = [];
       for (const submitted of submissions(ordered, field, policy)) {
-        const plan: FieldPlan<Field, Value> = orderField(ordered, current, raw, serverMs, field, policy, submitted, queueDigest, knownOpeningRow);
+        const plan: FieldPlan<Field, Value> = orderField(ordered, current, raw, serverMs, field, policy, submitted, queueDigest, knownOpenings);
         plans.push(plan);
         ordered = plan.command;
       }
@@ -413,7 +414,7 @@ export function metadataAfterRowDetails<Field extends string, Value extends RowV
         const repairs = [{ digest: source, revision: metadata.revision }, ...(prior?.repairs ?? []).filter(item => item.digest !== source)]
           .slice(0, MAX_REPAIR_SOURCES);
         return [{
-          rowId: proofId, digest: digest(born, value, scope), revision: prior?.revision ?? metadata.revision - 1,
+          rowId: proofId, digest: digest(born, value, scope), revision: prior?.revision ?? repair.openedAt ?? metadata.revision - 1,
           operationId: prior?.operationId ?? metadata.operationId, time: prior?.time ?? null,
           ...(prior?.causal && { causal: true }), repairs,
         }];

@@ -87,7 +87,7 @@ import { blocksIndependentActionDuringScratchRecovery, guardedScratchTextReview,
 import { noteTextStamp } from './sermonNoteTextAction';
 import { hasSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { matchesStoredSketchAppend, readPlacedSketchComparison, rebaseRecoveredPlacedSketches } from './sermonPlacedSketchRecovery';
-import { planCellOpening, readPlanCellText, type PlanCellAlternative, type PlanCellEdit, type PlanCellOpening, type StagedPlanCells } from './sermonPlanCellSession';
+import { planCellOpening, planCellsBroughtBack, readPlanCellText, type PlanCellAlternative, type PlanCellEdit, type PlanCellOpening, type StagedPlanCells } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove } from './sermonPointMoveRecovery';
 import { changedPreparationChecks } from './sermonPreparationCheckRecovery';
 import { exactAmendedScratchAppend } from './sermonScratchFrame';
@@ -231,7 +231,7 @@ export interface ManagedEditor {
   /** `shown` is the copy the screen showed while the person typed (`DataSession.edit`). */
   edit(value: DocumentData | null, shown?: ShownCopy, autosaveStamp?: AutosaveFieldStamp): Promise<void>;
   importLegacyStudyNote(edits: LegacyStudyNoteImport): Promise<void>;
-  editPlanCell(opening: PlanCellOpening, text: string, previous?: string, isSourceStored?: () => boolean): Promise<void>;
+  editPlanCell(opening: PlanCellOpening, text: string, previous?: string, isSourceStored?: () => boolean, time?: ActionTime | null): Promise<void>;
   stagePlanCells(edits: readonly PlanCellEdit[]): Promise<StagedPlanCells>;
   editUnverifiedPlanCell?(nodeId: string, text: string, previous: string): Promise<void>;
   backsUpPlanCell?(nodeId: string, text: string): boolean;
@@ -284,6 +284,8 @@ export interface EditorOpenOptions {
   signal?: AbortSignal;
   autoSaveOnResume?: boolean;
   shownRecovery?: EditorRecord;
+  /** When the person brought the kept words back, seeing what is saved now. `null`: the device has no clock. */
+  broughtBackAt?: ActionTime | null;
   actionOpening?: ExistingActionOpening;
 }
 
@@ -2672,7 +2674,9 @@ export class DataEngine {
         },
         create: async (record, origin) => {
           active(); presence?.add((record.recoverySources ?? []).map(source => source.id));
-          await store.create(record, ...(origin ? [origin] : [])); active();
+          const { broughtBackAt } = options ?? {};
+          const taken = broughtBackAt === undefined ? record : { ...record, checkpoint: planCellsBroughtBack(record.checkpoint, broughtBackAt) };
+          await store.create(taken, ...(origin ? [origin] : [])); active();
         },
       }, owner, sourceId, editorId, frozen);
       const forked = await (cancelled ? Promise.race([forking, cancelled]) : forking);
@@ -4341,9 +4345,9 @@ export class DataEngine {
           });
         },
         importLegacyStudyNote: edits => { active(); return controller.importLegacyStudyNote(edits); },
-        editPlanCell: (opening, text, previous, isSourceStored) => {
+        editPlanCell: (opening, text, previous, isSourceStored, time) => {
           active();
-          return controller.editPlanCell(opening, text, previous, isSourceStored);
+          return controller.editPlanCell(opening, text, previous, isSourceStored, time);
         },
         stagePlanCells: edits => { active(); return controller.stagePlanCells(edits); },
         editUnverifiedPlanCell: (nodeId, text, previous) => {

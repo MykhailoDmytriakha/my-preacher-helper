@@ -63,7 +63,7 @@ const evidence = {
   councilDateDraft: optionalDraft, councilLifecycleDraft: optionalDraft,
   studyNoteContentDraft: { generation: 'g', action: noteContentAction },
   studyNoteContentReturn: { generation: 'g', editGeneration: 3, action: noteContentAction },
-  planCellDrafts: { point: { generation: 'g', observedRevision: 1, opening: 'Original', text: 'Later' } },
+  planCellDrafts: { point: { generation: 'g', observedRevision: 1, opening: 'Original', text: 'Later', time: row.time } },
   commentKindDraft: { generation: 'g', action: commentKindAction }, commentPlaceDraft: { generation: 'g', action: commentPlaceAction },
   studyNoteTitleDraft: { generation: 'g', action: noteContentAction }, studyNoteTypeDraft: { generation: 'g', action: noteTypeAction },
   councilOutcomeDrafts: rowDrafts, councilTopicTitleDrafts: rowDrafts, councilTopicSummaryDrafts: rowDrafts, councilTopicTextDrafts: rowDrafts, groupBlockTitleDrafts: rowDrafts,
@@ -98,7 +98,7 @@ const placementRetries = {
 type Pending = SessionCheckpoint['pending'][string];
 type PendingEvidenceKey = Exclude<keyof Pending, 'generation' | 'value' | 'screen' | 'operations' | 'borrowedManualScope'>;
 const pendingEvidence = {
-  borrowedRowText: true,
+  planCells: ['point'], borrowedRowText: true,
   groupTitleAction: observation, groupDescriptionAction: optionalObservation, groupStatusAction: observation, councilTitleAction: observation,
   councilDateAction: optionalObservation, councilLifecycleAction: optionalObservation, studyNoteContentAction: noteContentAction,
   studyNoteTitleAction: noteContentAction, studyNoteTypeAction: noteTypeAction,

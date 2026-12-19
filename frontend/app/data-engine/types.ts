@@ -139,7 +139,7 @@ export type EditorCommitAction =
   | { kind: 'sermon-note-text'; opening: SermonNoteOpening; time?: ActionTime | null }
   | { kind: 'sermon-scratch-add'; draftVersion?: string }
   | { kind: 'sermon-scratch-placement'; move: ScratchPlacementInput }
-  | { kind: 'sermon-plan-text'; openings: SermonTextOpenings; transfer?: PlanSubpointTransfer; undoWords?: Record<string, string>; draftCaptureScope?: string }
+  | { kind: 'sermon-plan-text'; openings: SermonTextOpenings; transfer?: PlanSubpointTransfer; undoWords?: Record<string, string>; draftCaptureScope?: string; time?: ActionTime | null }
   | { kind: 'plan-template-name'; name: PlanTemplateNameCapture }
   | { kind: 'tag-color'; color: TagColorCapture }
   | { kind: 'prayer-status'; status: PrayerStatusCapture };
@@ -348,6 +348,8 @@ export type DataCommand = CommandBase & (
       groupBlockContentActions?: RowTextStamp[];
       groupStepNotesActions?: RowTextStamp[];
       thoughtTextActions?: RowTextStamp[];
+      /** When each changed cell of the plan was written; its words are in the change of `planText`. */
+      planCellActions?: RowTextStamp[];
       councilTitleAction?: DocumentFieldObservation;
       councilDateAction?: DocumentFieldStamp;
       councilLifecycleAction?: DocumentFieldStamp;

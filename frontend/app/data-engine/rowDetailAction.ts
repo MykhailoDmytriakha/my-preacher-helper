@@ -30,7 +30,7 @@ export function hasUnseenRowText(proof: Record<string, unknown>, revision: numbe
     && observedRevision < unseenRevision && unseenRevision <= revision;
 }
 
-export type RowDetailHistoryEntry<Field extends string, Value extends RowValue> = DisplacedRowField<Value> & { field: Field; rowCreatedAt: string; scope?: RowValue };
+export type RowDetailHistoryEntry<Field extends string, Value extends RowValue> = Omit<DisplacedRowField<Value>, 'actionTime'> & { actionTime: ActionTime | null; field: Field; rowCreatedAt: string; scope?: RowValue };
 export type RowDetailActions<Field extends string, Value extends RowValue, Time extends ActionTime | null = ActionTime> =
   Partial<Record<Field, RowDetailObservation<Value> & { time: Time }>>;
 

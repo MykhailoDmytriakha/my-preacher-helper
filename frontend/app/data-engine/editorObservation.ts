@@ -7,6 +7,7 @@ import { diffFields, mergeDocumentAfterAcknowledgement } from './protocol';
 import { validateResourceDocument } from './resourceSchemas';
 import { observedRowFieldsMatch } from './rowFieldAutosave';
 import { preservesSermonLinks } from './sermonIntegrity';
+import { overCellsAwaitingOrder } from './sermonPlanCellSession';
 import { isSermonTextRoot, sermonTextChanges } from './sermonTextOpenings';
 
 import type { SessionCheckpoint } from './session';
@@ -78,6 +79,7 @@ export function compatibleObservation(checkpoint: SessionCheckpoint, incoming: R
   if (!base || !mine || !incoming.value || !comparable(checkpoint, incoming)) return null;
   const pending = Object.values(checkpoint.pending).sort((a, b) => a.generation - b.generation);
   let stored = { ...incoming, value: incoming.value };
+  base = overCellsAwaitingOrder(checkpoint, base, incoming.value);
   for (const request of pending) {
     if (!request.value || request.borrowedManualScope || request.outlinePointPlacement || request.groupFlowStepPlacement
       || request.councilTopicPlacement || request.commentPlaceAction) return null;

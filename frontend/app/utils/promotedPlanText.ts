@@ -169,8 +169,9 @@ export function planEditOverDividedCells(stored: Sermon, before: PlanTextMap, af
       // Words typed into an empty cell replace nothing: they follow whatever stands there now.
       const added = wordsAt(opening, id) === undefined;
       restated.before[id] = added ? current[id] : followedBy(body, wordsAt(opening, id));
-      // The same addition may already stand there: it came from another device, or this one sent it twice.
-      const arrived = added && current[id] === followedBy(body, own);
+      // The same addition may already stand there: it came from another device, or this one sent it twice. Or the cell is the part itself, as an earlier
+      // answer brought it to this device, and nobody typed there.
+      const arrived = added && [followedBy(body, own), own].includes(current[id]);
       restated.after[id] = arrived ? current[id] : followedBy(added ? current[id] : body, own);
     }
   }

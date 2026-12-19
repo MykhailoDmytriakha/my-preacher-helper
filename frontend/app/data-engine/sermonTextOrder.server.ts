@@ -11,7 +11,7 @@ import { changedSermonText, isPlanCellPath, isSermonTextRoot, SERMON_TEXT_ROOTS 
 
 import type { PreachDateField, PreachDateFieldValue } from './preachDateFieldAction';
 import type { RowDetailOrder } from './rowDetailOrder.server';
-import type { ConflictDetail, DataCommand, ResourceSnapshot } from './types';
+import type { ConflictDetail, DataCommand, EngineMetadata, ResourceSnapshot } from './types';
 import type { Sermon } from '@/models/models';
 
 const PROOF = 'sermonTextReturn';
@@ -50,6 +50,12 @@ function history(raw: unknown, generation: string, revision: number): HistoryByR
     return { floor: entries.floor, departures };
   };
   return { planText: read('planText'), outline: read('outline'), scratch: read('scratch'), preachDates: read('preachDates') };
+}
+
+/** When these words last left this cell, as far as the server remembers: nothing is known of what left before `floor`. */
+export function departedPlanWords(raw: unknown, { generation, revision }: EngineMetadata, id: string, words: string): { floor: number; leftAt?: number } {
+  const { departures, floor } = history(raw, generation, revision).planText;
+  return { floor, leftAt: departures.find(entry => entry.digest === planDigest(id, words))?.revision };
 }
 
 /** Require the exact surviving retirement, even when unrelated edits have filled the text-history window. */
