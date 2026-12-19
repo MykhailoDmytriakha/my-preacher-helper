@@ -416,6 +416,26 @@ describe('the grips of the verses chosen under their menu', () => {
     }
   });
 
+  // BUG-20261218-second-finger-pulls-grip-during-hold: a second finger must not pull a grip under a menu the first one still holds.
+  it('opens the way to the grips only after the contact that holds the menu has lifted', async () => {
+    const real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      return this.hasAttribute('data-passage-grip') ? { left: 200, top: 100, right: 244, bottom: 112, width: 44, height: 12, x: 200, y: 100, toJSON: () => ({}) } as DOMRect : real.call(this);
+    };
+    try {
+      await renderProverbs();
+      pointer(verseText(21), 'pointerdown');
+      await wait(LONG_PRESS_MS + 30);
+      expect(screen.getByRole('menu', { name: /bible\.copy\.chosenMenu/ })).toBeInTheDocument();
+      await wait(60);
+      expect(backdrop().style.clipPath).toBe('');
+      pointer(verseText(21), 'pointerup');
+      await waitFor(() => expect(backdrop().style.clipPath).toContain('evenodd'));
+    } finally {
+      Element.prototype.getBoundingClientRect = real;
+    }
+  });
+
   it('brings no menu back for a pull begun without one open', async () => {
     await heldOpen();
     fireEvent.click(backdrop(), { detail: 1 });

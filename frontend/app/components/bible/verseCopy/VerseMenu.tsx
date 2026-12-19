@@ -9,6 +9,7 @@ import { AnalysisIcon, CommentIcon, ParagraphIcon } from '@/components/Icons';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { recordDiagnostic } from '@/utils/appDiagnostics';
 import { dropSystemSelection, inEditable } from '@/utils/systemSelection';
+import { atPoint, besideContact, clamp, EDGE, visibleArea, type Box, type MenuSpot, type Size } from '@/utils/verseMenuPlacement';
 import { useTranslation } from '@locales/useTranslation';
 
 import { VERSE_TEXT_STYLE } from '../BookRibbon';
@@ -27,14 +28,11 @@ export type VerseComment = {
 /** «Разобрать отрывок» carries its mark in the app's blue, as on the canvas «Разбор структуры» (the owner, 2026-10-29). */
 const AnalysisMenuIcon = ({ className, ...props }: SVGProps<SVGSVGElement>) => <AnalysisIcon {...props} className={`${className ?? ''} text-indigo-600 dark:text-indigo-400`} />;
 
-const EDGE = 8;
 const GAP = 10;
 /** How long after a grip's lift the menu it brought back takes no pointer click: the click that lift may send is not a choice. */
 const AFTER_PULL_CLICK_MS = 600;
-/** How far a held menu stands from the contact that opened it: a fingertip's width, so no word of it is under the finger. */
-const CONTACT_GAP = 16;
 
-type Spot = { menuTop: number; menuLeft: number; menuMaxHeight?: number; cardTop?: number; cardLeft?: number; cardWidth?: number };
+type Spot = MenuSpot & { cardTop?: number; cardLeft?: number; cardWidth?: number };
 
 /**
  * A row of the menu. One that cannot act on these verses stays in its place, greyed, and says why by the line it points
@@ -79,54 +77,32 @@ function MenuItem({ icon: Icon, label, strong = false, lettingGo = false, touch,
 
 /** The row where it stands now: a turned iPad or a narrowed window has moved it since the press. */
 const rowNow = (at: VerseMenuAt) => document.querySelector(`[data-verse="${at.chapter}:${at.verse}"]`)?.getBoundingClientRect() ?? at.row;
-const cardWidthFor = (at: VerseMenuAt) => Math.min(rowNow(at).width + 2 * EDGE, window.innerWidth - 2 * EDGE);
-
-/**
- * A menu a hold opened stands beside the contact, never under it, as the system's own menus do: the finger or the Pencil is
- * still down when it opens, and iPadOS then selects whatever words lie under the contact — the menu's own, even with
- * `user-select: none` — and drags that selection over the page as the Pencil moves (the owner's iPad, 2026-12-17). Right of
- * the contact if the menu fits there, else left; on a screen too narrow for either, under the contact or over it, whichever
- * has more room, the menu scrolling within that room (Codex review, 18.12: a phone held near its top).
- */
-function besideContact(at: VerseMenuAt, menu: { width: number; height: number }, width: number, height: number, clamp: (value: number, low: number, high: number) => number): Spot {
-  // The contact where it is on this screen: a screen turned since the hold leaves the press's point beyond its edge (Codex review, 18.12).
-  const x = clamp(at.x, EDGE, width - EDGE);
-  const y = clamp(at.y, EDGE, height - EDGE);
-  const top = clamp(y, EDGE, height - menu.height - EDGE);
-  if (x + CONTACT_GAP + menu.width <= width - EDGE) return { menuLeft: x + CONTACT_GAP, menuTop: top };
-  if (x - CONTACT_GAP - menu.width >= EDGE) return { menuLeft: x - CONTACT_GAP - menu.width, menuTop: top };
-  const left = clamp(x, EDGE, width - menu.width - EDGE);
-  const below = height - EDGE - (y + CONTACT_GAP);
-  const above = y - CONTACT_GAP - EDGE;
-  if (below >= above) return { menuLeft: left, menuTop: y + CONTACT_GAP, menuMaxHeight: below < menu.height ? below : undefined };
-  const room = Math.min(menu.height, above);
-  return { menuLeft: left, menuTop: y - CONTACT_GAP - room, menuMaxHeight: above < menu.height ? above : undefined };
-}
+const cardWidthFor = (at: VerseMenuAt, { left, right }: Box) => Math.min(rowNow(at).width + 2 * EDGE, right - left - 2 * EDGE);
+const gripBoxes = () => Array.from(document.querySelectorAll<HTMLElement>('[data-passage-grip]'))
+  .map((grip) => grip.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
 
 /** Where the menu and, under a finger, the lifted verse stand: the verse in place, its menu under it or over it. */
-function placeMenu(at: VerseMenuAt, menu: { width: number; height: number }, card: DOMRect | null): Spot {
-  const row = rowNow(at);
-  const width = window.innerWidth;
-  const height = window.innerHeight;
-  const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
+function placeMenu(at: VerseMenuAt, menu: Size, card: DOMRect | null): Spot {
+  const area = visibleArea();
   if (!card) {
+    const grips = at.chosen ? gripBoxes() : [];
     // A mouse's hold leaves no contact on the glass: its menu opens at the pointer, as its right button's does. A menu a
     // grip's lift brought back stands beside that lift too: its click lands beside it.
-    if ((at.held || at.afterPull !== undefined) && at.touch) return besideContact(at, menu, width, height, clamp);
-    return { menuLeft: clamp(at.x, EDGE, width - menu.width - EDGE), menuTop: clamp(at.y, EDGE, height - menu.height - EDGE) };
+    return (at.held || at.afterPull !== undefined) && at.touch ? besideContact(at, menu, area, grips) : atPoint(at, menu, area, grips);
   }
-  const cardWidth = cardWidthFor(at);
-  const cardLeft = clamp(row.left - EDGE, EDGE, width - cardWidth - EDGE);
-  let cardTop = clamp(row.top - EDGE, EDGE, height - card.height - EDGE);
+  const row = rowNow(at);
+  const cardWidth = cardWidthFor(at, area);
+  const cardLeft = clamp(row.left - EDGE, area.left + EDGE, area.right - cardWidth - EDGE);
+  let cardTop = clamp(row.top - EDGE, area.top + EDGE, area.bottom - card.height - EDGE);
   let menuTop = cardTop + card.height + GAP;
-  if (menuTop + menu.height > height - EDGE) {
-    if (cardTop - GAP - menu.height >= EDGE) menuTop = cardTop - GAP - menu.height;
+  if (menuTop + menu.height > area.bottom - EDGE) {
+    if (cardTop - GAP - menu.height >= area.top + EDGE) menuTop = cardTop - GAP - menu.height;
     else {
-      cardTop = Math.max(EDGE, height - EDGE - menu.height - GAP - card.height);
+      cardTop = Math.max(area.top + EDGE, area.bottom - EDGE - menu.height - GAP - card.height);
       menuTop = cardTop + card.height + GAP;
     }
   }
-  const menuLeft = clamp(cardLeft + (width < 640 ? EDGE : 3 * EDGE), EDGE, width - menu.width - EDGE);
+  const menuLeft = clamp(cardLeft + (area.right - area.left < 640 ? EDGE : 3 * EDGE), area.left + EDGE, area.right - menu.width - EDGE);
   return { menuTop, menuLeft, cardTop, cardLeft, cardWidth };
 }
 
@@ -339,6 +315,16 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
     };
   }, [at.touch]);
   const whyNot = useId();
+  const place = useCallback(() => {
+    if (!menuRef.current) return;
+    // The lifted verse takes its width first: its height, rewrapped, decides where the menu stands.
+    const card = cardRef.current;
+    if (card) card.style.width = `${cardWidthFor(at, visibleArea())}px`;
+    // Its whole height, not the height a room it was squeezed into gave it: a turned screen may give it room again.
+    const box = menuRef.current.getBoundingClientRect();
+    setSpot(placeMenu(at, { width: box.width, height: Math.max(box.height, menuRef.current.scrollHeight) }, card?.getBoundingClientRect() ?? null));
+  }, [at]);
+  useLayoutEffect(place, [place]);
   // The grips of the verses chosen stay in reach under their menu (the owner, 2026-12-18: «двигать эти чипсы уже сразу»): the
   // backdrop has a hole over each, so a finger or a Pencil takes the grip itself, its own touch and all; the menu steps aside
   // for the pull and comes back at its lift (`useVerseCopy().pullStarted`, `pullEnded`). The grips come a frame after the menu.
@@ -347,12 +333,15 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
     if (!at.chosen) return undefined;
     let frame = 0;
     let last = '';
+    let met = false;
     // Each frame while the menu is open: a pane scrolled under it or a late font moves the grips (Codex review, 18.12). A hole
     // has the grip's own pill shape, so its corners let nothing through to the verse under them.
     const measure = () => {
-      const cut = Array.from(document.querySelectorAll<HTMLElement>('[data-passage-grip]'))
-        .map((grip) => grip.getBoundingClientRect())
-        .filter((box) => box.width > 0 && box.height > 0)
+      const boxes = gripBoxes();
+      // The grips have just come under the menu: it steps off them. Later they move with the page, and the menu stays where it is read.
+      if (boxes.length && !met) { met = true; place(); }
+      // While the contact of the hold is still down, the grips wait: a second finger does not pull one under a menu being held.
+      const cut = (holdContact.current && !holdContact.current.lifted ? [] : boxes)
         .map((box) => {
           const r = Math.min(box.height, box.width) / 2;
           return `M${box.left + r} ${box.top}h${box.width - 2 * r}a${r} ${r} 0 0 1 0 ${2 * r}h${2 * r - box.width}a${r} ${r} 0 0 1 0 ${-2 * r}Z`;
@@ -367,22 +356,18 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
     };
     measure();
     return () => cancelAnimationFrame(frame);
-  }, [at.chosen]);
+  }, [at.chosen, place]);
 
-  const place = useCallback(() => {
-    if (!menuRef.current) return;
-    // The lifted verse takes its width first: its height, rewrapped, decides where the menu stands.
-    const card = cardRef.current;
-    if (card) card.style.width = `${cardWidthFor(at)}px`;
-    // Its whole height, not the height a room it was squeezed into gave it: a turned screen may give it room again.
-    const box = menuRef.current.getBoundingClientRect();
-    setSpot(placeMenu(at, { width: box.width, height: Math.max(box.height, menuRef.current.scrollHeight) }, card?.getBoundingClientRect() ?? null));
-  }, [at]);
-  useLayoutEffect(place, [place]);
   // A screen turned or a window resized: the menu stays with its verse and on the screen.
   useEffect(() => {
+    const seen = window.visualViewport;
     window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    // A pinch under the open menu changes what is in sight, not the window.
+    seen?.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      seen?.removeEventListener('resize', place);
+    };
   }, [place]);
 
   // Only the one click a hold ends with is not a choice — never a key, never a click after a right button, never a
