@@ -63,7 +63,7 @@ import { existingRowField, replaceExistingRowField } from './rowFieldAction';
 import { captureQueuedCreationRowFields, captureRowFields, hasQueuedCreationRowFields, matchingRowFields, pendingAutosaveRowFieldRebases, sameAutosaveRowFieldCaptures } from './rowFieldAutosave';
 import { captureScratchPlacement, type ScratchPlacementAction } from './scratchPlacementAction';
 import { validSermonChurchRecovery } from './sermonChurchRecovery';
-import { capturePlanCellOpenings, capturePlanCellStamps, reservePrivatePlanCells, selectPlanCellSave } from './sermonPlanCellSession';
+import { capturePlanCellOpenings, capturePlanCellStamps, reservePrivatePlanCells, selectPlanCellSave, undoPlanCellOpenings } from './sermonPlanCellSession';
 import { capturePlanTextEvidence, captureStandingPlanTextRestore, type PlanTextEvidence } from './sermonPlanText';
 import { validPreparationCheckRetry } from './sermonPreparationCheckRecovery';
 import { exactAmendedScratchAppend } from './sermonScratchFrame';
@@ -1004,6 +1004,9 @@ export class CommitQueue {
       } else {
         const fields = action?.kind === 'sermon-plan-text' ? Object.keys(action.openings) : [];
         if (action?.kind === 'sermon-plan-text' && action.transfer) fields.push(action.transfer.pointId, action.transfer.subPointId);
+        if (action?.kind === 'sermon-plan-text' && action.undoWords) {
+          frozenOptions = { ...frozenOptions, action: { ...action, undoWords: undoPlanCellOpenings(intent, basis, action.undoWords) } };
+        }
         intent = reservePrivatePlanCells(intent, basis, fields);
         if (!action && !intent.dirty && !intent.conflicts.length) return null;
       }

@@ -222,7 +222,9 @@ export default function SermonsPage() {
           <div className="flex items-center gap-2">
             {/* Collapsible Search */}
             <div className="relative group/search"
-              onFocus={() => setIsSearchFocused(true)}
+              // The field opens for the cursor in it, not for the press on the magnifier: grown at once, it took the button from under the mouse, and the
+              // click that puts the cursor in never came.
+              onFocus={(event) => { if (!event.target.hasAttribute('data-search-opener')) setIsSearchFocused(true); }}
               onBlur={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget)) setIsSearchFocused(false);
               }}
@@ -241,6 +243,7 @@ export default function SermonsPage() {
                 </label>
                 <button
                   type="button"
+                  data-search-opener=""
                   onClick={() => searchInputRef.current?.focus()}
                   className={`flex-shrink-0 w-10 h-10 flex items-center justify-center transition-colors 
                     ${isSearchExpanded ? 'text-blue-500' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl'}`}

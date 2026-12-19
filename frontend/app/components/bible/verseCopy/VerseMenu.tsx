@@ -273,17 +273,30 @@ function OpenVerseMenu({ copy, at, comment, paragraph, analysis, doings }: { cop
   useEffect(() => {
     const contact = holdContact.current;
     if (!contact) return undefined;
-    const down = (event: globalThis.PointerEvent) => { contact.fresh.add(event.pointerId); };
+    const down = (event: globalThis.PointerEvent) => {
+      contact.fresh.add(event.pointerId);
+      // A mouse presses anew only once its button is up, wherever it was let go.
+      if (!at.touch && event.pointerType === 'mouse') contact.lifted = true;
+    };
+    // The system can take a hold over and tell the page nothing of its lift. A touch alone on the glass says that the hold's is gone: the menu must not
+    // stay deaf. A palm or a second finger beside it makes two.
+    const alone = (event: TouchEvent) => {
+      if (event.touches.length !== 1) return;
+      contact.lifted = true;
+      if (event.target instanceof Node && menuRef.current?.parentElement?.contains(event.target)) holdClick.current = false;
+    };
     const up = (event: globalThis.PointerEvent) => { if (!contact.fresh.delete(event.pointerId)) contact.lifted = true; };
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('pointerup', up, true);
     window.addEventListener('pointercancel', up, true);
+    window.addEventListener('touchstart', alone, { capture: true, passive: true });
     return () => {
+      window.removeEventListener('touchstart', alone, true);
       window.removeEventListener('pointerdown', down, true);
       window.removeEventListener('pointerup', up, true);
       window.removeEventListener('pointercancel', up, true);
     };
-  }, []);
+  }, [at.touch]);
   // A finger's or a Pencil's menu opens while the hold is still down, before iPadOS starts its own long-press selection (the
   // owner's iPad, 17.12: «оно ещё сверху ещё одно выделяет»). The menu stands beside the contact (`besideContact`), so the
   // system finds no words under it; whatever it selects all the same lands outside the text, where the text's guard does not

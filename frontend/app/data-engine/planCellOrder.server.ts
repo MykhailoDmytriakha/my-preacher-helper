@@ -50,7 +50,11 @@ export function orderPlanCells(command: DataCommand, current: ResourceSnapshot, 
   const untouched = new Set(actions.flatMap(({ rowId, before }) => stored(rowId) === before && !doubtful.has(rowId) ? [rowId] : []));
   const order = inOrder(actions, untouched);
   const { planCellActions: _actions, ...next } = order.command as Update;
-  const ordered = [...order.fields.values()].flat().flatMap(({ stamp }) => stamp ? [JSON.stringify(['planText', stamp.rowId])] : []);
+  // A proven removal and Undo moved the same words out and back. That round trip is not an independent edit.
+  const ordered = [...order.fields.values()].flat().flatMap(({ stamp, rebasedRepair }) => {
+    const id = stamp?.rowId ?? rebasedRepair;
+    return id ? [JSON.stringify(['planText', id])] : [];
+  });
   return { command: next, ordered, order: { ...order, fields: new Map([['text' as const, [...order.fields.get('text') ?? [], ...late]]]) } };
 }
 

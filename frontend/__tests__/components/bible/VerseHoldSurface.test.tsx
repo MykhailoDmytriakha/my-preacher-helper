@@ -141,6 +141,37 @@ describe('the current owner of a held verse', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
+  // BUG-20261217-held-menu-locked-when-lift-lost: the system took the hold over, and the page heard neither its lift nor its cancel.
+  it('takes a press in the menu when the hold\'s lift was never heard and the new touch is alone on the glass', () => {
+    render(<Reader />);
+    contact(verse(), 'pointerdown', 1);
+    advance(LONG_PRESS_MS + 30);
+    const backdrop = document.querySelector<HTMLElement>('.fixed.inset-0 > button[aria-hidden="true"]')!;
+    const tap = (id: number, touches: number) => {
+      contact(backdrop, 'pointerdown', id);
+      const start = new Event('touchstart', { bubbles: true });
+      Object.defineProperty(start, 'touches', { value: { length: touches } });
+      fireEvent(backdrop, start);
+      contact(backdrop, 'pointerup', id);
+      fireEvent.click(backdrop, { detail: 1 });
+    };
+    tap(2, 2);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    tap(3, 1);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('takes a mouse\'s next press in the menu when its button was let go outside the window', () => {
+    render(<Reader />);
+    pointer(verse(), 'pointerdown', 'mouse');
+    advance(LONG_PRESS_MS + 30);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    const backdrop = document.querySelector<HTMLElement>('.fixed.inset-0 > button[aria-hidden="true"]')!;
+    pointer(backdrop, 'pointerdown', 'mouse');
+    fireEvent.click(backdrop, { detail: 1 });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
   it('chooses nothing behind the menu when another finger lifts on a verse while the Pencil\'s hold opened it', () => {
     render(<Reader />);
     const second = screen.getByText('Second verse.');

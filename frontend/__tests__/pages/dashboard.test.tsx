@@ -504,6 +504,18 @@ describe('Sermons Page', () => {
       expect(mockReplace).not.toHaveBeenCalled();
     });
 
+    // BUG-20261218-sermon-search-opens-without-the-cursor: Chrome focuses a button at the press. The field grew from that at once, took the magnifier from
+    // under the mouse, and the click that puts the cursor in went to the form.
+    it('stays closed at the press on the magnifier and opens with the cursor in it at the click', () => {
+      render(<SermonsPage />);
+      const input = screen.getByRole('searchbox', { hidden: true }), magnifier = screen.getByRole('button', { name: 'Search sermons...' });
+      act(() => { magnifier.focus(); });
+      expect(input).toHaveClass('opacity-0');
+      fireEvent.click(magnifier);
+      expect(input).toHaveFocus();
+      expect(input).toHaveClass('opacity-100');
+    });
+
     it('collapses search input on blur when empty', async () => {
       mockUseSearchParams.mockReturnValue(new URLSearchParams(''));
 
