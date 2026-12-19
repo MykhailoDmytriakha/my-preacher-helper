@@ -273,7 +273,8 @@ function QuestionWorkspace({ questionId }: { questionId: string }) {
               return;
             }
             setMoving(null);
-            router.replace(questionPath({ id: questionId, themeId }, Boolean(themeId)));
+            // A group move keeps this address. Navigating to it again requests page assets even while offline.
+            if ((themeId ?? NO_THEME_SEGMENT) !== themeSegment) router.replace(questionPath({ id: questionId, themeId }, Boolean(themeId)));
           }} />
       )}
       {confirmDialog}
