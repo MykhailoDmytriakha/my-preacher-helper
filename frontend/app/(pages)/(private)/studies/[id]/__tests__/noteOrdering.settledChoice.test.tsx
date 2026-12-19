@@ -81,14 +81,25 @@ it.each([false, true])('the live session keeps text before capturing the replace
   const expected = local + (typing ? ' Newergapword' : '');
   expect(md()).toBe(expected);
   expect(sends).toHaveBeenCalledTimes(sendsBefore + 1);
-  if (typing) {
-    expect(await stored()).toBe(remote);
-    expect(hasInlineQuestion()).toBe(true);
-    await chooseNotice('keep');
-  }
-  expect(md()).toBe(expected);
+  // The other version was compared and answered: the words typed on after that answer are not asked about again.
+  expect(hasInlineQuestion()).toBe(false);
   expect(await stored()).toBe(expected);
   expect(hasNoteQuestion()).toBe(false);
+}, 60000);
+
+it('asks about a version that arrived after the answer and was never shown', async () => {
+  await refused();
+  const session = stand.session!;
+  await act(async () => { await session.keepLocal(session.state!.checkpoint); });
+  await settle();
+  const unseen = (await stored()) + ' Written on the phone after the answer';
+  await phoneSave(unseen);
+  act(() => insert(' Newergapword'));
+  const typed = md();
+  await finish();
+  expect(await stored()).toBe(unseen);
+  expect(md()).toBe(typed);
+  expect(hasNoteQuestion()).toBe(true);
 }, 60000);
 
 it('take other adopts a version equal to the old confirmation and saves the next edit', async () => {

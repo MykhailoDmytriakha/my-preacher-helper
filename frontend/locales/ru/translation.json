@@ -4885,6 +4885,7 @@
   },
   "conduct": {
     "startButton": "Начать встречу",
+    "startFrom": "Начать с…",
     "preflight": {
       "title": "Подготовка",
       "subtitle": "Проверьте длительность блоков",

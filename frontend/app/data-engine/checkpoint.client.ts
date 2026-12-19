@@ -102,6 +102,23 @@ export function createIndexedDbCheckpoints(collect: CommitCollector = collectCom
         });
       });
     }),
+    resumeClosedPage: (expected, editorId, resumedQuestionId) => transaction<boolean>('readwrite', (store, read, done) => {
+      const { owner, checkpoint: { confirmed: { resource } } } = expected;
+      read(store.get(checkpointKey(owner, editorId)), existing => {
+        if (existing !== undefined || expected.editorId === editorId) { done(false); return; }
+        read(store.get(checkpointKey(owner, expected.editorId)), (stored: unknown) => {
+          let source: EditorRecord;
+          try { source = validateRecoveryRecord(stored, owner, expected.editorId, resource); }
+          catch { done(false); return; }
+          if (!equalValues(source, expected)) { done(false); return; }
+          const { recoveryVersion: _version, resumedQuestionId: _previous, ...page } = source;
+          writeCheckpointRecord(store, read, { ...page, editorId, ...(resumedQuestionId && { resumedQuestionId }) }, true, () => {
+            deleteCheckpointRecord(store, owner, expected.editorId);
+            done(true);
+          }, collect, 'defer');
+        });
+      });
+    }),
     listManualChoiceCopies: async (owner, resource) => select(await list(owner, IDBKeyRange.bound(
       ['checkpoint', owner, MANUAL_CHOICE_RECOVERY_PREFIX], ['checkpoint', owner, MANUAL_CHOICE_RECOVERY_PREFIX + '\uffff']), resource), owner, resource),
     listUnreadable: async owner => {

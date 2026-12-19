@@ -96,7 +96,7 @@ const placementRetries = {
   outlinePointPlacementRetry: outlineRetry,
 } satisfies Record<PlacementRetryKey, unknown>;
 type Pending = SessionCheckpoint['pending'][string];
-type PendingEvidenceKey = Exclude<keyof Pending, 'generation' | 'value' | 'operations' | 'borrowedManualScope'>;
+type PendingEvidenceKey = Exclude<keyof Pending, 'generation' | 'value' | 'screen' | 'operations' | 'borrowedManualScope'>;
 const pendingEvidence = {
   borrowedRowText: true,
   groupTitleAction: observation, groupDescriptionAction: optionalObservation, groupStatusAction: observation, councilTitleAction: observation,

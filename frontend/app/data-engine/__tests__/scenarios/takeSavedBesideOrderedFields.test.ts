@@ -32,7 +32,7 @@ async function saveWhileDirty(device: Awaited<ReturnType<DeviceWorld['device']>>
 }
 
 describe('«Take saved» beside a field whose order the server knows', () => {
-  it('«Take saved» about a comment kind closes the question when the content beside it was changed on both devices with known times', async () => {
+  it.each(['take', 'keep'] as const)('«%s» about a comment kind closes the question when the content beside it was changed on both devices with known times', async choice => {
     world = new DeviceWorld();
     const ref: ResourceRef = { collection: 'studyNotes', id: 'n-1b1-comment' };
     const place = { id: 'p1', bible: 'kjv', book: 'John', chapter: 3, fromVerse: 16 };
@@ -80,17 +80,16 @@ describe('«Take saved» beside a field whose order the server knows', () => {
     expect(laptop.shown(ref).status.phase).toBe('conflict');
     expect(shown.conflicts.map(c => c.path)).toEqual([['paragraph']]);
 
-    await laptop.run(() => laptopEditor.acceptRemote(undefined, shown));
+    await laptop.run(() => choice === 'take' ? laptopEditor.acceptRemote(undefined, shown) : laptopEditor.keepLocal(undefined, shown));
     await world.settle();
     await world.advance(5000);
     await saveWhileDirty(laptop, ref);
 
     expect(await world.questions()).toEqual([]);
-    expect((await world.snapshot(ref)).value).toMatchObject({ paragraph: false, content: 'Phone later comment' });
+    expect((await world.snapshot(ref)).value).toMatchObject({ paragraph: choice === 'keep', content: 'Phone later comment' });
   });
 
-  // The references beside the title keep their evidence only in the queued Save: BUG-20261213-take-saved-refused-beside-ordered-scripture-place stays open.
-  it.failing('«Take saved» about a note title closes the question when a Scripture place beside it was changed on both devices with known times', async () => {
+  it.each(['take', 'keep'].flatMap(choice => [['the phone', 100_000, 300_000, 18], ['the laptop', 500_000, 300_000, 17]].map(row => [choice, ...row])) as Array<['take' | 'keep', string, number, number, number]>)('«%s» about a note title closes the question when a Scripture place beside it was changed on both devices with known times: the later edit is made on %s', async (choice, _later, laptopAt, phoneAt, kept) => {
     world = new DeviceWorld();
     const ref: ResourceRef = { collection: 'studyNotes', id: 'n-1b2' };
     const r0 = { id: 'r1', bible: 'kjv', book: 'John', chapter: 3, fromVerse: 16 };
@@ -128,8 +127,8 @@ describe('«Take saved» beside a field whose order the server knows', () => {
     };
 
     laptop.goOffline();
-    await editTitleThenCommitRef(laptop, laptopEditor, 'Laptop title', 17, pastTime(100_000));
-    await editTitleThenCommitRef(phone, phoneEditor, 'Phone title', 18, pastTime(300_000));
+    await editTitleThenCommitRef(laptop, laptopEditor, 'Laptop title', 17, pastTime(laptopAt));
+    await editTitleThenCommitRef(phone, phoneEditor, 'Phone title', 18, pastTime(phoneAt));
     await world.settle();
 
     await laptop.goOnline();
@@ -140,18 +139,20 @@ describe('«Take saved» beside a field whose order the server knows', () => {
     expect(laptop.shown(ref).status.phase).toBe('conflict');
     expect(shown.conflicts.map(c => c.path)).toEqual([['title']]);
 
-    await laptop.run(() => laptopEditor.acceptRemote(undefined, shown));
+    await laptop.run(() => choice === 'take' ? laptopEditor.acceptRemote(undefined, shown) : laptopEditor.keepLocal(undefined, shown));
     await world.settle();
     await world.advance(5000);
     await saveWhileDirty(laptop, ref);
 
     expect(await world.questions()).toEqual([]);
     const server = (await world.snapshot(ref)).value!;
-    expect(server.title).toBe('Phone title');
-    expect((server.scriptureRefs as DocumentData[])[0].fromVerse).toBe(18);
+    expect(server.title).toBe(choice === 'take' ? 'Phone title' : 'Laptop title');
+    expect((server.scriptureRefs as DocumentData[])[0].fromVerse).toBe(kept);
+    // The earlier words are not gone: the history of the document keeps them.
+    expect(JSON.stringify(world.history(ref))).toContain(`"fromVerse":${kept === 18 ? 17 : 18}`);
   });
 
-  it('«Take saved» about a comment place closes the question when the content beside it was changed on both devices with known times', async () => {
+  it.each(['take', 'keep'] as const)('«%s» about a comment place closes the question when the content beside it was changed on both devices with known times', async choice => {
     world = new DeviceWorld();
     const ref: ResourceRef = { collection: 'studyNotes', id: 'n-1b3-comment-place' };
     const p0 = { id: 'p1', bible: 'kjv', book: 'John', chapter: 3, fromVerse: 16 };
@@ -190,7 +191,7 @@ describe('«Take saved» beside a field whose order the server knows', () => {
     expect(laptop.shown(ref).status.phase).toBe('conflict');
     expect(shown.conflicts.map(c => c.path)).toEqual([['scriptureRefs', 'id:p1']]);
 
-    await laptop.run(() => laptopEditor.acceptRemote(undefined, shown));
+    await laptop.run(() => choice === 'take' ? laptopEditor.acceptRemote(undefined, shown) : laptopEditor.keepLocal(undefined, shown));
     await world.settle();
     await world.advance(5000);
     await saveWhileDirty(laptop, ref);
@@ -198,7 +199,7 @@ describe('«Take saved» beside a field whose order the server knows', () => {
     expect(await world.questions()).toEqual([]);
     const server = (await world.snapshot(ref)).value!;
     expect(server.content).toBe('Phone later comment');
-    expect((server.scriptureRefs as DocumentData[])[0].fromVerse).toBe(18);
+    expect((server.scriptureRefs as DocumentData[])[0].fromVerse).toBe(choice === 'take' ? 18 : 17);
   });
 
   it('words typed and not yet sent beside a changed saved version are no question, so the path without queued Saves never holds a list of conflicts', async () => {

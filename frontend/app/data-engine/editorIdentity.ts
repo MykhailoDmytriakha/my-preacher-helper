@@ -326,6 +326,10 @@ export function isDocumentEditor(editorId: string, resource: ResourceRef): boole
   return tabForEditor(openingEditorId(editorId), resource) !== null;
 }
 
+/** A one-shot editor behind a button of a list: it captures one action and closes. */
+export const isListActionEditor = (editorId: string, resource: ResourceRef): boolean =>
+  isResourceActionEditor(editorId, resource) && !isDocumentEditor(editorId, resource);
+
 export function isDocumentEditorSlot(editorId: string, resource: ResourceRef, slot: string): boolean {
   const opening = openingEditorId(editorId);
   return tabForEditor(opening, resource) !== null && editorSlot(opening) === slot;
@@ -335,6 +339,13 @@ export function isDocumentEditorSlot(editorId: string, resource: ResourceRef, sl
 export function sharesEditorOpening(first: string, second: string): boolean {
   const root = (id: string) => openingEditorId(readManualScopeIdentity(id)?.parentEditorId ?? id);
   return root(first) === root(second);
+}
+
+/** A button of this page saves through a one-shot editor of its own. The tab behind both is the same. */
+export function isActionOfSameTab(actionId: string, pageId: string, resource: ResourceRef): boolean {
+  const tabId = (tab: string | null) => tab?.slice(tab.lastIndexOf(':') + 1);
+  const action = tabId(tabForEditor(openingEditorId(actionId), resource, true));
+  return Boolean(action) && action === tabId(tabForEditor(openingEditorId(pageId), resource));
 }
 
 /** A cross-tab continuation needs two ordinary, fully resource-bound editor identities. */

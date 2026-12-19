@@ -63,7 +63,27 @@ interface WorldDevicePorts {
   /** Separate engines can act as tabs sharing IndexedDB. */
   storage?: DeviceStorage;
   source?: ObservationSource;
-  recoveryPresence?: RecoveryPresencePort;
+  recoveryPresence?: RecoveryPresencePort & { left?(): void };
+}
+
+/**
+ * Which tab of a device still shows a saved copy, as the browser's locks say it: a tab that is loaded again or closed holds
+ * nothing. One object per device, one port per tab.
+ */
+export class TabPresence {
+  private readonly holds = new Map<string, Set<object>>();
+  tab(): RecoveryPresencePort & { left(): void } {
+    const tab = {}, key = (...parts: string[]) => JSON.stringify(parts);
+    return {
+      hold: (owner, kind, id) => {
+        const at = key(owner, kind, id), holds = this.holds.get(at) ?? new Set<object>();
+        this.holds.set(at, holds.add(tab));
+        return () => { holds.delete(tab); };
+      },
+      held: async (owner, kind, id) => Boolean(this.holds.get(key(owner, kind, id))?.size),
+      left: () => { for (const holds of this.holds.values()) holds.delete(tab); },
+    };
+  }
 }
 
 /** Quiet turns the world waits for, and how often it looks at the queues in between (the counters are looked at every turn). */
@@ -331,7 +351,7 @@ export class WorldDevice {
   async goOnline() { this.online = true; this.run(() => this.engine.setOnline(true)); await this.world.settle(); }
   async refresh(resource: ResourceRef) { await this.run(() => this.engine.retry(resource)); await this.world.settle(); }
   async reload() {
-    this.run(() => this.engine.dispose()); this.editors.clear(); this.forms.clear(); this.autoSave.clear(); this.loadAt = this.world.now; this.slept = 0; this.origin++;
+    this.run(() => this.engine.dispose()); this.ports.recoveryPresence?.left?.(); this.editors.clear(); this.forms.clear(); this.autoSave.clear(); this.loadAt = this.world.now; this.slept = 0; this.origin++;
     await this.boot(); await this.world.settle();
   }
   async sleep(ms: number) {

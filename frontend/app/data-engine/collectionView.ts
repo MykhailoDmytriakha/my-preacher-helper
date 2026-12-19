@@ -11,6 +11,7 @@ import { HARD_QUESTION_REORDER } from './hardQuestionRankOrder';
 import { projectManualSelection } from './manualScope';
 import { isSeriesMembershipRequest, SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
 import { isOccasionTopicDeletion, occasionDeletionSnapshots, occasionDeletionState } from './occasionTopicDeletion';
+import { replaySavedChoiceDelta } from './savedDelta';
 import { DataSession } from './session';
 import { canReplaceSnapshot } from './snapshotFreshness';
 import { submittedWorkCheckpoint } from './submittedWork';
@@ -158,7 +159,11 @@ export function collectionDocumentViews(owner: string, collection: string, snaps
       && (saved.metadata?.generation ?? null) !== pendingRemovalGeneration(pendingRemoval))));
     // Keep a pending deletion addressable until its acknowledgement.
     const readable = refusedComment ?? saved ?? rejectedAction?.working;
-    const projected = showSavedDocument ? readable?.value ?? null : checkpoint?.draft ?? saved?.value ?? checkpoint?.confirmed.value ?? null;
+    // A question keeps the copy its Save was made on. The list shows his words over the newest one: his other Saves are in it.
+    const asked = checkpoint?.draft && checkpoint.confirmed.value && saved?.value && unsettled.some(request => request.state === 'conflict')
+      && saved.metadata?.generation === checkpoint.confirmed.metadata?.generation && canReplaceSnapshot(checkpoint.confirmed, saved)
+      ? replaySavedChoiceDelta(resource, checkpoint.confirmed.value, checkpoint.draft, saved.value) : undefined;
+    const projected = showSavedDocument ? readable?.value ?? null : asked ?? checkpoint?.draft ?? saved?.value ?? checkpoint?.confirmed.value ?? null;
     const storedMembership = collection === 'series' ? refusedSeriesView(unsettled, saved, checkpoint?.confirmed, projected) : undefined;
     const value = storedMembership === undefined ? projected : storedMembership;
     const groupTitleOpenings = collection === 'hardQuestionThemes'

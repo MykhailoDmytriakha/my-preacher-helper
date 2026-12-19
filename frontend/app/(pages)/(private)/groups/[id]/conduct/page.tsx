@@ -1,7 +1,7 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 
 import ConductBlock from '@/components/groups/conduct/ConductBlock';
 import ConductOverview from '@/components/groups/conduct/ConductOverview';
@@ -16,7 +16,9 @@ import { useGroupConductForm } from '@/hooks/useGroupConductForm';
 import { useGroupDataDocument } from '@/hooks/useGroupDataDocument';
 import { useModalLayer } from '@/hooks/useModalLayer';
 import { useRouteId } from '@/hooks/useRouteId';
+import { useWayInOnce } from '@/hooks/useWayInOnce';
 import { GroupFlowItem } from '@/models/models';
+import { startFromStep } from '@/utils/conductAddress';
 import { groupLanguage } from '@/utils/documentLanguage';
 import { normalizeFlow } from '@/utils/groupFlow';
 import { useTranslation } from '@locales/useTranslation';
@@ -36,8 +38,10 @@ export default function ConductPage() {
 function EngineConductPage({ groupId }: { groupId: string }) {
   const { t } = useTranslation();
   const document = useGroupDataDocument(groupId);
-  const { form, flow, updateDuration, saveDurations, recovery } = useGroupConductForm(groupId, (Boolean(document.document.confirmed?.value) || document.document.presence.kind === 'creating')
-    && document.document.presence.kind !== 'absent' && document.document.presence.kind !== 'deleting');
+  const available = (Boolean(document.document.confirmed?.value) || document.document.presence.kind === 'creating')
+    && document.document.presence.kind !== 'absent' && document.document.presence.kind !== 'deleting';
+  const { form, flow, updateDuration, saveDurations, recovery } = useGroupConductForm(groupId, available);
+  const deleted = form.status?.phase === 'deleted';
   const checkpoint = document.document.state?.checkpoint;
   const comparison = useGroupFlowComparison(checkpoint, t);
   /*
@@ -67,8 +71,8 @@ function EngineConductPage({ groupId }: { groupId: string }) {
     readNotice={{ subject: document.document.recoveryIdentity, relatedSubjects: [form.recoveryIdentity], words: document.document.errorWords }} presence={document.document.presence} onRetry={document.refresh}
     loading={document.loading || form.loading} saveFlow={saveDurations}
     updateDuration={(id, duration) => { void updateDuration(id, duration).catch(() => undefined); }}
-    setupDisabled={form.loading || !form.active || form.busy || form.status?.phase === 'deleted'}
-    startDisabled={form.documentChoiceRequired} feedback={feedback} />;
+    setupDisabled={form.loading || !form.active || form.busy || deleted}
+    startDisabled={form.documentChoiceRequired || !available || deleted} feedback={feedback} />;
 }
 function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupDisabled = false, startDisabled = false, lockDurations = false, readOnlyNote, feedback, presence, onRetry, readNotice }: {
   readNotice?: RecordReadNotice; presence?: import('@/data-engine/recordPresence').RecordPresence; onRetry?: () => unknown | Promise<unknown>;
@@ -111,16 +115,38 @@ function ConductView({ groupId, group, loading, saveFlow, updateDuration, setupD
     setBlockTimes((prev) => ({ ...prev, [flowItemId]: elapsed }));
   }, []);
 
-  const handleStart = async (updatedFlow: GroupFlowItem[], meetingMin: number | null) => {
-    try { await saveFlow(updatedFlow); } catch { return; }
+  const runMeeting = useCallback((updatedFlow: GroupFlowItem[], blocks: GroupBlockTemplate[], meetingMin: number | null, fromIndex: number) => {
     setLocalFlow(updatedFlow);
-    setLocalTemplates(group?.templates ?? []);
+    setLocalTemplates(blocks);
     setTotalMeetingMin(meetingMin);
     setIsPaused(false);
     setBlockTimes({});
-    setCurrentIndex(0);
+    setCurrentIndex(fromIndex);
     setPhase('conducting');
+  }, []);
+
+  const handleStart = async (updatedFlow: GroupFlowItem[], meetingMin: number | null) => {
+    try { await saveFlow(updatedFlow); } catch { return; }
+    runMeeting(updatedFlow, group?.templates ?? [], meetingMin, 0);
   };
+
+  /*
+   * «START FROM…» NAMES A STEP IN THE ADDRESS, AND THE MEETING STARTS THERE AT ONCE (the owner, 2026-12-18). Decided
+   * once, on arrival: the group changing afterwards neither restarts the meeting nor pulls a person out of the setup.
+   * Before paint, so the setup does not flash by. Nothing is saved — nobody has changed a duration — and there is no
+   * meeting clock, as in a setup left as it opens. A step that is gone, or a group that cannot start now, leaves the
+   * ordinary setup on the screen.
+   */
+  const wayIn = useWayInOnce();
+  const startFrom = startFromStep(useSearchParams());
+  useLayoutEffect(() => {
+    const arrival = startFrom && JSON.stringify([groupId, startFrom]);
+    if (!wayIn.arriving(arrival) || !arrival || loading || !group) return;
+    wayIn.take(arrival);
+    const index = activeFlow.findIndex((item) => item.id === startFrom);
+    const shown = index >= 0 && group.templates.some((block) => block.id === activeFlow[index].templateId);
+    if (shown && !startDisabled) runMeeting(activeFlow, group.templates, null, index);
+  }, [wayIn, startFrom, groupId, loading, group, activeFlow, startDisabled, runMeeting]);
 
   const handleNext = () => {
     setCurrentIndex((i) => i + 1);

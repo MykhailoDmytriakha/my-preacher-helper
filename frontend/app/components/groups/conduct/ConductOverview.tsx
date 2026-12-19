@@ -11,9 +11,9 @@ import { useTranslation } from '@locales/useTranslation';
 interface ConductOverviewProps {
   flow: GroupFlowItem[];
   templates: GroupBlockTemplate[];
-  // currentIndex === flow.length means all blocks completed
+  // currentIndex === flow.length means the last block is done
   currentIndex: number;
-  // Actual elapsed seconds per block (flowItem.id → seconds)
+  // Actual elapsed seconds per block (flowItem.id → seconds): a block has a time once the meeting has been through it
   blockTimes: Record<string, number>;
   onSelect: (index: number) => void;
   onEnd: () => void;
@@ -34,12 +34,14 @@ export default function ConductOverview({
     [templates]
   );
 
-  const allCompleted = currentIndex >= flow.length;
+  const finished = currentIndex >= flow.length;
+  // A meeting started from a later block has not been through the ones before it: they get no check.
+  const allCompleted = finished && flow.every((item) => blockTimes[item.id] !== undefined);
 
   const totalElapsed = useMemo(() => {
-    if (!allCompleted) return null;
+    if (!finished) return null;
     return Object.values(blockTimes).reduce((sum, s) => sum + s, 0);
-  }, [allCompleted, blockTimes]);
+  }, [finished, blockTimes]);
 
   return (
     <div className="flex h-full flex-col">
@@ -65,9 +67,9 @@ export default function ConductOverview({
           {flow.map((item, index) => {
             const template = templatesById.get(item.templateId);
             const title = item.instanceTitle || template?.title || `Block ${index + 1}`;
-            const isVisited = allCompleted || index < currentIndex;
-            const isCurrent = !allCompleted && index === currentIndex;
             const recordedTime = blockTimes[item.id]; // seconds or undefined
+            const isVisited = recordedTime !== undefined && index < currentIndex;
+            const isCurrent = index === currentIndex;
 
             return (
               <button
@@ -126,7 +128,7 @@ export default function ConductOverview({
         </div>
 
         {/* Total time row */}
-        {allCompleted && totalElapsed !== null && totalElapsed > 0 && (
+        {totalElapsed !== null && totalElapsed > 0 && (
           <div className="mt-4 flex items-center justify-between rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 dark:border-gray-700 dark:bg-gray-800/60">
             <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
               {t('conduct.overview.totalTime', { defaultValue: 'Total' })}
@@ -143,7 +145,7 @@ export default function ConductOverview({
         <button
           onClick={onEnd}
           className={`w-full rounded-xl px-6 py-3 text-base font-semibold shadow-sm transition active:scale-[0.98] ${
-            allCompleted
+            finished
               ? EMERALD_ACTION
               : 'border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
           }`}

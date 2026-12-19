@@ -2,7 +2,6 @@
 
 import { editorResourceFromIdentity, isDocumentEditor, manualChoiceRecoveryIdentity, manualScopeIdentity, readManualScopeIdentity, retirableManualParent } from './editorIdentity';
 import { GROUP_MEETING_SLOT, hasMeetingDraft, hasRecordedMeetingSave } from './groupMeetingAutosave';
-import { replaySavedChoiceDelta } from './manualChoice';
 import { retireManualRecoverySources } from './manualRecovery.client';
 import { storedManualContinuation } from './manualReturnSources';
 import { ManualScope, reconcileManualCaptures, retainedManualScopeRecord, sameManualSelection, type ManualScopeRecord } from './manualScope';
@@ -10,6 +9,7 @@ import { equalValues } from './protocol';
 import { changedRecoveryChoice, discardRecoveryRecord } from './recoveryDiscard.client';
 import { pinRecoveryVersion, versionRecoveryRecord } from './recoverySource.client';
 import { activeOrdinaryEditorKey, collectCommitRows, commitDependencyKey, manualStorageKey as key, readCommitRows, removeRetiredManualScope, type CommitCollector } from './retention.client';
+import { replaySavedChoiceDelta } from './savedDelta';
 import { createEngineStorageTransaction, engineOwnerRange, readMatchingStoreEntries, validateCommitReferences, type StorageRead } from './storage.client';
 import { readDraftActionTimes, storeDraftActionTimes } from './storedActionTimes';
 

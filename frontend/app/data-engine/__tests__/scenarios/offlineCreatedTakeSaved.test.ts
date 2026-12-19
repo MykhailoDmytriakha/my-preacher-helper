@@ -14,7 +14,19 @@ import type { DocumentData, ResourceRef } from '@/data-engine/types';
  */
 const day = '2026-11-12T12:00:00.000Z';
 const base = { userId: 'owner', createdAt: day, updatedAt: day };
-interface Kind { /** An answer this kind has never taken on a document created without the network, with or without a later Save. */ stillRefused?: true; collection: string; opening: DocumentData; asked: string; askedMine: DocumentData[string]; askedTheirs: DocumentData[string]; later: string; laterMine: DocumentData[string] }
+interface Kind { collection: string; opening: DocumentData; asked: string; askedMine: DocumentData[string]; askedTheirs: DocumentData[string]; later: string; laterMine: DocumentData[string];
+  /** The question is about a row of a list, not about a field of the document itself. */
+  row?: { put(draft: DocumentData, words: DocumentData[string]): DocumentData; read(document: DocumentData): unknown } }
+const council = initial.councils.topics as DocumentData[], group = initial.groups.flow as DocumentData[];
+const service = { ...base, title: 'Service', rank: 1000, summary: 'S0', steps: [{ id: 'step', title: 'Step', body: 'Opening' }] };
+const rowKinds: Kind[] = [
+  { collection: 'serviceOrders', opening: service, asked: 'the words of a step', askedMine: 'S-laptop', askedTheirs: 'S-phone', later: 'summary', laterMine: 'Later words',
+    row: { put: (draft, words) => ({ ...draft, steps: (service.steps).map(step => ({ ...step, body: words })) }), read: document => (document.steps as DocumentData[])[0].body } },
+  { collection: 'councils', opening: initial.councils, asked: 'the title of a section', askedMine: 'S-laptop', askedTheirs: 'S-phone', later: 'title', laterMine: 'Later words',
+    row: { put: (draft, words) => ({ ...draft, topics: council.map(topic => ({ ...topic, title: words })) }), read: document => (document.topics as DocumentData[])[0].title } },
+  { collection: 'groups', opening: initial.groups, asked: 'the title of a step', askedMine: 'S-laptop', askedTheirs: 'S-phone', later: 'title', laterMine: 'Later words',
+    row: { put: (draft, words) => ({ ...draft, flow: group.map(step => ({ ...step, instanceTitle: words })) }), read: document => (document.flow as DocumentData[])[0].instanceTitle } },
+];
 const kinds: Kind[] = [
   { collection: 'prayerRequests', opening: { ...base, title: 'Prayer', description: 'D0', tags: ['a'], status: 'active', updates: [] }, asked: 'description', askedMine: 'D-laptop', askedTheirs: 'D-phone', later: 'tags', laterMine: ['a', 'b'] },
   { collection: 'series', opening: initial.series, asked: 'title', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'description', laterMine: 'Later words' },
@@ -23,7 +35,7 @@ const kinds: Kind[] = [
   { collection: 'serviceOrders', opening: { ...base, title: 'Service', summary: 'S0', rank: 1000, steps: [] }, asked: 'title', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'summary', laterMine: 'Later words' },
   { collection: 'hardQuestionThemes', opening: initial.hardQuestionThemes, asked: 'title', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'intro', laterMine: 'Later words' },
   { collection: 'hardQuestions', opening: initial.hardQuestions, asked: 'title', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'short', laterMine: 'Later words' },
-  { stillRefused: true, collection: 'sermons', opening: initial.sermons, asked: 'title', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'verse', laterMine: 'John 3:16' },
+  { collection: 'sermons', opening: initial.sermons, asked: 'title', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'verse', laterMine: 'John 3:16' },
   { collection: 'studyMaterials', opening: { ...base, title: 'Material', description: 'D0', type: 'study', noteIds: [] }, asked: 'title', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'description', laterMine: 'Later words' },
   { collection: 'tags', opening: initial.tags, asked: 'name', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'color', laterMine: '#123456' },
   { collection: 'studyNotes', opening: initial.studyNotes, asked: 'title', askedMine: 'T-laptop', askedTheirs: 'T-phone', later: 'content', laterMine: 'Later words' },
@@ -32,7 +44,7 @@ const kinds: Kind[] = [
 let world: DeviceWorld;
 afterEach(() => { world?.dispose(); jest.restoreAllMocks(); });
 
-it.each(kinds)('$collection created without the network: «Take saved» about the first question keeps the words of a later Save of another field', async kind => {
+async function chain({ answer: choice, withLater, ...kind }: Kind & { answer: 'take' | 'keep'; withLater: boolean }) {
   world = new DeviceWorld();
   const ref: ResourceRef = { collection: kind.collection, id: 'created-offline' };
   const laptop = await world.device('laptop'), phone = await world.device('phone');
@@ -44,8 +56,8 @@ it.each(kinds)('$collection created without the network: «Take saved» about th
     await editor.save();
   });
   await save(() => kind.opening);
-  await save(draft => ({ ...draft, [kind.asked]: kind.askedMine }));
-  await save(draft => ({ ...draft, [kind.later]: kind.laterMine }));
+  await save(draft => kind.row ? kind.row.put(draft, kind.askedMine) : ({ ...draft, [kind.asked]: kind.askedMine }));
+  if (withLater) await save(draft => ({ ...draft, [kind.later]: kind.laterMine }));
 
   // The server takes the creation, and its answer never reaches the laptop.
   const deliver = jest.mocked(requestOwnerJson).getMockImplementation()!;
@@ -64,7 +76,7 @@ it.each(kinds)('$collection created without the network: «Take saved» about th
   const other = await phone.open(ref);
   await phone.run(async () => {
     const shown = other.getState().checkpoint;
-    await other.edit({ ...shown.draft!, [kind.asked]: kind.askedTheirs }, shown);
+    await other.edit(kind.row ? kind.row.put(shown.draft!, kind.askedTheirs) : { ...shown.draft!, [kind.asked]: kind.askedTheirs }, shown);
     await other.save();
   });
   await world.settle();
@@ -81,7 +93,7 @@ it.each(kinds)('$collection created without the network: «Take saved» about th
   expect(laptop.shown(ref).status.phase).toBe('conflict');
 
   const shown = editor.getState().checkpoint;
-  const answer = await laptop.run(() => editor.acceptRemote(undefined, shown)).then(() => 'answered', (error: { code?: string }) => error.code);
+  const answer = await laptop.run(() => choice === 'take' ? editor.acceptRemote(undefined, shown) : editor.keepLocal(undefined, shown)).then(() => 'answered', (error: { code?: string }) => error.code);
   await world.settle();
   await world.advance(5000);
   for (let turn = 0; turn < 6 && laptop.shown(ref).status.canSave; turn += 1) { await laptop.save(ref); await world.advance(5000); }
@@ -89,11 +101,14 @@ it.each(kinds)('$collection created without the network: «Take saved» about th
   const server = (await world.snapshot(ref)).value!;
   const copies = await laptop.run(() => laptop.engine.listRecoverable(ref));
   const words = JSON.stringify(kind.laterMine);
-  const kept = JSON.stringify(server[kind.later]) === words
+  const kept = !withLater || JSON.stringify(server[kind.later]) === words
     || copies.some(({ record }) => JSON.stringify(record.checkpoint.draft?.[kind.later]) === words)
     || JSON.stringify(laptop.shown(ref).draft?.[kind.later]) === words;
-  // A sermon's answer is refused (the question stays, nothing is lost) both with and without the later Save: its own comparison reads the
-  // empty opening of the creation (`sermonFieldChoice.ts`, `keepUncontestedSermonFields`).
-  expect({ answer, kept }).toEqual({ answer: kind.stillRefused ? 'decision-changed' : 'answered', kept: true });
-  if (!kind.stillRefused) expect(server[kind.asked]).toBe(kind.askedTheirs);
-});
+  expect({ answer, kept }).toEqual({ answer: 'answered', kept: true });
+  // «Take saved» may leave the later words as a copy that waits to be recovered, as it does for a note; «Keep mine» asks nothing more.
+  if (choice === 'keep') expect(await world.questions()).toEqual([]);
+  expect(kind.row ? kind.row.read(server) : server[kind.asked]).toBe(choice === 'take' ? kind.askedTheirs : kind.askedMine);
+}
+const cases = [...kinds, ...rowKinds].flatMap(kind => (['take', 'keep'] as const).flatMap(answer => [true, false].map(withLater => ({ ...kind, answer, withLater }))));
+const title = '$collection created without the network: «$answer» about the question (a later Save of another field: $withLater)';
+it.each(cases)(title, chain);

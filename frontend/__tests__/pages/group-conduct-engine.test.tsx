@@ -7,7 +7,7 @@ import { DataEngineProvider } from '@/data-engine/react.client';
 import { documentEngineHarness, settleEngine } from '../../test-utils/documentEngineHarness';
 
 let mockRouteParams: { id?: string } = { id: 'group-1' };
-jest.mock('next/navigation', () => ({ useParams: () => mockRouteParams, useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('next/navigation', () => ({ useParams: () => mockRouteParams, useRouter: () => ({ push: jest.fn() }), useSearchParams: () => new URLSearchParams() }));
 jest.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ user: { uid: 'owner' } }) }));
 jest.mock('@/data-engine/browser.client', () => ({ createBrowserDataEngine: jest.fn() }));
 jest.mock('idb-keyval', () => ({ createStore: jest.fn() }));

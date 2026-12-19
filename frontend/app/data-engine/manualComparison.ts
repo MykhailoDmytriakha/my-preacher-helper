@@ -8,12 +8,13 @@ import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './group
 import { HARD_QUESTION_BASIS_FIELDS, hardQuestionBasisConflict, readBasisReferenceVersions, type HardQuestionBasisField } from './hardQuestionBasisFields';
 import { hardQuestionField, hardQuestionListVersion, readHardQuestionListVersions, type HardQuestionField, type HardQuestionListQuestions } from './hardQuestionFieldAction';
 import { projectHomileticReview, reviewedHomileticList } from './homileticPlanChoice';
-import { exactManualWords, manualChoiceFrames, replaySavedChoiceDelta } from './manualChoice';
+import { exactManualWords, manualChoiceFrames } from './manualChoice';
 import { sameManualSelection } from './manualScope';
 import { readOutlineParentComparison } from './outlineParentChoice';
 import { preachDateReviewConflicts } from './preachDateChoice';
 import { readPreachDateFieldVersions } from './preachDateFieldAction';
 import { equalValues, mergeDocumentFields } from './protocol';
+import { replaySavedChoiceDelta } from './savedDelta';
 import { isReturnedSeriesField } from './seriesFieldAction';
 import { isReturnedSermonTitle, isSermonChurchReview, isSermonVerseReview, reviewedSermonPreparationField, withReviewedSermonChurchDates } from './sermonFieldChoice';
 import { canReplaceSnapshot } from './snapshotFreshness';

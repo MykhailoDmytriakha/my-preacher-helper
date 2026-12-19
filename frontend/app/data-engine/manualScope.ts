@@ -444,6 +444,12 @@ export class ManualScope {
     });
   }
 
+  /** Words typed on the page and not saved yet cannot open a form: there is no Save it could continue. */
+  canFollow(captured: ManualCapture): boolean {
+    const options = { ...this.options, port: { ...this.options.port, capture: () => captured } };
+    try { return Boolean(captureRecord(options, this.record.generation + 1)); } catch { return false; }
+  }
+
   /** A visible, untouched control follows its document; a keystroke or Save always wins. */
   follow(captured: ManualCapture): Promise<void> {
     this.assertCurrent();
@@ -764,6 +770,8 @@ export const hasManualScalar = (value: DocumentData | null, path: ManualPath) =>
 /** The form selection that names the same field as a conflict of the document merge. */
 export const manualConflictPath = (path: readonly string[]): ManualPath =>
   path.map(part => part.startsWith('id:') ? { id: part.slice(3) } : part);
+/** The words of a document at the path of a conflict. */
+export const readManualField = (value: DocumentData, path: readonly string[]): FieldValue => readSelection(value, manualConflictPath(path));
 export function projectManualSelection(base: DocumentData, selected: DocumentData, paths: readonly ManualPath[]): DocumentData {
   return project(base, paths, paths.map(path => readSelection(selected, path)));
 }

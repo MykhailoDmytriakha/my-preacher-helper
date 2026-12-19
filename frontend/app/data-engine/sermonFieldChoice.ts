@@ -9,6 +9,7 @@ import { readManualScopeIdentity } from './editorIdentity';
 import { exegeticalPlan, exegeticalPointConflictId, projectExegeticalPoint, readExegeticalPointChoice } from './exegeticalPointAction';
 import { UNREADABLE_EXEGETICAL_PROOF } from './exegeticalPointCapture';
 import { equalValues, object, readField, writeField } from './fieldValues';
+import { keepOrderedLeftovers, type OrderedEdits } from './orderedLeftovers';
 import { projectOutlineParentChoice } from './outlineParentChoice';
 import { keepUncontestedOutlineTitle } from './outlineTitleEdit';
 import { refreshPlainFieldConflicts } from './plainFieldReview';
@@ -347,7 +348,7 @@ function keepPreachDateEditsWithStoredFields(basis: DocumentData, draft: Documen
 
 /** The saved side wins the reviewed field. Independent changes from the same Save still belong to the owner. */
 export function keepUncontestedSermonFields(basis: ResourceSnapshot, draft: DocumentData | null, stored: ResourceSnapshot | null,
-  conflicts: readonly ConflictDetail[]): DocumentData | undefined {
+  conflicts: readonly ConflictDetail[], ordered?: OrderedEdits): DocumentData | undefined {
   if (basis.resource.collection !== 'sermons' || !conflicts.length) return undefined;
   if (conflicts.some(conflict => conflict.code === UNREADABLE_EXEGETICAL_PROOF)) return undefined;
   if (basis.value && draft && stored?.value && basis.metadata?.generation === stored.metadata?.generation) {
@@ -367,7 +368,10 @@ export function keepUncontestedSermonFields(basis: ResourceSnapshot, draft: Docu
   const placementsOnly = conflicts.every(({ path }) => thoughtPlacementConflictId(path));
   if (!locksOnly && !placementsOnly && !comparableSermonFields(conflicts)) return undefined;
   const changed = () => Object.assign(new Error('The shown field comparison changed'), { code: 'decision-changed' });
-  if (!basis.value || !draft || !stored?.value || basis.metadata?.generation !== stored.metadata?.generation) throw changed();
+  // A document created without the network has no saved version in the editor yet: its basis is the copy the creation made, and the
+  // stored document is that creation, as the server took it.
+  const createdHere = !basis.metadata;
+  if (!basis.value || !draft || !stored?.value || (!createdHere && basis.metadata?.generation !== stored.metadata?.generation)) throw changed();
   let opening = basis.value;
   let corrected: DocumentData | undefined;
   if (placementsOnly) {
@@ -430,6 +434,9 @@ export function keepUncontestedSermonFields(basis: ResourceSnapshot, draft: Docu
   }
   if (!corrected) throw changed();
   const merged = mergeDocumentFields(opening, withField(corrected, 'updatedAt', readField(stored.value, ['updatedAt'])), stored.value);
+  // A thought's words typed with the time of their edit and met by the other device's later words are not asked about: they go on with their evidence.
+  const kept = merged.conflicts.length ? keepOrderedLeftovers(merged, ordered, corrected) : undefined;
+  if (kept) return kept;
   if (!merged.value.exists || merged.conflicts.length) throw changed();
   return merged.value.value as DocumentData;
 }

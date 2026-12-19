@@ -102,17 +102,22 @@ it('asks again after the restart when the page was killed with three Saves still
   expect(await banner(after)).toEqual(nothingWaits);
 });
 
-it('keeps the words typed while the question was open as a copy, whichever way the question is answered', async () => {
+it.each(['keep', 'take'] as const)('shows the words typed while the question was open again after the restart, and they are the ones saved: «%s»', async answer => {
   const { laptop } = await questionOpen('title');
   await laptop.goOnline();
   await laptop.update(noteRef, value => ({ ...value, content: 'Typed while asked' }), { autosave: false });
   const after = await laptop.kill();
   await after.open(noteRef);
-  await answerOn(after, 'keep');
+  expect(after.shown(noteRef).draft?.content).toBe('Typed while asked');
+  await answerOn(after, answer);
   await world.settle();
   expect(await banner(after)).toEqual(nothingWaits);
-  const copies = await after.run(() => after.engine.listRecoverable());
-  expect(copies.map(copy => copy.record.checkpoint.draft?.content)).toContain('Typed while asked');
+  expect(after.shown(noteRef).draft?.content).toBe('Typed while asked');
+  // The earlier wording of his own is not offered back to him.
+  expect(await after.run(() => after.engine.listRecoverable())).toEqual([]);
+  await after.save(noteRef);
+  await world.settle();
+  expect((await world.snapshot(noteRef)).value).toMatchObject({ title: answer === 'keep' ? 'Laptop title' : 'Phone title', content: 'Typed while asked' });
 });
 
 it('keeps the words of the question when the page is killed after its answer reached the storage and before the screen heard it', async () => {
@@ -166,4 +171,55 @@ it('opens a page on a dump of the storage of a killed page, and reads the same q
   laptop.storage.kill();
   const fromDump = await world.device('laptop-from-dump', 0, { storage: DeviceStorage.fromDump(dump) });
   expect((await banner(fromDump)).shown).toBe('note-x conflict');
+});
+
+// BUG-20261218-note-question-restart-with-second-tab. Both tabs see the same pending Saves.
+// Only the tab answering the question wrote them. Each tab may have typed its own words since.
+async function questionInTwoTabs(editOther: boolean) {
+  const { laptop } = await questionOpen();
+  const other = await world.device('other', 0, { storage: new DeviceStorage(laptop.storage.databases) });
+  await other.open(noteRef);
+  other.goOffline();
+  if (editOther) await other.update(noteRef, value => ({ ...value, content: 'Other draft' }), { autosave: false });
+  await laptop.goOnline();
+  await laptop.update(noteRef, value => ({ ...value, content: 'Latest words' }), { autosave: false });
+  await world.settle();
+  expect(laptop.shown(noteRef).status.phase).toBe('conflict');
+  return { laptop, other };
+}
+
+it.each((['keep', 'take'] as const).flatMap(answer => [true, false].flatMap(edited => [1, 2].map(restarts => ({ answer, edited, restarts })))))(
+  'resumes the tab that wrote the Saves before «$answer» with another tab open (its own draft: $edited, restarts: $restarts)', async ({ answer, edited, restarts }) => {
+    const { laptop, other } = await questionInTwoTabs(edited);
+    let page = laptop;
+    for (let turn = 0; turn < restarts; turn++) {
+      page = await page.kill();
+      await page.open(noteRef);
+      expect(page.shown(noteRef).draft?.content).toBe('Latest words');
+    }
+    await answerOn(page, answer);
+    await world.settle();
+    if (page.shown(noteRef).status.canSave) await page.save(noteRef);
+    await world.advance(5000);
+    expect((await world.snapshot(noteRef)).value).toMatchObject({
+      title: answer === 'keep' ? 'Laptop title' : 'Phone title', content: 'Latest words',
+    });
+    if (edited) {
+      expect(other.shown(noteRef).draft?.content).toBe('Other draft');
+      const reopened = await other.kill();
+      const copies = await reopened.run(() => reopened.engine.listRecoverable(noteRef));
+      await reopened.open(noteRef);
+      expect([reopened.shown(noteRef).draft?.content, ...copies.map(({ record }) => record.checkpoint.draft?.content)]).toContain('Other draft');
+    }
+  });
+
+it.each([false, true])('does not choose between two closed tabs with their own words (resumed before: %s)', async restarted => {
+  const { laptop, other } = await questionInTwoTabs(true);
+  const writer = restarted ? await laptop.kill() : laptop;
+  if (restarted) await writer.open(noteRef);
+  await other.kill();
+  const page = await writer.kill();
+  await page.open(noteRef);
+  const copies = await page.run(() => page.engine.listRecoverable(noteRef));
+  expect(copies.map(({ record }) => record.checkpoint.draft?.content)).toEqual(expect.arrayContaining(['Latest words', 'Other draft']));
 });

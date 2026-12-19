@@ -15,7 +15,8 @@ import { orderActionProjections } from './atomicCommits';
 import { isCouncilOutcome, type CouncilOutcome } from './councilOutcomeAction';
 import { provesStandaloneCreation } from './deletionOrdering';
 import { autosaveFieldTargets, holdIncompatibleAutosaveProofs } from './documentFieldAction';
-import { editorResourceFromIdentity, isSermonChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
+import { latestQueued, shownAfter } from './editedVersion';
+import { editorResourceFromIdentity, isListActionEditor, isSermonChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
 import { recoverExegeticalPointProofs } from './exegeticalPointCapture';
 import { readField } from './fieldValues';
 import { outlinePlacementField } from './outlinePlacementResource';
@@ -106,7 +107,7 @@ const pendingShape = {
   commentPlaceAction: commentPlaceObservation.optional(), outlinePointPlacement: outlinePlacement.optional(),
   commentKindAction: commentKindObservation.optional(),
   groupFlowStepPlacement: groupPlacementCapture.optional(), councilTopicPlacement: councilPlacementCapture.optional(),
-  generation: observedRevision, value: z.unknown(), operations: z.array(id).optional(), amendedScratchAppend: z.enum(['captured', 'conflict']).optional(),
+  generation: observedRevision, value: z.unknown(), screen: z.unknown().optional(), operations: z.array(id).optional(), amendedScratchAppend: z.enum(['captured', 'conflict']).optional(),
   scratchTextConflict: z.object({ id, createdAt: z.string().min(1), words: z.string() }).optional(),
   borrowedRowText: z.literal(true).optional(),
   borrowedManualScope: z.string().refine(value => readManualScopeIdentity(value) !== null).optional(),
@@ -165,6 +166,7 @@ const privateFieldDecision = groupTextDecision.omit({ row: true, linkedSteps: tr
 const recordSchema = z.object({
   owner: id, editorId: z.string().min(1), prepared: z.unknown().nullable(), unfinalized: z.array(id).default([]),
   completedCommits: z.array(id).optional(),
+  resumedQuestionId: id.optional(),
   autoSaveOnResume: z.boolean().optional(),
   planCellAlternative: z.literal(true).optional(),
   recoveryVersion: z.string().min(1).optional(),
@@ -264,7 +266,7 @@ export function recoveryCheckpointEditorId(owner: string, sourceId: unknown): st
 const { confirmed: _confirmed, draft: _draft, dirty: _dirty, editGeneration: _generation,
   remoteCandidate: _remote, conflicts: _conflicts, pending: _pending, unreadableScalarProof: _unreadableScalars,
   unreadableRowProofs: _unreadableRows, unreadableExegeticalProofs: _unreadablePoints, ...checkpointEvidence } = recordSchema.shape.checkpoint.shape;
-const { generation: _intentGeneration, value: _intentValue, operations: _operations,
+const { generation: _intentGeneration, value: _intentValue, screen: _intentScreen, operations: _operations,
   borrowedManualScope: _borrow, ...pendingEvidence } = pendingShape;
 
 /**
@@ -388,7 +390,9 @@ function submittedCheckpointValue(checkpoint: Fields): Fields | undefined {
   const pending = isFields(checkpoint.pending) ? Object.values(checkpoint.pending).filter(isFields) : [];
   const latest = pending.reduce<Fields | undefined>((last, item) => typeof item.generation === 'number'
     && (!last || item.generation > Number(last.generation)) ? item : last, undefined);
-  return isFields(latest?.value) ? latest.value : undefined;
+  // A Save of one branch does not carry the words of the others. The screen after it did.
+  const shown = latest?.screen ?? latest?.value;
+  return isFields(shown) ? shown : undefined;
 }
 
 /** An order's private numeric rank needs the exact move and its neighbour identities. */
@@ -546,7 +550,7 @@ export function validateRecoveryRecord(value: unknown, owner: string, editorId: 
       const pending = isFields(checkpoint.pending) ? Object.values(checkpoint.pending).filter(isFields) : [];
       const latestPending = pending.reduce<Fields | undefined>((latest, intent) =>
         typeof intent.generation === 'number' && (!latest || Number(latest.generation) < intent.generation) ? intent : latest, undefined);
-      const pendingOpening = isFields(latestPending?.value) ? latestPending.value as DocumentData : undefined;
+      const pendingOpening = submittedCheckpointValue(checkpoint) as DocumentData | undefined;
       const submittedBeforeDraft = typeof editGeneration === 'number' && typeof latestPending?.generation === 'number'
         && latestPending.generation < editGeneration ? pendingOpening : undefined;
       // Only the submitted part of a draft can rely on the queue to recover the proof.
@@ -674,10 +678,13 @@ function decodeRecoveryRecord(value: unknown, owner: string, editorId: string, r
     } }),
   }));
   const createIntent = record.checkpoint.confirmed.value === null && record.checkpoint.confirmed.metadata === null;
+  // The words are in the Saves themselves. Without this aid a form's answer is compared with the form's own copy.
+  const readableScreen = (data: unknown) => { try { return data === undefined ? undefined : ownedDocument(data, createIntent); } catch { return undefined; } };
   const pending = Object.fromEntries(Object.entries(record.checkpoint.pending).map(([operationId, intent]) => {
-    const { commentPlaceAction: place, commentKindAction: kind, ...held } = intent;
+    const { commentPlaceAction: place, commentKindAction: kind, screen: shown, ...held } = intent;
+    const screen = readableScreen(shown);
     if ((place || kind) && ref.collection !== 'studyNotes') throw new Error('Comment checkpoint identity mismatch');
-    return [operationId, { ...held, value: ownedDocument(intent.value, createIntent),
+    return [operationId, { ...held, value: ownedDocument(intent.value, createIntent), ...(screen && { screen }),
       ...(kind && { commentKindAction: { ...kind, before: field(kind.before), after: field(kind.after), reference: field(kind.reference) } }),
       ...(place && { commentPlaceAction: { ...place, before: field(place.before), after: field(place.after), paragraph: field(place.paragraph) } }) }];
   }));
@@ -889,6 +896,32 @@ export function reconcileRecoveryRecord(record: EditorRecord, requests: readonly
 }
 
 /** Project the same ordered queue into every closed editor without repeatedly scanning unrelated work. */
+/**
+ * ACTIONS FROM A LIST, ONE AFTER ANOTHER, ARE ONE LINE. Each saves through an editor of its own, so each leaves a copy, and one question about the
+ * first of them shows in every copy made after it. They are the person's successive steps, not drafts to choose between: the last copy holds
+ * every step before it. Only copies whose waiting Saves are strictly nested, with one question and nothing beyond their own last Save, are a line.
+ */
+export function markActionLines(records: RecoveryCheckpoint[]): RecoveryCheckpoint[] {
+  const documents = new Map<string, RecoveryCheckpoint[]>();
+  for (const source of records) {
+    const { editorId, prepared, unfinalized, checkpoint } = source.record, { resource } = checkpoint.confirmed, last = latestQueued(checkpoint);
+    if (source.answer !== 'conflict' || source.actionResolutionRequired || prepared || unfinalized.length || !isListActionEditor(editorId, resource)
+      || !last || !equalValues(shownAfter(last), checkpoint.draft)) continue;
+    const key = JSON.stringify([resource.collection, resource.id]);
+    documents.set(key, [...documents.get(key) ?? [], source]);
+  }
+  const lines = new Map<RecoveryCheckpoint, string>();
+  const waiting = ({ record }: RecoveryCheckpoint) => Object.keys(record.checkpoint.pending);
+  const asked = ({ record }: RecoveryCheckpoint) => JSON.stringify(record.checkpoint.conflicts.map(({ path }) => path));
+  for (const copies of documents.values()) {
+    const line = [...copies].sort((one, other) => waiting(one).length - waiting(other).length);
+    const nested = line.every((copy, index) => !index || (waiting(copy).length > waiting(line[index - 1]).length && asked(copy) === asked(line[0])
+      && waiting(line[index - 1]).every(id => Object.hasOwn(copy.record.checkpoint.pending, id))));
+    if (line.length > 1 && nested) line.forEach(copy => lines.set(copy, line[line.length - 1].record.editorId));
+  }
+  return lines.size ? records.map(source => lines.has(source) ? { ...source, actionLineEditorId: lines.get(source) } : source) : records;
+}
+
 export function reconcileRecoveryRecords(sources: readonly RecoveryCheckpoint[], requests: readonly CommitRequest[]) {
   if (sources.length < 2) return sources.map(source => ({ source, reconciled: reconcileRecoveryRecord(source.record, requests) }));
 
@@ -964,7 +997,7 @@ export function unreadableCheckpointDraft(value: unknown, owner: string, editorI
 }
 
 function checkpointForkRecord(original: EditorRecord, sourceId: string, editorId: string, version: string | null): EditorRecord {
-  return clone({ ...original, editorId, recoveryVersion: undefined, retainedManualChoice: undefined, planCellAlternative: undefined,
+  return clone({ ...original, editorId, resumedQuestionId: undefined, recoveryVersion: undefined, retainedManualChoice: undefined, planCellAlternative: undefined,
     recoverySources: recoverySources(original.recoverySources, sourceId),
     recoveryOrigins: version ? recoveryOrigins(original.recoveryOrigins, { id: sourceId, version }) : undefined });
 }

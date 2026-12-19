@@ -347,6 +347,12 @@ export function commentPlaceChoiceRecord(records: readonly RecoveryCheckpoint[])
     ? records.find(({ record }) => record.editorId === editorId && commentPlaceComparison(record.checkpoint)) : undefined;
 }
 
+/** List actions made one after another share one question; the last copy holds them all. */
+export function actionLineRecord(records: readonly RecoveryCheckpoint[]): RecoveryCheckpoint | undefined {
+  const editorId = records[0]?.actionLineEditorId;
+  return editorId && records.every(record => record.actionLineEditorId === editorId) ? records.find(({ record }) => record.editorId === editorId) : undefined;
+}
+
 export function sourceNoteChoiceRecord(records: readonly RecoveryCheckpoint[]): RecoveryCheckpoint | undefined {
   const editorId = records[0]?.sourceNoteChoiceEditorId;
   return editorId && records.every(record => record.sourceNoteChoiceEditorId === editorId)
@@ -999,8 +1005,9 @@ export function useDocumentActions() {
           } : undefined;
         if (actionOwner.current !== owner) throw new Error(EDITOR_CHANGED);
         let waiting = (await waitingFor(resource)).filter(({ record }) => isOneShotRecord(record));
-        const sharedAnswer = (comparedSourceNotes && sourceNoteChoiceRecord(waiting))
+        const fieldAnswer = (comparedSourceNotes && sourceNoteChoiceRecord(waiting))
           || (resource.collection === 'studyNotes' && exactField && commentPlaceChoiceRecord(waiting));
+        const line = fieldAnswer ? undefined : actionLineRecord(waiting), sharedAnswer = fieldAnswer || line;
         if (sharedAnswer) waiting = [sharedAnswer];
         const shown = (record: EditorRecord) => scope?.records.find(expected => expected.owner === owner && expected.editorId === record.editorId
           && recoveryChoiceFingerprint([expected]) === recoveryChoiceFingerprint([record]));
@@ -1016,7 +1023,8 @@ export function useDocumentActions() {
         if ((scope?.records ?? waiting.map(({ record }) => record)).some(({ checkpoint }) => waitsForHardQuestionExactReview(checkpoint))) {
           throw Object.assign(new Error('Open the editor to review the exact comparison'), { code: 'decision-changed' });
         }
-        if (scope && choice === 'theirs' && !exactField) {
+        // A line is answered through its last copy, whichever version is taken: the later steps on other fields go on by themselves.
+        if (scope && choice === 'theirs' && !exactField && !line) {
           // Modern copies settle through the same request-scoped projection as screen drafts.
           taken = reviewedList
             ? await browser.engine.takeStoredVersion(resource, scope.operationIds, publishStoredBody, reviewedList)

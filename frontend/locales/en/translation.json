@@ -4789,6 +4789,7 @@
   },
   "conduct": {
     "startButton": "Start Meeting",
+    "startFrom": "Start from…",
     "preflight": {
       "title": "Meeting Setup",
       "subtitle": "Review block durations",

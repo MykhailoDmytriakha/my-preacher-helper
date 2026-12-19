@@ -215,3 +215,53 @@ it.each(['keep', 'take'] as const)('an answer about a template name keeps the la
     const copies = await laptop.run(() => laptop.engine.listRecoverable(ref));
     expect({ p1Text, copies: copies.length }).toEqual({ p1Text: 'P1', copies: 0 });
   });
+
+// The same after a reload, with the action the prayer screen really saves a description by: the second Save keeps its time, so a later text of the
+// other device wins over it without a question.
+it.each(['keep', 'take'] as const)('the second Save of prayer words keeps its time after a reload (%s)', async choice => {
+  world = new DeviceWorld();
+  const ref: ResourceRef = { collection: 'prayerRequests', id: `pr-reload-${choice}` };
+  await world.seed(ref, { ...base, title: 'P0', description: 'D0', status: 'active', updates: [] });
+  const laptop = await world.device('laptop'), phone = await world.device('phone');
+  const editor = await laptop.open(ref), other = await phone.open(ref);
+
+  laptop.goOffline();
+  const opened = editor.getState().checkpoint.confirmed.metadata!;
+  await laptop.run(() => editor.commit(cur => ({ ...cur!, title: 'T1', description: 'D1' }), {
+    kind: 'prayer-text',
+    text: { time: pastTime(100_000), openings: { description: { generation: opened.generation, revision: opened.revision, value: { exists: true, value: 'D0' } } } },
+  }));
+  const first = submittedOpening(await laptop.run(() => laptop.engine.readCollection('prayerRequests')), ref);
+  await laptop.run(() => editor.commit(cur => ({ ...cur!, description: 'D2' }), { kind: 'prayer-text', text: { time: pastTime(200_000), openings: { description: first } } }));
+  // The other device changes the title only, so that the first Save is asked about on the title alone.
+  await phone.run(() => other.commit(cur => ({ ...cur!, title: 'TP' })));
+  await world.settle();
+  await laptop.goOnline();
+  await world.settle();
+  await world.advance(3000);
+  await laptop.leave(ref, true);
+  await laptop.reload();
+  const reopened = await laptop.open(ref);
+  await world.settle();
+  await world.advance(3000);
+  expect(reopened.getState().checkpoint.conflicts.map(item => item.path)).toEqual([['title']]);
+
+  // The answer is made offline; the other device then writes the description later than the second Save.
+  laptop.goOffline();
+  const shown = reopened.getState().checkpoint;
+  await laptop.run(() => choice === 'keep' ? reopened.keepLocal(undefined, shown) : reopened.acceptRemote(undefined, shown));
+  await world.settle();
+  await saveWhileDirty(laptop, ref);
+  const seen = other.getState().checkpoint.confirmed.metadata!;
+  await phone.run(() => other.commit(cur => ({ ...cur!, description: 'DP' }), {
+    kind: 'prayer-text',
+    text: { time: pastTime(300_000), openings: { description: { generation: seen.generation, revision: seen.revision, value: { exists: true, value: 'D0' } } } },
+  }));
+  await world.settle();
+  await laptop.goOnline();
+  await world.settle();
+  await world.advance(5000);
+  await saveWhileDirty(laptop, ref);
+
+  expect({ description: (await world.snapshot(ref)).value!.description, questions: await world.questions() }).toEqual({ description: 'DP', questions: [] });
+});

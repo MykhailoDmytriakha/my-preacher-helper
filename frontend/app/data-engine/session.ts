@@ -13,10 +13,11 @@ import { readCommentPlaceComparison } from './commentPlaceChoice';
 import { COUNCIL_LIFECYCLE, COUNCIL_TIMED_FIELDS, councilLifecycleValue, withCouncilLifecycle } from './councilFieldAction';
 import { projectCouncilTopicOnDocument } from './councilTopicPlacement';
 import { councilTopicConflictCode, rejectCouncilTopicChoice } from './councilTopicTransition';
-import { adoptAcknowledgedStudyNoteFields, registerCreationAutosaveFields, autosaveAcknowledgementAncestor, autosaveFieldTargets, cancelledAutosaveProjection, carryAutosaveFieldDrafts, GROUP_TIMED_FIELDS, hasHeldAutosaveFields, hasUncapturedAutosaveField, matchingHeldAutosaveFields, retireObservedAutosaveFields, stageAutosaveField, submittedCoversAutosaveDraft } from './documentFieldAction';
+import { adoptAcknowledgedStudyNoteFields, registerCreationAutosaveFields, autosaveAcknowledgementAncestor, autosaveFieldTargets, beforeSavedFields, cancelledAutosaveProjection, carryAutosaveFieldDrafts, GROUP_TIMED_FIELDS, hasHeldAutosaveFields, hasUncapturedAutosaveField, matchingHeldAutosaveFields, retireObservedAutosaveFields, stageAutosaveField, submittedCoversAutosaveDraft } from './documentFieldAction';
 import { keepExactLocalDocumentTags } from './documentTagChoice';
 import { rebaseOptionalPrayerTags } from './documentTagMembership';
 import { prepareDomainCommand } from './domainPolicy';
+import { latestQueued, shownAfter } from './editedVersion';
 import { ACTION_SLOT, editorSlot, isDocumentEditor } from './editorIdentity';
 import { mergeUnsentObservation } from './editorObservation';
 import { exegeticalPointConflictId } from './exegeticalPointAction';
@@ -30,21 +31,23 @@ import { preserveHardQuestionPlacementComparison, readHardQuestionPlacementConfl
 import { heldTitleAfterPlacement } from './heldOutlineTitle';
 import { isItemListPath, withAcceptedLists } from './itemLists';
 import { chooseLocalPlacement } from './localPlacementChoice';
-import { changedManualPaths, hasManualScalar, projectManualSelection, sameManualSelection, type ManualPath } from './manualScope';
+import { changedManualPaths, hasManualScalar, manualConflictPath, projectManualSelection, readManualField, sameManualSelection, type ManualPath } from './manualScope';
 import { SERIES_MEMBERSHIP_FIELDS } from './membershipIntent';
 import { keepLocalOccasionPassages } from './occasionPlaceChoice';
 import { projectOutlineParentChoice, type OutlineTitleDecision } from './outlineParentChoice';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { alignPendingOutlinePointPlacements, sameOutlinePointGesture } from './outlinePointPlacement';
 import { outlineTitleChoiceFrames, prepareOutlineTitleEdit, readOutlineTitleComparison, unresolvedOutlineTitleConflicts, type AnsweredTitleActions } from './outlineTitleEdit';
+import { overlaps, withLineOpening } from './ownSaveLine';
 import { refreshPlainFieldConflicts } from './plainFieldReview';
 import { chooseLocalPreachDateEdits, isOrderedPreachDateField, preachDateChoiceFrames } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { privateFieldDecision, type PrivateFieldDecision } from './privateFieldReview';
 import { diffFields, equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, mergeFields, projectHardQuestionThemeOrders } from './protocol';
 import { compactRowTextStamps } from './rowDetailAction';
-import { acknowledgeRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, followMergedRowItems, hasUncapturedAutosaveRowField, markBorrowedRowText, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, rowItemsAfterReceipt, rowProofKeys, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
+import { acknowledgeRowFields, beforeSavedRowFields, captureRowFields, carryOutlineTitleActions, carryRowTextReceipts, clearRowFieldDrafts, followMergedRowItems, hasUncapturedAutosaveRowField, markBorrowedRowText, matchingRowFields, PREACH_DATE_REVIEW_FIELDS, registerCreationRowFields, registerRowFields, retireObservedAutosaveRowFields, rowFieldAckAncestor, rowItemsAfterReceipt, rowProofKeys, stageReviewedCouncilTopics, stageReviewedGroupFlowText, stageReviewedRowFields, stageReviewedOutlineTitleIds, stageReviewedOutlineTitles, stageRowFields, unreadableRowChoice, type UnreadableRowProof } from './rowFieldAutosave';
 import { keepReselectedRowFields } from './rowReselectionChoice';
+import { replaySavedChoiceDelta } from './savedDelta';
 import { resolveScratchPlacementReview } from './scratchPlacementAction';
 import { chooseRecoveredSermonChurch, readRecoveredSermonChurch, validSermonChurchRecovery, type SermonChurchRecovery } from './sermonChurchRecovery';
 import { chooseSermonThoughtText, preserveBorrowedTextComparison, readSermonPlanModeComparison, readSermonPreparationConfirmation, readSermonThoughtTextReview, refreshBorrowedThoughtComparison, refreshSermonThoughtTextReview } from './sermonFieldChoice';
@@ -123,7 +126,8 @@ export interface SessionCheckpoint extends AutosaveFieldDrafts, RowFieldDrafts {
   sermonChurchRecovery?: SermonChurchRecovery;
   sermonTextRetry?: import('./sermonTextRecovery').SermonTextRetry;
   sourceNoteLinkRetry?: SourceNoteLinkCapture;
-  pending: Record<string, { generation: number; value: DocumentData | null; operations?: string[]; borrowedManualScope?: string; borrowedRowText?: true; amendedScratchAppend?: 'captured' | 'conflict'; scratchTextConflict?: { id: string; createdAt: string; words: string }; outlinePointPlacement?: OutlinePointPlacementCapture; groupFlowStepPlacement?: GroupFlowStepPlacementCapture; councilTopicPlacement?: CouncilTopicPlacementCapture; commentPlaceAction?: CommentPlaceObservation } & AutosaveFieldActions & AutosaveRowFieldActions>;
+  /** `screen`: the document on the screen right after a form's Save, whose own copy lacks the words of the page that still wait. */
+  pending: Record<string, { generation: number; value: DocumentData | null; screen?: DocumentData; operations?: string[]; borrowedManualScope?: string; borrowedRowText?: true; amendedScratchAppend?: 'captured' | 'conflict'; scratchTextConflict?: { id: string; createdAt: string; words: string }; outlinePointPlacement?: OutlinePointPlacementCapture; groupFlowStepPlacement?: GroupFlowStepPlacementCapture; councilTopicPlacement?: CouncilTopicPlacementCapture; commentPlaceAction?: CommentPlaceObservation } & AutosaveFieldActions & AutosaveRowFieldActions>;
 }
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -237,6 +241,9 @@ export function deletedUnder(live: SessionCheckpoint, shown: ShownCopy): boolean
     && shown.confirmed.value !== null && Boolean(before) && !before!.deleted
     && before!.generation === deletion!.generation && before!.revision < deletion!.revision;
 }
+
+/** Every kind names these codes alike: `…-settled`, the stored words are the later ones; `…-queued`, the person's are (`GROUP_FLOW_TEXT_SETTLED`). */
+const isDecidedInOrder = (code: string | undefined): boolean => /-(settled|queued)$/.test(code ?? '');
 
 /** The editor's confirmed baseline and local intent have independent lifetimes. */
 export class DataSession {
@@ -667,9 +674,11 @@ export class DataSession {
   }
 
   /** A durable save request owns its captured value, independently of later typing. */
-  registerCommit(operationId: string, generation: number, value: DocumentData | null, preparedId?: string, autosaveActions?: AutosaveFieldActions & AutosaveRowFieldActions & Pick<CommitRequest, 'creationRowOpening' | 'creationFieldOpening' | 'outlinePointPlacement' | 'groupFlowStepPlacement' | 'councilTopicPlacement' | 'commentPlaceAction'>): void {
+  registerCommit(operationId: string, generation: number, value: DocumentData | null, preparedId?: string, autosaveActions?: AutosaveFieldActions & AutosaveRowFieldActions & Pick<CommitRequest, 'creationRowOpening' | 'creationFieldOpening' | 'outlinePointPlacement' | 'groupFlowStepPlacement' | 'councilTopicPlacement' | 'commentPlaceAction' | 'lineOpening'>): void {
     if (!this.state.pending[operationId]) this.state.pending[operationId] = { generation, value: copy(value) };
     const pending = this.state.pending[operationId];
+    // It carries the words of Saves in other branches: `answeredWords` must tell them from its own.
+    if (autosaveActions?.lineOpening && value) pending.screen ??= copy(value);
     for (const target of autosaveFieldTargets(this.state.confirmed.resource.collection)) {
       const action = autosaveActions?.[target.action] ?? autosaveActions?.creationFieldOpening?.actions[target.action];
       if (action) Object.assign(pending, { [target.action]: copy(action) });
@@ -682,6 +691,14 @@ export class DataSession {
     if (autosaveActions?.commentPlaceAction) pending.commentPlaceAction = copy(autosaveActions.commentPlaceAction);
     if (autosaveActions?.councilTopicPlacement) pending.councilTopicPlacement = copy(autosaveActions.councilTopicPlacement);
     if (preparedId && preparedId !== operationId && !pending.operations?.includes(preparedId)) pending.operations = [...(pending.operations ?? []), preparedId];
+  }
+
+  /** A form saved from its own copy. On the screen its fields joined the words of every own Save before it. */
+  registerFormCommit(request: CommitRequest, onPage: (document: DocumentData) => DocumentData): void {
+    const latest = latestQueued(this.state), follows = request.predecessor && this.state.pending[request.predecessor];
+    this.registerCommit(request.id, this.state.editGeneration, request.value, request.command?.operationId);
+    const before = latest && (latest !== follows || latest.screen) && shownAfter(latest);
+    if (before) this.state.pending[request.id].screen = onPage(before);
   }
 
   /** Follow one ordinary saved descendant, or a one-shot root update of this exact confirmed copy. */
@@ -698,7 +715,7 @@ export class DataSession {
       || request.baseline.resource.collection !== resource.collection || request.baseline.resource.id !== resource.id
       || this.state.conflicts.length || this.state.remoteCandidate
       || (parent && Object.entries(this.state.pending).some(([id, item]) => id !== request.predecessor && item.generation >= parent.generation))) return false;
-    const merged = mergeDocumentFields(parent ? parent.value : this.state.confirmed.value, this.state.draft, request.value);
+    const merged = mergeDocumentFields(parent ? withLineOpening(parent.value, request.lineOpening) : this.state.confirmed.value, this.state.draft, request.value);
     // Two private local branches are not a server answer. Keep them separate until delivery or recovery.
     if (merged.conflicts.length) return false;
     const draft = merged.value.exists ? merged.value.value as DocumentData : null;
@@ -730,6 +747,8 @@ export class DataSession {
       if (held && request.placementChoiceStored) this.observe(request.placementChoiceStored, { source: 'server' });
       const latest = Boolean(held) && Object.values(this.state.pending).every(other => other.generation <= held.generation);
       this.release(request.id);
+      if (held && !request.cancelledByAction && (request.cancelledByChoice || request.retainedAfterChoice)
+        && Object.keys(this.state.pending).length) this.releaseDecidedWords(held);
       if (held && !request.cancelledByAction && !Object.keys(this.state.pending).length) {
         // Nothing of this editor's is in flight any more, so a conflict it held answers nothing: decided
         // work settles fully; work swept along by a choice about another draft stays an ordinary draft.
@@ -901,6 +920,24 @@ export class DataSession {
    * Queued, sending and unknown operations must retain their identity until acknowledged. */
   release(operationId: string): void { delete this.state.pending[operationId]; }
 
+  /**
+   * The words this answer speaks for. It comes to a screen that also showed the own Saves of other branches made before it. Those
+   * already answered are settled with it. Those still on the way, or waiting for the person's decision, keep their opening words
+   * here: a change of another device there is compared with them and never taken for granted.
+   */
+  private answeredWords({ value, screen, generation }: SessionCheckpoint['pending'][string], predecessor?: string | null): DocumentData | null {
+    const opening = this.state.confirmed.value;
+    if (!screen || !value || !opening) return screen ?? value;
+    const { collection } = this.state.confirmed.resource;
+    const waiting = Object.entries(this.state.pending).filter(([id, item]) => item.generation < generation && id !== predecessor)
+      .map(([, item]) => item).sort((first, second) => second.generation - first.generation);
+    const answered = waiting.reduce((document, item) => beforeSavedRowFields(beforeSavedFields(document, item, collection), item, collection), screen);
+    // A form's Save does not say which words it replaced. They are the ones the screen has and the confirmed copy has not.
+    const unanswered = !waiting.length ? [] : changedManualPaths(value, answered).filter(path =>
+      !sameManualSelection(opening, answered, path) && waiting.some(item => sameManualSelection(item.value, answered, path)));
+    return projectManualSelection(answered, opening, unanswered);
+  }
+
   accept(result: CommandResult, wholeAnalysisFrame = false, request?: CommitRequest, knownRequest = false): void {
     const submitted = this.state.pending[result.operationId];
     if (!submitted) return;
@@ -939,7 +976,7 @@ export class DataSession {
         }
         if (result.serviceOrderPlacementComparison) this.state.serviceOrderPlacementComparison = copy(result.serviceOrderPlacementComparison);
         else delete this.state.serviceOrderPlacementComparison;
-      }
+      } else if (result.kind === 'conflict' && request && !this.state.conflicts.length) this.ask(request);
       return;
     }
     if (!this.matches(result.snapshot)) return;
@@ -988,7 +1025,7 @@ export class DataSession {
     // typing from B without claiming that B's own receipt has been received.
     const newerSubmitted = acceptedOperation && Object.entries(this.state.pending).find(([id, pending]) =>
       pending.generation > submitted.generation && (id === acceptedOperation || pending.operations?.includes(acceptedOperation)))?.[1];
-    const ancestor = newerSubmitted ? newerSubmitted.value : submitted.value;
+    const ancestor = this.answeredWords(newerSubmitted || submitted, newerSubmitted ? null : request?.predecessor);
     this.rowTextReceipts = carryRowTextReceipts(this.state, accepted, this.rowTextReceipts, request, knownRequest);
     adoptAcknowledgedStudyNoteFields(this.state, submitted, accepted, result.operationId);
     if (equalValues(accepted, result.snapshot) || equalValues(accepted, this.latestStudyNoteServer)) this.activateStudyNoteReturn(accepted);
@@ -1016,8 +1053,9 @@ export class DataSession {
         return Boolean(text?.exists && !equalValues(current, text) && !equalValues(restored, text));
       });
     const sameSermon = accepted.resource.collection === 'sermons' && Boolean(accepted.metadata && accepted.metadata.generation === this.state.confirmed.metadata?.generation);
+    const laterScreens = later.map(pending => ({ value: shownAfter(pending) }));
     const acceptedAncestor = returnedOrdersAncestor(accepted.resource.collection,
-      returnedEditsAncestor(accepted.resource.collection, planAncestor, this.state.draft, accepted.value, later, sameSermon), this.state.draft, accepted.value, later);
+      returnedEditsAncestor(accepted.resource.collection, planAncestor, this.state.draft, accepted.value, laterScreens, sameSermon), this.state.draft, accepted.value, laterScreens);
     const outlineMoves = Object.values(this.state.pending).filter(pending => pending.generation > horizon)
       .sort((a, b) => a.generation - b.generation).flatMap(pending => pending.outlinePointPlacement
         && pending.outlinePointPlacement.generation === (accepted.metadata?.generation ?? null) ? [pending.outlinePointPlacement] : []);
@@ -1058,9 +1096,15 @@ export class DataSession {
     const effect = result.committed ?? result.snapshot.metadata;
     const ownReceipt = effect?.operationId === (request?.command?.operationId ?? result.operationId) && equalValues(effect, accepted.metadata);
     rebased.conflicts = carryDividedPlanCellDrafts(this.state, outlineAncestor, accepted, mergedDraft, rebased.conflicts, ownReceipt);
+    const before = this.state.draft;
     const lastSave = !newerSubmitted && !later.length && this.state.editGeneration === submitted.generation;
     if (lastSave) rebased.conflicts = rebased.conflicts.filter(({ path }) => !isItemListPath(path));
-    const shownDraft = withRowItems(retainReplacedThoughtPlacementReturns(this.state, accepted, mergedDraft));
+    // Words an earlier answer brought to the screen are the server's. With nothing typed since, newer stored words just replace them.
+    const brought = !lastSave || !priorConfirmed || !accepted.value ? [] : rebased.conflicts.map(({ path }) => manualConflictPath(path))
+      .filter(path => path.length && sameManualSelection(before, priorConfirmed, path));
+    if (brought.length) rebased.conflicts = rebased.conflicts.filter(({ path }) => !brought.some(field => equalValues(field, manualConflictPath(path))));
+    const ownDraft = brought.length && mergedDraft ? projectManualSelection(mergedDraft, accepted.value!, brought) : mergedDraft;
+    const shownDraft = withRowItems(retainReplacedThoughtPlacementReturns(this.state, accepted, ownDraft));
     const nextDraft = lastSave ? withAcceptedLists(accepted.resource.collection, shownDraft, accepted.value) : shownDraft;
     const canReviewAppendedSketch = accepted.resource.collection === 'sermons'
       && rebased.conflicts.some(({ path }) => path[0] === 'scratch')
@@ -1069,8 +1113,14 @@ export class DataSession {
     const scratchWords = canReviewAppendedSketch
       ? guardAppendedScratchWordsAfterReceipt(ancestor, this.state.draft, accepted, nextDraft, rebased.conflicts) : undefined;
     if (scratchWords) this.state.guardedScratchText = scratchWords.opening;
+    const shown = shownAfter(submitted), waiting = latestQueued(this.state);
     this.replaceDraft(groupMoves.length ? restoreGroupPlacementOrder(nextDraft) : scratchWords?.draft ?? nextDraft);
     followMergedRowItems(this.state);
+    // A Save made before this one still waits in another branch. Its screen is the one shown now, without what was typed since.
+    if (waiting && waiting.generation < submitted.generation && this.state.draft) {
+      const screen = this.state.editGeneration === submitted.generation ? this.state.draft : replaySavedChoiceDelta(accepted.resource, before, shown, this.state.draft);
+      if (screen) waiting.screen = copy(screen);
+    }
     const placementConflicts = preserveHardQuestionPlacementComparison(this.state, scratchWords?.conflicts ?? rebased.conflicts, accepted);
     const textConflicts = submitted.borrowedManualScope
       ? preserveBorrowedTextComparison(this.state, placementConflicts, accepted, submitted.borrowedManualScope) : placementConflicts;
@@ -1085,6 +1135,31 @@ export class DataSession {
     this.state.dirty = !equalValues(this.state.draft, accepted.value) || hasHeldAutosaveFields(this.state)
       || hasUncapturedAutosaveField(this.state) || hasUncapturedAutosaveRowField(this.state);
     this.refreshUnreadableComparisons(authoritative);
+  }
+
+  /**
+   * The question about one answered Save stays on the screen until the person answers it, whatever else was accepted or read
+   * since. His words are the ones he saved; the stored ones are always the newest this device knows. A question still on the
+   * screen is refreshed by its own reader; `again` when an answer to another Save has just rebased the whole screen. Questions
+   * about the `others` come one after another: never two on one screen.
+   */
+  ask({ id, result }: CommitRequest, again = false, others: readonly CommitRequest[] = []): void {
+    const submitted = this.state.pending[id], newest = this.state.remoteCandidate ?? this.state.confirmed;
+    if (result?.kind !== 'conflict' || !submitted || submitted.borrowedManualScope || result.serviceOrderPlacementComparison
+      || !newest.value || !this.state.draft || newest.metadata?.generation !== result.snapshot.metadata?.generation) return;
+    const stored = newest.value, { draft, conflicts } = this.state, { value } = submitted;
+    const question = result.conflicts.filter(({ path }) => path.length).map(conflict => {
+      const kept = conflict.code && conflicts.find(shown => shown.code === conflict.code && equalValues(shown.path, conflict.path));
+      // Later own words of the same field are his answer now, and the screen shows them. A field whose order the server has already
+      // decided is not asked about: there `mine` is the proof of what this Save carried, and the review reads it against that Save.
+      const latest = again && !isDecidedInOrder(conflict.code) && value && equalValues(conflict.mine, readManualField(value, conflict.path)) && { mine: readManualField(draft, conflict.path) };
+      return { ...(kept || { ...conflict, theirs: readManualField(stored, conflict.path) }), ...latest };
+    });
+    if (!question.length || (!again && question.every(({ path }) => this.state.conflicts.some(shown => equalValues(shown.path, path))))) return;
+    const asked = [...question, ...others.flatMap(other => other.result?.kind === 'conflict' ? other.result.conflicts : [])];
+    const beside = this.state.conflicts.filter(({ path }) => !asked.some(item => equalValues(item.path, path)));
+    this.state.remoteCandidate = copy(newest);
+    this.state.conflicts = copy([...question, ...beside]);
   }
 
   /** The controller has already given these exact words an independent local owner. */
@@ -1365,8 +1440,34 @@ export class DataSession {
    * belonged to the decided request. The same rule runs for mounted editors and for recovery's
    * projection of closed ones, so one cannot settle while the other keeps waiting.
    */
-  private settleDecided(submitted: SessionCheckpoint['pending'][string], placementChoice = false): void {
-    const held = heldTitleAfterPlacement(this.state, submitted);
+  /**
+   * The person answered the question about one Save on another screen, and other Saves of this one still wait. The words of the
+   * decided Save leave this screen and the screens of the Saves after it. The words of the others stay.
+   */
+  private releaseDecidedWords(decided: SessionCheckpoint['pending'][string]): void {
+    const { confirmed: { value: opening, resource: { collection } }, pending } = this.state, { value } = decided;
+    if (!opening || !value) return;
+    for (const target of autosaveFieldTargets(collection)) {
+      if (submittedCoversAutosaveDraft(decided, target, this.state[target.draft])) delete this.state[target.draft];
+    }
+    acknowledgeRowFields(this.state, decided);
+    const words = changedManualPaths(opening, value).filter(path => !Object.values(pending)
+      .some(other => !sameManualSelection(opening, other.value, path) && sameManualSelection(other.value, value, path)));
+    const without = (document: DocumentData | null) => document
+      && projectManualSelection(document, opening, words.filter(path => sameManualSelection(document, value, path)));
+    try {
+      const draft = without(this.state.draft), screens = Object.values(pending).map(item => [item, item.screen && without(item.screen)] as const);
+      this.state.draft = draft;
+      for (const [item, screen] of screens) if (screen) item.screen = screen;
+      this.state.conflicts = this.state.conflicts.filter(({ path }) => !words.some(field => overlaps(field, manualConflictPath(path))));
+    } catch { /* A row of these words is gone here: the next answer of the server settles the screen. */ }
+  }
+
+  private settleDecided(decided: SessionCheckpoint['pending'][string], placementChoice = false): void {
+    // Every Save shown before the last one is settled too: the document on the screen right after it holds all their words.
+    // With nothing typed since, that is the screen itself: it also took what the server brought meanwhile.
+    const submitted = { ...decided, value: this.state.editGeneration === decided.generation ? this.state.draft : shownAfter(decided) };
+    const held = heldTitleAfterPlacement(this.state, decided);
     if (held) { this.state = copy(held); return; }
     const anchored = placementChoice ? this.checkpoint() : undefined;
     if (this.state.remoteCandidate) this.state.confirmed = copy(this.state.remoteCandidate);
@@ -1604,7 +1705,7 @@ export class DataSession {
     for (const target of scalarTargets) {
       if (!kept.some(path => equalValues(path, [target.field]))) continue;
       const confirmed = { ...this.state, draft: this.state.confirmed.value };
-      const action = stageAutosaveField(confirmed, this.state.draft, undefined, target, { field: target.field, time });
+      const action = stageAutosaveField(confirmed, this.state.draft, undefined, target, { field: target.field, time } as never);
       if (action) this.state[target.draft] = action;
     }
     return true;
@@ -1859,10 +1960,12 @@ export class DataSession {
     });
     const independentPointProofs = pointChoices.length ? this.state.exegeticalPointDrafts : undefined;
     // The fields that were not compared keep the evidence of their own edits. A sermon does it by its own rules: its thought rows are reviewed by their own rule (`laterReturnStays.test.ts`).
-    const keepsEvidence = candidate?.value && candidate.metadata && (candidate.resource.collection !== 'sermons' || hasReviewedThoughtRows(this.state));
+    const reviewedRows = hasReviewedThoughtRows(this.state), sermon = candidate?.resource.collection === 'sermons';
     // Without a list of compared fields the person was asked about the whole draft, and every word of it is chosen now.
-    const asksByField = this.state.conflicts.length > 0 || reviewingUnreadableProof || candidate?.resource.collection === 'sermons';
-    const carryFieldProofs = !keepsEvidence ? undefined : asksByField ? this.checkpoint() : chosenOver(this.checkpoint(), candidate, choiceTime ?? null);
+    const asksByField = this.state.conflicts.length > 0 || reviewingUnreadableProof || reviewedRows;
+    const carryFieldProofs = !candidate?.value || !candidate.metadata ? undefined : asksByField ? this.checkpoint()
+      : sermon ? undefined : chosenOver(this.checkpoint(), candidate, choiceTime ?? null);
+    const carryRows = sermon && !reviewedRows ? 'thought-text' : 'all';
     if (candidate?.value === null || candidate?.metadata?.deleted || this.state.confirmed.metadata?.deleted) {
       throw Object.assign(new Error('Remote document was deleted; use a new copy to preserve this draft'), { code: 'use-new-copy' });
     }
@@ -1947,7 +2050,7 @@ export class DataSession {
       this.state.exegeticalPointDrafts = stageExegeticalPoint({ ...this.state, exegeticalPointDrafts: independentPointProofs },
         this.state.draft, undefined, undefined);
     }
-    if (carryFieldProofs) carryAnchoredDraftChronology(carryFieldProofs, this.state, this.state.conflicts);
+    if (carryFieldProofs) carryAnchoredDraftChronology(carryFieldProofs, this.state, this.state.conflicts, carryRows);
     if (candidate) {
       acceptPlanCellComparison(this.state);
       this.retainOutlineTitleActions(titleSource);
@@ -1959,6 +2062,9 @@ export class DataSession {
       if (reviewingRows) this.stageReviewedGroupFlowText(this.state.conflicts.filter(issue => issue.code === UNREADABLE_ROW_PROOF).map(issue => issue.path), choiceTime);
       if (reviewingUnreadableProof && this.state.conflicts.some(conflict => conflict.code === UNREADABLE_SCALAR_PROOF
         && equalValues(conflict.path, ['description']))) this.stageReviewedGroupField('description', choiceTime);
+      // The compared fields of the document go as late as this answer and say which version it was given about, like the whole draft (`chosenOver`).
+      // A question with a review of its own (a returned comment text) is answered by that review's capture, which also says the person compared it.
+      else for (const { path, code } of this.state.conflicts) if (path.length === 1 && (!code || isDecidedInOrder(code))) this.stageReviewedGroupField(path[0], choiceTime);
     }
     this.state.remoteCandidate = null;
     this.state.conflicts = [];
@@ -1983,7 +2089,7 @@ export class DataSession {
     const target = path.length === 1 && [...COUNCIL_TIMED_FIELDS, COUNCIL_LIFECYCLE].find(item => item.field === path[0]);
     if (target) {
       const opening = { ...this.state, draft: this.state.confirmed.value };
-      const action = stageAutosaveField(opening, this.state.draft, undefined, target, { field: target.field, time });
+      const action = stageAutosaveField(opening, this.state.draft, undefined, target, { field: target.field, time } as never);
       if (action) this.state[target.draft] = action;
       return;
     }
@@ -1994,18 +2100,18 @@ export class DataSession {
     stageReviewedGroupFlowText(this.state, paths, time);
   }
 
-  stageReviewedGroupField(field: 'description' | 'title' | 'status', time: ActionTime | null): void {
+  stageReviewedGroupField(field: string, time: ActionTime | null): void {
     const target = autosaveFieldTargets(this.state.confirmed.resource.collection).find(candidate => candidate.field === field);
     if (!target) return;
     const confirmed = { ...this.state, draft: this.state.confirmed.value };
-    const action = stageAutosaveField(confirmed, this.state.draft, undefined, target, { field, time });
+    const action = stageAutosaveField(confirmed, this.state.draft, undefined, target, { field: target.field, time } as never);
     if (action) this.state[target.draft] = action;
   }
 
   clearGroupTextReview(): void { delete this.state.groupTextReview; }
 
-  retainUnreviewedAutosaveActions(source: SessionCheckpoint, reviewed: readonly { path: string[] }[] = source.conflicts): void {
-    carryAnchoredDraftChronology(source, this.state, reviewed);
+  retainUnreviewedAutosaveActions(source: SessionCheckpoint, reviewed: readonly { path: string[] }[] = source.conflicts, rows: 'all' | 'thought-text' = 'all'): void {
+    carryAnchoredDraftChronology(source, this.state, reviewed, rows);
     this.state.dirty ||= hasUncapturedAutosaveField(this.state) || hasUncapturedAutosaveRowField(this.state);
   }
 

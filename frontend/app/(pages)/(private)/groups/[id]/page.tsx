@@ -20,7 +20,6 @@ import {
   CalendarDaysIcon,
   CheckCircleIcon,
   MapPinIcon,
-  PlayIcon,
   TrashIcon,
   UsersIcon,
   LinkIcon,
@@ -39,6 +38,7 @@ import FlowFooter from '@/components/groups/FlowFooter';
 import FlowItemRow from '@/components/groups/FlowItemRow';
 import { GroupReadOnlyContent } from '@/components/groups/GroupReadOnlyContent';
 import { MeetingFieldHistory } from '@/components/groups/MeetingFieldHistory';
+import StartMeetingButton from '@/components/groups/StartMeetingButton';
 import { RecordUnavailable } from '@/components/RecordUnavailable';
 import { SeriesMembershipDialog } from '@/components/series/SeriesMembershipDialog';
 import { GroupDetailSkeletonCards } from '@/components/skeletons/GroupDetailSkeleton';
@@ -461,15 +461,9 @@ function GroupDetailView({ editor }: { editor: GroupPageEditor }) {
                   })}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {normalizedFlow.length > 0 && (
-                  <Link
-                    href={`/groups/${group.id}/conduct`}
-                    className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 shadow-sm transition hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
-                  >
-                    <PlayIcon className="h-4 w-4" />
-                    {t('conduct.startButton', { defaultValue: 'Start Meeting' })}
-                  </Link>
+                  <StartMeetingButton groupId={group.id} flow={normalizedFlow} templates={templates} />
                 )}
                 <AddBlockButton onAdd={handleAddBlock} />
               </div>

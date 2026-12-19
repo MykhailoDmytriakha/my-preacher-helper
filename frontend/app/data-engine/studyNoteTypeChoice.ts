@@ -4,6 +4,7 @@ import { equalValues, readField, writeField } from './fieldValues';
 import { keepOrderedLeftovers, type OrderedEdits } from './orderedLeftovers';
 import { mergeDocumentFields } from './protocol';
 
+import type { ActionTime } from './actionClock';
 import type { SessionCheckpoint } from './session';
 import type { ConflictDetail, DocumentData, ResourceSnapshot } from './types';
 
@@ -94,7 +95,7 @@ export function readStudyNoteReturnComparison(checkpoint: SessionCheckpoint) {
 
 /** «Take saved» about a title or a body: the other fields go on as they were (`keepOrderedLeftovers`). */
 export function keepUncontestedStudyNoteFields(basis: ResourceSnapshot, draft: DocumentData | null, stored: ResourceSnapshot | null,
-  conflicts: readonly ConflictDetail[], timed?: OrderedEdits): DocumentData | undefined {
+  conflicts: readonly ConflictDetail[], timed?: OrderedEdits, referenceTimes?: Readonly<Record<string, ActionTime>>): DocumentData | undefined {
   const compared = comparedStudyNoteFields(basis, draft, stored, conflicts);
   if (!compared || !basis.value || !draft || !stored?.value) return;
   const opening = basis.value;
@@ -102,7 +103,7 @@ export function keepUncontestedStudyNoteFields(basis: ResourceSnapshot, draft: D
   // The source is still recoverable; only the chosen body can confirm that it used this transcript.
   if (compared.some(({ field }) => field === 'content')) paths.push(['dictationSourceIds']);
   const retained = paths.reduce((value, field) => writeField(value, field, readField(opening, field)), draft);
-  const kept = keepOrderedLeftovers(mergeDocumentFields(opening, retained, stored.value), timed);
+  const kept = keepOrderedLeftovers(mergeDocumentFields(opening, retained, stored.value), timed, undefined, referenceTimes);
   if (!kept) throw Object.assign(new Error('The shown study note choice changed'), { code: 'decision-changed' });
   return kept;
 }

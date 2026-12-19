@@ -1,7 +1,8 @@
 import { isPrayerStatus } from '@/utils/prayerStatus';
 
-import { acceptsDocumentField } from './documentFieldAction';
+import { acceptsDocumentField, writtenAgainByWaitingSave } from './documentFieldAction';
 import { rebaseOptionalPrayerTags, tagField, tagMembership } from './documentTagMembership';
+import { continuedEdit } from './fieldValues';
 import { equalValues, readField, writeField } from './fieldValues';
 import { hasOwnWaitingSaves } from './ownSaveLine';
 import { prayerStatusReviewTarget, PRAYER_STATUS_FIELDS, PRAYER_STATUS_REVIEW, PRAYER_STATUS_SETTLED } from './prayerStatusAction';
@@ -62,12 +63,6 @@ export function manualSeriesTextChoiceFields(basis: ResourceSnapshot, stored: Re
   if (fields?.every(field => selection.some(path => equalValues(path, [field])))) return fields;
 }
 
-/** A waiting Save after the first one changed the field again. */
-function editedAgain(checkpoint: SessionCheckpoint, path: readonly string[]): boolean {
-  const saves = Object.values(checkpoint.pending).sort((first, second) => first.generation - second.generation);
-  return saves.slice(1).some((save, index) => !equalValues(readField(save.value ?? {}, [...path]), readField(saves[index].value ?? {}, [...path])));
-}
-
 function projectDocumentTextChoice(checkpoint: SessionCheckpoint) {
   const { confirmed, remoteCandidate, draft } = checkpoint;
   const queued: PrayerEditableText[] = [];
@@ -94,7 +89,7 @@ function projectDocumentTextChoice(checkpoint: SessionCheckpoint) {
       return [{ path, ...(orderedStatus && { code: PRAYER_STATUS_REVIEW }), base: readField(opening, path), mine, theirs }];
     }
     // Words written again by a later waiting Save are that Save's own: the settled one no longer speaks for them, and they go on as an edit of their own.
-    if (settled && !editedAgain(checkpoint, path)) words = writeField(words, path, readField(opening, path));
+    if (settled && !writtenAgainByWaitingSave(checkpoint, path)) words = writeField(words, path, readField(opening, path));
     else {
       opening = writeField(opening, path, theirs);
       if (field) queued.push(field);
@@ -166,9 +161,15 @@ export function readDocumentTextChoice(source: SessionCheckpoint) {
 
 export function retryPrayerTextChoice(review: NonNullable<ReturnType<typeof readDocumentTextChoice>>, choice: 'local' | 'remote',
   request: CommitRequest | undefined, draft: DocumentData | null, time: ActionTime | null, waiting: readonly CommitRequest[] = []): EditorCommitAction | undefined {
-  // The words go on with the time of their own edit: of the last waiting Save that wrote the field, not of the answered one.
-  const lastWrite = <Action,>(pick: (item: CommitRequest) => Action | undefined): Action | undefined =>
-    [request, ...waiting.filter(item => item !== request)].flatMap(item => item ? pick(item) ?? [] : []).at(-1);
+  // The words go on with the time of their own edit and the version the first of those edits was made on: the waiting Saves that wrote the field
+  // are folded into one edit, and words that came back to where they started (A, B, A) keep the last step, which is still an edit.
+  const lastWrite = <Action extends { before: unknown; after: unknown; observedRevision: number; scope?: unknown; predecessorOperationId?: string }>(
+    pick: (item: CommitRequest) => Action | undefined): Action | undefined => {
+    const writes = [request, ...waiting.filter(item => item !== request)].flatMap(item => item ? pick(item) ?? [] : []);
+    const folded = writes.reduce<Action | undefined>((edit, next) => continuedEdit(edit, next), undefined);
+    const last = writes.at(-1);
+    return folded && last && equalValues(folded.before, folded.after) && !equalValues(last.before, last.after) ? last : folded;
+  };
   let title = choice === 'local' && review.title ? { seen: review.title, time } : undefined;
   const openings: PrayerTextOpenings = choice === 'local' ? { ...review.openings } : {};
   const originalTimes: Partial<Record<PrayerTextField, ActionTime | null>> = {};

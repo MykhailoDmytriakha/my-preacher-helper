@@ -4,13 +4,14 @@ import { COUNCIL_OUTCOME, COUNCIL_OUTCOME_POLICY, councilOutcomeRow } from './co
 import { COUNCIL_TOPIC_KIND, councilTopicKindRow } from './councilTopicKindAction';
 import { COUNCIL_TOPIC_TEXT_POLICY } from './councilTopicTextAction';
 import { COUNCIL_TOPIC_SUMMARY_POLICY, COUNCIL_TOPIC_TITLE_POLICY } from './councilTopicTitleAction';
-import { beforeCreation, editedVersion, latestQueued } from './editedVersion';
+import { beforeCreation, editedVersion, latestQueued, shownAfter } from './editedVersion';
 import { acceptedOwnOpening, continuedEdit, equalValues, object } from './fieldValues';
 import { GROUP_BLOCK_STATUS_POLICY } from './groupBlockStatusAction';
 import { GROUP_BLOCK_CONTENT_POLICY, GROUP_BLOCK_TITLE_POLICY, GROUP_STEP_NOTES_POLICY, GROUP_STEP_TITLE_POLICY } from './groupFlowTitleAction';
 import { GROUP_STEP_DURATION_POLICY } from './groupStepDurationAction';
 import { outlinePlacementField } from './outlinePlacementResource';
 import { outlineTitleId, outlineTitlePath, outlineTitlePolicy, OUTLINE_TITLE_QUEUED, OUTLINE_TITLE_SETTLED } from './outlineTitleAction';
+import { openedOn } from './ownSaveLine';
 import { changesCityOnly, orderedPreachDateFieldConflict, PREACH_DATE_FIELD_POLICY, preachDateFieldScope } from './preachDateFieldAction';
 import { hasUnseenRowText, matchesRowDetailBirth, sameRowText } from './rowDetailAction';
 import { followsAcknowledgedCreation, knownRowDetailPredecessor, pendingRowDetailRebases } from './rowDetailCapture';
@@ -324,7 +325,7 @@ function stageCreationField(checkpoint: SessionCheckpoint, value: DocumentData |
   const staged = creationDrafts(checkpoint, value, generation, target);
   const time = stamp?.field !== target.stamp ? undefined : stamp.time === null ? null : boundedCapturedActionTime(stamp.time);
   if (!stamp || time === undefined) return staged;
-  const opening = latestQueued(checkpoint)?.value;
+  const queued = latestQueued(checkpoint), opening = queued && shownAfter(queued);
   for (const rowId of 'rowIds' in stamp ? stamp.rowIds : [stamp.rowId]) {
     const before = fieldAt(opening, rowId, target), after = fieldAt(value, rowId, target), rowCreatedAt = birthAt(opening, rowId, target);
     if (!(target.policy.acceptsRowId ?? boundedRowId)(rowId) || before === undefined || after === undefined || rowCreatedAt === undefined
@@ -710,7 +711,7 @@ export function captureRowFields(checkpoint: SessionCheckpoint, baseline: Resour
         const queuedPredecessor = knownRowDetailPredecessor(predecessor, byId, baseline, policy, (request, bridged) => {
           const captured = (request[target.action] ?? (bridged ? request.creationRowOpening?.[target.action] : undefined))?.find(item => item.rowId === action.rowId);
           if (captured) return captured;
-          const parent = request.predecessor ? byId.get(request.predecessor)?.value : request.baseline.value;
+          const parent = openedOn(request, byId);
           const created = (parent !== undefined || !bridged)
             && birthAt(parent, action.rowId, target) === undefined;
           const kinds = request.councilTopicKindActions ?? request.creationFieldOpening?.actions.councilTopicKindActions;
@@ -801,9 +802,9 @@ function deriveCreationRowFields(baseline: ResourceSnapshot, draft: DocumentData
       const predecessorOperationId = knownRowDetailPredecessor(predecessor, chain, baseline, target.policy, request => {
         const sent = request.creationRowOpening?.[target.action]?.find(item => item.rowId === rowId);
         if (sent) return sent;
-        const previous = request.predecessor ? chain.get(request.predecessor) : undefined;
-        if (request.predecessor && !previous) return;
-        if (birthAt(previous?.value, rowId, target) !== rowCreatedAt || !equalValues(fieldAt(previous?.value, rowId, target), before)) {
+        const previous = openedOn(request, chain);
+        if (previous === undefined) return;
+        if (birthAt(previous, rowId, target) !== rowCreatedAt || !equalValues(fieldAt(previous, rowId, target), before)) {
           return { rowId, rowCreatedAt, after: before };
         }
       }, target.field, rowId, rowCreatedAt, before, scope, undefined, knows);
@@ -828,7 +829,7 @@ export function registerCreationRowFields(checkpoint: SessionCheckpoint, pending
     for (const draft of Object.values(checkpoint[target.draft] ?? {})) {
       const { rowId, after } = draft.action;
       const carried = captured[target.action]?.find(item => item.rowId === rowId && equalValues(item.after, after));
-      const before = carried ? carried.before : fieldAt(pending.value, rowId, target);
+      const before = carried ? carried.before : fieldAt(shownAfter(pending), rowId, target);
       if (before === undefined || (!carried && equalValues(before, after))) continue;
       draft.action = { ...draft.action, before, ...(carried && { time: carried.time, ...(carried.scope && { scope: carried.scope }) }) };
       if (carried) ownRowField(queued, pending, target, draft.action);
@@ -900,6 +901,30 @@ export function carryRowTextReceipts(checkpoint: SessionCheckpoint, accepted: Re
   return { base: preceding?.base ?? (prior && !contiguous ? head.revision : prior?.revision ?? 0), head, rows, creationDraft: prior ? preceding?.creationDraft : checkpoint.draft };
 }
 
+/**
+ * The row fields of Saves that left the editor live on their requests alone after a reload. Each row gets back the edit its waiting Saves made,
+ * first opening to last words; words that came back to where they started (A, B, A) keep their last step, which is still an edit.
+ */
+export function savedRowFieldDrafts(checkpoint: SessionCheckpoint, requests: readonly CommitRequest[], replace = false): Partial<SessionCheckpoint> {
+  const restored: Partial<Record<DraftKey, Record<string, Draft>>> = {};
+  const generation = checkpoint.confirmed.metadata?.generation;
+  if (!generation) return restored;
+  for (const target of targetsFor(checkpoint.confirmed.resource.collection)) {
+    const rows: Record<string, { action: Action; last: Action }> = {};
+    for (const request of requests) {
+      if (!checkpoint.pending[request.id]) continue;
+      for (const item of request[target.action] ?? []) {
+        if (!replace && checkpoint[target.draft]?.[item.rowId]) continue;
+        rows[item.rowId] = { action: continuedEdit(rows[item.rowId]?.action, item), last: item };
+      }
+    }
+    const drafts = Object.fromEntries(Object.entries(rows).map(([rowId, { action, last }]) => [rowId, { generation,
+      action: equalValues(action.before, action.after) && !equalValues(last.before, last.after) ? last : action }]));
+    if (Object.keys(drafts).length) restored[target.draft] = { ...(replace ? {} : checkpoint[target.draft]), ...drafts };
+  }
+  return restored;
+}
+
 /** Adds the edits of a saved request to those an earlier one of the same branch left there. */
 export function restoreSavedRowFieldDrafts(request: CommitRequest, checkpoint: SessionCheckpoint): void {
   const generation = checkpoint.confirmed.metadata?.generation;
@@ -956,10 +981,20 @@ export function rowDraftsChosenOver(source: SessionCheckpoint, shown: ResourceSn
   }));
 }
 
+/** The document without the row fields this Save changed: each has again the words the edit was made on. */
+export function beforeSavedRowFields(document: DocumentData, saved: SessionCheckpoint['pending'][string], collection: string): DocumentData {
+  return targetsFor(collection).reduce((result, target) => (saved[target.action] ?? []).reduce((value, action) => {
+    const field = target.policy.target(target.field);
+    if (birthAt(value, action.rowId, target) !== action.rowCreatedAt || !equalValues(fieldAt(value, action.rowId, target), action.after)) return value;
+    const rows = replaceExistingRowField(value[field.field], action.rowId, action.before, field);
+    return rows === undefined ? value : { ...value, [field.field]: rows };
+  }, result), document);
+}
+
 export function carryRowFieldDrafts(source: SessionCheckpoint, target: SessionCheckpoint,
-  keep: (path: readonly string[]) => boolean): void {
+  keep: (path: readonly string[]) => boolean, only?: (draft: DraftKey) => boolean): void {
   for (const field of targetsFor(target.confirmed.resource.collection)) {
-    if (!source[field.draft]) continue;
+    if (!source[field.draft] || (only && !only(field.draft))) continue;
     target[field.draft] = source[field.draft];
     const valid = validDrafts(target, target.draft, field)
       .filter(({ action }) => keep(pathOfRow(field, action.rowId, target.draft?.[field.policy.birth.field])

@@ -115,9 +115,12 @@ export function sameManualSources<T>(before?: ReadonlyMap<string, T>, after?: Re
   return (before?.size ?? 0) === (after?.size ?? 0) && [...before ?? []].every(([id, source]) => equalValues(after?.get(id), source));
 }
 
+/** A window opens on the words its page shows. They are its own last Save only until a later Save of the page has changed them. */
 export function shouldFollowReopenedManualStage(stage: ReturnType<ManualScope['getState']>, capture: ManualCapture): boolean {
   const predecessor = stage.record.predecessor?.id;
   const pending = capture.checkpoint.pending;
-  return Boolean(predecessor && !stage.dirty && stage.record.savedGeneration === null && pending[predecessor]?.borrowedManualScope
-    && capture.provenance.some(item => item.requestId !== predecessor && pending[item.requestId]?.borrowedManualScope));
+  if (!predecessor || stage.dirty) return false;
+  const later = capture.provenance.flatMap(({ requestId }) => requestId !== predecessor && pending[requestId] ? [pending[requestId]] : []);
+  if (stage.record.savedGeneration === null && pending[predecessor]?.borrowedManualScope) return later.some(item => item.borrowedManualScope);
+  return later.some(item => item.generation > (pending[predecessor]?.generation ?? 0));
 }

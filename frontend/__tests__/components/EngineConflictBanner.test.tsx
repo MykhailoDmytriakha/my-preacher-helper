@@ -63,6 +63,69 @@ function setup(pollMs = 50) {
   return harness;
 }
 
+// BUG-20261214-prayer-status-return-beside-title, through the notice and its buttons: the question is about the first step alone.
+const steps: { collection: string; opening: DocumentData; asked: string; later: Record<string, string> }[] = [
+  { collection: 'prayerRequests', opening: { userId: 'owner', title: 'Opening', status: 'active', updates: [] }, asked: 'title', later: { status: 'not_answered' } },
+  { collection: 'groups', opening: { userId: 'owner', title: 'Opening', description: 'About', status: 'draft', templates: [], flow: [], meetingDates: [] }, asked: 'title', later: { description: 'Written after it' } },
+  { collection: 'studyNotes', opening: { userId: 'owner', title: 'Name', content: 'Opening', tags: [], scriptureRefs: [], isDraft: false }, asked: 'content', later: { title: 'Named after it' } },
+];
+it.each(steps.flatMap(step => (['mine', 'theirs'] as const).map(choice => ({ ...step, choice }))))(
+  'asks about the first of two steps in $collection and keeps the second one ($choice)', async ({ collection, opening, asked, later, choice }) => {
+    actions = null;
+    const target = { collection, id: 'line-1' };
+    const h = documentEngineHarness({ resource: target, value: opening, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false } });
+    jest.mocked(createBrowserDataEngine).mockImplementation(h.createBrowser);
+    render(<DataEngineProvider><Actions /><EngineConflictBanner pollMs={25} /></DataEngineProvider>);
+    await waitFor(() => expect(actions?.ready).toBe(true));
+    const send = jest.mocked(h.transport.send), deliver = send.getMockImplementation()!;
+    send.mockImplementation(async () => { throw Object.assign(new TypeError('Failed to fetch'), { code: 'unavailable' }); });
+    for (const patch of [{ [asked]: 'Mine' }, later]) await act(async () => { await actions!.commit(target, current => ({ ...current!, ...patch })); await settleEngine(); });
+    h.silentRemote({ [asked]: 'Theirs' });
+    send.mockImplementation(deliver);
+    await act(async () => { await h.engine.retry(target); await settleEngine(); await settleEngine(); });
+    const comparison = await screen.findByRole('region', { name: 'dataSync.versionComparison' });
+    expect(comparison).toHaveTextContent('Mine');
+    expect(comparison).toHaveTextContent('Theirs');
+    expect(comparison).not.toHaveTextContent(Object.values(later)[0]);
+    if (choice === 'mine') await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'dataSync.useLocalVersion' })); await settleEngine(); });
+    else await confirmTextAction('dataSync.useStoredVersion', 'dataSync.confirmStoredField.confirm');
+    await waitFor(async () => { await settleEngine(); expect(h.server.value).toMatchObject({ [asked]: choice === 'mine' ? 'Mine' : 'Theirs', ...later }); });
+    await waitFor(() => expect(comparison).not.toBeInTheDocument());
+    expect(await h.engine.listRecoverable(target)).toEqual([]);
+  });
+
+// The story found in Chrome: the prayer is marked three times after its title, and the other device changed the title and the mark.
+it.each(['mine', 'theirs'] as const)('answers the title of a prayer marked again and again, and the last mark stays (%s)', async choice => {
+  actions = null;
+  const target = { collection: 'prayerRequests', id: 'marked-again' };
+  const h = documentEngineHarness({ resource: target, value: { userId: 'owner', title: 'Opening', status: 'active', updates: [] }, metadata: { protocol: 1, generation: 'g1', revision: 1, deleted: false } });
+  jest.mocked(createBrowserDataEngine).mockImplementation(h.createBrowser);
+  render(<DataEngineProvider><Actions /><EngineConflictBanner pollMs={25} /></DataEngineProvider>);
+  await waitFor(() => expect(actions?.ready).toBe(true));
+  const send = jest.mocked(h.transport.send), deliver = send.getMockImplementation()!;
+  send.mockImplementation(async () => { throw Object.assign(new TypeError('Failed to fetch'), { code: 'unavailable' }); });
+  const day = '2026-12-18T12:00:00.000Z';
+  const made: Record<string, string>[] = [{ title: 'Mine' }, { status: 'answered', answeredAt: day }, { status: 'not_answered' }, { status: 'answered', answeredAt: day }];
+  for (const patch of made) {
+    await act(async () => { await actions!.commit(target, current => ({ ...current!, ...patch })); await settleEngine(); });
+  }
+  h.silentRemote({ title: 'Theirs', status: 'not_answered' });
+  // The harness merges without the times of the actions. The real server puts a later mark over an earlier one.
+  send.mockImplementation(command => deliver(command.kind !== 'update' ? command : { ...command, changes: command.changes.map(change => {
+    const [field] = change.path, stored = h.server.value?.[field];
+    return field === 'status' || field === 'answeredAt' ? { ...change, before: stored === undefined ? { exists: false } : { exists: true, value: stored } } : change;
+  }) }));
+  await act(async () => { await h.engine.retry(target); await settleEngine(); await settleEngine(); });
+  const comparison = await screen.findByRole('region', { name: 'dataSync.versionComparison' });
+  expect(comparison).toHaveTextContent('Mine');
+  expect(comparison).not.toHaveTextContent(/answered/i);
+  if (choice === 'mine') await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'dataSync.useLocalVersion' })); await settleEngine(); });
+  else await confirmTextAction('dataSync.useStoredVersion', 'dataSync.confirmStoredField.confirm');
+  await waitFor(async () => { await settleEngine(); expect(h.server.value).toMatchObject({ title: choice === 'mine' ? 'Mine' : 'Theirs', status: 'answered' }); });
+  await waitFor(() => expect(comparison).not.toBeInTheDocument());
+  expect(await h.engine.listRecoverable(target)).toEqual([]);
+});
+
 it.each([['#54A0FF', '#54A0FF'], ['', 'settings.tagColorHistory.notSet']])(
   'compares both exact colors when one recolor needs a decision (%s)', async (storedColor, displayed) => {
   process.env[ON_ENGINE] = 'tags';
@@ -801,7 +864,7 @@ describe('a late conflict on a document no screen has open', () => {
     expect(harness.server.metadata?.deleted).toBe(true);
   });
 
-  it('shows every draft when several wait, and offers no pick among them', async () => {
+  it('asks once about steps made one after another, and «keep mine» saves the last of them', async () => {
     const harness = setup();
     await waitFor(() => expect(actions?.ready).toBe(true));
     const send = jest.mocked(harness.transport.send);
@@ -814,12 +877,13 @@ describe('a late conflict on a document no screen has open', () => {
     send.mockImplementation(deliver);
     await act(async () => { await harness.engine.retry(resource); await settleEngine(); await settleEngine(); });
     await waitForRemoteCandidate(harness, 'Written on the phone');
-    await waitFor(() => expect(screen.getByText('dataSync.severalDrafts')).toBeInTheDocument());
-    expect(screen.getByText(/Offline one[\s\S]*Offline two/)).toBeInTheDocument();
-    expect(screen.queryByText('freshness.conflictKeepMine')).not.toBeInTheDocument();
-    await confirmTextAction('dataSync.acceptRemote');
-    await waitFor(() => expect(screen.queryByText('dataSync.severalDrafts')).not.toBeInTheDocument());
-    expect(harness.server.value?.content).toBe('Written on the phone');
+    const keep = await screen.findByRole('button', { name: /freshness\.conflictKeepMine|dataSync\.useLocalVersion/ });
+    expect(screen.queryByText('dataSync.severalDrafts')).not.toBeInTheDocument();
+    expect(screen.getByText(/Offline two/)).toBeInTheDocument();
+    expect(screen.queryByText(/Offline one/)).not.toBeInTheDocument();
+    fireEvent.click(keep);
+    await waitFor(async () => { await settleEngine(); expect(harness.server.value?.content).toBe('Offline two'); });
+    await waitFor(() => expect(keep).not.toBeInTheDocument());
   });
 
   it('keeps the words of an edit to a record deleted elsewhere copyable, with no dead "keep mine"', async () => {
