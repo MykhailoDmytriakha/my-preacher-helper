@@ -468,13 +468,12 @@ describe('one action on a document no screen has open', () => {
       await act(async () => { await context.harness.engine.retry(resource); await settleEngine(); await settleEngine(); });
     };
 
-    it('never chooses among several drafts: mine is refused, theirs retires them all', async () => {
+    it.each([['mine', 'Draft three'], ['theirs', 'Written on the phone']] as const)('answers successive steps as one line: %s leaves «%s»', async (choice, title) => {
       const context = setup();
       await offlineChain(context);
       expect(await context.harness.engine.listRecoverable(resource)).toHaveLength(3);
-      await expect(context.result.current.resolve(resource, 'mine')).rejects.toMatchObject({ code: 'ambiguous-choice' });
-      await act(async () => { await context.result.current.resolve(resource, 'theirs'); await settleEngine(); });
-      expect(context.harness.server.value?.title).toBe('Written on the phone');
+      await act(async () => { await context.result.current.resolve(resource, choice); await settleEngine(); await settleEngine(); });
+      await waitFor(async () => { await settleEngine(); expect(context.harness.server.value?.title).toBe(title); });
       expect(await context.harness.engine.listRecoverable(resource)).toHaveLength(0);
       await act(async () => { await context.result.current.commit(resource, current => ({ ...current!, verse: 'Romans 8:28' })); await settleEngine(); await settleEngine(); });
       await waitFor(async () => { await settleEngine(); expect(context.harness.server.value?.verse).toBe('Romans 8:28'); });

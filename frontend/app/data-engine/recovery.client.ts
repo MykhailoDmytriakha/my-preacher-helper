@@ -15,7 +15,8 @@ import { orderActionProjections } from './atomicCommits';
 import { isCouncilOutcome, type CouncilOutcome } from './councilOutcomeAction';
 import { provesStandaloneCreation } from './deletionOrdering';
 import { autosaveFieldTargets, holdIncompatibleAutosaveProofs } from './documentFieldAction';
-import { editorResourceFromIdentity, isSermonChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
+import { latestQueued, shownAfter } from './editedVersion';
+import { editorResourceFromIdentity, isListActionEditor, isSermonChoiceRecoveryIdentity, readManualScopeIdentity } from './editorIdentity';
 import { recoverExegeticalPointProofs } from './exegeticalPointCapture';
 import { readField } from './fieldValues';
 import { outlinePlacementField } from './outlinePlacementResource';
@@ -894,6 +895,32 @@ export function reconcileRecoveryRecord(record: EditorRecord, requests: readonly
 }
 
 /** Project the same ordered queue into every closed editor without repeatedly scanning unrelated work. */
+/**
+ * ACTIONS FROM A LIST, ONE AFTER ANOTHER, ARE ONE LINE. Each saves through an editor of its own, so each leaves a copy, and one question about the
+ * first of them shows in every copy made after it. They are the person's successive steps, not drafts to choose between: the last copy holds
+ * every step before it. Only copies whose waiting Saves are strictly nested, with one question and nothing beyond their own last Save, are a line.
+ */
+export function markActionLines(records: RecoveryCheckpoint[]): RecoveryCheckpoint[] {
+  const documents = new Map<string, RecoveryCheckpoint[]>();
+  for (const source of records) {
+    const { editorId, prepared, unfinalized, checkpoint } = source.record, { resource } = checkpoint.confirmed, last = latestQueued(checkpoint);
+    if (source.answer !== 'conflict' || source.actionResolutionRequired || prepared || unfinalized.length || !isListActionEditor(editorId, resource)
+      || !last || !equalValues(shownAfter(last), checkpoint.draft)) continue;
+    const key = JSON.stringify([resource.collection, resource.id]);
+    documents.set(key, [...documents.get(key) ?? [], source]);
+  }
+  const lines = new Map<RecoveryCheckpoint, string>();
+  const waiting = ({ record }: RecoveryCheckpoint) => Object.keys(record.checkpoint.pending);
+  const asked = ({ record }: RecoveryCheckpoint) => JSON.stringify(record.checkpoint.conflicts.map(({ path }) => path));
+  for (const copies of documents.values()) {
+    const line = [...copies].sort((one, other) => waiting(one).length - waiting(other).length);
+    const nested = line.every((copy, index) => !index || (waiting(copy).length > waiting(line[index - 1]).length && asked(copy) === asked(line[0])
+      && waiting(line[index - 1]).every(id => Object.hasOwn(copy.record.checkpoint.pending, id))));
+    if (line.length > 1 && nested) line.forEach(copy => lines.set(copy, line[line.length - 1].record.editorId));
+  }
+  return lines.size ? records.map(source => lines.has(source) ? { ...source, actionLineEditorId: lines.get(source) } : source) : records;
+}
+
 export function reconcileRecoveryRecords(sources: readonly RecoveryCheckpoint[], requests: readonly CommitRequest[]) {
   if (sources.length < 2) return sources.map(source => ({ source, reconciled: reconcileRecoveryRecord(source.record, requests) }));
 

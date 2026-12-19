@@ -28,7 +28,7 @@ import { keepUncontestedDocumentText, keepUncontestedFormFields, manualSeriesTex
 import { requiredDomainTargets } from './domainPolicy';
 import { editedRowGone, goneRowsCopy } from './editedRowGone';
 import { latestQueued, shownAfter } from './editedVersion';
-import { areDifferentTabManualParents, editorSlot, isActionOfSameTab, manualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, sharesEditorOpening } from './editorIdentity';
+import { areDifferentTabManualParents, editorSlot, isActionOfSameTab, isListActionEditor, manualChoiceRecoveryIdentity, readManualScopeIdentity, recoveryEditorIdentity, sharesEditorOpening } from './editorIdentity';
 import { hasLaterPendingExegeticalTitle } from './exegeticalPointCapture';
 import { readField, writeField } from './fieldValues';
 import { firstGroupMeetingReview, projectFirstGroupMeetingChoice } from './groupFirstMeeting';
@@ -173,6 +173,8 @@ export interface RecoveryCheckpoint {
   answer?: DocumentAnswer;
   sourceNoteChoiceEditorId?: string;
   commentPlaceChoiceEditorId?: string;
+  /** The last of the list actions made one after another on this document: its copy holds all of them (`markActionLines`). */
+  actionLineEditorId?: string;
   /** The held requests can only be resolved through their complete atomic action. */
   actionResolutionRequired?: boolean;
 }
@@ -2602,8 +2604,8 @@ export class EditorController {
   };
 
   /** A form answers for its own fields. What the page saved after it only waited behind that Save and goes on by itself. */
-  private formAnswer(request: CommitRequest, requests: readonly CommitRequest[], always = false): { line?: AnsweredLine; scope?: string[] } {
-    const own = ownAnswerScope(request, requests, this.shownHere);
+  private formAnswer(request: CommitRequest, requests: readonly CommitRequest[], always = false, shownHere = this.shownHere): { line?: AnsweredLine; scope?: string[] } {
+    const own = ownAnswerScope(request, requests, shownHere);
     const generation = this.session.checkpoint().editGeneration;
     const line = own && readAnsweredLine(own, requests, this.session.checkpoint().pending, index =>
       ({ id: this.options.operationId(), editorId: this.options.editorId, editGeneration: generation + index + 1 }), always);
@@ -2628,6 +2630,13 @@ export class EditorController {
     const ofWindow = answered.find(request => request.id === this.question && readManualScopeIdentity(request.editorId) && shownHere(request));
     if (ofWindow) {
       const answer = this.formAnswer(ofWindow, requests, this.options.resumedPage);
+      if (answer.line) return answer;
+    }
+    // An action from a list saves through an editor of its own, and the list showed every one that waited before it. The answer is about the
+    // compared field: an action on another field made after it (a prayer marked answered) goes on as a Save of its own, with its own time.
+    const { resource } = this.options.snapshot;
+    if (answered.length === 1 && isListActionEditor(this.options.editorId, resource)) {
+      const answer = this.formAnswer(answered[0], requests, false, request => Object.hasOwn(pending, request.id) && isListActionEditor(request.editorId, resource));
       if (answer.line) return answer;
     }
     const manualChoices = await this.options.manualChoiceSources?.(requests);

@@ -326,6 +326,10 @@ export function isDocumentEditor(editorId: string, resource: ResourceRef): boole
   return tabForEditor(openingEditorId(editorId), resource) !== null;
 }
 
+/** A one-shot editor behind a button of a list: it captures one action and closes. */
+export const isListActionEditor = (editorId: string, resource: ResourceRef): boolean =>
+  isResourceActionEditor(editorId, resource) && !isDocumentEditor(editorId, resource);
+
 export function isDocumentEditorSlot(editorId: string, resource: ResourceRef, slot: string): boolean {
   const opening = openingEditorId(editorId);
   return tabForEditor(opening, resource) !== null && editorSlot(opening) === slot;

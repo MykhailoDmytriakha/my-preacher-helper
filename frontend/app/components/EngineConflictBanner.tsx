@@ -12,7 +12,7 @@ import { SaveConflictBanner } from '@/components/SaveConflictBanner';
 import { planModeComparison } from '@/components/sermon/planModeComparison';
 import { studyNoteReferenceComparison } from '@/components/studyNoteReferenceComparison';
 import { FieldComparison } from '@/data-engine/DataSyncStatus';
-import { readServiceOrderTitleConflict, captureRecoveryChoice, commentPlaceChoiceRecord, councilRefusalHeldOpen, equalValues, isCollectionOnEngine, isDataEngineEnabled, isOneShotRecord, hasPrivateServiceOrderPosition, hasTwoPrivateServiceOrderMoves, isRecoveryHeldOpen, previewReviewedListChoice, privateServiceOrderPosition, readAccountPreferenceComparison, readCommentKindComparison, readCommentPlaceComparison, readCommentTextComparison, readDocumentTagComparison, readDocumentTextComparison, readOutlinePointPlacementComparison, readPlanTemplateNameConflict, readServiceStepConflict, readSourceNoteLinkComparison, readStudyNoteFieldsComparison, readStudyNoteReferenceComparison, readTagColorConflict, sourceNoteChoiceRecord, useDataEngine, useDocumentActions, useOpenDocumentAnswerScopes, waitsForDecision, waitsForHardQuestionExactReview, waitsForHardQuestionGroupTitleReview, waitsForOutlineParentReview, waitsForServiceOrderPosition, waitsForStudyNoteReferenceReview, type OpenDocumentAnswer, type RecoveryChoiceScope } from '@/data-engine/react.client';
+import { actionLineRecord, readServiceOrderTitleConflict, captureRecoveryChoice, commentPlaceChoiceRecord, councilRefusalHeldOpen, equalValues, isCollectionOnEngine, isDataEngineEnabled, isOneShotRecord, hasPrivateServiceOrderPosition, hasTwoPrivateServiceOrderMoves, isRecoveryHeldOpen, previewReviewedListChoice, privateServiceOrderPosition, readAccountPreferenceComparison, readCommentKindComparison, readCommentPlaceComparison, readCommentTextComparison, readDocumentTagComparison, readDocumentTextComparison, readOutlinePointPlacementComparison, readPlanTemplateNameConflict, readServiceStepConflict, readSourceNoteLinkComparison, readStudyNoteFieldsComparison, readStudyNoteReferenceComparison, readTagColorConflict, sourceNoteChoiceRecord, useDataEngine, useDocumentActions, useOpenDocumentAnswerScopes, waitsForDecision, waitsForHardQuestionExactReview, waitsForHardQuestionGroupTitleReview, waitsForOutlineParentReview, waitsForServiceOrderPosition, waitsForStudyNoteReferenceReview, type OpenDocumentAnswer, type RecoveryChoiceScope } from '@/data-engine/react.client';
 import { useClipboard } from '@/hooks/useClipboard';
 import { useConfirm, useDiscardQuestion } from '@/hooks/useConfirm';
 import { useSettingsEngine } from '@/hooks/userSettingsEngineContext';
@@ -56,7 +56,9 @@ type Kind = 'conflict' | 'refused' | 'refusedCreate' | 'deletedThere' | 'deleted
  */
 interface Waiting extends RecoveryChoiceScope { resource: ResourceRef; kind: Kind; mine: string[]; theirs: string; screen: boolean; screenValue?: DocumentData | null; decidable?: boolean; actionResolutionRequired?: boolean; questionExactReview?: boolean; retainedDraftsOnly?: boolean;
   /** The server refused one of its drafts — told apart from `kind`, which says `several` for many drafts, refused or not. */
-  refused?: boolean; refusalCodes?: readonly string[]; retainedCommentText?: RecoveryCheckpoint; privateServiceMove?: RecoveryCheckpoint }
+  refused?: boolean; refusalCodes?: readonly string[]; retainedCommentText?: RecoveryCheckpoint; privateServiceMove?: RecoveryCheckpoint;
+  /** Steps made from a list one after another: the question is about the compared fields alone, the later steps go on by themselves. */
+  actionLine?: true }
 
 /** The look both notices share: one for a change decided here, one for a screen's draft decided there. */
 const REFUSED_TITLE = 'dataSync.phase.refused';
@@ -393,7 +395,7 @@ export function waitingDocuments(records: readonly RecoveryCheckpoint[], journal
       if (documents.some(entry => entry.screen === screen && sameResource(entry.resource, resource))) continue;
       const waiting = decided.filter(candidate => isOneShotRecord(candidate.record) !== screen && sameResource(candidate.record.checkpoint.confirmed.resource, resource));
       const privateServiceMove = screen ? undefined : waiting.find(({ record: draft }) => hasPrivateServiceOrderPosition(draft.checkpoint));
-      const exactAnswer = !screen && (sourceNoteChoiceRecord(waiting) || commentPlaceChoiceRecord(waiting) || privateServiceMove);
+      const exactAnswer = !screen && (sourceNoteChoiceRecord(waiting) || commentPlaceChoiceRecord(waiting) || privateServiceMove || actionLineRecord(waiting));
       const drafts = exactAnswer ? [exactAnswer] : waiting;
       const { checkpoint } = drafts[0].record;
       const scope = captureRecoveryChoice(drafts.map(draft => draft.record));
@@ -407,6 +409,7 @@ export function waitingDocuments(records: readonly RecoveryCheckpoint[], journal
         actionResolutionRequired: drafts.some(draft => draft.actionResolutionRequired),
         questionExactReview: drafts.some(({ record }) => waitsForHardQuestionExactReview(record.checkpoint)),
         ...(privateServiceMove && exactAnswer === privateServiceMove && { privateServiceMove }),
+        ...(exactAnswer && exactAnswer === actionLineRecord(waiting) && { actionLine: true as const }),
         mine: [...new Set(drafts.map(({ record: draft }) => changedText(previewReviewedListChoice(draft.checkpoint), draft.checkpoint.confirmed.value, name, resource.collection, display)).filter(Boolean))],
         theirs: changedText(checkpoint.remoteCandidate?.value ?? checkpoint.confirmed.value, null, name, resource.collection, display),
         ...scope });
@@ -728,7 +731,9 @@ function EngineConflicts({ pollMs, search, withSettingsNotice }: { pollMs: numbe
     const noteFields = entry.resource.collection === 'studyNotes' && entry.records.length === 1
       ? readStudyNoteFieldsComparison(checkpoint) : undefined;
     const textReview = entry.records.length === 1 ? readDocumentTextComparison(checkpoint) : undefined;
-    const textFields = textReview?.complete ? textReview.checkpoint.conflicts : undefined;
+    const lineFields = entry.actionLine && !comparison && !sourceNotes && !referenceReview && !noteFields
+      && checkpoint.conflicts.every(({ path }) => path.length === 1) ? checkpoint.conflicts : undefined;
+    const textFields = textReview?.complete ? textReview.checkpoint.conflicts : lineFields;
     const prayer = entry.resource.collection === 'prayerRequests';
     const textValue = (field: string, value: FieldValue) => {
       if (prayer && field === 'answeredAt') {

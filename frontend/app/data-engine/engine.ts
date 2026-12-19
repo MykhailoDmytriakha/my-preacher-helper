@@ -75,7 +75,7 @@ import { unresolvedPreachDateField } from './preachDateChoice';
 import { readPrivateDocumentReview } from './privateDocumentReview';
 import { getResourcePolicy, equalValues, isValidIdentifier, MAX_RELATION_RESOURCES, readField } from './protocol';
 import { documentRecordPresence, type RecordPresence } from './recordPresence';
-import { forkCheckpoint, isOnlyQueuedCopy, resumesQueuedSaves, type RecoveryCheck, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, reconcileRecoveryRecord, reconcileRecoveryRecords, recoveryCheckpointEditorId, recoveryCheckpointId, validateRecoveryRecord } from './recovery.client';
+import { forkCheckpoint, isOnlyQueuedCopy, isOnlyQueuedCreationCopy, isOnlyRemovedCreationCopy, isOnlySubmittedCopy, isPassiveManualContinuation, isRecoverableCheckpoint, markActionLines, reconcileRecoveryRecord, reconcileRecoveryRecords, type RecoveryCheck, recoveryCheckpointEditorId, recoveryCheckpointId, resumesQueuedSaves, validateRecoveryRecord } from './recovery.client';
 import { RecoveryPresence, recoverySources, type RecoveryPresenceKind, type RecoveryPresenceLease, type RecoveryPresencePort } from './recoveryPresence';
 import { canSaveSeparateFromRefusedPoint } from './refusedPointManualForm';
 import { readPlanTemplateNameConflict, readTagColorConflict, readThoughtPlacementComparison } from './rowConflictDetails';
@@ -1872,7 +1872,7 @@ export class DataEngine {
       }
     }
     const councilRequests = shownCopies.size ? new Map(requests.map(request => [request.id, request])) : undefined;
-    return reconcileRecoveryRecords(candidates, requests)
+    return markActionLines(reconcileRecoveryRecords(candidates, requests)
       .flatMap(({ source: { id, record }, reconciled: settled }) => {
         const reconciled = forRecoveryChoices ? withSettledTitleReview(settled) : settled;
         if (!isRecoverableCheckpoint(reconciled) || isPassiveManualContinuation(reconciled)) return [];
@@ -1895,7 +1895,7 @@ export class DataEngine {
           ...(answer ? { answer } : {}), ...(action !== 'none' ? { actionResolutionRequired: true } : {}),
           ...(fieldAnswer?.kind === 'source-notes' && { sourceNoteChoiceEditorId: fieldAnswer.editorId }),
           ...(fieldAnswer?.kind === 'comment-place' && { commentPlaceChoiceEditorId: fieldAnswer.editorId }) }];
-      });
+      }));
   }
 
   /**

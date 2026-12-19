@@ -2063,7 +2063,8 @@ export class DataSession {
       if (reviewingUnreadableProof && this.state.conflicts.some(conflict => conflict.code === UNREADABLE_SCALAR_PROOF
         && equalValues(conflict.path, ['description']))) this.stageReviewedGroupField('description', choiceTime);
       // The compared fields of the document go as late as this answer and say which version it was given about, like the whole draft (`chosenOver`).
-      else for (const path of selectedPaths) if (path.length === 1) this.stageReviewedGroupField(path[0], choiceTime);
+      // A question with a review of its own (a returned comment text) is answered by that review's capture, which also says the person compared it.
+      else for (const { path, code } of this.state.conflicts) if (path.length === 1 && (!code || isDecidedInOrder(code))) this.stageReviewedGroupField(path[0], choiceTime);
     }
     this.state.remoteCandidate = null;
     this.state.conflicts = [];
