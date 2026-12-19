@@ -434,6 +434,7 @@ export class DataSession {
 
   checkpoint(): SessionCheckpoint { keepPending(this.state.pending); return copyCheckpoint(this.state); }
   getState(): SessionCheckpoint { return this.checkpoint(); }
+  hasPending(id: string): boolean { return Object.hasOwn(this.state.pending, id); }
 
   /** Reserve a distinct Save identity while a removal is being written. */
   reserveEditGeneration(): number {

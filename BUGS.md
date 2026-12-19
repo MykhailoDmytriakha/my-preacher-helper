@@ -52,7 +52,7 @@
 
 | Где | Что остаётся проверить |
 | --- | --- |
-| `frontend/app/data-engine/engine.ts:847` · `openEditor` | Почему при повторном открытии текст появляется лишь после отправки части правок. |
+| `frontend/app/data-engine/controller.ts:1654` · `restoreCommits` | Перепроверить на исходных 311 сохранениях, что весь текст виден при открытии до отправки основной части очереди. |
 | `frontend/app/data-engine/collectionView.ts:124` · `frontend/app/data-engine/commits.ts:1508` | Список заново применяет старые ответы по мере отправки следующих правок. |
 | `frontend/app/data-engine/checkpointReferences.client.ts:23` | Когда оставшихся ссылок мало по сравнению с числом записей на устройстве, проверка снова идёт по одной. |
 

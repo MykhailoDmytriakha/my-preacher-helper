@@ -464,9 +464,7 @@ export class EditorController {
         const scoped = options.scopedOpening && !saved && !options.submittedCheckpoint;
         const requests = await (scoped ? options.commits.listForCollection(options.snapshot.resource.collection) : options.commits.list());
         controller.assertCurrent();
-        for (const request of orderActionProjections(requests)) {
-          if (request.editorId === options.editorId || controller.session.checkpoint().pending[request.id]) await controller.applyCommit(request);
-        }
+        await controller.restoreCommits(orderActionProjections(requests));
         // The queue lists its branches in no order of their own. The question before the reload was the one about the earliest Save.
         if (controller.asked.size > 1) { controller.question = null; controller.showQuestion(true); }
       }
@@ -1601,7 +1599,7 @@ export class EditorController {
     if (request.owner !== this.options.owner || this.disposed
       || request.baseline.resource.collection !== resource.collection || request.baseline.resource.id !== resource.id) return;
     void this.enqueue(async () => {
-      const held = request.editorId === this.options.editorId || this.session.checkpoint().pending[request.id];
+      const held = request.editorId === this.options.editorId || this.session.hasPending(request.id);
       if (!held && !await this.adoptSubmittedSuccessor(request)) return;
       await this.applyCommit(request);
     }).catch(() => undefined);
@@ -1651,16 +1649,45 @@ export class EditorController {
     }
   }
 
-  private async applyCommit(request: CommitRequest): Promise<void> {
+  /** Waiting Saves already live in the queue. Rebuild their editable copy synchronously
+   * and pin it once. Answers and cancellations still get their own durable boundary. */
+  private async restoreCommits(requests: readonly CommitRequest[]): Promise<void> {
+    let waiting = false;
+    for (const request of requests) {
+      if (request.editorId !== this.options.editorId && !this.session.hasPending(request.id)) continue;
+      if (request.state === 'queued' || request.state === 'prepared') {
+        if (!this.trackCommit(request)) continue;
+        this.projectCommit(request);
+        this.keepQuestion(request);
+        waiting = true;
+      } else {
+        if (waiting) await this.persist();
+        waiting = false;
+        await this.applyCommit(request);
+      }
+    }
+    if (waiting) await this.persist();
+  }
+
+  private trackCommit(request: CommitRequest): boolean {
     this.assertCurrent();
     // Forms and action scopes resolve their own refusals. A recovered editor can still own a document deletion.
-    if (this.session.checkpoint().pending[request.id] && (editorSlot(request.editorId) === null
+    if (this.session.hasPending(request.id) && (editorSlot(request.editorId) === null
       || (request.retentionScope && readManualScopeIdentity(request.retentionScope)
         && (request.hardQuestionFieldActions || request.baseline.resource.collection === 'hardQuestionThemes')))
       && !isDocumentDeletion(request)) this.manualRequests.add(request.id);
-    if (this.completedCommits.includes(request.id)) return;
+    if (this.completedCommits.includes(request.id)) return false;
     if (request.atomic && !['acknowledged', 'cancelled'].includes(request.state)) this.atomicPending.set(request.id, request.atomic);
     else this.atomicPending.delete(request.id);
+    return true;
+  }
+
+  private projectCommit(request: CommitRequest): void {
+    if (this.session.applyCommit(request, this.knowsRowTextRequest(request))) this.completedCommits.push(request.id);
+  }
+
+  private async applyCommit(request: CommitRequest): Promise<void> {
+    if (!this.trackCommit(request)) return;
     if (request.state === 'cancelled' && request.cancelledByAction) {
       const priorId = request.predecessor;
       const separateRankAnswer = request.atomic?.kind === HARD_QUESTION_REORDER && this.result
@@ -1674,7 +1701,7 @@ export class EditorController {
       }
     }
     if (request.result && ['acknowledged', 'conflict', 'refused'].includes(request.state)) this.result = request.result;
-    if (this.session.applyCommit(request, this.knowsRowTextRequest(request))) this.completedCommits.push(request.id);
+    this.projectCommit(request);
     if (request.state === 'acknowledged') this.followReplacementAfterDelivery();
     if (request.state === 'cancelled' && this.session.standsOnAnswered()) await this.takeAnswerOfAnotherTab();
     this.keepQuestion(request);
@@ -1685,8 +1712,8 @@ export class EditorController {
 
   /** The answer to one Save cannot take away the question about another one. */
   private keepQuestion(request: CommitRequest): void {
-    const { pending } = this.session.checkpoint();
-    if (request.state !== 'conflict' || !pending[request.id]) this.asked.delete(request.id);
+    if (!this.asked.size && request.state !== 'conflict') return;
+    if (request.state !== 'conflict' || !this.session.hasPending(request.id)) this.asked.delete(request.id);
     else {
       this.asked.set(request.id, request);
       if (this.asked.size === 1) { this.question = request.id; return; }
