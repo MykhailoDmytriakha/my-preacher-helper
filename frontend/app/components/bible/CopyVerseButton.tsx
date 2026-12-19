@@ -20,7 +20,7 @@ export function CopyVerseButton({ text, place, revealOnHover = false }: { text: 
       onClick={() => { void copyToClipboard(text); }}
       aria-label={label}
       title={label}
-      className={`-my-2 ml-0.5 inline-flex h-8 w-8 items-center justify-center rounded-lg align-[-0.55em] text-indigo-600 hover:bg-gray-100 dark:text-indigo-300 dark:hover:bg-gray-800 ${revealOnHover ? `relative z-10 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 ${isCopied ? 'opacity-100' : 'opacity-0'}` : ''}`}
+      className={`-my-2 ml-0.5 inline-flex h-8 w-8 items-center justify-center rounded-lg align-[-0.5rem] text-indigo-600 hover:bg-gray-100 dark:text-indigo-300 dark:hover:bg-gray-800 ${revealOnHover ? `relative z-10 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 ${isCopied ? 'opacity-100' : 'opacity-0'}` : ''}`}
     >
       {isCopied
         ? <CheckIcon className="h-5 w-5 text-green-600 dark:text-green-400" aria-hidden="true" />

@@ -1107,6 +1107,7 @@
       "several": "Выбрать несколько",
       "links": "Ссылки",
       "linksCount": "Ссылки · {{count}}",
+      "translations": "Переводы",
       "copied": "Скопировано · {{place}}",
       "copiedWithPlace": "Скопировано со ссылкой · {{place}}",
       "failed": "Не удалось скопировать",
@@ -1138,6 +1139,9 @@
     "passageGripFirst": "Первый стих отрывка — потяните вверх или вниз",
     "passageGripLast": "Последний стих отрывка — потяните вверх или вниз",
     "placeTextFailed": "Не удалось загрузить текст. Он появится сам, как только будет связь.",
+    "otherTranslations": {
+      "title": "Переводы · {{place}}"
+    },
     "choose": {
       "openInChapter": "Открыть в главе",
       "readChapter": "Читать главу",
