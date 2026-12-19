@@ -86,23 +86,31 @@ it('still asks when the number moved was born again by another device: a reused 
  */
 describe('the new point and a neighbour that left', () => {
   const placed = (order: string[], id: string, index: number) => { const rest = order.filter(item => item !== id); return [...rest.slice(0, index), id, ...rest.slice(index)]; };
-  async function chain(own: number[], other: [string, number], clocks = true) {
+  async function chain(own: number[], other: [string, number] | [string, number][], clocks = true, otherFirst = false, mine = 'n') {
     world = new DeviceWorld();
     await world.seed(sermonRef, { ...sermonValue(), outline: outlineOf(ids) as unknown as DocumentData, thoughts: [] });
     const mac = await world.device('mac'), phone = await world.device('phone');
     const macEditor = await mac.open(sermonRef), phoneEditor = await phone.open(sermonRef);
     if (!clocks) for (const device of [mac, phone]) jest.spyOn(device.clock, 'capture').mockReturnValue(undefined);
     mac.goOffline();
-    await mac.run(() => macEditor.commit(current => ({ ...current!, outline: outlineOf([...ids, 'n']) as unknown as DocumentData })));
+    let shown = mine === 'n' ? [...ids, 'n'] : ids;
+    if (mine === 'n') await mac.run(() => macEditor.commit(current => ({ ...current!, outline: outlineOf(shown) as unknown as DocumentData })));
     await world.advance(65_000);
-    let shown = [...ids, 'n'];
+    const onPhone = async () => {
+      let plan = ids;
+      for (const [id, index] of (Array.isArray(other[0]) ? other : [other]) as [string, number][]) {
+        plan = placed(plan, id, index);
+        await move(phone, phoneEditor, id, plan);
+        await world.advance(65_000);
+      }
+    };
+    if (otherFirst) await onPhone();
     for (const index of own) {
-      shown = placed(shown, 'n', index);
-      await move(mac, macEditor, 'n', shown);
+      shown = placed(shown, mine, index);
+      await move(mac, macEditor, mine, shown);
       await world.advance(65_000);
     }
-    await move(phone, phoneEditor, other[0], placed(ids, ...other));
-    await world.advance(65_000);
+    if (!otherFirst) await onPhone();
     await mac.goOnline();
     await world.settle();
     for (const device of [phone, mac]) { await device.refresh(sermonRef); await world.settle(); }
@@ -119,6 +127,22 @@ describe('the new point and a neighbour that left', () => {
     ['moved twice, the last time to the end', [1, 4], ['d', 0], 'dabcn'],
   ] as [string, number[], [string, number], string][])('%s', async (_, own, other, order) => {
     expect(await chain(own, other)).toEqual({ stored: order, mac: order, phone: order, questions: 0 });
+  }, 60000);
+
+  it.each([
+    ['a new point stays after the neighbour that stood still', 'n', [2], [['a', 3], ['c', 0]], false, 'cbnda'],
+    ['a new point put first last of all is first', 'n', [0], [['d', 0], ['c', 0]], true, 'ncdab'],
+    ['a new point put first earlier makes room for the later ones', 'n', [0], [['d', 0], ['c', 0]], false, 'cdnab'],
+    ['a point that stood at the edge by itself takes no share of it', 'b', [0], [['a', 1], ['c', 0]], false, 'cbad'],
+    ['an old point stays with the neighbour that stood still', 'b', [2], [['a', 1], ['c', 3]], true, 'abdc'],
+  ] as [string, string, number[], [string, number][], boolean, string][])('several points rearranged elsewhere: %s', async (_, mine, own, others, otherFirst, order) => {
+    expect(await chain(own, others, true, otherFirst, mine)).toEqual({ stored: order, mac: order, phone: order, questions: 0 });
+  }, 60000);
+
+  it('several points rearranged elsewhere: asks once when both neighbours left', async () => {
+    const result = await chain([1], [['b', 2], ['a', 3]]);
+    expect(result).toMatchObject({ questions: 1 });
+    expect([...result.stored].sort().join('')).toBe('abcdn');
   }, 60000);
 
   it('keeps every point and shows the same plan on both devices without a trusted clock', async () => {
