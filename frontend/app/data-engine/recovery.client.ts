@@ -895,7 +895,6 @@ export function reconcileRecoveryRecord(record: EditorRecord, requests: readonly
   return projectRecoveryRecord(record, orderActionProjections(requests));
 }
 
-/** Project the same ordered queue into every closed editor without repeatedly scanning unrelated work. */
 /**
  * ACTIONS FROM A LIST, ONE AFTER ANOTHER, ARE ONE LINE. Each saves through an editor of its own, so each leaves a copy, and one question about the
  * first of them shows in every copy made after it. They are the person's successive steps, not drafts to choose between: the last copy holds
@@ -922,6 +921,7 @@ export function markActionLines(records: RecoveryCheckpoint[]): RecoveryCheckpoi
   return lines.size ? records.map(source => lines.has(source) ? { ...source, actionLineEditorId: lines.get(source) } : source) : records;
 }
 
+/** Project the same ordered queue into every closed editor without repeatedly scanning unrelated work. */
 export function reconcileRecoveryRecords(sources: readonly RecoveryCheckpoint[], requests: readonly CommitRequest[]) {
   if (sources.length < 2) return sources.map(source => ({ source, reconciled: reconcileRecoveryRecord(source.record, requests) }));
 
