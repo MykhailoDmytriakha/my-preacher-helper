@@ -5,6 +5,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { createEngineStructureWriter, useEngineStructureWriter } from '@/(pages)/(private)/sermons/[id]/structure/useEngineStructureWriter';
 import { useEnginePlanWriter } from '@/(pages)/(private)/sermons/[id]/plan/useEnginePlanWriter';
 
+import { actionClock } from '../actionClock.client';
 import { createBrowserDataEngine, type BrowserDataEngine } from '../browser.client';
 import { DataSyncStatus } from '../DataSyncStatus';
 import { ENGINE_OWNED_COLLECTIONS } from '../engineOwnedCollections';
@@ -296,6 +297,22 @@ describe('React DataEngine contract', () => {
     await act(async () => { await active.updateSermonOutline(id, next, base); });
     expect(result.current.writer).toBe(active);
     expect(result.current.document.data).toMatchObject({ title: 'Recovered', outline: next });
+  });
+
+  it('names the moment a plan cell was typed, and one moment for a plan made anew', async () => {
+    const time = { earliestMs: 10, latestMs: 20 }, clock = jest.spyOn(actionClock, 'capture').mockReturnValue(time);
+    const editor = makeEditor(); jest.mocked(createBrowserDataEngine).mockReturnValue(makeBrowser(editor.editor).browser);
+    const { result } = renderHook(() => useDataDocument(resource), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.state).not.toBeNull());
+    const opening = (nodeId: string) => ({ sermonId: 'note', nodeId, text: '', generation: 'gen', observedRevision: 1 });
+    act(() => { void result.current.editPlanCell(opening('a'), 'Words'); });
+    act(() => { void result.current.stagePlanCells([{ opening: opening('a'), text: 'One' }, { opening: opening('b'), text: 'Two' }]); });
+    expect(jest.mocked(editor.editor.editPlanCell).mock.calls[0].at(4)).toEqual(time);
+    expect(jest.mocked(editor.editor.stagePlanCells).mock.calls[0][0].map(edit => edit.time)).toEqual([time, time]);
+    clock.mockReturnValue(undefined);
+    act(() => { void result.current.editPlanCell(opening('a'), 'Words of an unknown moment'); });
+    expect(jest.mocked(editor.editor.editPlanCell).mock.calls[1].at(4)).toBeNull();
+    clock.mockRestore();
   });
 
   /** Feature comparison must not become a document failure or cancel unrelated saved intent. */
@@ -1173,7 +1190,7 @@ describe('React collection and explicit recovery APIs', () => {
     expect(old.editor.close).toHaveBeenCalledWith({ flush: autoSave }); expect(old.editor.edit).not.toHaveBeenCalled();
     expect(result.current.data).toEqual({ content: 'recovered' });
     expect(b.engine.recoverEditor).toHaveBeenCalledWith(resource, expect.stringContaining(':recovery:'), recoveryRecord.id,
-      { signal: expect.any(AbortSignal), autoSaveOnResume: autoSave });
+      { signal: expect.any(AbortSignal), autoSaveOnResume: autoSave, broughtBackAt: null });
     await act(async () => jest.advanceTimersByTime(750)); expect(restored.editor.save).toHaveBeenCalledTimes(autoSave ? 1 : 0);
   });
 

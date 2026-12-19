@@ -54,7 +54,7 @@ import { chooseSermonThoughtText, preserveBorrowedTextComparison, readSermonPlan
 import { capturedGuardedScratchTextPath, guardAppendedScratchWordsAfterReceipt, guardedScratchTextReview, isGuardedScratchTextConflict, preparedRecoveredScratchText, projectGuardedScratchText, reviewedPlacedSketchOpening, waitsForGuardedScratchTextObservation } from './sermonGuardedScratchText';
 import { hasSermonOutlineReview, prepareSermonOutlineReview, projectSermonOutlineDecision, refreshSermonOutlineReview, type SermonOutlineReviewInput } from './sermonOutlineReview';
 import { isPlacedSketchConflict, matchesStoredSketchAppend, observePlacedSketchConflicts, resolvePlacedSketchComparison } from './sermonPlacedSketchRecovery';
-import { acceptPlanCellComparison, adoptFirstPlanCellVersion, carryDividedPlanCellDrafts, preservePlanCellComparisons, projectStoredPlanCellChoice, reservePrivatePlanCells, retainPlanCellDrafts, reviewObservedPlanCells, stagePlanCell } from './sermonPlanCellSession';
+import { acceptPlanCellComparison, adoptFirstPlanCellVersion, carryDividedPlanCellDrafts, planCellsAfterReceipt, preservePlanCellComparisons, projectStoredPlanCellChoice, reservePrivatePlanCells, retainPlanCellDrafts, reviewObservedPlanCells, stagePlanCell } from './sermonPlanCellSession';
 import { hasPrivateSermonPointMove, readRootPointOrder, retainedRootOrderChanged, storedSermonPointOrderChoice, unreadableOutlinePointPosition } from './sermonPointMoveRecovery';
 import { capturePreparationCheckRetry, changedPreparationChecks, privatePreparationCheck, validPreparationCheckRetry, type PreparationCheckRetry } from './sermonPreparationCheckRecovery';
 import { capturedScratchRemovalPath, projectRecoveredScratchRemoval, recordScratchRemovalAcknowledgement, recoveredScratchRemoval, unresolvedScratchRemoval } from './sermonScratchRemovalRecovery';
@@ -127,7 +127,7 @@ export interface SessionCheckpoint extends AutosaveFieldDrafts, RowFieldDrafts {
   sermonTextRetry?: import('./sermonTextRecovery').SermonTextRetry;
   sourceNoteLinkRetry?: SourceNoteLinkCapture;
   /** `screen`: the document on the screen right after a form's Save, whose own copy lacks the words of the page that still wait. */
-  pending: Record<string, { generation: number; value: DocumentData | null; screen?: DocumentData; operations?: string[]; borrowedManualScope?: string; borrowedRowText?: true; amendedScratchAppend?: 'captured' | 'conflict'; scratchTextConflict?: { id: string; createdAt: string; words: string }; outlinePointPlacement?: OutlinePointPlacementCapture; groupFlowStepPlacement?: GroupFlowStepPlacementCapture; councilTopicPlacement?: CouncilTopicPlacementCapture; commentPlaceAction?: CommentPlaceObservation } & AutosaveFieldActions & AutosaveRowFieldActions>;
+  pending: Record<string, { generation: number; value: DocumentData | null; screen?: DocumentData; operations?: string[]; borrowedManualScope?: string; borrowedRowText?: true; planCells?: string[]; amendedScratchAppend?: 'captured' | 'conflict'; scratchTextConflict?: { id: string; createdAt: string; words: string }; outlinePointPlacement?: OutlinePointPlacementCapture; groupFlowStepPlacement?: GroupFlowStepPlacementCapture; councilTopicPlacement?: CouncilTopicPlacementCapture; commentPlaceAction?: CommentPlaceObservation } & AutosaveFieldActions & AutosaveRowFieldActions>;
 }
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -534,15 +534,15 @@ export class DataSession {
     this.refreshUnreadableComparisons();
   }
 
-  editPlanCell(opening: PlanCellOpening, text: string): void {
-    this.editPlanCells([{ opening, text }]);
+  editPlanCell(opening: PlanCellOpening, text: string, time?: ActionTime | null): void {
+    this.editPlanCells([{ opening, text, time }]);
   }
 
   editPlanCells(edits: readonly PlanCellEdit[], generation = this.reserveEditGeneration()): void {
     if (!edits.length) return;
     let staged = this.state;
-    for (const { opening, text } of edits) {
-      const next = stagePlanCell(staged, opening, text);
+    for (const { opening, text, time } of edits) {
+      const next = stagePlanCell(staged, opening, text, time);
       staged = { ...staged, draft: next.draft, planCellDrafts: next.proofs,
         remoteCandidate: next.remoteCandidate, conflicts: next.conflicts };
     }
@@ -674,7 +674,7 @@ export class DataSession {
   }
 
   /** A durable save request owns its captured value, independently of later typing. */
-  registerCommit(operationId: string, generation: number, value: DocumentData | null, preparedId?: string, autosaveActions?: AutosaveFieldActions & AutosaveRowFieldActions & Pick<CommitRequest, 'creationRowOpening' | 'creationFieldOpening' | 'outlinePointPlacement' | 'groupFlowStepPlacement' | 'councilTopicPlacement' | 'commentPlaceAction' | 'lineOpening'>): void {
+  registerCommit(operationId: string, generation: number, value: DocumentData | null, preparedId?: string, autosaveActions?: AutosaveFieldActions & AutosaveRowFieldActions & Pick<CommitRequest, 'creationRowOpening' | 'creationFieldOpening' | 'outlinePointPlacement' | 'groupFlowStepPlacement' | 'councilTopicPlacement' | 'commentPlaceAction' | 'lineOpening' | 'planCellActions'>): void {
     if (!this.state.pending[operationId]) this.state.pending[operationId] = { generation, value: copy(value) };
     const pending = this.state.pending[operationId];
     // It carries the words of Saves in other branches: `answeredWords` must tell them from its own.
@@ -686,6 +686,7 @@ export class DataSession {
     registerCreationAutosaveFields(this.state, pending);
     registerRowFields(pending, autosaveActions, this.state.confirmed.resource.collection);
     registerCreationRowFields(this.state, pending, autosaveActions?.creationRowOpening);
+    if (autosaveActions?.planCellActions) pending.planCells = autosaveActions.planCellActions.map(({ rowId }) => rowId);
     if (autosaveActions?.outlinePointPlacement) pending.outlinePointPlacement = copy(autosaveActions.outlinePointPlacement);
     if (autosaveActions?.groupFlowStepPlacement) pending.groupFlowStepPlacement = copy(autosaveActions.groupFlowStepPlacement);
     if (autosaveActions?.commentPlaceAction) pending.commentPlaceAction = copy(autosaveActions.commentPlaceAction);
@@ -1042,6 +1043,10 @@ export class DataSession {
     const horizon = newerSubmitted ? newerSubmitted.generation : submitted.generation;
     const later = Object.values(this.state.pending).filter(pending => pending.generation > horizon);
     const withRowItems = rowItemsAfterReceipt(this.state, submitted, accepted.value, later);
+    const effect = result.committed ?? result.snapshot.metadata;
+    const ownReceipt = effect?.operationId === (request?.command?.operationId ?? result.operationId) && equalValues(effect, accepted.metadata);
+    const priorMetadata = this.state.confirmed.metadata, ownStep = ownReceipt && priorMetadata?.generation === effect?.generation && priorMetadata?.revision === effect!.revision - 1;
+    const planCells = planCellsAfterReceipt(this.state, submitted, accepted, later, effect?.operationId === (request?.command?.operationId ?? result.operationId) ? effect.operationId : undefined, ownStep);
     const planAncestor = newerSubmitted ? placementAncestor
       : planUndoAcknowledgementAncestor(placementAncestor, this.state.draft, accepted, request, (path, restored) => {
         if (this.state.planCellDrafts?.[path[1]]) return true;
@@ -1093,8 +1098,6 @@ export class DataSession {
     retainRemovedServiceOrderInputs(this.state, accepted);
     this.state.confirmed = copy(accepted);
     const mergedDraft = rebased.value.exists ? rebased.value.value as DocumentData : null;
-    const effect = result.committed ?? result.snapshot.metadata;
-    const ownReceipt = effect?.operationId === (request?.command?.operationId ?? result.operationId) && equalValues(effect, accepted.metadata);
     rebased.conflicts = carryDividedPlanCellDrafts(this.state, outlineAncestor, accepted, mergedDraft, rebased.conflicts, ownReceipt);
     const before = this.state.draft;
     const lastSave = !newerSubmitted && !later.length && this.state.editGeneration === submitted.generation;
@@ -1104,7 +1107,8 @@ export class DataSession {
       .filter(path => path.length && sameManualSelection(before, priorConfirmed, path));
     if (brought.length) rebased.conflicts = rebased.conflicts.filter(({ path }) => !brought.some(field => equalValues(field, manualConflictPath(path))));
     const ownDraft = brought.length && mergedDraft ? projectManualSelection(mergedDraft, accepted.value!, brought) : mergedDraft;
-    const shownDraft = withRowItems(retainReplacedThoughtPlacementReturns(this.state, accepted, ownDraft));
+    const shownDraft = planCells.show(withRowItems(retainReplacedThoughtPlacementReturns(this.state, accepted, ownDraft)));
+    rebased.conflicts = rebased.conflicts.filter(({ path }) => !(path.length === 2 && path[0] === 'planText' && planCells.ids.includes(path[1])));
     const nextDraft = lastSave ? withAcceptedLists(accepted.resource.collection, shownDraft, accepted.value) : shownDraft;
     const canReviewAppendedSketch = accepted.resource.collection === 'sermons'
       && rebased.conflicts.some(({ path }) => path[0] === 'scratch')

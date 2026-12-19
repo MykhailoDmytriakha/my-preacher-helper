@@ -22,7 +22,7 @@ const checkpointPaths = [
     ].map(name => name + 'Drafts.*.action.time'),
     ...['serviceOrderPlacement', 'serviceOrderStepPlacement', 'outlinePointPlacement', 'groupFlowStepPlacement', 'councilTopicPlacement']
       .map(name => name + 'Retry.placement.time'),
-    'serviceOrderInputs.*.time', 'exegeticalPointDrafts.[].time', 'studyNoteContentReturn.action.time',
+    'planCellDrafts.*.time', 'serviceOrderInputs.*.time', 'exegeticalPointDrafts.[].time', 'studyNoteContentReturn.action.time',
     'accountPreferenceRetry.time', 'sermonChurchRecovery.observation.time', 'sermonTextRetry.action.time',
     'preparationTextRetry.action.time', 'preparationCheckRetry.action.time',
     'groupMeetingReview.fields.*.time', 'groupMeetingReview.date.time',

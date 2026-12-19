@@ -8474,6 +8474,23 @@ describe('transactional DataEngine server', () => {
     expect((await readDocument(base.owner, resource)).value).toMatchObject({ preparation: preparation(moved), planText: { main: bulk } });
   });
 
+  it('keeps only the revision of the plan cells in a sermon without room, and compares a late edit of them', async () => {
+    const resource = { collection: 'sermons', id: 'large-plan' }, base = { protocol: 1, owner: 'owner-1', resource, dependsOn: [] };
+    const now = '2026-11-10T00:00:00.000Z', bulk = 'x'.repeat(989_000);
+    const outline = { introduction: [], main: [{ id: 'cell', text: 'Cell' }], conclusion: [] };
+    await processCommand(base.owner, { ...base, kind: 'create', operationId: 'seed', generation: null,
+      value: { userId: base.owner, title: 'Large', verse: 'John 3:16', thoughts: [{ id: 'thought', text: bulk, tags: [], date: now }], date: now, createdAt: now, updatedAt: now,
+        outline, planText: { cell: 'Opening' } } });
+    const save = (operationId: string, after: string, at: number, before = 'Opening', observedRevision = 1) => processCommand(base.owner, { ...base, kind: 'update', operationId, generation: 'seed',
+      changes: [{ path: ['planText'], before: { exists: true, value: { cell: before } }, after: { exists: true, value: { cell: after } } }],
+      sermonTextObservedRevision: observedRevision, planCellActions: [{ rowId: 'cell', rowCreatedAt: 'cell', observedRevision, time: { earliestMs: 1_800_000_000_000 + at, latestMs: 1_800_000_000_004 + at } }] });
+    expect(await save('phone', 'Phone words', 50)).toMatchObject({ kind: 'acknowledged' });
+    expect(documents.get('sermons/large-plan')?._dataEngine).toMatchObject({ planCellProofs: { text: { floor: 2, proofs: [] } } });
+    expect(await save('computer', 'Computer words', 20)).toMatchObject({ kind: 'conflict', conflicts: [{ path: ['planText', 'cell'] }] });
+    expect(await save('phone-back', 'Opening', 60, 'Phone words', 2)).toMatchObject({ kind: 'acknowledged' });
+    expect(await save('computer-again', 'Computer words', 20)).toMatchObject({ kind: 'conflict', conflicts: [{ path: ['planText', 'cell'] }] });
+  });
+
   describe.each(['updatedPlan', 'sermonPlan'] as const)('a delayed save in homiletic %s', field => {
     it.each(['title return', 'position return', 'position return with evicted history', 'independent point titles', 'competing point titles',
       'earlier stamped title', 'later stamped title', 'earlier stamped position', 'later stamped position',

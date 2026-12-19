@@ -17,7 +17,7 @@ import { rebaseOptionalPrayerTags } from './documentTagMembership';
 import { prepareAtomicDomainCommand } from './domainPolicy';
 import { sharesEditorOpening } from './editorIdentity';
 import { rebaseQueuedExegeticalPoint } from './exegeticalPointCapture';
-import { readField, writeField } from './fieldValues';
+import { own, readField, writeField } from './fieldValues';
 import { groupFlowCopySources, groupFlowRetirementSources } from './groupFlowTopology';
 import { GROUP_MEETING_FIELDS, meetingFieldTarget, replacedMeetingField } from './groupMeetingFieldAction';
 import { mergeGroupFlowRebase, projectGroupStepOnDocument } from './groupStepPlacement';
@@ -36,6 +36,7 @@ import { outlinePlacementField } from './outlinePlacementResource';
 import { projectResourceOutlinePoint } from './outlinePointPlacement';
 import { showsOutlineSubpoints } from './outlineSubpointMove';
 import { dependsOn, shownPredecessor, waitsForOwnWords } from './ownSaveLine';
+import { PLAN_CELL, planTextOf, wasAndIsWhole } from './planCellAction';
 import { isCapturedPreachDateFieldConflict, preachDateRebaseChoices, retainAuthoredChurch } from './preachDateFieldAction';
 import { alignImplicitPreachStatuses, isCapturedPreachStatusConflict, replacedPreachStatusRows, retainPreachStatusIntent } from './preachStatusAction';
 import { equalValues, mergeDocumentAfterAcknowledgement, mergeDocumentFields, MAX_RELATION_RESOURCES } from './protocol';
@@ -43,7 +44,7 @@ import { isCapturedRowConflict } from './rowFieldAction';
 import { captureQueuedCreationRowFields, isCapturedAutosaveRowFieldConflict, retainQueuedRepeats, retainQueuedThoughtPlacements } from './rowFieldAutosave';
 import { projectScratchPlacement } from './scratchPlacementAction';
 import { rebaseSermonChurchFill } from './sermonChurchFill';
-import { planUndoFollowupOpening, SERMON_TEXT_ROOTS, sermonTextLeaves } from './sermonTextOpenings';
+import { planUndoFollowupOpening, SERMON_TEXT_ROOTS, sermonTextLeaves, type SermonTextOpenings } from './sermonTextOpenings';
 import { SERVICE_ORDER_FLAG_TARGET, SERVICE_ORDER_STEP_BODY_TARGET, SERVICE_ORDER_STEP_SCRIPTURE_LIST, SERVICE_ORDER_STEP_TITLE_TARGET } from './serviceOrderStepAction';
 import { placementSteps } from './serviceOrderStepPlacement';
 import { coversCommittedEffect } from './snapshotFreshness';
@@ -142,8 +143,28 @@ export function initializeCommit(record: CommitRequest, records: readonly Commit
   const initialized = initializeAfterPredecessor(authored, records);
   if (!initialized) return initialized;
   const predecessor = record.predecessor ? records.find(candidate => candidate.id === record.predecessor) : undefined;
-  const run = ownRunAfter(predecessor), addedRows = addedRowsOf(initialized, predecessor);
-  return run || addedRows ? { ...initialized, ...(run && { ownRun: run }), ...(addedRows && { addedRows }) } : initialized;
+  const run = ownRunAfter(predecessor), addedRows = addedRowsOf(initialized, predecessor), texts = run && textsSeenThrough(run, record, predecessor!);
+  return run || addedRows ? { ...initialized, ...(run && { ownRun: run }), ...(addedRows && { addedRows }),
+    ...(texts && { sermonTextContinuation: { ...initialized.sermonTextContinuation, ...texts } }) } : initialized;
+}
+
+/**
+ * WHAT A SAVE KNEW, THE NEXT SAVE OF THE SAME QUEUE KNOWS. A point can be removed, brought back and the sermon edited elsewhere before its text is written.
+ * While every revision since is this device's own writing, the person had nobody else's words before him, and the edit names the answer's revision.
+ */
+function textsSeenThrough({ base, head }: { base: number; head: number }, record: CommitRequest, predecessor: CommitRequest): SermonTextOpenings | undefined {
+  const { baseline, value, sermonTextOpenings: openings } = record;
+  if (baseline.resource.collection !== 'sermons' || !baseline.metadata) return;
+  const plans = [predecessor.value, value, baseline.value].map(planTextOf);
+  const texts = SERMON_TEXT_ROOTS.flatMap(root => {
+    const shown = sermonTextLeaves(root, predecessor.value?.[root]);
+    return [...sermonTextLeaves(root, value?.[root])].flatMap(([key, { path, value: words }]) => {
+      const observed = openings && own(openings, key) ? openings[key] : baseline.metadata!.revision, [before, after] = plans.map(plan => plan[path[1]] ?? '');
+      return equalValues(shown.get(key)?.value, words) || observed === null || observed < base
+        || (root === 'planText' && !wasAndIsWhole(path[1], { before, after }, ...plans)) ? [] : [[key, head] as const];
+    });
+  });
+  return texts.length ? Object.fromEntries(texts) : undefined;
 }
 
 function initializeAfterPredecessor(record: CommitRequest, records: readonly CommitRequest[]): CommitRequest | null {
@@ -392,6 +413,7 @@ function initializeAfterPredecessor(record: CommitRequest, records: readonly Com
       || isCapturedHomileticConflict(conflict, request)
       || isCapturedThemeOrderConflict(conflict, request)
       || (record.occasionPassagesAction && isOccasionPassagesConflict(conflict))
+      || record.planCellActions?.some(action => isCapturedRowConflict(conflict, action, PLAN_CELL))
       || isCapturedAutosaveRowFieldConflict(conflict, request)
       || GROUP_MEETING_FIELDS.some(field => {
         const meeting = record.groupMeetingFieldActions?.[field];

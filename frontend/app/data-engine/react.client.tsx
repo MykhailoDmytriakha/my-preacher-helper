@@ -117,6 +117,7 @@ import { useRecoveryDiscovery as useDiscovery, type RecoveryDiscoveryOptions } f
 
 
 
+import type { ActionTime } from './actionClock';
 import type { StudyAnalysisWrite } from './analysisReshape';
 import type { DocumentWriteReceipt } from './commitReceipt';
 import type { EditorRecord, EditorState, RecoveryCheckpoint } from './controller';
@@ -1461,6 +1462,7 @@ interface RecoveryRequest {
   base: object;
   sourceId: string;
   shownRecovery?: EditorRecord;
+  broughtBackAt: ActionTime | null;
   editorId: string;
   resolve: () => void;
   reject: (error: Error) => void;
@@ -1511,7 +1513,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     const cancellation = new AbortController();
     setFailure(previous => previous?.identity === base && !recovery ? previous : null);
     const editorOptions = { signal: cancellation.signal, autoSaveOnResume: autoSaveRef.current,
-      ...(recovery?.shownRecovery && { shownRecovery: recovery.shownRecovery }) };
+      ...(recovery && { broughtBackAt: recovery.broughtBackAt, ...(recovery.shownRecovery && { shownRecovery: recovery.shownRecovery }) }) };
     const sourceId = recovery?.sourceId ?? recoverySourceId;
     const opening = sourceId ? browser.engine.recoverEditor(ref, editorId, sourceId, editorOptions) : create
       ? browser.engine.createEditor(ref, editorId, editorOptions)
@@ -1657,7 +1659,7 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
     cancelScheduledSave();
     return new Promise((resolve, reject) => {
       requestedRecovery.current?.reject(aborted());
-      const request = { base, sourceId, shownRecovery, editorId: recoveryEditorIdentity(browser.editorId({ collection, id }, slot), newClientId()), resolve, reject };
+      const request = { base, sourceId, shownRecovery, broughtBackAt: actionClock.capture(owner) ?? null, editorId: recoveryEditorIdentity(browser.editorId({ collection, id }, slot), newClientId()), resolve, reject };
       requestedRecovery.current = request;
       setSelection(request);
     });
@@ -1836,15 +1838,22 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
       return importing;
     }),
     capturePlanCellOpening: (nodeId: string, text: string) => planCellOpening(current?.state.checkpoint, nodeId, text),
-    editPlanCell: (opening: PlanCellOpening, text: string, previous?: string, isSourceStored?: () => boolean) => run(editor => {
-      const editing = editor.editPlanCell(opening, text, previous, isSourceStored);
-      cancelScheduledSave();
-      return editing;
-    }),
-    stagePlanCells: (edits: readonly PlanCellEdit[]) => run(editor => {
-      cancelScheduledSave();
-      return editor.stagePlanCells(edits);
-    }),
+    editPlanCell: (opening: PlanCellOpening, text: string, previous?: string, isSourceStored?: () => boolean) => {
+      const time = owner ? actionClock.capture(owner) ?? null : null;
+      return run(editor => {
+        const editing = editor.editPlanCell(opening, text, previous, isSourceStored, time);
+        cancelScheduledSave();
+        return editing;
+      });
+    },
+    /** A plan made anew is one action over all its cells. */
+    stagePlanCells: (edits: readonly PlanCellEdit[]) => {
+      const time = owner ? actionClock.capture(owner) ?? null : null;
+      return run(editor => {
+        cancelScheduledSave();
+        return editor.stagePlanCells(edits.map(edit => ({ ...edit, time })));
+      });
+    },
     editUnverifiedPlanCell: (nodeId: string, text: string, previous: string) => run(editor => {
       if (!editor.editUnverifiedPlanCell) throw new Error(EDITOR_CHANGED);
       const editing = editor.editUnverifiedPlanCell(nodeId, text, previous);
@@ -1911,12 +1920,12 @@ function useIsolatedDataDocument(resource: ResourceRef | null, { slot = 'default
         | Pick<Extract<EditorCommitAction, { kind: 'account-preference' }>, 'kind' | 'fields'>
         | Extract<EditorCommitAction, { kind: 'council-assembly' | 'council-topic-kind' | 'sermon-plan-mode' | 'sermon-plan-text' | 'sermon-scratch-add' | 'sermon-scratch-placement' | 'outline-point-placement' | 'outline-subpoint-placement' | 'thought-board-repair' | 'group-flow-step-placement' | 'council-topic-placement' | 'analysis-frame' | 'study-note-references' | 'document-tags' }>,
       onCaptured?: (receipt: DocumentWriteReceipt) => void) => {
-      const timed = typeof action === 'string' || action?.kind === 'exegetical-point' || action?.kind === 'thought-placement' || action?.kind === 'thought-board-repair' || action?.kind === 'sermon-preparation-check' || action?.kind === 'account-preference' || action?.kind === 'group-flow-step-placement' || action?.kind === 'council-topic-placement';
+      const timed = typeof action === 'string' || action?.kind === 'exegetical-point' || action?.kind === 'thought-placement' || action?.kind === 'thought-board-repair' || action?.kind === 'sermon-preparation-check' || action?.kind === 'account-preference' || action?.kind === 'group-flow-step-placement' || action?.kind === 'council-topic-placement' || action?.kind === 'sermon-plan-text';
       const time = owner && timed ? actionClock.capture(owner) : undefined;
       const checkpoint = current?.state.checkpoint;
       const shown = checkpoint && { confirmed: checkpoint.confirmed, draft: checkpoint.draft, editGeneration: checkpoint.editGeneration };
       const capture = typeof action === 'object' ? (action.kind === 'thought-placement' || action.kind === 'thought-board-repair' || action.kind === 'exegetical-point' ? { ...action, time: time ?? null, shown }
-        : action.kind === 'sermon-preparation-check' || action.kind === 'account-preference' ? { ...action, time: time ?? null }
+        : action.kind === 'sermon-preparation-check' || action.kind === 'account-preference' || action.kind === 'sermon-plan-text' ? { ...action, time: time ?? null }
           : action.kind === 'group-flow-step-placement' ? { ...action, move: { ...action.move, placement: { ...action.move.placement, time: time ?? null } } }
             : action.kind === 'council-topic-placement' ? { ...action, move: { ...action.move, placement: { ...action.move.placement, time: time ?? null } } } : action)
         : action === 'council-lifecycle' ? { kind: action, time: time ?? null } as const

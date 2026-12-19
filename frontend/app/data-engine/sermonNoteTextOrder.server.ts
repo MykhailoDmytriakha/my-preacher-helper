@@ -1,4 +1,5 @@
 import { documentProofHeadroom } from './documentProofBudget.server';
+import { PLAN_CELL_POLICY } from './planCellAction';
 import { metadataAfterRowDetails, orderRowDetails } from './rowDetailOrder.server';
 import { rowConflictPath } from './rowFieldAction';
 import { OUTLINE_NOTE_POLICY, outlineNotePath, SCRATCH_TEXT_POLICY } from './sermonNoteTextAction';
@@ -30,7 +31,7 @@ export function metadataAfterSermonNoteTexts(snapshot: ResourceSnapshot, raw: Re
 
 /** A sermon with no room left keeps only the revision these words are known from: an older Save asks again. */
 export function boundSermonNoteTextMetadata(value: Record<string, unknown>, metadata: EngineMetadata | null | undefined) {
-  const kept = [SCRATCH_TEXT_POLICY, OUTLINE_NOTE_POLICY].filter(policy => metadata && policy.proofs in metadata);
+  const kept = [SCRATCH_TEXT_POLICY, OUTLINE_NOTE_POLICY, PLAN_CELL_POLICY].filter(policy => metadata && policy.proofs in metadata);
   if (!metadata || !kept.length || documentProofHeadroom(value, metadata) >= 0) return metadata;
   return { ...metadata, ...Object.fromEntries(kept.map(({ proofs, fields: [field] }) => [proofs, { [field]: { floor: metadata.revision, proofs: [] } }])) };
 }

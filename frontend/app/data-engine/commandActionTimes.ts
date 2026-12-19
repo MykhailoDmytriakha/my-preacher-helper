@@ -24,7 +24,7 @@ export const updateActionTimePaths = [
     'groupStepDurationActions', 'groupStepNotesActions', 'groupStepTitleActions', 'outlineSubpointMoves', 'outlineTitleActions',
     'preachDateAudienceActions', 'preachDateChurchActions', 'preachDateCityActions', 'preachDateNotesActions', 'preachStatusActions',
     'serviceOrderStepBodyActions', 'tagMembershipActions', 'thoughtLockActions', 'thoughtPlacementActions',
-    'thoughtTagActions', 'thoughtTextActions', 'thoughtFragmentActions', 'scratchTextActions', 'outlineNoteActions',
+    'thoughtTagActions', 'thoughtTextActions', 'thoughtFragmentActions', 'scratchTextActions', 'outlineNoteActions', 'planCellActions',
   ].map(key => key + '.[].time'),
   'councilAssemblyActions.forAssembly.time', 'councilTopicKindActions.kind.time', 'hardQuestionGroupTitleActions.title.time',
   'serviceOrderFlagActions.flagged.time', 'serviceOrderStepTitleActions.title.time',

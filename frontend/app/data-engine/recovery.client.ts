@@ -109,7 +109,7 @@ const pendingShape = {
   groupFlowStepPlacement: groupPlacementCapture.optional(), councilTopicPlacement: councilPlacementCapture.optional(),
   generation: observedRevision, value: z.unknown(), screen: z.unknown().optional(), operations: z.array(id).optional(), amendedScratchAppend: z.enum(['captured', 'conflict']).optional(),
   scratchTextConflict: z.object({ id, createdAt: z.string().min(1), words: z.string() }).optional(),
-  borrowedRowText: z.literal(true).optional(),
+  borrowedRowText: z.literal(true).optional(), planCells: z.array(id).optional(),
   borrowedManualScope: z.string().refine(value => readManualScopeIdentity(value) !== null).optional(),
   groupTitleAction: textAction.optional(), groupStatusAction: textAction.optional(), groupDescriptionAction: fieldValueAction.optional(),
   studyNoteContentAction: fieldValueAction.optional(), studyNoteTitleAction: fieldValueAction.optional(), studyNoteTypeAction: fieldValueAction.optional(),
@@ -192,7 +192,7 @@ const recordSchema = z.object({
         changes: z.array(z.object({ path: z.tuple([id]), before: fieldSchema, after: fieldSchema })) })).optional() })).optional(),
     exegeticalPointDrafts: z.array(exegeticalPointDraft).max(32).optional(),
     guardedScratchText: sermonNoteOpening.optional(),
-    planCellDrafts: z.record(id, z.object({ opening: z.string(), text: z.string(), unverified: z.literal(true).optional() }).and(z.union([
+    planCellDrafts: z.record(id, z.object({ opening: z.string(), text: z.string(), unverified: z.literal(true).optional(), time: actionTime.optional(), follows: id.optional() }).and(z.union([
       z.object({ generation: id, observedRevision: observedRevision.positive() }),
       z.object({ generation: z.null(), observedRevision: z.null(), legacyBirth: z.string().optional() }),
     ]))).optional(),

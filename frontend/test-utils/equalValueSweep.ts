@@ -107,13 +107,11 @@ const unions = new Set(['the key fragments of a thought', 'the repeated words', 
 /** A field whose value this table cannot write for the opening of the document: its own tests play it. */
 const unseedable = new Set(['the goal of a sermon']);
 type Known = { mode: 'clocks' | 'noclocks'; name: string; stories?: string[]; verdict: string; because: string };
-const noTime = 'the command of this edit carries no time and no stamp, so only the stored value is compared';
 const reviewed = 'a decision of the council changes only after a look at the recorded one: BUG-20261109-council-outcome-guard-gaps-without-proof';
 const noPlace = 'no history keeps the place of a row';
 const unclocked = 'without a clock the row policy of this field has no stamp to compare, so a return to the value the Mac saw looks unchanged: BUG-20261204-equal-value-is-taken-for-the-same-action-outside-row-text';
 /** What each field does today where it is not `right`. A fix makes its line fail: take the line out. */
 const known: Known[] = [
-  { mode: 'clocks', name: 'the plan text of a point', verdict: asks, because: noTime },
   { mode: 'clocks', name: 'the outcome of a council section', verdict: asks, because: reviewed },
   { mode: 'clocks', name: 'the option a council accepted', verdict: asks, because: reviewed },
   ...['the group of a question', 'the order of the questions', 'the order of the thoughts of a point', 'the place of a sketch'].map((name): Known =>

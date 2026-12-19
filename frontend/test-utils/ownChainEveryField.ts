@@ -36,7 +36,6 @@ const EDITS = Number(process.env.EDITS ?? 9);
 /** Where one device's own queue still raises a question today, with the reason; a fix makes the line fail: take it out. */
 const asks: Record<string, { when: 'always' | 'typing'; because: string }> = {
   'the option a council accepted': { when: 'always', because: 'a decision of the council changes only after a look at the recorded one: BUG-20261109-council-outcome-guard-gaps-without-proof' },
-  'the plan text of a point': { when: 'typing', because: 'BUG-20261213-plan-cell-typed-while-own-queue-is-delivered-asks-about-own-words: words typed after the second answer of the own queue meet the own acknowledged words as a foreign change' },
 };
 
 export function registerOwnChain(part: number, parts: number) {

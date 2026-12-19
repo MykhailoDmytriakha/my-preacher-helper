@@ -12,6 +12,8 @@ export type RowFieldTarget<Value extends RowValue> = {
   container?: {
     rows(value: unknown): readonly DocumentData[];
     replace(rows: Json | undefined, id: string, value: Value): Json | undefined;
+    /** A row the container has no entry for yet. Without it such a row does not exist. */
+    blank?(id: string): DocumentData;
   };
   missing?: Value;
   /** A list whose items are ordered one by one: what another device added beside this edit does not make it another edit. */
@@ -80,7 +82,8 @@ export function existingRowFields<Value extends RowValue>(rows: unknown, target:
 }
 
 export function existingRowField<Value extends RowValue>(rows: unknown, rowId: string, target: RowFieldTarget<Value>): Value | undefined {
-  return existingRowFields(rows, target).get(rowId);
+  const fields = existingRowFields(rows, target), blank = target.container?.blank;
+  return blank && !fields.has(rowId) ? readRowField(blank(rowId), target) : fields.get(rowId);
 }
 
 export function replaceExistingRowField<Value extends RowValue>(rows: Json | undefined, rowId: string, value: Value, target: RowFieldTarget<Value>): Json | undefined {
@@ -99,7 +102,7 @@ export function isRowChange(change: FieldChange, target: RowFieldTarget<RowValue
 
 export function matchesRowAction<Value extends RowValue>(changes: FieldChange[], action: RowFieldObservation<Value>, target: RowFieldTarget<Value>): boolean {
   const change = changes.find(item => isRowChange(item, target));
-  return Boolean(change?.before.exists && change.after.exists
+  return Boolean(change && (change.before.exists || target.container?.blank) && change.after.exists
     && equalValues(existingRowField(change.before.value, action.rowId, target), action.before)
     && equalValues(existingRowField(change.after.value, action.rowId, target), action.after));
 }

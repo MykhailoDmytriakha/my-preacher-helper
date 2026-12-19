@@ -572,10 +572,10 @@ export class EditorController {
     return this.editPlanCell({ ...address, text: previous, unverified: true }, text, previous);
   }
 
-  editPlanCell(opening: PlanCellOpening, text: string, previous?: string, isSourceStored?: () => boolean): Promise<void> {
+  editPlanCell(opening: PlanCellOpening, text: string, previous?: string, isSourceStored?: () => boolean, time?: ActionTime | null): Promise<void> {
     this.assertCurrent();
     const before = isSourceStored?.() ? this.session.checkpoint() : undefined;
-    this.session.editPlanCell(opening, text);
+    this.session.editPlanCell(opening, text, time);
     this.planCellStage?.superseded.add(opening.nodeId);
     const attempted = before && this.session.checkpoint();
     const emergency = this.options.planCellEmergency;

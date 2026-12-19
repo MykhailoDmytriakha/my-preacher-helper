@@ -10,7 +10,7 @@ import type { DataCommand, ResourceSnapshot } from './types';
 export const GROUP_MEETING_FIELD_HISTORY = GROUP_MEETING_FIELD_POLICY.history;
 
 export function orderGroupMeetingFields(command: DataCommand, current: ResourceSnapshot, raw: unknown, serverMs: number, knownOpeningRow?: string) {
-  const order = orderRowDetails(command, current, raw, serverMs, GROUP_MEETING_FIELD_POLICY, undefined, knownOpeningRow);
+  const order = orderRowDetails(command, current, raw, serverMs, GROUP_MEETING_FIELD_POLICY, undefined, knownOpeningRow === undefined ? undefined : new Set([knownOpeningRow]));
   const metadata = current.metadata;
   if (command.kind !== 'update' || command.resource.collection !== 'groups' || !metadata || metadata.deleted
     || command.generation !== metadata.generation) return order;

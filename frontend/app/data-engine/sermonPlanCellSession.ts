@@ -1,10 +1,13 @@
 import { liveNodeIds, readPlanText } from '@/utils/planTextStorage';
 
 import { equalValues, object, own, readField, writeField } from './fieldValues';
+import { planTextOf, wasAndIsWhole } from './planCellAction';
 import { mergeDocumentFields } from './protocol';
 import { planTextChangeOverDividedCells } from './sermonPlanText';
 import { sermonTextKey } from './sermonTextOpenings';
 
+import type { ActionTime } from './actionClock';
+import type { PlanCellStamp } from './planCellAction';
 import type { SermonTextOpenings } from './sermonTextOpenings';
 import type { SessionCheckpoint } from './session';
 import type { ConflictDetail, DocumentData, EngineMetadata, ResourceSnapshot } from './types';
@@ -25,9 +28,13 @@ export type PlanCellDraft = PlanCellVersion & {
   opening: string;
   text: string;
   unverified?: true;
+  /** When these words were typed. Absent in a draft of an older page and in words brought back without their moment. */
+  time?: ActionTime | null;
+  /** The own Save whose words these were typed over, once the server has answered it. The server asks nothing while that Save is still the last one to write the cell. */
+  follows?: string;
 };
 
-export type PlanCellEdit = { opening: PlanCellOpening; text: string };
+export type PlanCellEdit = { opening: PlanCellOpening; text: string; time?: ActionTime | null };
 export type StagedPlanCells = { checkpoint: SessionCheckpoint; published: Record<string, string> };
 
 export function canStagePlanCell(checkpoint: SessionCheckpoint, opening: PlanCellOpening): boolean {
@@ -88,7 +95,7 @@ function latestLocalPlanSave(checkpoint: SessionCheckpoint): DocumentData | null
     !latest || item.generation > latest.generation ? item : latest, undefined)?.value;
 }
 
-export function stagePlanCell(checkpoint: SessionCheckpoint, seen: PlanCellOpening, text: string) {
+export function stagePlanCell(checkpoint: SessionCheckpoint, seen: PlanCellOpening, text: string, time?: ActionTime | null) {
   const { confirmed, draft, remoteCandidate } = checkpoint;
   const { sermonId, nodeId, text: opening, ...version } = seen;
   if (confirmed.resource.collection !== 'sermons' || confirmed.resource.id !== sermonId
@@ -97,23 +104,52 @@ export function stagePlanCell(checkpoint: SessionCheckpoint, seen: PlanCellOpeni
   }
 
   const closest = checkpoint.planCellDrafts?.[nodeId];
-  const continuation = closest && matchesPlanCellVersion(confirmed, closest) && closest.text === opening;
-  const proof: PlanCellDraft = continuation ? { ...closest, text } : { ...version, opening, text };
+  const latest = remoteCandidate && matchesPlanCellVersion(remoteCandidate, version) ? remoteCandidate : confirmed;
+  // The time of these words counts only where they are whole; a text with parts is staged and compared as before.
+  const whole = wasAndIsWhole(nodeId, { before: opening, after: text }, planTextOf(confirmed.value), planTextOf(draft), planTextOf(latest.value));
+  // Words a Save has taken are finished: what is typed next starts from them, not from what was there before that Save.
+  const sent = latestLocalPlanSave(checkpoint);
+  const finished = whole && closest && sent && cellText(sent, nodeId) === closest.text;
+  const continuation = closest && !finished && matchesPlanCellVersion(confirmed, closest) && closest.text === opening;
+  const { time: _earlier, ...typed } = closest ?? { ...version, opening, text };
+  const proof: PlanCellDraft = { ...(continuation ? { ...typed, text } : { ...version, opening, text }), ...(whole && time !== undefined && { time }) };
   const path = pathFor(nodeId);
-  const basis = confirmed.value && cellText(confirmed.value, nodeId) === text
+  // A cell emptied again is written empty, not left out, once a waiting Save has put words in it.
+  const basis = confirmed.value && cellText(confirmed.value, nodeId) === text && (!whole || !sent || cellText(sent, nodeId) === text)
     ? readField(confirmed.value, path) : field(text);
-  const latest = remoteCandidate && matchesPlanCellVersion(remoteCandidate, proof) ? remoteCandidate : confirmed;
-  const pending = latestLocalPlanSave(checkpoint);
-  const pendingOpening = pending && cellText(pending, nodeId) === proof.opening && equalValues(latest, confirmed);
-  const conflict = pendingOpening && !proof.unverified ? undefined : planCellConflict(nodeId, proof, latest);
+  const compared = remoteCandidate && matchesPlanCellVersion(remoteCandidate, proof) ? remoteCandidate : confirmed;
+  const pendingOpening = sent && cellText(sent, nodeId) === proof.opening
+    && (equalValues(compared, confirmed) || (whole && cellText(compared.value, nodeId) === cellText(confirmed.value, nodeId)));
+  const conflict = (pendingOpening && !proof.unverified) || awaitsOrder(checkpoint, nodeId, proof, compared.value) ? undefined : planCellConflict(nodeId, proof, compared);
   const others = checkpoint.conflicts.filter(conflict => !equalValues(conflict.path, path));
 
   return {
     draft: writeField(draft, path, basis),
     proofs: { ...checkpoint.planCellDrafts, [nodeId]: proof },
     conflicts: conflict ? [...others, conflict] : others,
-    remoteCandidate: conflict ? latest : others.length || !equalValues(remoteCandidate, confirmed) ? remoteCandidate : null,
+    remoteCandidate: conflict ? compared : others.length || !equalValues(remoteCandidate, confirmed) ? remoteCandidate : null,
   };
+}
+
+/**
+ * Words with a moment are put in order by the server, so the page compares them with nothing until it has answered. A comparison that is already on the
+ * page is such an answer: the server did not know the order.
+ */
+function awaitsOrder({ conflicts }: SessionCheckpoint, nodeId: string, { time, unverified, opening, text }: PlanCellDraft, stored: DocumentData | null): boolean {
+  return Boolean(time) && !unverified && wasAndIsWhole(nodeId, { before: opening, after: text }, planTextOf(stored))
+    && !conflicts.some(({ path }) => equalValues(path, pathFor(nodeId)));
+}
+
+/** The same sermon as if the words of every cell that waits for its order were typed over the ones `incoming` holds. */
+export function overCellsAwaitingOrder(checkpoint: SessionCheckpoint, ancestor: DocumentData, incoming: DocumentData): DocumentData {
+  const { planCellDrafts } = checkpoint, waiting = Object.entries(planCellDrafts ?? {}).filter(([id, proof]) => awaitsOrder(checkpoint, id, proof, incoming));
+  return waiting.reduce((value, [id]) => writeField(value, pathFor(id), readField(incoming, pathFor(id))), ancestor);
+}
+
+/** Words left unsaved, and brought back by a person who sees what is saved now, are written at that moment. Without a clock they are compared. */
+export function planCellsBroughtBack(checkpoint: SessionCheckpoint, at: ActionTime | null): SessionCheckpoint {
+  const { planCellDrafts } = checkpoint;
+  return planCellDrafts ? { ...checkpoint, planCellDrafts: Object.fromEntries(Object.entries(planCellDrafts).map(([id, proof]) => [id, { ...proof, time: at }])) } : checkpoint;
 }
 
 function planCellConflict(nodeId: string, proof: PlanCellDraft, saved: ResourceSnapshot): ConflictDetail | undefined {
@@ -127,7 +163,7 @@ function planCellConflict(nodeId: string, proof: PlanCellDraft, saved: ResourceS
 /** A remote version arriving after typing updates only comparisons of the cells it actually changed. */
 export function reviewObservedPlanCells(checkpoint: SessionCheckpoint, saved: ResourceSnapshot): ConflictDetail[] {
   if (!checkpoint.planCellDrafts || Object.keys(checkpoint.pending).length) return checkpoint.conflicts;
-  const reviewed = Object.entries(checkpoint.planCellDrafts).flatMap(([nodeId, proof]) => planCellConflict(nodeId, proof, saved) ?? []);
+  const reviewed = Object.entries(checkpoint.planCellDrafts).flatMap(([nodeId, proof]) => awaitsOrder(checkpoint, nodeId, proof, saved.value) ? [] : planCellConflict(nodeId, proof, saved) ?? []);
   const owned = Object.keys(checkpoint.planCellDrafts);
   const other = checkpoint.conflicts.filter(({ path }) => !(path[0] === 'planText' && path.length === 2 && owned.includes(path[1])));
   return [...other, ...reviewed];
@@ -165,7 +201,8 @@ export function acceptPlanCellComparison(checkpoint: SessionCheckpoint): void {
   for (const { path } of checkpoint.conflicts) {
     if (path[0] !== 'planText' || path.length !== 2 || !own(planCellDrafts, path[1])) continue;
     const nodeId = path[1];
-    planCellDrafts[nodeId] = { ...version, opening: cellText(confirmed.value, nodeId), text: planCellDrafts[nodeId].text };
+    const { text, time } = planCellDrafts[nodeId];
+    planCellDrafts[nodeId] = { ...version, opening: cellText(confirmed.value, nodeId), text, ...(time !== undefined && { time }) };
   }
 }
 
@@ -194,7 +231,7 @@ export function adoptFirstPlanCellVersion(checkpoint: SessionCheckpoint, accepte
     if (!matchesPlanCellVersion(confirmed, proof)) continue;
     planCellDrafts[nodeId] = { generation: effect.generation, observedRevision: effect.revision,
       opening: proof.unverified ? proof.opening : cellText(submitted, nodeId), text: proof.text,
-      ...(proof.unverified && { unverified: true }) };
+      ...(proof.unverified && { unverified: true }), ...(proof.time !== undefined && { time: proof.time }) };
   }
 }
 
@@ -227,7 +264,7 @@ export function carryDividedPlanCellDrafts(checkpoint: SessionCheckpoint, ancest
         || (opening !== proof.opening && !readField(ancestor, pathFor(id)).exists)) continue;
       settled.add(id);
     }
-    planCellDrafts[id] = { ...version, opening, text };
+    planCellDrafts[id] = { ...version, opening, text, ...(proof.time !== undefined && { time: proof.time }) };
   }
   return settled.size ? conflicts.filter(({ path }) => !(path[0] === 'planText' && path.length === 2 && settled.has(path[1]))) : conflicts;
 }
@@ -236,23 +273,78 @@ export function retainPlanCellDrafts(checkpoint: SessionCheckpoint, draft: Docum
   if (!checkpoint.planCellDrafts) return;
   const { confirmed, remoteCandidate } = checkpoint;
   const pending = latestLocalPlanSave(checkpoint);
+  // A removal receipt clears the stored cell. Undo still has to restore it before a deliberate empty edit can take effect.
+  const waitingForRestore = (id: string, proof: PlanCellDraft) => proof.text === '' && proof.opening !== '' && !proof.unverified
+    && wasAndIsWhole(id, { before: proof.opening, after: proof.text }, planTextOf(confirmed.value), planTextOf(draft))
+    && !liveNodeIds((confirmed.value as unknown as Sermon | null)?.outline).has(id)
+    && Object.values(checkpoint.pending).some(save => cellText(save.value, id) === proof.opening
+      && liveNodeIds((save.value as unknown as Sermon | null)?.outline).has(id));
   const entries = Object.entries(checkpoint.planCellDrafts).filter(([nodeId, proof]) =>
     matchesPlanCellVersion(confirmed, proof) && draft && cellText(draft, nodeId) === proof.text
     && (cellText(confirmed.value, nodeId) !== proof.text || (pending && cellText(pending, nodeId) !== proof.text)
-      || (proof.unverified && remoteCandidate && planCellConflict(nodeId, proof, remoteCandidate))));
+      || waitingForRestore(nodeId, proof) || (proof.unverified && remoteCandidate && planCellConflict(nodeId, proof, remoteCandidate))));
   if (entries.length) checkpoint.planCellDrafts = Object.fromEntries(entries);
   else delete checkpoint.planCellDrafts;
 }
 
+type PlanCellSave = { generation: number; value: DocumentData | null; planCells?: readonly string[] };
+/**
+ * The cells of a queue, once the server answered one Save of it: a later waiting Save still shows its own words, and a cell nothing waits for shows the
+ * accepted ones. Words no Save has taken yet stay as typed while their order is still to be found. An ordinary merge takes words typed back to the opening
+ * for untouched ones, and then the words of the other device for an unsent edit. An uninterrupted run of receipts for this device can also prove its own removal and Undo, even for an older page.
+ */
+export function planCellsAfterReceipt(checkpoint: SessionCheckpoint, submitted: PlanCellSave, { value: accepted, metadata }: ResourceSnapshot, later: readonly PlanCellSave[],
+  ownOperationId: string | undefined, ownStep: boolean): { ids: readonly string[]; show: (next: DocumentData | null) => DocumentData | null } {
+  if (checkpoint.confirmed.resource.collection !== 'sermons'
+    || (!checkpoint.planCellDrafts && !submitted.planCells?.length && !later.some(save => save.planCells?.length))) {
+    return { ids: [], show: next => next };
+  }
+  const waiting = [...later].sort((first, second) => first.generation - second.generation);
+  const written = new Set([submitted, ...waiting].flatMap(save => save.planCells ?? []));
+  const { draft, planCellDrafts } = checkpoint, latest = waiting.at(-1) ?? submitted, live = liveNodeIds((accepted as unknown as Sermon | null)?.outline);
+  const onPage = liveNodeIds((draft as unknown as Sermon | null)?.outline);
+  const previous = liveNodeIds((checkpoint.confirmed.value as unknown as Sermon | null)?.outline);
+  // Nobody else has written since the words were typed: the answer to an own Save is no other version to compare them with.
+  const ownOnly = (id: string, { unverified, observedRevision, opening, text, time }: PlanCellDraft) => ownStep && onPage.has(id) && !unverified
+    && !checkpoint.conflicts.length && observedRevision !== null && observedRevision >= metadata!.revision - 1
+    && (time !== undefined ? wasAndIsWhole(id, { before: opening, after: text }) : live.has(id) !== previous.has(id)
+      && wasAndIsWhole(id, { before: opening, after: text }, planTextOf(checkpoint.confirmed.value), planTextOf(accepted), planTextOf(draft)));
+  const unsent = Object.entries(planCellDrafts ?? {}).filter(([id, proof]) => cellText(latest.value, id) !== proof.text
+    && (ownOnly(id, proof) || (live.has(id) && awaitsOrder(checkpoint, id, proof, accepted))));
+  if (ownStep && metadata) for (const [id, proof] of unsent) {
+    if (ownOnly(id, proof) && proof.generation === metadata.generation) planCellDrafts![id] = { ...proof, observedRevision: metadata.revision, opening: cellText(accepted, id) };
+  }
+  // These words were typed over the ones of this own Save. Equal words do not say who wrote them last, so the Save is named and the server looks.
+  if (ownOperationId) for (const [id, proof] of Object.entries(planCellDrafts ?? {})) {
+    if (!proof.unverified && submitted.planCells?.includes(id) && cellText(submitted.value, id) === proof.opening) planCellDrafts![id] = { ...proof, follows: ownOperationId };
+  }
+  if (!draft || !accepted || !(written.size + unsent.length)) return { ids: [], show: next => next };
+  const shown = [...unsent.map(([id, { text }]) => ({ id, words: field(text), waits: true })), ...[...written].filter(id => !unsent.some(([cell]) => cell === id)).flatMap(id => {
+    const last = waiting.findLast(save => save.planCells?.includes(id)), own = cellText((last ?? submitted).value, id);
+    return cellText(draft, id) === own && wasAndIsWhole(id, { before: own, after: cellText(accepted, id) }) ? [{ id, words: last ? field(own) : readField(accepted, pathFor(id)), waits: Boolean(last) }] : [];
+  })];
+  return { ids: shown.map(({ id }) => id), show: next => next && shown.reduce((value, { id, words, waits }) =>
+    (waits && cellText(value, id) === words.value) || equalValues(readField(value, pathFor(id)), words) ? value : writeField(value, pathFor(id), words), next) };
+}
+
 /** Carry the displayed per-cell revision into the existing sermon text protocol. */
 export function capturePlanCellOpenings(checkpoint: SessionCheckpoint): SermonTextOpenings | undefined {
-  const { confirmed, draft, planCellDrafts } = checkpoint;
-  const metadata = confirmed.metadata;
-  if (confirmed.resource.collection !== 'sermons' || !metadata || !draft || !planCellDrafts) return;
-  const captured = Object.entries(planCellDrafts).flatMap(([id, proof]) =>
-    !proof.unverified && proof.generation !== null && proof.generation === metadata.generation && proof.observedRevision <= metadata.revision
-    && readField(draft, pathFor(id)).value === proof.text ? [[sermonTextKey('planText', id), proof.observedRevision] as const] : []);
+  const captured = provenPlanCells(checkpoint).map(([id, { observedRevision }]) => [sermonTextKey('planText', id), observedRevision] as const);
   return captured.length ? Object.fromEntries(captured) : undefined;
+}
+
+function provenPlanCells({ confirmed, draft, planCellDrafts }: SessionCheckpoint) {
+  const metadata = confirmed.metadata;
+  if (confirmed.resource.collection !== 'sermons' || !metadata || !draft || !planCellDrafts) return [];
+  return Object.entries(planCellDrafts).filter(([id, proof]) =>
+    !proof.unverified && proof.generation !== null && proof.generation === metadata.generation && proof.observedRevision <= metadata.revision
+    && readField(draft, pathFor(id)).value === proof.text);
+}
+
+/** The moment of the words this Save takes from each cell. Words without one are compared by their version alone. */
+export function capturePlanCellStamps(checkpoint: SessionCheckpoint): Record<string, PlanCellStamp> {
+  return Object.fromEntries(provenPlanCells(checkpoint).flatMap(([id, { time, observedRevision, follows }]) =>
+    time === undefined ? [] : [[id, { time, observedRevision, ...(follows && { follows }) }] as const]));
 }
 
 /** Build a selected Save from the previous submitted value, without copying private sibling drafts. */
