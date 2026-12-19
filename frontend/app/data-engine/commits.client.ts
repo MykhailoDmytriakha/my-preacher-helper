@@ -3,6 +3,7 @@
 import { hasAcceptedProjectionCandidates } from './acceptedProjectionIndex';
 import { cancellationScope } from './atomicCommits';
 import { PendingStartupAutosave } from './automaticDraftResume';
+import { readWaitingNoteRoot } from './blockedNoteQueue.client';
 import { isCapturedTransferReplay, planCaptureTransfer } from './captureTransfer';
 import { checkpointKey, deleteCheckpointRecord, withClosedActionComparison, writeCheckpointRecord, writeChoiceCheckpoints } from './checkpointStorage.client';
 import { closedManualSave } from './closedManualSave';
@@ -386,6 +387,8 @@ export function createIndexedDbCommitStore(collect: CommitCollector = collectCom
     validatesClosedManualSource: true,
     validatesMembershipChoiceSource: true,
     list: owner => listWithLegacyRepair(owner, list(owner)),
+    readWaitingNoteRoot: (owner, hint) => transaction('readonly', (store, read, done) =>
+      readWaitingNoteRoot(store, read, owner, hint, done)),
     listForAcceptedProjections: owner => listWithLegacyRepair(owner, transaction<CommitRequest[]>('readonly', (store, read, done) => {
       hasAcceptedProjectionCandidates(store, read, owner, possible => {
         if (possible) readCommitRows(store, read, owner, done);

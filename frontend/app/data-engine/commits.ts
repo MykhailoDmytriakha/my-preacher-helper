@@ -12,6 +12,7 @@ import { sameAnalysisFrame } from './analysisReshapeFields';
 import { advanceAtomicCommit, atomicParticipants, cancellationScope, cancelActionCommits, canCancelSavedIntent, initializeCommit, orderActionProjections, type AtomicCommitIdentity } from './atomicCommits';
 import { isFirstBookMarksDraft } from './bibleMarksCreation';
 import { captureBibleMarkStroke, restoreBibleMarkAncestor, withBibleMarkStroke, type CapturedBibleMarkStroke } from './bibleMarkStroke';
+import { waitingNoteQueue, type WaitingNoteQueue } from './blockedNoteQueue';
 import { prepareCommandActionTimes } from './commandActionTimes';
 import { MAX_COMMAND_BYTES } from './commandSize';
 import { matchesCommentKindRequest, type CommentKindObservation } from './commentKindAction';
@@ -312,6 +313,8 @@ export interface CommitStore {
   /** The native choice transaction can compare its original closed manual form. */
   validatesClosedManualSource?: true;
   list(owner: string): Promise<CommitRequest[]>;
+  /** Only for local preparation. A null result requires the ordinary full read. */
+  readWaitingNoteRoot?(owner: string, candidate: WaitingNoteQueue): Promise<CommitRequest | null>;
   /** Return no rows only when the store can prove that there is no accepted projection work. */
   listForAcceptedProjections?(owner: string): Promise<CommitRequest[]>;
   /** Screen editors use fresh IDs. A one-shot tag creation can resume the exact stored draft. */
@@ -513,6 +516,8 @@ function hasExternalIntent(snapshot: ResourceSnapshot, intended: DocumentData | 
   return Boolean(documentReferenceResources(snapshot.resource, snapshot.value, intended).length
     || requiredDomainTargets(snapshot, intended).length);
 }
+
+type BatchScope = 'offline-head' | 'delivery-step' | 'full';
 
 type DeliveryChains = {
   knownIds: ReadonlySet<string>;
@@ -794,6 +799,7 @@ export class CommitQueue {
   private runningGeneration = 0;
   private requested = false;
   private deliveryRequested = false;
+  private waitingNote: WaitingNoteQueue | null = null;
 
   constructor(private readonly options: {
     store: CommitStore;
@@ -807,7 +813,12 @@ export class CommitQueue {
   }) {}
 
   setOwner(owner: string | null): void {
-    if (owner !== this.owner) { this.receipts.reset(); this.emittedRevisions.clear(); this.owner = owner; this.generation += 1; }
+    if (owner === this.owner) return;
+    this.waitingNote = null;
+    this.receipts.reset();
+    this.emittedRevisions.clear();
+    this.owner = owner;
+    this.generation += 1;
   }
 
   subscribe(listener: (event: CommitEvent) => void): () => void {
@@ -952,6 +963,7 @@ export class CommitQueue {
 
   private async captureSaved(owner: string, editorId: string, captured: SessionCheckpoint, options: CommitSaveOptions | undefined,
     check: (stored?: CommitRequest) => void, publish: (request: CommitRequest) => void): Promise<CommitRequest | null> {
+    const generation = this.generation;
     let intent = clone(captured);
     let frozenOptions = freezeSaveOptions(options);
     if (frozenOptions?.transfer && (!this.options.store.createWithTransfer || !frozenOptions.checkpoint)) {
@@ -1055,6 +1067,7 @@ export class CommitQueue {
     const result = await capture(record);
     check(result.request);
     result.retired.forEach(publish);
+    this.rememberOfflineChain(owner, generation, records, result.request);
     publish(result.request);
     return clone(result.request);
   }
@@ -1468,6 +1481,29 @@ export class CommitQueue {
     saved.forEach(record => this.emit(record)); this.requested = true; return clone(saved);
   }
 
+  private rememberOfflineChain(owner: string, generation: number, records: CommitRequest[], saved: CommitRequest): void {
+    if (!this.current(owner, generation)) return;
+    this.waitingNote = this.options.store.readWaitingNoteRoot && this.options.canDeliver?.() === false
+      ? waitingNoteQueue(records, saved) : null;
+  }
+
+  private async readBatch(owner: string, generation: number, chains: DeliveryChains | null):
+    Promise<{ records: CommitRequest[]; scope: BatchScope }> {
+    const hint = this.waitingNote;
+    this.waitingNote = null;
+    if (chains) {
+      const step = await this.readChainStep(owner, chains);
+      this.assertCurrent(owner, generation);
+      if (step) return { records: step, scope: 'delivery-step' };
+    } else if (!this.deliveryRequested && hint && this.options.store.readWaitingNoteRoot) {
+      const head = await this.options.store.readWaitingNoteRoot(owner, hint);
+      this.assertCurrent(owner, generation);
+      // A reconnect during the check needs the entire queue for delivery.
+      if (head && !this.deliveryRequested) return { records: [head], scope: 'offline-head' };
+    }
+    return { records: await this.options.store.list(owner), scope: 'full' };
+  }
+
   /** Local preparation is permitted offline; transport delivery follows engine lifecycle. */
   async drain(deliver: boolean): Promise<void> {
     this.requested = true;
@@ -1487,17 +1523,16 @@ export class CommitQueue {
       let chains: DeliveryChains | null = null;
       do {
         this.requested = false;
-        const step: CommitRequest[] | null = chains && await this.readChainStep(owner, chains);
+        const { records, scope } = await this.readBatch(owner, generation, chains);
         this.assertCurrent(owner, generation);
-        const records: CommitRequest[] = step ?? await this.options.store.list(owner);
-        this.assertCurrent(owner, generation);
-        if (step && chains) chains.next += 1;
-        else chains = this.deliveryRequested && this.options.store.readChainStep ? ordinaryDeliveryChains(records) : null;
+        const deliveryStep = scope === 'delivery-step';
+        if (deliveryStep && chains) chains.next += 1;
+        else chains = scope === 'full' && this.deliveryRequested && this.options.store.readChainStep ? ordinaryDeliveryChains(records) : null;
         records.forEach(request => this.receipts.observe(request));
-        const batch = await this.advanceBatch(records, owner, generation, failures, races, attempted, step !== null);
+        const batch = await this.advanceBatch(records, owner, generation, failures, races, attempted, scope);
         races = batch.races;
-        // A narrow step never declares the full queue exhausted.
-        this.requested = this.requested || batch.changed || step !== null;
+        // A delivery step never declares the full queue exhausted.
+        this.requested = this.requested || batch.changed || deliveryStep;
       } while (this.requested && this.current(owner, generation));
       // Every request that failed, each about its own document (BUG-20261003-background-failure-without-address).
       if (failures.size) throw new AddressedFailures([...failures.values()]);
@@ -1684,7 +1719,7 @@ export class CommitQueue {
   }
 
   private async advanceBatch(records: CommitRequest[], owner: string, generation: number,
-    failures: Map<string, AddressedFailure>, races: number, attempted: Set<string>, narrow: boolean) {
+    failures: Map<string, AddressedFailure>, races: number, attempted: Set<string>, scope: BatchScope) {
     let changed = false;
     const advancedOperations = new Set<string>();
     const awaiting = new Map<string, { request: CommitRequest; apply: (result: CommandResult) => Promise<boolean> }>();
@@ -1716,7 +1751,7 @@ export class CommitQueue {
         changed = await this.advanceRequest(record, records, owner, generation, ready, trackAnswer, deletion) || changed;
       } catch (error) { onFailure(record, error); }
     }
-    const journal = this.deliveryRequested ? await this.deliverBatch(owner, generation, attempted, ready, narrow, awaiting, records) : [];
+    const journal = this.deliveryRequested ? await this.deliverBatch(owner, generation, attempted, ready, scope, awaiting, records) : [];
     for (const entry of journal) {
       if (!['acknowledged', 'conflict', 'refused'].includes(entry.state)) continue;
       const answer = awaiting.get(entry.command.operationId);
@@ -1731,11 +1766,13 @@ export class CommitQueue {
   }
 
   private async deliverBatch(owner: string, generation: number, attempted: Set<string>,
-    ready: ReturnType<typeof referenceReadiness>, narrow: boolean, submitted: ReadonlyMap<string, unknown>, records: readonly CommitRequest[]) {
+    ready: ReturnType<typeof referenceReadiness>, scope: BatchScope, submitted: ReadonlyMap<string, unknown>, records: readonly CommitRequest[]) {
+    // A reconnect while advancing the head requests another pass. Never send against a partial view.
+    if (scope === 'offline-head') return [];
     await this.options.runtime.drain(attempted, this.options.canDeliver ?? (() => true), command => {
       const references = commandReferenceResources(command);
       if (hasPendingOccasionTopicWrites(command, records)) return false;
-      return (!narrow || (submitted.has(command.operationId) && !references.length)) && ready(references, command.operationId);
+      return (scope === 'full' || (submitted.has(command.operationId) && !references.length)) && ready(references, command.operationId);
     });
     this.assertCurrent(owner, generation);
     const journal = await this.options.runtime.list();
