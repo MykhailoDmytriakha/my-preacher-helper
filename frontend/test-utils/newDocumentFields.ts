@@ -299,7 +299,7 @@ export const typedFields: Field[] = [
   typedField('the title of a council', 'councils', 'title', words),
   typedField('the date of a council', 'councils', 'date', index => `2026-12-${10 + index}`),
   { name: 'the end of a council', collection: 'councils', rowId: '', path: 'heldAt', fewValues: true,
-    at: index => ({ heldAt: _held, ...document }) => index % 2 ? { ...document, status: 'held', heldAt: `2026-12-1${index}T12:00:00.000Z` } : { ...document, status: 'preparing' },
+    at: index => ({ heldAt: _held, ...document }) => index % 2 ? { ...document, status: 'held', heldAt: `2026-12-${10 + index}T12:00:00.000Z` } : { ...document, status: 'preparing' },
     read: document => document.heldAt ?? null, action: time => ({ kind: 'council-lifecycle', time }) },
   typedField('the title of a note', 'studyNotes', 'title', words),
   typedField('the text of a note', 'studyNotes', 'content', words),
@@ -437,12 +437,12 @@ const preachStatus = (index: number) => index % 2 ? 'preached' : 'planned';
 /** `/sermons/[id]` and its structure, plan, scratch and preparation pages. */
 export const moreSermonFields: Field[] = [
   inRichSermon('the day of a preaching date', 'preachDates.id:day.date', { // EnginePreachDateModal, edit
-    at: index => document => patchRow(document, 'preachDates', 'day', { date: `2026-12-1${index}` }), read: document => rowOf(document, 'preachDates', 'day')?.date,
+    at: index => document => patchRow(document, 'preachDates', 'day', { date: `2026-12-${10 + index}` }), read: document => rowOf(document, 'preachDates', 'day')?.date,
     write: inForm('preach-date:edit:day', [['preachDates'], ['isPreached']], ({ time }) => time ? { rowId: 'day', time } : undefined) }),
   inRichSermon('the planned day in the sermon card', 'preachDates.id:day.date', { // EngineEditSermonModal
-    at: index => document => patchRow(document, 'preachDates', 'day', { date: `2026-12-1${index}` }), read: document => rowOf(document, 'preachDates', 'day')?.date,
+    at: index => document => patchRow(document, 'preachDates', 'day', { date: `2026-12-${10 + index}` }), read: document => rowOf(document, 'preachDates', 'day')?.date,
     write: inForm('sermon-metadata', ['title', 'verse', 'church', 'preachDates'].map(field => [field]), ({ time, index }) => ({ documentMetadata: { time,
-      ...(time && { dateAction: { rowId: 'day', after: `2026-12-1${index}`, time } }) } })) }),
+      ...(time && { dateAction: { rowId: 'day', after: `2026-12-${10 + index}`, time } }) } })) }),
   inRichSermon('the preached mark of a date', 'preachDates.id:day.status', { // EnginePreachDateModal, mark and unmark
     at: index => document => ({ ...patchRow(document, 'preachDates', 'day', { status: preachStatus(index) }), isPreached: index % 2 === 1 }),
     read: document => rowOf(document, 'preachDates', 'day')?.status,
@@ -529,7 +529,7 @@ export const moreGroupFields: Field[] = [
   { name: 'the order of the steps', collection: 'groups', keeps: keepsPlace, rowId: '', path: 'flow', opening: richGroup, // moveStep
     at: index => document => ({ ...document, flow: movedTo(rowsAt(document, 'flow'), 'step', index).map((row, at) => ({ ...row, order: at + 1 })) }), read: document => order(rowsAt(document, 'flow')),
     write: committed(({ draft, version, time }, after) => ({ kind: 'group-flow-step-placement', move: captureGroupStepPlacement(draft.flow, after.flow, 'step', version.generation, version.revision, time)! })) },
-  meetingField('the date of a meeting', 'date', index => `2026-12-1${index}`),
+  meetingField('the date of a meeting', 'date', index => `2026-12-${10 + index}`),
   meetingField('the place of a meeting', 'location', words),
   meetingField('the audience of a meeting', 'audience', words),
 ];
