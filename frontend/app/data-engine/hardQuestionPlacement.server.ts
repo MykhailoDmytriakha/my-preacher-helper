@@ -1,4 +1,5 @@
 import { boundedActionTime, compareActionTime } from './actionClock';
+import { displacedPlacement, type DisplacedPlacement } from './displacedPlacement';
 import { equalValues, object, readField } from './fieldValues';
 import { applyHardQuestionPlaceChanges, hardQuestionPlaceDelta, hardQuestionPlaceParts, hardQuestionPlacementConflict,
   hardQuestionPlacementField, isHardQuestionPlace, matchesHardQuestionPlacement, readHardQuestionPlace } from './hardQuestionPlacement';
@@ -11,7 +12,13 @@ import type { ConflictDetail, DataCommand, DocumentData, ResourceSnapshot } from
 type Update = Extract<DataCommand, { kind: 'update' }>;
 type PlacementWrite = Pick<HardQuestionPlacement, 'before' | 'after' | 'time'> & { operationId: string };
 type PlacementProof = PlacementWrite & { revision: number; openings?: HardQuestionPlace[]; incomplete?: true };
-type PlacementPlan = { command: DataCommand; uncertain: ConflictDetail[]; proof?: PlacementWrite };
+export const QUESTION_PLACEMENT_HISTORY = '_questionPlacementHistory';
+type PlacementPlan = {
+  command: DataCommand;
+  uncertain: ConflictDetail[];
+  proof?: PlacementWrite;
+  displaced?: DisplacedPlacement<HardQuestionPlace>;
+};
 type DestinationExists = (place: HardQuestionPlace) => Promise<boolean>;
 const PROOF = 'hardQuestionPlacement';
 const MAX_OPENINGS = 8;
@@ -87,6 +94,22 @@ async function orderLegacyPlacement(command: Update, current: DocumentData, stor
   return { command: rewritePlacement(command, current, destination, false), uncertain: [] };
 }
 
+function sawPlacement(move: HardQuestionPlacement, stored: HardQuestionPlace, revision: number, prior?: PlacementProof) {
+  return equalValues(move.before, stored) && (move.observedRevision === revision || Boolean(prior && (
+    move.observedRevision >= prior.revision || (!move.reviewed && prior.operationId === move.predecessorOperationId)
+  )));
+}
+
+function comparePlacements(move: HardQuestionPlacement, prior: PlacementProof | undefined, stored: HardQuestionPlace,
+  observes: boolean, sameDestination: boolean) {
+  if (observes || !move.time || !prior?.time) return { order: 0 };
+  const order = compareActionTime(move.time, prior.time);
+  const { themeId, groupId, rank } = move.after;
+  const displaced = !sameDestination && order !== 0
+    ? displacedPlacement(stored, { themeId, groupId, rank }, prior.time, move.time, order > 0) : undefined;
+  return { order, displaced };
+}
+
 /** A theme, group and rank form one destination. No branch merges those fields independently. */
 export async function orderHardQuestionPlacement(command: DataCommand, current: ResourceSnapshot, raw: unknown,
   serverMs: number, exists: DestinationExists): Promise<PlacementPlan> {
@@ -104,22 +127,19 @@ export async function orderHardQuestionPlacement(command: DataCommand, current: 
   const destinationExists = () => sameContainer(move.after, stored) ? true : exists(move.after);
   const conflict = async () => holdPlacement(command, current.value!, move.before, move.after, stored, !await destinationExists());
   if (move.observedRevision > revision) return conflict();
-  const sameOpening = equalValues(move.before, stored);
   const sameDestination = equalValues(move.after, stored);
-  const observes = sameOpening && (move.observedRevision === revision || Boolean(prior && (
-    move.observedRevision >= prior.revision || (!move.reviewed && prior.operationId === move.predecessorOperationId)
-  )));
-  const order = move.time && prior?.time ? compareActionTime(move.time, prior.time) : 0;
+  const observes = sawPlacement(move, stored, revision, prior);
   const unrelatedBases = move.before.themeId === stored.themeId && move.after.themeId === stored.themeId;
   const keepStored = () => ({ command: rewritePlacement(command, current.value!, stored, !unrelatedBases), uncertain: [] });
   if (!observes && move.reviewed) return sameDestination ? keepStored() : conflict();
+  const { order, displaced } = comparePlacements(move, prior, stored, observes, sameDestination);
   if (!observes) {
     if (sameDestination && order <= 0) return keepStored();
-    if (order < 0) return keepStored();
+    if (order < 0) return { ...keepStored(), displaced };
     if (order === 0) return conflict();
   }
   if (!await destinationExists()) return holdPlacement(command, current.value, move.before, move.after, stored, true);
-  return { command: rewritePlacement(command, current.value, move.after, !unrelatedBases), uncertain: [],
+  return { command: rewritePlacement(command, current.value, move.after, !unrelatedBases), uncertain: [], displaced,
     proof: { before: stored, after: move.after, time: move.time, operationId: command.operationId } };
 }
 

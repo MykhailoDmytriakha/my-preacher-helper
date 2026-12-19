@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { DeviceWorld, sermonRef, sermonValue, type WorldDevice } from '@test-utils/deviceWorld';
 
+import type { ActionTime } from '@/data-engine/actionClock';
 import type { ManagedEditor } from '@/data-engine/engine';
 import type { DocumentData } from '@/data-engine/types';
 
@@ -53,19 +54,50 @@ async function pair(clocks: boolean | 'overlap' = true, start = opening) {
     }));
     await world.settle();
   };
-  return { rename, mac: (id: string, index: number) => move(mac, onMac, id, index), phone: (id: string, index: number) => move(phone, onPhone, id, index), finish };
+  const saveTitle = async () => {
+    await phone.saveField(sermonRef, 'title', 'Edited separately');
+    await world.settle();
+  };
+  return { rename, saveTitle, mac: (id: string, index: number) => move(mac, onMac, id, index), phone: (id: string, index: number) => move(phone, onPhone, id, index), finish };
 }
 
-it('keeps the later place of the same card, whichever move arrives last', async () => {
-  const late = await pair();
-  await late.mac('a', 1);
-  await late.phone('a', 3);
-  expect(await late.finish()).toEqual({ order: 'bcdae', questions: [] });
-  world.dispose();
-  const early = await pair();
-  await early.phone('a', 3);
-  await early.mac('a', 1);
-  expect(await early.finish()).toEqual({ order: 'bacde', questions: [] });
+it.each([false, true].flatMap(offlineLater => ['none', 'before', 'after'].map(title => ({ offlineLater, title }))))(
+  'retains the earlier gap of the same card, offline later: $offlineLater, title save: $title', async ({ offlineLater, title }) => {
+    const pairOfMoves = await pair();
+    if (!offlineLater) await pairOfMoves.mac('a', 1);
+    if (title === 'before') await pairOfMoves.saveTitle();
+    await pairOfMoves.phone('a', 3);
+    if (title === 'after') await pairOfMoves.saveTitle();
+    if (offlineLater) await pairOfMoves.mac('a', 1);
+    expect(await pairOfMoves.finish()).toEqual({ order: offlineLater ? 'bacde' : 'bcdae', questions: [] });
+    if (title !== 'none') expect((await world.snapshot(sermonRef)).value!.title).toBe('Edited separately');
+    const location = { outlinePointId: 'point', subPointId: null };
+    const macGap = { previous: 'b', next: 'c' }, phoneGap = { previous: 'd', next: 'e' };
+    const history = world.history(sermonRef) as Array<{ path: string; actionTime: ActionTime; winnerActionTime: ActionTime }>;
+    expect(history).toMatchObject([{
+      path: expect.stringContaining('/_thoughtCardOrderHistory/'),
+      generation: (await world.snapshot(sermonRef)).metadata!.generation, rowId: 'a', rowCreatedAt: '2026-12-07',
+      section: 'main', location, earlier: offlineLater ? phoneGap : macGap, kept: offlineLater ? macGap : phoneGap,
+      actionTime: { latestMs: expect.any(Number) }, winnerActionTime: { earliestMs: expect.any(Number) },
+    }]);
+    expect(history[0].actionTime.latestMs).toBeLessThan(history[0].winnerActionTime.earliestMs);
+  });
+
+it('does not reconstruct a gap across a different opening order', async () => {
+  const { mac, phone, finish } = await pair();
+  await mac('a', 1);
+  await phone('e', 0);
+  await phone('a', 3);
+  expect(await finish()).toEqual({ order: 'ebcad', questions: [] });
+  expect(world.history(sermonRef)).toEqual([]);
+});
+
+it('does not retain identical destinations as competing moves', async () => {
+  const { mac, phone, finish } = await pair();
+  await mac('a', 1);
+  await phone('a', 1);
+  expect(await finish()).toEqual({ order: 'bacde', questions: [] });
+  expect(world.history(sermonRef)).toEqual([]);
 });
 
 it('orders every queued move of the card, not only the first', async () => {
@@ -82,6 +114,7 @@ it('asks when the moves of the same card have no time', async () => {
   await phone('a', 3);
   await mac('a', 2);
   expect(await finish()).toEqual({ order: 'bcdae', questions: ['mac: conflict'] });
+  expect(world.history(sermonRef)).toEqual([]);
 });
 
 it.each([false, true])('keeps both independent moves with later words (reverse delivery %s)', async reverse => {
@@ -95,6 +128,7 @@ it.each([false, true])('keeps both independent moves with later words (reverse d
   }
   await rename();
   expect(await finish()).toEqual({ order: 'ebacd', questions: [] });
+  expect(world.history(sermonRef)).toEqual([]);
   const saved = (await world.snapshot(sermonRef)).value!;
   expect(saved.thoughtsBySection).toEqual(board([...'ebacd']));
   expect(saved.title).toBe('Title from the phone');
@@ -129,16 +163,18 @@ it('asks when each gesture breaks the other chosen gap', async () => {
   expect(await finish()).toEqual({ order: 'adbce', questions: ['mac: conflict'] });
 });
 
-it('cannot attribute a changed board to the latest card stamp without both exact orders', async () => {
+it.each([false, true])('does not invent a gap when the board receipt is missing, same card: %s', async same => {
   const { mac, phone, finish } = await pair();
   await mac('a', 1);
-  await phone('e', 0);
+  if (same) await phone('a', 3);
+  else await phone('e', 0);
   const path = 'sermons/' + sermonRef.id;
   const raw = world.server.documents.get(path)! as DocumentData;
   const metadata = { ...raw._dataEngine as DocumentData };
   delete metadata.lastCardMove;
   world.server.documents.set(path, { ...raw, _dataEngine: metadata });
-  expect(await finish()).toEqual({ order: 'eabcd', questions: ['mac: conflict'] });
+  expect(await finish()).toEqual(same ? { order: 'bcdae', questions: [] } : { order: 'eabcd', questions: ['mac: conflict'] });
+  expect(world.history(sermonRef)).toEqual([]);
 });
 
 it('does not decide between two different cards placed in the same gap', async () => {

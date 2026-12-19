@@ -694,6 +694,22 @@ describe('a question', () => {
     expect(screen.getByRole('heading', { name: 'hardQuestions.basis.places' })).toHaveClass('text-lg');
   });
 
+  it.each(['group', 'theme', 'without theme'])('changes the address only when the move changes the theme: %s', async destination => {
+    mockThemes = [CLOTHES, theme('other', 2000)];
+    open('trousers', 'clothes', { userId: 'u', title: 'A question', themeId: 'clothes', groupId: 'g2', rank: 1 });
+    render(<HardQuestionPage />);
+    await chooseInMenu('hardQuestions.question.actions', 'hardQuestions.question.move');
+    const dialog = await screen.findByRole('dialog', { name: 'hardQuestions.dialogs.moveQuestion' });
+    const [themePicker, groupPicker] = within(dialog).getAllByRole('combobox');
+    if (destination === 'group') fireEvent.change(groupPicker, { target: { value: 'g1' } });
+    else fireEvent.change(themePicker, { target: { value: destination === 'theme' ? 'other' : '' } });
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'hardQuestions.dialogs.move' })); });
+    expect(mockActions.placeQuestion).toHaveBeenCalledTimes(1);
+    expect(dialog).not.toBeInTheDocument();
+    if (destination === 'group') expect(mockReplace).not.toHaveBeenCalled();
+    else expect(mockReplace).toHaveBeenCalledWith('/care/questions/' + (destination === 'theme' ? 'other' : 'none') + '/trousers');
+  });
+
   it('a move that fails says so and keeps the window with its choice (Codex review 2026-11-27)', async () => {
     open('trousers', 'clothes', { userId: 'u', title: 'Можно ли носить брюки?', themeId: 'clothes', groupId: 'g2', rank: 1, short: 'Нет.' });
     mockActions.placeQuestion.mockImplementationOnce(() => Promise.reject(new Error('gone')));

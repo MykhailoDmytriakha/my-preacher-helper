@@ -49,15 +49,44 @@ function seed(question: DocumentData = opening) {
       _dataEngine: { ...metadata, generation: id + '-opening' } });
   }
   db.documents.set(`${resource.collection}/${resource.id}`, { ...question, _dataEngine: metadata });
+  return () => [...db.documents]
+    .filter(([key]) => key.startsWith(`${resource.collection}/${resource.id}/_questionPlacementHistory/`))
+    .map(([, entry]) => entry);
 }
 
 it.each([['older', 25], ['later', 125]] as const)('takes one complete destination when the %s move arrives second with the same rank', async (order, time) => {
-  seed();
+  const history = seed();
   expect(await place('to-theme-b', themeB, 75)).toMatchObject({ kind: 'acknowledged' });
   expect(await place('to-group-in-theme-a', groupA, time)).toMatchObject({ kind: 'acknowledged' });
   const stored = (await readDocument(owner, resource)).value!;
   expect({ themeId: stored.themeId, groupId: stored.groupId ?? null, rank: stored.rank }).toEqual(order === 'later' ? groupA : themeB);
   expect(stored.detail).toBe(opening.detail);
+  const incomingWins = order === 'later';
+  expect(history()).toEqual([expect.objectContaining({
+    generation: metadata.generation, earlier: incomingWins ? themeB : groupA, kept: incomingWins ? groupA : themeB,
+    actionTime: clock(Math.min(75, time)), winnerActionTime: clock(Math.max(75, time)),
+  })]);
+  expect(await place('to-group-in-theme-a', groupA, time)).toMatchObject({ kind: 'acknowledged' });
+  expect(history()).toHaveLength(1);
+});
+
+it('retains the earlier rank within one theme without copying unrelated note content', async () => {
+  const history = seed();
+  const kept = { ...before, rank: 4000 }, earlier = { ...before, rank: 2000 };
+  const old = { ...earlier, detail: 'Unrelated note' };
+  expect(await place('rank-on-phone', kept, 75)).toMatchObject({ kind: 'acknowledged' });
+  expect(await place('rank-offline', old, 25)).toMatchObject({ kind: 'acknowledged' });
+  expect((await readDocument(owner, resource)).value!.rank).toBe(kept.rank);
+  expect(history()).toEqual([expect.objectContaining({ earlier, kept })]);
+  expect(JSON.stringify(history())).not.toContain(old.detail);
+});
+
+it('records no displaced question for the same destination or for an undecided move', async () => {
+  const history = seed();
+  expect(await place('first-b', themeB, 75)).toMatchObject({ kind: 'acknowledged' });
+  expect(await place('again-b', themeB, 125)).toMatchObject({ kind: 'acknowledged' });
+  expect(await place('unknown-a', groupA, null)).toMatchObject({ kind: 'conflict' });
+  expect(history()).toEqual([]);
 });
 
 it('holds two entire destinations for a choice when it cannot order the two moves', async () => {

@@ -23,10 +23,6 @@ const reviewed = 'a decision of the council changes only after a look at the rec
 const known: Record<string, { verdict: string; because: string }> = {
   'the outcome of a council section': { verdict: asks, because: reviewed },
   'the option a council accepted': { verdict: asks, because: reviewed },
-  'the order of the thoughts of a point': { verdict: forgotten, because: 'no history keeps the place of a card within its point' },
-  'the place of a sketch': { verdict: forgotten, because: 'no history keeps the place of a sketch' },
-  'the group of a question': { verdict: forgotten, because: 'no history keeps the place of a question' },
-  'the order of the questions': { verdict: forgotten, because: 'no history keeps the place of a question' },
   'the key fragments of a thought': { verdict: joined, because: 'a list of fragments keeps what either device marked' },
   'the repeated words': { verdict: joined, because: 'a list of words keeps what either device added' },
   'another wording of a question': { verdict: joined, because: 'a list of wordings keeps what either device added' },

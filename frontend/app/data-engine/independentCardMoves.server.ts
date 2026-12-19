@@ -3,18 +3,24 @@ import { createHash } from 'node:crypto';
 import { projectServiceOrderStep, stepGap } from '@/utils/serviceOrderStepPlacement';
 
 import { compareActionTime } from './actionClock';
+import { displacedPlacement } from './displacedPlacement';
 import { equalValues, object } from './fieldValues';
 import { carryRowOrder, matchesRowMoves } from './movedRows';
 import { isValidIdentifier } from './protocol';
 import { readRowDetailProof } from './rowDetailOrder.server';
 import { readThoughtLocation, THOUGHT_PLACEMENT_POLICY, thoughtOutlineDestinations } from './thoughtPlacementAction';
 
+import type { DisplacedPlacement } from './displacedPlacement';
 import type { RowDetailAction } from './rowDetailAction';
 import type { ThoughtLocation } from './thoughtPlacementAction';
 import type { DataCommand, DocumentData, ResourceSnapshot, ServiceOrderStepGap } from './types';
 
 type Update = Extract<DataCommand, { kind: 'update' }>;
 type Move = RowDetailAction<ThoughtLocation>;
+export const THOUGHT_CARD_ORDER_HISTORY = '_thoughtCardOrderHistory';
+type DisplacedCard = DisplacedPlacement<ServiceOrderStepGap> & {
+  rowId: string; rowCreatedAt: string; location: ThoughtLocation; section: string;
+};
 type BoardProof = { rowId: string; digest: string };
 type Row = { id: string };
 const isBoardProof = (value: unknown): value is BoardProof => object(value) && isValidIdentifier(value.rowId)
@@ -42,6 +48,12 @@ function placeAfterFirst(first: Row[], { stepId, destination }: { stepId: string
   return projected && equalValues(stepGap(projected, stepId), gap) ? projected : undefined;
 }
 
+function pointSection(outline: unknown, location: ThoughtLocation) {
+  const id = location.subPointId ?? location.outlinePointId;
+  const node = id && thoughtOutlineDestinations(outline).get(id);
+  return node && equalValues(node.location, location) ? node.section : undefined;
+}
+
 function pointRows(thoughts: unknown[], location: ThoughtLocation) {
   const group = new Map<string, string>();
   for (const row of thoughts) {
@@ -52,21 +64,41 @@ function pointRows(thoughts: unknown[], location: ThoughtLocation) {
   return group;
 }
 
-/** Only one captured, timed reorder of cards under the same point. The two board aliases must tell the same story. */
-export function planIndependentCards(command: Update, current: ResourceSnapshot, raw: unknown, move: Move):
-  { command: Update; boardProof?: BoardProof } | undefined {
-  const live = current.value, revision = current.metadata?.revision;
-  const location = move.before, nodeId = location.subPointId ?? location.outlinePointId;
-  if (!live || !revision || !nodeId || !equalValues(location, move.after) || !Array.isArray(live.thoughts)
-    || !object(live.structure) || !equalValues(live.structure, live.thoughtsBySection)) return;
-  const node = thoughtOutlineDestinations(live.outline).get(nodeId);
-  if (!node || !equalValues(node.location, location)) return;
-  const { section } = node;
+// Both representations must describe the same edit before either can establish the chosen gap.
+function capturedBoards(command: Update) {
   const boards = command.changes.filter(change => change.path.length === 1 && boardKey(change.path[0]));
   if (boards.length !== 2 || boards[0].path[0] === boards[1].path[0] || !equalValues(boards[0].before, boards[1].before)
     || !equalValues(boards[0].after, boards[1].after)) return;
   const before = boards[0].before.value, after = boards[0].after.value;
   if (!object(before) || !object(after)) return;
+  return { boards, before, after };
+}
+
+function priorCardMove(raw: unknown, move: Move, group: ReadonlyMap<string, string>, revision: number, sameCard: boolean) {
+  const previous = object(raw) ? raw.lastCardMove : undefined;
+  if (!isBoardProof(previous) || (previous.rowId === move.rowId) !== sameCard) return;
+  const born = group.get(previous.rowId);
+  if (!born) return;
+  const proof = readRowDetailProof(raw, THOUGHT_PLACEMENT_POLICY, 'outlineLocation', previous.rowId, born, move.before, undefined, revision);
+  if (!proof?.time || proof.revision <= move.observedRevision) return;
+  // A title edit before the saved gesture can advance the revision without changing either card order.
+  // Two independent moves still require the very same opening revision before we combine them.
+  const openingRevision = proof.revision - 1;
+  if (!sameCard && openingRevision !== move.observedRevision) return;
+  return { ...previous, born, openingRevision, time: proof.time };
+}
+
+/** Only one captured, timed reorder of cards under the same point. */
+export function planCardMoves(command: Update, current: ResourceSnapshot, raw: unknown, move: Move, sameCardIncomingWins?: boolean):
+  { command: Update; boardProof?: BoardProof; displacedCard?: DisplacedCard } | undefined {
+  const live = current.value, revision = current.metadata?.revision;
+  const location = move.before;
+  if (!live || !revision || !equalValues(location, move.after) || !Array.isArray(live.thoughts)
+    || !object(live.structure) || !equalValues(live.structure, live.thoughtsBySection)) return;
+  const section = pointSection(live.outline, location);
+  const captured = capturedBoards(command);
+  if (!section || !captured) return;
+  const { boards, before, after } = captured;
   const group = pointRows(live.thoughts, location);
   const opening = rows(before, section), proposed = rows(after, section), stored = rows(live.structure, section);
   if (!opening || !proposed || !stored || !group || group.get(move.rowId) !== move.rowCreatedAt) return;
@@ -80,23 +112,27 @@ export function planIndependentCards(command: Update, current: ResourceSnapshot,
   if (!incoming) return;
 
   // The placement proof records the author and time, but not the order of the cards. Bind just one pair of orders.
-  const digest = (rowId: string, placed: Row[]) => createHash('sha256').update(JSON.stringify([
-    current.metadata?.generation, move.observedRevision, rowId, section, location.outlinePointId, location.subPointId,
+  const digest = (rowId: string, placed: Row[], openingRevision: number) => createHash('sha256').update(JSON.stringify([
+    current.metadata?.generation, openingRevision, rowId, section, location.outlinePointId, location.subPointId,
     original.map(({ id }) => [id, group.get(id)]), placed.map(row => row.id),
   ])).digest('base64url');
-  if (move.observedRevision === revision && equalValues(original, saved)) {
-    return { command, boardProof: { rowId: move.rowId, digest: digest(move.rowId, mine) } };
+  if (sameCardIncomingWins === undefined && move.observedRevision === revision && equalValues(original, saved)) {
+    return { command, boardProof: { rowId: move.rowId, digest: digest(move.rowId, mine, revision) } };
   }
-  const previous = object(raw) ? raw.lastCardMove : undefined;
-  if (!isBoardProof(previous) || previous.rowId === move.rowId
-    || previous.digest !== digest(previous.rowId, saved)) return;
-  const born = group.get(previous.rowId);
-  if (!born) return;
-  const proof = readRowDetailProof(raw, THOUGHT_PLACEMENT_POLICY, 'outlineLocation', previous.rowId, born, location, undefined, revision);
+  const previous = priorCardMove(raw, move, group, revision, sameCardIncomingWins !== undefined);
+  if (!previous || previous.digest !== digest(previous.rowId, saved, previous.openingRevision)) return;
   const prior = gesture(original, saved, previous.rowId);
-  if (!prior || !proof?.time || proof.revision !== move.observedRevision + 1 || equalValues(incoming.destination, prior.destination)) return;
-  const order = compareActionTime(move.time, proof.time);
+  if (!prior || equalValues(incoming.destination, prior.destination)) return;
+  const order = compareActionTime(move.time, previous.time);
   if (!order) return;
+  if (sameCardIncomingWins !== undefined) {
+    // The placement decision already selected the card. Keep both exact gaps only when the board proves the same pair.
+    if ((order > 0) !== sameCardIncomingWins) return;
+    return { command, displacedCard: {
+      rowId: move.rowId, rowCreatedAt: previous.born, section, location,
+      ...displacedPlacement(prior.destination, incoming.destination, previous.time, move.time, sameCardIncomingWins),
+    } };
+  }
   const result = order > 0 ? placeAfterFirst(saved, incoming) : placeAfterFirst(mine, prior);
   // A later gesture can already account for the whole result. Requiring a second
   // visible change here would ask only when the older move arrives last.

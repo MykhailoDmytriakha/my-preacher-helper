@@ -198,11 +198,16 @@ describe('Browser DataEngine lifecycle composition', () => {
 
   it('persists offline edits and resumes their journal delivery once a request reaches the server', async () => {
     const s = setup(); setOnline(false);
+    const persist = jest.fn(async () => true);
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: { persisted: async () => false, persist } });
     const browser = createBrowserDataEngine(); s.authCallbacks[0].next(user('owner')); await settle();
     const editor = await browser.engine.openEditor(resource, browser.editorId(resource));
     await editor.edit({ userId: 'owner', content: 'mine' }); await editor.save(); await settle();
     expect(s.transport.send).not.toHaveBeenCalled();
     expect([...s.records.values()]).toEqual([expect.objectContaining({ state: 'queued' })]);
+    // This device now holds the only copy, so the browser is asked to keep its storage.
+    expect(persist).toHaveBeenCalledTimes(1);
+    Reflect.deleteProperty(navigator, 'storage');
     // The phone announcing a network is not yet a connection (owner's rule 2): it makes the app knock.
     setOnline(true); window.dispatchEvent(new Event('online')); await settle();
     expect(s.transport.send).not.toHaveBeenCalled();

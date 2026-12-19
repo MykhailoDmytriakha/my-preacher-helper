@@ -4950,8 +4950,8 @@
     }
   },
   "connection": {
-    "offlineBanner": "Working offline. Your changes are saved on this device and will be sent when the connection returns.",
-    "serverUnavailableBanner": "The server is temporarily unavailable. You see what is saved on this device; your changes are kept here and will be sent when it is back. AI features are unavailable for now.",
+    "offlineBanner": "Working offline. Changes stay on this device and are sent when the app is open with a connection.",
+    "serverUnavailableBanner": "The server is temporarily unavailable. You see what is saved on this device; your changes are kept here and will be sent once it is back and the app is open. AI features are unavailable for now.",
     "sessionExpired": "Your session has expired. Sign in again to keep saving — your text stays on screen until then.",
     "offlineIconTitle": "No connection. Tap to check again.",
     "offlineIconLabel": "No connection — check again",
