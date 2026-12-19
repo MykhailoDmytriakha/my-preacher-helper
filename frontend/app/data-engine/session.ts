@@ -7,6 +7,7 @@ import { hasDifferentAnalysisPositionBasis, keepAnalysisReshapeFrame } from './a
 import { isLiveWholeAction, isRetiredActionDependent } from './atomicCommits';
 import { keepReviewedAuthoredLists } from './authoredListChoice';
 import { firstBookMarksIntent } from './bibleMarksCreation';
+import { copyCheckpoint, keepPending, keepSaved } from './checkpointCopy';
 import { prepareCommandActionTimes } from './commandActionTimes';
 import { commentPlaceValue, matchesCommentPlaceScope, replaceCommentReference } from './commentPlaceAction';
 import { readCommentPlaceComparison } from './commentPlaceChoice';
@@ -262,7 +263,7 @@ export class DataSession {
 
   static restore(checkpoint: SessionCheckpoint): DataSession {
     const session = new DataSession(checkpoint.confirmed);
-    session.state = { ...copy(checkpoint), conflicts: copy(checkpoint.conflicts ?? []) };
+    session.state = { ...copyCheckpoint(checkpoint), conflicts: copy(checkpoint.conflicts ?? []) };
     if (session.state.remoteCandidate && session.waitsForReturnedRowVersion(session.state.remoteCandidate)) {
       session.state.remoteCandidate = null;
       session.state.conflicts = [];
@@ -422,7 +423,7 @@ export class DataSession {
     this.state.editGeneration = this.reserveEditGeneration();
   }
 
-  checkpoint(): SessionCheckpoint { return copy(this.state); }
+  checkpoint(): SessionCheckpoint { keepPending(this.state.pending); return copyCheckpoint(this.state); }
   getState(): SessionCheckpoint { return this.checkpoint(); }
 
   /** Reserve a distinct Save identity while a removal is being written. */
@@ -676,10 +677,10 @@ export class DataSession {
 
   /** A durable save request owns its captured value, independently of later typing. */
   registerCommit(operationId: string, generation: number, value: DocumentData | null, preparedId?: string, autosaveActions?: AutosaveFieldActions & AutosaveRowFieldActions & Pick<CommitRequest, 'creationRowOpening' | 'creationFieldOpening' | 'outlinePointPlacement' | 'groupFlowStepPlacement' | 'councilTopicPlacement' | 'commentPlaceAction' | 'lineOpening' | 'planCellActions'>): void {
-    if (!this.state.pending[operationId]) this.state.pending[operationId] = { generation, value: copy(value) };
+    if (!this.state.pending[operationId]) this.state.pending[operationId] = { generation, value: keepSaved(value) };
     const pending = this.state.pending[operationId];
     // It carries the words of Saves in other branches: `answeredWords` must tell them from its own.
-    if (autosaveActions?.lineOpening && value) pending.screen ??= copy(value);
+    if (autosaveActions?.lineOpening && value) pending.screen ??= keepSaved(value);
     for (const target of autosaveFieldTargets(this.state.confirmed.resource.collection)) {
       const action = autosaveActions?.[target.action] ?? autosaveActions?.creationFieldOpening?.actions[target.action];
       if (action) Object.assign(pending, { [target.action]: copy(action) });
@@ -701,7 +702,7 @@ export class DataSession {
     const latest = latestQueued(this.state), follows = request.predecessor && this.state.pending[request.predecessor];
     this.registerCommit(request.id, this.state.editGeneration, request.value, request.command?.operationId);
     const before = latest && (latest !== follows || latest.screen) && shownAfter(latest);
-    if (before) this.state.pending[request.id].screen = onPage(before);
+    if (before) this.state.pending[request.id].screen = keepSaved(onPage(before));
   }
 
   /**
