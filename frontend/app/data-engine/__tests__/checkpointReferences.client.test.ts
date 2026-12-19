@@ -105,3 +105,32 @@ it('falls back to the exact identities when a bounded batch cannot cover this ed
   expect(storage.counts.rows).toBeLessThanOrEqual(6 * saves.length);
   expect((await checkpoints.read('owner', 'editor'))?.checkpoint.draft?.content).toBe('one more letter');
 });
+
+// BUG-20261219-long-note-queue-slow-after-reconnect. A closed editor can still refer to
+// the answered prefix, so those keys remain in the store as the new editor drains the tail.
+it.each([36, 48])('still checks keys in bulk after %i of sixty replies', async answered => {
+  const { storage, checkpoints } = setup();
+  const pending = saves.slice(answered);
+  const completedCommits = saves.slice(0, answered).map(save => save.id);
+  const copy = { ...record('latest words', 'reopened', pending), completedCommits };
+  await checkpoints.put(copy);
+  expect(storage.counts.gets + storage.counts.enumerations).toBeLessThanOrEqual(4);
+  expect(storage.counts.rows).toBeLessThanOrEqual(3 * saves.length);
+  const stored = await checkpoints.read('owner', 'reopened');
+  expect(Object.keys(stored!.checkpoint.pending)).toEqual(pending.map(save => save.id));
+  expect(stored?.completedCommits).toEqual(completedCommits);
+
+  // Neither the previous check nor the number of replies vouches for any waiting Save.
+  storage.rows.delete(JSON.stringify(commitRowKey(pending.at(-1)!)));
+  await expect(checkpoints.put({ ...copy, checkpoint: { ...copy.checkpoint, draft: null } }))
+    .rejects.toMatchObject({ code: 'commit-reference-changed' });
+  expect((await checkpoints.read('owner', 'reopened'))?.checkpoint.draft?.content).toBe('latest words');
+});
+
+it('does not scan unrelated history on the strength of a long list of old receipts', async () => {
+  const { storage, checkpoints } = setup(1100);
+  const completedCommits = Array.from({ length: 2000 }, (_, i) => 'older-' + i);
+  await checkpoints.put({ ...record('latest words', 'reopened', saves.slice(48)), completedCommits });
+  expect(storage.counts.rows).toBeLessThanOrEqual(2 * 512);
+  expect((await checkpoints.read('owner', 'reopened'))?.checkpoint.draft?.content).toBe('latest words');
+});

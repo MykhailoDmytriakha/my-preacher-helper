@@ -153,7 +153,7 @@ function placeCheckpointRecord(store: IDBObjectStore, read: StorageRead, record:
   read(store.get(checkpointKey(record.owner, record.editorId)), current => {
     if (creating && current !== undefined) throw new Error('Recovery target already exists');
     const references = checkpointCommitReferences(frozen);
-    validateCheckpointReferences(store, read, record.owner, references, () => {
+    validateCheckpointReferences(store, read, record.owner, references, frozen.completedCommits?.length ?? 0, () => {
       if (frozen.checkpoint.confirmed.resource.collection === 'studyNotes') {
         const wasTracked = Boolean(current?.checkpoint?.studyNoteContentReturn || current?.checkpoint?.studyNoteContentDraft?.noteReturn);
         if (wasTracked || frozen.checkpoint.studyNoteContentReturn || frozen.checkpoint.studyNoteContentDraft?.noteReturn) {
