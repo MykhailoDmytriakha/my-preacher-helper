@@ -309,8 +309,13 @@ export function planCellsAfterReceipt(checkpoint: SessionCheckpoint, submitted: 
     && !checkpoint.conflicts.length && observedRevision !== null && observedRevision >= metadata!.revision - 1
     && (time !== undefined ? wasAndIsWhole(id, { before: opening, after: text }) : live.has(id) !== previous.has(id)
       && wasAndIsWhole(id, { before: opening, after: text }, planTextOf(checkpoint.confirmed.value), planTextOf(accepted), planTextOf(draft)));
+  // A queued Undo already puts this point back on screen. Compare the draft when that answer comes.
+  const waitsForUndo = (id: string) => ownOperationId && onPage.has(id) && !live.has(id)
+    && waiting.some(save => liveNodeIds((save.value as unknown as Sermon | null)?.outline).has(id));
   const unsent = Object.entries(planCellDrafts ?? {}).filter(([id, proof]) => cellText(latest.value, id) !== proof.text
-    && (ownOnly(id, proof) || (live.has(id) && awaitsOrder(checkpoint, id, proof, accepted))));
+    && (ownOnly(id, proof) || (live.has(id) && awaitsOrder(checkpoint, id, proof, accepted))
+      || (waitsForUndo(id) && proof.time !== undefined && !proof.unverified && proof.generation === metadata?.generation
+        && !checkpoint.conflicts.length && wasAndIsWhole(id, { before: proof.opening, after: proof.text }, planTextOf(accepted)))));
   if (ownStep && metadata) for (const [id, proof] of unsent) {
     if (ownOnly(id, proof) && proof.generation === metadata.generation) planCellDrafts![id] = { ...proof, observedRevision: metadata.revision, opening: cellText(accepted, id) };
   }
@@ -358,6 +363,17 @@ export function selectPlanCellSave(checkpoint: SessionCheckpoint, ids: readonly 
   const conflicts = checkpoint.conflicts.filter(({ path }) => path[0] !== 'planText' || path.length !== 2
     || !checkpoint.planCellDrafts?.[path[1]] || ids.includes(path[1]));
   return { ...checkpoint, draft, conflicts, dirty: !equalValues(draft, basis), planCellDrafts: Object.fromEntries(entries) };
+}
+
+/** Undo restores the saved words underneath private typing. The draft keeps its own time and is still saved separately. */
+export function undoPlanCellOpenings(checkpoint: SessionCheckpoint, basis: DocumentData | null, words: Record<string, string>) {
+  const original = { ...words };
+  for (const [id, text] of Object.entries(words)) {
+    const proof = checkpoint.planCellDrafts?.[id];
+    if (proof && !proof.unverified && proof.time !== undefined && proof.text === text && proof.opening
+      && matchesPlanCellVersion(checkpoint.confirmed, proof) && cellText(basis, id) === proof.opening) original[id] = proof.opening;
+  }
+  return original;
 }
 
 /** A save of the sermon can carry its submitted cells, but never another private cell. */

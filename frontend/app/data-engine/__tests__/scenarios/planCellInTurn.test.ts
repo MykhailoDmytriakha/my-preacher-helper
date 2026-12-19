@@ -405,3 +405,38 @@ it.each<[Kind, boolean]>([['plain', true], ['plain', false], ['rough', true], ['
     expect({ steps, stored, shown, questions }).toEqual({ steps, stored: latest, shown: [latest, latest], questions: [] });
   }
 }, 900_000);
+
+describe('Undo offline while another device edits the sermon', () => {
+  const away: Step = ['mac', 'offline'], back: Step = ['mac', 'online'];
+  const remove: Step = ['mac', 'removes b'], undo: Step = ['mac', 'brings b back'];
+  const draft: Step = ['mac', 'b', 'local words', 'unsaved'], other: Step = ['phone', 'another field'];
+  const phone: Step = ['phone', 'b', 'phone words'];
+
+  it.each<[string, Step[], string, string]>([
+    ['a draft before removal', [draft, remove, other, ['mac', 'a', 'beside'], undo], 'local words', 'beside'],
+    ['a draft after Undo', [remove, undo, other, draft], 'local words', 'A0'],
+    ['the phone wrote last during removal', [draft, remove, phone, undo], 'phone words', 'A0'],
+    ['the phone wrote last after Undo', [remove, undo, draft, phone], 'phone words', 'A0'],
+    ['the laptop wrote last', [remove, phone, undo, draft], 'local words', 'A0'],
+    ['a later clearing on the phone', [draft, remove, ['phone', 'b', ''], undo], '', 'A0'],
+  ])('keeps the last words and their history for %s', async (_label, steps, b, a) => {
+    const result = await play(await open({ plan }), [away, ...steps, back]);
+    expect(result).toMatchObject({ stored: { a, b }, shown: [{ a, b }, { a, b }], questions: [] });
+    if (b !== 'local words') expect(result.history).toContain('local words');
+    else if (steps.includes(phone)) expect(result.history).toContain('phone words');
+  });
+
+  it.each<[string, Step[], string, boolean]>([
+    ['another field before Undo', [draft, remove, other, undo], 'local words', false],
+    ['another field after Undo', [remove, undo, other, draft], 'local words', false],
+    ['the same point', [remove, undo, phone, draft], 'phone words', true],
+    ['a return to the opening words', [remove, undo, phone, ['phone', 'b', 'B0'], draft], 'B0', true],
+    ['an explicit clearing', [remove, undo, ['phone', 'b', ''], draft], '', true],
+    ['a change to the point during removal', [draft, remove, phone, undo], 'phone words', true],
+  ])('without a clock compares only changes to this point for %s', async (_label, steps, b, ask) => {
+    const devices = await open({ plan });
+    jest.spyOn(devices.mac.clock, 'capture').mockReturnValue(undefined);
+    const result = await play(devices, [away, ...steps, back]);
+    expect(result).toMatchObject({ stored: { b }, shown: [{ b: 'local words' }, { b }], questions: ask ? ['mac: planText.b'] : [] });
+  });
+});
